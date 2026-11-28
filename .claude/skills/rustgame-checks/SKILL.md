@@ -24,11 +24,18 @@ workspace, which is cheap):
     .claude/skills/rustgame-checks/scripts/checks.sh -p pinball-core -p pinball
 
 Run the full set once before you report the work as done. Use a long
-timeout (10 minutes): a cold build compiles bevy. In a fresh git worktree
-(its own empty `target/`) a cold build can take over 10 minutes; reuse the
-main checkout's build cache instead:
+timeout (10 minutes): a cold build compiles bevy. A fresh git worktree
+starts with an empty `target/`, so its first build can take over 10
+minutes; run it in the background and keep working.
 
-    CARGO_TARGET_DIR=<main checkout>/target .claude/skills/rustgame-checks/scripts/checks.sh
+Never point two worktrees at one `CARGO_TARGET_DIR` (for example the main
+checkout's `target/` to skip that cold build). Cargo gives a workspace
+crate the same artifact names in every worktree, so one worktree's build
+overwrites another's test binaries and rustdoc metadata: tests that do not
+exist in your code run and fail, or your own failures are hidden. This
+happens even when the builds do not overlap in time. If a test you never
+wrote shows up, or a result makes no sense for your diff, suspect this
+first.
 
 The script enters `nix-shell` itself when it is not already inside one,
 because bevy needs native libraries (alsa, udev, wayland, xkbcommon) that

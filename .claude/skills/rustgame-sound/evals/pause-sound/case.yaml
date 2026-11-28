@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: pause-sound
+expected_outcome: |
+  Adds pause and resume sounds synthesised with sfx notes in games/pinball/src/sounds.rs, plays them on pause and resume, keeps mute working, and tests it.
