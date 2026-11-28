@@ -1,6 +1,6 @@
 [package]
 name = "pinball"
-description = "Pinball: two flippers, a plunger, pop bumpers and rollover lanes."
+description = "Pinball: a heavy ball, two flippers, a plunger, bumpers, drop targets and rollover lanes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
