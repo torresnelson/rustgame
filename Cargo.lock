@@ -5134,6 +5134,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
+name = "swarm"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "swarm-core",
+ "touch",
+]
+
+[[package]]
+name = "swarm-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "swash"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

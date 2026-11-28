@@ -24,6 +24,7 @@ pinball-core = { path = "crates/pinball-core" }
 rocks-core = { path = "crates/rocks-core" }
 crates-core = { path = "crates/crates-core" }
 four-core = { path = "crates/four-core" }
+swarm-core = { path = "crates/swarm-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
