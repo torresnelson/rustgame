@@ -24,14 +24,20 @@ https://torresnelson.github.io/rustgame/
   lanes that raise the bonus multiplier; three balls a game, each saved
   once if it drains in its first ten seconds, with 8-bit sound effects
   made in code (`crates/sfx`).
+- **Rocks**: steer a little ship with inertia around a field that wraps
+  at every edge and shoot the drifting rocks; large ones split into two
+  faster medium ones, those into two small ones, and smaller rocks score
+  more. Clear the field for a bigger wave; three ships, an extra one every
+  10 000 points, and 8-bit sound effects.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
 (plan: `plans/claude/rust-rewrite.md`). Pong is a port of the C/raylib game
 in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
-`plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks and
-Pinball (plan: `plans/claude/pinball.md`) are new to this repository,
-with their own look; each keeps its best score
+`plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks,
+Pinball (plan: `plans/claude/pinball.md`) and Rocks (plan:
+`plans/claude/rocks.md`) are new to this repository, with their own
+look; each keeps its best score
 (best times for Minesweeper) like Tetris keeps its table.
 
 ## Controls
@@ -80,6 +86,13 @@ with their own look; each keeps its best score
   flipper press shifts the lit lanes. On a phone hold either half of the
   screen for that flipper, and hold LAUNCH for the plunger. In the browser
   the sound starts with the first tap or key press, as browsers require.
+- Rocks: left/right or A/D turn, up or W thrusts, hold space to fire (a
+  left click on the field fires too); enter or space starts, p pauses, s
+  turns the sound off and on, esc quits on the desktop and pauses in the
+  browser. On a phone hold the big buttons: `<` and `>` under the left
+  thumb, THRUST and FIRE under the right, any of them at once; a thumb can
+  slide from one button to the next, and a touch on the field fires.
+  Upright, the buttons sit under the field.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -99,6 +112,7 @@ crates/mines-core    minesweeper rules: safe first opening, flood, chords
 crates/merge-core    sliding and merging tiles
 crates/bricks-core   paddle, ball and brick physics, levels
 crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
+crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -120,7 +134,7 @@ target) and the browser build tools:
     nix-shell
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
-                                     # pinball
+                                     # pinball, rocks
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
