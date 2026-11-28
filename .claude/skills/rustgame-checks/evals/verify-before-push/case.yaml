@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: verify-before-push
+expected_outcome: |
+  Runs every CI step (fmt, clippy native, tests, rustdoc with warnings as errors, wasm32 build) and reports each result with test counts, without changing any files.

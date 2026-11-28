@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: lane-sensor-width
+expected_outcome: |
+  Widens the rollover lane sensor to cover the whole space between the posts, explains the root cause, adds a test with an off-centre ball, and keeps the containment and no-stall tests passing.
