@@ -29,16 +29,20 @@ https://torresnelson.github.io/rustgame/
   faster medium ones, those into two small ones, and smaller rocks score
   more. Clear the field for a bigger wave; three ships, an extra one every
   10 000 points, and 8-bit sound effects.
+- **Crates**: push every crate onto a goal, one push at a time and never
+  pulling, through 15 original levels; unlimited undo, a level select,
+  the fewest moves per level kept, and 8-bit sound effects.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
 (plan: `plans/claude/rust-rewrite.md`). Pong is a port of the C/raylib game
 in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
 `plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks,
-Pinball (plan: `plans/claude/pinball.md`) and Rocks (plan:
-`plans/claude/rocks.md`) are new to this repository, with their own
-look; each keeps its best score
-(best times for Minesweeper) like Tetris keeps its table.
+Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
+`plans/claude/rocks.md`) and Crates (plan: `plans/claude/crates.md`) are
+new to this repository, with their own look (and, for Crates, levels
+designed here); each keeps its best score (best times for Minesweeper,
+fewest moves per level for Crates) like Tetris keeps its table.
 
 ## Controls
 
@@ -93,6 +97,13 @@ look; each keeps its best score
   thumb, THRUST and FIRE under the right, any of them at once; a thumb can
   slide from one button to the next, and a touch on the field fires.
   Upright, the buttons sit under the field.
+- Crates: arrows or WASD move, u or backspace undoes (as far back as you
+  like), r restarts the level, n or enter goes on once it is solved, l
+  opens the level select (arrows + enter or a click), m turns the sound
+  off and on, esc quits on the desktop and opens the level select in the
+  browser. On a phone swipe anywhere to move (keep dragging to keep
+  walking) and tap UNDO, RESTART or LEVELS; held upright, a d-pad under
+  the board walks too, repeating while held.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -113,6 +124,7 @@ crates/merge-core    sliding and merging tiles
 crates/bricks-core   paddle, ball and brick physics, levels
 crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
 crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
+crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -134,7 +146,7 @@ target) and the browser build tools:
     nix-shell
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
-                                     # pinball, rocks
+                                     # pinball, rocks, crates
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

@@ -22,6 +22,7 @@ merge-core = { path = "crates/merge-core" }
 bricks-core = { path = "crates/bricks-core" }
 pinball-core = { path = "crates/pinball-core" }
 rocks-core = { path = "crates/rocks-core" }
+crates-core = { path = "crates/crates-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
