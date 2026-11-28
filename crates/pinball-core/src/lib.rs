@@ -68,7 +68,10 @@ pub const SAVE_STEPS: u32 = 600;
 pub const LANES: [f32; 3] = [78.0, 138.0, 198.0];
 pub const LANE_TOP: f32 = 30.0;
 pub const LANE_BOTTOM: f32 = 66.0;
-pub const LANE_HALF_WIDTH: f32 = 12.0;
+/// Half the 60 px between the posts: a lane senses the ball anywhere from
+/// post to post (its centre runs 25 px either side). Neighbouring lanes
+/// meet at a post, which the ball cannot cross inside the band.
+pub const LANE_HALF_WIDTH: f32 = 30.0;
 /// Steps a bumper or slingshot stays lit after a hit.
 pub const FLASH_STEPS: u32 = 8;
 
@@ -102,7 +105,8 @@ pub const WALLS: [Line; 13] = [
 ];
 /// Closes the plunger lane once the ball has left it.
 pub const GATE: Line = ((276.0, 36.0), (276.0, 120.0));
-/// The kicking faces above the flippers.
+/// The kicking faces above the flippers. They kick only from the
+/// playfield side; behind them (the inlanes) they are plain walls.
 pub const SLINGS: [Line; 2] = [
     ((34.0, 318.0), (64.0, 388.0)),
     ((242.0, 318.0), (212.0, 388.0)),
@@ -131,6 +135,12 @@ impl Vec2 {
     /// pivot turning at one radian per step.
     pub fn perp(self) -> Vec2 {
         Vec2::new(-self.y, self.x)
+    }
+
+    /// The z component of the 3D cross product: positive when `other`
+    /// turns clockwise from `self` on screen (`y` down).
+    pub fn cross(self, other: Vec2) -> f32 {
+        self.x * other.y - self.y * other.x
     }
 
     pub fn is_finite(self) -> bool {
@@ -180,6 +190,15 @@ pub fn closest_point(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
     }
     let t = ((p - a).dot(ab) / length2).clamp(0.0, 1.0);
     a + ab * t
+}
+
+/// True when `p` is on the playfield side of `line`: the side the table's
+/// centre line is on, by the sign of the cross product of `(b - a)` and
+/// `(p - a)`.
+pub fn faces_playfield((a, b): Line, p: Vec2) -> bool {
+    let (a, b) = (Vec2::from(a), Vec2::from(b));
+    let side = |q: Vec2| (b - a).cross(q - a);
+    side(p) * side(Vec2::new(WIDTH / 2.0, a.y)) > 0.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -487,7 +506,9 @@ impl Field {
             self.knock = self.knock.max(impact);
         }
         for (i, &sling) in SLINGS.iter().enumerate() {
-            if self.hit_wall(sling, WALL_BOUNCE) > 0.0 {
+            // From behind (the inlane side) a slingshot is a plain wall.
+            let front = faces_playfield(sling, self.ball.pos);
+            if self.hit_wall(sling, WALL_BOUNCE) > 0.0 && front {
                 self.kick_off(sling, SLING_KICK);
                 self.sling_flash[i] = FLASH_STEPS;
                 self.add(SLING_POINTS);
