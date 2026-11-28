@@ -32,6 +32,10 @@ https://torresnelson.github.io/rustgame/
 - **Crates**: push every crate onto a goal, one push at a time and never
   pulling, through 15 original levels; unlimited undo, a level select,
   the fewest moves per level kept, and 8-bit sound effects.
+- **Four in a Row**: drop discs into a 7x6 board and line up four across,
+  up or diagonally, against the computer (easy, medium or hard, with a
+  record of wins, losses and draws for each) or a friend on the same
+  device.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -39,10 +43,12 @@ versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
 in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
 `plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks,
 Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
-`plans/claude/rocks.md`) and Crates (plan: `plans/claude/crates.md`) are
-new to this repository, with their own look (and, for Crates, levels
-designed here); each keeps its best score (best times for Minesweeper,
-fewest moves per level for Crates) like Tetris keeps its table.
+`plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`) and
+Four in a Row (plan: `plans/claude/four.md`) are new to this repository,
+with their own look (and, for Crates, levels designed here); each keeps
+its best score (best times for Minesweeper, fewest moves per level for
+Crates, a win, loss and draw record per difficulty for Four in a Row)
+like Tetris keeps its table.
 
 ## Controls
 
@@ -104,6 +110,14 @@ fewest moves per level for Crates) like Tetris keeps its table.
   browser. On a phone swipe anywhere to move (keep dragging to keep
   walking) and tap UNDO, RESTART or LEVELS; held upright, a d-pad under
   the board walks too, repeating while held.
+- Four in a Row: pick EASY, MEDIUM or HARD against the computer, or TWO
+  PLAYERS, with up/down + enter, 1-4, a click or a tap. Left/right or A/D
+  move the column cursor (so does the mouse), enter, space or down drops,
+  and a click or tap on a column drops there; u takes the last disc back
+  (two players only), n starts a new game, m goes to the menu, s turns
+  the sound off and on, esc quits on the desktop and goes to the menu in
+  the browser. Held upright, the board sits above big NEW, UNDO, MENU and
+  SOUND buttons.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -125,6 +139,7 @@ crates/bricks-core   paddle, ball and brick physics, levels
 crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
 crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
 crates/crates-core   crate pushing rules, undo, text levels, best moves
+crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -146,7 +161,7 @@ target) and the browser build tools:
     nix-shell
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
-                                     # pinball, rocks, crates
+                                     # pinball, rocks, crates, four-in-a-row
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
