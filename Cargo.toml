@@ -25,6 +25,7 @@ rocks-core = { path = "crates/rocks-core" }
 crates-core = { path = "crates/crates-core" }
 four-core = { path = "crates/four-core" }
 swarm-core = { path = "crates/swarm-core" }
+lander-core = { path = "crates/lander-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
