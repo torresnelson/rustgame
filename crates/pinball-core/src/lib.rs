@@ -657,13 +657,14 @@ impl Field {
             self.sounds.push(Sound::Saved);
             return Event::Saved;
         }
-        self.save = SAVE_STEPS;
         self.balls -= 1;
         self.sounds.push(Sound::Drain);
         self.multiplier = 1;
         if self.balls == 0 {
+            // No next ball to save (and no SAVE light on the game over screen).
             return Event::GameOver;
         }
+        self.save = SAVE_STEPS;
         Event::Drained
     }
 }

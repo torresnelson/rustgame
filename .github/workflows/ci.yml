@@ -45,5 +45,11 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      # Broken doc links fail the build.
+      - name: Docs
+        run: cargo doc --workspace --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
+
       - name: Build for the browser
         run: cargo build --workspace --exclude xtask --target wasm32-unknown-unknown

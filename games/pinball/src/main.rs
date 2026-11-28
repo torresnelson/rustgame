@@ -1,5 +1,6 @@
-//! Pinball: keep the ball on the table with the flippers and score off the
-//! bumpers, slingshots and rollover lanes.
+//! Pinball: keep a heavy ball on the table with the flippers and score off
+//! the bumpers, the shuttle, the slingshots, the drop targets and the
+//! rollover lanes; each new ball is saved once if it drains early.
 //!
 //! Left/A/Z and right/D/M (or /) work the flippers, as do the left and
 //! right mouse buttons; hold space or down to pull the plunger and let go to

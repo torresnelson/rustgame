@@ -3,7 +3,7 @@
 //! tetris look).
 //!
 //! On the desktop the canvas is uploaded to a texture each frame and drawn by
-//! bevy's renderer ([`gpu`]). In the browser it is drawn with the page
+//! bevy's renderer (`gpu`). In the browser it is drawn with the page
 //! canvas's 2D context instead (`web_display`): on Firefox for Android,
 //! bevy's WebGL2 draws silently produced nothing (see
 //! `plans/claude/mobile-black-screen.md`), and one scaled image needs no GPU
