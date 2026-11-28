@@ -1,0 +1,13 @@
+[package]
+name = "rocks-core"
+description = "Rocks rules: a ship with inertia on a wrapping field, shots, rocks that split, waves, lives and extra lives."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
