@@ -41,6 +41,11 @@ https://torresnelson.github.io/rustgame/
   behind four shelters that crumble pixel by pixel, dodge its bombs, and
   hit the bonus flyer for extra points. Each wave starts lower and faster;
   three cannons and one more at 1500 points, with 8-bit sound.
+- **Lander**: turn a small craft and fire its engine to set it down on a
+  landing pad, slow and upright, before the fuel runs out. The ground is
+  new every game; narrow pads pay more, fuel left over is a bonus, and
+  each level pulls harder over rougher ground. Three craft a game, with
+  sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -49,11 +54,12 @@ in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
 `plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks,
 Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 `plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`), Four in
-a Row (plan: `plans/claude/four.md`) and Swarm (plan:
-`plans/claude/swarm.md`) are new to this repository, with their own look
-(and, for Crates, levels designed here); each keeps its best score (best
-times for Minesweeper, fewest moves per level for Crates, a win, loss and
-draw record per difficulty for Four in a Row) like Tetris keeps its table.
+a Row (plan: `plans/claude/four.md`), Swarm (plan:
+`plans/claude/swarm.md`) and Lander (plan: `plans/claude/lander.md`) are
+new to this repository, with their own look (and, for Crates, levels
+designed here); each keeps its best score (best times for Minesweeper,
+fewest moves per level for Crates, a win, loss and draw record per
+difficulty for Four in a Row) like Tetris keeps its table.
 
 ## Controls
 
@@ -130,6 +136,13 @@ draw record per difficulty for Four in a Row) like Tetris keeps its table.
   move and FIRE to shoot, both at once; held sideways the move buttons sit
   left of the field and FIRE right of it, held upright all three sit
   under the field.
+- Lander: left/A and right/D turn the craft, up/W/space fires the engine;
+  enter starts, p pauses, s turns the sound off and on, esc quits on the
+  desktop and pauses in the browser. On a phone hold the `<` and `>`
+  buttons to turn and THRUST to fire, several fingers at once (upright,
+  the buttons sit under the field). The readouts (speeds, tilt, fuel,
+  altitude) are green when safe; the legs turn green when a touch now
+  would land.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -153,6 +166,7 @@ crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, 
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
+crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -175,7 +189,7 @@ target) and the browser build tools:
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
-                                     # swarm
+                                     # swarm, lander
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
