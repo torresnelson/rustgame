@@ -139,5 +139,5 @@ It needs `wasm-bindgen-cli` at the version of `wasm-bindgen` in
 smaller download; `nix-shell` has both. Each game is about 1.5 MB compressed.
 
 Every pull request and push to `master` runs `.github/workflows/ci.yml`
-(format, clippy, tests, wasm build); every push to `master` also runs
+(format, clippy, tests, docs, wasm build); every push to `master` also runs
 `.github/workflows/pages.yml`, which publishes the site.
