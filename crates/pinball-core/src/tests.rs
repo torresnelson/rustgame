@@ -151,13 +151,74 @@ fn bumpers_kick_the_ball_away_and_score() {
     );
 }
 
+/// The table mirrors about this `x` from the left wall to the plunger
+/// lane wall: the slingshots and inlanes swap sides.
+const MIRROR_X: f32 = LANE_WALL_X;
+
 #[test]
 fn slingshots_kick_and_score() {
-    let mut field = in_play((60.0, 330.0), (-4.0, 0.0));
-    run(&mut field, NONE, 30, |f| f.score > 0);
-    assert_eq!(field.score, SLING_POINTS);
-    assert!(field.sling_flash[0] > 0);
-    assert!(field.ball.vel.x > 0.0, "kicked back to the right");
+    for (i, (x, dx)) in [(60.0, -4.0), (MIRROR_X - 60.0, 4.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut field = in_play((x, 330.0), (dx, 0.0));
+        run(&mut field, NONE, 30, |f| f.score > 0);
+        assert_eq!(field.score, SLING_POINTS, "sling {i}");
+        assert!(field.sling_flash[i] > 0, "sling {i}");
+        assert!(field.take_sounds().contains(&Sound::Sling), "sling {i}");
+        let back = field.ball.vel.x * dx.signum();
+        assert!(back < -SLING_KICK * 0.5, "sling {i}: {:?}", field.ball.vel);
+    }
+}
+
+#[test]
+fn the_back_of_a_slingshot_is_a_plain_wall() {
+    // A ball in an inlane channel rolling into the back of a slingshot
+    // stays behind it without a kick, a flash, points or the sling sound.
+    for (i, (x, dx)) in [(20.0, 2.0), (MIRROR_X - 20.0, -2.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut field = in_play((x, 345.0), (dx, 0.0));
+        let mut touched = false;
+        for step in 0..30 {
+            field.step(NONE);
+            let Ball { pos, vel } = field.ball;
+            assert!(
+                !faces_playfield(SLINGS[i], pos),
+                "sling {i} step {step}: {pos:?}"
+            );
+            // The slanted back takes most of its sideways speed.
+            touched |= vel.x * dx.signum() < 1.0;
+        }
+        assert!(touched, "sling {i}: never reached the back");
+        assert_eq!(field.score, 0, "sling {i}");
+        assert_eq!(field.sling_flash[i], 0, "sling {i}");
+        assert!(!field.take_sounds().contains(&Sound::Sling), "sling {i}");
+    }
+}
+
+#[test]
+fn every_lane_senses_the_ball_from_post_to_post() {
+    // Posts stand 60 px apart, so a ball's centre can pass anywhere up to
+    // 25 px either side of a lane's centre; each pass lights its lane once.
+    let reach = 30.0 - BALL_RADIUS;
+    for (i, &centre) in LANES.iter().enumerate() {
+        for k in 0..=10 {
+            let x = centre - reach + 2.0 * reach * k as f32 / 10.0;
+            let mut field = in_play((x, 20.0), (0.0, 2.0));
+            run(&mut field, NONE, 40, |f| f.ball.pos.y > LANE_BOTTOM + 5.0);
+            let mut lit = [false; 3];
+            lit[i] = true;
+            assert_eq!(field.lanes, lit, "lane {i} at x {x}");
+            assert_eq!(field.score, LANE_POINTS, "lane {i} at x {x}");
+            let lanes = field
+                .take_sounds()
+                .into_iter()
+                .filter(|&s| s == Sound::Lane);
+            assert_eq!(lanes.count(), 1, "lane {i} at x {x}");
+        }
+    }
 }
 
 #[test]
