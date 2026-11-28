@@ -106,6 +106,7 @@ fn the_last_ball_ends_the_game() {
     field.multiplier = 3;
     let events = run(&mut field, NONE, 120, |f| f.balls == 0);
     assert_eq!(events.last(), Some(&Event::GameOver));
+    assert_eq!(field.save, 0, "no ball save after the last ball");
     assert_eq!(field.step(NONE), Event::GameOver); // and stays over
 }
 
