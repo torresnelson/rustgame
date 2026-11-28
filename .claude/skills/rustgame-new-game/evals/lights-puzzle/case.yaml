@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: lights-puzzle
+expected_outcome: |
+  A bevy-free rules crate and a bevy game crate following the repo shape, registered in the workspace and xtask, with portrait and landscape layouts, touch and keys, a saved best, README updated, tests and a wasm32 build passing.
