@@ -1,0 +1,10 @@
+[package]
+name = "crates-core"
+description = "Crates rules: push crates onto goals on a grid, with undo, levels and best moves."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
