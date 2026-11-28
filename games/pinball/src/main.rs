@@ -5,10 +5,10 @@
 //! Left/A/Z and right/D/M (or /) work the flippers, as do the left and
 //! right mouse buttons; hold space or down to pull the plunger and let go to
 //! launch; enter starts, p pauses, s turns the sound on or off, esc quits
-//! on the desktop. On a touch screen hold the left or right half of the
-//! screen for that flipper and hold the LAUNCH button to pull the plunger. A
-//! window (or phone) taller than wide gets the portrait layout; `--portrait`
-//! opens one. The game runs at 60 steps per second whatever the screen's
+//! on the desktop and pauses in the browser. On a touch screen hold the
+//! left or right half of the screen for that flipper and hold the LAUNCH
+//! button to pull the plunger. A window (or phone) taller than wide gets
+//! the portrait layout; `--portrait` opens one. The game runs at 60 steps per second whatever the screen's
 //! frame rate. The best score is kept in the browser's local storage, or in
 //! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`).

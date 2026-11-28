@@ -1,6 +1,6 @@
 [package]
 name = "pinball-core"
-description = "Pinball rules: ball physics, flippers, plunger, bumpers, drop targets, lanes and ball save."
+description = "Pinball rules: ball physics, flippers, plunger, bumpers, slingshots, a shuttle, drop targets, lanes with a multiplier and ball save."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

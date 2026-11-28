@@ -75,10 +75,11 @@ with their own look; each keeps its best score
   to launch.
 - Pinball: left/A/Z and right/D/M (or /) work the flippers, as do the
   left and right mouse buttons; hold space or down to pull the plunger and
-  let go to launch; p pauses; s turns the sound off and on. Each flipper
-  press shifts the lit lanes. On a phone hold either half of the screen for
-  that flipper, and hold LAUNCH for the plunger. In the browser the sound
-  starts with the first tap or key press, as browsers require.
+  let go to launch; enter starts a game, p pauses, esc quits on the
+  desktop and pauses in the browser; s turns the sound off and on. Each
+  flipper press shifts the lit lanes. On a phone hold either half of the
+  screen for that flipper, and hold LAUNCH for the plunger. In the browser
+  the sound starts with the first tap or key press, as browsers require.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
