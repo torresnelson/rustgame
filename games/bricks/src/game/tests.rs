@@ -2,6 +2,9 @@
 
 use super::*;
 use bricks_core::{Ball, PADDLE_W, START_LIVES, ball_speed};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -296,3 +299,191 @@ fn every_screen_draws_in_both_layouts() {
 }
 
 const LEVELS_SHOWN: u32 = bricks_core::LEVELS.len() as u32;
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("bricks") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 4_250);
+        shot(&game, "ready");
+        key(&mut game, Key::Launch);
+        shot(&game, "serve");
+        key(&mut game, Key::Launch);
+        // Play until a brick breaks, and catch its shards flying.
+        while game.field.score == 0 {
+            game.step(Held::default());
+        }
+        for _ in 0..5 {
+            game.step(Held::default());
+        }
+        shot(&game, "playing");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.round = 3;
+        game.field.bricks = bricks_core::parse_level(bricks_core::LEVELS[3]);
+        lose_ball(&mut game);
+        for _ in 0..12 {
+            game.step(Held::default());
+        }
+        shot(&game, "level4-banner");
+        game.banner = Some(("LEVEL CLEARED", game.steps + 40));
+        shot(&game, "cleared-banner");
+        game.field.score = 1_230;
+        game.field.lives = 1;
+        lose_ball(&mut game);
+        shot(&game, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in crate::palette::all() {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = crate::palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn sprites_match_their_hit_boxes() {
+    use crate::sprites::{BALL as BALL_ART, BRICK, BRICK_TOUGH, PADDLE, STEEL};
+    use bricks_core::{BRICK_H, BRICK_W, PADDLE_H};
+    // The hit boxes themselves are unchanged.
+    assert_eq!((BRICK_W, BRICK_H, BALL), (36.0, 14.0, 6.0));
+    assert_eq!((PADDLE_W, PADDLE_H), (64.0, 8.0));
+    for rows in [&BRICK[..], &BRICK_TOUGH[..], &STEEL[..]] {
+        assert_eq!(Sprite::new(rows).size(), (36, 14));
+    }
+    assert_eq!(Sprite::new(&PADDLE).size(), (64, 8));
+    assert_eq!(Sprite::new(&BALL_ART).size(), (6, 6));
+}
+
+/// A ball flying in a corner with its trail and glow, the paddle against
+/// a wall, shards of a brick broken at the edge: nothing may show
+/// outside the field and its frame.
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let mut edgy = playing();
+        edgy.field.stuck = false;
+        edgy.field.paddle_x = 0.0;
+        edgy.field.ball = Ball {
+            x: 0.0,
+            y: 0.0,
+            vx: -6.0,
+            vy: -6.0,
+        };
+        edgy.steps = 12;
+        let corner = edgy.field.bricks[0];
+        edgy.effects.push(Effect {
+            kind: Fx::Break(corner),
+            step: 0,
+        });
+        edgy.effects.push(Effect {
+            kind: Fx::Spark(0, 440),
+            step: 6,
+        });
+        let mut plain = playing();
+        plain.steps = 12;
+        plain.field.stuck = false;
+        plain.field.ball.x = 150.0;
+        let (a, b) = (draw(&edgy), draw(&plain));
+        let field = layout.field_rect();
+        let frame = Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let outside =
+                    x < frame.x || y < frame.y || x >= frame.x + frame.w || y >= frame.y + frame.h;
+                if outside {
+                    assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn broken_bricks_fly_apart_and_hit_ones_flash() {
+    let mut game = playing();
+    // A ball about to hit a one-hit brick from below.
+    let target = game
+        .field
+        .bricks
+        .iter()
+        .position(|b| !b.solid && b.hits == 1)
+        .unwrap();
+    let rect = game.field.bricks[target].rect();
+    game.field.stuck = false;
+    game.field.ball = Ball {
+        x: rect.x + 10.0,
+        y: rect.y + rect.h + 1.0,
+        vx: 0.0,
+        vy: -4.0,
+    };
+    game.step(Held::default());
+    let broken = game.field.bricks[target];
+    assert!(!broken.standing());
+    let place = (broken.column, broken.row);
+    assert!(
+        game.effects
+            .iter()
+            .any(|fx| matches!(fx.kind, Fx::Break(b) if (b.column, b.row) == place))
+    );
+    // Effects end on their own.
+    for _ in 0..60 {
+        game.step(Held::default());
+    }
+    assert!(
+        game.effects
+            .iter()
+            .all(|fx| game.steps < fx.step + EFFECT_STEPS)
+    );
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in [
+        "BRICKS",
+        "SMASH THE WALL, BRICK BY BRICK",
+        "TAP OR PRESS SPACE",
+        "ONE HIT",
+        "TWO OR THREE HITS",
+        "NEVER BREAKS",
+        "LAUNCH: TAP OR SPACE",
+        "BALL LOST",
+        "LEVEL CLEARED",
+        "DRAG HERE TO MOVE",
+        "GO ON",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
+}

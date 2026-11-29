@@ -4,12 +4,12 @@
 //! [`Canvas`].
 
 use bricks_core::{
-    BALL, Event as FieldEvent, FRect, Field, HEIGHT as FIELD_H, PADDLE_SPEED, WIDTH as FIELD_W,
+    BALL, Brick, Event as FieldEvent, FRect, Field, HEIGHT as FIELD_H, PADDLE_SPEED, PADDLE_Y,
+    WIDTH as FIELD_W,
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREY, WHITE, center, centered, draw_box, draw_button, draw_tile, label,
-    shade, title,
+    DIM, GOLD, WHITE, center, centered, draw_box, draw_button, label, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, TAP_DISTANCE, button_at};
@@ -20,18 +20,8 @@ pub const STORAGE_KEY: &str = "bricks.best";
 pub const BANNER_STEPS: u64 = 90;
 /// The game over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
-
-/// Brick colour per row, top first (the NES palette).
-const ROW_COLORS: [Rgb; 7] = [
-    (216, 40, 0),
-    (228, 92, 16),
-    (248, 184, 0),
-    (0, 168, 0),
-    (0, 88, 248),
-    (136, 20, 176),
-    (0, 136, 136),
-];
-const PADDLE: Rgb = (60, 188, 252);
+/// Shards, flashes and sparks last this many steps.
+pub const EFFECT_STEPS: u64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -157,6 +147,23 @@ pub fn portrait() -> Layout {
     }
 }
 
+/// Something to show for a moment where it happened: a brick hit but
+/// still standing (its index), one broken (as it was), or sparks where
+/// the ball left the paddle (field pixels).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fx {
+    Hit(usize),
+    Break(Brick),
+    Spark(i32, i32),
+}
+
+/// An effect and the step it started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub kind: Fx,
+    pub step: u64,
+}
+
 /// A finger or mouse button held down.
 #[derive(Clone, Copy, Debug)]
 struct Press {
@@ -176,6 +183,8 @@ pub struct Game {
     pub steps: u64,
     /// A message over the field until the given step.
     pub banner: Option<(&'static str, u64)>,
+    /// Effects still showing, for drawing only.
+    pub effects: Vec<Effect>,
     over_step: u64,
     presses: Vec<Press>,
 }
@@ -190,6 +199,7 @@ impl Game {
             new_best: false,
             steps: 0,
             banner: None,
+            effects: Vec::new(),
             over_step: 0,
             presses: Vec::new(),
         }
@@ -210,7 +220,10 @@ impl Game {
             self.field.move_paddle(dx);
         }
         let until = self.steps + BANNER_STEPS;
-        match self.field.step() {
+        let before = self.field.clone();
+        let event = self.field.step();
+        self.note_effects(&before);
+        match event {
             FieldEvent::Nothing => {}
             FieldEvent::LifeLost => self.banner = Some(("BALL LOST", until)),
             FieldEvent::Cleared => self.banner = Some(("LEVEL CLEARED", until)),
@@ -281,6 +294,38 @@ impl Game {
         Outcome::Continue
     }
 
+    /// Note what changed in a step to show it: bricks hit or broken,
+    /// and the ball sent back up off the paddle. Old effects go.
+    fn note_effects(&mut self, before: &Field) {
+        let step = self.steps;
+        self.effects.retain(|fx| step < fx.step + EFFECT_STEPS);
+        // A cleared level lays out new bricks: only the last one broke.
+        let after: &[Brick] = if self.field.round == before.round {
+            &self.field.bricks
+        } else {
+            &[]
+        };
+        for (i, old) in before.bricks.iter().enumerate() {
+            let hits = after.get(i).map_or(0, |b| b.hits);
+            if old.solid || hits == old.hits {
+                continue;
+            }
+            let kind = if hits == 0 {
+                Fx::Break(*old)
+            } else {
+                Fx::Hit(i)
+            };
+            self.effects.push(Effect { kind, step });
+        }
+        let ball = self.field.ball;
+        let bounced = before.ball.vy > 0.0 && ball.vy < 0.0;
+        if bounced && !self.field.stuck && ball.y + BALL >= PADDLE_Y - 12.0 {
+            let at = ((ball.x + BALL / 2.0) as i32, (ball.y + BALL) as i32);
+            let kind = Fx::Spark(at.0, at.1);
+            self.effects.push(Effect { kind, step });
+        }
+    }
+
     /// Start, go on, launch or play again, whichever fits the screen.
     fn go(&mut self) {
         match self.phase {
@@ -291,6 +336,7 @@ impl Game {
                 self.phase = Phase::Playing;
                 self.new_best = false;
                 self.banner = None;
+                self.effects.clear();
             }
             Phase::Over => {}
         }
@@ -325,114 +371,9 @@ impl Game {
         }
         Outcome::Continue
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        if let Some(pos) = layout.title_pos {
-            title(canvas, "BRICKS", pos, GOLD, 4);
-        }
-        for &(name, rect) in &layout.stat_boxes {
-            let value = match name {
-                "SCORE" => self.field.score,
-                "BEST" => self.best,
-                "LEVEL" => self.field.round + 1,
-                _ => self.field.lives,
-            };
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            draw_button(canvas, button, WHITE);
-        }
-        if let Some(strip) = layout.drag_strip {
-            draw_box(canvas, strip, None);
-            centered(canvas, "DRAG HERE TO MOVE", center(strip), DIM, 2);
-        }
-        self.draw_field(canvas, layout);
-        self.draw_message(canvas, layout);
-    }
-
-    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
-        let field = layout.field_rect();
-        draw_box(
-            canvas,
-            Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8),
-            None,
-        );
-        canvas.fill_rect(field, BACKGROUND);
-        for brick in self.field.bricks.iter().filter(|b| b.standing()) {
-            let rect = layout.to_canvas(brick.rect());
-            let inner = Rect::new(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
-            let color = if brick.solid {
-                GREY
-            } else {
-                let base = ROW_COLORS[brick.row % ROW_COLORS.len()];
-                shade(base, 0.2 * f32::from(brick.hits - 1))
-            };
-            draw_tile(canvas, inner, color);
-            if brick.hits > 1 {
-                let (x, y) = center(inner);
-                canvas.fill_rect(Rect::new(x - 1, y - 1, 3, 3), shade(color, -0.5));
-            }
-        }
-        draw_tile(canvas, layout.to_canvas(self.field.paddle()), PADDLE);
-        let ball = self.field.ball;
-        let ball = layout.to_canvas(FRect::new(ball.x, ball.y, BALL, BALL));
-        if self.phase != Phase::Over {
-            canvas.fill_rect(ball, WHITE);
-        }
-    }
-
-    fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
-        let field = layout.field_rect();
-        let middle = field.x + field.w / 2;
-        let best = format!("BEST {}", self.best);
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => vec![
-                ("BRICKS", GOLD),
-                ("TAP OR SPACE", WHITE),
-                (best.as_str(), DIM),
-            ],
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", (0, 184, 0)));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
-            Phase::Playing => {
-                let banner = self.banner.filter(|&(_, until)| self.steps < until);
-                if let Some((text, _)) = banner {
-                    centered(canvas, text, (middle, field.y + 300), GOLD, 2);
-                } else if self.field.stuck {
-                    let hint = "LAUNCH: TAP OR SPACE";
-                    centered(canvas, hint, (middle, field.y + 300), DIM, 2);
-                }
-                return;
-            }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(
-            field.x + 30,
-            field.y + 260 - height / 2,
-            field.w - 60,
-            height,
-        );
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
-        }
-    }
 }
+
+mod draw;
 
 #[cfg(test)]
 mod tests;
