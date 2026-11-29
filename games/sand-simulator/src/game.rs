@@ -2,8 +2,7 @@
 //! with no engine code: input goes in as [`Event`]s and [`Paint`]s, frames
 //! come out on a [`Canvas`].
 
-use pixelfont::Rect;
-use sand::{Material, PROPS, SHADES, World, palette};
+use sand::{Material, World};
 use sandbox_ui::{Canvas, Rgb};
 use touch::{Button, button_at, button_row};
 
@@ -11,18 +10,6 @@ pub const CELL_SIZE: i32 = 5;
 pub const MIN_BRUSH: i32 = 0;
 pub const MAX_BRUSH: i32 = 12;
 
-pub const BLACK: Rgb = (0, 0, 0);
-pub const WHITE: Rgb = (252, 252, 252);
-pub const RED: Rgb = (228, 52, 32);
-pub const DIM: Rgb = (150, 150, 170);
-pub const GOLD: Rgb = (248, 184, 0);
-pub const MUTED: Rgb = (130, 130, 150);
-pub const BACKGROUND: Rgb = (12, 12, 18);
-pub const BAR_BACKGROUND: Rgb = (24, 24, 32);
-pub const BUTTON: Rgb = (40, 40, 54);
-pub const BUTTON_ACTIVE: Rgb = (70, 70, 100);
-const SAND_COLOR: Rgb = PROPS[Material::Sand as usize].color;
-const TITLE_SHADOW: Rgb = (90, 70, 30);
 pub const HELP: &str =
     "1 SAND  2 WATER  3 STONE  4 ERASE  LMB PAINT  RMB ERASE  WHEEL/[] BRUSH  SPC PAUSE  C CLEAR";
 
@@ -222,21 +209,16 @@ pub struct Game {
     /// Touch prompt and no keyboard help in the browser.
     pub web: bool,
     seed: u64,
-    /// RGB per (material, shade); empty cells use `BACKGROUND`.
-    colors: [[Rgb; SHADES]; 4],
     /// App time of the current frame, set by the caller.
     pub now_ms: u64,
 }
 
 impl Game {
     pub fn new(web: bool, seed: u64) -> Self {
-        let mut colors = palette();
-        colors[Material::Empty as usize] = [BACKGROUND; SHADES];
         Self {
             screen: Screen::Title,
             web,
             seed,
-            colors,
             now_ms: 0,
         }
     }
@@ -315,111 +297,8 @@ impl Game {
             sandbox.world = sandbox.world.resized(columns, rows);
         }
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, now_ms: u64, fps: f32) {
-        match &self.screen {
-            Screen::Title => self.draw_title(canvas, layout, now_ms),
-            Screen::Sandbox(sandbox) => self.draw_sandbox(canvas, layout, sandbox, fps),
-        }
-    }
-
-    fn draw_title(&self, canvas: &mut Canvas, layout: &Layout, now_ms: u64) {
-        let (width, height) = layout.size;
-        let middle = height / 2;
-        canvas.fill(BLACK);
-        canvas.text(
-            "SAND",
-            (width / 2, middle - 150),
-            SAND_COLOR,
-            10,
-            Some(TITLE_SHADOW),
-            true,
-        );
-        canvas.text(
-            "SIMULATOR",
-            (width / 2, middle - 60),
-            SAND_COLOR,
-            6,
-            Some(TITLE_SHADOW),
-            true,
-        );
-        if (now_ms / 500).is_multiple_of(2) {
-            let prompt = if self.web {
-                "TAP TO START"
-            } else {
-                "PRESS ANY KEY"
-            };
-            canvas.text(prompt, (width / 2, middle + 50), WHITE, 3, None, true);
-        }
-        canvas.text(
-            "TITOREBOOT INC",
-            (width / 2, middle + 190),
-            RED,
-            2,
-            None,
-            true,
-        );
-    }
-
-    fn draw_sandbox(&self, canvas: &mut Canvas, layout: &Layout, sandbox: &Sandbox, fps: f32) {
-        let world = &sandbox.world;
-        for y in 0..world.height {
-            for x in 0..world.width {
-                let i = (y * world.width + x) as usize;
-                let color = self.colors[world.material[i] as usize][world.shade[i] as usize];
-                canvas.fill_rect(
-                    Rect::new(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE),
-                    color,
-                );
-            }
-        }
-        let status = status_text(sandbox.tool, sandbox.brush, fps, sandbox.paused);
-        canvas.text(
-            &status,
-            (8, 8),
-            WHITE,
-            layout.status_scale,
-            Some(BLACK),
-            false,
-        );
-        if !self.web {
-            canvas.text(
-                HELP,
-                (8, 12 + 7 * layout.status_scale),
-                DIM,
-                1,
-                Some(BLACK),
-                false,
-            );
-        }
-        let (width, height) = layout.size;
-        let world_height = layout.world_size.1;
-        canvas.fill_rect(
-            Rect::new(0, world_height, width, height - world_height),
-            BAR_BACKGROUND,
-        );
-        for button in &layout.toolbar {
-            let active = tool_for(button.action) == Some(sandbox.tool)
-                || (button.action == "pause" && sandbox.paused);
-            let label = if sandbox.paused && button.action == "pause" {
-                "PLAY"
-            } else {
-                button.label
-            };
-            canvas.fill_rect(button.rect, if active { BUTTON_ACTIVE } else { BUTTON });
-            canvas.outline(
-                button.rect,
-                if active { GOLD } else { MUTED },
-                if active { 2 } else { 1 },
-            );
-            let center = (
-                button.rect.x + button.rect.w / 2,
-                button.rect.y + button.rect.h / 2,
-            );
-            canvas.text(label, center, WHITE, layout.label_scale, None, true);
-        }
-    }
 }
 
+mod draw;
 #[cfg(test)]
 mod tests;
