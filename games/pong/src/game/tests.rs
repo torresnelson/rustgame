@@ -1,7 +1,11 @@
 //! Screen and input tests for the pong port.
 
 use super::*;
-use pong_core::{PLAYER_HEIGHT, PLAYER_WIDTH};
+use pong_core::computer::MAX_LEVEL;
+use pong_core::{MAX_SCORE, PLAYER_HEIGHT, PLAYER_WIDTH, RADIUS};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 fn game() -> Game {
     Game::new(false, 1)
@@ -214,10 +218,11 @@ fn the_menu_button_shows_on_the_pause_screen_once_touched() {
     let mut game = playing(true);
     game.state = State::Paused;
     game.draw(&mut canvas);
-    assert_eq!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(BLACK));
+    assert_ne!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(WHITE));
     game.touch_seen = true;
     game.draw(&mut canvas);
-    assert_eq!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(FADE_60));
+    // The button's white frame.
+    assert_eq!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(WHITE));
     // Without a touch screen the spot is not a button.
     let mut game = playing(true);
     step(&mut game, &[key(Key::Space)]);
@@ -239,15 +244,16 @@ fn portrait_turns_the_field_with_player_one_at_the_bottom() {
             assert_eq!(screen.get(sx, sy), field.get(fx, fy), "({sx}, {sy})");
         }
     }
-    // Player 1 (white, field left) at the bottom, player 2 (blue) at the top.
+    // Player 1 (blue, field left) at the bottom, player 2 (red) at the top.
     let (left, right) = (rect(game.player1.bar), rect(game.player2.bar));
-    let bottom = PORTRAIT.1 - 1 - (left.x + 1);
+    let bottom = PORTRAIT.1 - 1 - (left.x + 4);
     assert!(bottom > PORTRAIT.1 - PLAYER_WIDTH as i32);
-    assert_eq!(screen.get(left.y + 1, bottom), Some(WHITE));
-    assert_eq!(
-        screen.get(right.y + 1, PORTRAIT.1 - 1 - (right.x + 1)),
-        Some(BLUE)
-    );
+    let blue = screen.get(left.y + 20, bottom).unwrap();
+    assert!(crate::palette::PLAYER1.contains(&blue));
+    let red = screen
+        .get(right.y + 20, PORTRAIT.1 - 1 - (right.x + 4))
+        .unwrap();
+    assert!(crate::palette::PLAYER2.contains(&red));
     // The bottom half of the phone is player 1's, the top player 2's, and a
     // finger sliding right moves the paddle down the field (right on screen).
     let (bottom_left, bottom_right) = (portrait_to_field((50, 780)), portrait_to_field((400, 780)));
@@ -342,17 +348,20 @@ fn the_field_shows_paddles_ball_and_line() {
     let mut game = playing(true);
     game.ball = Ball::new(Vec2::new(200.0, 300.0), Vec2::new(1.0, 0.0));
     game.draw(&mut canvas);
-    assert_eq!(canvas.get(200, 300), Some(RED));
-    assert_eq!(canvas.get(WIDTH / 2, HEIGHT - 1), Some(WHITE));
+    let shows = |x: i32, y: i32, colors: crate::palette::Palette| {
+        colors.contains(&canvas.get(x, y).unwrap())
+    };
+    assert!(shows(200, 300, crate::palette::BALL));
+    assert!((HEIGHT - 60..HEIGHT).any(|y| shows(WIDTH / 2, y, crate::palette::NET)));
     let (left, right) = (rect(game.player1.bar), rect(game.player2.bar));
-    assert_eq!(canvas.get(left.x + 1, left.y + 1), Some(WHITE));
-    assert_eq!(canvas.get(right.x + 1, right.y + 1), Some(BLUE));
+    assert!(shows(left.x + 4, left.y + 20, crate::palette::PLAYER1));
+    assert!(shows(right.x + 4, right.y + 20, crate::palette::PLAYER2));
     // No pause button until the screen is touched.
     let pause = rect(PAUSE_BUTTON);
-    assert_eq!(canvas.get(pause.x, pause.y), Some(BLACK));
+    assert_ne!(canvas.get(pause.x, pause.y), Some(WHITE));
     game.touch_seen = true;
     game.draw(&mut canvas);
-    assert_eq!(canvas.get(pause.x, pause.y), Some(FADE_30));
+    assert_eq!(canvas.get(pause.x, pause.y), Some(WHITE));
 }
 
 #[test]
@@ -384,4 +393,149 @@ fn a_game_started_from_the_menu_begins_with_a_fresh_serve() {
     assert_eq!(game.ball, Ball::serve(), "the old rally does not go on");
     assert_eq!(game.player1.bar, Player::left().bar);
     assert_eq!(game.player2.bar, Player::right().bar);
+}
+
+/// Screenshots of every screen in both layouts (the portrait one is the
+/// field turned), written only when `RUSTGAME_SHOTS` names a folder (see
+/// the `rustgame-pixel-art` skill's `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("pong") else {
+        return;
+    };
+    let shot = |game: &Game, screen: &str| {
+        let mut field = Canvas::new(WIDTH, HEIGHT);
+        game.draw(&mut field);
+        shots.save(&format!("landscape-{screen}"), &field);
+        let mut turned = Canvas::new(PORTRAIT.0, PORTRAIT.1);
+        turn_into(&field, &mut turned);
+        shots.save(&format!("portrait-{screen}"), &turned);
+    };
+    let mut game = game();
+    shot(&game, "menu");
+    game.touch_seen = true;
+    shot(&game, "menu-touch");
+    game.touch_seen = false;
+    step(&mut game, &[key(Key::One)]);
+    for _ in 0..40 {
+        step(&mut game, &[]);
+    }
+    game.player1.score = 4;
+    game.player2.score = 7;
+    game.player1.match_score = 1;
+    shot(&game, "playing");
+    game.touch_seen = true;
+    step(&mut game, &[key(Key::Space)]);
+    game.frames = 31;
+    shot(&game, "paused");
+    game.state = State::MatchOver;
+    shot(&game, "match-over");
+    game.state = State::GameOver;
+    game.player2.match_score = TOTAL_MATCHES;
+    game.touch_seen = false;
+    shot(&game, "over");
+    game.player1.match_score = TOTAL_MATCHES;
+    game.touch_seen = true;
+    shot(&game, "over-touch");
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in crate::palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    for logo in [crate::palette::LOGO, crate::palette::WINNER] {
+        assert!(logo.rows.iter().all(|&c| is_master(c)));
+        assert!(is_master(logo.outline) && is_master(logo.shadow));
+    }
+    for color in [BLACK, WHITE, GRAY, YELLOW, GREEN] {
+        assert!(is_master(color), "{color:?}");
+    }
+}
+
+#[test]
+fn sprites_match_their_hit_boxes() {
+    use crate::sprites::{BALL as BALL_ART, BAT_BOTTOM, BAT_MID, BAT_TOP};
+    // The hit boxes themselves are unchanged.
+    assert_eq!((PLAYER_WIDTH, PLAYER_HEIGHT, RADIUS), (10.0, 100.0, 10.0));
+    let (top, mid, bottom) = (
+        Sprite::new(&BAT_TOP).size(),
+        Sprite::new(&BAT_MID).size(),
+        Sprite::new(&BAT_BOTTOM).size(),
+    );
+    assert_eq!((top.0, mid.0, bottom.0), (10, 10, 10));
+    assert_eq!(top.1 + 10 * mid.1 + bottom.1, PLAYER_HEIGHT as i32);
+    assert_eq!(Sprite::new(&BALL_ART[0]).size(), (20, 20));
+    // A bat is drawn exactly over its paddle.
+    let mut canvas = Canvas::new(WIDTH, HEIGHT);
+    let game = playing(true);
+    game.draw(&mut canvas);
+    let left = rect(game.player1.bar);
+    let bat = |x: i32, y: i32| crate::palette::PLAYER1.contains(&canvas.get(x, y).unwrap());
+    assert!(bat(left.x + 4, left.y + 20) && bat(left.x + 4, left.y + 80));
+    assert!(!bat(left.x + 4, left.y - 3) && !bat(left.x + 4, left.y + 103));
+}
+
+#[test]
+fn a_bounce_sparks_and_a_point_blasts() {
+    let mut game = playing(true);
+    // The ball about to hit player 1's bat.
+    let bar = game.player1.bar;
+    game.ball = Ball::new(
+        Vec2::new(bar.x + bar.w + RADIUS - 1.0, bar.y + bar.h / 2.0),
+        Vec2::new(-5.0, 0.0),
+    );
+    step(&mut game, &[]);
+    assert!(game.ball.speed.x > 0.0);
+    assert!(
+        game.effects
+            .iter()
+            .any(|(fx, _)| matches!(fx, Fx::Hit(1, ..)))
+    );
+    // A ball past player 1: a point for player 2 and a blast on the left.
+    game.player1.bar.y = 0.0;
+    game.ball = Ball::new(Vec2::new(-30.0, 400.0), Vec2::new(-5.0, 0.0));
+    step(&mut game, &[]);
+    assert_eq!(game.player2.score, 1);
+    assert!(
+        game.effects
+            .iter()
+            .any(|(fx, _)| matches!(fx, Fx::Goal(x, _) if *x < WIDTH / 2))
+    );
+    // A won match names its winner.
+    game.player2.score = MAX_SCORE - 1;
+    game.ball = Ball::new(Vec2::new(-30.0, 400.0), Vec2::new(-5.0, 0.0));
+    step(&mut game, &[]);
+    assert_eq!(game.state, State::MatchOver);
+    assert_eq!(game.match_winner, 2);
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in [
+        "PONG",
+        "PADDLE TENNIS FOR ONE OR TWO",
+        "FIRST TO 10 TAKES A MATCH, 3 MATCHES THE GAME",
+        "SPACE TO CONTINUE.",
+        "M: MAIN MENU",
+        "MATCH TO COMPUTER",
+        "PLAYER 1 WINS",
+        "LEVEL 5 / 5",
+        "P1",
+        "CPU",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
 }
