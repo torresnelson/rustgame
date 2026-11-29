@@ -2,20 +2,10 @@
 //! with no engine code: input goes in as [`Event`]s, frames come out on a
 //! [`Canvas`].
 
-use life::{CATALOGUE, Cells, Pattern, build, cell_at, next_generation, toggle};
+use life::{CATALOGUE, Cell, Cells, Pattern, build, cell_at, next_generation, toggle};
 use pixelfont::Rect;
-use sandbox_ui::{Canvas, Rgb};
+use sandbox_ui::Canvas;
 use touch::{Button, button_at, button_row};
-
-pub const BACKGROUND: Rgb = (10, 10, 14);
-pub const DEAD_CELL: Rgb = (24, 24, 30);
-pub const ALIVE_CELL: Rgb = (195, 195, 195);
-pub const HIGHLIGHT: Rgb = (40, 40, 70);
-pub const ACCENT: Rgb = (120, 200, 255);
-pub const GOLD: Rgb = (248, 184, 0);
-pub const TEXT: Rgb = (230, 230, 230);
-pub const MUTED: Rgb = (130, 130, 150);
-pub const SHADOW: Rgb = (20, 40, 70);
 
 pub const AMOUNT: i32 = 50;
 pub const SIZE: i32 = 12;
@@ -154,8 +144,77 @@ pub struct Board {
     pub generation: u32,
     pub running: bool,
     pub speed: usize,
+    /// How each cell looks, kept in step with `cells` (drawing only).
+    pub ages: Ages,
     last_step_ms: u64,
     step_once: bool,
+}
+
+/// Generations a cell keeps an afterglow after it dies.
+pub const AFTERGLOW: i8 = 2;
+
+/// One byte per board cell (row by row) for drawing: a positive age is
+/// the generations a live cell has lived (1: born this generation), a
+/// negative one the afterglow left after it died, 0 a dark cell. The
+/// rules stay in `life`; this only remembers what to draw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ages(Vec<i8>);
+
+/// The age of a cell after a generation, from its age before and
+/// whether it is alive now.
+pub fn next_age(age: i8, alive: bool) -> i8 {
+    match (alive, age) {
+        (true, a) if a > 0 => a.saturating_add(1),
+        (true, _) => 1,
+        (false, a) if a > 0 => -AFTERGLOW,
+        (false, a) => (a + 1).min(0),
+    }
+}
+
+impl Ages {
+    /// A board of cells that have lived a while (a loaded pattern).
+    pub fn settled(cells: &Cells) -> Self {
+        let mut ages = Self(vec![0; (AMOUNT * AMOUNT) as usize]);
+        for &cell in cells {
+            ages.0[Self::index(cell)] = 2;
+        }
+        ages
+    }
+
+    fn index((row, column): Cell) -> usize {
+        (row * AMOUNT + column) as usize
+    }
+
+    #[cfg(test)]
+    pub fn get(&self, cell: Cell) -> i8 {
+        self.0[Self::index(cell)]
+    }
+
+    /// One generation on: `cells` is the board after it.
+    pub fn advance(&mut self, cells: &Cells) {
+        for (i, age) in self.0.iter_mut().enumerate() {
+            let cell = (i as i32 / AMOUNT, i as i32 % AMOUNT);
+            *age = next_age(*age, cells.contains(&cell));
+        }
+    }
+
+    /// A cell toggled by hand: born now, or gone without a glow.
+    pub fn set(&mut self, cell: Cell, alive: bool) {
+        self.0[Self::index(cell)] = if alive { 1 } else { 0 };
+    }
+
+    pub fn clear(&mut self) {
+        self.0.fill(0);
+    }
+
+    /// Every cell that shows (alive or glowing) with its age.
+    pub fn lit(&self) -> impl Iterator<Item = (Cell, i8)> + '_ {
+        self.0
+            .iter()
+            .enumerate()
+            .filter(|&(_, &age)| age != 0)
+            .map(|(i, &age)| ((i as i32 / AMOUNT, i as i32 % AMOUNT), age))
+    }
 }
 
 #[derive(Debug)]
@@ -168,6 +227,8 @@ pub struct Game {
     pub screen: Screen,
     /// The browser has nothing to quit to and shows touch hints.
     pub web: bool,
+    /// App time of the last update, for animation.
+    pub now_ms: u64,
     rng: fastrand::Rng,
 }
 
@@ -213,49 +274,12 @@ pub fn menu_index_at((x, y): (i32, i32)) -> Option<usize> {
     (in_list && (0..CATALOGUE.len() as i32).contains(&index)).then_some(index as usize)
 }
 
-fn center(rect: Rect) -> (i32, i32) {
-    (rect.x + rect.w / 2, rect.y + rect.h / 2)
-}
-
-fn draw_button(canvas: &mut Canvas, button: &Button, label: &str, scale: i32, color: Rgb) {
-    canvas.fill_rect(button.rect, HIGHLIGHT);
-    canvas.outline(button.rect, MUTED, 1);
-    canvas.text(label, center(button.rect), color, scale, None, true);
-}
-
-fn draw_preview(canvas: &mut Canvas, pattern: &Pattern) {
-    canvas.fill_rect(PREVIEW, DEAD_CELL);
-    canvas.outline(PREVIEW, MUTED, 1);
-    let cells = pattern.cells();
-    if cells.is_empty() {
-        let label = if pattern.kind == "random" {
-            "RANDOM"
-        } else {
-            "EMPTY"
-        };
-        canvas.text(label, center(PREVIEW), MUTED, 2, None, true);
-        return;
-    }
-    let (height, width) = pattern.size();
-    let cell = ((PREVIEW.w - 20).div_euclid(height.max(width))).clamp(2, 20);
-    let (cx, cy) = center(PREVIEW);
-    let (left, top) = (
-        cx - (width * cell).div_euclid(2),
-        cy - (height * cell).div_euclid(2),
-    );
-    for (r, c) in cells {
-        canvas.fill_rect(
-            Rect::new(left + c * cell, top + r * cell, cell - 1, cell - 1),
-            ALIVE_CELL,
-        );
-    }
-}
-
 impl Game {
     pub fn new(web: bool, seed: u64) -> Self {
         Self {
             screen: Screen::Picker { selected: 0 },
             web,
+            now_ms: 0,
             rng: fastrand::Rng::with_seed(seed),
         }
     }
@@ -264,6 +288,7 @@ impl Game {
         let cells = build(CATALOGUE[pattern], AMOUNT, AMOUNT, &mut self.rng);
         self.screen = Screen::Board(Board {
             pattern,
+            ages: Ages::settled(&cells),
             cells,
             generation: 0,
             running: false,
@@ -321,6 +346,7 @@ impl Game {
                             && let Some(cell) = cell_at(pos.0, pos.1, SIZE, GAP, AMOUNT)
                         {
                             board.cells = toggle(&board.cells, cell);
+                            board.ages.set(cell, board.cells.contains(&cell));
                         }
                         action
                     }
@@ -337,6 +363,7 @@ impl Game {
                     }
                     Some("clear") => {
                         board.cells.clear();
+                        board.ages.clear();
                         board.generation = 0;
                         board.running = false;
                     }
@@ -354,6 +381,7 @@ impl Game {
 
     /// Advance the board when a generation is due (`now_ms`: app time).
     pub fn update(&mut self, now_ms: u64) {
+        self.now_ms = now_ms;
         let Screen::Board(board) = &mut self.screen else {
             return;
         };
@@ -361,6 +389,7 @@ impl Game {
         let due = board.running && now_ms.saturating_sub(board.last_step_ms) >= interval;
         if due || board.step_once {
             board.cells = next_generation(&board.cells, AMOUNT, AMOUNT);
+            board.ages.advance(&board.cells);
             board.generation += 1;
             // Keep to the clock: a step that lands a frame late does not
             // push the next one later. Too far behind (a stalled tab, or a
@@ -374,107 +403,8 @@ impl Game {
             board.running = board.running && !board.cells.is_empty();
         }
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        match &self.screen {
-            Screen::Picker { selected } => self.draw_menu(canvas, layout, *selected),
-            Screen::Board(board) => self.draw_board(canvas, layout, board),
-        }
-    }
-
-    fn draw_menu(&self, canvas: &mut Canvas, layout: &Layout, selected: usize) {
-        canvas.fill(BACKGROUND);
-        canvas.text("GAME OF LIFE", (20, 18), ACCENT, 4, Some(SHADOW), false);
-        let hint = if self.web {
-            "TAP A PATTERN, THEN START"
-        } else {
-            "UP/DOWN + ENTER, OR CLICK"
-        };
-        canvas.text(hint, (20, 60), MUTED, 2, None, false);
-        for (i, pattern) in CATALOGUE.iter().enumerate() {
-            let y = MENU_TOP + i as i32 * MENU_ROW;
-            if i == selected {
-                canvas.fill_rect(
-                    Rect::new(12, y - 9, PREVIEW.x - 20, MENU_ROW - 2),
-                    HIGHLIGHT,
-                );
-                canvas.text(">", (16, y), GOLD, 2, None, false);
-            }
-            let color = if i == selected { TEXT } else { MUTED };
-            canvas.text(pattern.name, (32, y), color, 2, None, false);
-            canvas.text(pattern.kind, (300, y + 4), MUTED, 1, None, false);
-        }
-        let pattern = CATALOGUE[selected];
-        draw_preview(canvas, pattern);
-        for (i, line) in wrap(pattern.description, DESCRIPTION_CHARS)
-            .iter()
-            .enumerate()
-        {
-            let y = PREVIEW.y + PREVIEW.h + 16 + i as i32 * DESCRIPTION_ROW;
-            canvas.text(line, (PREVIEW.x, y), TEXT, 2, None, false);
-        }
-        draw_button(
-            canvas,
-            &layout.start,
-            layout.start.label,
-            layout.label_scale,
-            GOLD,
-        );
-    }
-
-    fn draw_board(&self, canvas: &mut Canvas, layout: &Layout, board: &Board) {
-        canvas.fill(BACKGROUND);
-        for row in 0..AMOUNT {
-            for column in 0..AMOUNT {
-                let color = if board.cells.contains(&(row, column)) {
-                    ALIVE_CELL
-                } else {
-                    DEAD_CELL
-                };
-                canvas.fill_rect(
-                    Rect::new(column * (SIZE + GAP), row * (SIZE + GAP), SIZE, SIZE),
-                    color,
-                );
-            }
-        }
-        let status = status_text(
-            board.generation,
-            board.cells.len(),
-            SPEEDS[board.speed],
-            board.running,
-        );
-        canvas.text(&status, (8, BOARD_SIZE + 11), TEXT, 2, None, false);
-        let hint = if self.web { "" } else { "SPC N +/- R C ESC" };
-        let name = CATALOGUE[board.pattern].name;
-        let width = pixelfont::text_size(hint, 1)
-            .0
-            .max(pixelfont::text_size(name, 1).0);
-        canvas.text(
-            name,
-            (BOARD_SIZE - 8 - width, BOARD_SIZE + 8),
-            ACCENT,
-            1,
-            None,
-            false,
-        );
-        canvas.text(
-            hint,
-            (BOARD_SIZE - 8 - width, BOARD_SIZE + 21),
-            MUTED,
-            1,
-            None,
-            false,
-        );
-        for button in &layout.buttons {
-            let label = if board.running && button.action == "run" {
-                "PAUSE"
-            } else {
-                button.label
-            };
-            draw_button(canvas, button, label, layout.label_scale, TEXT);
-        }
-    }
 }
 
+mod draw;
 #[cfg(test)]
 mod tests;

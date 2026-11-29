@@ -329,7 +329,8 @@ chunky explosions, banners and graded title logos. The style guide every
 restyle follows is the `rustgame-pixel-art` project skill
 (`.claude/skills/rustgame-pixel-art/SKILL.md`); Skyfire is its worked
 example; Pinball, Bricks, Pong and Snake follow it (plan:
-`plans/claude/restyle-arcade1.md`). To look at a game's screens without
+`plans/claude/restyle-arcade1.md`), and so does Game of Life
+(`plans/claude/restyle-life.md`). To look at a game's screens without
 a display, render them to PNG (the game needs a `screenshots` test;
 every restyled game has one):
 
