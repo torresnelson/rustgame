@@ -112,3 +112,16 @@ fn reaching_2048_is_the_goal() {
     assert!(puzzle.reached_goal());
     assert_eq!(highest(&puzzle.board), GOAL);
 }
+
+#[test]
+fn merges_marks_where_merged_tiles_land() {
+    let board = [[1, 1, 2, 2], [3, 0, 3, 0], [1, 2, 3, 4], [0; 4]];
+    assert_eq!(merges(&board, Direction::Left), [(0, 0), (0, 1), (1, 0)]);
+    assert_eq!(merges(&board, Direction::Right), [(0, 3), (0, 2), (1, 3)]);
+    assert_eq!(merges(&board, Direction::Up), [(1, 2)]);
+    assert_eq!(merges(&[[0; 4]; 4], Direction::Up), []);
+    // Every merge is one tile fewer after the slide.
+    let (slid, _) = slide(&board, Direction::Left);
+    let count = |b: &Board| b.iter().flatten().filter(|&&t| t != 0).count();
+    assert_eq!(count(&board) - count(&slid), 3);
+}

@@ -2,36 +2,27 @@
 //! moves left. `main.rs` feeds it input events and the clock and shows what
 //! [`Game::draw`] paints.
 
-use merge_core::{Direction, Puzzle, SIZE, value};
+use merge_core::{Direction, Puzzle, SIZE, merges, value};
 use pixelfont::Rect;
-use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, WHITE, center, centered, draw_box, draw_button, draw_tile, label, shade,
-    title,
-};
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::pixel::palette::{BLACK, LAVENDER, WHITE};
+use sandbox_ui::pixel::{Dither, Look, Sprite, dither, fill, frame, logo, outlined};
+use sandbox_ui::widgets::{DIM, GOLD, center, centered, draw_box, draw_button, label};
+use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, SWIPE_DISTANCE, Swipe, button_at, swipe};
+
+use crate::palette::{self, Palette};
+use crate::sprites;
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "merge.best";
 /// Space between tiles.
 pub const GAP: i32 = 8;
-/// A new tile grows in over this long.
+/// A new tile grows in, and a merged one pops, over this long.
 pub const POP_MS: u64 = 120;
-
-/// One colour per tile, 2 to 2048, from the NES palette; bigger tiles are white.
-const TILE_COLORS: [Rgb; 11] = [
-    (0, 88, 248),
-    (0, 168, 0),
-    (216, 40, 0),
-    (136, 20, 176),
-    (0, 136, 136),
-    (228, 92, 16),
-    (168, 0, 32),
-    (88, 148, 0),
-    (248, 120, 88),
-    (60, 188, 252),
-    (248, 184, 0),
-];
+/// How far a merged tile swells past its slot while it pops.
+const SWELL: i32 = 3;
+/// Width of the board's raised frame.
+const FRAME: i32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -81,6 +72,8 @@ pub struct Layout {
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
+    /// The box round the help and the tile ramp.
+    pub panel: Rect,
 }
 
 impl Layout {
@@ -107,7 +100,8 @@ pub fn landscape() -> Layout {
         stat_boxes: [Rect::new(358, 64, 112, 44), Rect::new(358, 124, 112, 44)],
         buttons: vec![Button::new("new", "NEW", Rect::new(358, 300, 112, 40))],
         help: &["ARROWS: SLIDE", "SWIPE: SLIDE", "N: NEW GAME", "GOAL: 2048"],
-        help_pos: (362, 188),
+        help_pos: (366, 194),
+        panel: Rect::new(358, 182, 112, 106),
     }
 }
 
@@ -124,6 +118,7 @@ pub fn portrait() -> Layout {
             "MAKE A 2048!",
         ],
         help_pos: (30, 530),
+        panel: Rect::new(12, 512, 336, 112),
     }
 }
 
@@ -136,12 +131,12 @@ fn direction(swipe: Swipe) -> Direction {
     }
 }
 
-/// Tile colour for an exponent.
-pub fn tile_color(exponent: u8) -> Rgb {
-    TILE_COLORS
+/// A tile's colours for an exponent.
+pub fn tile_palette(exponent: u8) -> Palette {
+    palette::TILES
         .get(usize::from(exponent).wrapping_sub(1))
         .copied()
-        .unwrap_or(WHITE)
+        .unwrap_or(palette::BEYOND)
 }
 
 /// Biggest pixel font scale that fits `text` in a tile `size` wide.
@@ -170,6 +165,8 @@ pub struct Game {
     rng: fastrand::Rng,
     now_ms: u64,
     moved_ms: u64,
+    /// Cells holding a tile merged by the last slide (they pop).
+    merged: Vec<(usize, usize)>,
     presses: Vec<Press>,
 }
 
@@ -185,6 +182,7 @@ impl Game {
             rng,
             now_ms: 0,
             moved_ms: 0,
+            merged: Vec::new(),
             presses: Vec::new(),
         }
     }
@@ -264,6 +262,7 @@ impl Game {
         self.phase = Phase::Playing;
         self.kept_going = false;
         self.moved_ms = self.now_ms;
+        self.merged.clear();
     }
 
     fn slide(&mut self, direction: Direction) -> Outcome {
@@ -272,9 +271,11 @@ impl Game {
             Phase::Goal => self.keep_going(),
             Phase::Playing => {}
         }
+        let merged = merges(&self.puzzle.board, direction);
         if !self.puzzle.play(direction, &mut self.rng) {
             return Outcome::Continue;
         }
+        self.merged = merged;
         self.moved_ms = self.now_ms;
         if self.puzzle.reached_goal() && !self.kept_going {
             self.phase = Phase::Goal;
@@ -289,8 +290,19 @@ impl Game {
     }
 
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        title(canvas, "MERGE", layout.title_pos, GOLD, 3);
+        let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
+        backdrop(canvas, whole);
+        let (x, y) = layout.title_pos;
+        logo(canvas, "MERGE", (x, y - 11), 3, &palette::LOGO, whole);
+        outlined(
+            canvas,
+            "SLIDE + MERGE",
+            (x, y + 21),
+            LAVENDER,
+            BLACK,
+            1,
+            whole,
+        );
         let stats = [("SCORE", self.puzzle.score), ("BEST", self.best)];
         for (rect, (name, number)) in layout.stat_boxes.iter().zip(stats) {
             draw_box(canvas, *rect, Some(name));
@@ -299,10 +311,7 @@ impl Game {
             let scale = if text.len() > 6 { 1 } else { 2 };
             centered(canvas, &text, (x, y + 2), WHITE, scale);
         }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 16), DIM, 1);
-        }
+        self.draw_panel(canvas, layout);
         for button in &layout.buttons {
             draw_button(canvas, button, WHITE);
         }
@@ -310,47 +319,76 @@ impl Game {
         self.draw_message(canvas, layout);
     }
 
+    /// The help in a box, with the ramp of tile colours under it.
+    fn draw_panel(&self, canvas: &mut Canvas, layout: &Layout) {
+        let panel = layout.panel;
+        draw_box(canvas, panel, Some("HOW TO"));
+        for (i, line) in layout.help.iter().enumerate() {
+            let (x, y) = layout.help_pos;
+            label(canvas, line, (x, y + i as i32 * 16), DIM, 1);
+        }
+        let count = palette::TILES.len() as i32;
+        let pitch = ((panel.w - 16) / count).min(18);
+        let left = panel.x + (panel.w - pitch * count) / 2 + 1;
+        let top = panel.y + panel.h - 8 - pitch;
+        for (i, colors) in palette::TILES.iter().enumerate() {
+            let swatch = Rect::new(left + i as i32 * pitch, top, pitch - 2, pitch - 2);
+            draw_tile(canvas, swatch, colors, panel);
+        }
+    }
+
     fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
         let board = layout.board;
-        draw_box(canvas, board, None);
-        canvas.fill_rect(
-            Rect::new(board.x + 4, board.y + 4, board.w - 8, board.h - 8),
-            BACKGROUND,
+        raised_frame(canvas, board, &palette::FRAME);
+        let tray = inset(board, FRAME);
+        fill(canvas, tray, board, palette::TRAY[1]);
+        dither(
+            canvas,
+            Rect::new(tray.x, tray.y, tray.w, 2),
+            Dither::Half,
+            BLACK,
+            tray,
         );
-        let popping = self.now_ms < self.moved_ms + POP_MS;
         for row in 0..SIZE {
             for column in 0..SIZE {
-                let rect = layout.tile_rect(row, column);
+                draw_slot(canvas, layout.tile_rect(row, column));
+            }
+        }
+        let elapsed = self.now_ms.saturating_sub(self.moved_ms);
+        let popping = elapsed < POP_MS;
+        let mut sparks = Vec::new();
+        for row in 0..SIZE {
+            for column in 0..SIZE {
                 let exponent = self.puzzle.board[row][column];
                 if exponent == 0 {
-                    canvas.fill_rect(rect, shade(BACKGROUND, 0.12));
                     continue;
                 }
-                let rect = if popping && self.puzzle.spawned == Some((row, column)) {
-                    let inset = rect.w / 4;
-                    Rect::new(
-                        rect.x + inset,
-                        rect.y + inset,
-                        rect.w - 2 * inset,
-                        rect.h - 2 * inset,
-                    )
-                } else {
-                    rect
-                };
-                let color = tile_color(exponent);
-                draw_tile(canvas, rect, color);
+                let mut rect = layout.tile_rect(row, column);
+                if popping && self.puzzle.spawned == Some((row, column)) {
+                    // Grows in from half its size.
+                    let shrink = (rect.w / 4) as u64 * (POP_MS - elapsed) / POP_MS;
+                    rect = inset(rect, shrink as i32);
+                } else if popping && self.merged.contains(&(row, column)) {
+                    rect = inset(rect, -SWELL);
+                    sparks.push(rect);
+                }
+                draw_tile(canvas, rect, &tile_palette(exponent), board);
                 let text = value(exponent).to_string();
                 let scale = number_scale(&text, rect.w);
-                let ink = if color == WHITE { BLACK } else { WHITE };
-                let area = canvas.text(
-                    &text,
-                    center(rect),
-                    ink,
-                    scale,
-                    Some(shade(color, -0.6)),
-                    true,
-                );
+                let area = outlined(canvas, &text, center(rect), WHITE, BLACK, scale, board);
                 debug_assert!(area.w <= rect.w, "{text} overflows its tile");
+            }
+        }
+        let spark = Sprite::new(&sprites::SPARK[frame(elapsed, POP_MS / 2, 2)]);
+        for rect in sparks {
+            let corners = [
+                (rect.x, rect.y),
+                (rect.x + rect.w, rect.y),
+                (rect.x, rect.y + rect.h),
+                (rect.x + rect.w, rect.y + rect.h),
+            ];
+            for at in corners {
+                spark.draw_centered(canvas, at, &palette::SPARK, Look::scaled(2), board);
             }
         }
     }
@@ -362,11 +400,117 @@ impl Game {
             Phase::Over => [("NO MOVES LEFT", GOLD), ("TAP NEW TO RETRY", WHITE)],
         };
         let board = layout.board;
+        let tray = inset(board, FRAME);
+        dither(canvas, tray, Dither::Half, BLACK, tray);
         let rect = Rect::new(board.x + 12, board.y + board.h / 2 - 34, board.w - 24, 68);
         draw_box(canvas, rect, None);
         let (x, y) = center(rect);
         centered(canvas, lines[0].0, (x, y - 12), lines[0].1, 2);
         centered(canvas, lines[1].0, (x, y + 14), lines[1].1, 2);
+    }
+}
+
+/// `rect` shrunk by `by` on every side (grown when `by` is negative).
+fn inset(rect: Rect, by: i32) -> Rect {
+    Rect::new(rect.x + by, rect.y + by, rect.w - 2 * by, rect.h - 2 * by)
+}
+
+/// The diamond backdrop, tiled over `area` from its top-left.
+fn backdrop(canvas: &mut Canvas, area: Rect) {
+    let art = Sprite::new(&sprites::BACKDROP);
+    let (w, h) = art.size();
+    for y in (area.y..area.y + area.h).step_by(h as usize) {
+        for x in (area.x..area.x + area.w).step_by(w as usize) {
+            art.draw(canvas, (x, y), &palette::BACKDROP, area);
+        }
+    }
+}
+
+/// A raised frame [`FRAME`] pixels wide round the edge of `rect`: lit top
+/// and left, shaded bottom and right, and a groove where the tray sinks.
+fn raised_frame(canvas: &mut Canvas, rect: Rect, colors: &Palette) {
+    let r = rect;
+    fill(canvas, r, r, colors[1]);
+    fill(canvas, Rect::new(r.x, r.y, r.w, 2), r, colors[2]);
+    fill(canvas, Rect::new(r.x, r.y, 2, r.h), r, colors[2]);
+    fill(canvas, Rect::new(r.x, r.y + r.h - 2, r.w, 2), r, colors[0]);
+    fill(canvas, Rect::new(r.x + r.w - 2, r.y, 2, r.h), r, colors[0]);
+    let groove = inset(r, FRAME - 1);
+    fill(canvas, groove, r, colors[0]);
+    let bottom = Rect::new(groove.x, groove.y + groove.h - 1, groove.w, 1);
+    fill(canvas, bottom, r, colors[2]);
+    let right = Rect::new(groove.x + groove.w - 1, groove.y, 1, groove.h);
+    fill(canvas, right, r, colors[2]);
+}
+
+/// An empty slot sunk into the tray: shadow on its top and left edges.
+fn draw_slot(canvas: &mut Canvas, r: Rect) {
+    fill(canvas, r, r, palette::TRAY[0]);
+    fill(canvas, Rect::new(r.x, r.y, r.w, 1), r, BLACK);
+    fill(canvas, Rect::new(r.x, r.y, 1, r.h), r, BLACK);
+    fill(
+        canvas,
+        Rect::new(r.x + 1, r.y + r.h - 1, r.w - 1, 1),
+        r,
+        palette::TRAY[2],
+    );
+    fill(
+        canvas,
+        Rect::new(r.x + r.w - 1, r.y + 1, 1, r.h - 1),
+        r,
+        palette::TRAY[2],
+    );
+}
+
+/// A chunky tile in `colors`, clipped to `area`: a drop shadow, clipped
+/// corners, lit top and left, shaded bottom and right, a white glint.
+pub fn draw_tile(canvas: &mut Canvas, r: Rect, colors: &Palette, area: Rect) {
+    let k = (r.w / 16).clamp(1, 4);
+    let drop = k.min(2);
+    fill(
+        canvas,
+        Rect::new(r.x + drop, r.y + drop, r.w, r.h),
+        area,
+        BLACK,
+    );
+    let rows = Rect::new(r.x + 1, r.y, r.w - 2, r.h);
+    let columns = Rect::new(r.x, r.y + 1, r.w, r.h - 2);
+    fill(canvas, rows, area, colors[1]);
+    fill(canvas, columns, area, colors[1]);
+    fill(canvas, Rect::new(rows.x, r.y, rows.w, k), area, colors[2]);
+    fill(
+        canvas,
+        Rect::new(r.x, columns.y, k, columns.h),
+        area,
+        colors[2],
+    );
+    let (right, bottom) = (r.x + r.w - k, r.y + r.h - k);
+    fill(
+        canvas,
+        Rect::new(rows.x, bottom, rows.w, k),
+        area,
+        colors[0],
+    );
+    fill(
+        canvas,
+        Rect::new(right, columns.y, k, columns.h),
+        area,
+        colors[0],
+    );
+    if r.w >= 16 {
+        let thin = (k / 2).max(1);
+        fill(
+            canvas,
+            Rect::new(r.x + 2, r.y + 1, 2 * k, thin),
+            area,
+            WHITE,
+        );
+        fill(
+            canvas,
+            Rect::new(r.x + 1, r.y + 2, thin, 2 * k),
+            area,
+            WHITE,
+        );
     }
 }
 
