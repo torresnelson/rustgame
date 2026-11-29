@@ -61,6 +61,11 @@ https://torresnelson.github.io/rustgame/
   it off the edge sweeps it away; each crossing has a timer. Filling every
   slot clears the level and the next is faster. Three hoppers a game,
   with sound.
+- **Flap**: a one-button game. Gravity pulls a small bat down and each
+  press flaps it up; fly it through the gaps between stone columns without
+  touching the stone, the roof or the ground. A point per column; the gaps
+  narrow and the columns speed up a little with the score, and every gap
+  is reachable from the one before. With sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -72,8 +77,8 @@ Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
-`plans/claude/runner.md`) and Hopper (plan: `plans/claude/hopper.md`) are
-new to this repository, with
+`plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`) and
+Flap (plan: `plans/claude/flap.md`) are new to this repository, with
 their own look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -184,6 +189,11 @@ Four in a Row) like Tetris keeps its table.
   right of the hopper to hop towards the tap (a mouse click does the
   same). Held sideways, `<` and `>` sit left of the field and UP and DOWN
   right of it; held upright, the four sit in a cross under the field.
+- Flap: space, up, W or a mouse click flaps; on a phone a tap anywhere
+  flaps. The bat bobs until the first flap; enter, or p on the ready
+  screen, starts without one. P or the pause button pauses and goes on,
+  s turns the sound off and on, esc quits on the desktop (keeping a new
+  best) and pauses in the browser. Upright is the natural way to hold it.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -213,6 +223,7 @@ crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rul
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
 crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
+crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -236,7 +247,7 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper
+                                     # hopper, flap
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
