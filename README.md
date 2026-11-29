@@ -87,10 +87,11 @@ Four in a Row) like Tetris keeps its table.
   2, a click or a tap. Player one moves with w/s (and the arrows when
   playing alone), player two with the arrows; space pauses, m goes back
   to the menu when paused or after a win, enter asks for a rematch, esc
-  quits on the desktop. On a phone, held sideways and against the
-  computer: the left third of the screen is the paddle controller (top
-  half up, bottom half down), the button at the top centre pauses, and a
-  tap continues.
+  quits on the desktop (pauses in the browser). On a phone, slide a
+  finger up and down to steer: against the computer a finger anywhere
+  steers your paddle; with two players each finger steers the paddle of
+  the half it landed in, both at once. The button on the net pauses, a
+  tap continues and MENU goes back to the menu.
 
 - Snake: arrows or WASD turn, enter starts, space or p pauses, esc ends
   the game. Swipe anywhere to turn and tap to start or go on; held
@@ -158,7 +159,9 @@ Four in a Row) like Tetris keeps its table.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
-desktop, `--portrait` opens that layout. Pong is landscape only.
+desktop, `--portrait` opens that layout. Pong's portrait layout is its
+field turned a quarter turn, so two players can hold the two ends of an
+upright phone: player one at the bottom, player two at the top.
 
 ## Layout
 

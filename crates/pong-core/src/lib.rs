@@ -168,35 +168,60 @@ pub fn menu_select(option: MenuOption, delta: i32) -> MenuOption {
     MenuOption::ALL[(option as i32 + delta).rem_euclid(count) as usize]
 }
 
-/// On-screen touch controls for player 1 (phones and tablets).
+/// The touch screen pause button, top centre on the net.
+pub const PAUSE_BUTTON: FRect = FRect::new(SCREEN_WIDTH / 2.0 - 35.0, 0.0, 70.0, 60.0);
+
+/// A paddle, by the side of the field it plays on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TouchControl {
-    Up,
-    Down,
-    Pause,
+pub enum Side {
+    Left,
+    Right,
 }
 
-/// Screen area of each touch control: the left third of the field is split
-/// into an up and a down half for player 1, and a small pause button sits
-/// top centre.
-pub fn touch_control_rect(control: TouchControl) -> FRect {
-    match control {
-        TouchControl::Up => FRect::new(0.0, 0.0, SCREEN_WIDTH / 3.0, SCREEN_HEIGHT / 2.0),
-        TouchControl::Down => FRect::new(
-            0.0,
-            SCREEN_HEIGHT / 2.0,
-            SCREEN_WIDTH / 3.0,
-            SCREEN_HEIGHT / 2.0,
-        ),
-        TouchControl::Pause => FRect::new(SCREEN_WIDTH / 2.0 - 35.0, 0.0, 70.0, 60.0),
+/// A finger on the screen, in field pixels: where it landed and where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finger {
+    pub start: Vec2,
+    pub at: Vec2,
+}
+
+/// The paddle a finger that landed at `start` steers: alone, the human's
+/// (left) paddle wherever it landed, so edges and the letterbox work too;
+/// with two players, the paddle of the half it landed in. A finger that
+/// landed on the pause button steers nothing.
+pub fn touch_side(start: Vec2, two_players: bool) -> Option<Side> {
+    if PAUSE_BUTTON.contains(start) {
+        None
+    } else if two_players && start.x >= SCREEN_WIDTH / 2.0 {
+        Some(Side::Right)
+    } else {
+        Some(Side::Left)
     }
 }
 
-/// Which touch control a point on the screen presses, if any.
-pub fn touch_control_at(point: Vec2) -> Option<TouchControl> {
-    [TouchControl::Pause, TouchControl::Up, TouchControl::Down]
-        .into_iter()
-        .find(|&control| touch_control_rect(control).contains(point))
+/// The `y` each paddle's centre is steered to, as `[left, right]`: the
+/// height of the latest finger (last in `fingers`) on that paddle's side.
+///
+/// A finger keeps its side by where it landed, so it can slide into the
+/// other half without taking over the other player's paddle, and the other
+/// player's finger is never disturbed by it.
+pub fn touch_targets(fingers: &[Finger], two_players: bool) -> [Option<f32>; 2] {
+    let mut targets = [None, None];
+    for finger in fingers {
+        match touch_side(finger.start, two_players) {
+            Some(Side::Left) => targets[0] = Some(finger.at.y),
+            Some(Side::Right) => targets[1] = Some(finger.at.y),
+            None => {}
+        }
+    }
+    targets
+}
+
+/// Move a paddle's centre towards `target` by at most `PADDLE_SPEED`, the
+/// speed of a held key.
+pub fn steer(bar: &mut FRect, target: f32) {
+    let center = bar.y + bar.h / 2.0;
+    bar.y += (target - center).clamp(-PADDLE_SPEED, PADDLE_SPEED);
 }
 
 /// Both players back to zero points and zero matches.
@@ -208,7 +233,7 @@ pub fn reset_game(player1: &mut Player, player2: &mut Player) {
 }
 
 /// Serve again from the middle once the ball has left the field, towards the
-/// player who just scored against.
+/// player who just won the point.
 pub fn ball_reset(ball: &mut Ball) {
     let center = Vec2::new(SCREEN_WIDTH / 2.0, SCREEN_HEIGHT / 2.0);
     if ball.position.x > SCREEN_WIDTH + 2.0 * RADIUS {
@@ -274,14 +299,20 @@ pub fn ball_movement(ball: &mut Ball) {
     ball.position.y += ball.speed.y;
 }
 
-/// Bounce the ball off the roof, the floor and the paddles, and keep the
-/// paddles inside the field.
+/// Keep the paddles inside the field, then bounce the ball off the roof,
+/// the floor and the paddles.
 pub fn collisions(
     player1: &mut Player,
     player2: &mut Player,
     ball: &mut Ball,
     rng: &mut fastrand::Rng,
 ) {
+    // Clamp first, so the ball bounces off the paddles where they are drawn
+    // and not where a held key pushed them, up to a step past a wall.
+    for player in [&mut *player1, &mut *player2] {
+        player.bar.y = player.bar.y.clamp(FIELD_TOP, FIELD_BOTTOM);
+    }
+
     // Bounce off roof and floor, keeping the ball inside the field.
     if ball.position.y >= SCREEN_HEIGHT - RADIUS {
         ball.position.y = SCREEN_HEIGHT - RADIUS;
@@ -306,10 +337,6 @@ pub fn collisions(
     {
         ball.position.x = right.x - RADIUS;
         paddle_bounce(ball, rng);
-    }
-
-    for player in [player1, player2] {
-        player.bar.y = player.bar.y.clamp(FIELD_TOP, FIELD_BOTTOM);
     }
 }
 
