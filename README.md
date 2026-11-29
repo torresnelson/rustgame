@@ -79,6 +79,13 @@ https://torresnelson.github.io/rustgame/
   gates that flash first. Each wave is bigger and mixes in harder kinds;
   kills without being hit raise a score multiplier up to x8, and pickups
   give rapid fire, triple shot or an extra life. Three lives, with sound.
+- **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
+  beetle commanders fly in along curved paths, settle into a swaying
+  formation, then peel off and dive at your ship along swooping curves,
+  firing, before looping back or coming round from the top. Divers are
+  worth more; each stage brings more and faster divers, up to a cap, and
+  every fourth is a bonus stage of enemies flying past. Three ships, more
+  at 10 000 and every 30 000 points, with 8-bit sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -92,8 +99,8 @@ a Row (plan: `plans/claude/four.md`), Swarm (plan:
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
-`plans/claude/arena.md`) and Defend (plan: `plans/claude/defend.md`) are
-new to this repository, with
+`plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`)
+and Dive (plan: `plans/claude/dive.md`) are new to this repository, with
 their own look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -225,6 +232,14 @@ Four in a Row) like Tetris keeps its table.
   walks, one in the right half aims and fires, both at once, and each
   keeps its stick wherever it slides. Sideways is the natural way to hold
   it; upright, the arena sits on top with room for the thumbs under it.
+- Dive: left/A and right/D move the ship, space or up fires (hold to fire
+  again whenever a shot lands, two on screen at most); enter starts, p
+  pauses, goes on and starts from the ready screen, s turns the sound off
+  and on, esc quits on the desktop (keeping a new best) and pauses in the
+  browser. On a phone press low on the field and drag: the ship flies to
+  your finger's column and fires while you touch (a mouse does the same).
+  Upright, the natural way to hold it, a steering pad under the field
+  keeps the finger off the ship.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -257,6 +272,7 @@ crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded c
 crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
+crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -280,7 +296,7 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap, arena, defend
+                                     # hopper, flap, arena, defend, dive
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
