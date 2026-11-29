@@ -1,9 +1,16 @@
 //! Screen and input tests for Skyfire.
 
 use super::*;
+use crate::backdrop::{self, LAYERS};
+use crate::paint::overlaps;
+use crate::palette::{self, MASTER};
+use crate::sprites::{BOSS, DART, GUNSHIP, ITEM_BOMB, PELLET, SHIP, SWEEPER, TURRET};
+use pixelfont::Rect;
+use sandbox_ui::Canvas;
+use sandbox_ui::widgets::center;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Bullet, Drop, Leg, MAX_LEVEL, Pop, RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W,
-    START_BOMBS, START_LIVES, Wave,
+    BOSS_H, BOSS_W, Bullet, Drop, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pop, RESPAWN_STEPS,
+    SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -66,7 +73,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
         assert_eq!(game.take_sounds(), ["start"]);
-        assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("STAGE 1"));
+        assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 1"));
     }
     let mut game = Game::new(true, 1, 0);
     let layout = portrait();
@@ -304,14 +311,14 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     }
     assert_eq!(
         game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("STAGE CLEAR")
+        Some("SECTOR CLEAR")
     );
     assert!(game.take_sounds().contains(&"bossdown"));
     for _ in 0..skyfire_core::CLEAR_STEPS {
         game.step(NOTHING);
     }
     assert_eq!(game.field.stage, 2);
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("STAGE 2"));
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 2"));
 }
 
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
@@ -356,16 +363,190 @@ fn layouts_fit_the_canvas_without_overlaps() {
 fn sprites_match_their_hit_boxes() {
     let size = |rows: &[&str]| {
         assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{rows:?}");
-        (rows[0].len() as f32 * PX, rows.len() as f32 * PX)
+        (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    assert_eq!(size(&DART), Kind::Dart.size());
-    assert_eq!(size(&SWEEPER), Kind::Sweeper.size());
-    assert_eq!(size(&GUNSHIP), Kind::Gunship.size());
-    assert_eq!(size(&TURRET), Kind::Turret.size());
-    let (w, h) = size(&BOSS_HALF);
-    assert_eq!((2.0 * w, h), (BOSS_W, BOSS_H));
-    assert_eq!(size(&BURST), (16.0, 16.0));
+    for frame in &DART {
+        assert_eq!(size(frame), Kind::Dart.size());
+    }
+    for frame in &SWEEPER {
+        assert_eq!(size(frame), Kind::Sweeper.size());
+    }
+    for frame in &GUNSHIP {
+        assert_eq!(size(frame), Kind::Gunship.size());
+    }
+    for frame in &TURRET {
+        assert_eq!(size(frame), Kind::Turret.size());
+    }
+    assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
+    assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
+    // A pellet is centred on its bullet and a little bigger than its
+    // hit circle, so it reads.
+    assert_eq!(size(&PELLET[0]), (6.0, 6.0));
+    for (name, frames) in all_sprites() {
+        let first = size(frames[0]);
+        for frame in &frames {
+            assert_eq!(size(frame), first, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in all_sprites() {
+        for frame in frames {
+            for row in frame {
+                assert!(row.bytes().all(|b| b"abc.".contains(&b)), "{name}: {row}");
+            }
+            assert!(frame.iter().any(|r| r.contains(['a', 'b', 'c'])), "{name}");
+        }
+    }
+    // Every palette is three colours of the master palette.
+    let palettes = [
+        palette::SHIP,
+        palette::FLAME,
+        palette::DART,
+        palette::SWEEPER,
+        palette::GUNSHIP,
+        palette::TURRET,
+        palette::MARKED,
+        palette::flash(palette::DART),
+        palette::ITEM_SPREAD,
+        palette::ITEM_SHIELD,
+        palette::ITEM_BOMB,
+        palette::PELLET,
+        palette::BOLT,
+        palette::BLAST_HOT,
+        palette::BLAST_COOL,
+        palette::PORT,
+        palette::FIRE,
+        palette::SHIELD,
+        palette::BOMB_ICON,
+    ];
+    let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
+    let themed = themes.iter().flat_map(|&t| {
+        let tiles = palette::tiles(t);
+        [tiles.hull, tiles.glow, palette::boss(t), palette::planet(t)]
+    });
+    for colors in palettes.into_iter().chain(themed) {
+        for color in colors {
+            assert!(MASTER.contains(&color), "{color:?} is not in the palette");
+        }
+    }
+    // Each station has its own tile colours.
+    for (i, a) in themes.iter().enumerate() {
+        for b in &themes[i + 1..] {
+            assert_ne!(palette::tiles(*a).hull, palette::tiles(*b).hull);
+        }
+    }
+}
+
+#[test]
+fn every_station_tile_is_eight_by_eight_letters() {
+    let tiles = [
+        Tile::Top,
+        Tile::Bottom,
+        Tile::Left,
+        Tile::Right,
+        Tile::TopLeft,
+        Tile::TopRight,
+        Tile::BottomLeft,
+        Tile::BottomRight,
+        Tile::PanelTopLeft,
+        Tile::PanelTopRight,
+        Tile::PanelBottomLeft,
+        Tile::PanelBottomRight,
+        Tile::Window,
+        Tile::Vent,
+        Tile::Hatch,
+        Tile::Grate,
+        Tile::Special,
+        Tile::Girder,
+        Tile::Dock,
+        Tile::Pipe,
+        Tile::Mast,
+        Tile::Beacon,
+    ];
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        assert_eq!(tile_art(Tile::Space, theme), None);
+        for tile in tiles {
+            let (art, _) = tile_art(tile, theme).unwrap();
+            assert_eq!(art.len(), 8);
+            for row in art {
+                assert_eq!(row.len(), 8, "{tile:?}");
+                assert!(row.bytes().all(|b| b"abc.".contains(&b)), "{tile:?}: {row}");
+                // Hull is solid; only grates and pieces over space let it show.
+                if tile.is_hull() && tile != Tile::Grate {
+                    assert!(!row.contains('.'), "{tile:?}: {row}");
+                }
+            }
+        }
+    }
+    // The specials differ by station.
+    let special = |t| tile_art(Tile::Special, t).unwrap().0;
+    assert_ne!(special(Theme::Outpost), special(Theme::Refinery));
+    assert_ne!(special(Theme::Refinery), special(Theme::Fortress));
+}
+
+#[test]
+fn the_star_layers_drift_at_their_own_speeds() {
+    let speeds: Vec<f32> = LAYERS.iter().map(|l| l.speed).collect();
+    for pair in speeds.windows(2) {
+        assert!(pair[0] < pair[1], "{speeds:?}: far layers are slower");
+    }
+    // All slower than the stations, which are nearer.
+    assert!(speeds[2] < skyfire_core::SCROLL_SPEED);
+    // Over 100 steps each layer's stars move by its own speed.
+    for (layer, l) in LAYERS.iter().enumerate() {
+        let before: Vec<_> = backdrop::stars(layer, 0.0, 0.0, 0).collect();
+        let after: Vec<_> = backdrop::stars(layer, 100.0, 0.0, 0).collect();
+        assert_eq!(before.len(), l.count as usize);
+        let step = (100.0 * l.speed).round() as i32;
+        let moved = before
+            .iter()
+            .zip(&after)
+            .filter(|(a, b)| ((b.y - a.y).rem_euclid(FIELD_H as i32) - step).abs() <= 1)
+            .count();
+        assert!(moved * 10 >= before.len() * 8, "layer {layer}: {moved}");
+        // The same travel always gives the same stars: no flicker.
+        assert_eq!(
+            after,
+            backdrop::stars(layer, 100.0, 0.0, 0).collect::<Vec<_>>()
+        );
+    }
+    // A jump streaks them.
+    let streak = backdrop::stars(2, 0.0, backdrop::WARP_MAX, 0)
+        .next()
+        .unwrap();
+    assert!(streak.length > 10);
+}
+
+#[test]
+fn a_cleared_sector_jumps_to_the_next() {
+    let mut game = playing();
+    game.field.leg = Leg::Clear(skyfire_core::CLEAR_STEPS);
+    let mut fastest = 0.0f32;
+    let mut travel = game.travel;
+    while game.field.stage == 1 {
+        game.step(NOTHING);
+        fastest = fastest.max(game.travel - travel);
+        travel = game.travel;
+    }
+    assert!(fastest > 10.0, "{fastest}");
+    // The station left behind dropped off the field during the jump, and
+    // nothing ahead of it showed.
+    let mut field = Field::new(1);
+    field.leg = Leg::Clear(backdrop::WARP_IN / 4);
+    let (drop, horizon) = backdrop::station_drop(&field).unwrap();
+    assert!(drop > FIELD_H, "{drop}");
+    assert!(horizon < field.scroll);
+    // Below the new sector's station everything on screen is open space.
+    let top = (game.field.scroll / skyfire_core::TILE) as i64;
+    assert!((top - 40..=top).all(|r| (0..30).all(|c| game.field.tile_at(c, r) == Tile::Space)));
+    for _ in 0..backdrop::WARP_OUT {
+        game.step(NOTHING);
+    }
+    assert_eq!(backdrop::warp(&game.field), 0.0);
 }
 
 /// A field with a bit of everything on it.
@@ -428,7 +609,8 @@ fn every_screen_draws_in_both_layouts() {
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
         let (x, y) = layout.to_canvas((100.0, 201.0));
-        assert_eq!(canvas.get(x, y), Some(BULLET_COLOR), "a bullet");
+        let pellet = canvas.get(x, y).unwrap();
+        assert!(palette::PELLET.contains(&pellet), "a bullet: {pellet:?}");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
@@ -455,6 +637,16 @@ fn every_screen_draws_in_both_layouts() {
     }
 }
 
+/// Whether the level ship's sprite is drawn with its top-left at `at`.
+fn ship_shown(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
+    SHIP.iter().enumerate().all(|(r, row)| {
+        row.bytes().enumerate().all(|(c, letter)| {
+            let want = crate::paint::color_of(letter, &palette::SHIP);
+            want.is_none() || canvas.get(x + c as i32, y + r as i32) == want
+        })
+    })
+}
+
 #[test]
 fn the_ship_draws_at_its_place_and_blinks_after_a_hit() {
     let layout = portrait();
@@ -462,17 +654,77 @@ fn the_ship_draws_at_its_place_and_blinks_after_a_hit() {
     let mut game = playing();
     game.draw(&mut canvas, &layout);
     let (x, y) = layout.to_canvas(game.field.ship.pos());
-    // The nose (an accent cell) and a wing (a body cell).
-    assert_eq!(canvas.get(x, y - 7), Some(SHIP_ACCENT));
-    assert_eq!(canvas.get(x - 7, y + 1), Some(SHIP_COLOR));
+    assert!(ship_shown(&canvas, (x - 8, y - 8)));
     game.field.ship.invulnerable = 100;
     let mut seen = Vec::new();
     for _ in 0..8 {
         game.step(NOTHING);
         game.draw(&mut canvas, &layout);
-        seen.push(canvas.get(x - 7, y + 1) == Some(SHIP_COLOR));
+        seen.push(ship_shown(&canvas, (x - 8, y - 8)));
     }
     assert!(seen.contains(&true) && seen.contains(&false), "{seen:?}");
+}
+
+#[test]
+fn the_ship_banks_as_it_moves_sideways() {
+    let mut game = playing();
+    game.step(Held {
+        left: true,
+        ..NOTHING
+    });
+    assert_eq!(game.bank, -1);
+    game.step(Held {
+        right: true,
+        ..NOTHING
+    });
+    assert_eq!(game.bank, 1);
+    game.step(Held {
+        up: true,
+        ..NOTHING
+    });
+    assert_eq!(game.bank, 0);
+}
+
+#[test]
+fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
+    let layout = portrait();
+    let mut game = playing();
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    game.field.ship.x = boss.x;
+    game.field.ship.invulnerable = 1000;
+    for _ in 0..120 {
+        if game.field.boss.is_none() {
+            break;
+        }
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    let wreck = game.wreck.expect("the boss fell");
+    assert_eq!(wreck.theme, Theme::Outpost);
+    let mut fires = 0;
+    for _ in 0..WRECK_STEPS {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = layout.to_canvas((wreck.x, wreck.y));
+        let around = (-12..=12).flat_map(|dx| (-8..=8).map(move |dy| (x + dx, y + dy)));
+        if around
+            .filter_map(|(x, y)| canvas.get(x, y))
+            .any(|c| palette::BLAST_HOT.contains(&c) && c != master_white())
+        {
+            fires += 1;
+        }
+        game.step(NOTHING);
+    }
+    assert!(fires > 40, "{fires}");
+}
+
+fn master_white() -> sandbox_ui::Rgb {
+    palette::master::WHITE
 }
 
 #[test]

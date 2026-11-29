@@ -1,12 +1,15 @@
-//! Skyfire: fly a small jet up over ground that scrolls beneath it
-//! (islands, farmland, a fortress) and shoot down the enemy waves: darts
-//! in lines and V shapes, sweepers crossing from the sides, gunships that
-//! hover and fire, and turrets on the ground. Gold enemies drop items: a
+//! Skyfire: fly a small fighter through deep space over the space
+//! stations that scroll by beneath it (an outpost, a refinery, a
+//! fortress) and shoot down the enemy waves: arrowhead drones in lines
+//! and V shapes, spinning discs crossing from the sides, armoured
+//! gunships that hover and fire, and gun emplacements built into the
+//! station hulls. Gold enemies drop items: a
 //! wider spread shot (three levels, one lost with each ship), a shield
 //! that takes one hit, and bombs that clear the bullets and hurt
-//! everything on screen. Each stage ends with a boss and its health bar;
-//! after the third stage they come round again, harder. Three ships and
-//! one more every 25 000 points.
+//! everything on screen. Each sector ends with a boss, a station core,
+//! and a hyperspace jump to the next; after the third they come round
+//! again, harder. Three ships and one more every 25 000 points. The art
+//! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
 //! drops a bomb; enter (or space) starts, p pauses and goes on (and starts
@@ -22,7 +25,10 @@
 //! user's data folder on desktop. Sound effects are made in code
 //! (`sounds`).
 
+mod backdrop;
 mod game;
+mod paint;
+mod palette;
 mod sounds;
 mod sprites;
 
