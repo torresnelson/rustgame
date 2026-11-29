@@ -28,7 +28,8 @@ https://torresnelson.github.io/rustgame/
   at every edge and shoot the drifting rocks; large ones split into two
   faster medium ones, those into two small ones, and smaller rocks score
   more. Clear the field for a bigger wave; three ships, an extra one every
-  10 000 points, and 8-bit sound effects.
+  10 000 points, and 8-bit sound effects. Shaded, cratered rocks tumble
+  past a nebula and burst into dust.
 - **Crates**: push every crate onto a goal, one push at a time and never
   pulling, through 15 original levels; unlimited undo, a level select,
   the fewest moves per level kept, and 8-bit sound effects.
@@ -40,7 +41,9 @@ https://torresnelson.github.io/rustgame/
   and steps down at the walls, faster as it thins out; shoot it down from
   behind four shelters that crumble pixel by pixel, dodge its bombs, and
   hit the bonus flyer for extra points. Each wave starts lower and faster;
-  three cannons and one more at 1500 points, with 8-bit sound.
+  three cannons and one more at 1500 points, with 8-bit sound. Animated
+  moths, beetles and jellies march over dark hills; the shelters are
+  brick walls that crumble.
 - **Defend**: guard the six glowing domes of a moon colony from meteors
   falling on them. Pick a point in the sky and one of three launch towers
   fires an interceptor that bursts there; whatever the blast catches is
@@ -48,6 +51,8 @@ https://torresnelson.github.io/rustgame/
   down, streaks fall fast and drones drop warheads as they cross. Each
   wave is faster and denser; unused interceptors and standing domes score
   a bonus, and a lost dome comes back every 10 000 points. With sound.
+  A moonscape with glass domes, launch towers with ammo racks and fiery
+  meteor trails.
 - **Lander**: turn a small craft and fire its engine to set it down on a
   landing pad, slow and upright, before the fuel runs out. The ground is
   new every game; narrow pads pay more, fuel left over is a bonus, and
@@ -85,7 +90,8 @@ https://torresnelson.github.io/rustgame/
   firing, before looping back or coming round from the top. Divers are
   worth more; each stage brings more and faster divers, up to a cap, and
   every fourth is a bonus stage of enemies flying past. Three ships, more
-  at 10 000 and every 30 000 points, with 8-bit sound.
+  at 10 000 and every 30 000 points, with 8-bit sound. Three-colour
+  sprites with beating wings over a falling starfield.
 - **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
   fighter over a parallax starfield and the metal space stations that
   scroll by below (a grey outpost, a copper refinery, a dark violet

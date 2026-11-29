@@ -1,7 +1,11 @@
 //! Screen and input tests for Dive.
 
 use super::*;
-use dive_core::{Bullet, Pop, SIZE, START_LIVES, Shot};
+use crate::palette;
+use crate::sprites::{BULLET, SHIP};
+use dive_core::{BULLET_H, BULLET_W, Bullet, Pop, SIZE, START_LIVES, Shot};
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::sprite::Sprite;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const NOTHING: Held = Held {
@@ -336,21 +340,26 @@ fn layouts_fit_the_canvas_without_overlaps() {
 }
 
 #[test]
-fn sprites_are_eight_by_eight_and_beat_their_wings() {
+fn sprites_match_their_hit_boxes_and_beat_their_wings() {
+    // One field pixel per letter.
     let size = |rows: &[&str]| {
-        assert!(rows.iter().all(|r| r.len() == rows[0].len()));
-        (rows[0].len() as f32 * PX, rows.len() as f32 * PX)
+        let (w, h) = Sprite::new(rows).size();
+        (w as f32, h as f32)
     };
     for kind in [Kind::Moth, Kind::Wasp, Kind::Beetle] {
-        let (frames, _, _) = enemy_look(kind);
+        let (frames, _) = enemy_art(kind);
         for rows in frames {
             assert_eq!(size(rows), (SIZE, SIZE));
-            assert!(rows.iter().all(|r| r.bytes().all(|c| b"#o.".contains(&c))));
         }
         assert_ne!(frames[0], frames[1], "two frames");
     }
     assert_eq!(size(&SHIP), (SIZE, SIZE));
-    assert_eq!(size(&BURST), (SIZE, SIZE));
+    // A bullet is as tall as its hit box and drawn a little wider, round.
+    for rows in &BULLET {
+        let (w, h) = size(rows);
+        assert_eq!(h, BULLET_H);
+        assert!(w >= BULLET_W);
+    }
 }
 
 #[test]
@@ -390,12 +399,14 @@ fn every_screen_draws_in_both_layouts() {
         press(&mut game, &layout, FINGER, steer);
         game.draw(&mut canvas, &layout);
         let (x, y) = layout.to_canvas((game.field.ship_x, SHIP_Y - 7.0));
-        assert_eq!(canvas.get(x, y), Some(SHIP_COLOR), "ship nose");
+        let nose = canvas.get(x, y).unwrap();
+        assert!(palette::SHIP.contains(&nose), "ship nose");
         let (x, y) = layout.to_canvas((100.0, 200.0));
         assert_eq!(canvas.get(x, y), Some(WHITE), "shot");
         // Nothing spills over the frame above the field.
         let frame = layout.frame();
-        assert_ne!(canvas.get(frame.x + 44, frame.y - 1), Some(MOTH_COLOR));
+        let above = canvas.get(frame.x + 44, frame.y - 1).unwrap();
+        assert!(!palette::MOTH.contains(&above));
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
@@ -470,4 +481,265 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("dive") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 12_345);
+        for _ in 0..30 {
+            game.step(NOTHING);
+        }
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..20 {
+            game.step(NOTHING);
+        }
+        shot(&game, "banner");
+        // The stage comes in; then fire and weave under it.
+        for i in 0..700 {
+            let held = Held {
+                left: i % 160 < 60,
+                right: i % 160 >= 90,
+                fire: i > 380,
+                target: None,
+            };
+            game.step(held);
+            if game.field.respawn > 0 || game.phase != Phase::Playing {
+                break;
+            }
+        }
+        game.field.bullets.push(Bullet {
+            x: game.field.ship_x + 30.0,
+            y: 300.0,
+            dx: 0.5,
+            dy: 3.0,
+        });
+        game.field.pops.push(Pop {
+            x: 150.0,
+            y: 160.0,
+            steps: 10,
+            points: None,
+        });
+        shot(&game, "playing");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.respawn = 0;
+        hit_ship(&mut game);
+        for _ in 0..4 {
+            game.step(NOTHING);
+        }
+        shot(&game, "hit");
+        game.field.respawn = 0;
+        game.field.lives = 1;
+        game.field.next_extra = u32::MAX;
+        hit_ship(&mut game);
+        shot(&game, "over");
+        // A bonus stage in flight.
+        let mut game = playing();
+        game.field.stage = 2;
+        game.field.enemies.clear();
+        for _ in 0..400 {
+            game.step(NOTHING);
+        }
+        shot(&game, "bonus");
+    }
+}
+
+/// Every screen the screenshots show, for the colour checks.
+fn every_screen(layout: &Layout) -> Vec<Canvas> {
+    let mut canvases = Vec::new();
+    let mut shoot = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, layout);
+        canvases.push(canvas);
+    };
+    let mut game = Game::new(false, 1, 12_345);
+    shoot(&game);
+    key(&mut game, Key::Start);
+    for i in 0..500 {
+        let held = Held {
+            left: i % 160 < 60,
+            fire: i > 300,
+            ..NOTHING
+        };
+        game.step(held);
+        if i == 20 {
+            shoot(&game);
+        }
+    }
+    game.field.respawn = 0;
+    game.field.enemies[0].hits = 1;
+    game.field.bullets.push(Bullet {
+        x: 100.0,
+        y: 300.0,
+        dx: 0.5,
+        dy: 3.0,
+    });
+    for points in [None, Some(400)] {
+        game.field.pops.push(Pop {
+            x: 150.0,
+            y: 160.0,
+            steps: 10,
+            points,
+        });
+    }
+    game.sound_on = false;
+    shoot(&game);
+    key(&mut game, Key::Pause);
+    shoot(&game);
+    key(&mut game, Key::Pause);
+    hit_ship(&mut game);
+    game.step(NOTHING);
+    shoot(&game);
+    game.field.respawn = 0;
+    game.field.lives = 1;
+    game.field.next_extra = u32::MAX;
+    hit_ship(&mut game);
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    shoot(&game);
+    canvases
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let palettes = [
+        palette::SHIP,
+        palette::FLAME,
+        palette::MOTH,
+        palette::WASP,
+        palette::BEETLE,
+        palette::HURT,
+        palette::BULLET,
+        palette::SHOT,
+        palette::ION.hot,
+        palette::ION.cool,
+        palette::PLATE_STAGE,
+        palette::PLATE_BONUS,
+        palette::PLATE_HIT,
+        palette::PLATE_LIFE,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+    ];
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+    // Each kind of enemy has its own colours, and a hit commander too.
+    let kinds = [Kind::Moth, Kind::Wasp, Kind::Beetle];
+    for (i, a) in kinds.iter().enumerate() {
+        for b in &kinds[i + 1..] {
+            assert_ne!(enemy_art(*a).1, enemy_art(*b).1);
+        }
+        assert_ne!(enemy_art(*a).1, palette::HURT);
+    }
+}
+
+#[test]
+fn every_screen_uses_only_master_colours() {
+    for layout in [landscape(), portrait()] {
+        for canvas in every_screen(&layout) {
+            for y in 0..layout.size.1 {
+                for x in 0..layout.size.0 {
+                    let color = canvas.get(x, y).unwrap();
+                    assert!(is_master(color), "{color:?} at ({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.field.enemies.clear();
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut empty, &layout);
+        // A full stage in flight, enemies half off the edges, bullets
+        // and blasts at the corners.
+        let mut full_game = playing();
+        for _ in 0..240 {
+            full_game.step(NOTHING);
+        }
+        game.field.enemies = full_game.field.enemies.clone();
+        game.field.enemies[0].pos = (2.0, -4.0);
+        game.field.enemies[1].pos = (FIELD_W - 2.0, FIELD_H - 2.0);
+        game.field.bullets.push(Bullet {
+            x: 0.5,
+            y: FIELD_H - 2.0,
+            dx: 0.0,
+            dy: 3.0,
+        });
+        for (x, y) in [(1.0, 1.0), (FIELD_W - 1.0, SHIP_Y)] {
+            game.field.pops.push(Pop {
+                x,
+                y,
+                steps: 9,
+                points: None,
+            });
+        }
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        let area = layout.field_rect();
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if !sandbox_ui::widgets::contains(area, (x, y)) {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_has_its_letters_in_the_font() {
+    let mut texts = vec![
+        "THEY FORM UP. THEN THEY DIVE.",
+        "TAP OR PRESS SPACE",
+        "150 - 400 DIVING",
+        "BEETLES TAKE TWO HITS",
+        "SOUND OFF",
+        "SHIP HIT",
+        "STAGE CLEAR",
+        "PERFECT! +5000",
+        "BONUS STAGE",
+        "EXTRA SHIP",
+        "GAME OVER",
+        "NEW BEST!",
+        "TAP TO PLAY",
+        "TAP TO GO ON",
+        "PAUSED",
+        "DRAG HERE TO STEER",
+        "THE SHIP FIRES WHILE",
+    ];
+    for layout in [landscape(), portrait()] {
+        texts.extend(layout.help);
+        texts.extend(layout.stat_boxes.iter().map(|(name, _)| *name));
+        texts.extend(layout.buttons.iter().map(|b| b.label));
+    }
+    for text in texts {
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text:?}");
+    }
 }

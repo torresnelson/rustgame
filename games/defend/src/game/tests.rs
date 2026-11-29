@@ -1,10 +1,13 @@
 //! Screen and input tests for defend.
 
 use super::*;
+use crate::palette;
 use defend_core::{
-    BREAK_STEPS, Interceptor, MAX_AIM_Y, RESTORE_POINTS, TALLY_STEPS, TARGET_HEIGHT, TOWER_AMMO,
-    Tower,
+    BREAK_STEPS, DOME_RADIUS, Interceptor, MAX_AIM_Y, RESTORE_POINTS, TALLY_STEPS, TARGET_HEIGHT,
+    TOWER_AMMO, Tower,
 };
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::sprite::Sprite;
 
 const STILL: Steer = Steer {
     left: false,
@@ -400,7 +403,7 @@ fn domes_glow_and_fall_to_rubble() {
     game.draw(&mut canvas, &layout);
     let (x, y) = layout.to_canvas(Vec2::new(DOME_X[0] + 4.0, GROUND_Y - 3.0));
     let lit = canvas.get(x, y).unwrap();
-    assert!(lit == DOME || lit == shade(DOME, 0.1), "{lit:?}");
+    assert!(palette::DOME.contains(&lit), "{lit:?}");
     game.field.domes[0] = false;
     game.draw(&mut canvas, &layout);
     assert_ne!(canvas.get(x, y), Some(lit));
@@ -408,7 +411,7 @@ fn domes_glow_and_fall_to_rubble() {
     let pips = |canvas: &Canvas| {
         let (x, y) = layout.to_canvas(Vec2::new(TOWER_X[1], GROUND_Y));
         (0..TOWER_AMMO as i32)
-            .filter(|i| canvas.get(x - 9 + i % 5 * 4, y + 4 + i / 5 * 4) == Some(WHITE))
+            .filter(|i| canvas.get(x - 8 + i % 5 * 4, y + 3 + i / 5 * 6) == Some(palette::AMMO[2]))
             .count()
     };
     assert_eq!(pips(&canvas), TOWER_AMMO as usize);
@@ -505,4 +508,228 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("defend") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 3, 12_345);
+        for _ in 0..30 {
+            game.step(STILL);
+        }
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        // A later wave, so every kind of threat comes; fire now and then.
+        game.field.start_wave(6);
+        game.field.domes[4] = false;
+        game.field.towers[2].ammo = 4;
+        for i in 0..420u32 {
+            game.step(STILL);
+            if i % 50 == 25 {
+                let target = game.field.threats.first().map(|t| t.pos);
+                if let Some(pos) = target {
+                    let at = layout.to_canvas(Vec2::new(pos.x, pos.y + 12.0));
+                    tap(&mut game, &layout, at);
+                }
+            }
+        }
+        game.crosshair = Vec2::new(200.0, 120.0);
+        shot(&game, "playing");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.stage = Stage::Tally;
+        game.field.bonus = 1_250;
+        game.banner = Some(("WAVE 7".to_string(), game.steps + BANNER_STEPS - 20));
+        shot(&game, "tally");
+        let mut game = playing();
+        lose_last_dome(&mut game, 123_456);
+        shot(&game, "over");
+    }
+}
+
+/// Every screen the screenshots show, for the colour checks.
+fn every_screen(layout: &Layout) -> Vec<Canvas> {
+    let mut canvases = Vec::new();
+    let mut shoot = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, layout);
+        canvases.push(canvas);
+    };
+    let mut game = Game::new(false, 3, 12_345);
+    shoot(&game);
+    key(&mut game, Key::Start);
+    game.field.start_wave(6);
+    game.field.domes[4] = false;
+    game.field.towers[0] = Tower {
+        standing: false,
+        ammo: 0,
+    };
+    for i in 0..300u32 {
+        game.step(STILL);
+        if i % 50 == 25 {
+            let target = game.field.threats.first().map(|t| t.pos);
+            if let Some(pos) = target {
+                let at = layout.to_canvas(Vec2::new(pos.x, pos.y + 12.0));
+                tap(&mut game, layout, at);
+            }
+        }
+    }
+    for (i, kind) in [BlastKind::Burst, BlastKind::Chain, BlastKind::Impact]
+        .into_iter()
+        .enumerate()
+    {
+        let mut blast = Blast::new(Vec2::new(60.0 + i as f32 * 100.0, 150.0), kind);
+        blast.age = 4 + i as u32 * 8;
+        game.field.blasts.push(blast);
+    }
+    game.sound_on = false;
+    shoot(&game);
+    key(&mut game, Key::Pause);
+    shoot(&game);
+    key(&mut game, Key::Pause);
+    game.field.stage = Stage::Tally;
+    game.banner = Some(("DOME RESTORED".to_string(), game.steps + 30));
+    shoot(&game);
+    let mut game = playing();
+    lose_last_dome(&mut game, 123_456);
+    for _ in 0..RESTART_STEPS {
+        game.step(STILL);
+    }
+    shoot(&game);
+    canvases
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let mut palettes = vec![
+        palette::DOME,
+        palette::WINDOW,
+        palette::TOWER,
+        palette::AMMO,
+        palette::RUBBLE,
+        palette::MOON,
+        palette::PLANET,
+        palette::TRAIL,
+        palette::BURST,
+        palette::CHAIN,
+        palette::PLATE_WAVE,
+        palette::PLATE_RESTORE,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+    ];
+    let kinds = [Kind::Warhead, Kind::Splitter, Kind::Streak, Kind::Drone];
+    palettes.extend(kinds.map(palette::threat));
+    palettes.extend(kinds.map(palette::head));
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+    let loose = [palette::RIDGE, palette::SMOKE[0], palette::SMOKE[1]];
+    for color in loose.into_iter().chain(palette::GLOW) {
+        assert!(is_master(color), "{color:?} is not in the palette");
+    }
+    // Each kind of threat has its own colours.
+    for (i, a) in kinds.iter().enumerate() {
+        for b in &kinds[i + 1..] {
+            assert_ne!(palette::threat(*a), palette::threat(*b));
+        }
+    }
+}
+
+#[test]
+fn sprites_match_their_hit_shapes() {
+    let size = |rows: &[&str]| Sprite::new(rows).size();
+    // A dome is its radius wide each way and tall; a tower its height.
+    let dome = (2.0 * DOME_RADIUS) as i32;
+    assert_eq!(size(&crate::sprites::DOME), (dome, DOME_RADIUS as i32));
+    assert_eq!(
+        size(&crate::sprites::DOME_RUBBLE),
+        (dome, DOME_RADIUS as i32)
+    );
+    assert_eq!(
+        size(&crate::sprites::TOWER).1,
+        defend_core::TOWER_HEIGHT as i32
+    );
+    // A drone is as wide as its hit circle.
+    let drone = (2.0 * defend_core::DRONE_RADIUS) as i32;
+    assert_eq!(size(&crate::sprites::DRONE[0]).0, drone);
+    // A burst fills exactly the circle that destroys things.
+    let layout = landscape();
+    let mut game = playing();
+    let mut blast = Blast::new(Vec2::new(160.0, 100.0), BlastKind::Burst);
+    blast.age = defend_core::BURST.grow + 1;
+    game.field.blasts.push(blast);
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (x, y) = layout.to_canvas(blast.pos);
+    let r = blast.radius() as i32;
+    let lit = |dx: i32, dy: i32| {
+        canvas
+            .get(x + dx, y + dy)
+            .is_some_and(|c| palette::BURST.contains(&c))
+    };
+    assert!(lit(0, 0) && lit(r - 3, 0) && lit(-(r - 3), 0) && lit(0, r - 3));
+    assert!(!lit(r + 2, 0) && !lit(0, -(r + 2)));
+}
+
+#[test]
+fn every_screen_uses_only_master_colours() {
+    for layout in [landscape(), portrait()] {
+        for canvas in every_screen(&layout) {
+            for y in 0..layout.size.1 {
+                for x in 0..layout.size.0 {
+                    let color = canvas.get(x, y).unwrap();
+                    assert!(is_master(color), "{color:?} at ({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_has_its_letters_in_the_font() {
+    let mut texts = vec![
+        "KEEP THE MOON DOMES SAFE",
+        "TAP OR PRESS SPACE",
+        "METEOR 25",
+        "SPLITTER 50",
+        "STREAK 75",
+        "DRONE 150",
+        "SOUND OFF",
+        "DOME RESTORED",
+        "BONUS 99999",
+        "X6",
+        "GAME OVER",
+        "NEW BEST!",
+        "TAP TO PLAY",
+        "TAP TO GO ON",
+        "PAUSED",
+    ];
+    for layout in [landscape(), portrait()] {
+        texts.extend(layout.help);
+        texts.extend(layout.stat_boxes.iter().map(|(name, _)| *name));
+        texts.extend(layout.buttons.iter().map(|b| b.label));
+    }
+    for text in texts {
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text:?}");
+    }
 }
