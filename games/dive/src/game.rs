@@ -2,17 +2,17 @@
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a [`Canvas`].
 
-use crate::sprites::{BEETLE, BURST, MOTH, SHIP, WASP};
+mod draw;
+
 use dive_core::{
-    Event as FieldEvent, FRect, Field, HALF, HEIGHT as FIELD_H, Held, Kind, PX, SHIP_Y, Sound,
-    State, WIDTH as FIELD_W,
+    Event as FieldEvent, FRect, Field, HALF, HEIGHT as FIELD_H, Held, Kind, SHIP_Y, Sound, State,
+    WIDTH as FIELD_W,
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, RED, WHITE, center, centered, contains, draw_box, draw_button,
-    label, title,
+    DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box, draw_button, label,
 };
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
 
 /// Where the best score is saved.
@@ -21,16 +21,8 @@ pub const STORAGE_KEY: &str = "dive.best";
 pub const BANNER_STEPS: u64 = 90;
 /// The game over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
-/// Stars in the sky behind the field.
-const STARS: u32 = 48;
-
-const MOTH_COLOR: Rgb = (60, 188, 252);
-const WASP_COLOR: Rgb = GOLD;
-const BEETLE_COLOR: Rgb = GREEN;
-/// A commander after its first hit.
-const HURT_COLOR: Rgb = (216, 0, 204);
-const SHIP_COLOR: Rgb = WHITE;
-const BULLET_COLOR: Rgb = (248, 120, 88);
+#[cfg(test)]
+pub use draw::{all_sprites, enemy_art};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -417,207 +409,6 @@ impl Game {
             return Outcome::Save;
         }
         Outcome::Continue
-    }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        if let Some(pos) = layout.title_pos {
-            title(canvas, "DIVE", pos, GOLD, 4);
-        }
-        for &(name, rect) in &layout.stat_boxes {
-            let value = match name {
-                "SCORE" => self.field.score,
-                "BEST" => self.best,
-                "STAGE" => self.field.stage + 1,
-                _ => self.field.lives,
-            };
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            let lit = self.phase == Phase::Paused;
-            draw_button(canvas, button, if lit { GOLD } else { WHITE });
-        }
-        if let Some(pad) = layout.pad {
-            draw_box(canvas, pad, Some("STEER"));
-            let color = if self.steering.is_empty() { DIM } else { GOLD };
-            let (x, y) = center(pad);
-            centered(canvas, "DRAG HERE TO STEER", (x, y - 8), color, 1);
-            centered(canvas, "THE SHIP FIRES WHILE", (x, y + 8), color, 1);
-            centered(canvas, "YOU TOUCH", (x, y + 20), color, 1);
-        }
-        self.draw_field(canvas, layout);
-        self.draw_message(canvas, layout);
-    }
-
-    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        draw_box(canvas, layout.frame(), None);
-        canvas.fill_rect(area, BACKGROUND);
-        self.draw_stars(canvas, layout);
-        let field = &self.field;
-        for enemy in field.enemies.iter().filter(|e| e.present()) {
-            // Wings beat slowly in the formation, fast in flight.
-            let beat = if enemy.state == State::Formation {
-                16
-            } else {
-                6
-            };
-            let frame = ((field.clock / beat) % 2) as usize;
-            let (rows, mut color, accent) = enemy_look(enemy.kind);
-            if enemy.hits > 0 && enemy.kind == Kind::Beetle {
-                color = HURT_COLOR;
-            }
-            let at = layout.to_canvas((enemy.pos.0 - HALF, enemy.pos.1 - HALF));
-            sprite(canvas, &rows[frame], at, (color, accent), area);
-        }
-        for shot in &field.shots {
-            canvas.fill_rect(clip(layout.rect(shot.rect()), area), WHITE);
-        }
-        for bullet in &field.bullets {
-            canvas.fill_rect(clip(layout.rect(bullet.rect()), area), BULLET_COLOR);
-        }
-        if self.phase != Phase::Over && field.respawn == 0 {
-            let at = layout.to_canvas((field.ship_x - HALF, SHIP_Y - HALF));
-            sprite(canvas, &SHIP, at, (SHIP_COLOR, RED), area);
-        }
-        for pop in &field.pops {
-            match pop.points {
-                Some(points) => {
-                    let (x, y) = layout.to_canvas((pop.x, pop.y));
-                    let x = x.clamp(area.x + 12, area.x + area.w - 12);
-                    centered(canvas, &points.to_string(), (x, y), GOLD, 1);
-                }
-                None => {
-                    let at = layout.to_canvas((pop.x - HALF, pop.y - HALF));
-                    sprite(canvas, &BURST, at, (WHITE, GOLD), area);
-                }
-            }
-        }
-        if !self.sound_on {
-            // Under the ship, where nothing else is drawn.
-            let (x, y) = layout.to_canvas((4.0, FIELD_H - 12.0));
-            label(canvas, "SOUND OFF", (x, y), DIM, 1);
-        }
-    }
-
-    /// A slow starfield falling behind the action.
-    fn draw_stars(&self, canvas: &mut Canvas, layout: &Layout) {
-        let drift = (self.steps / 3) as u32;
-        for i in 0..STARS {
-            let hash = i.wrapping_mul(2_654_435_761);
-            let x = (hash % FIELD_W as u32) as f32;
-            let y = ((hash / 7 + drift) % FIELD_H as u32) as f32;
-            let (cx, cy) = layout.to_canvas((x, y));
-            let color = if i % 5 == 0 { WHITE } else { DIM };
-            canvas.fill_rect(Rect::new(cx, cy, 1, 1), color);
-        }
-    }
-
-    fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        let best = format!("BEST {}", self.best);
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => {
-                self.draw_legend(canvas, layout);
-                vec![
-                    ("DIVE", GOLD),
-                    ("TAP OR SPACE", WHITE),
-                    (best.as_str(), DIM),
-                ]
-            }
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
-            Phase::Playing => {
-                let banner = self
-                    .banner
-                    .as_ref()
-                    .filter(|(_, until)| self.steps < *until);
-                if let Some((text, _)) = banner {
-                    let y = area.y + 200;
-                    centered(canvas, text, (middle, y), GOLD, 2);
-                }
-                return;
-            }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(area.x + 30, area.y + 150 - height / 2, area.w - 60, height);
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
-        }
-    }
-
-    /// What each enemy is worth in its slot and diving, under the ready
-    /// box.
-    fn draw_legend(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let (x, mut y) = (area.x + area.w / 2 - 70, area.y + 224);
-        label(canvas, "FORMED  DIVING", (x + 32, y - 18), DIM, 1);
-        for kind in [Kind::Beetle, Kind::Wasp, Kind::Moth] {
-            let (rows, color, accent) = enemy_look(kind);
-            sprite(canvas, &rows[0], (x, y), (color, accent), area);
-            let text = format!("{:<6}  {}", kind.points(false), kind.points(true));
-            label(canvas, &text, (x + 32, y + 4), WHITE, 1);
-            y += 26;
-        }
-        label(canvas, "BEETLES TAKE TWO HITS", (x - 10, y + 6), DIM, 1);
-    }
-}
-
-/// A rectangle cut to the part inside `clip` (empty when outside).
-fn clip(r: Rect, clip: Rect) -> Rect {
-    let x0 = r.x.max(clip.x);
-    let y0 = r.y.max(clip.y);
-    let x1 = (r.x + r.w).min(clip.x + clip.w);
-    let y1 = (r.y + r.h).min(clip.y + clip.h);
-    Rect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
-}
-
-/// An enemy's two frames, colour and accent.
-fn enemy_look(kind: Kind) -> (&'static [[&'static str; 8]; 2], Rgb, Rgb) {
-    match kind {
-        Kind::Moth => (&MOTH, MOTH_COLOR, WHITE),
-        Kind::Wasp => (&WASP, WASP_COLOR, RED),
-        Kind::Beetle => (&BEETLE, BEETLE_COLOR, GOLD),
-    }
-}
-
-/// Draw `rows` with its top-left at `(x, y)`, each cell `PX` pixels, only
-/// inside `area`: `#` cells in the colour, `o` cells in the accent.
-fn sprite(
-    canvas: &mut Canvas,
-    rows: &[&str],
-    (x, y): (i32, i32),
-    (color, accent): (Rgb, Rgb),
-    area: Rect,
-) {
-    let px = PX as i32;
-    for (r, line) in rows.iter().enumerate() {
-        for (c, cell) in line.bytes().enumerate() {
-            let color = match cell {
-                b'#' => color,
-                b'o' => accent,
-                _ => continue,
-            };
-            let rect = Rect::new(x + c as i32 * px, y + r as i32 * px, px, px);
-            canvas.fill_rect(clip(rect, area), color);
-        }
     }
 }
 

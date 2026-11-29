@@ -2,16 +2,16 @@
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses and
 //! releases act through [`Game::handle`]; frames come out on a [`Canvas`].
 
-use crate::sprites::{BEETLE, BLOB, BOMB, BURST, CANNON, FLYER, MOTH};
+mod draw;
+
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_button, label, title,
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, label,
 };
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::{Canvas, PointerId, Rgb};
 use swarm_core::{
-    CANNON_H, CANNON_Y, CREATURE_H, CREATURE_W, Event as FieldEvent, FLYER_Y, FRect, Field,
-    GROUND_Y, HEIGHT as FIELD_H, Held, Kind, PX, SHELTER_COLUMNS, SHELTER_ROWS, Sound,
-    WIDTH as FIELD_W, bomb_rect, shot_rect,
+    CANNON_H, CANNON_Y, Event as FieldEvent, FLYER_Y, FRect, Field, GROUND_Y, HEIGHT as FIELD_H,
+    Held, Kind, PX, SHELTER_COLUMNS, SHELTER_ROWS, Sound, WIDTH as FIELD_W, bomb_rect, shot_rect,
 };
 use touch::{Button, button_at};
 
@@ -22,12 +22,8 @@ pub const BANNER_STEPS: u64 = 90;
 /// The game over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
 
-const MOTH_COLOR: Rgb = (216, 0, 204);
-const BEETLE_COLOR: Rgb = GOLD;
-const BLOB_COLOR: Rgb = (60, 188, 252);
-const CANNON_COLOR: Rgb = (172, 252, 92);
-const SHELTER_COLOR: Rgb = GREEN;
-const BOMB_COLOR: Rgb = (248, 120, 88);
+#[cfg(test)]
+pub use draw::{all_sprites, creature_art};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -390,187 +386,6 @@ impl Game {
                 (Role::Left, "left") | (Role::Right, "right") | (Role::Fire, "fire")
             )
         })
-    }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        if let Some(pos) = layout.title_pos {
-            title(canvas, "SWARM", pos, GOLD, 4);
-        }
-        for &(name, rect) in &layout.stat_boxes {
-            let value = match name {
-                "SCORE" => self.field.score,
-                "BEST" => self.best,
-                "WAVE" => self.field.wave + 1,
-                _ => self.field.lives,
-            };
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            let color = if self.lit(button.action) { GOLD } else { WHITE };
-            draw_button(canvas, button, color);
-        }
-        self.draw_field(canvas, layout);
-        self.draw_message(canvas, layout);
-    }
-
-    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        draw_box(
-            canvas,
-            Rect::new(area.x - 4, area.y - 4, area.w + 8, area.h + 8),
-            None,
-        );
-        canvas.fill_rect(area, BACKGROUND);
-        let field = &self.field;
-        let (x, ground) = layout.to_canvas((0.0, GROUND_Y));
-        canvas.fill_rect(Rect::new(x, ground, area.w, 2), SHELTER_COLOR);
-
-        for shelter in &field.shelters {
-            for row in 0..SHELTER_ROWS {
-                for column in 0..SHELTER_COLUMNS {
-                    if shelter.solid(column, row) {
-                        let cell = layout.rect(shelter.cell_rect(column, row));
-                        canvas.fill_rect(cell, SHELTER_COLOR);
-                    }
-                }
-            }
-        }
-        let frame = usize::from(field.frame);
-        for creature in field.creatures.iter().filter(|c| c.alive) {
-            let (rows, color) = creature_look(creature.kind);
-            let at = field.creature_rect(creature);
-            sprite(canvas, &rows[frame], layout.to_canvas((at.x, at.y)), color);
-        }
-        if let Some(flyer) = field.flyer {
-            sprite(canvas, &FLYER, layout.to_canvas((flyer.x, FLYER_Y)), RED);
-        }
-        for shot in &field.shots {
-            canvas.fill_rect(layout.rect(shot_rect(shot)), WHITE);
-        }
-        let wiggle = usize::from((self.steps / 4).is_multiple_of(2));
-        for bomb in &field.bombs {
-            let at = bomb_rect(bomb);
-            sprite(
-                canvas,
-                &BOMB[wiggle],
-                layout.to_canvas((at.x, at.y)),
-                BOMB_COLOR,
-            );
-        }
-        if self.phase != Phase::Over {
-            let at = layout.to_canvas((field.cannon_x, CANNON_Y));
-            if field.respawn == 0 {
-                sprite(canvas, &CANNON, at, CANNON_COLOR);
-            } else if (self.steps / 6).is_multiple_of(2) {
-                sprite(canvas, &BURST, at, CANNON_COLOR);
-            }
-        }
-        for pop in &field.pops {
-            match pop.points {
-                Some(points) => {
-                    let (x, y) = layout.to_canvas((pop.x, pop.y));
-                    let x = x.clamp(area.x + 12, area.x + area.w - 12);
-                    centered(canvas, &points.to_string(), (x, y), RED, 1);
-                }
-                None => {
-                    let (w, h) = (CREATURE_W / 2.0, CREATURE_H / 2.0);
-                    let at = layout.to_canvas((pop.x - w, pop.y - h));
-                    sprite(canvas, &BURST, at, WHITE);
-                }
-            }
-        }
-        if !self.sound_on {
-            // Under the ground line, where nothing moves.
-            label(canvas, "SOUND OFF", (area.x + 4, ground + 6), DIM, 1);
-        }
-    }
-
-    fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        let best = format!("BEST {}", self.best);
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => {
-                self.draw_legend(canvas, layout);
-                vec![
-                    ("SWARM", GOLD),
-                    ("TAP OR SPACE", WHITE),
-                    (best.as_str(), DIM),
-                ]
-            }
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
-            Phase::Playing => {
-                let banner = self
-                    .banner
-                    .as_ref()
-                    .filter(|(_, until)| self.steps < *until);
-                if let Some((text, _)) = banner {
-                    let y = area.y + (CANNON_Y - CANNON_H * 6.0) as i32;
-                    centered(canvas, text, (middle, y), GOLD, 2);
-                }
-                return;
-            }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(area.x + 30, area.y + 150 - height / 2, area.w - 60, height);
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
-        }
-    }
-
-    /// What each creature is worth, under the ready box.
-    fn draw_legend(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let (x, mut y) = (area.x + area.w / 2 - 50, area.y + 214);
-        for kind in [Kind::Moth, Kind::Beetle, Kind::Blob] {
-            let (rows, color) = creature_look(kind);
-            sprite(canvas, &rows[0], (x, y), color);
-            let text = format!("{} POINTS", kind.points());
-            label(canvas, &text, (x + 32, y + 4), WHITE, 1);
-            y += 24;
-        }
-        sprite(canvas, &FLYER, (x - 4, y + 2), RED);
-        label(canvas, "? POINTS", (x + 32, y + 4), WHITE, 1);
-    }
-}
-
-/// A creature's two frames and colour.
-fn creature_look(kind: Kind) -> (&'static [[&'static str; 8]; 2], Rgb) {
-    match kind {
-        Kind::Moth => (&MOTH, MOTH_COLOR),
-        Kind::Beetle => (&BEETLE, BEETLE_COLOR),
-        Kind::Blob => (&BLOB, BLOB_COLOR),
-    }
-}
-
-/// Draw `rows` with its top-left at `(x, y)`, each cell `PX` pixels.
-fn sprite(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), color: Rgb) {
-    let px = PX as i32;
-    for (r, line) in rows.iter().enumerate() {
-        for (c, cell) in line.bytes().enumerate() {
-            if cell == b'#' {
-                let rect = Rect::new(x + c as i32 * px, y + r as i32 * px, px, px);
-                canvas.fill_rect(rect, color);
-            }
-        }
     }
 }
 
