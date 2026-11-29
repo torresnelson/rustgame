@@ -262,6 +262,14 @@ The first build compiles bevy and takes several minutes.
     cargo xtask build-web sandsimulator
     python3 -m http.server -d site   # then open http://localhost:8000
 
+The landing page (`web/landing.html`) is a game picker: a card per game
+with a small pixel-art picture, a one-line blurb and tags (genre; 1P, 2P
+on one device or VS CPU; Touch when plain taps and swipes are enough),
+grouped by genre with filter chips. Each card comes from the game's entry
+in the `GAMES` table in `xtask/src/main.rs` (`blurb`, `genre`, `players`,
+`touch` and a 16x12 `picture` drawn in palette letters), so a new game
+fills those fields in there.
+
 It needs `wasm-bindgen-cli` at the version of `wasm-bindgen` in
 `Cargo.lock` (0.2.130) and, optionally, `wasm-opt` from binaryen for a
 smaller download; `nix-shell` has both. Each game is about 1.5 MB compressed.

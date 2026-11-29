@@ -2,27 +2,101 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Landing page; `cargo xtask build-web` fills in the ITEMS placeholder (one box per game).
-     Same look as the pygame sandbox landing page. -->
+<!-- Landing page; `cargo xtask build-web` fills in the FILTERS and SECTIONS
+     placeholders from its GAMES table (a section of cards per genre).
+     Without JavaScript the filter chips jump to their section. -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Small 8-bit games that run in the browser and on the desktop.">
 <title>rustgame</title>
 <style>
-  body { margin: 0; min-height: 100vh; background: #000; color: #fcfcfc;
+  :root { --white: #fcfcfc; --blue: #0058f8; --gold: #f8b800; --soft: #bcbcbc;
+          --hover: #28285a; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: #000; color: var(--white);
          font: 16px/1.5 ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
-         display: flex; flex-direction: column; align-items: center; justify-content: center;
-         padding: 48px 16px; box-sizing: border-box; }
-  /* As wide as the longest title, so every box matches it. */
-  ul { list-style: none; padding: 0; margin: 0; width: max-content; max-width: 100%; }
-  li a { display: block; margin: 0 0 16px; padding: 16px 32px; color: inherit;
-         text-decoration: none; border: 2px solid #fcfcfc; outline: 2px solid #0058f8;
-         outline-offset: -6px; text-transform: uppercase; text-align: center; }
-  li a:hover, li a:focus { background: #28285a; }
-  li strong { display: block; font-size: 20px; letter-spacing: 2px; }
+         padding: 32px 16px 48px; }
+  main { max-width: 1080px; margin: 0 auto; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  a { color: inherit; }
+  a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+  header h1 { margin: 0; font-size: 32px; letter-spacing: 4px; text-transform: uppercase; }
+  header p { margin: 8px 0 0; color: var(--soft); max-width: 60ch; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 8px; }
+  .filters a { display: block; min-height: 44px; padding: 10px 14px; text-decoration: none;
+               border: 2px solid var(--white); text-transform: uppercase; letter-spacing: 1px;
+               font-size: 14px; line-height: 20px; }
+  .filters a:hover { background: var(--hover); }
+  .filters a[aria-current="true"] { background: var(--blue); }
+  .legend { margin: 0 0 8px; font-size: 13px; color: var(--soft); }
+
+  h2 { margin: 24px 0 12px; font-size: 18px; letter-spacing: 2px; color: var(--gold);
+       text-transform: uppercase; }
+  .cards { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 600px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+  @media (min-width: 900px) { .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  /* White border with the blue inner outline, as on the game menus. */
+  .card a { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px;
+            text-decoration: none; border: 2px solid var(--white);
+            outline: 2px solid var(--blue); outline-offset: -6px;
+            transition: transform 0.1s, background-color 0.1s; }
+  .card a:hover { background: var(--hover); transform: translateY(-2px); }
+  .card a:focus-visible { background: var(--hover); outline: 3px solid var(--gold);
+                          outline-offset: 3px; }
+  .card svg { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
+  .card strong { font-size: 16px; letter-spacing: 1px; text-transform: uppercase;
+                 line-height: 1.25; overflow-wrap: anywhere; }
+  .card span { font-size: 13px; line-height: 1.4; color: var(--soft); }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
+  .tags li { font-size: 11px; line-height: 16px; padding: 0 4px; border: 1px solid currentColor;
+             text-transform: uppercase; }
+  .tags li:first-child { color: var(--gold); }
+
+  footer { margin-top: 32px; font-size: 13px; color: var(--soft); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card a { transition: none; }
+    .card a:hover { transform: none; }
+  }
 </style>
 </head>
 <body>
-<ul>
-{{ITEMS}}
+<main id="games">
+<header>
+<h1>rustgame</h1>
+<p>Small 8-bit games that run in the browser and on the desktop. Play with touch or keyboard.</p>
+</header>
+<nav aria-label="Genres">
+<ul class="filters">
+{{FILTERS}}
 </ul>
+</nav>
+<p class="legend">1P: one player. 2P: two players on one device. VS CPU: against the
+computer. Touch: plays with plain taps and swipes.</p>
+{{SECTIONS}}
+<footer><a href="https://github.com/torresnelson/rustgame">Source on GitHub</a>, written in Rust with bevy.</footer>
+</main>
+<script>
+  // Filter chips: show one genre's section, or all of them. Without this
+  // script they are links that jump to the section, and every game shows.
+  const chips = document.querySelectorAll('.filters a');
+  const sections = document.querySelectorAll('section.genre');
+  function show(genre) {
+    if (![...chips].some((chip) => chip.dataset.genre === genre)) genre = 'all';
+    for (const section of sections) section.hidden = genre !== 'all' && section.id !== genre;
+    for (const chip of chips) chip.setAttribute('aria-current', chip.dataset.genre === genre);
+  }
+  for (const chip of chips) {
+    chip.addEventListener('click', (event) => {
+      event.preventDefault();
+      show(chip.dataset.genre);
+      const all = chip.dataset.genre === 'all';
+      history.replaceState(null, '', all ? location.pathname + location.search : chip.hash);
+    });
+  }
+  show(location.hash.slice(1) || 'all');
+</script>
 </body>
 </html>
