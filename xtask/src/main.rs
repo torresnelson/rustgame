@@ -6,26 +6,29 @@
 //! installed) and stages a static site:
 //!
 //! ```text
-//! site/index.html          landing page, one box per game
-//! site/gameoflife/         Game of Life
-//! site/tetris/             Tetris
-//! site/sandsimulator/      Sand Simulator
-//! site/pong/               Pong
-//! site/snake/              Snake
-//! site/minesweeper/        Minesweeper
-//! site/merge/              Merge
-//! site/bricks/             Bricks
-//! site/pinball/            Pinball
+//! site/index.html          landing page, a card per game by genre
+//! site/pinball/            Pinball           (arcade)
 //! site/rocks/              Rocks
-//! site/crates/             Crates
-//! site/fourinarow/         Four in a Row
-//! site/swarm/              Swarm
-//! site/lander/             Lander
-//! site/lights/             Lights
 //! site/runner/             Runner
-//! site/hopper/             Hopper
 //! site/flap/               Flap
+//! site/swarm/              Swarm
+//! site/hopper/             Hopper
+//! site/bricks/             Bricks
+//! site/lander/             Lander
+//! site/snake/              Snake
+//! site/pong/               Pong
+//! site/tetris/             Tetris            (puzzle)
+//! site/merge/              Merge
+//! site/crates/             Crates
+//! site/minesweeper/        Minesweeper
+//! site/lights/             Lights
+//! site/fourinarow/         Four in a Row     (board)
+//! site/sandsimulator/      Sand Simulator    (toy)
+//! site/gameoflife/         Game of Life
 //! ```
+//!
+//! The landing page cards (picture, blurb, genre and tags) come from the
+//! `GAMES` table, so a new game is registered in one place.
 
 use std::ffi::OsString;
 use std::fs;
@@ -46,6 +49,76 @@ const WASM_FEATURES: [&str; 6] = [
     "multivalue",
 ];
 
+/// A landing page section; the page shows them in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Genre {
+    Arcade,
+    Puzzle,
+    Board,
+    Toy,
+}
+
+impl Genre {
+    const ALL: [Genre; 4] = [Genre::Arcade, Genre::Puzzle, Genre::Board, Genre::Toy];
+
+    fn name(self) -> &'static str {
+        match self {
+            Genre::Arcade => "Arcade",
+            Genre::Puzzle => "Puzzle",
+            Genre::Board => "Board",
+            Genre::Toy => "Toy",
+        }
+    }
+
+    /// The section's HTML id and the filter's URL fragment.
+    fn id(self) -> String {
+        self.name().to_lowercase()
+    }
+}
+
+/// Who a game is played by, shown as a tag on its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Play {
+    /// One player.
+    Solo,
+    /// One player against the computer.
+    Computer,
+    /// Two players on one device.
+    Duo,
+}
+
+impl Play {
+    fn tag(self) -> &'static str {
+        match self {
+            Play::Solo => "1P",
+            Play::Computer => "VS CPU",
+            Play::Duo => "2P",
+        }
+    }
+}
+
+/// Size of a card picture in pixels.
+const PICTURE_W: usize = 16;
+const PICTURE_H: usize = 12;
+/// Card picture background (`sandbox_ui::widgets::BACKGROUND`).
+const PICTURE_BACKGROUND: &str = "#08081a";
+/// The letters a card picture is drawn with: the games' NES-like colours.
+/// A `.` is the background.
+const PALETTE: [(char, &str); 12] = [
+    ('w', "#fcfcfc"), // white
+    ('k', "#7c7c7c"), // grey
+    ('d', "#2c2c58"), // dim (empty cells)
+    ('b', "#0058f8"), // blue
+    ('c', "#3cbcfc"), // sky
+    ('y', "#f8b800"), // gold
+    ('r', "#e40058"), // red
+    ('g', "#00b800"), // green
+    ('o', "#f87858"), // orange
+    ('p', "#d800cc"), // purple
+    ('s', "#fca044"), // sand
+    ('n', "#ac7c00"), // brown
+];
+
 #[derive(Debug, PartialEq, Eq)]
 struct Game {
     /// Folder in the site (and its URL path).
@@ -53,98 +126,432 @@ struct Game {
     /// Workspace crate under `games/`.
     crate_name: &'static str,
     title: &'static str,
+    /// One line on the landing page card: what you do, no other game's name.
+    blurb: &'static str,
+    genre: Genre,
+    players: &'static [Play],
+    /// Plays with plain taps, holds and swipes (no on-screen pad to aim at).
+    touch: bool,
+    /// The card picture, one string per row of [`PALETTE`] letters.
+    picture: [&'static str; PICTURE_H],
 }
 
+/// Every game, in landing page order: grouped by [`Genre`] (in
+/// `Genre::ALL` order), the strongest first within each group.
 const GAMES: [Game; 18] = [
-    Game {
-        path: "gameoflife",
-        crate_name: "game-of-life",
-        title: "Game of Life",
-    },
-    Game {
-        path: "tetris",
-        crate_name: "tetris",
-        title: "Tetris",
-    },
-    Game {
-        path: "sandsimulator",
-        crate_name: "sand-simulator",
-        title: "Sand Simulator",
-    },
-    Game {
-        path: "pong",
-        crate_name: "pong",
-        title: "Pong",
-    },
-    Game {
-        path: "snake",
-        crate_name: "snake",
-        title: "Snake",
-    },
-    Game {
-        path: "minesweeper",
-        crate_name: "minesweeper",
-        title: "Minesweeper",
-    },
-    Game {
-        path: "merge",
-        crate_name: "merge",
-        title: "Merge",
-    },
-    Game {
-        path: "bricks",
-        crate_name: "bricks",
-        title: "Bricks",
-    },
     Game {
         path: "pinball",
         crate_name: "pinball",
         title: "Pinball",
+        blurb: "Flip a heavy ball into bumpers, drop targets and bonus lanes.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            "..rr........rr..",
+            ".rwwr......rwwr.",
+            "..rr...cc...rr..",
+            ".......cc.......",
+            "....yy....yy....",
+            "....yy....yy....",
+            "................",
+            "w..............w",
+            ".ww..........ww.",
+            "...www....www...",
+            "................",
+        ],
     },
     Game {
         path: "rocks",
         crate_name: "rocks",
         title: "Rocks",
-    },
-    Game {
-        path: "crates",
-        crate_name: "crates",
-        title: "Crates",
-    },
-    Game {
-        path: "fourinarow",
-        crate_name: "four-in-a-row",
-        title: "Four in a Row",
-    },
-    Game {
-        path: "swarm",
-        crate_name: "swarm",
-        title: "Swarm",
-    },
-    Game {
-        path: "lander",
-        crate_name: "lander",
-        title: "Lander",
-    },
-    Game {
-        path: "lights",
-        crate_name: "lights",
-        title: "Lights",
+        blurb: "Steer a drifting ship and shoot the rocks before they hit you.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: false,
+        picture: [
+            "................",
+            "..kkk.......kk..",
+            ".kkkkk.....kkkk.",
+            ".kkkkk......kk..",
+            "..kkk...y.......",
+            "........w.......",
+            ".......www......",
+            "......ww.ww.....",
+            "................",
+            "..........kkk...",
+            "..k......kkkkk..",
+            "..........kkk...",
+        ],
     },
     Game {
         path: "runner",
         crate_name: "runner",
         title: "Runner",
-    },
-    Game {
-        path: "hopper",
-        crate_name: "hopper",
-        title: "Hopper",
+        blurb: "Run without end: jump the gaps, duck the flyers, grab gems.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            "................",
+            ".............c..",
+            "............ccc.",
+            "..www........c..",
+            "..wbw...........",
+            "..www...........",
+            ".wwwww..........",
+            "..w.w.....rr....",
+            "..w.w.....rr....",
+            "kkkkkkkkkkkk..kk",
+            "kkkkkkkkkkkk..kk",
+        ],
     },
     Game {
         path: "flap",
         crate_name: "flap",
         title: "Flap",
+        blurb: "One button: flap a bat through the gaps between stone columns.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "..kk........kk..",
+            "..kk........kk..",
+            "..kk........kk..",
+            "..kk............",
+            "..kk..p.p.......",
+            "..kk..ppp.......",
+            ".......p........",
+            "............kk..",
+            "............kk..",
+            "..kk........kk..",
+            "..kk........kk..",
+            "nnnnnnnnnnnnnnnn",
+        ],
+    },
+    Game {
+        path: "swarm",
+        crate_name: "swarm",
+        title: "Swarm",
+        blurb: "Shoot down a marching swarm from behind crumbling shelters.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: false,
+        picture: [
+            "................",
+            ".ccc.ccc.ccc.ccc",
+            ".c.c.c.c.c.c.c.c",
+            "................",
+            "..ppp.ppp.ppp...",
+            "..p.p.p.p.p.p...",
+            "...........r....",
+            "......y.........",
+            ".ggg...ggg...ggg",
+            ".g.g...g.g...g.g",
+            "......www.......",
+            ".....wwwww......",
+        ],
+    },
+    Game {
+        path: "hopper",
+        crate_name: "hopper",
+        title: "Hopper",
+        blurb: "Hop across a busy road and a river of logs to the goal slots.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "gggggggggggggggg",
+            "bbbnnnnnbbbbbnnn",
+            "nnnbbbbbnnnnbbbb",
+            "bbbbnnnnnbbbbnnn",
+            "kkkkkkkkkkkkkkkk",
+            "................",
+            ".rr.......yy....",
+            "................",
+            "......cc....rr..",
+            "................",
+            "kkkkkkkggkkkkkkk",
+            "kkkkkkggggkkkkkk",
+        ],
+    },
+    Game {
+        path: "bricks",
+        crate_name: "bricks",
+        title: "Bricks",
+        blurb: "Bounce a ball off your paddle to clear four levels of bricks.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            "rrr.rrr.rrr.rrr.",
+            ".yyy.yyy.yyy.yyy",
+            "ggg.ggg.ggg.ggg.",
+            ".ccc.ccc...ccc..",
+            "................",
+            "................",
+            ".........w......",
+            "................",
+            "................",
+            ".....wwwwww.....",
+            "................",
+        ],
+    },
+    Game {
+        path: "lander",
+        crate_name: "lander",
+        title: "Lander",
+        blurb: "Fire the engine to set a craft down on a pad, slow and upright.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: false,
+        picture: [
+            "................",
+            "......www.......",
+            ".....wwwww......",
+            ".....w...w......",
+            ".......o........",
+            "................",
+            "................",
+            "k..............k",
+            "kk........yyyykk",
+            "kkk..kk...kkkkkk",
+            "kkkkkkkk.kkkkkkk",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "snake",
+        crate_name: "snake",
+        title: "Snake",
+        blurb: "Eat, grow and speed up on a walled grid; never bite yourself.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "k..............k",
+            "k.gggggg.......k",
+            "k.g....g.......k",
+            "k.g....g...r...k",
+            "k.g....gggw....k",
+            "k.g............k",
+            "k.g............k",
+            "k.gggg.........k",
+            "k..............k",
+            "k..............k",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "pong",
+        crate_name: "pong",
+        title: "Pong",
+        blurb: "Paddle tennis against the computer or a friend on one device.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer, Play::Duo],
+        touch: true,
+        picture: [
+            "................",
+            ".......w........",
+            "................",
+            ".w.....w........",
+            ".w..............",
+            ".w.....w....y...",
+            ".w............w.",
+            ".......w......w.",
+            "..............w.",
+            ".......w......w.",
+            "................",
+            ".......w........",
+        ],
+    },
+    Game {
+        path: "tetris",
+        crate_name: "tetris",
+        title: "Tetris",
+        blurb: "Turn and drop the falling blocks to clear full lines.",
+        genre: Genre::Puzzle,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "......ppp.......",
+            ".......p........",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+            "...........yy...",
+            "rr.........yy...",
+            ".rr.ggg.bbbbcccc",
+            "gggg.gbbbrrrcccc",
+        ],
+    },
+    Game {
+        path: "merge",
+        crate_name: "merge",
+        title: "Merge",
+        blurb: "Slide number tiles on a 4x4 board; equal tiles merge.",
+        genre: Genre::Puzzle,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            ".ddd.yyy.ddd.rrr",
+            ".ddd.yyy.ddd.rrr",
+            ".ddd.yyy.ddd.rrr",
+            "................",
+            ".ooo.ddd.ccc.ddd",
+            ".ooo.ddd.ccc.ddd",
+            ".ooo.ddd.ccc.ddd",
+            "................",
+            ".yyy.ppp.ddd.ddd",
+            ".yyy.ppp.ddd.ddd",
+            ".yyy.ppp.ddd.ddd",
+        ],
+    },
+    Game {
+        path: "crates",
+        crate_name: "crates",
+        title: "Crates",
+        blurb: "Push every crate onto a goal in 15 levels, with undo.",
+        genre: Genre::Puzzle,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "k..............k",
+            "k..yyyy........k",
+            "k..ynny....rr..k",
+            "k..ynny....rr..k",
+            "k..yyyy........k",
+            "k..............k",
+            "k.........ww...k",
+            "k........wwww..k",
+            "k.........ww...k",
+            "k.........w.w..k",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "minesweeper",
+        crate_name: "minesweeper",
+        title: "Minesweeper",
+        blurb: "Open the board without digging up a mine; numbers are clues.",
+        genre: Genre::Puzzle,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            ".kkk.kkk.ddd.ddd",
+            ".kkk.krk.ddd.dbd",
+            ".kkk.kkk.ddd.ddd",
+            "................",
+            ".kkk.ddd.ddd.ddd",
+            ".krk.dbd.ddd.dgd",
+            ".kkk.ddd.ddd.ddd",
+            "................",
+            ".kkk.kkk.ddd.ddd",
+            ".kkk.kkk.dbd.dbd",
+            ".kkk.kkk.ddd.ddd",
+            "................",
+        ],
+    },
+    Game {
+        path: "lights",
+        crate_name: "lights",
+        title: "Lights",
+        blurb: "Each press flips a cross of lights; turn them all off.",
+        genre: Genre::Puzzle,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            ".yy.dd.dd.yy.dd.",
+            ".yy.dd.dd.yy.dd.",
+            "................",
+            ".dd.yy.yy.yy.dd.",
+            ".dd.yy.yy.yy.dd.",
+            "................",
+            ".yy.dd.yy.dd.yy.",
+            ".yy.dd.yy.dd.yy.",
+            "................",
+            ".dd.dd.yy.dd.dd.",
+            ".dd.dd.yy.dd.dd.",
+            "................",
+        ],
+    },
+    Game {
+        path: "fourinarow",
+        crate_name: "four-in-a-row",
+        title: "Four in a Row",
+        blurb: "Drop discs to line up four, against the computer or a friend.",
+        genre: Genre::Board,
+        players: &[Play::Computer, Play::Duo],
+        touch: true,
+        picture: [
+            "bbbbbbbbbbbbbbbb",
+            "b..b..b..b..b..b",
+            "b..b..b..b..b..b",
+            "bbbbbbbbbbbbbbbb",
+            "b..b..b..byyb..b",
+            "b..b..b..byyb..b",
+            "bbbbbbbbbbbbbbbb",
+            "b..byybrrbrrb..b",
+            "b..byybrrbrrb..b",
+            "bbbbbbbbbbbbbbbb",
+            "brrbyybyybrrbyyb",
+            "brrbyybyybrrbyyb",
+        ],
+    },
+    Game {
+        path: "sandsimulator",
+        crate_name: "sand-simulator",
+        title: "Sand Simulator",
+        blurb: "Pour sand and water, build stone walls and watch it all flow.",
+        genre: Genre::Toy,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "......s.........",
+            "......s.........",
+            ".....s..........",
+            "......s.....c...",
+            ".............c..",
+            "......s.....c...",
+            "................",
+            ".....sss........",
+            "....sssss.......",
+            "...sssssss.k....",
+            "..sssssssskccccc",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "gameoflife",
+        crate_name: "game-of-life",
+        title: "Game of Life",
+        blurb: "Draw or pick a pattern and watch the cells live and die.",
+        genre: Genre::Toy,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            "...g............",
+            "....g...........",
+            "..ggg...........",
+            "................",
+            ".........ggg....",
+            "................",
+            "................",
+            "....gg.....gg...",
+            "....gg....g..g..",
+            "...........gg...",
+            "................",
+        ],
     },
 ];
 
@@ -169,18 +576,97 @@ fn game_page(template: &str, game: &Game) -> String {
         .replace("{{NAME}}", OUTPUT_NAME)
 }
 
-fn landing_page(template: &str, games: &[&Game]) -> String {
-    let items: Vec<String> = games
+/// A game's card picture as inline SVG: one path per colour, made of the
+/// horizontal runs of that colour's letter.
+fn picture_svg(game: &Game) -> String {
+    let mut runs: Vec<String> = vec![String::new(); PALETTE.len()];
+    for (y, row) in game.picture.iter().enumerate() {
+        let cells: Vec<char> = row.chars().collect();
+        let mut x = 0;
+        for run in cells.chunk_by(|a, b| a == b) {
+            if let Some(color) = PALETTE.iter().position(|(letter, _)| *letter == run[0]) {
+                let width = run.len();
+                runs[color].push_str(&format!("M{x} {y}h{width}v1h-{width}z"));
+            }
+            x += run.len();
+        }
+    }
+    let paths: String = PALETTE
         .iter()
-        .map(|game| {
+        .zip(&runs)
+        .filter(|(_, path)| !path.is_empty())
+        .map(|((_, color), path)| format!("<path fill=\"{color}\" d=\"{path}\"/>"))
+        .collect();
+    format!(
+        "<svg viewBox=\"0 0 {PICTURE_W} {PICTURE_H}\" role=\"img\" \
+         aria-label=\"{} picture\" shape-rendering=\"crispEdges\">\
+         <rect width=\"{PICTURE_W}\" height=\"{PICTURE_H}\" fill=\"{PICTURE_BACKGROUND}\"/>\
+         {paths}</svg>",
+        escape(game.title)
+    )
+}
+
+/// The tags on a card: genre, who plays, and touch.
+fn tags(game: &Game) -> Vec<&'static str> {
+    let mut tags = vec![game.genre.name()];
+    tags.extend(game.players.iter().map(|play| play.tag()));
+    if game.touch {
+        tags.push("Touch");
+    }
+    tags
+}
+
+/// One game's card: a link holding its picture, name, blurb and tags.
+fn card(game: &Game) -> String {
+    let tags: String = tags(game)
+        .iter()
+        .map(|tag| format!("<li>{tag}</li>"))
+        .collect();
+    format!(
+        "<li class=\"card\"><a href=\"{}/\">{}<strong>{}</strong><span>{}</span>\
+         <ul class=\"tags\">{tags}</ul></a></li>",
+        game.path,
+        picture_svg(game),
+        escape(game.title),
+        escape(game.blurb),
+    )
+}
+
+/// The landing page: filter chips and a section of cards for each genre
+/// that has games, in `Genre::ALL` order.
+fn landing_page(template: &str, games: &[&Game]) -> String {
+    let genres: Vec<Genre> = Genre::ALL
+        .into_iter()
+        .filter(|genre| games.iter().any(|game| game.genre == *genre))
+        .collect();
+    let mut filters = vec!["<li><a href=\"#games\" data-genre=\"all\">All</a></li>".to_owned()];
+    filters.extend(genres.iter().map(|genre| {
+        format!(
+            "<li><a href=\"#{0}\" data-genre=\"{0}\">{1}</a></li>",
+            genre.id(),
+            genre.name()
+        )
+    }));
+    let sections: Vec<String> = genres
+        .iter()
+        .map(|genre| {
+            let cards: Vec<String> = games
+                .iter()
+                .filter(|game| game.genre == *genre)
+                .map(|game| card(game))
+                .collect();
             format!(
-                "<li><a href=\"{}/\"><strong>{}</strong></a></li>",
-                game.path,
-                escape(game.title)
+                "<section class=\"genre\" id=\"{0}\" aria-labelledby=\"{0}-title\">\n\
+                 <h2 id=\"{0}-title\">{1}</h2>\n<ul class=\"cards\">\n{2}\n</ul>\n</section>",
+                genre.id(),
+                genre.name(),
+                cards.join("\n")
             )
         })
         .collect();
-    template.replace("{{ITEMS}}", &items.join("\n"))
+    template
+        .replace("{{FILTERS}}", &filters.join("\n"))
+        .replace("{{SECTIONS}}", &sections.join("\n"))
 }
 
 fn build_command(game: &Game) -> Vec<String> {
