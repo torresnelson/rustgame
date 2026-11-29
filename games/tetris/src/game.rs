@@ -20,13 +20,17 @@ use touch::{
     repeats, start_drag,
 };
 
+use sandbox_ui::pixel::palette::{BROWN, SAND};
+use sandbox_ui::pixel::{Dither, dither};
+
 use crate::draw::{
-    BOARD_BG, DIM, GOLD, GREY, GRID_DOT, Paint, RANK_COLORS, View, WHITE, draw_box, draw_button,
-    draw_tile, draw_title, shade,
+    BOARD_BG, DIM, GOLD, GREY, GRID_DOT, Paint, RANK_COLORS, View, WHITE, backdrop, block,
+    brick_frame, draw_box, draw_button, draw_tile, draw_title,
 };
 use crate::layout::{
     HEIGHT, Layout, MENU_ROW, REPEATING, WIDTH, keyboard, menu_box, menu_index_at, menu_options,
 };
+use crate::palette;
 
 /// Completed rows blink this many times, this long each, before they clear.
 pub const FLASHES: u64 = 6;
@@ -210,8 +214,9 @@ pub fn blink(now_ms: u64, period_ms: u64) -> bool {
     (now_ms / period_ms).is_multiple_of(2)
 }
 
+/// The light colour of each piece in turn, for things that celebrate.
 pub fn cycle_color(now_ms: u64) -> Rgb {
-    SHAPE_COLORS[(now_ms / 120) as usize % SHAPE_COLORS.len()]
+    palette::PIECES[(now_ms / 120) as usize % palette::PIECES.len()][2]
 }
 
 /// A falling block above the top, or anywhere in the first `height` pixels.
@@ -448,8 +453,7 @@ impl Play {
         let flashing = self
             .flash
             .as_ref()
-            .filter(|(_, since)| blink(now.saturating_sub(*since), FLASH_MS))
-            .map(|(rows, _)| rows);
+            .map(|(rows, since)| (rows, blink(now.saturating_sub(*since), FLASH_MS)));
         draw_game(canvas, layout, &grid, self, flashing);
         if self.over.is_some() {
             draw_overlay(
@@ -629,14 +633,18 @@ impl Game {
     }
 
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
+        backdrop(canvas, Rect::new(0, 0, layout.size.0, layout.size.1));
         let now = self.now_ms;
         let dy = layout.view_offset();
         match &self.screen {
             Screen::Menu { selected, drops } => {
                 for drop in drops {
-                    draw_tile(canvas, shade(drop.color, -0.6), drop.x, drop.y as i32, 10);
+                    // Far behind: each piece's colours a step darker.
+                    let [dark, mid, _] = palette::piece(drop.color);
+                    let colors = [BLACK, dark, mid];
+                    block(canvas, &colors, drop.x, drop.y as i32, 10);
                 }
+                draw_title(canvas, (WIDTH / 2, 70 + dy), 6);
                 draw_menu(
                     &mut View { canvas, dy },
                     *selected,
@@ -668,12 +676,20 @@ impl Game {
 // -- drawing ------------------------------------------------------------------
 
 fn draw_menu(view: &mut impl Paint, selected: usize, entries: &[Entry], web: bool, now: u64) {
-    draw_title(view, 70, 6);
+    // The logo is drawn by `Game::draw`, on the canvas itself.
+    let tagline = "STACK THEM, CLEAR THEM";
+    view.text(tagline, (WIDTH / 2, 106), SAND, 1, Some(BLACK), true);
     let top_line = entries.first().map_or_else(
         || "NO HIGH SCORES YET".to_owned(),
         |top| format!("TOP {}  {}", top.score, top.name),
     );
-    view.text(&top_line, (WIDTH / 2, 122), GOLD, 1, None, true);
+    view.text(&top_line, (WIDTH / 2, 122), GOLD, 1, Some(BLACK), true);
+    // A legend of sorts: one block of every piece, each in its colours.
+    let size = 12;
+    let left = WIDTH / 2 - (palette::PIECES.len() as i32 * (size + 4) - 4) / 2;
+    for (i, colors) in palette::PIECES.iter().enumerate() {
+        block(view, colors, left + i as i32 * (size + 4), 298, size);
+    }
 
     let menu = menu_box(web);
     draw_box(view, menu, None);
@@ -685,9 +701,9 @@ fn draw_menu(view: &mut impl Paint, selected: usize, entries: &[Entry], web: boo
             view.text(">", (menu.x + 14, y), GOLD, 2, None, false);
         }
     }
-    if blink(now, 500) {
+    if (now / 500) % 3 != 2 {
         let prompt = if web { "TAP TO CHOOSE" } else { "PRESS ENTER" };
-        view.text(prompt, (WIDTH / 2, 278), WHITE, 2, None, true);
+        view.text(prompt, (WIDTH / 2, 278), WHITE, 2, Some(BLACK), true);
     }
     if !web {
         view.text(
@@ -695,7 +711,7 @@ fn draw_menu(view: &mut impl Paint, selected: usize, entries: &[Entry], web: boo
             (WIDTH / 2, 330),
             DIM,
             1,
-            None,
+            Some(BLACK),
             true,
         );
     }
@@ -716,14 +732,7 @@ fn draw_highscores(
     web: bool,
     now: u64,
 ) {
-    view.text(
-        "HIGH SCORES",
-        (WIDTH / 2, 22),
-        GOLD,
-        3,
-        Some(shade(GOLD, -0.7)),
-        true,
-    );
+    view.text("HIGH SCORES", (WIDTH / 2, 22), GOLD, 3, Some(BROWN), true);
     draw_box(view, Rect::new(8, 46, WIDTH - 16, 268), None);
     for (x, title) in SCORE_COLUMNS {
         view.text(title, (x, 56), DIM, 1, None, false);
@@ -776,14 +785,7 @@ fn draw_name_entry(
         true,
     );
     let score = result.score.to_string();
-    view.text(
-        &score,
-        (WIDTH / 2, 78),
-        GOLD,
-        4,
-        Some(shade(GOLD, -0.7)),
-        true,
-    );
+    view.text(&score, (WIDTH / 2, 78), GOLD, 4, Some(BROWN), true);
     let details = format!("{} LINES  LEVEL {}", result.lines, result.level);
     view.text(&details, (WIDTH / 2, 104), DIM, 1, None, true);
     view.text("ENTER YOUR NAME", (WIDTH / 2, 126), WHITE, 2, None, true);
@@ -810,29 +812,33 @@ fn draw_name_entry(
     view.text(hint, (WIDTH / 2, 310), DIM, 1, None, true);
 }
 
-fn draw_board(canvas: &mut Canvas, layout: &Layout, grid: &Grid, flash: Option<&BTreeSet<i32>>) {
+/// Full rows about to clear, and whether they show lit this instant.
+type Flash<'a> = Option<(&'a BTreeSet<i32>, bool)>;
+
+/// The well in its stone frame: dark columns, a dot in each empty cell,
+/// the blocks, and rows about to clear blinking white.
+fn draw_board(canvas: &mut Canvas, layout: &Layout, grid: &Grid, flash: Flash) {
     let board = layout.board_rect();
-    let block = layout.block;
-    // Frame made of small grey tiles.
-    for x in (board.x - 5..board.x + board.w + 5).step_by(5) {
-        draw_tile(canvas, GREY, x, board.y - 5, 5);
-        draw_tile(canvas, GREY, x, board.y + board.h, 5);
-    }
-    for y in (board.y..board.y + board.h).step_by(5) {
-        draw_tile(canvas, GREY, board.x - 5, y, 5);
-        draw_tile(canvas, GREY, board.x + board.w, y, 5);
-    }
+    let size = layout.block;
+    brick_frame(canvas, board);
     canvas.fill_rect(board, BOARD_BG);
+    for x in (1..COLUMNS).step_by(2) {
+        let column = Rect::new(board.x + x * size, board.y, size, board.h);
+        canvas.fill_rect(column, palette::WELL[0]);
+    }
     for (y, row) in grid.iter().enumerate() {
+        let clearing = flash.filter(|(rows, _)| rows.contains(&(y as i32)));
         for (x, &color) in row.iter().enumerate() {
-            let (px, py) = (board.x + x as i32 * block, board.y + y as i32 * block);
-            if flash.is_some_and(|rows| rows.contains(&(y as i32))) {
-                draw_tile(canvas, WHITE, px, py, block);
-            } else if color != EMPTY {
-                draw_tile(canvas, color, px, py, block);
-            } else {
-                canvas.set(px + block / 2, py + block / 2, GRID_DOT);
+            let (px, py) = (board.x + x as i32 * size, board.y + y as i32 * size);
+            match clearing {
+                Some((_, true)) => block(canvas, &palette::CLEAR, px, py, size),
+                _ if color != EMPTY => draw_tile(canvas, color, px, py, size),
+                _ => canvas.set(px + size / 2, py + size / 2, GRID_DOT),
             }
+        }
+        if let Some((_, false)) = clearing {
+            let band = Rect::new(board.x, board.y + y as i32 * size, board.w, size);
+            dither(canvas, band, Dither::Half, WHITE, board);
         }
     }
 }
@@ -874,14 +880,8 @@ fn draw_next(canvas: &mut Canvas, layout: &Layout, piece: &Piece) {
     }
 }
 
-fn draw_game(
-    canvas: &mut Canvas,
-    layout: &Layout,
-    grid: &Grid,
-    play: &Play,
-    flash: Option<&BTreeSet<i32>>,
-) {
-    draw_title(canvas, layout.title_y, 2);
+fn draw_game(canvas: &mut Canvas, layout: &Layout, grid: &Grid, play: &Play, flash: Flash) {
+    draw_title(canvas, (WIDTH / 2, layout.title_y), 2);
     draw_board(canvas, layout, grid, flash);
     draw_stats(canvas, layout, play);
     draw_next(canvas, layout, &play.next);
@@ -902,17 +902,19 @@ fn draw_game(
     }
     if let Some(y) = layout.hint_y {
         let hint = "OR TAP, DRAG AND FLICK THE BOARD";
-        canvas.text(hint, (WIDTH / 2, y), DIM, 1, None, true);
+        canvas.text(hint, (WIDTH / 2, y), DIM, 1, Some(BLACK), true);
     }
 }
 
+/// The well dimmed, and a box on it with a gold heading.
 fn draw_overlay(canvas: &mut Canvas, layout: &Layout, title: &str, subtitle: &str) {
     let board = layout.board_rect();
+    dither(canvas, board, Dither::Half, BLACK, board);
     let rect = Rect::new(board.x + 5, board.y + board.h / 2 - 30, board.w - 10, 60);
     draw_box(canvas, rect, None);
     let center_x = rect.x + rect.w / 2;
-    canvas.text(title, (center_x, rect.y + 20), WHITE, 2, None, true);
-    canvas.text(subtitle, (center_x, rect.y + 42), DIM, 1, None, true);
+    canvas.text(title, (center_x, rect.y + 20), GOLD, 2, Some(BROWN), true);
+    canvas.text(subtitle, (center_x, rect.y + 42), WHITE, 1, None, true);
 }
 
 #[cfg(test)]

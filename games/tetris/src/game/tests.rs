@@ -43,13 +43,6 @@ fn center(rect: Rect) -> (i32, i32) {
 }
 
 #[test]
-fn shade_blends_towards_white_and_black() {
-    assert_eq!(shade((100, 100, 100), 0.5), (177, 177, 177));
-    assert_eq!(shade((100, 100, 100), -0.5), (50, 50, 50));
-    assert_eq!(shade((10, 20, 30), 0.0), (10, 20, 30));
-}
-
-#[test]
 fn accept_char_uppercases_and_filters() {
     assert_eq!(accept_char("NEL", 's'), "NELS");
     assert_eq!(accept_char("A", '~'), "A");
@@ -453,9 +446,12 @@ fn every_screen_draws_in_both_layouts() {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         let (mut game, _) = playing(0);
         game.draw(&mut canvas, &layout);
-        // The board frame's top-left tile has a light bevel.
+        // The frame's top-left brick is lit along its top.
         let board = layout.board_rect();
-        assert_eq!(canvas.get(board.x - 5, board.y - 5), Some(shade(GREY, 0.5)));
+        assert_eq!(
+            canvas.get(board.x - 5, board.y - 5),
+            Some(palette::BRICK[2])
+        );
         assert_eq!(canvas.get(board.x, board.y), Some(BOARD_BG));
 
         play(&mut game).paused = true;
@@ -477,6 +473,155 @@ fn every_screen_draws_in_both_layouts() {
         ] {
             game.screen = screen;
             game.draw(&mut canvas, &layout);
+        }
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("tetris") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let entries: Vec<Entry> = (0..4)
+            .map(|i| highscores::new_entry("ACE", 9_000 - i * 1_500, 40 - i * 6, 4 - i, DAY))
+            .collect();
+        let mut game = Game::new(false, 7, entries.clone(), DAY.to_owned(), &layout);
+        game.update(0, &layout);
+        game.update(3_000, &layout);
+        shot(&game, "ready");
+        game.handle(Event::Key(Key::Enter), &layout);
+        game.update(3_100, &layout);
+        // A stack in every piece colour, holes left so no row is full.
+        let p = play(&mut game);
+        for y in 12..ROWS {
+            for x in 0..COLUMNS {
+                if (x * 7 + y * 3) % 10 != 0 {
+                    let color = SHAPE_COLORS[((x / 2 + y) % 7) as usize];
+                    p.locked.insert((x, y), color);
+                }
+            }
+        }
+        p.score = 4_120;
+        p.lines = 23;
+        p.level = 2;
+        shot(&game, "playing");
+        let p = play(&mut game);
+        let mut rows = BTreeSet::new();
+        rows.insert(ROWS - 1);
+        rows.insert(ROWS - 2);
+        p.flash = Some((rows, 3_100));
+        shot(&game, "clear");
+        let p = play(&mut game);
+        p.flash = None;
+        p.paused = true;
+        shot(&game, "paused");
+        let p = play(&mut game);
+        p.paused = false;
+        p.over = Some(3_100);
+        shot(&game, "over");
+        game.screen = Screen::Name {
+            result: GameResult {
+                score: 4_120,
+                lines: 23,
+                level: 2,
+            },
+            name: "ACE".to_owned(),
+        };
+        shot(&game, "name");
+        game.entries = entries;
+        game.screen = Screen::HighScores { highlight: Some(1) };
+        shot(&game, "scores");
+    }
+}
+
+#[test]
+fn every_sprite_and_palette_is_well_formed() {
+    use sandbox_ui::pixel::palette::is_master;
+    use sandbox_ui::pixel::{Sprite, text::drawable};
+    for (name, frames) in crate::sprites::all() {
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+        }
+    }
+    for colors in palette::all() {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+    for color in [BOARD_BG, GRID_DOT, GOLD, GREY, DIM, WHITE] {
+        assert!(is_master(color), "{color:?}");
+    }
+    assert!(RANK_COLORS.iter().all(|&c| is_master(c)));
+    for text in ["TETRIS", "STACK THEM, CLEAR THEM", "GAME OVER", "PAUSED"] {
+        assert!(drawable(text), "{text}");
+    }
+}
+
+#[test]
+fn every_piece_has_its_own_palette() {
+    for (i, &color) in SHAPE_COLORS.iter().enumerate() {
+        assert_eq!(palette::piece(color), palette::PIECES[i]);
+        for other in &palette::PIECES[i + 1..] {
+            assert_ne!(palette::PIECES[i][1], other[1]);
+        }
+    }
+}
+
+#[test]
+fn rows_about_to_clear_blink_white() {
+    let (mut game, layout) = playing(1000);
+    let mut rng = fastrand::Rng::with_seed(2);
+    let p = play(&mut game);
+    for x in 0..COLUMNS {
+        p.locked.insert((x, ROWS - 1), RED);
+    }
+    p.current = Piece::new(5, 5, O, YELLOW);
+    p.lock(1000, &mut rng);
+    let board = layout.board_rect();
+    let (x, y) = (board.x + 2, board.y + board.h - 8);
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    assert_eq!(canvas.get(x, y), Some(palette::CLEAR[1]));
+    assert_eq!(canvas.get(x + 1, y), Some(palette::CLEAR[1]));
+    // Between blinks the row shows through a white dither.
+    game.update(1000 + FLASH_MS, &layout);
+    game.draw(&mut canvas, &layout);
+    let pair = [canvas.get(x, y), canvas.get(x + 1, y)];
+    assert!(pair.contains(&Some(WHITE)) && pair.iter().any(|c| *c != Some(WHITE)));
+}
+
+#[test]
+fn nothing_in_the_well_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let (mut game, _) = playing(1000);
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        play(&mut game).current.y = -10;
+        game.draw(&mut empty, &layout);
+        let p = play(&mut game);
+        for y in 0..ROWS {
+            p.locked.insert((0, y), RED);
+            p.locked.insert((COLUMNS - 1, y), RED);
+        }
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        let board = layout.board_rect();
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let inside =
+                    x >= board.x && x < board.x + board.w && y >= board.y && y < board.y + board.h;
+                if !inside {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
         }
     }
 }
