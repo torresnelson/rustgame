@@ -726,46 +726,167 @@ fn stages_follow_one_another_and_loop_harder() {
     assert_eq!(count(50), 4 + EXTRA_MAX);
 }
 
-#[test]
-fn the_ground_has_each_stages_own_look() {
-    let share = |theme: u32, kinds: &[Ground]| {
-        let mut hits = 0;
-        let mut all = 0;
-        for row in 0..400 {
-            for column in 0..30 {
-                all += 1;
-                if kinds.contains(&ground(theme, column, row)) {
-                    hits += 1;
-                }
-            }
-        }
-        hits as f32 / all as f32
-    };
-    let sea = share(0, &[Ground::Sea]);
-    assert!((0.5..0.95).contains(&sea), "islands in the sea: {sea}");
-    let land = share(1, &[Ground::Grass, Ground::Field]);
-    assert!((0.5..0.95).contains(&land), "farmland: {land}");
-    let plate = share(2, &[Ground::Plate, Ground::Wall]);
-    assert!((0.5..0.95).contains(&plate), "fortress: {plate}");
-    assert_eq!(ground(1, 3, 77), ground(1, 3, 77));
-    assert_eq!(ground(4, 3, 77), ground(1, 3, 77));
+/// The rows of a plan with no hull (masts, pipes and arms may reach in).
+fn open_rows(station: &Station) -> Vec<bool> {
+    (0..station::PLAN_ROWS)
+        .map(|row| (0..station::COLUMNS).all(|c| !station.tile(c, row).is_hull()))
+        .collect()
 }
 
 #[test]
-fn a_new_stage_scrolls_its_own_ground_in_from_the_top() {
-    let mut field = Field::new(1);
-    let top = (field.scroll / TILE) as i64 + 1;
+fn a_station_plan_is_the_same_for_the_same_seed() {
+    let guns = [(60.0, 300.0), (180.0, 300.0)];
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        let a = Station::new(theme, 5, &guns);
+        assert_eq!(a, Station::new(theme, 5, &guns), "{theme:?}");
+        assert_ne!(a, Station::new(theme, 6, &guns), "{theme:?}");
+    }
+}
+
+#[test]
+fn stations_come_and_go_with_open_space_between() {
+    use station::{GAP_MIN, OPEN_END, OPEN_START, PLAN_ROWS};
+    for seed in 0..20 {
+        for stage in 1..=3 {
+            let mut field = Field::new(seed);
+            for _ in 1..stage {
+                field.leg = Leg::Clear(1);
+                field.step(NOTHING);
+            }
+            let station = &field.station;
+            let open = open_rows(station);
+            // Open at both ends, so the plan starts open and repeats.
+            assert!(open[..OPEN_START as usize].iter().all(|&o| o));
+            assert!(open[(PLAN_ROWS - OPEN_END) as usize..].iter().all(|&o| o));
+            // Structures and gaps of open space of at least `GAP_MIN` rows.
+            let mut gaps = 0;
+            let mut run = 0;
+            let mut built = false;
+            for &o in &open {
+                if o {
+                    run += 1;
+                } else {
+                    if run > 0 && built {
+                        assert!(run >= GAP_MIN, "seed {seed} stage {stage}: {run}");
+                        gaps += 1;
+                    }
+                    run = 0;
+                    built = true;
+                }
+            }
+            let hull = open.iter().filter(|&&o| !o).count();
+            assert!(gaps >= 4, "seed {seed} stage {stage}: {gaps} gaps");
+            assert!(
+                (60..200).contains(&hull),
+                "seed {seed} stage {stage}: {hull} station rows"
+            );
+        }
+    }
+}
+
+#[test]
+fn hull_edges_face_open_space() {
+    let station = Field::new(3).station;
+    let hull = |c, r| station.tile(c, r).is_hull();
+    for row in 0..station::PLAN_ROWS {
+        for column in 0..station::COLUMNS {
+            let tile = station.tile(column, row);
+            let up = hull(column, row + 1);
+            let left = hull(column - 1, row);
+            match tile {
+                Tile::Top | Tile::TopRight => assert!(!up, "{column}, {row}"),
+                Tile::TopLeft => assert!(!up && !left, "{column}, {row}"),
+                Tile::Left => assert!(!left, "{column}, {row}"),
+                Tile::PanelTopLeft | Tile::Window | Tile::Vent => {
+                    assert!(up && left && hull(column, row - 1) && hull(column + 1, row))
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn each_station_has_its_own_pieces() {
+    for (stage, theme) in [
+        (1, Theme::Outpost),
+        (2, Theme::Refinery),
+        (3, Theme::Fortress),
+    ] {
+        assert_eq!(Theme::of_stage(stage), theme);
+        assert_eq!(Theme::of_stage(stage + 3), theme);
+    }
+    let count = |field: &Field, tile: Tile| {
+        (0..station::PLAN_ROWS)
+            .flat_map(|r| (0..station::COLUMNS).map(move |c| (c, r)))
+            .filter(|&(c, r)| field.station.tile(c, r) == tile)
+            .count()
+    };
+    let mut field = Field::new(9);
+    for kind in [Tile::Window, Tile::Special, Tile::PanelTopLeft, Tile::Top] {
+        assert!(count(&field, kind) > 0, "{kind:?}");
+    }
+    assert_eq!(count(&field, Tile::Grate), 0, "grates are the refinery's");
     field.leg = Leg::Clear(1);
     field.step(NOTHING);
-    let theme = |row| {
-        (0..30)
-            .map(|column| field.ground_at(column, row))
-            .collect::<Vec<_>>()
-    };
-    let below: Vec<Ground> = (0..30).map(|c| ground(0, c, top - 10)).collect();
-    let above: Vec<Ground> = (0..30).map(|c| ground(1, c, top + 10)).collect();
-    assert_eq!(theme(top - 10), below, "what is on screen stays");
-    assert_eq!(theme(top + 10), above, "the next stage's ground comes");
+    assert_eq!(field.theme(), Theme::Refinery);
+    assert!(count(&field, Tile::Grate) > 0);
+}
+
+#[test]
+fn every_turret_rides_on_station_hull() {
+    for seed in [1, 2, 3] {
+        let mut field = Field::new(seed);
+        let mut seen = 0;
+        for stage in 1..=6 {
+            while field.stage == stage && field.leg == Leg::Waves {
+                field.ship.invulnerable = 10;
+                field.lives = 3;
+                field.step(NOTHING);
+                for turret in field.enemies.iter().filter(|e| e.kind == Kind::Turret) {
+                    let r = turret.rect();
+                    // Every corner of the turret (inset a pixel) is on hull.
+                    for (x, y) in [
+                        (r.x + 1.0, r.y + 1.0),
+                        (r.x + r.w - 1.0, r.y + 1.0),
+                        (r.x + 1.0, r.y + r.h - 1.0),
+                        (r.x + r.w - 1.0, r.y + r.h - 1.0),
+                    ] {
+                        if !(0.0..HEIGHT).contains(&y) {
+                            continue;
+                        }
+                        let world = field.scroll - y;
+                        let tile = field.tile_at((x / TILE) as i32, (world / TILE).floor() as i64);
+                        assert!(tile.is_hull(), "stage {stage}: {tile:?} under ({x}, {y})");
+                        seen += 1;
+                    }
+                }
+            }
+            field.leg = Leg::Clear(1);
+            field.step(NOTHING);
+        }
+        assert!(seen > 1000, "{seen}");
+    }
+}
+
+#[test]
+fn a_new_stage_jumps_to_open_space_and_its_station_comes_from_the_top() {
+    let mut field = Field::new(1);
+    field.leg = Leg::Clear(1);
+    field.step(NOTHING);
+    assert_eq!(field.stage, 2);
+    let top = (field.scroll / TILE).floor() as i64;
+    // Everything on screen is open space.
+    for row in top - 41..=top {
+        for column in 0..station::COLUMNS {
+            assert_eq!(field.tile_at(column, row), Tile::Space);
+        }
+    }
+    // The new station is laid out from just above the screen.
+    let ahead = (top + 1..top + 200)
+        .any(|row| (0..station::COLUMNS).any(|c| field.tile_at(c, row).is_hull()));
+    assert!(ahead);
+    assert_eq!(field.theme(), Theme::Refinery);
 }
 
 #[test]

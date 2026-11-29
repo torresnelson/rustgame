@@ -1,6 +1,6 @@
 [package]
 name = "skyfire-core"
-description = "Skyfire rules: a jet over scrolling ground, scripted enemy waves, power-ups and stage bosses."
+description = "Skyfire rules: a fighter over scrolling space stations, scripted enemy waves, power-ups and stage bosses."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

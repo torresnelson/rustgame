@@ -1,5 +1,6 @@
-//! Skyfire rules with no engine code: a small jet flies up over ground
-//! that scrolls down beneath it (islands, farmland, a fortress), shooting
+//! Skyfire rules with no engine code: a small fighter flies up over space
+//! stations that scroll down beneath it (an outpost, a refinery, a
+//! fortress; see [`station`]), shooting
 //! the enemy waves each stage's script sends in, picking up the items
 //! marked enemies drop, and meeting a boss at the end of every stage.
 //! Stages loop after the last script, harder each time up to fixed caps.
@@ -10,8 +11,10 @@ use fastrand::Rng;
 use std::f32::consts::{PI, TAU};
 
 pub mod stages;
+pub mod station;
 
 pub use stages::{Cue, STAGES, Wave, script};
+pub use station::{Station, Theme, Tile};
 
 pub const WIDTH: f32 = 240.0;
 pub const HEIGHT: f32 = 320.0;
@@ -21,9 +24,9 @@ pub const PX: f32 = 2.0;
 /// checked after each part, so nothing passes through anything.
 pub const SUBSTEPS: u32 = 4;
 
-/// The ground scrolls down this fast (30 px a second).
+/// The stations scroll down this fast (30 px a second).
 pub const SCROLL_SPEED: f32 = 0.5;
-/// Ground tiles are this many pixels square.
+/// Station tiles are this many pixels square.
 pub const TILE: f32 = 8.0;
 
 /// The ship's sprite.
@@ -290,7 +293,7 @@ pub enum Kind {
     Sweeper,
     /// A heavy plane that hovers and fires volleys.
     Gunship,
-    /// A gun on the ground, carried down by the scroll.
+    /// A gun built into a station's hull, carried down by the scroll.
     Turret,
 }
 
@@ -570,17 +573,6 @@ pub enum Leg {
     Clear(u32),
 }
 
-/// What the ground is made of, for drawing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ground {
-    Sea,
-    Shore,
-    Grass,
-    Field,
-    Wall,
-    Plate,
-}
-
 /// Things to hear, drained by [`Field::take_sounds`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
@@ -653,13 +645,14 @@ pub struct Field {
     pub pops: Vec<Pop>,
     /// Steps a bomb still clears bullets.
     pub bomb_steps: u32,
-    /// How far the ground has scrolled.
+    /// How far the stations have scrolled.
     pub scroll: f32,
-    /// The ground's look: this stage's theme from `theme_from` (in scroll
-    /// units) up, the last stage's below.
-    theme: u32,
-    last_theme: u32,
-    theme_from: f32,
+    /// Seeds the stations' plans.
+    seed: u64,
+    /// This stage's station, its row 0 at world row `origin`; open space
+    /// below (the fighter jumped there from the last stage).
+    station: Station,
+    origin: i64,
     cooldown: u32,
     /// Hits the ship has taken, shielded or not (for tests and records).
     pub hits: u32,
@@ -670,7 +663,7 @@ pub struct Field {
 
 impl Field {
     pub fn new(seed: u64) -> Self {
-        Self {
+        let mut field = Self {
             rng: Rng::with_seed(seed),
             stage: 1,
             leg: Leg::Waves,
@@ -697,14 +690,16 @@ impl Field {
             pops: Vec::new(),
             bomb_steps: 0,
             scroll: HEIGHT,
-            theme: 0,
-            last_theme: 0,
-            theme_from: 0.0,
+            seed,
+            station: Station::new(Theme::Outpost, seed, &[]),
+            origin: 0,
             cooldown: 0,
             hits: 0,
             queued: Event::Nothing,
             sounds: Vec::new(),
-        }
+        };
+        field.lay_station();
+        field
     }
 
     /// The sounds since the last call, oldest first.
@@ -729,15 +724,38 @@ impl Field {
         self.ship.in_play() && self.ship.invulnerable == 0 && self.bomb_steps == 0
     }
 
-    /// The ground at tile `column`, world tile `row` (rows count up the
+    /// The station tile at `column`, world tile `row` (rows count up the
     /// course; screen `y` shows world `scroll - y`).
-    pub fn ground_at(&self, column: i32, row: i64) -> Ground {
-        let theme = if row as f32 * TILE >= self.theme_from {
-            self.theme
-        } else {
-            self.last_theme
-        };
-        ground(theme, column, row)
+    pub fn tile_at(&self, column: i32, row: i64) -> Tile {
+        self.station.tile(column, row - self.origin)
+    }
+
+    /// This stage's kind of station.
+    pub fn theme(&self) -> Theme {
+        self.station.theme
+    }
+
+    /// Lay out this stage's station from here (the scroll at the stage's
+    /// clock 0), with an emplacement under every turret its script sends.
+    fn lay_station(&mut self) {
+        let start = self.scroll;
+        self.origin = (start / TILE).ceil() as i64;
+        let base = self.origin as f32 * TILE;
+        // A turret coming in at step `at` rides at world y
+        // `start + SCROLL_SPEED * (at - 1) + ENTRY` (see `spawn`).
+        let guns: Vec<(f32, f32)> = script(self.stage)
+            .iter()
+            .filter_map(|cue| match cue.wave {
+                Wave::Turrets(xs) => Some((cue.at, xs)),
+                _ => None,
+            })
+            .flat_map(|(at, xs)| {
+                let y = start + SCROLL_SPEED * (at as f32 - 1.0) + ENTRY - base;
+                xs.iter().map(move |&x| (x, y))
+            })
+            .collect();
+        let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
+        self.station = Station::new(Theme::of_stage(self.stage), seed, &guns);
     }
 
     /// One 1/60 s step.
@@ -860,9 +878,7 @@ impl Field {
         self.leg = Leg::Waves;
         self.clock = 0;
         self.next_cue = 0;
-        self.last_theme = self.theme;
-        self.theme = (self.stage - 1) % STAGES.len() as u32;
-        self.theme_from = self.scroll;
+        self.lay_station();
     }
 
     /// Bring in a wave; its last enemy carries `drop`.
@@ -1353,55 +1369,6 @@ pub fn fan_angles(count: u32, turn: f32) -> Vec<f32> {
     (0..count)
         .map(|i| -FAN_ANGLE / 2.0 + (i as f32 + turn) * gap)
         .collect()
-}
-
-/// A number in 0..1 from a grid point and a salt, the same every time.
-fn hash(x: i64, y: i64, salt: u64) -> f32 {
-    let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
-        ^ salt.wrapping_mul(0x1656_67B1_9E37_79F9);
-    h ^= h >> 29;
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    h ^= h >> 32;
-    (h >> 40) as f32 / (1u64 << 24) as f32
-}
-
-/// Smooth value noise in 0..1 over cells of `CELL` tiles.
-fn noise(column: i32, row: i64, salt: u64) -> f32 {
-    const CELL: i64 = 6;
-    let (cx, cy) = ((column as i64).div_euclid(CELL), row.div_euclid(CELL));
-    let fx = (column as i64).rem_euclid(CELL) as f32 / CELL as f32;
-    let fy = row.rem_euclid(CELL) as f32 / CELL as f32;
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (sx, sy) = (ease(fx), ease(fy));
-    let corner = |dx: i64, dy: i64| hash(cx + dx, cy + dy, salt);
-    let top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * sx;
-    let bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * sx;
-    top + (bottom - top) * sy
-}
-
-/// The ground of a stage's theme (0 islands, 1 farmland, 2 fortress) at a
-/// tile; the same every time.
-pub fn ground(theme: u32, column: i32, row: i64) -> Ground {
-    let n = noise(column, row, (theme % 3) as u64 + 1);
-    match theme % 3 {
-        0 => match n {
-            n if n > 0.66 => Ground::Grass,
-            n if n > 0.6 => Ground::Shore,
-            _ => Ground::Sea,
-        },
-        1 => match n {
-            n if n < 0.28 => Ground::Sea,
-            n if n < 0.34 => Ground::Shore,
-            n if n < 0.62 => Ground::Grass,
-            _ => Ground::Field,
-        },
-        _ => match n {
-            n if n < 0.32 => Ground::Sea,
-            n if n < 0.4 => Ground::Wall,
-            _ => Ground::Plate,
-        },
-    }
 }
 
 #[cfg(test)]
