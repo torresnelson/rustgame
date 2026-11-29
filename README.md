@@ -41,6 +41,13 @@ https://torresnelson.github.io/rustgame/
   behind four shelters that crumble pixel by pixel, dodge its bombs, and
   hit the bonus flyer for extra points. Each wave starts lower and faster;
   three cannons and one more at 1500 points, with 8-bit sound.
+- **Defend**: guard the six glowing domes of a moon colony from meteors
+  falling on them. Pick a point in the sky and one of three launch towers
+  fires an interceptor that bursts there; whatever the blast catches is
+  destroyed and bursts too, setting off chains. Splitters fork on the way
+  down, streaks fall fast and drones drop warheads as they cross. Each
+  wave is faster and denser; unused interceptors and standing domes score
+  a bonus, and a lost dome comes back every 10 000 points. With sound.
 - **Lander**: turn a small craft and fire its engine to set it down on a
   landing pad, slow and upright, before the fuel runs out. The ground is
   new every game; narrow pads pay more, fuel left over is a bonus, and
@@ -84,8 +91,9 @@ a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
-Flap (plan: `plans/claude/flap.md`) and Arena (plan:
-`plans/claude/arena.md`) are new to this repository, with
+Flap (plan: `plans/claude/flap.md`), Arena (plan:
+`plans/claude/arena.md`) and Defend (plan: `plans/claude/defend.md`) are
+new to this repository, with
 their own look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -168,6 +176,13 @@ Four in a Row) like Tetris keeps its table.
   phone hold `<` or `>` to move and FIRE to shoot, both at once; held
   sideways the move buttons sit left of the field and FIRE right of it,
   held upright all three sit under the field.
+- Defend: a tap or click fires at that point from the nearest tower with
+  interceptors left. On the keyboard the arrows move the crosshair (so
+  does the mouse), Q, W (or S) and E fire from the left, centre and right
+  tower, and space from the nearest; enter or space starts, p pauses and
+  goes on (and starts from the ready screen), m turns the sound off and
+  on, esc quits on the desktop (keeping a new best) and pauses in the
+  browser. Each tower's interceptors left show as pips under it.
 - Lander: left/A and right/D turn the craft, up/W/space fires the engine;
   enter starts, p pauses, s turns the sound off and on, esc quits on the
   desktop (keeping a new best) and pauses in the browser. On a phone hold
@@ -235,6 +250,7 @@ crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, 
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
+crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
@@ -264,7 +280,7 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap, arena
+                                     # hopper, flap, arena, defend
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

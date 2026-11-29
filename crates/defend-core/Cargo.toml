@@ -1,0 +1,13 @@
+[package]
+name = "defend-core"
+description = "Defend rules: falling threats (warheads, splitters, streaks, drones), towers firing interceptors, growing blasts and chain reactions, seeded waves, bonuses and domes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true

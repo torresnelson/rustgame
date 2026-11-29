@@ -13,6 +13,7 @@
 //! site/runner/             Runner
 //! site/flap/               Flap
 //! site/swarm/              Swarm
+//! site/defend/             Defend
 //! site/hopper/             Hopper
 //! site/bricks/             Bricks
 //! site/lander/             Lander
@@ -139,7 +140,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 19] = [
+const GAMES: [Game; 20] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -276,6 +277,29 @@ const GAMES: [Game; 19] = [
             ".g.g...g.g...g.g",
             "......www.......",
             ".....wwwww......",
+        ],
+    },
+    Game {
+        path: "defend",
+        crate_name: "defend",
+        title: "Defend",
+        blurb: "Fire interceptors to shield a moon colony from falling meteors.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "o...........o...",
+            ".o...........o..",
+            "..o.....r.....o.",
+            "...o.....r......",
+            "......yyy.r.....",
+            ".....ywwwy......",
+            ".....ywwwy......",
+            "......yyy.......",
+            "w.......w......w",
+            "k.cc.cc.k.cc.cck",
+            "kkkkkkkkkkkkkkkk",
+            "kdkkkkkdkkkkdkkk",
         ],
     },
     Game {
