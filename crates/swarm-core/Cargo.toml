@@ -1,0 +1,13 @@
+[package]
+name = "swarm-core"
+description = "Swarm rules: a marching formation, a cannon, bombs, crumbling shelters and a bonus flyer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true

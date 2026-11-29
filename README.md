@@ -36,6 +36,11 @@ https://torresnelson.github.io/rustgame/
   up or diagonally, against the computer (easy, medium or hard, with a
   record of wins, losses and draws for each) or a friend on the same
   device.
+- **Swarm**: a fixed shooter. A formation of creatures marches sideways
+  and steps down at the walls, faster as it thins out; shoot it down from
+  behind four shelters that crumble pixel by pixel, dodge its bombs, and
+  hit the bonus flyer for extra points. Each wave starts lower and faster;
+  three cannons and one more at 1500 points, with 8-bit sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -43,12 +48,12 @@ versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
 in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
 `plans/claude/pong-port.md`). Snake, Minesweeper, Merge, Bricks,
 Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
-`plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`) and
-Four in a Row (plan: `plans/claude/four.md`) are new to this repository,
-with their own look (and, for Crates, levels designed here); each keeps
-its best score (best times for Minesweeper, fewest moves per level for
-Crates, a win, loss and draw record per difficulty for Four in a Row)
-like Tetris keeps its table.
+`plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`), Four in
+a Row (plan: `plans/claude/four.md`) and Swarm (plan:
+`plans/claude/swarm.md`) are new to this repository, with their own look
+(and, for Crates, levels designed here); each keeps its best score (best
+times for Minesweeper, fewest moves per level for Crates, a win, loss and
+draw record per difficulty for Four in a Row) like Tetris keeps its table.
 
 ## Controls
 
@@ -118,6 +123,13 @@ like Tetris keeps its table.
   the sound off and on, esc quits on the desktop and goes to the menu in
   the browser. Held upright, the board sits above big NEW, UNDO, MENU and
   SOUND buttons.
+- Swarm: left/A and right/D move the cannon, space or up fires (hold for
+  steady fire, two shots in the air at most), as does a left click on the
+  field; enter starts, p pauses, s turns the sound off and on, esc quits
+  on the desktop and pauses in the browser. On a phone hold `<` or `>` to
+  move and FIRE to shoot, both at once; held sideways the move buttons sit
+  left of the field and FIRE right of it, held upright all three sit
+  under the field.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -140,6 +152,7 @@ crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
 crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
+crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -161,7 +174,8 @@ target) and the browser build tools:
     nix-shell
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
-                                     # pinball, rocks, crates, four-in-a-row
+                                     # pinball, rocks, crates, four-in-a-row,
+                                     # swarm
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
