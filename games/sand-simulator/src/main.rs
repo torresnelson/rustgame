@@ -8,6 +8,8 @@
 //! layout and keeps the sand when turned; `--portrait` opens one.
 
 mod game;
+mod palette;
+mod sprites;
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
