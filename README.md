@@ -86,6 +86,15 @@ https://torresnelson.github.io/rustgame/
   worth more; each stage brings more and faster divers, up to a cap, and
   every fourth is a bonus stage of enemies flying past. Three ships, more
   at 10 000 and every 30 000 points, with 8-bit sound.
+- **Skyfire**: a vertical scrolling shooter. Fly a small jet up over
+  islands, farmland and a fortress and shoot down the enemy waves: darts
+  in lines and V shapes, sweepers from the sides, hovering gunships and
+  turrets on the ground that aim at you. Gold enemies drop a wider spread
+  shot (three levels, one lost with each ship), a shield that takes one
+  hit, or a bomb that clears the bullets and hurts everything on screen.
+  Each stage ends with a boss and its health bar; the three stages loop,
+  harder each time up to a cap. Three ships, one more every 25 000
+  points, with sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -99,9 +108,10 @@ a Row (plan: `plans/claude/four.md`), Swarm (plan:
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
-`plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`)
-and Dive (plan: `plans/claude/dive.md`) are new to this repository, with
-their own look (and, for Crates, levels designed here); each keeps its best
+`plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
+Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
+`plans/claude/skyfire.md`) are new to this repository, with their own
+look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
 Four in a Row) like Tetris keeps its table.
@@ -240,6 +250,15 @@ Four in a Row) like Tetris keeps its table.
   your finger's column and fires while you touch (a mouse does the same).
   Upright, the natural way to hold it, a steering pad under the field
   keeps the finger off the ship.
+- Skyfire: arrows or WASD move the jet, space or J fires (hold for
+  auto-fire), B or K drops a bomb; enter or space starts, p pauses and
+  goes on (and starts from the ready screen), m turns the sound off and
+  on, esc quits on the desktop (keeping a new best) and pauses in the
+  browser. On a phone drag anywhere to fly: the jet follows the finger's
+  motion and keeps its distance from it, so the finger never covers it,
+  and fires while the finger is down; BOMB drops a bomb (upright it sits
+  under the field, sideways right of it). A left click and drag works the
+  same. Upright is the natural way to hold it.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -273,6 +292,7 @@ crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, 
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
+crates/skyfire-core  scrolling shooter rules: scripted waves, items, bosses, looping stages
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -296,7 +316,8 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap, arena, defend, dive
+                                     # hopper, flap, arena, defend, dive,
+                                     # skyfire
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
