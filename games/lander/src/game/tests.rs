@@ -1,7 +1,11 @@
 //! Screen and input tests for lander.
 
 use super::*;
+use crate::palette;
 use lander_core::{FUEL, LANDED_STEPS, START_CRAFT};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -321,7 +325,11 @@ fn every_screen_draws_in_both_layouts() {
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
         let (x, y) = layout.to_canvas(game.mission.craft.pos);
-        assert_eq!(canvas.get(x as i32, y as i32 + 1), Some(HULL), "craft body");
+        assert_eq!(
+            canvas.get(x as i32, y as i32 - 1),
+            Some(palette::CABIN[1]),
+            "craft body"
+        );
         // Out of fuel, then landed.
         game.mission.fuel = 0;
         game.banner = None;
@@ -442,4 +450,242 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("lander") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..20 {
+            game.step(NOTHING);
+        }
+        shot(&game, "banner");
+        for _ in 0..60 {
+            game.step(Controls {
+                thrust: true,
+                ..NOTHING
+            });
+        }
+        shot(&game, "playing");
+        // Tilted, burning, over a pad: legs ready.
+        over_pad(&mut game);
+        game.mission.craft.pos.y -= 30.0;
+        game.mission.craft.angle = 0.15;
+        game.step(Controls {
+            thrust: true,
+            ..NOTHING
+        });
+        shot(&game, "over-pad");
+        over_pad(&mut game);
+        until_event(&mut game, 10);
+        for _ in 0..12 {
+            game.step(NOTHING);
+        }
+        shot(&game, "landed");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        for _ in 0..LANDED_STEPS {
+            game.step(NOTHING);
+        }
+        game.mission.craft.vel = Vec2::new(0.0, 3.0);
+        game.mission.craft.angle = 1.0;
+        until_event(&mut game, 300);
+        for _ in 0..8 {
+            game.step(NOTHING);
+        }
+        shot(&game, "crash");
+        for _ in 0..30 {
+            game.step(NOTHING);
+        }
+        shot(&game, "wreck");
+        game.mission.lives = 1;
+        game.mission.score = 4_321;
+        while game.phase != Phase::Over {
+            if game.mission.state == State::Flying {
+                game.mission.craft.vel = Vec2::new(0.0, 3.0);
+                game.mission.craft.angle = 1.0;
+            }
+            game.step(NOTHING);
+        }
+        shot(&game, "over");
+    }
+}
+
+/// The canvases agree on a band `reach` px wide all round the field
+/// (its frame and the gap round it), so nothing drawn on the field
+/// spills over its edges.
+fn edges_unchanged(a: &Canvas, b: &Canvas, field: Rect, reach: i32) {
+    for y in field.y - reach..field.y + field.h + reach {
+        for x in field.x - reach..field.x + field.w + reach {
+            let inside =
+                field.x <= x && x < field.x + field.w && field.y <= y && y < field.y + field.h;
+            if !inside {
+                assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let palettes = [
+        palette::CABIN,
+        palette::WINDOW,
+        palette::STAGE,
+        palette::LEGS,
+        palette::LEGS_READY,
+        palette::FLAME,
+        palette::DUST,
+        palette::EARTH,
+        palette::LAND,
+        palette::FAR,
+        palette::ROCK,
+        palette::CRATER,
+        palette::PAD,
+        palette::BEACON,
+        palette::BEACON_LIT,
+        palette::PLATE_LEVEL,
+        palette::PLATE_LANDED,
+        palette::PLATE_CRASH,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+        [
+            palette::LOGO.outline,
+            palette::LOGO.shadow,
+            palette::LOGO.rows[3],
+        ],
+    ];
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+    assert!(palette::PIECES.iter().all(|&c| is_master(c)));
+}
+
+#[test]
+fn the_craft_sprite_is_the_hull_box_unchanged() {
+    use crate::sprites::{CABIN, CRAFT_PIVOT, LEGS, STAGE, WINDOW};
+    use lander_core::{FEET, HULL};
+    // The hull, as in the rules.
+    assert_eq!(
+        HULL,
+        [
+            (0.0, -7.0),
+            (5.0, -2.0),
+            (6.0, 6.0),
+            (-6.0, 6.0),
+            (-5.0, -2.0)
+        ]
+    );
+    assert_eq!(FEET, [3, 2]);
+    let left = HULL.iter().map(|p| p.0).fold(f32::MAX, f32::min);
+    let right = HULL.iter().map(|p| p.0).fold(f32::MIN, f32::max);
+    let top = HULL.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    let bottom = HULL.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    let size = ((right - left) as i32 + 1, (bottom - top) as i32);
+    for rows in [&CABIN, &WINDOW, &STAGE, &LEGS] {
+        assert_eq!(Sprite::new(rows).size(), size);
+    }
+    assert_eq!(CRAFT_PIVOT, (-left + 0.5, -top));
+    // The feet are the legs' bottom corners, the nose the top row.
+    assert!(LEGS[12].starts_with('c') && LEGS[12].ends_with('b'));
+    assert!(CABIN[0].contains('c'));
+}
+
+#[test]
+fn the_craft_turns_with_its_angle() {
+    let layout = landscape();
+    let mut game = playing();
+    game.mission.craft.pos = Vec2::new(180.5, 60.5);
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let (x, y) = layout.to_canvas(game.mission.craft.pos);
+    let (x, y) = (x as i32, y as i32);
+    // The antenna tip straight above, upright.
+    game.draw(&mut canvas, &layout);
+    assert_eq!(canvas.get(x, y - 7), Some(palette::CABIN[2]));
+    // A quarter turn clockwise puts it to the right.
+    game.mission.craft.angle = std::f32::consts::FRAC_PI_2;
+    game.draw(&mut canvas, &layout);
+    assert_eq!(canvas.get(x + 7, y), Some(palette::CABIN[2]));
+    assert_ne!(canvas.get(x, y - 7), Some(palette::CABIN[2]));
+}
+
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.mission.craft.pos = Vec2::new(150.0, 80.0);
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut empty, &layout);
+        // The craft half out at the edges, burning, then a wreck at the
+        // right edge.
+        for (x, y) in [(1.0, 1.0), (FIELD_W - 1.0, 1.0), (2.0, 150.0)] {
+            let mut edge = playing();
+            edge.mission.craft.pos = Vec2::new(x, y);
+            edge.mission.thrusting = true;
+            let mut full = Canvas::new(layout.size.0, layout.size.1);
+            edge.draw(&mut full, &layout);
+            edges_unchanged(&empty, &full, layout.field_rect(), 7);
+        }
+        let mut wreck = playing();
+        wreck.mission.craft.pos = Vec2::new(FIELD_W - 2.0, 260.0);
+        wreck.mission.state = State::Crashed(CRASH_STEPS - 10);
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        wreck.draw(&mut full, &layout);
+        edges_unchanged(&empty, &full, layout.field_rect(), 7);
+    }
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "SET IT DOWN SOFTLY",
+        "TAP OR PRESS SPACE",
+        "GREEN LEGS: SAFE TO LAND",
+        "NARROW PADS PAY MORE",
+        "FUEL LEFT IS A BONUS",
+        "PAUSED",
+        "TAP TO GO ON",
+        "GAME OVER",
+        "NEW BEST!",
+        "TAP TO PLAY",
+        "NO FUEL",
+        "CRASHED",
+        "LANDED +1234",
+        "LEVEL 10",
+        "SOUND OFF",
+        "BEST 1234",
+        "X5",
+        "GO ON",
+    ];
+    for layout in [landscape(), portrait()] {
+        for line in layout.help {
+            assert!(drawable(line), "{line:?}");
+        }
+    }
+    for text in texts {
+        assert!(drawable(text), "{text:?}");
+    }
 }

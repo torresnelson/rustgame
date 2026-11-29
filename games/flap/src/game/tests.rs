@@ -1,7 +1,11 @@
 //! Screen and input tests for flap.
 
 use super::*;
+use crate::palette;
 use flap_core::{DOWN_STEPS, FLAP_SPEED, FLYER_RADIUS, START_GAP, START_Y};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 fn game() -> Game {
     Game::new(false, 11, 5)
@@ -367,7 +371,7 @@ fn every_screen_draws_in_both_layouts() {
         game.draw(&mut canvas, &layout);
         // The bat is drawn where it is.
         let (x, y) = layout.to_canvas((FLYER_X, game.run.flyer.y));
-        assert_eq!(canvas.get(x, y + 1), Some(BAT), "bat body");
+        assert_eq!(canvas.get(x, y + 1), Some(palette::BAT[1]), "bat body");
         key(&mut game, Key::Start);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Flap);
@@ -402,5 +406,184 @@ fn every_screen_draws_in_both_layouts() {
         assert_eq!(game.phase, Phase::Over);
         assert!(game.new_best);
         game.draw(&mut canvas, &layout);
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("flap") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        shot(&game, "start");
+        key(&mut game, Key::Flap);
+        for i in 0..400 {
+            if game.run.flyer.y > START_Y {
+                key(&mut game, Key::Flap);
+            }
+            let y = game.run.flyer.y;
+            for column in &mut game.run.columns {
+                column.gap_y = y.clamp(70.0, 230.0);
+            }
+            game.step();
+            if i == 300 {
+                shot(&game, "flap");
+            }
+        }
+        shot(&game, "playing");
+        game.banner = Some(("NEW BEST".to_string(), game.steps + 30));
+        shot(&game, "banner");
+        game.banner = None;
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.run.score = 42;
+        game.run.flyer.y = CEILING + FLYER_RADIUS + 1.0;
+        key(&mut game, Key::Flap);
+        for _ in 0..12 {
+            game.step();
+        }
+        shot(&game, "hit");
+        while game.phase == Phase::Playing {
+            game.step();
+        }
+        shot(&game, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let palettes = [
+        palette::MOON,
+        palette::FAR_HILLS,
+        palette::NEAR_HILLS,
+        palette::BAT,
+        palette::EYES,
+        palette::STONE,
+        palette::SLAB,
+        palette::ROCK,
+        palette::GRASS,
+        palette::SOIL,
+        palette::PUFF,
+        palette::PLATE,
+        palette::SKY_BANDS[..3].try_into().unwrap(),
+        palette::SKY_BANDS[2..].try_into().unwrap(),
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+        [
+            palette::LOGO.outline,
+            palette::LOGO.shadow,
+            palette::LOGO.rows[3],
+        ],
+    ];
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+}
+
+#[test]
+fn the_bat_matches_its_hit_circle() {
+    use crate::sprites::{BAT, BAT_CENTER, BAT_HIT, SLAB};
+    assert_eq!(FLYER_RADIUS, 5.0);
+    for frame in BAT.iter().chain([&BAT_HIT]) {
+        let sprite = Sprite::new(frame);
+        assert_eq!(sprite.size(), (16, 10));
+        // The body (the middle columns) is the circle's width; only the
+        // wing tips reach past it.
+        let body: Vec<usize> = (0..16)
+            .filter(|&c| frame[5..].iter().any(|r| r.as_bytes()[c] != b'.'))
+            .collect();
+        assert!(body.len() >= 10, "{body:?}");
+    }
+    assert_eq!(BAT_CENTER, (8, 5));
+    // The slabs overhang the column by 3 px on each side.
+    assert_eq!(Sprite::new(&SLAB).size().0, COLUMN_WIDTH as i32 + 6);
+}
+
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let mut game = flying();
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut empty, &layout);
+        // Columns half out at both edges, the bat at the roof.
+        game.run.columns = vec![
+            Column {
+                x: -10.0,
+                gap_y: 60.0,
+                gap: START_GAP,
+                passed: true,
+            },
+            Column {
+                x: FIELD_W - 10.0,
+                gap_y: 240.0,
+                gap: START_GAP,
+                passed: false,
+            },
+        ];
+        game.run.flyer.y = 1.0;
+        game.banner = Some(("NEW BEST".to_string(), game.steps + 50));
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        for y in field.y - 7..field.y + field.h + 7 {
+            for x in field.x - 7..field.x + field.w + 7 {
+                let inside =
+                    field.x <= x && x < field.x + field.w && field.y <= y && y < field.y + field.h;
+                if !inside {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "A BAT AT DUSK",
+        "TAP OR PRESS SPACE",
+        "TAP TO FLAP UP",
+        "MISS THE STONE",
+        "A POINT A COLUMN",
+        "+1",
+        "BEST 1234",
+        "PAUSED",
+        "TAP TO GO ON",
+        "GAME OVER",
+        "SCORE 1234",
+        "NEW BEST!",
+        "NEW BEST",
+        "TAP TO FLAP",
+        "SOUND OFF",
+        "GO ON",
+    ];
+    for layout in [landscape(), portrait()] {
+        for line in layout.help {
+            assert!(drawable(line), "{line:?}");
+        }
+    }
+    for text in texts {
+        assert!(drawable(text), "{text:?}");
     }
 }
