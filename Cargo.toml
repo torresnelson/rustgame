@@ -30,6 +30,7 @@ hopper-core = { path = "crates/hopper-core" }
 lights-core = { path = "crates/lights-core" }
 runner-core = { path = "crates/runner-core" }
 flap-core = { path = "crates/flap-core" }
+arena-core = { path = "crates/arena-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
