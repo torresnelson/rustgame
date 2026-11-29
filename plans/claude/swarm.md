@@ -1,6 +1,6 @@
 # Swarm
 
-Add an original fixed shooter as the tenth game, built like the others:
+Add an original fixed shooter as a new game, built like the others:
 rules in a bevy-free `crates/swarm-core` with unit tests, screens, input
 and sound in `games/swarm` on `sandbox-ui`, published by
 `cargo xtask build-web` at `/swarm/`. Its name, creatures, sprites,
