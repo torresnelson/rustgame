@@ -1,6 +1,10 @@
 //! Ports of `tests/test_game_of_life_ui.py`, plus behaviour tests.
 
 use super::*;
+use crate::palette;
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::{GREEN, WHITE, is_master};
+use sandbox_ui::pixel::text::drawable;
 use std::collections::HashSet;
 
 #[test]
@@ -266,16 +270,268 @@ fn draws_the_picker_and_the_board() {
     let mut game = Game::new(false, 1);
     game.draw(&mut canvas, &layout);
     // Selected row highlight and the preview frame.
-    assert_eq!(canvas.get(14, MENU_TOP - 8), Some(HIGHLIGHT));
-    assert_eq!(canvas.get(PREVIEW.x, PREVIEW.y), Some(MUTED));
+    assert_eq!(canvas.get(14, MENU_TOP - 8), Some(palette::SELECTED));
+    assert_eq!(canvas.get(PREVIEW.x, PREVIEW.y + 8), Some(WHITE));
 
     game.handle(Event::Key(Key::Enter), &layout); // glider
     game.draw(&mut canvas, &layout);
     let (row, column) = *board(&game).cells.iter().next().unwrap();
     let pitch = SIZE + GAP;
-    assert_eq!(
-        canvas.get(column * pitch + 1, row * pitch + 1),
-        Some(ALIVE_CELL)
+    // A steady cell's body in the middle of its slot, a dark slot's board.
+    assert_eq!(canvas.get(column * pitch + 6, row * pitch + 6), Some(GREEN));
+    assert_eq!(canvas.get(6, 6), Some(palette::BOARD));
+}
+
+/// A game on the board of pattern `index`, after `generations` steps.
+fn on_board(index: usize, generations: u32) -> Game {
+    let layout = landscape();
+    let mut game = Game::new(false, 7);
+    for _ in 0..index {
+        game.handle(Event::Key(Key::Down), &layout);
+    }
+    game.handle(Event::Key(Key::Enter), &layout);
+    for _ in 0..generations {
+        game.handle(Event::Key(Key::Step), &layout);
+        game.update(0);
+    }
+    game
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("game-of-life") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1);
+        shot(&game, "ready");
+        for _ in 0..5 {
+            game.handle(Event::Key(Key::Down), &layout);
+        }
+        shot(&game, "picker-pulsar");
+        shot(&on_board(0, 0), "glider");
+        shot(&on_board(7, 40), "gun");
+        let mut soup = on_board(11, 6);
+        shot(&soup, "soup");
+        soup.handle(Event::Key(Key::Space), &layout);
+        shot(&soup, "running");
+        shot(&on_board(12, 0), "empty");
+    }
+}
+
+#[test]
+fn every_screen_draws_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        for web in [false, true] {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let mut game = Game::new(web, 3);
+            for now_ms in [0, 400, 800] {
+                game.update(now_ms);
+                for _ in 0..CATALOGUE.len() {
+                    game.draw(&mut canvas, &layout);
+                    game.handle(Event::Key(Key::Down), &layout);
+                }
+            }
+            for index in 0..CATALOGUE.len() {
+                let mut game = on_board(index, 3);
+                game.web = web;
+                game.draw(&mut canvas, &layout);
+                game.handle(Event::Key(Key::Space), &layout);
+                game.draw(&mut canvas, &layout);
+                game.handle(Event::Key(Key::Clear), &layout);
+                game.draw(&mut canvas, &layout);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    assert!(palette::COLOURS.iter().all(|&c| is_master(c)));
+    let logo = palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn cells_fit_inside_their_slots() {
+    // The board is unchanged: 50 x 50 slots of 12 pixels, 1 apart.
+    assert_eq!((AMOUNT, SIZE, GAP), (50, 12, 1));
+    for (name, frames) in draw::all_sprites().into_iter().take(2) {
+        let (w, h) = Sprite::new(frames[0]).size();
+        assert!(w + 2 * draw::INSET <= SIZE, "{name}");
+        assert!(h + 2 * draw::INSET <= SIZE, "{name}");
+    }
+}
+
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    let layout = landscape();
+    let mut full = Cells::new();
+    for r in 0..AMOUNT {
+        for c in 0..AMOUNT {
+            full.insert((r, c));
+        }
+    }
+    let draw = |ages: &Ages| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        draw::draw_field(&mut canvas, ages);
+        canvas
+    };
+    let (lit, dark) = (
+        draw(&Ages::settled(&full)),
+        draw(&Ages::settled(&Cells::new())),
     );
-    assert_eq!(canvas.get(1, 1), Some(DEAD_CELL));
+    let field = draw::FIELD;
+    for y in 0..layout.size.1 {
+        for x in 0..layout.size.0 {
+            let pitch = SIZE + GAP;
+            let in_slot = |v: i32| v % pitch >= draw::INSET && v % pitch < SIZE - draw::INSET;
+            let off_cells =
+                !(in_slot(x) && in_slot(y)) || x >= field.x + field.w || y >= field.y + field.h;
+            // Outside the field, the frame, the grid and the slot edges
+            // look the same with every cell lit.
+            if off_cells {
+                assert_eq!(lit.get(x, y), dark.get(x, y), "({x}, {y})");
+            }
+        }
+    }
+    assert_eq!(lit.get(0, 300), Some(palette::FRAME));
+    assert_eq!(lit.get(BOARD_SIZE - 1, 300), Some(palette::FRAME));
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in draw::TEXTS {
+        assert!(drawable(text), "{text}");
+    }
+    for pattern in CATALOGUE {
+        assert!(drawable(&pattern.name.to_uppercase()), "{}", pattern.name);
+        assert!(drawable(&pattern.kind.to_uppercase()), "{}", pattern.kind);
+        for line in wrap(pattern.description, DESCRIPTION_CHARS) {
+            let line = draw::shown(&line);
+            assert!(drawable(&line), "{line}");
+            assert!(
+                PREVIEW.x + pixelfont::text_size(&line, 2).0 <= BOARD_SIZE,
+                "{line}"
+            );
+        }
+    }
+    for layout in [landscape(), portrait()] {
+        for button in layout.buttons.iter().chain([&layout.start]) {
+            assert!(drawable(button.label));
+        }
+    }
+    assert!(drawable("PAUSE") && drawable(&status_text(12_345, 2_500, 60, false)));
+}
+
+#[test]
+fn runs_draw_the_same_cells_as_the_sprites() {
+    let mut ages = Ages::settled(&[(0, 0), (3, 4)].into_iter().collect());
+    ages.set((0, 1), true);
+    ages.advance(&[(0, 0), (0, 1), (5, 5)].into_iter().collect());
+    ages.advance(&[(0, 0), (0, 1), (5, 5)].into_iter().collect());
+    ages.advance(&[(0, 0), (5, 5)].into_iter().collect());
+    let layout = landscape();
+    let mut fast = Canvas::new(layout.size.0, layout.size.1);
+    draw::draw_field(&mut fast, &ages);
+    let mut slow = Canvas::new(layout.size.0, layout.size.1);
+    draw::draw_field(&mut slow, &Ages::settled(&Cells::new()));
+    for (cell, age) in ages.lit() {
+        let (rows, colors) = draw::cell_look(age).unwrap();
+        let at = (
+            cell.1 * (SIZE + GAP) + draw::INSET,
+            cell.0 * (SIZE + GAP) + draw::INSET,
+        );
+        Sprite::new(rows).draw(&mut slow, at, &colors, draw::FIELD);
+    }
+    // (0, 0) and (5, 5) live, (0, 1) glows, (3, 4) has faded.
+    assert_eq!(ages.lit().count(), 3);
+    assert!(fast.pixels() == slow.pixels());
+}
+
+#[test]
+fn a_dead_cell_glows_then_fades() {
+    // Born, lives on, dies: the afterglow counts down to dark.
+    let mut age = next_age(0, true);
+    assert_eq!(age, 1);
+    age = next_age(age, true);
+    assert_eq!(age, 2);
+    age = next_age(age, false);
+    assert_eq!(age, -AFTERGLOW);
+    for _ in 0..AFTERGLOW {
+        assert!(draw::cell_look(age).is_some());
+        age = next_age(age, false);
+    }
+    assert_eq!(age, 0);
+    assert!(draw::cell_look(age).is_none());
+    // A cell reborn in its afterglow is a newborn again.
+    assert_eq!(next_age(-1, true), 1);
+    assert_eq!(next_age(i8::MAX, true), i8::MAX);
+}
+
+#[test]
+fn a_blinker_shows_newborn_steady_and_afterglow() {
+    let before = board(&on_board(2, 0)).cells.clone(); // blinker
+    let game = on_board(2, 1);
+    let after = &board(&game).cells;
+    let ages = &board(&game).ages;
+    let middle: Vec<_> = before.intersection(after).collect();
+    assert_eq!(middle.len(), 1);
+    assert_eq!(ages.get(*middle[0]), 3);
+    for &cell in after.difference(&before) {
+        assert_eq!(ages.get(cell), 1);
+    }
+    for &cell in before.difference(after) {
+        assert_eq!(ages.get(cell), -AFTERGLOW);
+    }
+    assert_eq!(ages.lit().count(), 5);
+}
+
+#[test]
+fn ages_follow_the_cells() {
+    let layout = landscape();
+    let mut game = on_board(11, 0); // random soup
+    let check = |game: &Game| {
+        let board = board(game);
+        for r in 0..AMOUNT {
+            for c in 0..AMOUNT {
+                let alive = board.cells.contains(&(r, c));
+                assert_eq!(board.ages.get((r, c)) > 0, alive, "({r}, {c})");
+            }
+        }
+    };
+    for _ in 0..20 {
+        game.handle(Event::Key(Key::Step), &layout);
+        game.update(0);
+        check(&game);
+    }
+    game.handle(Event::Key(Key::Clear), &layout);
+    check(&game);
+    assert_eq!(board(&game).ages.lit().count(), 0);
+    press(&mut game, (1, 1), false, &layout);
+    check(&game);
+    assert_eq!(board(&game).ages.get((0, 0)), 1);
 }
