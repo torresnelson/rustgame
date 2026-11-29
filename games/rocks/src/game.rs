@@ -294,7 +294,7 @@ impl Game {
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
-            Event::Key(Key::Escape) if !self.web => return Outcome::Quit,
+            Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => {
                 if self.phase == Phase::Playing {
                     self.pause();
@@ -366,6 +366,16 @@ impl Game {
             Phase::Over => {}
         }
         self.presses.clear();
+    }
+
+    /// Esc on the desktop: keep a new best from the game in progress
+    /// (`main` saves it when [`Game::new_best`] is set), then quit.
+    fn quit(&mut self) -> Outcome {
+        if self.field.score > self.best {
+            self.best = self.field.score;
+            self.new_best = true;
+        }
+        Outcome::Quit
     }
 
     fn finish(&mut self) -> Outcome {
