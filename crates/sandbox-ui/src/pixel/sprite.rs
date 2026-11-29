@@ -1,0 +1,300 @@
+//! Sprites as rows of palette letters: `.` clear, `a` `b` `c` the
+//! sprite's three colours (dark, mid, light; see [`Palette`]), one pixel
+//! each, lit from the top left. Keep the art in `const` arrays of `&str`,
+//! one row per line under `#[rustfmt::skip]`, so it reads as a picture:
+//!
+//! ```
+//! use sandbox_ui::pixel::{Sprite, palette};
+//! #[rustfmt::skip]
+//! const GEM: [&str; 4] = [
+//!     ".cb.",
+//!     "cbba",
+//!     ".ba.",
+//!     "..a.",
+//! ];
+//! let gem = Sprite::new(&GEM);
+//! assert_eq!(gem.size(), (4, 4));
+//! assert_eq!(gem.check(), Ok(()));
+//! let mut canvas = sandbox_ui::Canvas::new(8, 8);
+//! let colors = [palette::MAROON, palette::RED, palette::WHITE];
+//! gem.draw(&mut canvas, (2, 2), &colors, sandbox_ui::Rect::new(0, 0, 8, 8));
+//! assert_eq!(canvas.get(3, 2), Some(palette::WHITE));
+//! ```
+//!
+//! Animated sprites are arrays of frames; [`frame`] picks one from the
+//! game's step count.
+
+use pixelfont::Rect;
+
+use super::paint::{fill, overlaps};
+use super::palette::Palette;
+use crate::canvas::{Canvas, Rgb};
+
+/// The letters a sprite may use.
+pub const LETTERS: &[u8] = b".abc";
+
+/// The colour of a palette letter, `None` for clear.
+pub fn color_of(letter: u8, palette: &Palette) -> Option<Rgb> {
+    match letter {
+        b'a' => Some(palette[0]),
+        b'b' => Some(palette[1]),
+        b'c' => Some(palette[2]),
+        _ => None,
+    }
+}
+
+/// How a sprite is drawn: mirrored, and each letter `scale` pixels
+/// square.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// Mirror left to right (a sprite facing the other way).
+    pub flip_x: bool,
+    /// Mirror top to bottom.
+    pub flip_y: bool,
+    pub scale: i32,
+}
+
+impl Look {
+    pub const PLAIN: Look = Look {
+        flip_x: false,
+        flip_y: false,
+        scale: 1,
+    };
+    pub const FLIP_X: Look = Look {
+        flip_x: true,
+        ..Look::PLAIN
+    };
+
+    pub const fn scaled(scale: i32) -> Look {
+        Look {
+            scale,
+            ..Look::PLAIN
+        }
+    }
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look::PLAIN
+    }
+}
+
+/// A sprite: rows of palette letters, all the same width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sprite<'a> {
+    pub rows: &'a [&'a str],
+}
+
+impl<'a> Sprite<'a> {
+    pub const fn new(rows: &'a [&'a str]) -> Self {
+        Self { rows }
+    }
+
+    /// Width and height in letters.
+    pub fn size(&self) -> (i32, i32) {
+        let width = self.rows.first().map_or(0, |r| r.len() as i32);
+        (width, self.rows.len() as i32)
+    }
+
+    /// Whether the art is well formed: only `.abc`, every row as wide as
+    /// the first, and at least one coloured letter.
+    pub fn check(&self) -> Result<(), String> {
+        let (width, _) = self.size();
+        for row in self.rows {
+            if let Some(bad) = row.bytes().find(|b| !LETTERS.contains(b)) {
+                return Err(format!("{row:?} has {:?}, not one of .abc", bad as char));
+            }
+            if row.len() as i32 != width {
+                return Err(format!("{row:?} is not {width} wide"));
+            }
+        }
+        if !self.rows.iter().any(|r| r.contains(['a', 'b', 'c'])) {
+            return Err("no colour at all".to_owned());
+        }
+        Ok(())
+    }
+
+    /// The letters used, sorted (at most `abc`): a sprite never has more
+    /// than three colours plus clear.
+    pub fn letters(&self) -> Vec<u8> {
+        let mut used: Vec<u8> = self
+            .rows
+            .iter()
+            .flat_map(|r| r.bytes())
+            .filter(|&b| b != b'.')
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        used
+    }
+
+    /// Draw with the top-left at `at`, one pixel per letter, clipped to
+    /// `area`.
+    pub fn draw(&self, canvas: &mut Canvas, at: (i32, i32), palette: &Palette, area: Rect) {
+        self.draw_as(canvas, at, palette, Look::PLAIN, area);
+    }
+
+    /// Draw with the top-left of the drawn (flipped, scaled) box at `at`,
+    /// clipped to `area`, in horizontal runs of one colour.
+    pub fn draw_as(
+        &self,
+        canvas: &mut Canvas,
+        (x, y): (i32, i32),
+        palette: &Palette,
+        look: Look,
+        area: Rect,
+    ) {
+        let (width, height) = self.size();
+        let s = look.scale.max(1);
+        if !overlaps(Rect::new(x, y, width * s, height * s), area) {
+            return;
+        }
+        for (r, line) in self.rows.iter().enumerate() {
+            let r = if look.flip_y {
+                height - 1 - r as i32
+            } else {
+                r as i32
+            };
+            let py = y + r * s;
+            if py + s <= area.y || py >= area.y + area.h {
+                continue;
+            }
+            let bytes = line.as_bytes();
+            let mut c = 0;
+            while c < bytes.len() {
+                let letter = bytes[c];
+                let start = c;
+                while c < bytes.len() && bytes[c] == letter {
+                    c += 1;
+                }
+                let Some(color) = color_of(letter, palette) else {
+                    continue;
+                };
+                let run = (c - start) as i32;
+                let left = if look.flip_x {
+                    width - c as i32
+                } else {
+                    start as i32
+                };
+                fill(canvas, Rect::new(x + left * s, py, run * s, s), area, color);
+            }
+        }
+    }
+
+    /// Draw `self` centred on `(cx, cy)`.
+    pub fn draw_centered(
+        &self,
+        canvas: &mut Canvas,
+        (cx, cy): (i32, i32),
+        palette: &Palette,
+        look: Look,
+        area: Rect,
+    ) {
+        let (w, h) = self.size();
+        let s = look.scale.max(1);
+        let at = (cx - w * s / 2, cy - h * s / 2);
+        self.draw_as(canvas, at, palette, look, area);
+    }
+}
+
+/// Which of `count` frames shows at `steps`, each frame held for `hold`
+/// steps (a two-frame idle at `hold = 8` beats about four times a
+/// second at 60 steps a second).
+pub fn frame(steps: u64, hold: u64, count: usize) -> usize {
+    ((steps / hold.max(1)) % count.max(1) as u64) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pixel::palette::{BLUE, GOLD, NAVY, WHITE};
+
+    #[rustfmt::skip]
+    const ARROW: [&str; 3] = [
+        "ab..",
+        "abc.",
+        "a...",
+    ];
+    const COLORS: Palette = [NAVY, BLUE, WHITE];
+    const ALL: Rect = Rect::new(0, 0, 20, 20);
+
+    fn lit(canvas: &Canvas) -> Vec<(i32, i32, Rgb)> {
+        let (w, h) = canvas.size();
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter_map(|(x, y)| canvas.get(x, y).map(|c| (x, y, c)))
+            .filter(|&(_, _, c)| c != (0, 0, 0))
+            .collect()
+    }
+
+    #[test]
+    fn a_sprite_parses_its_letters() {
+        let arrow = Sprite::new(&ARROW);
+        assert_eq!(arrow.size(), (4, 3));
+        assert_eq!(arrow.check(), Ok(()));
+        assert_eq!(arrow.letters(), b"abc");
+        assert_eq!(color_of(b'b', &COLORS), Some(BLUE));
+        assert_eq!(color_of(b'.', &COLORS), None);
+        assert!(Sprite::new(&["ab", "a"]).check().is_err());
+        assert!(Sprite::new(&["ad"]).check().is_err());
+        assert!(Sprite::new(&["..", ".."]).check().is_err());
+    }
+
+    #[test]
+    fn a_sprite_draws_its_three_colours_and_leaves_clear_alone() {
+        let mut canvas = Canvas::new(20, 20);
+        canvas.fill_rect(Rect::new(0, 0, 20, 20), GOLD);
+        Sprite::new(&ARROW).draw(&mut canvas, (5, 6), &COLORS, ALL);
+        assert_eq!(canvas.get(5, 6), Some(NAVY));
+        assert_eq!(canvas.get(6, 6), Some(BLUE));
+        assert_eq!(canvas.get(7, 7), Some(WHITE));
+        assert_eq!(canvas.get(7, 6), Some(GOLD));
+        assert_eq!(canvas.get(8, 7), Some(GOLD));
+    }
+
+    #[test]
+    fn flips_mirror_the_art() {
+        let mut canvas = Canvas::new(20, 20);
+        let look = Look {
+            flip_x: true,
+            flip_y: true,
+            scale: 1,
+        };
+        Sprite::new(&ARROW).draw_as(&mut canvas, (0, 0), &COLORS, look, ALL);
+        // "a..." at the bottom, flipped both ways, is the top-right pixel.
+        assert_eq!(canvas.get(3, 0), Some(NAVY));
+        assert_eq!(canvas.get(1, 1), Some(WHITE));
+        assert_eq!(canvas.get(2, 2), Some(BLUE));
+        assert_eq!(canvas.get(3, 2), Some(NAVY));
+        assert_eq!(lit(&canvas).len(), 6);
+    }
+
+    #[test]
+    fn scaled_sprites_are_chunky() {
+        let mut canvas = Canvas::new(20, 20);
+        Sprite::new(&ARROW).draw_as(&mut canvas, (0, 0), &COLORS, Look::scaled(3), ALL);
+        assert_eq!(lit(&canvas).len(), 6 * 9);
+        assert_eq!(canvas.get(8, 5), Some(WHITE));
+    }
+
+    #[test]
+    fn drawing_is_clipped_to_the_area() {
+        let mut canvas = Canvas::new(20, 20);
+        let area = Rect::new(6, 6, 2, 2);
+        Sprite::new(&ARROW).draw(&mut canvas, (5, 6), &COLORS, area);
+        assert_eq!(lit(&canvas), [(6, 6, BLUE), (6, 7, BLUE), (7, 7, WHITE)]);
+        // Wholly outside: nothing, and no panic.
+        let mut canvas = Canvas::new(20, 20);
+        Sprite::new(&ARROW).draw(&mut canvas, (-50, 70), &COLORS, ALL);
+        assert!(lit(&canvas).is_empty());
+    }
+
+    #[test]
+    fn frames_follow_the_step_count() {
+        assert_eq!(frame(7, 8, 2), 0);
+        assert_eq!(frame(8, 8, 2), 1);
+        assert_eq!(frame(16, 8, 2), 0);
+        assert_eq!(frame(25, 5, 6), 5);
+        assert_eq!(frame(100, 0, 0), 0);
+    }
+}

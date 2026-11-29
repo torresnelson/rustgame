@@ -27,7 +27,6 @@
 
 mod backdrop;
 mod game;
-mod paint;
 mod palette;
 mod sounds;
 mod sprites;

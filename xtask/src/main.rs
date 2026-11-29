@@ -104,10 +104,12 @@ impl Play {
 /// Size of a card picture in pixels.
 const PICTURE_W: usize = 16;
 const PICTURE_H: usize = 12;
-/// Card picture background (`sandbox_ui::widgets::BACKGROUND`).
-const PICTURE_BACKGROUND: &str = "#08081a";
-/// The letters a card picture is drawn with: the games' NES-like colours.
-/// A `.` is the background.
+/// Card picture background (`sandbox_ui::pixel::palette::SPACE`).
+const PICTURE_BACKGROUND: &str = "#080818";
+/// The letters a card picture is drawn with: colours of the games' master
+/// palette (`sandbox_ui::pixel::palette`, which xtask cannot depend on
+/// without building bevy; a test keeps the two in step). A `.` is the
+/// background.
 const PALETTE: [(char, &str); 12] = [
     ('w', "#fcfcfc"), // white
     ('k', "#7c7c7c"), // grey
