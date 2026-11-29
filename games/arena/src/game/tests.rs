@@ -1,7 +1,11 @@
 //! Screen and input tests for the arena.
 
 use super::*;
+use crate::palette;
 use arena_core::{Bullet, Spark, Warning};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 const LEFT_THUMB: PointerId = PointerId::Touch(1);
 const RIGHT_THUMB: PointerId = PointerId::Touch(2);
@@ -547,9 +551,291 @@ fn the_robot_blinks_while_it_cannot_be_hit() {
         .map(|steps| {
             game.arena.player.invulnerable = steps;
             game.draw(&mut canvas, &layout);
-            canvas.get(x - 3, y + 1) == Some(ROBOT)
+            canvas.get(x, y + 1) == Some(palette::ROBOT[1])
         })
         .collect();
     assert!(visible[0], "drawn when not blinking");
     assert!(visible.contains(&false));
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("arena") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..20 {
+            game.step(NO_KEYS, &layout);
+        }
+        shot(&game, "banner");
+        // Walk and fire round the floor for a while.
+        for i in 0..400u32 {
+            let keys = Keys {
+                up: (i / 60) % 4 == 0,
+                down: (i / 60) % 4 == 2,
+                left: (i / 60) % 4 == 3,
+                right: (i / 60) % 4 == 1,
+                aim_up: (i / 25) % 4 == 0,
+                aim_right: (i / 25) % 4 == 1,
+                aim_down: (i / 25) % 4 == 2,
+                aim_left: (i / 25) % 4 == 3,
+            };
+            game.step(keys, &layout);
+            if game.phase != Phase::Playing {
+                break;
+            }
+        }
+        shot(&game, "playing");
+        // Every kind, warnings at the gates, pickups and shots.
+        let mut busy = playing();
+        busy.steps = 1_000;
+        let arena = &mut busy.arena;
+        let kinds = [
+            Kind::Chaser,
+            Kind::Wanderer,
+            Kind::Splitter,
+            Kind::Bit,
+            Kind::Shooter,
+            Kind::Brute,
+        ];
+        for (i, kind) in kinds.into_iter().enumerate() {
+            let mut enemy = enemy(kind, Vec2::new(40.0 + 50.0 * i as f32, 40.0));
+            enemy.age = i as u32 * 7;
+            enemy.flash = if i == 2 { 3 } else { 0 };
+            arena.enemies.push(enemy);
+        }
+        for (i, gate) in Gate::ALL.into_iter().enumerate() {
+            arena.warnings.push(Warning {
+                gate,
+                kind: kinds[i],
+                timer: 12 + i as u32 * 5,
+            });
+        }
+        for (i, power) in [Power::Rapid, Power::Triple, Power::Life]
+            .into_iter()
+            .enumerate()
+        {
+            arena.pickups.push(Pickup {
+                pos: Vec2::new(130.0 + 30.0 * i as f32, 200.0),
+                power,
+                life: 300,
+            });
+        }
+        for i in 0..4 {
+            arena.bullets.push(Bullet {
+                pos: Vec2::new(180.0 + 10.0 * i as f32, 128.0),
+                vel: Vec2::new(5.0, 0.0),
+            });
+        }
+        arena.shots.push(Bullet {
+            pos: Vec2::new(200.0, 100.0),
+            vel: Vec2::new(-1.0, 0.0),
+        });
+        for k in 0..8u32 {
+            let angle = k as f32 * 0.8;
+            arena.sparks.push(Spark {
+                pos: Vec2::new(120.0 + 6.0 * angle.cos(), 150.0 + 6.0 * angle.sin()),
+                vel: Vec2::ZERO,
+                life: 4 + k * 2,
+            });
+        }
+        arena.player.rapid = 300;
+        arena.player.facing = Vec2::new(1.0, 0.0);
+        shot(&busy, "busy");
+        key(&mut busy, Key::Pause);
+        shot(&busy, "paused");
+        key(&mut busy, Key::Pause);
+        lose_last_life(&mut busy, 4_321);
+        shot(&busy, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let palettes = [
+        palette::FLOOR,
+        palette::BRICK,
+        palette::CAP,
+        palette::GATE,
+        palette::GLOW,
+        palette::ROBOT,
+        palette::VISOR,
+        palette::GUN,
+        palette::MUZZLE,
+        palette::BOLT,
+        palette::SLIME,
+        palette::DRONE,
+        palette::BLOB,
+        palette::TURRET,
+        palette::BRUTE,
+        palette::CORE,
+        palette::EYES,
+        palette::PELLET,
+        palette::RAPID,
+        palette::TRIPLE,
+        palette::LIFE,
+        palette::PLATE,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+        [
+            palette::LOGO.outline,
+            palette::LOGO.shadow,
+            palette::LOGO.rows[3],
+        ],
+    ];
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+}
+
+#[test]
+fn sprites_match_their_hit_circles() {
+    use crate::sprites::{ROBOT_BACK, ROBOT_FRONT, ROBOT_SIDE};
+    use arena_core::PICKUP_RADIUS;
+    let diameter = |radius: f32| (2.0 * radius) as i32;
+    // The circles, as in the rules.
+    let radii = [
+        (Kind::Chaser, 6.0),
+        (Kind::Wanderer, 5.0),
+        (Kind::Splitter, 8.0),
+        (Kind::Bit, 4.0),
+        (Kind::Shooter, 6.0),
+        (Kind::Brute, 11.0),
+    ];
+    for (kind, radius) in radii {
+        assert_eq!(kind.radius(), radius);
+        for frame in draw::enemy_art(kind).0 {
+            let size = Sprite::new(frame).size();
+            assert_eq!(size, (diameter(radius), diameter(radius)), "{kind:?}");
+        }
+    }
+    assert_eq!(PLAYER_RADIUS, 5.0);
+    for frame in ROBOT_FRONT.iter().chain(&ROBOT_BACK).chain(&ROBOT_SIDE) {
+        let size = Sprite::new(frame).size();
+        assert_eq!(size, (diameter(PLAYER_RADIUS), diameter(PLAYER_RADIUS)));
+    }
+    assert_eq!(PICKUP_RADIUS, 6.0);
+    for power in [Power::Rapid, Power::Triple, Power::Life] {
+        let size = Sprite::new(draw::pickup_art(power).0).size();
+        assert_eq!(size, (diameter(PICKUP_RADIUS), diameter(PICKUP_RADIUS)));
+    }
+}
+
+#[test]
+fn nothing_on_the_floor_draws_over_the_walls() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.arena.player.pos = Vec2::new(150.0, 128.0);
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut empty, &layout);
+        // Every kind pressed into the corners and edges, shots and
+        // pickups at the walls, the robot firing at an edge.
+        let spots = [
+            Vec2::new(1.0, 1.0),
+            Vec2::new(FLOOR_W - 1.0, 1.0),
+            Vec2::new(1.0, FLOOR_H - 1.0),
+            Vec2::new(FLOOR_W - 1.0, FLOOR_H - 1.0),
+            Vec2::new(FLOOR_W / 2.0 + 30.0, 1.0),
+            Vec2::new(1.0, FLOOR_H / 2.0 + 30.0),
+        ];
+        let kinds = [
+            Kind::Chaser,
+            Kind::Wanderer,
+            Kind::Splitter,
+            Kind::Bit,
+            Kind::Shooter,
+            Kind::Brute,
+        ];
+        for (kind, pos) in kinds.into_iter().zip(spots) {
+            game.arena.enemies.push(enemy(kind, pos));
+            game.arena.pickups.push(Pickup {
+                pos,
+                power: Power::Life,
+                life: 300,
+            });
+            game.arena.shots.push(Bullet {
+                pos,
+                vel: Vec2::ZERO,
+            });
+            game.arena.bullets.push(Bullet {
+                pos,
+                vel: Vec2::ZERO,
+            });
+        }
+        game.arena.player.pos = Vec2::new(FLOOR_W - 2.0, FLOOR_H / 2.0 + 40.0);
+        game.arena.player.facing = Vec2::new(1.0, 0.0);
+        game.arena.player.cooldown = arena_core::FIRE_COOLDOWN;
+        game.banner = Some(("WAVE 2".to_string(), game.steps + 50));
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        let field = layout.field_rect();
+        let frame = layout.frame();
+        for y in frame.y - 4..frame.y + frame.h + 4 {
+            for x in frame.x - 4..frame.x + frame.w + 4 {
+                let inside =
+                    field.x <= x && x < field.x + field.w && field.y <= y && y < field.y + field.h;
+                if !inside {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "MOVE ONE WAY, FIRE ANOTHER",
+        "TAP OR PRESS ENTER",
+        "SLIMES AND BLOBS CHASE",
+        "TURRETS SHOOT BACK",
+        "R: RAPID FIRE",
+        "3: TRIPLE SHOT",
+        "BEST 1234",
+        "PAUSED",
+        "TAP TO GO ON",
+        "GAME OVER",
+        "SCORE 1234",
+        "NEW BEST!",
+        "TAP TO PLAY",
+        "RAPID",
+        "TRIPLE",
+        "SOUND OFF",
+        "MOVE",
+        "AIM",
+        "X8",
+        "RAPID FIRE",
+        "TRIPLE SHOT",
+        "EXTRA LIFE",
+        "WAVE 12",
+        "WAVE CLEAR",
+    ];
+    for layout in [landscape(), portrait()] {
+        for line in layout.help {
+            assert!(drawable(line), "{line:?}");
+        }
+    }
+    for text in texts {
+        assert!(drawable(text), "{text:?}");
+    }
 }

@@ -1,7 +1,12 @@
 //! Screen and input tests for hopper.
 
 use super::*;
+use crate::palette;
 use hopper_core::{GOAL_ROW, Hopper, START_LIVES, START_ROW, START_X};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::RED;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -395,7 +400,7 @@ fn every_screen_draws_in_both_layouts() {
         }
         game.draw(&mut canvas, &layout);
         let (x, y) = game.hopper_pos(&layout);
-        assert_eq!(canvas.get(x, y), Some(HOPPER), "the hopper");
+        assert_eq!(canvas.get(x, y), Some(palette::HOPPER[1]), "the hopper");
         // Mid-hop, a goal filled, low on time, the sound off.
         game.field.slots[2] = true;
         game.field.time_left = 100;
@@ -404,7 +409,8 @@ fn every_screen_draws_in_both_layouts() {
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
         // Every frame of a splash and of a splat, then the end.
-        for cause in [Cause::Drowned, Cause::Hit] {
+        for (cause, row) in [(Cause::Drowned, 3), (Cause::Hit, 9)] {
+            game.field.hopper.row = row;
             game.field.state = State::Dead {
                 cause,
                 left: DEATH_STEPS,
@@ -522,4 +528,176 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("hopper") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..150 {
+            game.step();
+        }
+        game.field.slots[1] = true;
+        game.field.slots[3] = true;
+        shot(&game, "playing");
+        key(&mut game, Key::Up);
+        game.step();
+        shot(&game, "hop");
+        // On the middle bank, between road and river.
+        game.field.hopper.row = hopper_core::SAFE_ROW;
+        game.field.time_left = 300;
+        rest(&mut game);
+        shot(&game, "bank");
+        for (cause, row) in [(Cause::Drowned, 3), (Cause::Hit, 9)] {
+            game.field.hopper.row = row;
+            game.field.state = State::Dead {
+                cause,
+                left: DEATH_STEPS - 12,
+            };
+            game.banner = Some((death_text(cause).to_string(), game.steps + 30));
+            shot(&game, &format!("death-{cause:?}").to_lowercase());
+        }
+        game.field.state = State::Alive;
+        game.field.hopper.row = hopper_core::SAFE_ROW;
+        game.banner = None;
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.score = 4_321;
+        game.field.lives = 1;
+        game.field.time_left = 1;
+        for _ in 0..=DEATH_STEPS + 1 {
+            game.step();
+        }
+        shot(&game, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let mut palettes = vec![
+        palette::HOPPER,
+        palette::EYES,
+        palette::HEDGE,
+        palette::SLOT,
+        palette::WATER,
+        palette::LOG,
+        palette::LILY,
+        palette::FLOWER,
+        palette::BANK,
+        palette::ROAD,
+        palette::MARKING,
+        palette::GLASS,
+        palette::SPLASH,
+        palette::SPLAT,
+        palette::PLATE,
+        palette::PLATE_LOST,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+        [
+            palette::LOGO.outline,
+            palette::LOGO.shadow,
+            palette::LOGO.rows[3],
+        ],
+    ];
+    palettes.extend(palette::CARS);
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+}
+
+#[test]
+fn sprites_match_their_hit_boxes_and_cells() {
+    use crate::sprites::{CAR, HOP_SIDE, HOP_UP, LILY, LOG_BARK, TRUCK};
+    use hopper_core::{HIT_HALF, LANES};
+    // The hit box and cell, as in the rules.
+    assert_eq!((HIT_HALF, CELL), (6.0, 20.0));
+    for frame in HOP_UP.iter().chain(&HOP_SIDE) {
+        assert_eq!(Sprite::new(frame).size(), (12, 12));
+    }
+    // Vehicles as long as their lane says, logs as tall as each other.
+    let length = |kind: Kind| LANES.iter().find(|l| l.kind == kind).unwrap().len as i32;
+    assert_eq!(Sprite::new(&CAR).size().0, length(Kind::Car));
+    assert_eq!(Sprite::new(&TRUCK).size().0, length(Kind::Truck));
+    assert!(Sprite::new(&CAR).size().1 <= CELL as i32);
+    assert_eq!(Sprite::new(&LOG_BARK).size().1, 14);
+    assert!(Sprite::new(&LILY[0]).size().0 < CELL as i32);
+}
+
+#[test]
+fn the_hopper_turns_to_face_its_hops() {
+    let layout = landscape();
+    let mut game = playing();
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let (x, y) = game.hopper_pos(&layout);
+    // Its eyes sit at the front: the top facing up, the bottom facing down.
+    let white = palette::EYES[1];
+    let eyes = |canvas: &Canvas, top: bool| {
+        let row = if top { y - 6 } else { y + 5 };
+        (x - 6..x + 6).any(|x| canvas.get(x, row) == Some(white))
+    };
+    game.draw(&mut canvas, &layout);
+    assert!(eyes(&canvas, true) && !eyes(&canvas, false));
+    game.field.hopper.facing = Dir::Down;
+    game.draw(&mut canvas, &layout);
+    assert!(eyes(&canvas, false) && !eyes(&canvas, true));
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "CROSS THE ROAD AND RIVER",
+        "TAP OR PRESS ENTER",
+        "FILL ALL FIVE HOMES",
+        "MIND THE TRAFFIC",
+        "RIDE LOGS AND PADS",
+        "BEST 1234",
+        "PAUSED",
+        "TAP TO GO ON",
+        "GAME OVER",
+        "SCORE 1234",
+        "NEW BEST!",
+        "TAP TO PLAY",
+        "SOUND OFF",
+        "GO ON",
+        "HOME +340",
+        "LEVEL 12",
+    ];
+    for layout in [landscape(), portrait()] {
+        for line in layout.help {
+            assert!(drawable(line), "{line:?}");
+        }
+    }
+    let causes = [
+        Cause::Hit,
+        Cause::Drowned,
+        Cause::Swept,
+        Cause::Blocked,
+        Cause::TimeUp,
+    ];
+    for text in texts.into_iter().chain(causes.map(death_text)) {
+        assert!(drawable(text), "{text:?}");
+    }
 }
