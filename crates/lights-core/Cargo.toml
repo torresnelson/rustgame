@@ -1,0 +1,13 @@
+[package]
+name = "lights-core"
+description = "Lights rules: toggling a cell and its neighbours on a 5x5 grid until all are off."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
