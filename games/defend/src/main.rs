@@ -1,0 +1,210 @@
+//! Defend: guard the six glowing domes of a moon colony from meteors and
+//! drones falling on them. Pick a point and a launch tower fires an
+//! interceptor that bursts there; anything caught in the blast is
+//! destroyed and bursts too, which can set off a chain. Each tower has ten
+//! interceptors a wave; a wave cleared scores a bonus for every dome left
+//! and every interceptor unused, and the towers are rebuilt. A lost dome
+//! comes back every 10 000 points; the game ends when every dome is gone.
+//!
+//! A tap or click fires at that point from the nearest tower with
+//! interceptors left. On the keyboard the arrows move the crosshair (so
+//! does the mouse), Q, W (or S) and E fire from the left, centre and right
+//! tower, and space fires from the nearest. Enter or space starts, p
+//! pauses and goes on (and starts from the ready screen), m turns the
+//! sound on or off, esc quits on the desktop (keeping a new best) and
+//! pauses in the browser. A window (or phone) taller than wide gets the
+//! portrait layout; `--portrait` opens one. The game runs at 60 steps per
+//! second whatever the screen's frame rate. The best score is kept in the
+//! browser's local storage, or in the user's data folder on desktop. Sound
+//! effects are made in code (`sounds`).
+
+mod game;
+mod sounds;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY, Steer};
+use sandbox_ui::audio::Audio;
+use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
+
+/// The desktop window is this many times the canvas size (as a fraction).
+const SCALE: (i32, i32) = (3, 2);
+
+#[derive(Resource)]
+struct Defend {
+    game: Game,
+    landscape: Layout,
+    portrait: Layout,
+    /// Steps owed, as a fraction of a step.
+    carry: f32,
+    /// Where the mouse was last frame.
+    last_hover: Option<(i32, i32)>,
+}
+
+/// What the frame's input comes from.
+#[derive(SystemParam)]
+struct Input<'w> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    pointers: Res<'w, Pointers>,
+    orientation: Res<'w, Orientation>,
+    time: Res<'w, Time>,
+}
+
+/// The game key a pressed key stands for, if any.
+fn key_for(code: KeyCode) -> Option<Key> {
+    match code {
+        KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
+        KeyCode::Space => Some(Key::Fire),
+        KeyCode::KeyQ => Some(Key::FireFrom(0)),
+        KeyCode::KeyW | KeyCode::KeyS => Some(Key::FireFrom(1)),
+        KeyCode::KeyE => Some(Key::FireFrom(2)),
+        KeyCode::KeyP => Some(Key::Pause),
+        KeyCode::KeyM => Some(Key::Sound),
+        KeyCode::Escape => Some(Key::Escape),
+        _ => None,
+    }
+}
+
+/// The arrows held.
+fn steer_keys(keys: &ButtonInput<KeyCode>) -> Steer {
+    Steer {
+        left: keys.pressed(KeyCode::ArrowLeft),
+        right: keys.pressed(KeyCode::ArrowRight),
+        up: keys.pressed(KeyCode::ArrowUp),
+        down: keys.pressed(KeyCode::ArrowDown),
+    }
+}
+
+fn main() {
+    let web = cfg!(target_arch = "wasm32");
+    let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
+    let defend = Defend {
+        game: Game::new(
+            web,
+            sandbox_ui::clock::seed(),
+            sandbox_ui::storage::load_best(STORAGE_KEY),
+        ),
+        landscape: game::landscape(),
+        portrait: game::portrait(),
+        carry: 0.0,
+        last_hover: None,
+    };
+    let (width, height) = if portrait {
+        defend.portrait.size
+    } else {
+        defend.landscape.size
+    };
+    let window = |size: i32| (size * SCALE.0 / SCALE.1) as u32;
+    sandbox_ui::game_app("Defend", window(width), window(height))
+        .add_plugins(SandboxPlugin {
+            canvas_size: (width, height),
+            scanlines: true,
+        })
+        .add_plugins(sandbox_ui::audio::plugin)
+        .insert_resource(Audio::new(sounds::sounds()))
+        .insert_resource(defend)
+        .add_systems(Update, play)
+        .run();
+}
+
+fn play(
+    mut defend: ResMut<Defend>,
+    mut audio: ResMut<Audio>,
+    mut pixel: ResMut<PixelCanvas>,
+    mut exit: MessageWriter<AppExit>,
+    input: Input,
+) {
+    let Defend {
+        game,
+        landscape,
+        portrait,
+        carry,
+        last_hover,
+    } = &mut *defend;
+    let layout = match *input.orientation {
+        Orientation::Landscape => &*landscape,
+        Orientation::Portrait => &*portrait,
+    };
+
+    let mut events: Vec<Event> = input
+        .keys
+        .get_just_pressed()
+        .filter_map(|&code| key_for(code))
+        .map(Event::Key)
+        .collect();
+    let hover = sandbox_ui::hover_moved(last_hover, input.pointers.hover);
+    events.extend(hover.map(|pos| Event::Hover { pos }));
+    events.extend(
+        input
+            .pointers
+            .pressed
+            .iter()
+            .map(|p| Event::Press { pos: p.pos }),
+    );
+    let steer = steer_keys(&input.keys);
+
+    let mut outcomes: Vec<Outcome> = events
+        .into_iter()
+        .map(|event| game.handle(event, layout))
+        .collect();
+    for _ in 0..sandbox_ui::clock::steps_due(carry, input.time.delta_secs()) {
+        outcomes.push(game.step(steer));
+    }
+    audio.muted = !game.sound_on;
+    for name in game.take_sounds() {
+        audio.play(name);
+    }
+    for outcome in outcomes {
+        match outcome {
+            Outcome::Continue => {}
+            Outcome::Quit => {
+                // A new best from the game in progress.
+                if game.new_best {
+                    save_best(game.best);
+                }
+                exit.write(AppExit::Success);
+            }
+            Outcome::Save => save_best(game.best),
+        }
+    }
+
+    if pixel.canvas.size() != layout.size {
+        pixel.canvas.resize(layout.size.0, layout.size.1);
+    }
+    game.draw(&mut pixel.canvas, layout);
+}
+
+fn save_best(best: u32) {
+    if let Err(error) = sandbox_ui::storage::save_best(STORAGE_KEY, best) {
+        warn!("could not save the best score: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_map_to_towers_and_screens() {
+        assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
+        assert_eq!(key_for(KeyCode::Space), Some(Key::Fire));
+        assert_eq!(key_for(KeyCode::KeyQ), Some(Key::FireFrom(0)));
+        assert_eq!(key_for(KeyCode::KeyW), Some(Key::FireFrom(1)));
+        assert_eq!(key_for(KeyCode::KeyS), Some(Key::FireFrom(1)));
+        assert_eq!(key_for(KeyCode::KeyE), Some(Key::FireFrom(2)));
+        assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
+        assert_eq!(key_for(KeyCode::KeyX), None);
+    }
+
+    #[test]
+    fn arrows_steer_the_crosshair() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        assert_eq!(steer_keys(&keys), Steer::default());
+        keys.press(KeyCode::ArrowLeft);
+        keys.press(KeyCode::ArrowUp);
+        let steer = steer_keys(&keys);
+        assert!(steer.left && steer.up && !steer.right && !steer.down);
+    }
+}
