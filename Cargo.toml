@@ -27,6 +27,7 @@ four-core = { path = "crates/four-core" }
 swarm-core = { path = "crates/swarm-core" }
 lander-core = { path = "crates/lander-core" }
 lights-core = { path = "crates/lights-core" }
+runner-core = { path = "crates/runner-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
