@@ -116,11 +116,11 @@ Four in a Row) like Tetris keeps its table.
   press, as browsers require.
 - Rocks: left/right or A/D turn, up or W thrusts, hold space to fire (a
   left click on the field fires too); enter or space starts, p pauses, s
-  turns the sound off and on, esc quits on the desktop and pauses in the
-  browser. On a phone hold the big buttons: `<` and `>` under the left
-  thumb, THRUST and FIRE under the right, any of them at once; a thumb can
-  slide from one button to the next, and a touch on the field fires.
-  Upright, the buttons sit under the field.
+  turns the sound off and on, esc quits on the desktop (keeping a new
+  best) and pauses in the browser. On a phone hold the big buttons: `<`
+  and `>` under the left thumb, THRUST and FIRE under the right, any of
+  them at once; a thumb can slide from one button to the next, and a touch
+  on the field fires. Upright, the buttons sit under the field.
 - Crates: arrows or WASD move, u or backspace undoes (as far back as you
   like), r restarts the level, n or enter goes on once it is solved, l
   opens the level select (arrows + enter or a click), m turns the sound
@@ -139,17 +139,17 @@ Four in a Row) like Tetris keeps its table.
 - Swarm: left/A and right/D move the cannon, space or up fires (hold for
   steady fire, two shots in the air at most), as does a left click on the
   field; enter starts, p pauses, s turns the sound off and on, esc quits
-  on the desktop and pauses in the browser. On a phone hold `<` or `>` to
-  move and FIRE to shoot, both at once; held sideways the move buttons sit
-  left of the field and FIRE right of it, held upright all three sit
-  under the field.
+  on the desktop (keeping a new best) and pauses in the browser. On a
+  phone hold `<` or `>` to move and FIRE to shoot, both at once; held
+  sideways the move buttons sit left of the field and FIRE right of it,
+  held upright all three sit under the field.
 - Lander: left/A and right/D turn the craft, up/W/space fires the engine;
   enter starts, p pauses, s turns the sound off and on, esc quits on the
-  desktop and pauses in the browser. On a phone hold the `<` and `>`
-  buttons to turn and THRUST to fire, several fingers at once (upright,
-  the buttons sit under the field). The readouts (speeds, tilt, fuel,
-  altitude) are green when safe; the legs turn green when a touch now
-  would land.
+  desktop (keeping a new best) and pauses in the browser. On a phone hold
+  the `<` and `>` buttons to turn and THRUST to fire, several fingers at
+  once (upright, the buttons sit under the field). The readouts (speeds,
+  tilt, fuel, altitude) are green when safe; the legs turn green when a
+  touch now would land.
 - Lights: click or tap a cell to press it (a tap between cells presses the
   nearest one); arrows or WASD move a cursor and space or enter press
   under it. RESET (or r) starts the same grid over, NEW (or n) deals

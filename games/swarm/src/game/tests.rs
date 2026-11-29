@@ -162,6 +162,19 @@ fn escape_quits_on_the_desktop_and_pauses_in_the_browser() {
 }
 
 #[test]
+fn escape_on_the_desktop_keeps_a_new_best() {
+    let mut game = playing();
+    game.field.score = 900;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (900, true));
+
+    let mut game = playing();
+    game.field.score = 100;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (500, false));
+}
+
+#[test]
 fn a_hit_shows_a_banner_and_the_last_one_ends_the_game() {
     let mut game = playing();
     bomb_cannon(&mut game);

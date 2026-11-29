@@ -226,6 +226,19 @@ fn escape_quits_on_the_desktop_and_pauses_in_the_browser() {
     assert_eq!(web.phase, Phase::Paused);
 }
 
+#[test]
+fn escape_on_the_desktop_keeps_a_new_best() {
+    let mut game = playing();
+    game.field.score = 120;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (120, true));
+
+    let mut game = playing();
+    game.field.score = 30;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (50, false));
+}
+
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
     rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= size.0 && rect.y + rect.h <= size.1
 }
