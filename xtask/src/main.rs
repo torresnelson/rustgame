@@ -9,6 +9,7 @@
 //! site/index.html          landing page, a card per game by genre
 //! site/pinball/            Pinball           (arcade)
 //! site/rocks/              Rocks
+//! site/arena/              Arena
 //! site/runner/             Runner
 //! site/flap/               Flap
 //! site/swarm/              Swarm
@@ -138,7 +139,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 18] = [
+const GAMES: [Game; 19] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -183,6 +184,29 @@ const GAMES: [Game; 18] = [
             "..........kkk...",
             "..k......kkkkk..",
             "..........kkk...",
+        ],
+    },
+    Game {
+        path: "arena",
+        crate_name: "arena",
+        title: "Arena",
+        blurb: "Move and aim apart to blast waves of slimes, drones and brutes.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "kkkkkkk..kkkkkkk",
+            "k..............k",
+            "k..gg......y...k",
+            "k.gggg.........k",
+            "k..........y...k",
+            "......kk........",
+            "....y.kk..ww....",
+            "k.........cc.ppk",
+            "k............ppk",
+            "k.oo.....rrr...k",
+            "k.oo....rrrrr..k",
+            "kkkkkkk..kkkkkkk",
         ],
     },
     Game {

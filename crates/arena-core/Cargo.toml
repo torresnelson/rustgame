@@ -1,0 +1,13 @@
+[package]
+name = "arena-core"
+description = "Arena rules: a robot that moves and aims apart in a walled arena, waves through gates, a kill multiplier, pickups and lives."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
