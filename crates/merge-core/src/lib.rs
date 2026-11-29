@@ -36,13 +36,22 @@ pub fn value(exponent: u8) -> u32 {
 /// Slide one line towards its start, merging equal neighbours once each;
 /// returns the new line and the points (the merged values).
 pub fn slide_line(line: [u8; SIZE]) -> ([u8; SIZE], u32) {
+    let (out, points, _) = slide_line_marked(line);
+    (out, points)
+}
+
+/// [`slide_line`], also marking which places of the new line hold a
+/// merged tile.
+fn slide_line_marked(line: [u8; SIZE]) -> ([u8; SIZE], u32, [bool; SIZE]) {
     let mut out = [0; SIZE];
+    let mut merged = [false; SIZE];
     let mut points = 0;
     let mut next = 0;
     let mut can_merge = false;
     for tile in line.into_iter().filter(|&t| t != 0) {
         if can_merge && out[next - 1] == tile {
             out[next - 1] += 1;
+            merged[next - 1] = true;
             points += value(tile + 1);
             can_merge = false;
         } else {
@@ -51,7 +60,22 @@ pub fn slide_line(line: [u8; SIZE]) -> ([u8; SIZE], u32) {
             can_merge = true;
         }
     }
-    (out, points)
+    (out, points, merged)
+}
+
+/// The cells holding a merged tile after sliding `board` (for a merge
+/// effect; the rules do not need it).
+pub fn merges(board: &Board, direction: Direction) -> Vec<(usize, usize)> {
+    (0..SIZE)
+        .flat_map(|i| {
+            let cells = line_cells(direction, i);
+            let (_, _, merged) = slide_line_marked(cells.map(|(r, c)| board[r][c]));
+            cells
+                .into_iter()
+                .zip(merged)
+                .filter_map(|(at, m)| m.then_some(at))
+        })
+        .collect()
 }
 
 /// The board positions of line `i` for `direction`, first the cell tiles

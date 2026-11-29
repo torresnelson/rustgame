@@ -7,6 +7,8 @@
 //! the browser's local storage, or in the user's data folder on desktop.
 
 mod game;
+mod palette;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
