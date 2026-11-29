@@ -66,6 +66,12 @@ https://torresnelson.github.io/rustgame/
   touching the stone, the roof or the ground. A point per column; the gaps
   narrow and the columns speed up a little with the score, and every gap
   is reachable from the one before. With sound.
+- **Arena**: a twin-stick shooter. A small robot walks one way and fires
+  another in a walled arena with four pillars, while waves of slimes,
+  drones, splitting blobs, turrets and armoured brutes come in through
+  gates that flash first. Each wave is bigger and mixes in harder kinds;
+  kills without being hit raise a score multiplier up to x8, and pickups
+  give rapid fire, triple shot or an extra life. Three lives, with sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -77,8 +83,9 @@ Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
-`plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`) and
-Flap (plan: `plans/claude/flap.md`) are new to this repository, with
+`plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
+Flap (plan: `plans/claude/flap.md`) and Arena (plan:
+`plans/claude/arena.md`) are new to this repository, with
 their own look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -194,6 +201,15 @@ Four in a Row) like Tetris keeps its table.
   screen, starts without one. P or the pause button pauses and goes on,
   s turns the sound off and on, esc quits on the desktop (keeping a new
   best) and pauses in the browser. Upright is the natural way to hold it.
+- Arena: WASD walk, the arrow keys aim and fire (8 directions, auto-fire
+  while held), and the left mouse button held aims at the cursor and
+  fires; enter or space starts, p pauses and goes on (and starts from the
+  ready screen), m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone two virtual
+  thumbsticks appear where the thumbs land: a thumb in the left half
+  walks, one in the right half aims and fires, both at once, and each
+  keeps its stick wherever it slides. Sideways is the natural way to hold
+  it; upright, the arena sits on top with room for the thumbs under it.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -224,6 +240,7 @@ crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses sol
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
 crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
+crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -247,7 +264,7 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap
+                                     # hopper, flap, arena
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
