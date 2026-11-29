@@ -1,23 +1,30 @@
-//! The 8-bit drawing primitives of `tetris.py`: bevelled tiles, NES-style
-//! boxes, the rainbow title, on any [`Paint`] surface.
+//! The 8-bit drawing of the game: bevelled blocks in each piece's own
+//! three colours, the well's stone frame, the quilted backdrop, NES-style
+//! boxes and the title logo, on any [`Paint`] surface. Colours come from
+//! the master palette (`sandbox_ui::pixel::palette`) through
+//! [`crate::palette`].
 
 use pixelfont::Rect;
+use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::{Sprite, fill, logo};
 use sandbox_ui::{Canvas, Rgb};
-use tetris_core::SHAPE_COLORS;
 
-use crate::layout::WIDTH;
+use crate::palette::{self, Palette};
+use crate::sprites;
 
-pub const BLACK: Rgb = (0, 0, 0);
-pub const WHITE: Rgb = (252, 252, 252);
-pub const GREY: Rgb = (124, 124, 124);
-pub const DIM: Rgb = (120, 120, 150);
-pub const BOARD_BG: Rgb = (8, 8, 24);
-pub const GRID_DOT: Rgb = (36, 36, 64);
-pub const BOX_BLUE: Rgb = (0, 88, 248);
-pub const GOLD: Rgb = (248, 184, 0);
-pub const SILVER: Rgb = (188, 188, 188);
-pub const BRONZE: Rgb = (200, 108, 40);
+pub const BLACK: Rgb = master::BLACK;
+pub const WHITE: Rgb = master::WHITE;
+pub const GREY: Rgb = master::GREY;
+pub const DIM: Rgb = master::DIM;
+pub const BOARD_BG: Rgb = palette::WELL[1];
+pub const GRID_DOT: Rgb = palette::WELL[2];
+pub const BOX_BLUE: Rgb = master::BLUE;
+pub const GOLD: Rgb = master::GOLD;
+pub const SILVER: Rgb = master::SILVER;
+pub const BRONZE: Rgb = master::COPPER;
 pub const RANK_COLORS: [Rgb; 3] = [GOLD, SILVER, BRONZE];
+/// The well's stone frame is this thick.
+pub const FRAME: i32 = 5;
 
 /// Something to draw on: the canvas, or a view of it shifted down (the
 /// centred menu area in portrait).
@@ -93,24 +100,107 @@ impl Paint for View<'_> {
     }
 }
 
-/// Blend towards white (`amount` > 0) or black (`amount` < 0).
-pub fn shade(color: Rgb, amount: f32) -> Rgb {
-    let target = if amount > 0.0 { 255.0 } else { 0.0 };
-    let blend = |c: u8| (c as f32 + (target - c as f32) * amount.abs()) as u8;
-    (blend(color.0), blend(color.1), blend(color.2))
+/// A bevelled block in `colors`: lit top and left, shaded bottom and
+/// right, a sunken square in the middle on bigger blocks and a white
+/// glint in the top-left corner.
+pub fn block(surface: &mut impl Paint, colors: &Palette, x: i32, y: i32, size: i32) {
+    let [dark, mid, light] = *colors;
+    let k = (size / 7).max(1);
+    surface.fill_rect(Rect::new(x, y, size, size), mid);
+    surface.fill_rect(Rect::new(x, y, size, k), light);
+    surface.fill_rect(Rect::new(x, y, k, size), light);
+    surface.fill_rect(Rect::new(x, y + size - k, size, k), dark);
+    surface.fill_rect(Rect::new(x + size - k, y + k, k, size - k), dark);
+    if size >= 12 {
+        // A sunken square: shaded top and left, lit bottom and right.
+        let inset = size / 4 + 1;
+        let w = size - 2 * inset;
+        let (ix, iy) = (x + inset, y + inset);
+        surface.fill_rect(Rect::new(ix, iy, w, 1), dark);
+        surface.fill_rect(Rect::new(ix, iy, 1, w), dark);
+        surface.fill_rect(Rect::new(ix + 1, iy + w - 1, w - 1, 1), light);
+        surface.fill_rect(Rect::new(ix + w - 1, iy + 1, 1, w - 1), light);
+    }
+    if size >= 8 {
+        surface.fill_rect(Rect::new(x + k, y + k, k, k), WHITE);
+    }
 }
 
-/// A bevelled 8-bit block: light top-left edge, dark bottom-right edge, glint.
+/// A block of the piece whose rules colour is `color` (see
+/// [`palette::piece`]).
 pub fn draw_tile(surface: &mut impl Paint, color: Rgb, x: i32, y: i32, size: i32) {
-    surface.fill_rect(Rect::new(x, y, size, size), color);
-    let (light, dark) = (shade(color, 0.5), shade(color, -0.55));
-    surface.fill_rect(Rect::new(x, y, size, 1), light);
-    surface.fill_rect(Rect::new(x, y, 1, size), light);
-    surface.fill_rect(Rect::new(x, y + size - 1, size, 1), dark);
-    surface.fill_rect(Rect::new(x + size - 1, y, 1, size), dark);
-    if size >= 8 {
-        surface.fill_rect(Rect::new(x + 2, y + 2, 2, 2), shade(color, 0.85));
+    block(surface, &palette::piece(color), x, y, size);
+}
+
+/// The quilted backdrop, tiled over `area` from its top-left.
+pub fn backdrop(canvas: &mut Canvas, area: Rect) {
+    let art = Sprite::new(&sprites::BACKDROP);
+    let (w, h) = art.size();
+    for y in (area.y..area.y + area.h).step_by(h as usize) {
+        for x in (area.x..area.x + area.w).step_by(w as usize) {
+            art.draw(canvas, (x, y), &palette::BACKDROP, area);
+        }
     }
+}
+
+/// The stone frame, [`FRAME`] pixels thick, round the well `board`:
+/// bricks laid along each side with mortar between, lit on top.
+pub fn brick_frame(canvas: &mut Canvas, board: Rect) {
+    let [mortar, stone, lit] = palette::BRICK;
+    let outer = Rect::new(
+        board.x - FRAME,
+        board.y - FRAME,
+        board.w + 2 * FRAME,
+        board.h + 2 * FRAME,
+    );
+    fill(canvas, outer, outer, mortar);
+    let long = 2 * FRAME;
+    // Top and bottom: bricks lying down.
+    for y in [outer.y, board.y + board.h] {
+        let offset = if y == outer.y { 0 } else { FRAME };
+        let mut x = outer.x - offset;
+        while x < outer.x + outer.w {
+            fill(canvas, Rect::new(x, y, long - 1, FRAME - 1), outer, stone);
+            fill(canvas, Rect::new(x, y, long - 1, 1), outer, lit);
+            x += long;
+        }
+    }
+    // Sides: bricks standing up.
+    for x in [outer.x, board.x + board.w] {
+        let mut y = board.y;
+        while y < board.y + board.h {
+            fill(
+                canvas,
+                Rect::new(x, y, FRAME - 1, long - 1),
+                board_sides(board),
+                stone,
+            );
+            fill(
+                canvas,
+                Rect::new(x, y, FRAME - 1, 1),
+                board_sides(board),
+                lit,
+            );
+            y += long;
+        }
+    }
+}
+
+/// The band the side bricks may fill: the frame's height minus its top
+/// and bottom.
+fn board_sides(board: Rect) -> Rect {
+    Rect::new(board.x - FRAME, board.y, board.w + 2 * FRAME, board.h)
+}
+
+/// The title logo centred on `cx` with its letters' middle at `cy`.
+pub fn draw_title(canvas: &mut Canvas, (cx, cy): (i32, i32), scale: i32) {
+    let area = Rect::new(0, 0, canvas.width(), canvas.height());
+    let top = cy - pixelfont::GLYPH_HEIGHT * scale / 2;
+    logo(canvas, "TETRIS", (cx, top), scale, &palette::LOGO, area);
+}
+
+pub fn center(rect: Rect) -> (i32, i32) {
+    (rect.x + rect.w / 2, rect.y + rect.h / 2)
 }
 
 /// NES-style dialog box: black fill, white outer line, blue inner line, and
@@ -128,30 +218,6 @@ pub fn draw_box(surface: &mut impl Paint, rect: Rect, title: Option<&str>) {
         surface.fill_rect(Rect::new(rect.x + 5, rect.y - 3, width + 4, height), BLACK);
         surface.text(title, (rect.x + 7, rect.y - 3), WHITE, 1, None, false);
     }
-}
-
-/// "TETRIS" with each letter in a different piece colour and a hard shadow.
-pub fn draw_title(surface: &mut impl Paint, center_y: i32, scale: i32) {
-    let word = "TETRIS";
-    let (width, height) = pixelfont::text_size(word, scale);
-    let x = (WIDTH - width).div_euclid(2);
-    let advance = (pixelfont::GLYPH_WIDTH + pixelfont::SPACING) * scale;
-    for (i, letter) in word.chars().enumerate() {
-        let color = SHAPE_COLORS[i % SHAPE_COLORS.len()];
-        let pos = (x + i as i32 * advance, center_y - height.div_euclid(2));
-        surface.text(
-            &letter.to_string(),
-            pos,
-            color,
-            scale,
-            Some(shade(color, -0.7)),
-            false,
-        );
-    }
-}
-
-pub fn center(rect: Rect) -> (i32, i32) {
-    (rect.x + rect.w / 2, rect.y + rect.h / 2)
 }
 
 /// A boxed button; big buttons get bigger labels.

@@ -1,23 +1,27 @@
 //! Lights screens with no engine code: the grid, and the solved message.
 //! `main.rs` feeds it input events and shows what [`Game::draw`] paints.
 
-use lights_core::{Puzzle, SIZE};
+use lights_core::{Puzzle, SIZE, cross};
 use pixelfont::Rect;
+use sandbox_ui::pixel::palette::{BLACK, GOLD as AMBER, SAND};
+use sandbox_ui::pixel::{Dither, Sprite, dither, fill, logo, outlined, sphere};
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box, draw_button,
-    draw_tile, label, shade, title,
+    DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box, draw_button, label,
 };
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
+
+use crate::palette::{self, Palette};
+use crate::sprites;
 
 /// Where the best (fewest moves) is saved; 0 means none yet.
 pub const STORAGE_KEY: &str = "lights.best";
 /// Space between cells.
 pub const GAP: i32 = 6;
-/// A lit cell.
-const LIT: Rgb = (248, 216, 120);
-/// An unlit cell.
-const UNLIT: Rgb = (24, 24, 56);
+/// Lamps just switched flare (on) or glow like embers (off) this long.
+pub const TOGGLE_MS: u64 = 160;
+/// How far a lit lamp's glow spills onto the panel round its socket.
+const GLOW: i32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -158,6 +162,9 @@ pub struct Game {
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
     rng: fastrand::Rng,
+    now_ms: u64,
+    /// The cell pressed last and when, so its cross flares.
+    pressed: Option<((usize, usize), u64)>,
 }
 
 impl Game {
@@ -174,7 +181,21 @@ impl Game {
             sound_on: true,
             sounds: Vec::new(),
             rng,
+            now_ms: 0,
+            pressed: None,
         }
+    }
+
+    /// Advance the clock (only the look depends on it).
+    pub fn update(&mut self, now_ms: u64) {
+        self.now_ms = now_ms;
+    }
+
+    /// Whether `cell` was switched by a press less than [`TOGGLE_MS`] ago.
+    fn just_toggled(&self, cell: (usize, usize)) -> bool {
+        self.pressed.is_some_and(|((row, column), at)| {
+            self.now_ms < at + TOGGLE_MS && cross(row, column).any(|c| c == cell)
+        })
     }
 
     /// The sounds to play since the last call, by name (see `sounds`).
@@ -268,6 +289,7 @@ impl Game {
         if self.phase != Phase::Playing || !self.puzzle.press(row, column) {
             return Outcome::Continue;
         }
+        self.pressed = Some(((row, column), self.now_ms));
         if !self.puzzle.solved() {
             self.sounds.push("press");
             return Outcome::Continue;
@@ -283,8 +305,19 @@ impl Game {
     }
 
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        title(canvas, "LIGHTS", layout.title_pos, GOLD, 3);
+        let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
+        grille(canvas, whole);
+        let (x, y) = layout.title_pos;
+        logo(canvas, "LIGHTS", (x, y - 13), 3, &palette::LOGO, whole);
+        outlined(
+            canvas,
+            "SWITCH THEM OFF",
+            (x, y + 17),
+            SAND,
+            BLACK,
+            1,
+            whole,
+        );
         let best = match self.best {
             0 => "-".to_string(),
             best => best.to_string(),
@@ -314,28 +347,59 @@ impl Game {
         self.draw_message(canvas, layout);
     }
 
+    /// The steel panel: bevelled, a rivet at every crossing of the gaps,
+    /// and a glass lamp sunk in a socket in every cell.
     fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
         let board = layout.board;
-        draw_box(canvas, board, None);
-        canvas.fill_rect(
-            Rect::new(board.x + 4, board.y + 4, board.w - 8, board.h - 8),
-            BACKGROUND,
+        let steel = palette::STEEL;
+        fill(canvas, board, board, steel[1]);
+        fill(
+            canvas,
+            Rect::new(board.x, board.y, board.w, 2),
+            board,
+            steel[2],
         );
+        fill(
+            canvas,
+            Rect::new(board.x, board.y, 2, board.h),
+            board,
+            steel[2],
+        );
+        let bottom = Rect::new(board.x, board.y + board.h - 2, board.w, 2);
+        fill(canvas, bottom, board, steel[0]);
+        let right = Rect::new(board.x + board.w - 2, board.y, 2, board.h);
+        fill(canvas, right, board, steel[0]);
+        let rivet = Sprite::new(&sprites::RIVET);
+        let pitch = layout.cell() + GAP;
+        for i in 0..=SIZE as i32 {
+            for j in 0..=SIZE as i32 {
+                let at = (board.x + GAP / 2 + j * pitch, board.y + GAP / 2 + i * pitch);
+                rivet.draw_centered(canvas, at, &palette::RIVET, Default::default(), board);
+            }
+        }
         for row in 0..SIZE {
             for column in 0..SIZE {
                 let rect = layout.cell_rect(row, column);
-                if self.puzzle.board[row][column] {
-                    draw_tile(canvas, rect, LIT);
-                } else {
-                    canvas.fill_rect(rect, UNLIT);
-                }
+                let lit = self.puzzle.board[row][column];
+                let colors = match (lit, self.just_toggled((row, column))) {
+                    (true, true) => palette::FLARE,
+                    (true, false) => palette::LIT,
+                    (false, true) => palette::EMBER,
+                    (false, false) => palette::UNLIT,
+                };
+                draw_lamp(canvas, rect, lit, &colors, board);
             }
         }
         if self.show_cursor && self.phase == Phase::Playing {
             let (row, column) = self.cursor;
             let rect = layout.cell_rect(row, column);
             let ring = Rect::new(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6);
-            canvas.outline(ring, shade(GREEN, 0.2), 3);
+            canvas.outline(ring, palette::CURSOR[0], 3);
+            canvas.outline(
+                Rect::new(ring.x + 1, ring.y + 1, ring.w - 2, ring.h - 2),
+                palette::CURSOR[2],
+                1,
+            );
         }
     }
 
@@ -353,6 +417,7 @@ impl Game {
             ("TAP FOR A NEW ONE", WHITE),
         ];
         let board = layout.board;
+        dither(canvas, board, Dither::Half, BLACK, board);
         let rect = Rect::new(board.x + 12, board.y + board.h / 2 - 46, board.w - 24, 92);
         draw_box(
             canvas,
@@ -368,6 +433,80 @@ impl Game {
             centered(canvas, text, (x, y - 24 + i as i32 * 24), *color, 2);
         }
     }
+}
+
+/// The perforated grille, tiled over `area` from its top-left.
+fn grille(canvas: &mut Canvas, area: Rect) {
+    let art = Sprite::new(&sprites::GRILLE);
+    let (w, h) = art.size();
+    for y in (area.y..area.y + area.h).step_by(h as usize) {
+        for x in (area.x..area.x + area.w).step_by(w as usize) {
+            art.draw(canvas, (x, y), &palette::GRILLE, area);
+        }
+    }
+}
+
+/// A lamp in the cell `rect`: a lit lamp's glow spilling onto the panel,
+/// a socket sunk into it (shadowed top and left, a lit lip below and
+/// right), and a glass dome in `colors` with a white glint.
+fn draw_lamp(canvas: &mut Canvas, rect: Rect, lit: bool, colors: &Palette, area: Rect) {
+    if lit {
+        let glow = Rect::new(
+            rect.x - GLOW,
+            rect.y - GLOW,
+            rect.w + 2 * GLOW,
+            rect.h + 2 * GLOW,
+        );
+        dither(canvas, glow, Dither::Half, SAND, area);
+    }
+    let steel = palette::STEEL;
+    fill(canvas, rect, area, BLACK);
+    fill(
+        canvas,
+        Rect::new(rect.x + 1, rect.y + rect.h - 1, rect.w - 1, 1),
+        area,
+        steel[2],
+    );
+    fill(
+        canvas,
+        Rect::new(rect.x + rect.w - 1, rect.y + 1, 1, rect.h - 1),
+        area,
+        steel[2],
+    );
+    let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 3, rect.h - 3);
+    fill(
+        canvas,
+        Rect::new(rect.x, rect.y, rect.w - 1, 2),
+        area,
+        steel[0],
+    );
+    fill(
+        canvas,
+        Rect::new(rect.x, rect.y, 2, rect.h - 1),
+        area,
+        steel[0],
+    );
+    if lit {
+        // Light thrown round the bulb inside the socket.
+        dither(canvas, inner, Dither::Quarter, AMBER, area);
+    }
+    let center = center(rect);
+    let radius = rect.w / 2 - 7;
+    // A dark rim the glass sits in.
+    sphere(
+        canvas,
+        center,
+        radius + 2,
+        [BLACK, steel[0], steel[1]],
+        false,
+        area,
+    );
+    sphere(canvas, center, radius, *colors, false, area);
+    let glint = if lit { WHITE } else { DIM };
+    let (gx, gy) = (center.0 - radius / 2, center.1 - radius / 2);
+    let dot = (radius / 8).max(1);
+    fill(canvas, Rect::new(gx, gy, 2 * dot, dot), area, glint);
+    fill(canvas, Rect::new(gx, gy + dot, dot, dot), area, glint);
 }
 
 #[cfg(test)]

@@ -225,10 +225,13 @@ fn every_screen_draws_in_both_layouts() {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         let mut game = with_board(one_move());
         game.draw(&mut canvas, &layout);
-        let lit = layout.cell_rect(2, 2);
-        assert_eq!(canvas.get(lit.x + 8, lit.y + 8), Some(LIT));
-        let dark = layout.cell_rect(0, 0);
-        assert_eq!(canvas.get(dark.x + 8, dark.y + 8), Some(UNLIT));
+        // A lamp's glass at its centre: gold when lit, dark when not.
+        let glass = |row, column| {
+            let (x, y) = center(layout.cell_rect(row, column));
+            canvas.get(x + 4, y + 4).unwrap()
+        };
+        assert!(palette::LIT.contains(&glass(2, 2)), "{:?}", glass(2, 2));
+        assert!(palette::UNLIT.contains(&glass(0, 0)), "{:?}", glass(0, 0));
         key(&mut game, Key::Down);
         game.draw(&mut canvas, &layout);
         game.puzzle.moves = 9_999_999;
@@ -290,4 +293,96 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
             "{name} is too long"
         );
     }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("lights") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 12);
+        shot(&game, "ready");
+        tap_cell(&mut game, &layout, 1, 1);
+        key(&mut game, Key::Right);
+        shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        let mut game = with_board(one_move());
+        tap_cell(&mut game, &layout, 2, 2);
+        shot(&game, "solved");
+    }
+}
+
+#[test]
+fn every_sprite_and_palette_is_well_formed() {
+    use sandbox_ui::pixel::palette::is_master;
+    for (name, frames) in sprites::all() {
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+        }
+    }
+    for colors in palette::all() {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    use sandbox_ui::pixel::text::drawable;
+    for layout in [landscape(), portrait()] {
+        assert!(layout.help.iter().all(|line| drawable(line)));
+    }
+    for text in [
+        "LIGHTS",
+        "SWITCH THEM OFF",
+        "ALL DARK!",
+        "NEW BEST",
+        "SOUND OFF",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
+}
+
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        with_board(one_move()).draw(&mut empty, &layout);
+        // Every lamp lit, the corners just pressed and glowing.
+        let mut game = with_board(one_move());
+        game.puzzle.board = [[true; SIZE]; SIZE];
+        game.pressed = Some(((0, 0), 0));
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if !contains(layout.board, (x, y)) {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_press_flares_its_cross_for_a_moment() {
+    let layout = landscape();
+    let mut game = game();
+    game.update(1_000);
+    tap_cell(&mut game, &layout, 2, 2);
+    assert!(game.just_toggled((2, 2)) && game.just_toggled((1, 2)));
+    assert!(!game.just_toggled((1, 1)));
+    game.update(1_000 + TOGGLE_MS);
+    assert!(!game.just_toggled((2, 2)));
 }
