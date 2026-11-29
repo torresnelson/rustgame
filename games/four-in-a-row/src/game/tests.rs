@@ -1,6 +1,7 @@
 //! Screen, input and sound tests for Four in a Row.
 
 use super::*;
+use sandbox_ui::widgets::center;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -489,5 +490,160 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
             samples.len() < sfx::SAMPLE_RATE as usize,
             "{name} is too long"
         );
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, rows) in crate::sprites::ALL {
+        let sprite = sandbox_ui::pixel::Sprite::new(rows);
+        assert_eq!(sprite.check(), Ok(()), "{name}");
+        assert_eq!(sprite.letters(), b"abc", "{name}: three colours");
+    }
+    // The disc fits its hole, and both are square.
+    let disc = sandbox_ui::pixel::Sprite::new(&crate::sprites::DISC).size();
+    let hole = sandbox_ui::pixel::Sprite::new(&crate::sprites::FACE).size();
+    assert_eq!((disc.0, hole.0), (disc.1, hole.1));
+    assert_eq!(disc.0 + 2, hole.0);
+    for layout in [landscape(), portrait()] {
+        assert!(hole.0 * crate::sprites::ART_SCALE <= cell_size(&layout));
+    }
+}
+
+#[test]
+fn every_colour_is_from_the_master_palette() {
+    use sandbox_ui::pixel::palette::is_master;
+    for palette in crate::palette::ALL {
+        assert!(palette.iter().all(|&c| is_master(c)), "{palette:?}");
+    }
+    for color in [RED, YELLOW] {
+        assert!(is_master(color));
+    }
+    let logo = crate::palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    use sandbox_ui::pixel::text::drawable;
+    let mut texts = vec![
+        "FOUR IN A ROW",
+        "LINE UP FOUR TO WIN",
+        "TAP TO PLAY",
+        "1-4 OR CLICK TO PLAY",
+        "TAP FOR THE NEXT GAME",
+        "ENTER: NEXT GAME",
+        "RED WINS!",
+        "YELLOW WINS",
+        "YOU WIN!",
+        "YOU LOSE",
+        "THINKING",
+    ];
+    texts.extend(landscape().help);
+    for text in texts {
+        assert!(drawable(text), "{text}");
+    }
+}
+
+/// The board, its frame and the board's shadow on the table.
+fn board_and_shadow(layout: &Layout) -> Rect {
+    let area = board_area(layout);
+    Rect::new(area.x, area.y, area.w + 4, area.h + 4)
+}
+
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let empty = playing(Key::Four);
+        // Discs in every edge column up to the top row, one landing.
+        let mut full = two_player(&[0, 6, 0, 6, 6, 0, 6, 0, 0, 6, 0, 6, 3, 3, 3]);
+        full.cursor = 6;
+        key(&mut full, Key::Enter);
+        settle(&mut full);
+        full.step();
+        let (a, b) = (draw(&empty), draw(&full));
+        // The boxes' texts differ, titles cut into their top edges.
+        let titled = |r: Rect| Rect::new(r.x, r.y - 4, r.w, r.h + 4);
+        let skip = [
+            board_and_shadow(&layout),
+            titled(layout.status_box),
+            titled(layout.record_box),
+        ];
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if skip.iter().any(|&r| contains(r, (x, y))) {
+                    continue;
+                }
+                assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+            }
+        }
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("four-in-a-row") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let records = [
+            Record {
+                wins: 4,
+                losses: 2,
+                draws: 1,
+            },
+            Record::default(),
+            Record::default(),
+        ];
+        let mut game = Game::new(false, 1, records);
+        shot(&game, "ready");
+        key(&mut game, Key::One);
+        for column in [3, 2, 4] {
+            game.cursor = column;
+            key(&mut game, Key::Enter);
+            settle(&mut game);
+        }
+        game.cursor = 4;
+        shot(&game, "playing");
+        key(&mut game, Key::Enter);
+        for _ in 0..4 {
+            game.step();
+        }
+        shot(&game, "falling");
+        let mut game = two_player(&[0, 1, 0, 1, 0, 1, 0]);
+        shot(&game, "won");
+        for _ in 0..FLASH_STEPS {
+            game.step();
+        }
+        shot(&game, "won-flash");
+        key(&mut game, Key::Sound);
+        shot(&game, "two-players-muted");
+        let mut game = about_to_win(Key::Two);
+        let mut board = Board::new(Player::Two);
+        for column in [6, 0, 6, 1, 6, 4] {
+            board.drop(column).unwrap();
+        }
+        game.board = board;
+        settle(&mut game);
+        settle(&mut game);
+        shot(&game, "lost-banner-opening");
+        for _ in 0..10 {
+            game.step();
+        }
+        shot(&game, "lost");
+        shot(&game_with_draw(), "draw");
     }
 }
