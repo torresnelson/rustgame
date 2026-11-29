@@ -19,7 +19,9 @@
 //! effects are made in code (`sounds`).
 
 mod game;
+mod palette;
 mod sounds;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Keys, Layout, Outcome, STORAGE_KEY};
