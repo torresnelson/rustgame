@@ -181,6 +181,136 @@ fn escape_quits_on_the_desktop_and_pauses_in_the_browser() {
 }
 
 #[test]
+fn every_way_to_pause_and_go_on_blips_once() {
+    let layout = portrait();
+    let pause_button = button(&layout, "pause");
+    // (how to pause, how to go on), as a browser game.
+    let ways: [(Event, Event); 5] = [
+        (Event::Key(Key::Pause), Event::Key(Key::Pause)),
+        (
+            Event::Press {
+                id: FINGER,
+                pos: pause_button,
+            },
+            Event::Press {
+                id: FINGER,
+                pos: pause_button,
+            },
+        ),
+        (
+            Event::Key(Key::Escape),
+            Event::Press {
+                id: FINGER,
+                pos: (150, 300),
+            },
+        ),
+        (Event::Key(Key::Escape), Event::Key(Key::Start)),
+        (Event::Key(Key::Pause), Event::Key(Key::Plunger)),
+    ];
+    for (i, (stop, go)) in ways.into_iter().enumerate() {
+        let mut game = Game::new(true, 0);
+        key(&mut game, Key::Start);
+        game.take_sounds();
+        game.handle(stop, &layout);
+        assert_eq!(game.phase, Phase::Paused, "way {i}");
+        assert_eq!(game.take_sounds(), ["pause"], "way {i}");
+        game.handle(Event::Key(Key::Escape), &layout);
+        assert!(game.take_sounds().is_empty(), "way {i}: esc again is quiet");
+        game.handle(go, &layout);
+        assert_eq!(game.phase, Phase::Playing, "way {i}");
+        assert_eq!(game.take_sounds(), ["resume"], "way {i}");
+    }
+}
+
+#[test]
+fn p_or_the_pause_button_on_the_ready_screen_starts_with_its_sound() {
+    let layout = landscape();
+    let mut by_key = game();
+    key(&mut by_key, Key::Pause);
+    assert_eq!(by_key.phase, Phase::Playing);
+    assert_eq!(by_key.take_sounds(), ["start"]);
+    let mut by_button = game();
+    press(&mut by_button, &layout, FINGER, button(&layout, "pause"));
+    assert_eq!(by_button.phase, Phase::Playing);
+    assert_eq!(by_button.take_sounds(), ["start"]);
+}
+
+#[test]
+fn escape_on_the_desktop_keeps_a_new_best() {
+    let mut game = playing();
+    game.field.score = 900;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (900, true));
+
+    let mut game = playing();
+    game.field.score = 100;
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    assert_eq!((game.best, game.new_best), (500, false));
+}
+
+#[test]
+fn a_banner_waits_out_a_pause() {
+    let mut game = playing();
+    drain(&mut game);
+    let (_, until) = game.banner.clone().unwrap();
+    key(&mut game, Key::Pause);
+    for _ in 0..2 * BANNER_STEPS {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Pause);
+    assert!(game.steps < until, "the banner is still up");
+}
+
+#[test]
+fn lighting_every_lane_shows_the_bonus_banner() {
+    let mut game = playing();
+    drop_ball(&mut game);
+    game.field.save = 0;
+    game.field.lanes = [true, true, false];
+    game.field.ball = Ball {
+        pos: Vec2::new(LANES[2], 20.0),
+        vel: Vec2::new(0.0, 2.0),
+    };
+    for _ in 0..40 {
+        game.step(NOTHING);
+        if game.banner.is_some() {
+            break;
+        }
+    }
+    assert_eq!(game.field.multiplier, 2);
+    assert_eq!(
+        game.banner.as_ref().map(|(text, _)| text.as_str()),
+        Some("BONUS X2")
+    );
+    assert!(game.take_sounds().contains(&"bonus"));
+}
+
+#[test]
+fn knocking_down_the_last_target_shows_its_banner() {
+    let mut game = playing();
+    drop_ball(&mut game);
+    game.field.save = 0;
+    game.field.targets_down = [true, true, false];
+    let (top, bottom) = TARGETS[2];
+    game.field.ball = Ball {
+        pos: Vec2::new(30.0, (top + bottom) / 2.0),
+        vel: Vec2::new(-5.0, 0.0),
+    };
+    for _ in 0..20 {
+        game.step(NOTHING);
+        if game.banner.is_some() {
+            break;
+        }
+    }
+    assert_eq!(game.field.targets_down, [false; 3]);
+    assert_eq!(
+        game.banner.as_ref().map(|(text, _)| text.as_str()),
+        Some("TARGETS!")
+    );
+    assert!(game.take_sounds().contains(&"targets"));
+}
+
+#[test]
 fn a_drain_shows_the_next_ball_and_the_last_one_ends_the_game() {
     let mut game = playing();
     drain(&mut game);
@@ -302,7 +432,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Saved,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["start", "over"]) {
+    for name in played.iter().chain(&["start", "over", "pause", "resume"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {

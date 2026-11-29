@@ -190,7 +190,7 @@ pub struct Game {
     pub field: Field,
     pub best: u32,
     pub new_best: bool,
-    /// Steps since the start, for banners.
+    /// Steps since the start, paused ones left out, for banners.
     pub steps: u64,
     /// A message over the table until the given step.
     pub banner: Option<(String, u64)>,
@@ -233,8 +233,12 @@ impl Game {
         }
     }
 
-    /// One 1/60 s step.
+    /// One 1/60 s step. Paused time does not count, so a banner keeps
+    /// what it has left.
     pub fn step(&mut self, keys: Held) -> Outcome {
+        if self.phase == Phase::Paused {
+            return Outcome::Continue;
+        }
         self.steps += 1;
         if self.phase != Phase::Playing {
             return Outcome::Continue;
@@ -265,13 +269,9 @@ impl Game {
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
-            Event::Key(Key::Escape) if !self.web => return Outcome::Quit,
-            Event::Key(Key::Escape) => {
-                if self.phase == Phase::Playing {
-                    self.phase = Phase::Paused;
-                }
-            }
-            Event::Key(Key::Pause) => self.pause(),
+            Event::Key(Key::Escape) if !self.web => return self.quit(),
+            Event::Key(Key::Escape) => self.pause(),
+            Event::Key(Key::Pause) => self.toggle_pause(),
             Event::Key(Key::Sound) => {
                 self.sound_on = !self.sound_on;
                 if self.sound_on {
@@ -290,7 +290,7 @@ impl Game {
                     button_at(&layout.buttons, pos)
                 };
                 if button == Some("pause") {
-                    self.pause();
+                    self.toggle_pause();
                     return Outcome::Continue;
                 }
                 if self.phase != Phase::Playing {
@@ -331,7 +331,7 @@ impl Game {
                 self.phase = Phase::Playing;
                 self.sounds.push("start");
             }
-            Phase::Paused => self.phase = Phase::Playing,
+            Phase::Paused => self.resume(),
             Phase::Playing => {}
             Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
                 self.field = Field::new();
@@ -344,13 +344,41 @@ impl Game {
         }
     }
 
-    fn pause(&mut self) {
+    /// P or the PAUSE button: pause, go on, or start from the ready screen.
+    fn toggle_pause(&mut self) {
         match self.phase {
-            Phase::Playing => self.phase = Phase::Paused,
-            Phase::Paused | Phase::Ready => self.phase = Phase::Playing,
+            Phase::Playing => self.pause(),
+            Phase::Paused | Phase::Ready => self.go(),
             Phase::Over => {}
         }
         self.presses.clear();
+    }
+
+    /// Pause a game in play, with a blip down; anything else stays.
+    fn pause(&mut self) {
+        if self.phase == Phase::Playing {
+            self.phase = Phase::Paused;
+            self.presses.clear();
+            self.sounds.push("pause");
+        }
+    }
+
+    /// Go on from a pause, with a blip up.
+    fn resume(&mut self) {
+        if self.phase == Phase::Paused {
+            self.phase = Phase::Playing;
+            self.sounds.push("resume");
+        }
+    }
+
+    /// Esc on the desktop: keep a new best from the game in progress
+    /// (`main` saves it when [`Game::new_best`] is set), then quit.
+    fn quit(&mut self) -> Outcome {
+        if self.field.score > self.best {
+            self.best = self.field.score;
+            self.new_best = true;
+        }
+        Outcome::Quit
     }
 
     fn finish(&mut self) -> Outcome {

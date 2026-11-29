@@ -5,13 +5,13 @@
 //! Left/A/Z and right/D/M (or /) work the flippers, as do the left and
 //! right mouse buttons; hold space or down to pull the plunger and let go to
 //! launch; enter starts, p pauses, s turns the sound on or off, esc quits
-//! on the desktop and pauses in the browser. On a touch screen hold the
-//! left or right half of the screen for that flipper and hold the LAUNCH
-//! button to pull the plunger. A window (or phone) taller than wide gets
-//! the portrait layout; `--portrait` opens one. The game runs at 60 steps per second whatever the screen's
-//! frame rate. The best score is kept in the browser's local storage, or in
-//! the user's data folder on desktop. Sound effects are made in code
-//! (`sounds`).
+//! on the desktop (keeping a new best) and pauses in the browser. On a
+//! touch screen hold the left or right half of the screen for that flipper
+//! and hold the LAUNCH button to pull the plunger. A window (or phone)
+//! taller than wide gets the portrait layout; `--portrait` opens one. The
+//! game runs at 60 steps per second whatever the screen's frame rate. The
+//! best score is kept in the browser's local storage, or in the user's data
+//! folder on desktop. Sound effects are made in code (`sounds`).
 
 mod game;
 mod sounds;
@@ -148,13 +148,13 @@ fn play(
         match outcome {
             Outcome::Continue => {}
             Outcome::Quit => {
+                // A new best from the game in progress.
+                if game.new_best {
+                    save_best(game.best);
+                }
                 exit.write(AppExit::Success);
             }
-            Outcome::Save => {
-                if let Err(error) = sandbox_ui::storage::save_best(STORAGE_KEY, game.best) {
-                    warn!("could not save the best score: {error}");
-                }
-            }
+            Outcome::Save => save_best(game.best),
         }
     }
 
@@ -162,6 +162,12 @@ fn play(
         pixel.canvas.resize(layout.size.0, layout.size.1);
     }
     game.draw(&mut pixel.canvas, layout);
+}
+
+fn save_best(best: u32) {
+    if let Err(error) = sandbox_ui::storage::save_best(STORAGE_KEY, best) {
+        warn!("could not save the best score: {error}");
+    }
 }
 
 #[cfg(test)]

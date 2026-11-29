@@ -106,6 +106,22 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (784.0, 784.0), 0.12, (0.3, 0.0)),
             ]),
         ),
+        // Two quick thin blips stepping down.
+        (
+            "pause",
+            render(&[
+                note(THIN, (988.0, 988.0), 0.05, (0.25, 0.25)),
+                note(THIN, (659.0, 659.0), 0.08, (0.25, 0.0)),
+            ]),
+        ),
+        // The same blips stepping up.
+        (
+            "resume",
+            render(&[
+                note(THIN, (659.0, 659.0), 0.05, (0.25, 0.25)),
+                note(THIN, (988.0, 988.0), 0.08, (0.25, 0.0)),
+            ]),
+        ),
         // A slow walk down.
         (
             "over",
