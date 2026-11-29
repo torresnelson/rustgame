@@ -2,21 +2,24 @@
 //! bricks, pinball, rocks, four in a row, swarm, lander, lights, runner,
 //! hopper, flap, arena, defend, dive, skyfire): NES-style boxes and
 //! buttons, bevelled tiles, discs and capsules, and checked text.
-//! Tetris keeps its own copies in `games/tetris/src/draw.rs`.
+//! Tetris keeps its own copies in `games/tetris/src/draw.rs`. Sprites,
+//! effects and title logos are in [`pixel`](crate::pixel).
 
 use pixelfont::Rect;
 use touch::Button;
 
 use crate::canvas::{BLACK, Canvas, Rgb};
+use crate::pixel::palette;
 
-pub const WHITE: Rgb = (252, 252, 252);
-pub const GREY: Rgb = (124, 124, 124);
-pub const DIM: Rgb = (120, 120, 150);
-pub const BACKGROUND: Rgb = (8, 8, 24);
-pub const BOX_BLUE: Rgb = (0, 88, 248);
-pub const GOLD: Rgb = (248, 184, 0);
-pub const RED: Rgb = (228, 0, 88);
-pub const GREEN: Rgb = (0, 184, 0);
+// The widgets' colours, all from the master palette.
+pub const WHITE: Rgb = palette::WHITE;
+pub const GREY: Rgb = palette::GREY;
+pub const DIM: Rgb = palette::DIM;
+pub const BACKGROUND: Rgb = palette::SPACE;
+pub const BOX_BLUE: Rgb = palette::BLUE;
+pub const GOLD: Rgb = palette::GOLD;
+pub const RED: Rgb = palette::RED;
+pub const GREEN: Rgb = palette::GREEN;
 
 /// Blend towards white (`amount` > 0) or black (`amount` < 0).
 pub fn shade(color: Rgb, amount: f32) -> Rgb {

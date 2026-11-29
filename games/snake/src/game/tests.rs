@@ -259,3 +259,30 @@ fn every_screen_draws_in_both_layouts() {
         );
     }
 }
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("snake") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        shot(&game(), "ready");
+        let mut game = playing();
+        game.update(600);
+        shot(&game, "playing");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.snake.score = 12;
+        crash(&mut game);
+        shot(&game, "over");
+    }
+}
