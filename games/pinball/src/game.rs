@@ -4,13 +4,13 @@
 
 use pinball_core::{
     BALL_RADIUS, BUMPER_RADIUS, BUMPERS, Event as FieldEvent, FLIPPER_RADIUS, Field, GATE,
-    HEIGHT as TABLE_H, Held, LANES, Line, PLUNGER_Y, SHUTTLE_RADIUS, SLINGS, START_BALLS, Sound,
-    TARGETS, Vec2, WALLS, WIDTH as TABLE_W,
+    HEIGHT as TABLE_H, Held, LANES, Line, PLUNGER_Y, SHUTTLE_RADIUS, SHUTTLE_RANGE, SHUTTLE_Y,
+    SLINGS, START_BALLS, Sound, TARGETS, Vec2, WALLS, WIDTH as TABLE_W,
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, GREY, RED, WHITE, center, centered, draw_box, draw_button,
-    fill_capsule, fill_disc, label, shade, title,
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, fill_capsule, fill_disc,
+    label, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -21,14 +21,6 @@ pub const STORAGE_KEY: &str = "pinball.best";
 pub const BANNER_STEPS: u64 = 90;
 /// The game over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
-
-const WALL: Rgb = (124, 124, 188);
-const BUMPER: Rgb = (0, 88, 248);
-const FLIPPER: Rgb = (216, 40, 0);
-const LANE_OFF: Rgb = (40, 40, 64);
-const PLUNGER: Rgb = (188, 188, 188);
-const SHUTTLE: Rgb = (0, 168, 0);
-const TARGET: Rgb = (248, 120, 88);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -399,175 +391,9 @@ impl Game {
     pub fn ball_number(&self) -> u32 {
         (START_BALLS + 1 - self.field.balls.max(1)).min(START_BALLS)
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        if let Some(pos) = layout.title_pos {
-            title(canvas, "PINBALL", pos, GOLD, 4);
-        }
-        for &(name, rect) in &layout.stat_boxes {
-            let value = match name {
-                "SCORE" => self.field.score.to_string(),
-                "BEST" => self.best.to_string(),
-                "BALL" => self.ball_number().to_string(),
-                _ => format!("X{}", self.field.multiplier),
-            };
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
-            centered(canvas, &value, (x, y + 2), WHITE, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            let ready = button.action == "launch" && self.field.ball_ready();
-            draw_button(canvas, button, if ready { GOLD } else { WHITE });
-        }
-        self.draw_table(canvas, layout);
-        self.draw_message(canvas, layout);
-    }
-
-    fn draw_table(&self, canvas: &mut Canvas, layout: &Layout) {
-        let table = layout.table_rect();
-        draw_box(
-            canvas,
-            Rect::new(table.x - 4, table.y - 4, table.w + 8, table.h + 8),
-            None,
-        );
-        canvas.fill_rect(table, BACKGROUND);
-        let field = &self.field;
-
-        for (i, &x) in LANES.iter().enumerate() {
-            let color = if field.lanes[i] { GOLD } else { LANE_OFF };
-            fill_disc(canvas, layout.to_canvas(Vec2::new(x, 78.0)), 4.0, color);
-        }
-        for &wall in &WALLS {
-            let (a, b) = layout.line(wall);
-            fill_capsule(canvas, a, b, 1.5, WALL);
-        }
-        if !field.in_lane {
-            let (a, b) = layout.line(GATE);
-            fill_capsule(canvas, a, b, 1.0, DIM);
-        }
-        for (i, &sling) in SLINGS.iter().enumerate() {
-            let color = if field.sling_flash[i] > 0 { WHITE } else { RED };
-            let (a, b) = layout.line(sling);
-            fill_capsule(canvas, a, b, 2.5, color);
-        }
-        // Drop targets: blocks on the left wall, a dim line once down.
-        for (i, &(top, bottom)) in TARGETS.iter().enumerate() {
-            let (x, y) = layout.to_canvas(Vec2::new(0.0, top));
-            let (x, y, h) = (x as i32, y as i32, (bottom - top) as i32);
-            if field.targets_down[i] {
-                canvas.fill_rect(Rect::new(x, y, 2, h), DIM);
-            } else {
-                canvas.fill_rect(Rect::new(x, y, 5, h), TARGET);
-                canvas.fill_rect(Rect::new(x + 4, y, 1, h), WHITE);
-            }
-        }
-        let at = layout.to_canvas(field.shuttle);
-        let lit = field.shuttle_flash > 0;
-        fill_disc(
-            canvas,
-            at,
-            SHUTTLE_RADIUS,
-            if lit { WHITE } else { SHUTTLE },
-        );
-        fill_disc(canvas, at, 4.0, if lit { GOLD } else { WHITE });
-        // The ball save light between the flippers, blinking near the end.
-        let ending = field.save < 120 && (self.steps / 8).is_multiple_of(2);
-        if field.save > 0 && !ending {
-            let (x, y) = layout.to_canvas(Vec2::new(138.0, 460.0));
-            centered(canvas, "SAVE", (x as i32, y as i32), GREEN, 1);
-        }
-        for (i, &bumper) in BUMPERS.iter().enumerate() {
-            let at = layout.to_canvas(bumper.into());
-            let lit = field.bumper_flash[i] > 0;
-            fill_disc(canvas, at, BUMPER_RADIUS, if lit { WHITE } else { BUMPER });
-            fill_disc(
-                canvas,
-                at,
-                BUMPER_RADIUS - 5.0,
-                if lit { GOLD } else { GREY },
-            );
-            fill_disc(canvas, at, 3.0, WHITE);
-        }
-
-        // The plunger: drawn lower the further it is pulled.
-        let pull = (field.plunger * 14.0).round() as i32;
-        let (x, y) = layout.to_canvas(Vec2::new(280.0, PLUNGER_Y));
-        let plunger = Rect::new(x as i32, y as i32 + pull, 16, 18 - pull);
-        canvas.fill_rect(plunger, PLUNGER);
-        canvas.fill_rect(Rect::new(plunger.x, plunger.y, plunger.w, 2), WHITE);
-
-        for flipper in &field.flippers {
-            let (pivot, tip) = (
-                layout.to_canvas(flipper.pivot),
-                layout.to_canvas(flipper.tip()),
-            );
-            fill_capsule(canvas, pivot, tip, FLIPPER_RADIUS, FLIPPER);
-            fill_disc(canvas, pivot, 1.5, WHITE);
-        }
-
-        if self.phase != Phase::Over {
-            let (x, y) = layout.to_canvas(field.ball.pos);
-            fill_disc(canvas, (x, y), BALL_RADIUS, shade(WHITE, -0.15));
-            canvas.fill_rect(Rect::new(x as i32 - 2, y as i32 - 2, 2, 2), WHITE);
-        }
-        if !self.sound_on {
-            // Below the left inlane, a corner the ball never reaches.
-            label(canvas, "SOUND OFF", (table.x + 4, table.y + 468), DIM, 1);
-        }
-    }
-
-    fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
-        let table = layout.table_rect();
-        let middle = table.x + table.w / 2;
-        let best = format!("BEST {}", self.best);
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => vec![
-                ("PINBALL", GOLD),
-                ("TAP OR SPACE", WHITE),
-                (best.as_str(), DIM),
-            ],
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
-            Phase::Playing => {
-                let banner = self
-                    .banner
-                    .as_ref()
-                    .filter(|(_, until)| self.steps < *until);
-                if let Some((text, _)) = banner {
-                    centered(canvas, text, (middle, table.y + 290), GOLD, 2);
-                } else if self.field.ball_ready() {
-                    centered(canvas, "HOLD LAUNCH", (middle, table.y + 290), DIM, 2);
-                }
-                return;
-            }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(
-            table.x + 30,
-            table.y + 270 - height / 2,
-            table.w - 60,
-            height,
-        );
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
-        }
-    }
 }
+
+mod draw;
 
 #[cfg(test)]
 mod tests;

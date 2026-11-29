@@ -14,6 +14,8 @@
 //! whatever the screen's frame rate.
 
 mod game;
+mod palette;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, HEIGHT, Held, Key, Outcome, PORTRAIT, WIDTH, portrait_to_field};

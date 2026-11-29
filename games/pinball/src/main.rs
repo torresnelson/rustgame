@@ -14,7 +14,9 @@
 //! folder on desktop. Sound effects are made in code (`sounds`).
 
 mod game;
+mod palette;
 mod sounds;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};

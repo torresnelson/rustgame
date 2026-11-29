@@ -1,7 +1,11 @@
 //! Screen and input tests for pinball.
 
 use super::*;
+use draw::pixel;
 use pinball_core::Ball;
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const NOTHING: Held = Held {
@@ -482,4 +486,178 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("pinball") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 48_250);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        shot(&game, "launch");
+        // A ball in play among lit lanes, a flashing bumper and slingshot.
+        game.field.in_lane = false;
+        game.field.ball = Ball {
+            pos: Vec2::new(150.0, 280.0),
+            vel: Vec2::new(1.5, -2.0),
+        };
+        game.field.lanes = [true, false, true];
+        game.field.targets_down = [false, true, false];
+        game.field.multiplier = 2;
+        game.field.score = 12_340;
+        let held = Held {
+            left: true,
+            right: false,
+            plunger: false,
+        };
+        for _ in 0..4 {
+            game.step(held);
+        }
+        game.field.bumper_flash = [4, 0, 0];
+        game.field.sling_flash = [0, 4];
+        shot(&game, "playing");
+        game.banner = Some(("BONUS X3".to_string(), game.steps + 60));
+        shot(&game, "banner");
+        game.banner = None;
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.balls = 1;
+        drain(&mut game);
+        shot(&game, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in crate::palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = crate::palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn sprites_match_their_hit_boxes() {
+    use crate::sprites::TARGET as TARGET_ART;
+    // The table's pieces are unchanged.
+    assert_eq!(
+        (BALL_RADIUS, BUMPER_RADIUS, SHUTTLE_RADIUS, FLIPPER_RADIUS),
+        (5.0, 14.0, 10.0, 4.0)
+    );
+    assert_eq!(WALLS.len(), 13);
+    for &(top, bottom) in &TARGETS {
+        assert_eq!(Sprite::new(&TARGET_ART).size().1, (bottom - top) as i32);
+    }
+    // A bumper is drawn out to its radius and no further.
+    let layout = landscape();
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let game = playing();
+    game.draw(&mut canvas, &layout);
+    let (x, y) = pixel(layout.to_canvas(BUMPERS[0].into()));
+    let skirt = |x: i32, y: i32| crate::palette::SKIRT.contains(&canvas.get(x, y).unwrap());
+    assert!(skirt(x - 13, y) && skirt(x, y - 13));
+    assert!(!skirt(x - 16, y) && !skirt(x, y - 16));
+}
+
+/// A ball against the left wall, flippers up, every bumper and sling
+/// lit: nothing may show outside the table and its frame.
+#[test]
+fn nothing_on_the_table_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let mut edgy = playing();
+        edgy.field.in_lane = false;
+        edgy.field.ball.pos = Vec2::new(BALL_RADIUS, 200.0);
+        edgy.field.bumper_flash = [1; 3];
+        edgy.field.sling_flash = [8; 2];
+        edgy.field.shuttle_flash = 3;
+        edgy.field.lanes = [true; 3];
+        edgy.field.targets_down = [true; 3];
+        let mut plain = playing();
+        plain.field.in_lane = false;
+        plain.field.ball.pos = Vec2::new(150.0, 250.0);
+        let (a, b) = (draw(&edgy), draw(&plain));
+        let table = layout.table_rect();
+        let frame = Rect::new(table.x - 4, table.y - 4, table.w + 8, table.h + 8);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let outside =
+                    x < frame.x || y < frame.y || x >= frame.x + frame.w || y >= frame.y + frame.h;
+                if outside {
+                    assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inserts_light_with_the_lanes_targets_and_multiplier() {
+    let layout = landscape();
+    let lit = |game: &Game, at: Vec2, colors: crate::palette::Palette| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = pixel(layout.to_canvas(at));
+        (-6..6).any(|dy| (-6..6).any(|dx| colors.contains(&canvas.get(x + dx, y + dy).unwrap())))
+    };
+    let mut game = playing();
+    let lamp = Vec2::new(LANES[1], 78.0);
+    assert!(!lit(&game, lamp, crate::palette::LAMP_LIT));
+    game.field.lanes[1] = true;
+    assert!(lit(&game, lamp, crate::palette::LAMP_LIT));
+    let five = Vec2::new(177.0, 300.0);
+    assert!(!lit(&game, five, crate::palette::MULTIPLIER_LIT));
+    game.field.multiplier = 5;
+    assert!(lit(&game, five, crate::palette::MULTIPLIER_LIT));
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in [
+        "PINBALL",
+        "FLIP, SHOOT, LIGHT THE LANES",
+        "TAP OR PRESS SPACE",
+        "BUMPERS: 100",
+        "3 LANES: BONUS X+1",
+        "3 TARGETS: 2000",
+        "SHUTTLE: 250",
+        "HOLD LAUNCH",
+        "SAVE",
+        "2X",
+        "5X",
+        "BALL SAVED",
+        "TARGETS!",
+        "GO ON",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
 }
