@@ -2,11 +2,14 @@
 
 use super::*;
 use crate::backdrop::{self, LAYERS};
-use crate::paint::overlaps;
-use crate::palette::{self, MASTER};
+use crate::palette;
 use crate::sprites::{BOSS, DART, GUNSHIP, ITEM_BOMB, PELLET, SHIP, SWEEPER, TURRET};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
+use sandbox_ui::pixel::blast::FIRE;
+use sandbox_ui::pixel::paint::overlaps;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::center;
 use skyfire_core::{
     BOSS_H, BOSS_W, Bullet, Drop, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pop, RESPAWN_STEPS,
@@ -395,10 +398,7 @@ fn sprites_match_their_hit_boxes() {
 fn every_sprite_has_three_colours_and_clear() {
     for (name, frames) in all_sprites() {
         for frame in frames {
-            for row in frame {
-                assert!(row.bytes().all(|b| b"abc.".contains(&b)), "{name}: {row}");
-            }
-            assert!(frame.iter().any(|r| r.contains(['a', 'b', 'c'])), "{name}");
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
         }
     }
     // Every palette is three colours of the master palette.
@@ -416,8 +416,10 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::ITEM_BOMB,
         palette::PELLET,
         palette::BOLT,
-        palette::BLAST_HOT,
-        palette::BLAST_COOL,
+        FIRE.hot,
+        FIRE.cool,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
         palette::PORT,
         palette::FIRE,
         palette::SHIELD,
@@ -430,7 +432,7 @@ fn every_sprite_has_three_colours_and_clear() {
     });
     for colors in palettes.into_iter().chain(themed) {
         for color in colors {
-            assert!(MASTER.contains(&color), "{color:?} is not in the palette");
+            assert!(is_master(color), "{color:?} is not in the palette");
         }
     }
     // Each station has its own tile colours.
@@ -498,8 +500,8 @@ fn the_star_layers_drift_at_their_own_speeds() {
     assert!(speeds[2] < skyfire_core::SCROLL_SPEED);
     // Over 100 steps each layer's stars move by its own speed.
     for (layer, l) in LAYERS.iter().enumerate() {
-        let before: Vec<_> = backdrop::stars(layer, 0.0, 0.0, 0).collect();
-        let after: Vec<_> = backdrop::stars(layer, 100.0, 0.0, 0).collect();
+        let before: Vec<_> = backdrop::STARS.stars(layer, 0.0, 0.0, 0).collect();
+        let after: Vec<_> = backdrop::STARS.stars(layer, 100.0, 0.0, 0).collect();
         assert_eq!(before.len(), l.count as usize);
         let step = (100.0 * l.speed).round() as i32;
         let moved = before
@@ -511,11 +513,14 @@ fn the_star_layers_drift_at_their_own_speeds() {
         // The same travel always gives the same stars: no flicker.
         assert_eq!(
             after,
-            backdrop::stars(layer, 100.0, 0.0, 0).collect::<Vec<_>>()
+            backdrop::STARS
+                .stars(layer, 100.0, 0.0, 0)
+                .collect::<Vec<_>>()
         );
     }
     // A jump streaks them.
-    let streak = backdrop::stars(2, 0.0, backdrop::WARP_MAX, 0)
+    let streak = backdrop::STARS
+        .stars(2, 0.0, backdrop::WARP_MAX, 0)
         .next()
         .unwrap();
     assert!(streak.length > 10);
@@ -641,7 +646,7 @@ fn every_screen_draws_in_both_layouts() {
 fn ship_shown(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
     SHIP.iter().enumerate().all(|(r, row)| {
         row.bytes().enumerate().all(|(c, letter)| {
-            let want = crate::paint::color_of(letter, &palette::SHIP);
+            let want = color_of(letter, &palette::SHIP);
             want.is_none() || canvas.get(x + c as i32, y + r as i32) == want
         })
     })
@@ -714,7 +719,7 @@ fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
         let around = (-12..=12).flat_map(|dx| (-8..=8).map(move |dy| (x + dx, y + dy)));
         if around
             .filter_map(|(x, y)| canvas.get(x, y))
-            .any(|c| palette::BLAST_HOT.contains(&c) && c != master_white())
+            .any(|c| FIRE.hot.contains(&c) && c != master_white())
         {
             fires += 1;
         }
@@ -724,7 +729,7 @@ fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
 }
 
 fn master_white() -> sandbox_ui::Rgb {
-    palette::master::WHITE
+    sandbox_ui::pixel::palette::WHITE
 }
 
 #[test]
@@ -825,5 +830,91 @@ fn every_item_has_its_own_letter_and_colour() {
         for b in &looks[i + 1..] {
             assert!(a.0 != b.0 && a.1 != b.1);
         }
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 12_345);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..40 {
+            game.step(NOTHING);
+        }
+        shot(&game, "banner");
+        for _ in 0..200 {
+            game.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+        }
+        shot(&game, "playing");
+        busy(&mut game);
+        for _ in 0..60 {
+            game.step(NOTHING);
+        }
+        shot(&game, "boss");
+        // Blasts at every age, small and big, and a boss going up.
+        let mut blasts = Game::new(false, 1, 0);
+        key(&mut blasts, Key::Start);
+        blasts.field.leg = Leg::Boss;
+        blasts.steps = 1_000;
+        for (i, steps) in (2..=20).step_by(3).enumerate() {
+            for big in [false, true] {
+                blasts.field.pops.push(Pop {
+                    x: 20.0 + 32.0 * i as f32,
+                    y: if big { 150.0 } else { 100.0 },
+                    steps,
+                    big,
+                });
+            }
+        }
+        blasts.wreck = Some(Wreck {
+            x: 120.0,
+            y: 230.0,
+            step: 1_000 - 30,
+            theme: Theme::Fortress,
+        });
+        shot(&blasts, "blasts");
+        key(&mut game, Key::Pause);
+        shot(&game, "paused");
+        key(&mut game, Key::Pause);
+        game.show("WARNING".to_string());
+        game.step(NOTHING);
+        for _ in 0..12 {
+            game.step(NOTHING);
+        }
+        shot(&game, "warning");
+        for _ in 0..10 {
+            game.step(NOTHING);
+        }
+        shot(&game, "warning-text");
+        for stage in 2..=3 {
+            game.field.leg = Leg::Clear(backdrop::WARP_IN / 2);
+            for _ in 0..backdrop::WARP_IN / 2 + 60 {
+                game.step(NOTHING);
+            }
+            assert_eq!(game.field.stage, stage);
+            shot(&game, &format!("sector-{stage}"));
+        }
+        game.field.lives = 1;
+        game.field.score = 4_321;
+        game.field.ship.invulnerable = 0;
+        game.field.ship.shield = false;
+        game.field.bomb_steps = 0;
+        shoot_ship(&mut game);
+        shot(&game, "over");
     }
 }

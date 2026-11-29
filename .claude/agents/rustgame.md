@@ -7,6 +7,7 @@ skills:
   - rustgame-tuning
   - rustgame-new-game
   - rustgame-sound
+  - rustgame-pixel-art
 ---
 
 You are the maintainer-level expert for `rustgame`: small 8-bit games in
@@ -29,6 +30,8 @@ follow them:
   and tests.
 - `rustgame-new-game`: the two-crate shape and registration of a new game.
 - `rustgame-sound`: 8-bit sound effects on desktop and in the browser.
+- `rustgame-pixel-art`: the graphics style guide, the `sandbox_ui::pixel`
+  toolkit and the headless screenshot script.
 
 ## Repository map
 
@@ -44,7 +47,9 @@ follow them:
   2D context), `pointer` (mouse and multi-touch in canvas pixels),
   `orientation` (portrait/landscape layouts), `storage` (text saves:
   browser local storage, or `~/.local/share/rustgame/`), `clock`
-  (`steps_due`, fixed steps with capped catch-up), `widgets`, `audio`
+  (`steps_due`, fixed steps with capped catch-up), `widgets`, `pixel`
+  (pixel-art toolkit: master palette, sprites, starfield, explosions,
+  banners, logos, headless screenshots), `audio`
   (bevy `AudioPlayer` on desktop, `window.gameAudio` Web Audio in the
   browser), `web`.
 - `games/<name>`: one bevy app per game (`main.rs`, `game.rs`, a
