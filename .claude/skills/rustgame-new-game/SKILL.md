@@ -61,10 +61,24 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
 
 ## 3. Register it
 
-- `xtask/src/main.rs`: add a `Game { path, crate_name, title }` to the
-  `GAMES` array (bump its length) and a line to the module doc's site tree.
-  The landing page and the game's page are generated from this table; an
-  xtask test checks every game appears on the landing page.
+- `xtask/src/main.rs`: add a `Game` to the `GAMES` array (bump its
+  length) and a line to the module doc's site tree. The landing page card
+  and the game's page are generated from this entry, so fill in every
+  field:
+  - `path`, `crate_name`, `title`;
+  - `blurb`: one line, 20 to 64 ASCII characters ending in a full stop,
+    saying what you do; never another game's name (a test rejects the
+    common commercial ones);
+  - `genre`: `Arcade`, `Puzzle`, `Board` or `Toy` (a new genre needs a
+    `Genre` variant; the page gets its chip and section from it);
+  - `players`: any of `Play::Solo` (1P), `Play::Computer` (VS CPU),
+    `Play::Duo` (2P on one device);
+  - `touch`: true when it plays with plain taps, holds and swipes, false
+    when the phone needs on-screen pads (Rocks, Swarm, Lander);
+  - `picture`: 12 rows of 16 `PALETTE` letters (`.` is the background), a
+    tiny pixel-art scene of the game in its own colours.
+  Put the entry inside its genre's group (`GAMES` is in page order, strongest
+  first). xtask tests check every field, the picture and the page.
 - `README.md`: the game list blurb, the Controls section, the Layout block
   (`crates/<name>-core` line), the `cargo run -p` list, and the paragraph
   on which games are new to this repo.
