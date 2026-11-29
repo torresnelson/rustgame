@@ -46,6 +46,10 @@ https://torresnelson.github.io/rustgame/
   new every game; narrow pads pay more, fuel left over is a bonus, and
   each level pulls harder over rougher ground. Three craft a game, with
   sound.
+- **Lights**: a 5x5 grid of lights; pressing a cell toggles it and its
+  four neighbours. Turn every light off in as few moves as you can: each
+  grid shows its par (the fewest presses, found by a solver) and the best
+  is kept.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -55,11 +59,12 @@ in [torresnelson/pong](https://github.com/torresnelson/pong) (plan:
 Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 `plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`), Four in
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
-`plans/claude/swarm.md`) and Lander (plan: `plans/claude/lander.md`) are
-new to this repository, with their own look (and, for Crates, levels
-designed here); each keeps its best score (best times for Minesweeper,
-fewest moves per level for Crates, a win, loss and draw record per
-difficulty for Four in a Row) like Tetris keeps its table.
+`plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`) and
+Lights (plan: `plans/claude/lights.md`) are new to this repository, with
+their own look (and, for Crates, levels designed here); each keeps its best
+score (best times for Minesweeper, fewest moves per level for Crates,
+fewest moves for Lights, a win, loss and draw record per difficulty for
+Four in a Row) like Tetris keeps its table.
 
 ## Controls
 
@@ -143,6 +148,12 @@ difficulty for Four in a Row) like Tetris keeps its table.
   the buttons sit under the field). The readouts (speeds, tilt, fuel,
   altitude) are green when safe; the legs turn green when a touch now
   would land.
+- Lights: click or tap a cell to press it (a tap between cells presses the
+  nearest one); arrows or WASD move a cursor and space or enter press
+  under it. RESET (or r) starts the same grid over, NEW (or n) deals
+  another, and once solved a tap or enter deals a new one. m turns the
+  sound off and on, esc quits on the desktop. Upright, RESET and NEW sit
+  under the grid.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -167,6 +178,7 @@ crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
+crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -189,7 +201,7 @@ target) and the browser build tools:
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
-                                     # swarm, lander
+                                     # swarm, lander, lights
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
