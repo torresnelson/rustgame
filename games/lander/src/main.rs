@@ -16,7 +16,9 @@
 //! effects are made in code (`sounds`).
 
 mod game;
+mod palette;
 mod sounds;
+mod sprites;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
