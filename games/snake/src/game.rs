@@ -3,10 +3,7 @@
 //! [`Game::draw`] paints.
 
 use pixelfont::Rect;
-use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, RED, WHITE, centered, draw_box, draw_button, draw_tile, label,
-    shade, title,
-};
+use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, centered, draw_box, draw_button, label};
 use sandbox_ui::{BLACK, Canvas, PointerId};
 use snake_core::{COLUMNS, Cell, Direction, ROWS, Snake, Status, step_ms};
 use touch::{Button, SWIPE_DISTANCE, Swipe, button_at, swipe};
@@ -19,7 +16,6 @@ const MAX_STEP_MS: u64 = 100;
 /// The game over screen ignores input this long, so a late swipe does not
 /// start the next game straight away.
 pub const RESTART_DELAY_MS: u64 = 600;
-const GRID_DOT: (u8, u8, u8) = (36, 36, 64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -154,6 +150,10 @@ pub struct Game {
     over_ms: u64,
     /// Where each pressed pointer last turned the snake (swipes re-arm there).
     anchors: Vec<(PointerId, (i32, i32))>,
+    /// Steps taken, so each body segment keeps its colour band.
+    moves: u64,
+    /// The last fruit eaten and when, for its sparkle.
+    eaten: Option<(Cell, u64)>,
 }
 
 impl Game {
@@ -171,6 +171,8 @@ impl Game {
             owed_ms: 0,
             over_ms: 0,
             anchors: Vec::new(),
+            moves: 0,
+            eaten: None,
         }
     }
 
@@ -192,7 +194,10 @@ impl Game {
                 return Outcome::Continue;
             }
             self.owed_ms -= interval;
-            self.snake.step(&mut self.rng);
+            if self.snake.step(&mut self.rng) {
+                self.eaten = Some((self.snake.head(), now_ms));
+            }
+            self.moves += 1;
             if self.snake.status != Status::Running {
                 return self.finish();
             }
@@ -303,6 +308,7 @@ impl Game {
         self.phase = Phase::Playing;
         self.owed_ms = 0;
         self.new_best = false;
+        self.eaten = None;
     }
 
     fn finish(&mut self) -> Outcome {
@@ -316,101 +322,9 @@ impl Game {
         }
         Outcome::Continue
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        title(canvas, "SNAKE", layout.title_pos, GREEN, 3);
-        let stats = [("SCORE", self.snake.score), ("BEST", self.best)];
-        for (rect, (name, value)) in layout.stat_boxes.iter().zip(stats) {
-            draw_box(canvas, *rect, Some(name));
-            let middle = (rect.x + rect.w / 2, rect.y + rect.h / 2 + 2);
-            centered(canvas, &value.to_string(), middle, WHITE, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            let label = if button.action == "pause" && self.phase != Phase::Playing {
-                "GO"
-            } else {
-                button.label
-            };
-            let shown = Button::new(button.action, label, button.rect);
-            draw_button(canvas, &shown, WHITE);
-        }
-        self.draw_board(canvas, layout);
-        self.draw_message(canvas, layout);
-    }
-
-    fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
-        let board = layout.board_rect();
-        draw_box(
-            canvas,
-            Rect::new(board.x - 4, board.y - 4, board.w + 8, board.h + 8),
-            None,
-        );
-        canvas.fill_rect(board, BACKGROUND);
-        for y in 1..ROWS {
-            for x in 1..COLUMNS {
-                let cell = layout.cell_rect((x, y));
-                canvas.set(cell.x, cell.y, GRID_DOT);
-            }
-        }
-        let inset = |r: Rect| Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-        if let Some(food) = self.snake.food {
-            draw_tile(canvas, inset(layout.cell_rect(food)), RED);
-        }
-        let dead = self.snake.status == Status::Dead;
-        for (i, &cell) in self.snake.body.iter().enumerate().rev() {
-            let color = match (i, dead) {
-                (0, true) => GOLD,
-                (0, false) => shade(GREEN, 0.3),
-                _ => GREEN,
-            };
-            draw_tile(canvas, inset(layout.cell_rect(cell)), color);
-        }
-    }
-
-    fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
-        let score = format!("SCORE {}", self.snake.score);
-        let lines: Vec<(&str, _)> = match self.phase {
-            Phase::Playing => return,
-            Phase::Ready => vec![
-                ("READY?", GOLD),
-                ("ENTER OR TAP", WHITE),
-                ("ARROWS OR SWIPE", DIM),
-            ],
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let headline = if self.snake.status == Status::Won {
-                    "YOU WIN!"
-                } else {
-                    "GAME OVER"
-                };
-                let mut lines = vec![(headline, GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
-        };
-        let board = layout.board_rect();
-        let height = 20 + lines.len() as i32 * 24;
-        let rect = Rect::new(
-            board.x + 20,
-            board.y + (board.h - height) / 2,
-            board.w - 40,
-            height,
-        );
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 22 + i as i32 * 24;
-            centered(canvas, text, (rect.x + rect.w / 2, y), color, 2);
-        }
-    }
 }
+
+mod draw;
 
 #[cfg(test)]
 mod tests;
