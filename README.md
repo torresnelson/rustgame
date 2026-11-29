@@ -321,7 +321,7 @@ chunky explosions, banners and graded title logos. The style guide every
 restyle follows is the `rustgame-pixel-art` project skill
 (`.claude/skills/rustgame-pixel-art/SKILL.md`); Skyfire is its worked
 example. To look at a game's screens without a display, render them to
-PNG (the game needs a `screenshots` test; Skyfire and Snake have one):
+PNG (the game needs a `screenshots` test; every restyled game has one):
 
     .claude/skills/rustgame-pixel-art/scripts/shots.sh skyfire [out_dir]
 
