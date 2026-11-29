@@ -31,8 +31,10 @@ Restyle Pinball, Bricks, Pong and Snake
 
 ## Stats
 
-- 4 commits, one per game
-- Checks: see the pull request (full `checks.sh` run before pushing)
+- 5 commits: one per game, and the Bricks card fitted to its xtask test
+- `checks.sh`: fmt, clippy, docs, clippy-wasm32 and build-wasm32 pass;
+  1009 tests pass (the one failure of the first run, the Bricks card
+  picture against `picture_svg_draws_runs_of_each_colour`, is fixed)
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])
