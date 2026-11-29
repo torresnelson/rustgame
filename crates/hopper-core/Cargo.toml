@@ -1,0 +1,13 @@
+[package]
+name = "hopper-core"
+description = "Hopper rules: hops across lanes of traffic and a river of floating platforms that carry the hopper, goal slots, a crossing timer, faster levels and scoring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true

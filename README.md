@@ -55,6 +55,12 @@ https://torresnelson.github.io/rustgame/
   go higher), duck under low flyers, and grab gems. The course is made
   from a seed and always clearable; one touch or one fall ends the run.
   Score is metres plus gems, with 8-bit sound.
+- **Hopper**: hop a small creature across a busy road and a river of
+  drifting logs and lily pads into the five goal slots at the top, one
+  hop at a time. Cars squash it, the water drowns it, and a log carrying
+  it off the edge sweeps it away; each crossing has a timer. Filling every
+  slot clears the level and the next is faster. Three hoppers a game,
+  with sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -65,8 +71,9 @@ Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 `plans/claude/rocks.md`), Crates (plan: `plans/claude/crates.md`), Four in
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
-Lights (plan: `plans/claude/lights.md`) and Runner (plan:
-`plans/claude/runner.md`) are new to this repository, with
+Lights (plan: `plans/claude/lights.md`), Runner (plan:
+`plans/claude/runner.md`) and Hopper (plan: `plans/claude/hopper.md`) are
+new to this repository, with
 their own look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -170,6 +177,13 @@ Four in a Row) like Tetris keeps its table.
   held; swipe down to duck and up to jump. Held sideways DUCK is under
   the left thumb and JUMP under the right; held upright JUMP sits over
   DUCK under the field.
+- Hopper: arrows or WASD hop, one hop per press; enter or space starts, p
+  pauses, goes on and starts from the ready screen, m turns the sound off
+  and on, esc quits on the desktop (keeping a new best) and pauses in the
+  browser. On a phone swipe to hop that way, or tap above, below, left or
+  right of the hopper to hop towards the tap (a mouse click does the
+  same). Held sideways, `<` and `>` sit left of the field and UP and DOWN
+  right of it; held upright, the four sit in a cross under the field.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -198,6 +212,7 @@ crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flye
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
+crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
@@ -220,7 +235,8 @@ target) and the browser build tools:
     cargo run -p game-of-life        # or tetris, sand-simulator, pong,
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
-                                     # swarm, lander, lights, runner
+                                     # swarm, lander, lights, runner,
+                                     # hopper
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

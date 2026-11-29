@@ -3039,6 +3039,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "hopper"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "fastrand",
+ "hopper-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "hopper-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "hound"
 version = "3.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
