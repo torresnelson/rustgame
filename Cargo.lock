@@ -3533,6 +3533,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "fastrand",
+ "lights-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "lights-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
