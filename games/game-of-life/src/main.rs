@@ -7,6 +7,8 @@
 //! phone) taller than wide gets the portrait layout; `--portrait` opens one.
 
 mod game;
+mod palette;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome};
