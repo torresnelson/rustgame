@@ -3379,6 +3379,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lander"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "fastrand",
+ "lander-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "lander-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
