@@ -326,8 +326,10 @@ painting with ordered dithering and gradients, a parallax starfield,
 chunky explosions, banners and graded title logos. The style guide every
 restyle follows is the `rustgame-pixel-art` project skill
 (`.claude/skills/rustgame-pixel-art/SKILL.md`); Skyfire is its worked
-example. To look at a game's screens without a display, render them to
-PNG (the game needs a `screenshots` test; every restyled game has one):
+example; Pinball, Bricks, Pong and Snake follow it (plan:
+`plans/claude/restyle-arcade1.md`). To look at a game's screens without
+a display, render them to PNG (the game needs a `screenshots` test;
+every restyled game has one):
 
     .claude/skills/rustgame-pixel-art/scripts/shots.sh skyfire [out_dir]
 
