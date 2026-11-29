@@ -5,11 +5,9 @@
 use four_core::computer::{self, Difficulty};
 use four_core::{Board, COLUMNS, Cell, Player, ROWS, Record, Status, record_text};
 use pixelfont::Rect;
-use sandbox_ui::widgets::{
-    BACKGROUND, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box,
-    draw_button, draw_tile, fill_disc, label, shade, title,
-};
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::pixel::palette::{GOLD, SCARLET};
+use sandbox_ui::widgets::contains;
+use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
 
 /// Where the record against the computer is saved: one line of "wins
@@ -28,14 +26,11 @@ pub const THINK_STEPS: u32 = 24;
 const FLASH_STEPS: u64 = 15;
 /// The board's blue frame around the holes, in pixels.
 const FRAME: i32 = 4;
-/// A disc's radius as a share of its cell.
-const DISC_SIZE: f32 = 0.4;
 
-/// Player one's discs: NES red.
-pub const RED: Rgb = (216, 40, 0);
-/// Player two's discs: yellow.
+/// Player one's colour in text.
+pub const RED: Rgb = SCARLET;
+/// Player two's colour in text.
 pub const YELLOW: Rgb = GOLD;
-const LOSS: Rgb = (228, 0, 88);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -245,6 +240,10 @@ pub struct Game {
     next_first: Player,
     /// Steps since the start, for flashing.
     frames: u64,
+    /// The last disc to land and the step it landed on (for its bounce).
+    landed: Option<(Cell, u64)>,
+    /// The step the last game ended on (for the result banner).
+    ended: u64,
     rng: fastrand::Rng,
 }
 
@@ -263,6 +262,8 @@ impl Game {
             think: 0,
             next_first: HUMAN,
             frames: 0,
+            landed: None,
+            ended: 0,
             rng: fastrand::Rng::with_seed(seed),
         }
     }
@@ -305,7 +306,9 @@ impl Game {
             falling.speed += DROP_GRAVITY;
             falling.y += falling.speed;
             if falling.y >= falling.target() {
+                let cell = falling.cell;
                 self.falling = None;
+                self.landed = Some((cell, self.frames));
                 self.landed();
             }
             return Outcome::Continue;
@@ -331,6 +334,9 @@ impl Game {
     /// A disc came to rest: a knock, and the result if it ended the game.
     fn landed(&mut self) {
         self.sounds.push("drop");
+        if self.board.status() != Status::Playing {
+            self.ended = self.frames;
+        }
         match self.board.status() {
             Status::Playing => {}
             Status::Draw => self.sounds.push("draw"),
@@ -512,181 +518,8 @@ impl Game {
             _ => {}
         }
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        match self.screen {
-            Screen::Menu { selected } => self.draw_menu(canvas, layout, selected),
-            Screen::Play => self.draw_play(canvas, layout),
-        }
-    }
-
-    fn draw_menu(&self, canvas: &mut Canvas, layout: &Layout, selected: usize) {
-        let middle = layout.size.0 / 2;
-        let scale = layout.menu_title_scale;
-        title(
-            canvas,
-            "FOUR IN A ROW",
-            (middle, layout.menu_title_y),
-            GOLD,
-            scale,
-        );
-        for (i, (rect, mode)) in layout.menu_buttons.iter().zip(MODES).enumerate() {
-            draw_box(canvas, *rect, None);
-            let (color, name) = if i == selected {
-                (GOLD, format!("> {} <", mode.name()))
-            } else {
-                (WHITE, mode.name().to_owned())
-            };
-            let (x, y) = center(*rect);
-            centered(canvas, &name, (x, y - 8), color, 2);
-            let detail = match mode {
-                Mode::Computer(difficulty) => {
-                    let r = self.records[difficulty.index()];
-                    format!("VS COMPUTER  W {}  L {}  D {}", r.wins, r.losses, r.draws)
-                }
-                Mode::TwoPlayers => "TAKE TURNS ON ONE SCREEN".to_owned(),
-            };
-            centered(canvas, &detail, (x, y + 12), DIM, 1);
-        }
-        let hint = if self.web {
-            "TAP TO PLAY"
-        } else {
-            "1-4 OR CLICK TO PLAY"
-        };
-        centered(canvas, hint, (middle, layout.menu_hint_y), DIM, 2);
-    }
-
-    /// Whose turn or who won, in their colour.
-    fn status_text(&self) -> (&'static str, &'static str, Rgb) {
-        let two = self.mode == Mode::TwoPlayers;
-        let turn = |player: Player| -> (&'static str, &'static str, Rgb) {
-            let text = match (two, self.is_computer(player)) {
-                (true, _) if player == Player::One => "RED TURN",
-                (true, _) => "YELLOW TURN",
-                (false, true) => "THINKING",
-                (false, false) => "YOUR TURN",
-            };
-            ("TURN", text, color(player))
-        };
-        if let Some(falling) = self.falling {
-            return turn(falling.player);
-        }
-        match self.board.status() {
-            Status::Playing => turn(self.board.turn()),
-            Status::Draw => ("RESULT", "DRAW", WHITE),
-            Status::Won(player) if two => {
-                let text = match player {
-                    Player::One => "RED WINS!",
-                    Player::Two => "YELLOW WINS",
-                };
-                ("RESULT", text, color(player))
-            }
-            Status::Won(player) if self.is_computer(player) => ("RESULT", "YOU LOSE", LOSS),
-            Status::Won(_) => ("RESULT", "YOU WIN!", GREEN),
-        }
-    }
-
-    fn draw_play(&self, canvas: &mut Canvas, layout: &Layout) {
-        title(
-            canvas,
-            "FOUR IN A ROW",
-            layout.title_pos,
-            GOLD,
-            layout.title_scale,
-        );
-        let (heading, text, color) = self.status_text();
-        draw_box(canvas, layout.status_box, Some(heading));
-        let (x, y) = center(layout.status_box);
-        centered(canvas, text, (x, y + 2), color, 2);
-
-        let (heading, text) = match self.mode {
-            Mode::Computer(difficulty) => {
-                let r = self.records[difficulty.index()];
-                let text = format!("W{} L{} D{}", r.wins, r.losses, r.draws);
-                (difficulty.name(), text)
-            }
-            Mode::TwoPlayers => {
-                let text = format!("MOVE {}", self.board.moves().len() + 1);
-                ("2 PLAYERS", text)
-            }
-        };
-        let rect = layout.record_box;
-        draw_box(canvas, rect, Some(heading));
-        let fits = pixelfont::text_size(&text, 2).0 <= rect.w - 12;
-        let (x, y) = center(rect);
-        centered(canvas, &text, (x, y + 2), WHITE, if fits { 2 } else { 1 });
-
-        for button in self.buttons(layout) {
-            if button.action == "sound" && !self.sound_on {
-                draw_button(canvas, &Button::new("sound", "MUTED", button.rect), DIM);
-            } else {
-                draw_button(canvas, button, WHITE);
-            }
-        }
-        if !self.web {
-            for (i, line) in layout.help.iter().enumerate() {
-                let (x, y) = layout.help_pos;
-                label(canvas, line, (x, y + i as i32 * 10), DIM, 1);
-            }
-        }
-        self.draw_board(canvas, layout);
-    }
-
-    fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
-        let board = layout.board;
-        let radius = cell_size(layout) as f32 * DISC_SIZE;
-        if self.human_turn() {
-            let at = disc_center(layout, self.cursor, -1.0);
-            draw_disc(canvas, at, radius, color(self.board.turn()), false);
-        }
-        draw_tile(
-            canvas,
-            Rect::new(
-                board.x - FRAME,
-                board.y - FRAME,
-                board.w + 2 * FRAME,
-                board.h + 2 * FRAME,
-            ),
-            BOX_BLUE,
-        );
-        let falling = self.falling.map(|f| f.cell);
-        let flash = (self.frames / FLASH_STEPS).is_multiple_of(2) && self.falling.is_none();
-        for column in 0..COLUMNS {
-            for row in 0..ROWS {
-                let at = disc_center(layout, column, (ROWS - 1 - row) as f32);
-                // A dark rim, then the hole.
-                fill_disc(canvas, at, radius + 1.0, shade(BOX_BLUE, -0.5));
-                fill_disc(canvas, at, radius, BACKGROUND);
-                let cell = (column, row);
-                match self.board.get(cell) {
-                    Some(player) if Some(cell) != falling => {
-                        let lit = flash && self.board.winning().contains(&cell);
-                        draw_disc(canvas, at, radius, color(player), lit);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if let Some(f) = self.falling {
-            let at = disc_center(layout, f.cell.0, f.y.min(f.target()));
-            draw_disc(canvas, at, radius, color(f.player), false);
-        }
-    }
 }
 
-/// A chunky disc: dark rim, face, glint; `lit` adds a white ring for the
-/// winning line.
-fn draw_disc(canvas: &mut Canvas, (x, y): (f32, f32), radius: f32, color: Rgb, lit: bool) {
-    let rim = if lit { WHITE } else { shade(color, -0.5) };
-    fill_disc(canvas, (x, y), radius, rim);
-    let face = if lit { 3.0 } else { 2.0 };
-    fill_disc(canvas, (x, y), radius - face, color);
-    fill_disc(canvas, (x, y), radius * 0.55, shade(color, -0.2));
-    let glint = (radius / 6.0).max(2.0) as i32;
-    let (gx, gy) = ((x - radius * 0.5) as i32, (y - radius * 0.5) as i32);
-    canvas.fill_rect(Rect::new(gx, gy, glint, glint), shade(color, 0.7));
-}
-
+mod draw;
 #[cfg(test)]
 mod tests;
