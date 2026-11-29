@@ -32,7 +32,9 @@ https://torresnelson.github.io/rustgame/
   past a nebula and burst into dust.
 - **Crates**: push every crate onto a goal, one push at a time and never
   pulling, through 15 original levels; unlimited undo, a level select,
-  the fewest moves per level kept, and 8-bit sound effects.
+  the fewest moves per level kept, and 8-bit sound effects. A brick
+  warehouse with a tiled floor, glowing goal pads, nailed wooden crates
+  that light up on a pad, and a worker who turns and leans into a push.
 - **Four in a Row**: drop discs into a 7x6 board and line up four across,
   up or diagonally, against the computer (easy, medium or hard, with a
   record of wins, losses and draws for each) or a friend on the same
@@ -182,11 +184,11 @@ Four in a Row) like Tetris keeps its table.
   and `>` under the left thumb, THRUST and FIRE under the right, any of
   them at once; a thumb can slide from one button to the next, and a touch
   on the field fires. Upright, the buttons sit under the field.
-- Crates: arrows or WASD move, u or backspace undoes (as far back as you
-  like), r restarts the level, n or enter goes on once it is solved, l
-  opens the level select (arrows + enter or a click), m turns the sound
-  off and on, esc quits on the desktop and opens the level select in the
-  browser. On a phone swipe anywhere to move (keep dragging to keep
+- Crates: any key or tap closes the title card; then arrows or WASD
+  move, u or backspace undoes (as far back as you like), r restarts the
+  level, n or enter goes on once it is solved, l opens the level select
+  (arrows + enter or a click), m turns the sound off and on, esc quits on
+  the desktop and opens the level select in the browser. On a phone swipe anywhere to move (keep dragging to keep
   walking) and tap UNDO, RESTART or LEVELS; held upright, a d-pad under
   the board walks too, repeating while held.
 - Four in a Row: pick EASY, MEDIUM or HARD against the computer, or TWO
