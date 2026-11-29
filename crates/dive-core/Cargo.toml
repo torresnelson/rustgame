@@ -1,0 +1,13 @@
+[package]
+name = "dive-core"
+description = "Dive rules: enemies fly in on curves, form up, sway and dive at the ship; stages, bonus stages and a capped ramp."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
