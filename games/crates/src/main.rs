@@ -1,6 +1,7 @@
 //! Crates: push every crate onto a goal, one push at a time and never
 //! pulling, through 15 original levels.
 //!
+//! A title card shows over the board at launch; any key or tap closes it.
 //! Arrows (or WASD) move the worker, u or backspace undoes a move (as many
 //! as you like), r restarts the level, n or enter goes on to the next level
 //! once this one is solved, l opens the level select (arrows and enter, or
@@ -15,7 +16,9 @@
 //! effects are made in code (`sounds`).
 
 mod game;
+mod palette;
 mod sounds;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
