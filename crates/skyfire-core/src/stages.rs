@@ -16,7 +16,7 @@ pub enum Wave {
     /// Sweepers one after another across from the left (or the right) at
     /// height `y`, dipping towards the ship's zone and back.
     Sweep { left: bool, y: f32, count: u32 },
-    /// Turrets on the ground, coming down with it at these `x`.
+    /// Turrets built into the station, coming down with it at these `x`.
     Turrets(&'static [f32]),
     /// A gunship that comes down at `x`, hovers and fires, then leaves.
     Gunship { x: f32 },
@@ -51,8 +51,8 @@ const fn gunship(x: f32) -> Wave {
     Wave::Gunship { x }
 }
 
-/// Stage 1, over the islands: darts and sweeps, a few turrets.
-const ISLANDS: &[Cue] = &[
+/// Stage 1, over the outpost: darts and sweeps, a few turrets.
+const OUTPOST: &[Cue] = &[
     cue(60, column(60.0, 4), None),
     cue(180, column(180.0, 4), None),
     cue(300, vee(120.0, 2), Some(Spread)),
@@ -73,8 +73,8 @@ const ISLANDS: &[Cue] = &[
     cue(2280, Wave::Turrets(&[80.0, 160.0]), None),
 ];
 
-/// Stage 2, over farmland and rivers: more turrets and crossing sweeps.
-const FARMLAND: &[Cue] = &[
+/// Stage 2, over the refinery: more turrets and crossing sweeps.
+const REFINERY: &[Cue] = &[
     cue(60, sweep(true, 60.0, 5), None),
     cue(160, sweep(false, 40.0, 5), None),
     cue(280, Wave::Turrets(&[50.0, 120.0, 190.0]), Some(Spread)),
@@ -96,7 +96,8 @@ const FARMLAND: &[Cue] = &[
     cue(2240, sweep(true, 40.0, 6), Some(Shield)),
 ];
 
-/// Stage 3, over the fortress: gunships, turret rows and dense columns.
+/// Stage 3, over the fortress core: gunships, turret rows and dense
+/// columns.
 const FORTRESS: &[Cue] = &[
     cue(60, Wave::Turrets(&[40.0, 100.0, 140.0, 200.0]), None),
     cue(220, vee(120.0, 3), Some(Spread)),
@@ -123,7 +124,7 @@ const FORTRESS: &[Cue] = &[
 ];
 
 /// Every stage's script, in order; they loop.
-pub const STAGES: [&[Cue]; 3] = [ISLANDS, FARMLAND, FORTRESS];
+pub const STAGES: [&[Cue]; 3] = [OUTPOST, REFINERY, FORTRESS];
 
 /// The script for stage `stage` (1 is the first).
 pub fn script(stage: u32) -> &'static [Cue] {

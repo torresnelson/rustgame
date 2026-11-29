@@ -86,15 +86,20 @@ https://torresnelson.github.io/rustgame/
   worth more; each stage brings more and faster divers, up to a cap, and
   every fourth is a bonus stage of enemies flying past. Three ships, more
   at 10 000 and every 30 000 points, with 8-bit sound.
-- **Skyfire**: a vertical scrolling shooter. Fly a small jet up over
-  islands, farmland and a fortress and shoot down the enemy waves: darts
-  in lines and V shapes, sweepers from the sides, hovering gunships and
-  turrets on the ground that aim at you. Gold enemies drop a wider spread
+- **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
+  fighter over a parallax starfield and the metal space stations that
+  scroll by below (a grey outpost, a copper refinery, a dark violet
+  fortress, each sector its own), and shoot down the enemy waves:
+  arrowhead drones in lines and V shapes, spinning discs from the sides,
+  hovering armoured gunships and gun emplacements in the station hulls
+  that aim at you. Gold enemies drop a wider spread
   shot (three levels, one lost with each ship), a shield that takes one
   hit, or a bomb that clears the bullets and hurts everything on screen.
-  Each stage ends with a boss and its health bar; the three stages loop,
-  harder each time up to a cap. Three ships, one more every 25 000
-  points, with sound.
+  Each sector ends with a boss, an armoured station core that burns as
+  its health bar falls, then a hyperspace jump to the next; the three
+  sectors loop, harder each time up to a cap. Three ships, one more every
+  25 000 points, with sound. All its art is drawn in code in a limited
+  NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -250,11 +255,11 @@ Four in a Row) like Tetris keeps its table.
   your finger's column and fires while you touch (a mouse does the same).
   Upright, the natural way to hold it, a steering pad under the field
   keeps the finger off the ship.
-- Skyfire: arrows or WASD move the jet, space or J fires (hold for
+- Skyfire: arrows or WASD move the fighter, space or J fires (hold for
   auto-fire), B or K drops a bomb; enter or space starts, p pauses and
   goes on (and starts from the ready screen), m turns the sound off and
   on, esc quits on the desktop (keeping a new best) and pauses in the
-  browser. On a phone drag anywhere to fly: the jet follows the finger's
+  browser. On a phone drag anywhere to fly: the fighter follows the finger's
   motion and keeps its distance from it, so the finger never covers it,
   and fires while the finger is down; BOMB drops a bomb (upright it sits
   under the field, sideways right of it). A left click and drag works the
@@ -292,7 +297,7 @@ crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, 
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
-crates/skyfire-core  scrolling shooter rules: scripted waves, items, bosses, looping stages
+crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, sound playback
