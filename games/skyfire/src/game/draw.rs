@@ -1,13 +1,13 @@
 //! Drawing Skyfire: the space backdrop, the station floor, everything
 //! that flies, the effects, the HUD and the screens. Sprites and tiles
-//! come from `sprites`, their colours from `palette`; everything on the
-//! field is clipped to it.
+//! come from `sprites`, their colours from `palette`, the shared pieces
+//! (sprite drawing, explosions, banners, the logo) from `sandbox_ui::pixel`;
+//! everything on the field is clipped to it.
 
 use super::*;
-use crate::paint::{fill, hash, ring, sprite};
-use crate::palette::{self, Palette, master};
+use crate::palette::{self, Palette};
 use crate::sprites::{
-    BLAST, BOMB_ICON, BOSS, DART, FLAME, GUNSHIP, HOLE, HOLES, ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD,
+    BOMB_ICON, BOSS, DART, FLAME, GUNSHIP, HOLE, HOLES, ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD,
     LIFE_ICON, PELLET, PORT, PORTS, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM,
     TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
     TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR,
@@ -15,12 +15,13 @@ use crate::sprites::{
     TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
+use sandbox_ui::pixel::blast::FIRE;
+use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::{Burst, Sprite, banner, fill, hash, logo, ring};
 use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, center, centered, draw_box, label, title};
 use skyfire_core::{BOMB_STEPS, Enemy, ITEM_SIZE, Item, Kind, MAX_LEVEL, POP_STEPS, TILE, Tile};
 use std::f32::consts::TAU;
 
-/// Frames of an explosion.
-const BLAST_FRAMES: u32 = 5;
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
 const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
@@ -103,113 +104,24 @@ pub fn enemy_art(kind: Kind) -> (Vec<&'static [&'static str]>, Palette) {
     }
 }
 
-/// `rows` with each cell `scale` pixels square, clipped to `area`.
-fn scaled(
-    canvas: &mut Canvas,
-    rows: &[&str],
-    (x, y): (i32, i32),
-    palette: &Palette,
-    scale: i32,
-    area: Rect,
-) {
-    if scale == 1 {
-        sprite(canvas, rows, (x, y), palette, area);
-        return;
-    }
-    for (r, line) in rows.iter().enumerate() {
-        for (c, letter) in line.bytes().enumerate() {
-            if let Some(color) = crate::paint::color_of(letter, palette) {
-                let cell = Rect::new(x + c as i32 * scale, y + r as i32 * scale, scale, scale);
-                fill(canvas, cell, area, color);
-            }
-        }
-    }
-}
-
 /// How long a blast lasts: big ones (gunships, bosses, the ship) twice
 /// as long, as in the rules.
 fn blast_steps(big: bool) -> u32 {
     if big { 2 * POP_STEPS } else { POP_STEPS }
 }
 
-/// An explosion `age` steps old centred on `(cx, cy)`: its frame, and a
-/// few debris pixels flying out (`seed` sets their angles).
-fn blast(canvas: &mut Canvas, (cx, cy): (i32, i32), age: u32, big: bool, seed: i64, area: Rect) {
-    let steps = blast_steps(big);
-    if age >= steps {
-        return;
-    }
-    let frame = (age * BLAST_FRAMES / steps).min(BLAST_FRAMES - 1) as usize;
-    let colors = if frame < 3 {
-        palette::BLAST_HOT
-    } else {
-        palette::BLAST_COOL
+/// An explosion `age` steps old centred on `at`: big ones twice the
+/// size, `seed` setting the debris angles.
+fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, area: Rect) {
+    let burst = Burst {
+        center: at,
+        age,
+        steps: blast_steps(big),
+        scale: if big { 2 } else { 1 },
+        speed: if big { 1.2 } else { 1.3 },
+        seed,
     };
-    let scale = if big { 2 } else { 1 };
-    let half = 8 * scale;
-    scaled(
-        canvas,
-        &BLAST[frame],
-        (cx - half, cy - half),
-        &colors,
-        scale,
-        area,
-    );
-    let speed = if big { 1.2 } else { 1.3 };
-    for k in 0..6 {
-        let angle = hash(seed, k, 11) * TAU;
-        let reach = 4.0 + age as f32 * speed;
-        let (x, y) = (
-            cx + (angle.cos() * reach) as i32,
-            cy + (angle.sin() * reach) as i32,
-        );
-        let color = if age < steps / 2 {
-            master::GOLD
-        } else {
-            master::SCARLET
-        };
-        fill(canvas, Rect::new(x, y, 2, 2), area, color);
-    }
-}
-
-/// The SKYFIRE logo centred on `cx` from `top`: chunky letters graded
-/// cream to copper from the top, a dark outline and a drop shadow.
-pub fn logo(canvas: &mut Canvas, (cx, top): (i32, i32), scale: i32, clip: Rect) {
-    const TEXT: &str = "SKYFIRE";
-    let (w, _) = pixelfont::text_size(TEXT, scale);
-    let x0 = cx - w / 2;
-    let rects = pixelfont::pixel_rects(TEXT, scale);
-    let shift = |r: &Rect, d: i32, grow: i32| {
-        Rect::new(
-            x0 + r.x + d - grow,
-            top + r.y + d - grow,
-            r.w + 2 * grow,
-            r.h + 2 * grow,
-        )
-    };
-    for r in &rects {
-        fill(canvas, shift(r, scale / 2 + 1, 1), clip, master::BLACK);
-    }
-    for r in &rects {
-        fill(canvas, shift(r, 0, 1), clip, master::MAROON);
-    }
-    for r in &rects {
-        for k in 0..r.h {
-            let row = (r.y + k) / scale;
-            let color = match row {
-                0 | 1 => master::CREAM,
-                2 | 3 => master::GOLD,
-                4 => master::SAND,
-                _ => master::COPPER,
-            };
-            fill(
-                canvas,
-                Rect::new(x0 + r.x, top + r.y + k, r.w, 1),
-                clip,
-                color,
-            );
-        }
-    }
+    FIRE.draw(canvas, burst, area);
 }
 
 impl Game {
@@ -217,7 +129,7 @@ impl Game {
         canvas.fill(master::BLACK);
         let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
         if let Some((x, y)) = layout.title_pos {
-            logo(canvas, (x, y - 11), 3, whole);
+            logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
         }
         for &(name, rect) in &layout.stat_boxes {
             draw_box(canvas, rect, Some(name));
@@ -253,10 +165,10 @@ impl Game {
             let width = lives * 9 - 2;
             for i in 0..lives {
                 let at = (x - width / 2 + i * 9, y - 2);
-                sprite(canvas, &LIFE_ICON, at, &palette::SHIP, rect);
+                Sprite::new(&LIFE_ICON).draw(canvas, at, &palette::SHIP, rect);
             }
         } else {
-            sprite(canvas, &LIFE_ICON, (x - 14, y - 2), &palette::SHIP, rect);
+            Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
             label(canvas, &format!("x{lives}"), (x - 4, y - 1), WHITE, 1);
         }
     }
@@ -281,7 +193,7 @@ impl Game {
         let width = bombs * 11 - 4;
         for i in 0..bombs {
             let at = (x - width / 2 + i * 11, y + 4);
-            sprite(canvas, &BOMB_ICON, at, &palette::BOMB_ICON, rect);
+            Sprite::new(&BOMB_ICON).draw(canvas, at, &palette::BOMB_ICON, rect);
         }
     }
 
@@ -328,13 +240,7 @@ impl Game {
         let pulse = ((self.steps / 5) % 2) as usize;
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
-            sprite(
-                canvas,
-                &PELLET[pulse],
-                (x - 3, y - 3),
-                &palette::PELLET,
-                area,
-            );
+            Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
         }
         for pop in &field.pops {
             let at = layout.to_canvas((pop.x, pop.y));
@@ -379,7 +285,7 @@ impl Game {
                     (false, _) => colors.hull,
                 };
                 let at = (area.x + column * tile as i32, y);
-                sprite(canvas, art, at, &palette, area);
+                Sprite::new(art).draw(canvas, at, &palette, area);
             }
         }
     }
@@ -396,7 +302,7 @@ impl Game {
         };
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
-        sprite(canvas, frames[frame], at, &colors, area);
+        Sprite::new(frames[frame]).draw(canvas, at, &colors, area);
         if enemy.kind == Kind::Turret {
             // The barrel points at the ship.
             let ship = self.field.ship.pos();
@@ -430,10 +336,10 @@ impl Game {
         } else {
             colors
         };
-        sprite(canvas, &BOSS, (x, y), &colors, area);
+        Sprite::new(&BOSS).draw(canvas, (x, y), &colors, area);
         let glow = ((self.steps / 6) % 2) as usize;
         for (px, py) in PORTS {
-            sprite(canvas, &PORT[glow], (x + px, y + py), &palette::PORT, area);
+            Sprite::new(&PORT[glow]).draw(canvas, (x + px, y + py), &palette::PORT, area);
         }
         let health = boss.hp as f32 / boss.max_hp.max(1) as f32;
         let holes = match health {
@@ -444,7 +350,7 @@ impl Game {
         let flicker = ((self.steps / 4) % 2) as usize;
         for (i, (hx, hy)) in HOLES.iter().take(holes).enumerate() {
             let frame = (flicker + i) % 2;
-            sprite(canvas, &HOLE[frame], (x + hx, y + hy), &palette::FIRE, area);
+            Sprite::new(&HOLE[frame]).draw(canvas, (x + hx, y + hy), &palette::FIRE, area);
         }
     }
 
@@ -483,13 +389,7 @@ impl Game {
         let (frames, colors) = item_art(item);
         let pulse = ((self.steps / 8) % 2) as usize;
         let half = ITEM_SIZE as i32 / 2;
-        sprite(
-            canvas,
-            &frames[pulse],
-            (cx - half, cy - half),
-            &colors,
-            area,
-        );
+        Sprite::new(&frames[pulse]).draw(canvas, (cx - half, cy - half), &colors, area);
     }
 
     fn draw_ship(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -508,22 +408,10 @@ impl Game {
         // A shadow on whatever is below, down and right (light from the
         // top left).
         let shadow = [master::BLACK; 3];
-        sprite(
-            canvas,
-            rows,
-            (x - 8 + SHADOW.0, y - 8 + SHADOW.1),
-            &shadow,
-            area,
-        );
-        sprite(canvas, rows, (x - 8, y - 8), &palette::SHIP, area);
+        Sprite::new(rows).draw(canvas, (x - 8 + SHADOW.0, y - 8 + SHADOW.1), &shadow, area);
+        Sprite::new(rows).draw(canvas, (x - 8, y - 8), &palette::SHIP, area);
         let flame = ((self.steps / 3) % 2) as usize;
-        sprite(
-            canvas,
-            &FLAME[flame],
-            (x - 8 + self.bank, y + 8),
-            &palette::FLAME,
-            area,
-        );
+        Sprite::new(&FLAME[flame]).draw(canvas, (x - 8 + self.bank, y + 8), &palette::FLAME, area);
         if ship.shield && (self.steps / 6) % 4 != 3 {
             let color = if (self.steps / 6).is_multiple_of(2) {
                 palette::SHIELD[1]
@@ -611,40 +499,17 @@ impl Game {
         let warning = text == "WARNING";
         let sector = text.starts_with("SECTOR ") && text != "SECTOR CLEAR";
         let height = if sector { 36 } else { 26 };
-        let open = (age + 1).min(BANNER_GROW) as i32;
-        let width = area.w * open / BANNER_GROW as i32;
+        let (band, open) = banner::opening(area, area.y + 96, height, age, BANNER_GROW);
         let middle = area.x + area.w / 2;
-        let band = Rect::new(middle - width / 2, area.y + 96, width, height);
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
-            fill(canvas, band, area, master::MAROON);
-            for k in 0..band.h {
-                let y = band.y + k;
-                let mut x = band.x - ((k + self.steps as i32 / 2) % 12);
-                while x < band.x + band.w {
-                    fill(
-                        canvas,
-                        Rect::new(x.max(band.x), y, 6, 1),
-                        band,
-                        master::BLACK,
-                    );
-                    x += 12;
-                }
-            }
+            let stripes = Some((master::BLACK, self.steps as i32 / 2));
+            let colors = [master::MAROON, hull[1], master::RED];
+            banner::plate(canvas, band, colors, stripes, area);
         } else {
-            fill(canvas, band, area, hull[0]);
+            banner::plate(canvas, band, hull, None, area);
         }
-        let top = if warning { master::RED } else { hull[2] };
-        fill(canvas, Rect::new(band.x, band.y, band.w, 1), area, top);
-        fill(
-            canvas,
-            Rect::new(band.x, band.y + 1, band.w, 1),
-            area,
-            hull[1],
-        );
-        let bottom = Rect::new(band.x, band.y + band.h - 2, band.w, 2);
-        fill(canvas, bottom, area, master::BLACK);
-        if open < BANNER_GROW as i32 || (warning && (self.steps / 10) % 2 == 1) {
+        if !open || (warning && (self.steps / 10) % 2 == 1) {
             return;
         }
         let color = if warning { master::WHITE } else { master::GOLD };
@@ -660,7 +525,14 @@ impl Game {
     fn draw_title(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let middle = area.x + area.w / 2;
-        logo(canvas, (middle, area.y + 36), 4, area);
+        logo(
+            canvas,
+            "SKYFIRE",
+            (middle, area.y + 36),
+            4,
+            &palette::LOGO,
+            area,
+        );
         centered(
             canvas,
             "DEEP SPACE STRIKE",
@@ -683,7 +555,7 @@ impl Game {
         let mut y = area.y + 150;
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
-        sprite(canvas, &DART[frame], (x - 1, y), &marked, area);
+        Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
         label(canvas, "GOLD ONES DROP", (x + 22, y + 3), WHITE, 1);
         y += 22;
         for (item, text) in [
@@ -711,7 +583,13 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("ITEM_SHIELD", ITEM_SHIELD.iter().map(|f| &f[..]).collect()),
         ("ITEM_BOMB", ITEM_BOMB.iter().map(|f| &f[..]).collect()),
         ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
-        ("BLAST", BLAST.iter().map(|f| &f[..]).collect()),
+        (
+            "BLAST",
+            sandbox_ui::pixel::blast::BLAST
+                .iter()
+                .map(|f| &f[..])
+                .collect(),
+        ),
         ("BOSS", vec![&BOSS[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),

@@ -300,7 +300,7 @@ crates/dive-core     dive rules: curved entry and dive paths, swaying formation,
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
-                     saves, 8-bit widgets, sound playback
+                     saves, 8-bit widgets, pixel-art toolkit, sound playback
 games/*              one bevy app per game
 web/                 page templates (landing page, game page with loading screen)
 xtask/               build tasks (`cargo xtask`, aliased in .cargo/config.toml)
@@ -309,6 +309,21 @@ ai/                  prompt records for AI-assisted changes
 ```
 
 The game logic crates do not depend on bevy and carry most of the tests.
+
+## Graphics
+
+The games aim for the look of an 8-bit home console cartridge. The shared
+toolkit is `sandbox_ui::pixel` (`crates/sandbox-ui/src/pixel`): one master
+palette of NES-like colours, sprites written as rows of palette letters
+(three colours plus clear) with frames, flips and hit flashes, clipped
+painting with ordered dithering and gradients, a parallax starfield,
+chunky explosions, banners and graded title logos. The style guide every
+restyle follows is the `rustgame-pixel-art` project skill
+(`.claude/skills/rustgame-pixel-art/SKILL.md`); Skyfire is its worked
+example. To look at a game's screens without a display, render them to
+PNG (the game needs a `screenshots` test; Skyfire and Snake have one):
+
+    .claude/skills/rustgame-pixel-art/scripts/shots.sh skyfire [out_dir]
 
 ## Run
 

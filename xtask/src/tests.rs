@@ -132,7 +132,7 @@ fn picture_svg_draws_runs_of_each_colour() {
     let svg = picture_svg(game("bricks"));
     assert!(svg.starts_with("<svg viewBox=\"0 0 16 12\" role=\"img\""));
     assert!(svg.contains("aria-label=\"Bricks picture\""));
-    assert!(svg.contains("fill=\"#08081a\"")); // the background
+    assert!(svg.contains("fill=\"#080818\"")); // the background
     // Row 1 starts with three red bricks, row 10 holds a six-wide paddle.
     assert!(svg.contains("<path fill=\"#e40058\" d=\"M0 1h3v1h-3z"));
     assert!(svg.contains("M5 10h6v1h-6z"));
@@ -373,4 +373,42 @@ fn the_emoji_rule_catches_emoji_but_not_plain_text() {
             .chars()
             .any(is_emoji)
     );
+}
+
+/// The master palette's colours, read from its source as `(r, g, b)`.
+fn master_palette() -> Vec<(u8, u8, u8)> {
+    let source = include_str!("../../crates/sandbox-ui/src/pixel/palette.rs");
+    source
+        .lines()
+        .filter_map(|line| {
+            let value = line.trim().strip_prefix("pub const ")?;
+            let (_, rgb) = value.split_once(": Rgb = (")?;
+            let parts: Vec<u8> = rgb
+                .trim_end_matches(");")
+                .split(", ")
+                .map(|n| n.parse().unwrap())
+                .collect();
+            Some((parts[0], parts[1], parts[2]))
+        })
+        .collect()
+}
+
+fn hex(color: &str) -> (u8, u8, u8) {
+    assert!(color.starts_with('#') && color.len() == 7, "{color}");
+    let byte = |i: usize| u8::from_str_radix(&color[i..i + 2], 16).unwrap();
+    (byte(1), byte(3), byte(5))
+}
+
+#[test]
+fn landing_colours_come_from_the_master_palette() {
+    let master = master_palette();
+    assert!(master.len() >= 30, "{} colours read", master.len());
+    for (letter, color) in PALETTE {
+        let rgb = hex(color);
+        assert!(
+            master.contains(&rgb),
+            "{letter} {color} is not a master colour"
+        );
+    }
+    assert!(master.contains(&hex(PICTURE_BACKGROUND)));
 }
