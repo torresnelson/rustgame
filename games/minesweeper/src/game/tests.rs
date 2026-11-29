@@ -308,3 +308,185 @@ fn every_screen_draws_in_both_layouts() {
         }
     }
 }
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("minesweeper") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, [42, 0, 251]);
+        game.update(500, &layout);
+        shot(&game, "ready");
+        key(&mut game, Key::Two);
+        game.update(1_000, &layout);
+        tap_cell(&mut game, &layout, (7, 7));
+        game.field.toggle_flag((0, 0));
+        game.field.toggle_flag((15, 15));
+        key(&mut game, Key::Right);
+        game.update(38_000, &layout);
+        shot(&game, "playing");
+        game.flag_mode = true;
+        game.update(38_150, &layout);
+        shot(&game, "flag-mode");
+        game.flag_mode = false;
+
+        // A loss: dig a hidden mine.
+        let field = &game.field;
+        let mine = field
+            .cells()
+            .find(|&c| field.is_mine(c) && field.cover(c) == Cover::Hidden)
+            .unwrap();
+        game.cursor = None;
+        tap_cell(&mut game, &layout, mine);
+        game.update(38_250, &layout);
+        shot(&game, "boom");
+        game.update(40_000, &layout);
+        shot(&game, "lost");
+
+        // A win on the easy board with the pocket of mines.
+        let mut game = playing();
+        game.update(0, &layout);
+        tap_cell(&mut game, &layout, (8, 8));
+        game.field.toggle_flag((1, 1));
+        game.update(9_400, &layout);
+        tap_cell(&mut game, &layout, (0, 0));
+        game.update(10_000, &layout);
+        shot(&game, "won");
+
+        let mut game = Game::new(true, 1, [0; 3]);
+        key(&mut game, Key::Three);
+        game.update(2_000, &layout);
+        tap_cell(&mut game, &layout, (8, 10));
+        game.update(9_000, &layout);
+        shot(&game, "hard");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    use sandbox_ui::pixel::Sprite;
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    use sandbox_ui::pixel::palette::is_master;
+    for colors in crate::palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let numbers = crate::palette::NUMBERS;
+    for (i, color) in numbers.iter().enumerate() {
+        assert!(is_master(*color), "{color:?}");
+        assert!(
+            !numbers[i + 1..].contains(color),
+            "two numbers share {color:?}"
+        );
+    }
+    let logo = crate::palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+/// Mines, flags, crosses and outlined numbers fit inside every cell of
+/// every board, in both layouts.
+#[test]
+fn sprites_fit_their_cells() {
+    use crate::sprites::{CROSS, FLAG_BOX, MINE_BOX, POLE, SHELL};
+    use sandbox_ui::pixel::Sprite;
+    assert_eq!(Sprite::new(&POLE).size(), (FLAG_BOX, FLAG_BOX));
+    let (w, h) = Sprite::new(&SHELL).size();
+    assert!(w <= MINE_BOX && h <= MINE_BOX);
+    let cross = Sprite::new(&CROSS).size();
+    for layout in [landscape(), portrait()] {
+        for difficulty in DIFFICULTIES {
+            let (cell, _) = board_geometry(&layout, &Field::new(&difficulty));
+            let scale = draw::art_scale(cell);
+            for side in [MINE_BOX, FLAG_BOX + 1, cross.0, cross.1] {
+                assert!(side * scale <= cell - 2, "{} in {cell}", side * scale);
+            }
+            let (tw, th) = pixelfont::text_size("8", draw::number_scale(cell));
+            assert!(tw + 2 <= cell && th + 2 <= cell, "number in {cell}");
+        }
+    }
+}
+
+/// A mine going off in the board's corner, with the cursor there: the
+/// blast and everything else on the board stay inside its frame.
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let lose_at = |cell: Cell| {
+            let mut game = game();
+            key(&mut game, Key::One);
+            game.field.lay_mines_at(&[(0, 0), (4, 4), (8, 8)]);
+            game.update(1_000, &layout);
+            tap_cell(&mut game, &layout, cell);
+            assert_eq!(game.field.status, Status::Lost);
+            game
+        };
+        let mut edgy = lose_at((0, 0));
+        edgy.cursor = Some((0, 0));
+        let mut plain = lose_at((4, 4));
+        let board = board_rect(&layout, &edgy.field);
+        let frame = draw::FRAME;
+        for now in [1_000, 1_100, 1_300, 1_700, 3_000] {
+            edgy.update(now, &layout);
+            plain.update(now, &layout);
+            let draw = |game: &Game| {
+                let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                game.draw(&mut canvas, &layout);
+                canvas
+            };
+            let (a, b) = (draw(&edgy), draw(&plain));
+            for y in 0..layout.size.1 {
+                for x in 0..layout.size.0 {
+                    let outside = x < board.x - frame
+                        || y < board.y - frame
+                        || x >= board.x + board.w + frame
+                        || y >= board.y + board.h + frame;
+                    if outside {
+                        assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y}) at {now}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    use sandbox_ui::pixel::text::drawable;
+    for text in [
+        "MINESWEEPER",
+        "MINES",
+        "READ THE NUMBERS, FLAG THE MINES",
+        "MINES AROUND",
+        "FLAG A MINE",
+        "DON'T DIG ONE",
+        "TAP A BOARD TO PLAY",
+        "1, 2, 3 OR CLICK TO PLAY",
+        "BOOM!",
+        "CLEARED!",
+        "NEW BEST!",
+        "NEW BOARD: N OR NEW",
+        "TIME 999S",
+        "-03",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
+}

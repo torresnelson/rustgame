@@ -1,14 +1,13 @@
 //! Minesweeper screens with no engine code: the difficulty menu and the
 //! board. `main.rs` feeds it input events and the clock and shows what
-//! [`Game::draw`] paints.
+//! [`Game::draw`] paints; the drawing itself is in `draw`.
 
 use mines_core::{Cell, Cover, DIFFICULTIES, Field, Status};
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    BACKGROUND, DIM, GOLD, GREEN, RED, WHITE, center, centered, contains, draw_box, draw_button,
-    draw_tile, label, title,
+    DIM, GOLD, GREEN, RED, WHITE, center, centered, contains, draw_box, draw_button, label, title,
 };
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::{BLACK, Canvas, PointerId};
 use touch::{Button, TAP_DISTANCE, button_at, long_press};
 
 /// Where the best times are saved, as seconds per difficulty ("0" for none).
@@ -17,20 +16,6 @@ pub const STORAGE_KEY: &str = "minesweeper.best";
 const MAX_CELL: i32 = 32;
 /// The timer stops here.
 const MAX_SECONDS: u32 = 999;
-
-const HIDDEN: Rgb = (112, 112, 140);
-const OPEN: Rgb = (28, 28, 48);
-const OPEN_LINE: Rgb = (52, 52, 80);
-const NUMBER_COLORS: [Rgb; 8] = [
-    (80, 140, 255),
-    (0, 184, 0),
-    (248, 56, 56),
-    (160, 100, 255),
-    (200, 76, 12),
-    (0, 200, 200),
-    (252, 252, 252),
-    (160, 160, 160),
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -96,8 +81,14 @@ pub struct Layout {
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
+    /// Top of the title logo, and its scale.
     pub menu_title_y: i32,
+    pub logo_scale: i32,
+    pub tagline_y: i32,
     pub menu_buttons: [Rect; 3],
+    /// Top-left of each legend line's icon (number, flag, mine).
+    pub legend: [(i32, i32); 3],
+    /// Centre line of the blinking prompt.
     pub menu_hint_y: i32,
 }
 
@@ -115,9 +106,12 @@ pub fn landscape() -> Layout {
         ],
         help: &["RIGHT/HOLD: FLAG", "N: NEW  F: FLAG"],
         help_pos: (364, 180),
-        menu_title_y: 50,
+        menu_title_y: 10,
+        logo_scale: 6,
+        tagline_y: 72,
         menu_buttons: std::array::from_fn(|i| Rect::new(100, 96 + i as i32 * 70, 280, 56)),
-        menu_hint_y: 318,
+        legend: [(28, 298), (182, 298), (326, 298)],
+        menu_hint_y: 336,
     }
 }
 
@@ -135,9 +129,12 @@ pub fn portrait() -> Layout {
         ],
         help: &["TAP: DIG   HOLD: FLAG"],
         help_pos: (52, 612),
-        menu_title_y: 100,
+        menu_title_y: 64,
+        logo_scale: 5,
+        tagline_y: 132,
         menu_buttons: std::array::from_fn(|i| Rect::new(30, 180 + i as i32 * 100, 300, 80)),
-        menu_hint_y: 520,
+        legend: [(100, 482), (100, 506), (100, 530)],
+        menu_hint_y: 584,
     }
 }
 
@@ -459,162 +456,9 @@ impl Game {
         }
         Outcome::Continue
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        match self.screen {
-            Screen::Menu { selected } => self.draw_menu(canvas, layout, selected),
-            Screen::Play => self.draw_play(canvas, layout),
-        }
-    }
-
-    fn draw_menu(&self, canvas: &mut Canvas, layout: &Layout, selected: usize) {
-        let middle = layout.size.0 / 2;
-        title(
-            canvas,
-            "MINESWEEPER",
-            (middle, layout.menu_title_y),
-            GOLD,
-            4,
-        );
-        for (i, (rect, difficulty)) in layout.menu_buttons.iter().zip(DIFFICULTIES).enumerate() {
-            draw_box(canvas, *rect, None);
-            let color = if i == selected { GOLD } else { WHITE };
-            let name = if i == selected {
-                format!("> {} <", difficulty.name)
-            } else {
-                difficulty.name.to_owned()
-            };
-            let (x, y) = center(*rect);
-            centered(canvas, &name, (x, y - 8), color, 2);
-            let best = match self.bests[i] {
-                0 => "-".to_owned(),
-                seconds => format!("{seconds}S"),
-            };
-            let detail = format!(
-                "{}X{}, {} MINES, BEST {best}",
-                difficulty.columns, difficulty.rows, difficulty.mines
-            );
-            centered(canvas, &detail, (x, y + 12), DIM, 1);
-        }
-        let hint = if self.web {
-            "TAP A BOARD TO PLAY"
-        } else {
-            "1, 2, 3 OR CLICK TO PLAY"
-        };
-        centered(canvas, hint, (middle, layout.menu_hint_y), DIM, 2);
-    }
-
-    fn draw_play(&self, canvas: &mut Canvas, layout: &Layout) {
-        title(canvas, "MINES", layout.title_pos, GOLD, 3);
-        let stats = [
-            ("MINES", self.field.mines_left().to_string()),
-            ("TIME", self.seconds().to_string()),
-        ];
-        for (rect, (name, value)) in layout.stat_boxes.iter().zip(stats) {
-            draw_box(canvas, *rect, Some(name));
-            let (x, y) = center(*rect);
-            centered(canvas, &value, (x, y + 2), WHITE, 2);
-        }
-        let message = match self.field.status {
-            Status::Playing => None,
-            Status::Won if self.new_best => Some(("NEW BEST!", GREEN)),
-            Status::Won => Some(("CLEARED!", GREEN)),
-            Status::Lost => Some(("BOOM!", RED)),
-        };
-        if let Some((text, color)) = message {
-            centered(canvas, text, layout.message_pos, color, 2);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
-        }
-        for button in &layout.buttons {
-            let shown = match button.action {
-                "mode" if self.flag_mode => Button::new("mode", "FLAG", button.rect),
-                _ => button.clone(),
-            };
-            let color = if button.action == "mode" && self.flag_mode {
-                RED
-            } else {
-                WHITE
-            };
-            draw_button(canvas, &shown, color);
-        }
-        self.draw_board(canvas, layout);
-    }
-
-    fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
-        let field = &self.field;
-        let board = board_rect(layout, field);
-        canvas.fill_rect(board, BACKGROUND);
-        let lost = field.status == Status::Lost;
-        for cell in field.cells() {
-            let rect = cell_rect(layout, field, cell);
-            match field.cover(cell) {
-                Cover::Hidden if lost && field.is_mine(cell) => {
-                    draw_open(canvas, rect);
-                    draw_mine(canvas, rect);
-                }
-                Cover::Hidden => draw_tile(canvas, rect, HIDDEN),
-                Cover::Flagged => {
-                    draw_tile(canvas, rect, HIDDEN);
-                    draw_flag(canvas, rect);
-                    if lost && !field.is_mine(cell) {
-                        centered(canvas, "X", center(rect), RED, 1);
-                    }
-                }
-                Cover::Open if field.is_mine(cell) => {
-                    let exploded = Some(cell) == field.exploded;
-                    canvas.fill_rect(rect, if exploded { RED } else { OPEN });
-                    draw_mine(canvas, rect);
-                }
-                Cover::Open => {
-                    draw_open(canvas, rect);
-                    let count = field.count(cell);
-                    if count > 0 {
-                        let scale = if rect.w >= 21 { 2 } else { 1 };
-                        let color = NUMBER_COLORS[usize::from(count) - 1];
-                        let (x, y) = center(rect);
-                        centered(canvas, &count.to_string(), (x + 1, y + 1), color, scale);
-                    }
-                }
-            }
-        }
-        if let Some(cell) = self.cursor {
-            canvas.outline(cell_rect(layout, field, cell), GOLD, 2);
-        }
-    }
 }
 
-fn draw_open(canvas: &mut Canvas, rect: Rect) {
-    canvas.fill_rect(rect, OPEN_LINE);
-    canvas.fill_rect(
-        Rect::new(rect.x + 1, rect.y + 1, rect.w - 1, rect.h - 1),
-        OPEN,
-    );
-}
-
-/// A black ball with spikes and a glint.
-fn draw_mine(canvas: &mut Canvas, rect: Rect) {
-    let s = rect.w;
-    let (cx, cy) = center(rect);
-    let r = (s / 4).max(2);
-    canvas.fill_rect(Rect::new(cx - r, cy - r, 2 * r, 2 * r), BLACK);
-    canvas.fill_rect(Rect::new(cx - r - 2, cy - 1, 2 * r + 4, 2), BLACK);
-    canvas.fill_rect(Rect::new(cx - 1, cy - r - 2, 2, 2 * r + 4), BLACK);
-    canvas.fill_rect(Rect::new(cx - r + 1, cy - r + 1, 2, 2), WHITE);
-}
-
-/// A red flag on a black pole.
-fn draw_flag(canvas: &mut Canvas, rect: Rect) {
-    let s = rect.w;
-    let thin = (s / 10).max(2);
-    let (x, y) = (rect.x, rect.y);
-    canvas.fill_rect(Rect::new(x + s / 5, y + s / 6, s * 2 / 5, s / 3), RED);
-    canvas.fill_rect(Rect::new(x + s * 3 / 5, y + s / 6, thin, s * 3 / 5), BLACK);
-    canvas.fill_rect(Rect::new(x + s / 4, y + s * 3 / 4, s / 2, thin), BLACK);
-}
+mod draw;
 
 #[cfg(test)]
 mod tests;
