@@ -1,6 +1,10 @@
 //! Screen and input tests for snake.
 
 use super::*;
+use crate::palette;
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::{RED, is_master};
+use sandbox_ui::pixel::text::drawable;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -249,8 +253,9 @@ fn every_screen_draws_in_both_layouts() {
         game.draw(&mut canvas, &layout);
         game.snake.status = Status::Won;
         game.draw(&mut canvas, &layout);
-        // The food is drawn red on the board.
-        let game = Game::new(false, 4, 0);
+        // The food is drawn red on the board once the game starts.
+        let mut game = Game::new(false, 4, 0);
+        key(&mut game, Key::Enter);
         game.draw(&mut canvas, &layout);
         let food = layout.cell_rect(game.snake.food.unwrap());
         assert_eq!(
@@ -278,11 +283,164 @@ fn screenshots() {
         let mut game = playing();
         game.update(600);
         shot(&game, "playing");
+        // A long snake winding round, a fruit just eaten.
+        let mut long = playing();
+        long.snake.body = [
+            (6, 4),
+            (5, 4),
+            (4, 4),
+            (3, 4),
+            (3, 5),
+            (3, 6),
+            (3, 7),
+            (4, 7),
+            (5, 7),
+            (6, 7),
+            (7, 7),
+            (7, 8),
+            (7, 9),
+            (7, 10),
+            (6, 10),
+            (5, 10),
+            (4, 10),
+            (3, 10),
+            (3, 11),
+        ]
+        .into();
+        long.moves = 7;
+        long.snake.food = Some((12, 6));
+        long.eaten = Some(((6, 4), 0));
+        long.now_ms = 120;
+        shot(&long, "long");
+        long.snake.heading = Direction::Down;
+        long.snake.body = long.snake.body.iter().map(|&(x, y)| (y, x)).collect();
+        long.now_ms = 1_000;
+        shot(&long, "long-down");
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);
         game.snake.score = 12;
         crash(&mut game);
         shot(&game, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in crate::palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = crate::palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn sprites_fit_their_cells() {
+    use crate::sprites::{BODY, FRUIT, HEAD_RIGHT, HEAD_UP, TAIL};
+    // The board is unchanged: 20 x 20 cells of 16 or 17 pixels.
+    assert_eq!((COLUMNS, ROWS), (20, 20));
+    assert_eq!((landscape().cell, portrait().cell), (16, 17));
+    for rows in [&HEAD_RIGHT[..], &HEAD_UP[..]] {
+        assert_eq!(Sprite::new(rows).size(), (16, 16));
+    }
+    for rows in [&BODY[..], &TAIL[..], &FRUIT[..]] {
+        let (w, h) = Sprite::new(rows).size();
+        assert!(w < 16 && h < 16);
+    }
+}
+
+/// A snake along the board's right edge, heading out of it with its
+/// tongue out, the fruit in a corner, a sparkle on it: nothing may show
+/// outside the board.
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let board = layout.board_rect();
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let mut edgy = playing();
+        edgy.snake.body = [(19, 0), (19, 1), (19, 2), (18, 2)].into();
+        edgy.snake.heading = Direction::Up;
+        edgy.snake.food = Some((0, 19));
+        edgy.eaten = Some(((0, 0), 0));
+        edgy.now_ms = 0;
+        let mut plain = playing();
+        plain.snake.food = None;
+        plain.snake.body = [(10, 10)].into();
+        plain.now_ms = 0;
+        let (a, b) = (draw(&edgy), draw(&plain));
+        let frame = Rect::new(board.x - 4, board.y - 4, board.w + 8, board.h + 8);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let outside =
+                    x < frame.x || y < frame.y || x >= frame.x + frame.w || y >= frame.y + frame.h;
+                if outside {
+                    assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_head_faces_its_way_and_crashes_red() {
+    for way in [
+        Direction::Right,
+        Direction::Left,
+        Direction::Up,
+        Direction::Down,
+    ] {
+        // Both eyes sit on the side of the head it faces.
+        let art = draw::head_art(way);
+        let (dx, dy) = way.delta();
+        for (x, y) in art.eye_at {
+            let (ex, ey) = (x + 2 - 8, y + 2 - 8);
+            assert!(ex * dx + ey * dy > 0, "{way:?}");
+        }
+    }
+    let layout = landscape();
+    let mut game = playing();
+    // Out from under the GAME OVER box.
+    game.snake.body = [(2, 2), (1, 2)].into();
+    game.snake.status = Status::Dead;
+    game.phase = Phase::Over;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let head = layout.cell_rect(game.snake.head());
+    let red = (0..16)
+        .any(|y| (0..16).any(|x| canvas.get(head.x + x, head.y + y) == Some(palette::HURT[1])));
+    assert!(red);
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in [
+        "SNAKE",
+        "EAT, GROW, DON'T BITE",
+        "TAP OR PRESS ENTER",
+        "EAT TO GROW AND SCORE",
+        "TURN: ARROWS OR SWIPE",
+        "DON'T HIT WALLS OR TAIL",
+        "YOU WIN!",
+        "GAME OVER",
+        "NEW BEST!",
+    ] {
+        assert!(drawable(text), "{text}");
     }
 }
