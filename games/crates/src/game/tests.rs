@@ -1,11 +1,24 @@
 //! Screen and input tests for crates.
 
 use super::*;
+use crate::palette;
+use sandbox_ui::Canvas;
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::center;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
+/// A game past its title card.
+fn started(web: bool, saved: Option<&str>) -> Game {
+    let mut game = Game::new(web, saved);
+    game.intro = false;
+    game
+}
+
 fn game() -> Game {
-    Game::new(false, None)
+    started(false, None)
 }
 
 fn key(game: &mut Game, key: Key) -> Outcome {
@@ -35,11 +48,11 @@ fn solve_first(game: &mut Game) -> Outcome {
 #[test]
 fn a_new_game_starts_on_the_first_level_not_solved() {
     assert_eq!(game().index, 0);
-    let game = Game::new(false, Some("3 12 0 40"));
+    let game = started(false, Some("3 12 0 40"));
     assert_eq!(game.index, 2);
     assert_eq!(game.bests[..4], [3, 12, 0, 40]);
     let all = vec!["9"; game.levels.len()].join(" ");
-    let done = Game::new(false, Some(&all));
+    let done = started(false, Some(&all));
     assert_eq!(
         done.index,
         done.levels.len() - 1,
@@ -79,7 +92,7 @@ fn solving_saves_only_fewer_moves_and_goes_on_to_the_next_level() {
     assert_eq!(game.index, 1);
 
     // The same level again in more moves keeps the old best.
-    let mut game = Game::new(false, Some("3"));
+    let mut game = started(false, Some("3"));
     key(&mut game, Key::Right);
     key(&mut game, Key::Left);
     assert_eq!(solve_first(&mut game), Outcome::Continue);
@@ -94,7 +107,7 @@ fn next_skips_only_to_unlocked_levels() {
     let mut game = game();
     key(&mut game, Key::Next);
     assert_eq!(game.index, 0, "level 2 is locked");
-    let mut game = Game::new(false, Some("3 12"));
+    let mut game = started(false, Some("3 12"));
     assert_eq!(game.index, 2);
     key(&mut game, Key::Next);
     assert_eq!(game.index, 2, "level 4 is locked");
@@ -149,7 +162,7 @@ fn swipes_move_and_keep_walking_while_dragged() {
 fn a_held_dpad_button_steps_then_repeats() {
     let layout = portrait();
     // Level 2 ("AROUND") has room to walk up.
-    let mut game = Game::new(false, Some("3"));
+    let mut game = started(false, Some("3"));
     assert_eq!(game.index, 1);
     game.update(1000);
     press(&mut game, button(&layout, "up"), &layout);
@@ -189,7 +202,7 @@ fn buttons_undo_restart_and_open_the_levels() {
 #[test]
 fn escape_quits_on_the_desktop_and_opens_the_levels_in_the_browser() {
     assert_eq!(key(&mut game(), Key::Escape), Outcome::Quit);
-    let mut web = Game::new(true, None);
+    let mut web = started(true, None);
     assert_eq!(key(&mut web, Key::Escape), Outcome::Continue);
     assert_eq!(web.screen, Screen::Levels { selected: 0 });
     assert_eq!(key(&mut web, Key::Escape), Outcome::Continue);
@@ -202,7 +215,7 @@ fn escape_quits_on_the_desktop_and_opens_the_levels_in_the_browser() {
 #[test]
 fn the_level_select_picks_only_unlocked_levels() {
     let layout = landscape();
-    let mut game = Game::new(false, Some("3 12"));
+    let mut game = started(false, Some("3 12"));
     key(&mut game, Key::Levels);
     assert_eq!(game.screen, Screen::Levels { selected: 2 });
     key(&mut game, Key::Right);
@@ -354,7 +367,7 @@ fn every_screen_draws_in_both_layouts() {
     for web in [false, true] {
         for layout in [landscape(), portrait()] {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            let mut game = Game::new(web, Some("3 12 0 0"));
+            let mut game = started(web, Some("3 12 0 0"));
             for index in 0..game.levels.len() {
                 game.bests[index] = 999;
                 game.start(index);
@@ -362,7 +375,7 @@ fn every_screen_draws_in_both_layouts() {
                 assert_ne!(canvas.get(1, 1), None);
             }
             // Solved, with a new best and without, on the first and last.
-            let mut game = Game::new(web, None);
+            let mut game = started(web, None);
             solve_first(&mut game);
             game.draw(&mut canvas, &layout);
             game.new_best = false;
@@ -391,13 +404,207 @@ fn the_worker_and_crates_are_drawn_where_they_are() {
     let game = game();
     game.draw(&mut canvas, &layout);
     let level = &game.puzzle.level;
-    let crate_cell = cell_rect(&layout, level, level.crates[0]);
-    let (x, y) = center(crate_cell);
-    assert_eq!(canvas.get(crate_cell.x + 2, y), Some(WOOD_EDGE));
-    assert_ne!(canvas.get(x, y), Some(FLOOR));
+    let in_palette = |at: (i32, i32), colors: [_; 3]| {
+        canvas
+            .get(at.0, at.1)
+            .is_some_and(|color| colors.contains(&color))
+    };
+    let (x, y) = center(cell_rect(&layout, level, level.crates[0]));
+    assert!(in_palette((x, y), palette::WOOD), "a crate");
+    assert!(in_palette((x - 12, y - 12), palette::WOOD), "a crate");
     let wall = cell_rect(&layout, level, (0, 1));
-    assert!(matches!(
-        canvas.get(wall.x + 2, wall.y + 2),
-        Some(BRICK | MORTAR)
-    ));
+    assert!(
+        in_palette((wall.x + 4, wall.y + 4), palette::WALL),
+        "a wall"
+    );
+    let (x, y) = center(cell_rect(&layout, level, game.puzzle.worker));
+    assert!(in_palette((x, y + 4), palette::WORKER), "the worker");
+}
+
+#[test]
+fn the_title_card_waits_for_a_key_or_tap() {
+    let layout = portrait();
+    // A key only closes it: no move is made.
+    let mut game = Game::new(false, None);
+    assert!(game.intro);
+    key(&mut game, Key::Right);
+    assert!(!game.intro);
+    assert_eq!(game.puzzle.moves, 0);
+    key(&mut game, Key::Right);
+    assert_eq!(game.puzzle.moves, 1);
+    // So does a tap, even on a button.
+    let mut game = Game::new(true, None);
+    press(&mut game, button(&layout, "levels"), &layout);
+    assert!(!game.intro);
+    assert_eq!(game.screen, Screen::Play);
+    // Esc still quits on the desktop; the sound key leaves it up.
+    let mut game = Game::new(false, None);
+    key(&mut game, Key::Sound);
+    assert!(game.intro && !game.sound_on);
+    assert_eq!(key(&mut game, Key::Escape), Outcome::Quit);
+    // It draws differently from the board.
+    let mut title = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut title, &layout);
+    game.intro = false;
+    let mut board = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut board, &layout);
+    assert_ne!(title, board);
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for rows in frames {
+            let sprite = Sprite::new(rows);
+            assert_eq!(sprite.check(), Ok(()), "{name}");
+            assert_eq!(sprite.size(), size, "{name}: frames differ in size");
+        }
+    }
+}
+
+#[test]
+fn every_colour_is_in_the_master_palette() {
+    for colors in palette::ALL {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn sprites_fit_their_cells() {
+    use crate::sprites::{CRATE, PAD, STRIPE, STRIPE_AT, WORKER_DOWN};
+    // Cell sprites are 16 x 16 at scale 2: 32 px, the smallest cell.
+    let levels = crates_core::levels();
+    for layout in [landscape(), portrait()] {
+        for level in &levels {
+            let (cell, _) = board_geometry(&layout, level);
+            assert!(cell >= 32, "{}", level.name);
+        }
+    }
+    for rows in [&CRATE[..], &PAD[..], &WORKER_DOWN[..]] {
+        assert_eq!(Sprite::new(rows).size(), (16, 16));
+    }
+    let (w, h) = Sprite::new(&STRIPE).size();
+    assert!(STRIPE_AT.0 + w <= 16 && STRIPE_AT.1 + h <= 16);
+    // A crate on a goal still covers its cell's middle.
+    for way in Dir::ALL {
+        let art = draw::worker_art(way, true);
+        assert!(art.lean.0.abs() <= 2 && art.lean.1.abs() <= 2);
+    }
+}
+
+/// The worker and a crate in the first and last open cells of the
+/// biggest level, the worker facing out: nothing may show outside the
+/// board (compared with both in the middle).
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    let draw = |game: &Game, layout: &Layout| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, layout);
+        canvas
+    };
+    let mut plain = game();
+    let biggest = plain.levels.iter().max_by_key(|l| l.width * l.height);
+    let mut level = biggest.unwrap().clone();
+    let open: Vec<Pos> = level.cells().filter(|&p| level.open(p)).collect();
+    let middle = open.len() / 2;
+    level.worker = open[middle];
+    level.crates = vec![open[middle + 1]];
+    plain.puzzle = Puzzle::new(level.clone());
+    level.worker = open[0];
+    level.crates = vec![open[open.len() - 1]];
+    let mut edgy = game();
+    edgy.puzzle = Puzzle::new(level);
+    // The worker steps out of the corner and back; the last move shows.
+    edgy.handle(Event::Key(Key::Right), &landscape());
+    edgy.handle(Event::Key(Key::Left), &landscape());
+    // The same MOVES in the HUD as the plain one.
+    edgy.puzzle.moves = 0;
+    for layout in [landscape(), portrait()] {
+        let area = layout.board_area;
+        let (a, b) = (draw(&edgy, &layout), draw(&plain, &layout));
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let outside =
+                    x < area.x || y < area.y || x >= area.x + area.w || y >= area.y + area.h;
+                if outside {
+                    assert_eq!(a.get(x, y), b.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    for text in [
+        "CRATES",
+        "PUSH EVERY CRATE HOME",
+        "TAP TO START",
+        "PRESS ANY KEY",
+        "SOLVED 15 OF 15",
+        "WALK: ARROWS OR SWIPE",
+        "PUSH CRATES, NEVER PULL",
+        "ONTO EVERY GLOWING PAD",
+        "U: UNDO   R: RESTART",
+        "ALL LEVELS DONE!",
+        "SOLVED!",
+        "NEW BEST!",
+        "TAP FOR THE NEXT LEVEL",
+        "N OR ENTER: NEXT LEVEL",
+        "ARROWS + ENTER OR CLICK",
+        "LOCKED",
+        "SOUND OFF",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
+    for level in crates_core::levels() {
+        assert!(drawable(&level.name), "{}", level.name);
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("crates") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(layout.dpad.is_empty(), None);
+        game.update(100);
+        shot(&game, "ready");
+        key(&mut game, Key::Enter);
+        key(&mut game, Key::Right);
+        shot(&game, "playing");
+        key(&mut game, Key::Right);
+        shot(&game, "pushed");
+        key(&mut game, Key::Right);
+        game.update(140);
+        shot(&game, "solving");
+        game.update(2_000);
+        shot(&game, "solved");
+        // A bigger level, part solved, the worker facing up.
+        let mut big = started(false, Some("3 12 20 30 40 50 60 70"));
+        big.update(1_000);
+        let mut level = big.puzzle.level.clone();
+        let goals = level.goals();
+        level.crates[0] = goals[0];
+        big.puzzle = Puzzle::new(level);
+        key(&mut big, Key::Up);
+        shot(&big, "level9");
+        key(&mut big, Key::Levels);
+        shot(&big, "levels");
+        big.sound_on = false;
+        shot(&big, "sound-off");
+    }
 }

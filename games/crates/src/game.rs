@@ -1,16 +1,13 @@
-//! Crates screens with no engine code: the level being played and the level
-//! select. `main.rs` feeds it input events and the clock and shows what
-//! [`Game::draw`] paints.
+//! Crates screens with no engine code: the title card, the level being
+//! played and the level select. `main.rs` feeds it input events and the
+//! clock and shows what [`Game::draw`] paints (in `draw`).
 
 use crates_core::{
-    Dir, Level, Pos, Puzzle, Sound, Tile, best_text, levels, parse_bests, record, unlocked,
+    Dir, Level, Pos, Puzzle, Sound, Tile, best_text, levels, next, parse_bests, record, unlocked,
 };
 use pixelfont::Rect;
-use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, GREY, RED, WHITE, center, centered, contains, draw_box, draw_button, label,
-    title,
-};
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
+use sandbox_ui::PointerId;
+use sandbox_ui::widgets::contains;
 use touch::{Button, SWIPE_DISTANCE, Swipe, button_at, button_row, repeats, swipe};
 
 /// Where the fewest moves per level are saved ([`crates_core::best_text`]).
@@ -23,33 +20,6 @@ const REPEAT_DELAY_MS: u64 = 250;
 const REPEAT_MS: u64 = 140;
 /// Space between the boxes of the level select.
 const LEVEL_GAP: i32 = 8;
-
-const FLOOR: Rgb = (28, 28, 48);
-const FLOOR_LINE: Rgb = (40, 40, 64);
-const BRICK: Rgb = (168, 52, 16);
-const MORTAR: Rgb = (88, 24, 8);
-const WOOD: Rgb = (228, 148, 56);
-const WOOD_DARK: Rgb = (136, 72, 16);
-const WOOD_EDGE: Rgb = (72, 36, 8);
-const PLACED: Rgb = (88, 216, 84);
-const PLACED_DARK: Rgb = (0, 120, 32);
-const SKIN: Rgb = (252, 188, 148);
-const SHIRT: Rgb = (0, 120, 248);
-
-/// 8x8 sprites drawn at a whole number of screen pixels per sprite pixel.
-/// Letters pick colours (see [`sprite_color`]); `.` is see-through.
-const WORKER: [&str; 8] = [
-    "..hhhh..", "..ssss..", "..sese..", "...ss...", ".bbbbbb.", "s.bbbb.s", "..b..b..", ".kk..kk.",
-];
-const CRATE: [&str; 8] = [
-    "oooooooo", "oxllllxo", "olxllxlo", "ollxxllo", "ollxxllo", "olxllxlo", "oxllllxo", "oooooooo",
-];
-const WALL: [&str; 8] = [
-    "rrrmrrrr", "rrrmrrrr", "rrrmrrrr", "mmmmmmmm", "rrrrrrrm", "rrrrrrrm", "rrrrrrrm", "mmmmmmmm",
-];
-const GOAL: [&str; 8] = [
-    "........", "........", "...gg...", "..g..g..", "..g..g..", "...gg...", "........", "........",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -284,6 +254,10 @@ pub struct Game {
     sounds: Vec<&'static str>,
     presses: Vec<Press>,
     now_ms: u64,
+    /// The title card shows over the board until the first key or tap.
+    pub intro: bool,
+    /// When the level was last solved, for the banner opening.
+    solved_ms: u64,
 }
 
 impl Game {
@@ -308,6 +282,8 @@ impl Game {
             sounds: Vec::new(),
             presses: Vec::new(),
             now_ms: 0,
+            intro: true,
+            solved_ms: 0,
         }
     }
 
@@ -362,10 +338,25 @@ impl Game {
             }
             return Outcome::Continue;
         }
+        if self.intro {
+            return self.close_intro(event);
+        }
         match self.screen {
             Screen::Play => self.play(event, layout),
             Screen::Levels { selected } => self.select(event, layout, selected),
         }
+    }
+
+    /// Any key or tap closes the title card and does nothing else (the
+    /// first move is never made blind); Esc still quits on the desktop.
+    fn close_intro(&mut self, event: Event) -> Outcome {
+        match event {
+            Event::Key(Key::Escape) if !self.web => return Outcome::Quit,
+            Event::Key(_) => self.intro = false,
+            Event::Press { id, .. } if id != PointerId::MouseRight => self.intro = false,
+            _ => {}
+        }
+        Outcome::Continue
     }
 
     fn play(&mut self, event: Event, layout: &Layout) -> Outcome {
@@ -466,6 +457,7 @@ impl Game {
             return Outcome::Continue;
         }
         self.presses.clear();
+        self.solved_ms = self.now_ms;
         self.new_best = record(&mut self.bests, self.index, self.puzzle.moves);
         if self.new_best {
             Outcome::Save
@@ -533,205 +525,9 @@ impl Game {
         }
         Outcome::Continue
     }
-
-    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(BLACK);
-        match self.screen {
-            Screen::Play => self.draw_play(canvas, layout),
-            Screen::Levels { selected } => self.draw_levels(canvas, layout, selected),
-        }
-        if !self.sound_on {
-            centered(canvas, "SOUND OFF", layout.sound_pos, RED, 1);
-        }
-    }
-
-    fn draw_play(&self, canvas: &mut Canvas, layout: &Layout) {
-        title(canvas, "CRATES", layout.title_pos, GOLD, layout.title_scale);
-        let best = match self.bests[self.index] {
-            0 => "-".to_owned(),
-            moves => moves.to_string(),
-        };
-        let stats = [
-            ("LEVEL", format!("{}/{}", self.index + 1, self.levels.len())),
-            ("MOVES", self.puzzle.moves.to_string()),
-            ("BEST", best),
-        ];
-        for (rect, (name, value)) in layout.stat_boxes.iter().zip(stats) {
-            draw_box(canvas, *rect, Some(name));
-            let (x, y) = center(*rect);
-            centered(canvas, &value, (x, y + 2), WHITE, 2);
-        }
-        let level = &self.puzzle.level;
-        let name = format!("{}  PAR {}", level.name, level.par);
-        centered(canvas, &name, layout.name_pos, DIM, layout.name_scale);
-        for button in &layout.buttons {
-            draw_button(canvas, button, WHITE);
-        }
-        for button in &layout.dpad {
-            draw_pad(canvas, button);
-        }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 12), DIM, 1);
-        }
-        self.draw_board(canvas, layout);
-        if self.puzzle.solved() {
-            self.draw_solved(canvas, layout);
-        }
-    }
-
-    fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {
-        let level = &self.puzzle.level;
-        for pos in level.cells() {
-            let rect = cell_rect(layout, level, pos);
-            match level.tile(pos) {
-                Tile::Outside => continue,
-                Tile::Wall => {
-                    canvas.fill_rect(rect, MORTAR);
-                    draw_sprite(canvas, rect, &WALL);
-                    continue;
-                }
-                Tile::Floor | Tile::Goal => {
-                    canvas.fill_rect(rect, FLOOR);
-                    canvas.outline(rect, FLOOR_LINE, 1);
-                }
-            }
-            if level.tile(pos) == Tile::Goal {
-                draw_sprite(canvas, rect, &GOAL);
-            }
-            if self.puzzle.crate_at(pos) {
-                let placed = level.tile(pos) == Tile::Goal;
-                draw_sprite_with(canvas, rect, &CRATE, placed);
-            }
-        }
-        let worker = cell_rect(layout, level, self.puzzle.worker);
-        draw_sprite(canvas, worker, &WORKER);
-    }
-
-    fn draw_solved(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.board_area;
-        let rect = Rect::new(area.x + 12, area.y + area.h / 2 - 50, area.w - 24, 100);
-        draw_box(canvas, rect, None);
-        let (x, y) = center(rect);
-        let last = self.index + 1 == self.levels.len();
-        let heading = if last { "ALL LEVELS DONE!" } else { "SOLVED!" };
-        centered(canvas, heading, (x, y - 28), GOLD, 2);
-        let moves = format!("{} MOVES", self.puzzle.moves);
-        centered(canvas, &moves, (x, y - 4), WHITE, 2);
-        let note = if self.new_best {
-            "NEW BEST!".to_owned()
-        } else {
-            format!("BEST {}", self.bests[self.index])
-        };
-        let color = if self.new_best { GREEN } else { DIM };
-        centered(canvas, &note, (x, y + 16), color, 1);
-        let hint = match (self.web, last) {
-            (true, false) => "TAP FOR THE NEXT LEVEL",
-            (false, false) => "N OR ENTER: NEXT LEVEL",
-            (true, true) => "TAP FOR THE LEVELS",
-            (false, true) => "ENTER: LEVELS",
-        };
-        centered(canvas, hint, (x, y + 34), WHITE, 1);
-    }
-
-    fn draw_levels(&self, canvas: &mut Canvas, layout: &Layout, selected: usize) {
-        let middle = layout.size.0 / 2;
-        title(canvas, "CRATES", (middle, layout.levels_title_y), GOLD, 3);
-        let count = self.levels.len();
-        for (i, level) in self.levels.iter().enumerate() {
-            let rect = level_rect(layout, count, i);
-            draw_box(canvas, rect, None);
-            let (x, y) = center(rect);
-            let open = self.unlocked(i);
-            let color = match (i == selected, open, self.bests[i] > 0) {
-                (true, _, _) => GOLD,
-                (_, false, _) => GREY,
-                (_, _, true) => GREEN,
-                _ => WHITE,
-            };
-            centered(canvas, &(i + 1).to_string(), (x, y - 8), color, 2);
-            let detail = match (open, self.bests[i]) {
-                (false, _) => "LOCKED".to_owned(),
-                (true, 0) => format!("PAR {}", level.par),
-                (true, best) => format!("BEST {best}"),
-            };
-            centered(canvas, &detail, (x, y + 12), DIM, 1);
-            if i == self.index {
-                canvas.outline(
-                    Rect::new(rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8),
-                    GOLD,
-                    1,
-                );
-            }
-        }
-        let hint = if self.web {
-            "TAP A LEVEL TO PLAY"
-        } else {
-            "ARROWS + ENTER OR CLICK"
-        };
-        centered(canvas, hint, (middle, layout.levels_hint_y), DIM, 2);
-    }
 }
 
-/// A d-pad button: a box with a pixel arrow pointing its way.
-fn draw_pad(canvas: &mut Canvas, button: &Button) {
-    draw_box(canvas, button.rect, None);
-    let Some(dir) = dir_for(button.action) else {
-        return;
-    };
-    let (cx, cy) = center(button.rect);
-    let (dx, dy) = dir.delta();
-    // Rows of a triangle, from its tip 4 px out from the centre back to a
-    // base 15 px wide.
-    for half in 0..8 {
-        let along = 4 - half;
-        let (x, y) = (cx + dx * along, cy + dy * along);
-        let rect = if dx == 0 {
-            Rect::new(x - half, y, 2 * half + 1, 1)
-        } else {
-            Rect::new(x, y - half, 1, 2 * half + 1)
-        };
-        canvas.fill_rect(rect, WHITE);
-    }
-}
-
-fn sprite_color(char: char, placed: bool) -> Option<Rgb> {
-    Some(match char {
-        'h' => GOLD,
-        's' => SKIN,
-        'e' => BLACK,
-        'b' => SHIRT,
-        'k' => GREY,
-        'o' => WOOD_EDGE,
-        'l' if placed => PLACED,
-        'x' if placed => PLACED_DARK,
-        'l' => WOOD,
-        'x' => WOOD_DARK,
-        'r' => BRICK,
-        'm' => MORTAR,
-        'g' => GOLD,
-        _ => return None,
-    })
-}
-
-fn draw_sprite(canvas: &mut Canvas, rect: Rect, rows: &[&str; 8]) {
-    draw_sprite_with(canvas, rect, rows, false);
-}
-
-/// `rows` scaled to the biggest whole pixel size that fits `rect`, centred.
-fn draw_sprite_with(canvas: &mut Canvas, rect: Rect, rows: &[&str; 8], placed: bool) {
-    let pixel = (rect.w.min(rect.h) / 8).max(1);
-    let x0 = rect.x + (rect.w - 8 * pixel) / 2;
-    let y0 = rect.y + (rect.h - 8 * pixel) / 2;
-    for (y, row) in rows.iter().enumerate() {
-        for (x, char) in row.chars().enumerate() {
-            if let Some(color) = sprite_color(char, placed) {
-                let (x, y) = (x0 + x as i32 * pixel, y0 + y as i32 * pixel);
-                canvas.fill_rect(Rect::new(x, y, pixel, pixel), color);
-            }
-        }
-    }
-}
+mod draw;
 
 #[cfg(test)]
 mod tests;
