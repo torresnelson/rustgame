@@ -10,6 +10,8 @@
 mod draw;
 mod game;
 mod layout;
+mod palette;
+mod sprites;
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key as Logical, KeyboardInput};

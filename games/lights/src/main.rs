@@ -11,7 +11,9 @@
 //! are made in code (`sounds`).
 
 mod game;
+mod palette;
 mod sounds;
+mod sprites;
 
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
@@ -94,6 +96,7 @@ fn play(
         Orientation::Portrait => &*portrait,
     };
 
+    game.update(pointers.now_ms);
     let mut events: Vec<Event> = keys
         .get_just_pressed()
         .filter_map(|code| KEYS.iter().find(|(known, _)| known == code))

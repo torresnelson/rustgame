@@ -2,6 +2,7 @@
 
 use super::*;
 use merge_core::{Board, GOAL, empty_cells};
+use sandbox_ui::widgets::contains;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -167,10 +168,85 @@ fn number_scale_shrinks_long_numbers() {
 fn tile_colors_differ_up_to_the_goal() {
     for a in 1..=GOAL {
         for b in a + 1..=GOAL {
-            assert_ne!(tile_color(a), tile_color(b), "{a} and {b}");
+            assert_ne!(tile_palette(a)[1], tile_palette(b)[1], "{a} and {b}");
         }
     }
-    assert_eq!(tile_color(GOAL + 1), WHITE);
+    assert_eq!(tile_palette(GOAL + 1), palette::BEYOND);
+}
+
+#[test]
+fn every_sprite_and_palette_is_well_formed() {
+    use sandbox_ui::pixel::palette::is_master;
+    for (name, frames) in sprites::all() {
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+        }
+    }
+    for colors in palette::all() {
+        assert!(colors.iter().all(|&c| is_master(c)), "{colors:?}");
+    }
+    let logo = palette::LOGO;
+    assert!(logo.rows.iter().all(|&c| is_master(c)));
+    assert!(is_master(logo.outline) && is_master(logo.shadow));
+}
+
+#[test]
+fn every_text_is_in_the_font() {
+    use sandbox_ui::pixel::text::drawable;
+    for layout in [landscape(), portrait()] {
+        assert!(layout.help.iter().all(|line| drawable(line)));
+    }
+    for text in [
+        "MERGE",
+        "SLIDE + MERGE",
+        "HOW TO",
+        "YOU MADE 2048!",
+        "NO MOVES LEFT",
+    ] {
+        assert!(drawable(text), "{text}");
+    }
+}
+
+#[test]
+fn nothing_on_the_board_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        let game = with_board([[0; SIZE]; SIZE]);
+        game.draw(&mut empty, &layout);
+        // Swollen, sparking merges in every corner.
+        let mut game = with_board([[1, 1, 1, 1], [0; 4], [0; 4], [1, 1, 1, 1]]);
+        game.update(1_000);
+        key(&mut game, Key::Left);
+        key(&mut game, Key::Right);
+        game.update(1_010);
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        let board = layout.board;
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let stats = layout.stat_boxes.iter().any(|&r| contains(r, (x, y)));
+                if !contains(board, (x, y)) && !stats {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_merged_tile_swells_and_sparks_for_a_moment() {
+    let layout = landscape();
+    let mut game = with_board(ONE_PAIR);
+    game.update(1_000);
+    key(&mut game, Key::Left);
+    let tile = layout.tile_rect(0, 0);
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let swollen = canvas.get(tile.x - 1, tile.y + tile.h / 2);
+    assert_eq!(swollen, Some(tile_palette(2)[2]));
+    game.update(1_000 + POP_MS);
+    game.draw(&mut canvas, &layout);
+    assert_ne!(canvas.get(tile.x - 1, tile.y + tile.h / 2), swollen);
 }
 
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
@@ -187,6 +263,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
         let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
         rects.extend(layout.stat_boxes);
         rects.push(layout.board);
+        rects.push(layout.panel);
         for (i, a) in rects.iter().enumerate() {
             assert!(inside(*a, layout.size), "{a:?}");
             for b in &rects[i + 1..] {
@@ -223,5 +300,43 @@ fn every_screen_draws_in_both_layouts() {
         let (r, c) = game.puzzle.spawned.unwrap();
         let tile = layout.tile_rect(r, c);
         assert_ne!(canvas.get(tile.x + 1, tile.y + 1), Some(BLACK));
+    }
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("merge") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        // Every tile from 2 to 2048 and beyond.
+        let mut board = [[0; SIZE]; SIZE];
+        for (i, cell) in board.iter_mut().flatten().enumerate() {
+            *cell = (i as u8 + 1).min(13);
+        }
+        game.puzzle.board = board;
+        game.puzzle.score = 20_480;
+        shot(&game, "tiles");
+        game.phase = Phase::Goal;
+        shot(&game, "goal");
+        game.phase = Phase::Over;
+        shot(&game, "over");
+        // A merge and a new tile, just after the slide.
+        let mut game = with_board([[1, 1, 2, 2], [3, 0, 3, 0], [0; 4], [4, 5, 6, 7]]);
+        game.update(1_000);
+        key(&mut game, Key::Left);
+        game.update(1_040);
+        shot(&game, "merge");
+        game.update(2_000);
+        shot(&game, "playing");
     }
 }
