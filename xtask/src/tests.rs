@@ -30,7 +30,7 @@ fn the_size_profile_exists() {
 
 #[test]
 fn game_page_fills_title_and_module_name() {
-    let html = game_page(&template("game.html"), &GAMES[0]);
+    let html = game_page(&template("game.html"), game("gameoflife"));
     assert!(html.contains("<title>Game of Life</title>"));
     assert!(html.contains(&format!("import init from './{OUTPUT_NAME}.js';")));
     assert!(html.contains(&format!("'./{OUTPUT_NAME}_bg.wasm'")));
@@ -55,31 +55,161 @@ fn game_page_has_the_canvas_loading_screen_and_phone_settings() {
     assert!(html.contains("'Content-Type': 'application/wasm'"));
 }
 
+fn game(path: &str) -> &'static Game {
+    GAMES.iter().find(|game| game.path == path).unwrap()
+}
+
 #[test]
-fn landing_page_is_just_the_game_boxes() {
+fn every_game_has_a_card_blurb_genre_and_players() {
+    for game in &GAMES {
+        let blurb = game.blurb;
+        assert!(blurb.ends_with('.'), "{}: {blurb}", game.path);
+        // One line on a desktop card, two or three on a phone.
+        assert!((20..=64).contains(&blurb.len()), "{}: {blurb}", game.path);
+        assert!(!game.players.is_empty(), "{}", game.path);
+        assert!(blurb.is_ascii(), "{}", game.path);
+    }
+}
+
+#[test]
+fn blurbs_name_no_commercial_game() {
+    const NAMES: [&str; 12] = [
+        "tetris",
+        "asteroids",
+        "invaders",
+        "frogger",
+        "flappy",
+        "breakout",
+        "arkanoid",
+        "sokoban",
+        "connect four",
+        "lunar lander",
+        "lights out",
+        "2048",
+    ];
+    for game in &GAMES {
+        let blurb = game.blurb.to_lowercase();
+        for name in NAMES {
+            assert!(!blurb.contains(name), "{}: {name}", game.path);
+        }
+    }
+}
+
+#[test]
+fn every_game_has_a_picture_in_the_palette() {
+    for game in &GAMES {
+        for row in game.picture {
+            assert_eq!(row.chars().count(), PICTURE_W, "{}: {row}", game.path);
+            for cell in row.chars() {
+                assert!(
+                    cell == '.' || PALETTE.iter().any(|(letter, _)| *letter == cell),
+                    "{}: {cell}",
+                    game.path
+                );
+            }
+        }
+        // Something is drawn.
+        let drawn: usize = game
+            .picture
+            .iter()
+            .map(|row| row.chars().filter(|&cell| cell != '.').count())
+            .sum();
+        assert!(drawn >= 12, "{}", game.path);
+    }
+}
+
+#[test]
+fn games_are_listed_by_genre() {
+    let order: Vec<usize> = GAMES
+        .iter()
+        .map(|game| Genre::ALL.iter().position(|&g| g == game.genre).unwrap())
+        .collect();
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+#[test]
+fn picture_svg_draws_runs_of_each_colour() {
+    let svg = picture_svg(game("bricks"));
+    assert!(svg.starts_with("<svg viewBox=\"0 0 16 12\" role=\"img\""));
+    assert!(svg.contains("aria-label=\"Bricks picture\""));
+    assert!(svg.contains("fill=\"#08081a\"")); // the background
+    // Row 1 starts with three red bricks, row 10 holds a six-wide paddle.
+    assert!(svg.contains("<path fill=\"#e40058\" d=\"M0 1h3v1h-3z"));
+    assert!(svg.contains("M5 10h6v1h-6z"));
+    // Colours that are not drawn have no path.
+    assert!(!svg.contains("#ac7c00"));
+}
+
+#[test]
+fn tags_show_genre_players_and_touch() {
+    assert_eq!(tags(game("pong")), ["Arcade", "VS CPU", "2P", "Touch"]);
+    assert_eq!(tags(game("rocks")), ["Arcade", "1P"]);
+    assert_eq!(tags(game("fourinarow"))[0], "Board");
+}
+
+#[test]
+fn landing_page_has_a_card_per_game_by_genre() {
     let games: Vec<&Game> = GAMES.iter().collect();
     let html = landing_page(&template("landing.html"), &games);
-    assert_eq!(html.matches("<li>").count(), GAMES.len());
+    assert_eq!(html.matches("<li class=\"card\">").count(), GAMES.len());
+    assert_eq!(html.matches("<svg ").count(), GAMES.len());
     for game in &GAMES {
-        assert!(html.contains(&format!(
-            "<li><a href=\"{}/\"><strong>{}</strong></a></li>",
-            game.path, game.title
-        )));
+        assert_eq!(
+            html.matches(&format!("<a href=\"{}/\">", game.path))
+                .count(),
+            1,
+            "{}",
+            game.path
+        );
+        assert!(html.contains(&format!("<strong>{}</strong>", escape(game.title))));
+        assert!(html.contains(&escape(game.blurb)));
     }
-    // Boxes as wide as the longest title, text centred (as on the pygame site).
-    assert!(html.contains("width: max-content") && html.contains("text-align: center"));
+    // A filter and a section for each genre, in order; the arcade games
+    // come before the puzzles.
+    let mut last = 0;
+    for genre in Genre::ALL {
+        let id = genre.id();
+        assert!(html.contains(&format!("<a href=\"#{id}\" data-genre=\"{id}\">")));
+        let section = html
+            .find(&format!("<section class=\"genre\" id=\"{id}\""))
+            .unwrap();
+        assert!(section > last, "{id}");
+        last = section;
+    }
+    assert!(html.find("href=\"pinball/\"").unwrap() < html.find("href=\"tetris/\"").unwrap());
+    assert!(html.contains("data-genre=\"all\""));
+    // The header, a phone viewport and calm motion for those who ask.
+    assert!(html.contains("<h1>rustgame</h1>"));
+    assert!(html.contains("width=device-width"));
+    assert!(html.contains("prefers-reduced-motion"));
+    assert!(html.contains(":focus-visible"));
     assert!(!html.contains("{{"));
 }
 
 #[test]
-fn landing_page_escapes_titles() {
+fn landing_page_leaves_out_empty_genres() {
+    let html = landing_page("{{FILTERS}}{{SECTIONS}}", &[game("lights")]);
+    assert!(html.contains("id=\"puzzle\"") && html.contains("href=\"#puzzle\""));
+    assert!(!html.contains("id=\"arcade\"") && !html.contains("href=\"#arcade\""));
+    assert_eq!(html.matches("<li class=\"card\">").count(), 1);
+}
+
+#[test]
+fn landing_page_escapes_titles_and_blurbs() {
     let odd = Game {
         path: "x",
         crate_name: "x",
         title: "A <b> & C",
+        blurb: "Say \"hi\" & go.",
+        genre: Genre::Toy,
+        players: &[Play::Solo],
+        touch: false,
+        picture: GAMES[0].picture,
     };
-    let html = landing_page("{{ITEMS}}", &[&odd]);
-    assert!(html.contains("A &lt;b&gt; &amp; C"));
+    let html = landing_page("{{SECTIONS}}", &[&odd]);
+    assert!(html.contains("<strong>A &lt;b&gt; &amp; C</strong>"));
+    assert!(html.contains("aria-label=\"A &lt;b&gt; &amp; C picture\""));
+    assert!(html.contains("Say &quot;hi&quot; &amp; go."));
 }
 
 #[test]
@@ -160,7 +290,7 @@ fn parse_args_picks_games_and_resolves_the_site_from_the_caller() {
     )
     .unwrap();
     assert_eq!(site, Path::new("/home/me/out"));
-    assert_eq!(games, [&GAMES[1]]);
+    assert_eq!(games, [game("tetris")]);
     let (site, _) =
         parse_args(&args(&["--site", "/abs"]), Path::new("/w"), Path::new("/x")).unwrap();
     assert_eq!(site, Path::new("/abs"));
