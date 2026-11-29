@@ -1,7 +1,11 @@
 //! Screen and input tests for runner.
 
 use super::*;
+use crate::palette;
 use runner_core::{BLOCKS, DOWN_STEPS, Obstacle};
+use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::pixel::text::drawable;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -370,6 +374,12 @@ fn layouts_fit_the_canvas_without_overlaps() {
     assert!(rect("duck").y > rect("jump").y + rect("jump").h);
 }
 
+/// Whether the robot's silver shows in the 12 px wide band `rows` tall
+/// from `(x, y)`.
+fn robot_in(canvas: &Canvas, (x, y): (i32, i32), rows: i32) -> bool {
+    (y..y + rows).any(|y| (x..x + 12).any(|x| canvas.get(x, y) == Some(palette::ROBOT[1])))
+}
+
 #[test]
 fn every_screen_draws_in_both_layouts() {
     for layout in [landscape(), portrait()] {
@@ -410,8 +420,8 @@ fn every_screen_draws_in_both_layouts() {
         game.draw(&mut canvas, &layout);
         let field = layout.field_rect();
         let (x, feet) = (field.x + 56, field.y + GROUND_Y as i32);
-        assert_eq!(canvas.get(x + 4, feet - 13), Some(HULL), "robot head");
-        assert_eq!(canvas.get(x + 4, feet - 6), Some(BODY), "robot body");
+        assert!(robot_in(&canvas, (x, feet - 18), 8), "robot head");
+        assert!(robot_in(&canvas, (x, feet - 10), 10), "robot body");
         // Nothing spills out of the field.
         assert_eq!(canvas.get(field.x - 5, field.y + 100), Some(BLACK));
         // Ducking, then paused.
@@ -420,7 +430,8 @@ fn every_screen_draws_in_both_layouts() {
             duck: true,
         });
         game.draw(&mut canvas, &layout);
-        assert_ne!(canvas.get(x + 4, feet - 13), Some(HULL), "head down");
+        assert!(!robot_in(&canvas, (x, feet - 18), 8), "head down");
+        assert!(robot_in(&canvas, (x, feet - 10), 10), "ducking");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
@@ -495,4 +506,217 @@ fn the_sound_key_turns_sound_off_and_on() {
     let mut loud = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut loud, &layout);
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("runner") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&game, "ready");
+        key(&mut game, Key::Start);
+        for _ in 0..300 {
+            game.step(NOTHING);
+            if game.run.state != State::Running {
+                break;
+            }
+        }
+        shot(&game, "playing");
+        // A staged scene: a block, a gap, a flyer and gems ahead.
+        let mut scene = playing();
+        let x = scene.run.runner.x;
+        for (kind, dx, w, h) in [
+            (Kind::Block, 70.0, 16.0, 22.0),
+            (Kind::Gap, 140.0, 40.0, 0.0),
+            (Kind::Flyer, 230.0, 16.0, 9.0),
+        ] {
+            scene.run.course.obstacles.push(Obstacle {
+                kind,
+                x: x + dx,
+                w,
+                h,
+            });
+        }
+        for i in 0..4 {
+            scene.run.course.gems.push(runner_core::Gem {
+                x: x + 30.0 + 10.0 * i as f32,
+                y: 120.0,
+            });
+        }
+        scene.step(NOTHING);
+        shot(&scene, "scene");
+        key(&mut scene, Key::Jump);
+        for _ in 0..10 {
+            scene.step(Controls {
+                jump: true,
+                duck: false,
+            });
+        }
+        shot(&scene, "jump");
+        for _ in 0..30 {
+            scene.step(NOTHING);
+        }
+        scene.step(Controls {
+            jump: false,
+            duck: true,
+        });
+        shot(&scene, "duck");
+        scene.banner = Some(("500 M".to_string(), scene.steps + 30));
+        shot(&scene, "banner");
+        key(&mut scene, Key::Pause);
+        shot(&scene, "paused");
+        let mut hit = playing();
+        let x = hit.run.runner.x + 20.0;
+        hit.run.course.obstacles.push(Obstacle {
+            kind: Kind::Block,
+            x,
+            w: BLOCKS[0].0,
+            h: BLOCKS[0].1,
+        });
+        for _ in 0..12 {
+            hit.step(NOTHING);
+        }
+        shot(&hit, "hit");
+        crash(&mut hit);
+        shot(&hit, "over");
+    }
+}
+
+#[test]
+fn every_sprite_has_three_colours_and_clear() {
+    for (name, frames) in draw::all_sprites() {
+        let size = Sprite::new(frames[0]).size();
+        for frame in frames {
+            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
+            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
+        }
+    }
+    let palettes = [
+        palette::CLOUD,
+        palette::MOUNTAIN,
+        palette::HILL,
+        palette::GRASS,
+        palette::SOIL,
+        palette::ROBOT,
+        palette::EYE,
+        palette::STONE,
+        palette::FLYER,
+        palette::GEM,
+        palette::SPARKLE,
+        palette::PLATE,
+        palette::SKY_BANDS,
+        palette::LOGO.rows[..3].try_into().unwrap(),
+        palette::LOGO.rows[4..].try_into().unwrap(),
+        [
+            palette::LOGO.outline,
+            palette::LOGO.shadow,
+            palette::LOGO.rows[3],
+        ],
+    ];
+    for colors in palettes {
+        for color in colors {
+            assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+}
+
+#[test]
+fn sprites_match_their_hit_boxes() {
+    use crate::sprites::{DUCK, FLYER, GEM, JUMP, RUN};
+    use runner_core::{DUCK_H, FLYER_H, FLYER_W, GEM_SIZE, RUNNER_W, STAND_H};
+    let size = |rows: &[&str]| {
+        let (w, h) = Sprite::new(rows).size();
+        (w as f32, h as f32)
+    };
+    for frame in RUN.iter().chain(&JUMP) {
+        assert_eq!(size(frame), (RUNNER_W, STAND_H));
+    }
+    for frame in &DUCK {
+        assert_eq!(size(frame), (RUNNER_W, DUCK_H));
+    }
+    for frame in &FLYER {
+        assert_eq!(size(frame), (FLYER_W, FLYER_H));
+    }
+    assert_eq!(size(&GEM), (GEM_SIZE, GEM_SIZE));
+    // The boxes, as in the rules.
+    assert_eq!((RUNNER_W, STAND_H, DUCK_H), (12.0, 18.0, 10.0));
+    assert_eq!((FLYER_W, FLYER_H, GEM_SIZE), (16.0, 9.0, 8.0));
+}
+
+#[test]
+fn nothing_on_the_field_draws_outside_it() {
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let mut game = playing();
+        let mut empty = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut empty, &layout);
+        // Every kind across both edges, a gem at the top corner.
+        let left = game.run.view_left();
+        for (kind, x, w, h) in [
+            (Kind::Block, left - 6.0, 14.0, 30.0),
+            (Kind::Block, left + FIELD_W - 6.0, 26.0, 14.0),
+            (Kind::Gap, left - 20.0, 40.0, 0.0),
+            (Kind::Flyer, left + FIELD_W - 8.0, 16.0, 9.0),
+        ] {
+            game.run.course.obstacles.push(Obstacle { kind, x, w, h });
+        }
+        game.run.course.gems.push(runner_core::Gem {
+            x: left + 1.0,
+            y: 2.0,
+        });
+        game.banner = Some(("500 M".to_string(), game.steps + 50));
+        let mut full = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut full, &layout);
+        for y in field.y - 7..field.y + field.h + 7 {
+            for x in field.x - 7..field.x + field.w + 7 {
+                let inside =
+                    field.x <= x && x < field.x + field.w && field.y <= y && y < field.y + field.h;
+                if !inside {
+                    assert_eq!(full.get(x, y), empty.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "RUN, JUMP, DUCK, GRAB GEMS",
+        "TAP OR PRESS SPACE",
+        "JUMP BLOCKS AND GAPS",
+        "DUCK UNDER FLYERS",
+        "GEMS: 10 POINTS",
+        "BEST 1234",
+        "PAUSED",
+        "TAP TO GO ON",
+        "GAME OVER",
+        "DIST 1234 M",
+        "SCORE 1234",
+        "NEW BEST!",
+        "NEW BEST",
+        "TAP TO PLAY",
+        "500 M",
+        "SOUND OFF",
+        "12M/S",
+        "GO ON",
+    ];
+    for layout in [landscape(), portrait()] {
+        for line in layout.help {
+            assert!(drawable(line), "{line:?}");
+        }
+    }
+    for text in texts {
+        assert!(drawable(text), "{text:?}");
+    }
 }
