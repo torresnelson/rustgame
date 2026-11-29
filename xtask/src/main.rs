@@ -22,6 +22,7 @@
 //! site/swarm/              Swarm
 //! site/lander/             Lander
 //! site/lights/             Lights
+//! site/runner/             Runner
 //! ```
 
 use std::ffi::OsString;
@@ -52,7 +53,7 @@ struct Game {
     title: &'static str,
 }
 
-const GAMES: [Game; 15] = [
+const GAMES: [Game; 16] = [
     Game {
         path: "gameoflife",
         crate_name: "game-of-life",
@@ -127,6 +128,11 @@ const GAMES: [Game; 15] = [
         path: "lights",
         crate_name: "lights",
         title: "Lights",
+    },
+    Game {
+        path: "runner",
+        crate_name: "runner",
+        title: "Runner",
     },
 ];
 
