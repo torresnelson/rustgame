@@ -5,9 +5,9 @@
 use pixelfont::Rect;
 use pong_core::computer::{Computer, MAX_LEVEL, computer_update};
 use pong_core::{
-    Ball, FRect, MenuOption, PADDLE_SPEED, Player, RADIUS, SCREEN_HEIGHT, SCREEN_WIDTH, State,
-    TOTAL_MATCHES, TouchControl, Vec2, menu_select, referee, reset_game, touch_control_at,
-    touch_control_rect,
+    Ball, FRect, Finger, MenuOption, PADDLE_SPEED, PAUSE_BUTTON, Player, RADIUS, SCREEN_HEIGHT,
+    SCREEN_WIDTH, State, TOTAL_MATCHES, Vec2, menu_select, referee, reset_game, steer,
+    touch_targets,
 };
 use sandbox_ui::widgets::fill_disc;
 use sandbox_ui::{Canvas, Rgb};
@@ -23,11 +23,9 @@ pub const BLUE: Rgb = (0, 121, 241);
 pub const YELLOW: Rgb = (253, 249, 0);
 pub const GRAY: Rgb = (130, 130, 130);
 pub const GREEN: Rgb = (0, 228, 48);
-/// White at 15 %, 30 %, 45 % and 60 % over black: the C touch controls are
+/// White at 30 % and 60 % over black: the C touch controls are
 /// translucent, the canvas is opaque.
-const FADE_15: Rgb = (38, 38, 38);
 const FADE_30: Rgb = (77, 77, 77);
-const FADE_45: Rgb = (115, 115, 115);
 const FADE_60: Rgb = (153, 153, 153);
 
 const LINE_WIDTH: i32 = 5;
@@ -59,13 +57,14 @@ pub enum Event {
 }
 
 /// Keys and fingers held down during a step.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held {
     pub up: bool,
     pub down: bool,
     pub w: bool,
     pub s: bool,
-    pub touches: Vec<(i32, i32)>,
+    /// Every finger on the screen, oldest first, in field pixels.
+    pub touches: Vec<Finger>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +73,33 @@ pub enum Outcome {
     Quit,
 }
 
+/// The touch screen button on the pause screen that goes back to the menu.
+pub const MENU_BUTTON: Rect = Rect::new(WIDTH / 2 - 80, 270, 160, 40);
+
 /// Where each main menu option is drawn (also its click and tap area).
 pub fn menu_option_rect(option: MenuOption) -> Rect {
     Rect::new(WIDTH / 2 - 110, 355 + option as i32 * 30, 220, 26)
+}
+
+/// Canvas size of the portrait layout: the field turned a quarter turn
+/// anticlockwise, so player 1 plays at the bottom end of an upright phone
+/// and player 2 at the top end.
+pub const PORTRAIT: (i32, i32) = (HEIGHT, WIDTH);
+
+/// A point of the portrait canvas in field pixels (undoes [`turn_into`]).
+pub fn portrait_to_field((x, y): (i32, i32)) -> (i32, i32) {
+    (WIDTH - 1 - y, x)
+}
+
+/// Copy a frame of the field into a [`PORTRAIT`] sized canvas, turned.
+pub fn turn_into(field: &Canvas, portrait: &mut Canvas) {
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            if let Some(color) = field.get(x, y) {
+                portrait.set(y, WIDTH - 1 - x, color);
+            }
+        }
+    }
 }
 
 fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
@@ -109,8 +132,6 @@ pub struct Game {
     pub frames: u64,
     /// Touch controls and hints show once the screen has been touched.
     pub touch_seen: bool,
-    touch_up: bool,
-    touch_down: bool,
     /// A browser tab cannot be closed by the game: no Esc to exit.
     pub web: bool,
     rng: fastrand::Rng,
@@ -128,8 +149,6 @@ impl Game {
             menu_option: MenuOption::OnePlayer,
             frames: 0,
             touch_seen: false,
-            touch_up: false,
-            touch_down: false,
             web,
             rng: fastrand::Rng::with_seed(seed),
         }
@@ -150,34 +169,28 @@ impl Game {
         if tapped || !held.touches.is_empty() {
             self.touch_seen = true;
         }
-        let held_control = |control| {
-            held.touches
-                .iter()
-                .any(|&pos| touch_control_at(point(pos)) == Some(control))
-        };
-        self.touch_up = held_control(TouchControl::Up);
-        self.touch_down = held_control(TouchControl::Down);
-        let tap_pause = taps
-            .iter()
-            .any(|&pos| touch_control_at(point(pos)) == Some(TouchControl::Pause));
+        let tap_pause = taps.iter().any(|&pos| PAUSE_BUTTON.contains(point(pos)));
+        let tap_menu = taps.iter().any(|&pos| contains(MENU_BUTTON, pos));
 
-        if !self.web && pressed(Key::Escape) {
+        if pressed(Key::Escape) && !self.web {
             return Outcome::Quit;
         }
         match self.state {
             State::Menu => self.menu(events),
             State::Playing => {
-                if pressed(Key::Space) || tap_pause {
+                // In the browser Esc cannot close the tab, so it pauses, as
+                // in the other real-time games.
+                if pressed(Key::Space) || pressed(Key::Escape) || tap_pause {
                     self.state = State::Paused;
                 } else {
                     self.play(held);
                 }
             }
             State::Paused => {
-                if pressed(Key::Space) || tapped {
-                    self.state = State::Playing;
-                } else if pressed(Key::M) {
+                if pressed(Key::M) || tap_menu {
                     self.back_to_menu();
+                } else if pressed(Key::Space) || tapped {
+                    self.state = State::Playing;
                 }
             }
             State::MatchOver => {
@@ -238,13 +251,17 @@ impl Game {
     }
 
     fn play(&mut self, held: &Held) {
-        // Alone against the computer, the arrows and the touch controls move player 1 too.
+        // Alone against the computer, the arrows move player 1 too. A finger
+        // steers its paddle when no key does.
         let alone = self.one_player;
+        let [left_target, right_target] = touch_targets(&held.touches, !alone);
         let bar = &mut self.player1.bar;
-        if held.w || (alone && (held.up || self.touch_up)) {
+        if held.w || (alone && held.up) {
             bar.y -= PADDLE_SPEED;
-        } else if held.s || (alone && (held.down || self.touch_down)) {
+        } else if held.s || (alone && held.down) {
             bar.y += PADDLE_SPEED;
+        } else if let Some(y) = left_target {
+            steer(bar, y);
         }
 
         if alone {
@@ -259,6 +276,8 @@ impl Game {
             self.player2.bar.y -= PADDLE_SPEED;
         } else if held.down {
             self.player2.bar.y += PADDLE_SPEED;
+        } else if let Some(y) = right_target {
+            steer(&mut self.player2.bar, y);
         }
 
         self.state = referee(
@@ -269,8 +288,15 @@ impl Game {
         );
     }
 
+    /// Back to the menu with a new game set up: scores at zero, paddles at
+    /// their starting places and a fresh serve, so a game left while paused
+    /// does not carry its rally into the next one.
     fn back_to_menu(&mut self) {
         reset_game(&mut self.player1, &mut self.player2);
+        self.player1.bar = Player::left().bar;
+        self.player2.bar = Player::right().bar;
+        self.ball = Ball::serve();
+        self.computer = Computer::default();
         self.state = State::Menu;
     }
 
@@ -289,15 +315,11 @@ impl Game {
     }
 
     fn draw_field(&self, canvas: &mut Canvas) {
-        let touch_controls = self.touch_seen && self.one_player;
-        if touch_controls {
-            draw_touch_arrows(canvas, self.touch_up, self.touch_down);
-        }
         canvas.fill_rect(
             Rect::new(WIDTH / 2 - LINE_WIDTH / 2, 0, LINE_WIDTH, HEIGHT),
             WHITE,
         );
-        if touch_controls {
+        if self.touch_seen {
             draw_pause_button(canvas, self.state != State::Playing);
         }
         let position = self.ball.position;
@@ -342,6 +364,13 @@ impl Game {
                     GRAY,
                     2,
                 );
+                canvas.fill_rect(MENU_BUTTON, BLACK);
+                canvas.outline(MENU_BUTTON, FADE_60, 2);
+                let (x, y) = (
+                    MENU_BUTTON.x + MENU_BUTTON.w / 2,
+                    MENU_BUTTON.y + MENU_BUTTON.h / 2,
+                );
+                centered(canvas, "MENU", (x, y), WHITE, 2);
             }
         }
         if self.state == State::MatchOver && self.blink_on() {
@@ -384,7 +413,7 @@ impl Game {
             );
         }
         let hint = if self.touch_seen {
-            "TAP AN OPTION TO START."
+            "TAP TO START, SLIDE A FINGER TO MOVE."
         } else {
             "UP/DOWN TO CHOOSE, ENTER TO START, SPACE TO PAUSE IN GAME."
         };
@@ -462,44 +491,10 @@ fn checked(canvas: &Canvas, text: &str, area: Rect) {
     );
 }
 
-/// A triangle with a flat top or bottom edge, one pixel row at a time:
-/// `width_at(t)` gives the row width for `t` from 0 (top) to 1 (bottom).
-fn fill_rows(
-    canvas: &mut Canvas,
-    center_x: f32,
-    top: f32,
-    height: f32,
-    color: Rgb,
-    width_at: impl Fn(f32) -> f32,
-) {
-    for row in 0..height as i32 {
-        let width = width_at((row as f32 + 0.5) / height);
-        let x = (center_x - width / 2.0).round() as i32;
-        canvas.fill_rect(
-            Rect::new(x, (top as i32) + row, width.round() as i32, 1),
-            color,
-        );
-    }
-}
-
-/// Player 1's up and down arrows on the left third, brighter while held.
-fn draw_touch_arrows(canvas: &mut Canvas, up_held: bool, down_held: bool) {
-    let shade = |held: bool| if held { FADE_45 } else { FADE_15 };
-    let up = touch_control_rect(TouchControl::Up);
-    let down = touch_control_rect(TouchControl::Down);
-    let cx = up.x + up.w / 2.0;
-    let up_cy = up.y + up.h / 2.0;
-    fill_rows(canvas, cx, up_cy - 35.0, 60.0, shade(up_held), |t| 80.0 * t);
-    let down_cy = down.y + down.h / 2.0;
-    fill_rows(canvas, cx, down_cy - 25.0, 60.0, shade(down_held), |t| {
-        80.0 * (1.0 - t)
-    });
-}
-
 /// The pause button at the top centre: pause bars, or a play arrow while
 /// the game is stopped.
 fn draw_pause_button(canvas: &mut Canvas, paused: bool) {
-    let button = rect(touch_control_rect(TouchControl::Pause));
+    let button = rect(PAUSE_BUTTON);
     canvas.fill_rect(button, BLACK);
     canvas.outline(button, FADE_30, 2);
     if paused {

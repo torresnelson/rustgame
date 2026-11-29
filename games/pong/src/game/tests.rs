@@ -1,6 +1,7 @@
 //! Screen and input tests for the pong port.
 
 use super::*;
+use pong_core::{PLAYER_HEIGHT, PLAYER_WIDTH};
 
 fn game() -> Game {
     Game::new(false, 1)
@@ -86,7 +87,7 @@ fn space_or_the_pause_button_pauses_and_a_tap_continues() {
     step(&mut game, &[key(Key::Space)]);
     assert_eq!(game.state, State::Playing);
 
-    let pause = center(rect(touch_control_rect(TouchControl::Pause)));
+    let pause = center(rect(PAUSE_BUTTON));
     step(&mut game, &[Event::Tap((700, 300))]);
     assert_eq!(game.state, State::Playing);
     step(&mut game, &[Event::Tap(pause)]);
@@ -138,25 +139,121 @@ fn keys_move_the_paddles() {
     assert_eq!(paddle_moves(true, up).0, -PADDLE_SPEED);
 }
 
+/// A finger in field pixels: where it landed and where it is now.
+type Touch = ((i32, i32), (i32, i32));
+
+fn fingers(fingers: &[Touch]) -> Held {
+    let at = |(x, y): (i32, i32)| Vec2::new(x as f32, y as f32);
+    Held {
+        touches: fingers
+            .iter()
+            .map(|&(start, now)| Finger {
+                start: at(start),
+                at: at(now),
+            })
+            .collect(),
+        ..Held::default()
+    }
+}
+
 #[test]
-fn the_left_third_is_a_touch_controller_when_alone() {
-    let top = Held {
-        touches: vec![(50, 50)],
-        ..Held::default()
-    };
-    assert_eq!(paddle_moves(true, top.clone()).0, -PADDLE_SPEED);
-    let bottom = Held {
-        touches: vec![(50, HEIGHT - 10)],
-        ..Held::default()
-    };
-    assert_eq!(paddle_moves(true, bottom).0, PADDLE_SPEED);
-    // Not in a two player game, and not elsewhere on the field.
-    assert_eq!(paddle_moves(false, top).0, 0.0);
-    let middle = Held {
-        touches: vec![(WIDTH / 2, HEIGHT / 2)],
-        ..Held::default()
-    };
-    assert_eq!(paddle_moves(true, middle).0, 0.0);
+fn alone_a_finger_anywhere_steers_player_one() {
+    for x in [5, WIDTH / 2, WIDTH - 5] {
+        let up = fingers(&[((x, 100), (x, 100))]);
+        assert_eq!(paddle_moves(true, up).0, -PADDLE_SPEED, "at x {x}");
+        let down = fingers(&[((x, HEIGHT - 5), (x, HEIGHT - 5))]);
+        assert_eq!(paddle_moves(true, down).0, PADDLE_SPEED, "at x {x}");
+    }
+    // A finger at the paddle's own height holds it still.
+    let centre = (Player::left().bar.y + PLAYER_HEIGHT / 2.0) as i32;
+    let still = fingers(&[((300, centre), (300, centre))]);
+    assert_eq!(paddle_moves(true, still).0, 0.0);
+    // A finger that pressed the pause button does not steer.
+    let pause = center(rect(PAUSE_BUTTON));
+    assert_eq!(paddle_moves(true, fingers(&[(pause, (50, 400))])).0, 0.0);
+}
+
+#[test]
+fn two_players_steer_their_own_paddles_at_once_by_touch() {
+    let both = fingers(&[((100, 300), (100, 20)), ((700, 300), (700, 430))]);
+    assert_eq!(paddle_moves(false, both), (-PADDLE_SPEED, PADDLE_SPEED));
+    // Player two lifts their finger: player one keeps steering.
+    let one = fingers(&[((100, 300), (100, 20))]);
+    assert_eq!(paddle_moves(false, one), (-PADDLE_SPEED, 0.0));
+    // Player one's finger slides over the net: still player one's.
+    let crossed = fingers(&[((100, 300), (600, 430))]);
+    assert_eq!(paddle_moves(false, crossed), (PADDLE_SPEED, 0.0));
+}
+
+#[test]
+fn a_whole_game_is_played_by_touch_alone() {
+    let mut game = game();
+    let tap = |game: &mut Game, pos| step(game, &[Event::Tap(pos)]);
+    tap(&mut game, center(menu_option_rect(MenuOption::TwoPlayers)));
+    assert_eq!((game.state, game.one_player), (State::Playing, false));
+    tap(&mut game, center(rect(PAUSE_BUTTON)));
+    assert_eq!(game.state, State::Paused);
+    tap(&mut game, (100, 100));
+    assert_eq!(game.state, State::Playing);
+    tap(&mut game, center(rect(PAUSE_BUTTON)));
+    tap(&mut game, center(MENU_BUTTON));
+    assert_eq!(game.state, State::Menu);
+    tap(&mut game, center(menu_option_rect(MenuOption::OnePlayer)));
+    assert_eq!((game.state, game.one_player), (State::Playing, true));
+    game.player1.match_score = TOTAL_MATCHES - 1;
+    game.player1.score = 10;
+    step(&mut game, &[]);
+    assert_eq!(game.state, State::GameOver);
+    tap(&mut game, (400, 200));
+    assert_eq!(game.state, State::Menu);
+}
+
+#[test]
+fn the_menu_button_shows_on_the_pause_screen_once_touched() {
+    let mut canvas = Canvas::new(WIDTH, HEIGHT);
+    let mut game = playing(true);
+    game.state = State::Paused;
+    game.draw(&mut canvas);
+    assert_eq!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(BLACK));
+    game.touch_seen = true;
+    game.draw(&mut canvas);
+    assert_eq!(canvas.get(MENU_BUTTON.x, MENU_BUTTON.y), Some(FADE_60));
+    // Without a touch screen the spot is not a button.
+    let mut game = playing(true);
+    step(&mut game, &[key(Key::Space)]);
+    step(&mut game, &[Event::Click(center(MENU_BUTTON))]);
+    assert_eq!(game.state, State::Paused);
+}
+
+#[test]
+fn portrait_turns_the_field_with_player_one_at_the_bottom() {
+    let mut field = Canvas::new(WIDTH, HEIGHT);
+    let mut screen = Canvas::new(PORTRAIT.0, PORTRAIT.1);
+    let game = playing(false);
+    game.draw(&mut field);
+    turn_into(&field, &mut screen);
+    // Every screen pixel shows the field pixel `portrait_to_field` names.
+    for sy in (0..PORTRAIT.1).step_by(7) {
+        for sx in (0..PORTRAIT.0).step_by(7) {
+            let (fx, fy) = portrait_to_field((sx, sy));
+            assert_eq!(screen.get(sx, sy), field.get(fx, fy), "({sx}, {sy})");
+        }
+    }
+    // Player 1 (white, field left) at the bottom, player 2 (blue) at the top.
+    let (left, right) = (rect(game.player1.bar), rect(game.player2.bar));
+    let bottom = PORTRAIT.1 - 1 - (left.x + 1);
+    assert!(bottom > PORTRAIT.1 - PLAYER_WIDTH as i32);
+    assert_eq!(screen.get(left.y + 1, bottom), Some(WHITE));
+    assert_eq!(
+        screen.get(right.y + 1, PORTRAIT.1 - 1 - (right.x + 1)),
+        Some(BLUE)
+    );
+    // The bottom half of the phone is player 1's, the top player 2's, and a
+    // finger sliding right moves the paddle down the field (right on screen).
+    let (bottom_left, bottom_right) = (portrait_to_field((50, 780)), portrait_to_field((400, 780)));
+    assert!(bottom_left.0 < WIDTH / 2 && bottom_right.0 < WIDTH / 2);
+    assert!(bottom_right.1 > bottom_left.1);
+    assert!(portrait_to_field((200, 10)).0 >= WIDTH / 2);
 }
 
 #[test]
@@ -250,9 +347,41 @@ fn the_field_shows_paddles_ball_and_line() {
     let (left, right) = (rect(game.player1.bar), rect(game.player2.bar));
     assert_eq!(canvas.get(left.x + 1, left.y + 1), Some(WHITE));
     assert_eq!(canvas.get(right.x + 1, right.y + 1), Some(BLUE));
-    // No touch controls until the screen is touched.
-    assert_eq!(canvas.get(133, 110), Some(BLACK));
+    // No pause button until the screen is touched.
+    let pause = rect(PAUSE_BUTTON);
+    assert_eq!(canvas.get(pause.x, pause.y), Some(BLACK));
     game.touch_seen = true;
     game.draw(&mut canvas);
-    assert_eq!(canvas.get(133, 110), Some(FADE_15));
+    assert_eq!(canvas.get(pause.x, pause.y), Some(FADE_30));
+}
+
+#[test]
+fn escape_pauses_a_rally_in_the_browser() {
+    let mut web = Game::new(true, 1);
+    step(&mut web, &[key(Key::One)]);
+    assert_eq!(step(&mut web, &[key(Key::Escape)]), Outcome::Continue);
+    assert_eq!(web.state, State::Paused);
+    // On the other screens it does nothing.
+    web.state = State::Menu;
+    step(&mut web, &[key(Key::Escape)]);
+    assert_eq!(web.state, State::Menu);
+}
+
+#[test]
+fn a_game_started_from_the_menu_begins_with_a_fresh_serve() {
+    let mut game = playing(true);
+    let held = Held {
+        w: true,
+        ..Held::default()
+    };
+    for _ in 0..20 {
+        game.step(&[], &held);
+    }
+    step(&mut game, &[key(Key::Space)]);
+    step(&mut game, &[key(Key::M)]);
+    assert_eq!(game.state, State::Menu);
+    step(&mut game, &[key(Key::Two)]);
+    assert_eq!(game.ball, Ball::serve(), "the old rally does not go on");
+    assert_eq!(game.player1.bar, Player::left().bar);
+    assert_eq!(game.player2.bar, Player::right().bar);
 }

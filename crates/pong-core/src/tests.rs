@@ -221,31 +221,87 @@ fn menu_select_wraps() {
 }
 
 #[test]
-fn touch_controls_split_the_left_third_and_pause_on_top() {
-    let at = |x, y| touch_control_at(Vec2::new(x, y));
-    assert_eq!(at(50.0, 50.0), Some(TouchControl::Up));
-    assert_eq!(at(50.0, SCREEN_HEIGHT - 10.0), Some(TouchControl::Down));
-    let edge = SCREEN_WIDTH / 3.0 - 1.0;
-    assert_eq!(at(edge, SCREEN_HEIGHT / 2.0 - 1.0), Some(TouchControl::Up));
+fn alone_every_finger_but_one_on_pause_steers_the_left_paddle() {
+    let side = |x, y| touch_side(Vec2::new(x, y), false);
+    for (x, y) in [
+        (50.0, 50.0),
+        (SCREEN_WIDTH - 1.0, SCREEN_HEIGHT - 1.0),
+        (SCREEN_WIDTH / 2.0, SCREEN_HEIGHT / 2.0),
+        // Edges and the letterbox outside the canvas count too.
+        (-5.0, -5.0),
+        (SCREEN_WIDTH + 5.0, 20.0),
+    ] {
+        assert_eq!(side(x, y), Some(Side::Left), "({x}, {y})");
+    }
+    assert_eq!(side(SCREEN_WIDTH / 2.0, 20.0), None);
+}
+
+#[test]
+fn two_players_steer_by_the_half_their_finger_landed_in() {
+    let side = |x, y| touch_side(Vec2::new(x, y), true);
+    assert_eq!(side(10.0, 200.0), Some(Side::Left));
+    assert_eq!(side(SCREEN_WIDTH / 2.0 - 1.0, 400.0), Some(Side::Left));
+    assert_eq!(side(SCREEN_WIDTH / 2.0, 400.0), Some(Side::Right));
+    assert_eq!(side(SCREEN_WIDTH + 5.0, 400.0), Some(Side::Right));
+    assert_eq!(side(-5.0, 400.0), Some(Side::Left));
+    assert_eq!(side(SCREEN_WIDTH / 2.0 + 10.0, 20.0), None);
+}
+
+fn finger(start: (f32, f32), at: (f32, f32)) -> Finger {
+    Finger {
+        start: Vec2::new(start.0, start.1),
+        at: Vec2::new(at.0, at.1),
+    }
+}
+
+#[test]
+fn two_fingers_steer_two_paddles_at_once() {
+    let left = finger((100.0, 300.0), (120.0, 80.0));
+    let right = finger((700.0, 100.0), (690.0, 400.0));
     assert_eq!(
-        at(edge, SCREEN_HEIGHT / 2.0 + 1.0),
-        Some(TouchControl::Down)
+        touch_targets(&[left, right], true),
+        [Some(80.0), Some(400.0)]
     );
-    assert_eq!(at(SCREEN_WIDTH / 2.0, 20.0), Some(TouchControl::Pause));
-    // The rest of the field, where the ball and the computer play, is not a control.
-    assert_eq!(at(SCREEN_WIDTH / 2.0, SCREEN_HEIGHT / 2.0), None);
-    assert_eq!(at(SCREEN_WIDTH - 20.0, 20.0), None);
-    assert_eq!(at(-1.0, -1.0), None);
-    // Controls must not overlap.
-    assert!(
-        !touch_control_rect(TouchControl::Pause).overlaps(&touch_control_rect(TouchControl::Up))
+    // One finger lifts, the other keeps its paddle.
+    assert_eq!(touch_targets(&[right], true), [None, Some(400.0)]);
+    assert_eq!(touch_targets(&[left], true), [Some(80.0), None]);
+    assert_eq!(touch_targets(&[], true), [None, None]);
+    // Alone both fingers are on the human's paddle and the latest wins.
+    assert_eq!(touch_targets(&[left, right], false), [Some(400.0), None]);
+}
+
+#[test]
+fn a_finger_sliding_into_the_other_half_keeps_its_paddle() {
+    let crossed = finger((100.0, 300.0), (SCREEN_WIDTH - 50.0, 60.0));
+    let other = finger((700.0, 100.0), (700.0, 200.0));
+    assert_eq!(
+        touch_targets(&[crossed, other], true),
+        [Some(60.0), Some(200.0)]
     );
+    // A finger that landed on the pause button steers nothing, even later.
+    let pause = finger((SCREEN_WIDTH / 2.0, 20.0), (100.0, 300.0));
+    assert_eq!(touch_targets(&[pause], true), [None, None]);
+    assert_eq!(touch_targets(&[pause], false), [None, None]);
+}
+
+#[test]
+fn steering_moves_the_paddle_centre_to_the_finger_at_key_speed() {
+    let mut bar = Player::left().bar;
+    let center = |bar: &FRect| bar.y + bar.h / 2.0;
+    let start = center(&bar);
+    steer(&mut bar, start - 100.0);
+    assert_eq!(center(&bar), start - PADDLE_SPEED);
+    steer(&mut bar, start - 20.0);
+    assert_eq!(center(&bar), start - 20.0);
+    // At the finger it stays still: no jitter.
+    steer(&mut bar, start - 20.0);
+    assert_eq!(center(&bar), start - 20.0);
 }
 
 // Beyond the C suite: the pieces `referee` ties together.
 
 #[test]
-fn eye_ball_scores_and_serves_towards_the_scorer_s_opponent() {
+fn eye_ball_scores_and_serves_towards_the_scorer() {
     let (mut p1, mut p2) = (Player::left(), Player::right());
     let mut ball = Ball::new(Vec2::new(SCREEN_WIDTH + 25.0, 100.0), Vec2::new(9.0, 1.0));
     eye_ball(&mut p1, &mut p2, &mut ball);
@@ -279,4 +335,21 @@ fn circle_touches_a_rect_by_its_closest_point() {
     // Diagonal from a corner: distance sqrt(18) ~ 4.24.
     assert!(rect.touches_circle(Vec2::new(13.0, 13.0), 4.3));
     assert!(!rect.touches_circle(Vec2::new(13.0, 13.0), 4.2));
+}
+
+#[test]
+fn a_paddle_pushed_against_a_wall_bounces_with_its_whole_face() {
+    // Holding a key at a wall moves the paddle one step past it before
+    // `collisions` clamps it; the bounce must use the paddle where it is
+    // drawn, not where the key tried to put it.
+    for (pushed_y, ball_y) in [
+        (FIELD_TOP - PADDLE_SPEED, FIELD_TOP + PLAYER_HEIGHT - 2.0),
+        (FIELD_BOTTOM + PADDLE_SPEED, FIELD_BOTTOM + 2.0),
+    ] {
+        let (mut p1, mut p2) = (Player::left(), Player::right());
+        p1.bar.y = pushed_y;
+        let mut ball = Ball::new(Vec2::new(18.0, ball_y), Vec2::new(-5.0, 0.0));
+        collisions(&mut p1, &mut p2, &mut ball, &mut rng());
+        assert!(ball.speed.x > 0.0, "paddle at {pushed_y}, ball at {ball_y}");
+    }
 }
