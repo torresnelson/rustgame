@@ -1,0 +1,13 @@
+[package]
+name = "flap-core"
+description = "Flap rules: a bat under gravity that flaps up, seeded stone columns with reachable gaps, collisions with columns, ceiling and ground, scoring and a fair difficulty ramp."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
