@@ -1,14 +1,16 @@
-//! Screen, input, season and look tests for Pitch.
+//! Screen, input, season and look tests for Pitch; the menu screens,
+//! custom teams and the league are in `menus`.
 
 use super::*;
 use crate::palette;
 use pitch_core::field::{Ball, Runner};
-use pitch_core::season::TEAM_COUNT;
 use pitch_core::{Phase as GamePhase, pitch::BAT_HOME};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
 use sandbox_ui::widgets::center;
+
+mod menus;
 
 const ONE: PointerId = PointerId::Touch(1);
 const TWO: PointerId = PointerId::Touch(2);
@@ -89,11 +91,11 @@ fn the_ready_screen_picks_the_mode_and_the_teams() {
     assert_eq!(game.mode, Mode::Quick);
     let you = game.you;
     key(&mut game, Key::Right);
-    assert_eq!(game.you, (you + 1) % TEAM_COUNT);
+    assert_eq!(game.you, you.shifted(1));
     key(&mut game, Key::Left);
     key(&mut game, Key::Left);
-    assert_eq!(game.you, (you + TEAM_COUNT - 1) % TEAM_COUNT);
-    for _ in 0..TEAM_COUNT * 2 {
+    assert_eq!(game.you, you.shifted(-1));
+    for _ in 0..Pick::COUNT * 2 {
         key(&mut game, Key::Down);
         assert_ne!(game.rival, game.you, "never against yourself");
     }
@@ -110,11 +112,8 @@ fn the_ready_screen_picks_the_mode_and_the_teams() {
         assert_eq!(game.phase, Phase::Ready);
         key(&mut game, Key::Enter);
         let codes = game.ballgame.clubs.clone().map(|c| c.code);
-        assert_eq!(
-            codes,
-            [TEAMS[game.you].code, TEAMS[game.rival].code],
-            "you bat first"
-        );
+        let expect = [game.you, game.rival].map(|p| game.pick_club(p).code);
+        assert_eq!(codes, expect, "you bat first");
     }
 }
 
@@ -178,7 +177,7 @@ fn the_thumbstick_moves_the_batter_and_the_keys_do_too() {
 fn pitching_picks_the_pitch_aims_and_throws() {
     let mut game = playing();
     // Make it the human's turn in the field.
-    game.ballgame = Ballgame::new(game.rival, game.you, Some(1), 5);
+    game.ballgame = Ballgame::new(2, 1, Some(1), 5);
     game.side = 1;
     key(&mut game, Key::Three);
     game.step(NO_KEYS);
@@ -255,10 +254,13 @@ fn a_season_game_counts_and_saves_the_season_and_best() {
     assert_eq!(game.mode, Mode::Season);
     key(&mut game, Key::Enter);
     let season = game.season.clone().unwrap();
-    assert_eq!(game.rival, season.schedule[0]);
+    assert_eq!(game.rival, Pick::Builtin(season.schedule[0]));
     assert_eq!(game.side, 0, "the first game away");
     // The team is locked once the season is on.
     let you = game.you;
+    let Pick::Builtin(team) = you else {
+        panic!("a season is for a built-in team");
+    };
     game.phase = Phase::Ready;
     key(&mut game, Key::Right);
     assert_eq!(game.you, you);
@@ -269,7 +271,7 @@ fn a_season_game_counts_and_saves_the_season_and_best() {
     assert!(outcomes.contains(&Outcome::Save));
     let season = game.season.as_ref().unwrap();
     assert_eq!(season.played, 1);
-    assert_eq!(season.wins[you], 1);
+    assert_eq!(season.wins[team], 1);
     assert_eq!((game.best, game.new_best), (1, true));
     // The standings show the top four, the human's team among them.
     let table = game.standings_lines();
@@ -282,10 +284,10 @@ fn a_season_game_counts_and_saves_the_season_and_best() {
     assert_eq!(again.mode, Mode::Season);
     assert_eq!(again.you, you);
     key(&mut again, Key::Enter);
-    assert_eq!(again.rival, season.schedule[1]);
+    assert_eq!(again.rival, Pick::Builtin(season.schedule[1]));
     assert_eq!(again.side, 1, "home and away in turn");
     let codes = again.ballgame.clubs.clone().map(|c| c.code);
-    assert_eq!(codes, [TEAMS[season.schedule[1]].code, TEAMS[you].code]);
+    assert_eq!(codes, [TEAMS[season.schedule[1]].code, TEAMS[team].code]);
     // N starts a new one.
     again.phase = Phase::Ready;
     assert_eq!(key(&mut again, Key::New), Outcome::Save);
@@ -332,7 +334,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let sounds = crate::sounds::sounds();
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
     let played = Sound::ALL.map(sound_name);
-    let ui = ["start", "pause", "resume", "half", "win", "lose", "click"];
+    let ui = [
+        "start", "pause", "resume", "half", "win", "lose", "click", "cash", "nope",
+    ];
     for name in played.iter().chain(&ui) {
         assert!(names.contains(name), "no sound called {name}");
     }
@@ -370,6 +374,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
             layout.count,
             layout.status,
             layout.pause.rect,
+            layout.sub.rect,
             layout.stick,
             layout.a,
             layout.b,
@@ -381,7 +386,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         assert_eq!((layout.view.w, layout.view.h), VIEW);
-        assert!(layout.pause.rect.h >= 44);
+        assert!(layout.pause.rect.h >= 44 && layout.sub.rect.h >= 44);
         let reach = 2 * STICK_RADIUS as i32;
         assert!(layout.stick.w >= reach && layout.stick.h >= reach);
         for pad in [layout.a, layout.b] {
@@ -466,6 +471,43 @@ fn every_screen_draws_in_both_layouts() {
     draw_both(&game);
     game.new_best = true;
     draw_both(&game);
+    // The menu screens, the cards of every player, every picker.
+    let mut menus = Game::new(false, 5, 0, None);
+    menus.customs[3].city = "LOS ANGELES".to_string();
+    menus.customs[3].name = "SPARKPLUGS".to_string();
+    for phase in [Phase::Teams, Phase::Builder, Phase::Roster] {
+        menus.phase = phase;
+        for slot in 0..menus.customs.len() {
+            menus.slot = slot;
+            for card in 0..pitch_core::roster::ROSTER {
+                menus.card = card;
+                draw_both(&menus);
+            }
+        }
+    }
+    for what in [Text::City, Text::Name, Text::Player(4)] {
+        menus.phase = Phase::Picker;
+        menus.picker = Some(Picker {
+            what,
+            text: "WWWWWWWWWWWW".chars().take(8).collect(),
+        });
+        draw_both(&menus);
+    }
+    menus.phase = Phase::Setup;
+    menus.setup = (0..6).map(|t| (Pick::nth(t * 3), t % 2 == 0)).collect();
+    draw_both(&menus);
+    let picks: Vec<(Pick, bool)> = (0..6).map(|t| (Pick::nth(t * 3), false)).collect();
+    let mut league = pitch_core::league::League::new(&picks, 1, 3, 4).unwrap();
+    for _ in 0..7 {
+        league.record([12, 3]);
+    }
+    menus.league = Some(league);
+    menus.news = "3 CPU GAMES. LAST BAL 12-3 TEX".to_string();
+    menus.phase = Phase::League;
+    draw_both(&menus);
+    menus.phase = Phase::Ready;
+    menus.mode = Mode::League;
+    draw_both(&menus);
 }
 
 #[test]
@@ -607,6 +649,37 @@ fn screenshots() {
         season.ballgame.runs[0][0] = 3;
         play_to_the_end(&mut season);
         shot(&season, "season-over");
+        // The custom teams: list, builder, roster card, letter picker.
+        let mut teams = Game::new(false, 6, 2, None);
+        teams.steps = 10;
+        key(&mut teams, Key::Teams);
+        shot(&teams, "teams");
+        key(&mut teams, Key::A);
+        shot(&teams, "builder");
+        key(&mut teams, Key::A);
+        shot(&teams, "picker");
+        key(&mut teams, Key::Escape);
+        teams.phase = Phase::Roster;
+        teams.card = 2;
+        shot(&teams, "roster");
+        teams.card = pitch_core::roster::STARTER;
+        shot(&teams, "roster-pitcher");
+        // The league: setup, table, ready card.
+        let mut league = Game::new(false, 6, 2, None);
+        key(&mut league, Key::Three);
+        shot(&league, "ready-league");
+        key(&mut league, Key::Enter);
+        shot(&league, "league-setup");
+        key(&mut league, Key::Up);
+        key(&mut league, Key::A);
+        shot(&league, "league-table");
+        // The bullpen in a game.
+        let mut pen = playing();
+        pen.ballgame = Ballgame::new(4, 3, Some(1), 7);
+        pen.side = 1;
+        pen.ballgame.pitches[1] = 52;
+        key(&mut pen, Key::Lineup);
+        shot(&pen, "bullpen");
     }
 }
 
@@ -727,8 +800,62 @@ fn every_text_on_screen_is_in_the_font() {
         "1. BOS 12-2",
         "11. SEA 3-11",
         "CHANGE-UP  AIM, THEN A   B: PITCH",
-        "NYC BATTER 4  STEAL IS ON",
-        "TBY BATTER 9  MOVE IN THE BOX",
+        "NYC 4. QUINRICK  STEAL IS ON",
+        "TBY 9. ABBY  MOVE IN THE BOX",
+        "CHANGE-UP  AIM, THEN A  ARM 70",
+        "1 QUICK  2 SEASON  3 LEAGUE  T TEAMS",
+        "BETWEEN BATTERS: A NEW ARM OR A PINCH HITTER",
+        "PICK A TEAM TO BUILD",
+        "NAME IT, DRESS IT, PICK ITS PARK",
+        "LEFT/RIGHT: PLAYER. CASH BUYS RATINGS",
+        "ARROWS AND A, OR TAP THE LETTERS",
+        "UP TO 6 CLUBS, EACH YOURS OR THE CPU'S",
+        "CPU GAMES PLAY THEMSELVES",
+        "NO LEAGUE YET: NEW STARTS ONE",
+        "CHAMPIONS: HOMETOWN ROOKIES",
+        "GAME 5 OF 12  4 CLUBS",
+        "BOS EARNS 135 CASH",
+        "BOTTOM 3: BOS BATS",
+        "SUB",
+        "TEAMS",
+        "9 INN",
+        "QUICK",
+        "LEAGUE",
+        "YOUR TEAMS",
+        "TEAM 4  ROO",
+        "BULLPEN",
+        "BENCH",
+        "BETWEEN BATTERS ONLY",
+        "NOBODY LEFT TO SEND IN",
+        "PICK A FRESH ARM",
+        "PICK A PINCH HITTER",
+        "TAP A LINE TO CHANGE IT",
+        "B OR DEL TAKES ONE BACK",
+        "NEW LEAGUE  9 INNINGS",
+        "TWO HUMANS: EACH BATS, THE CPU PITCHES",
+        "THE LEAGUE IS OVER",
+        "3 CPU GAMES. LAST BAL 12-3 TEX",
+        "A NEW LEAGUE. PLAY BALL!",
+        "UP TO SIX CLUBS, YOURS OR CPU",
+        "NEW SETS ONE UP",
+        "TOP: BOSTON HARBORS 4-1",
+        "PLAYERS",
+        "DONE",
+        "MOVE UP",
+        "CANCEL",
+        "START",
+        "BACK TO THE GAME",
+        "MAX",
+        "+ 250",
+        "CLUBS 6",
+        "MEET 4X",
+        "1. CF",
+        "BENCH  SPEEDSTER",
+        "STARTER",
+        "8/8",
+        "_",
+        "+12",
+        "LEAGUE  GAME 5 OF 12  4 CLUBS",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -739,6 +866,22 @@ fn every_text_on_screen_is_in_the_font() {
     for team in TEAMS {
         texts.push(team.full_name());
         texts.push(team.code.to_string());
+        texts.push(format!("YOU  {}", team.style));
+    }
+    for name in pitch_core::teams::COLORS {
+        texts.push(format!("JERSEY  {name}"));
+    }
+    for role in pitch_core::roster::Role::ALL {
+        texts.push(role.name().to_string());
+    }
+    for name in pitch_core::roster::BAT_RATINGS
+        .iter()
+        .chain(&pitch_core::roster::ARM_RATINGS)
+    {
+        texts.push(name.to_string());
+    }
+    for c in pitch_core::roster::LETTERS.chars() {
+        texts.push(c.to_string());
     }
     for kind in PitchKind::ALL {
         texts.push(kind.name().to_string());
