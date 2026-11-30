@@ -5408,6 +5408,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "tanks"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "tanks-core",
+ "touch",
+]
+
+[[package]]
+name = "tanks-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
