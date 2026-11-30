@@ -14,6 +14,9 @@
 //! site/blast/              Blast
 //! site/burrow/             Burrow
 //! site/tanks/              Tanks
+//! site/kick/               Kick
+//! site/hoops/              Hoops
+//! site/pitch/              Pitch
 //! site/runner/             Runner
 //! site/rally/              Rally
 //! site/flap/               Flap
@@ -151,7 +154,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 28] = [
+const GAMES: [Game; 31] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -288,6 +291,75 @@ const GAMES: [Game; 28] = [
             "nggnnnnnngggwggn",
             "nggggggggggggggn",
             "nnnnnnnnnnnnnnnn",
+        ],
+    },
+    Game {
+        path: "kick",
+        crate_name: "kick",
+        title: "Kick",
+        blurb: "Play 5-a-side soccer: dribble, pass, curl shots past keepers.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer],
+        touch: false,
+        picture: [
+            "bbbbbbbbbbbbbbbb",
+            "bwwwwwwwwwwwwwwb",
+            "bwgggggwgggggrwb",
+            "bwggggwwwggggggk",
+            "bwgbggwgwgggrgpk",
+            "bwgbwgwgwggggggk",
+            "bwggggwwwgggggwk",
+            "bwgbgggwgggrggwb",
+            "bwgggggwgggggggb",
+            "bwwwwwwwwwwwwwwb",
+            "bbbbbbbbbbbbbbbb",
+            "................",
+        ],
+    },
+    Game {
+        path: "hoops",
+        crate_name: "hoops",
+        title: "Hoops",
+        blurb: "Play fast 2-on-2 basketball: dunk, steal, block and catch fire.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer],
+        touch: false,
+        picture: [
+            "................",
+            "...........wwww.",
+            "....oo.....wrrw.",
+            "...oooo....wwwwk",
+            "....oo...rrrr..k",
+            "..........www..k",
+            "..s........w...k",
+            ".sbs...........k",
+            "..bb.....r.....k",
+            "..b.b...rrs....k",
+            "ssssssssssssssss",
+            "nnnnnnnnnnnnnnnn",
+        ],
+    },
+    Game {
+        path: "pitch",
+        crate_name: "pitch",
+        title: "Pitch",
+        blurb: "Pitch with aftertouch, time your swing, win a short season.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer],
+        touch: false,
+        picture: [
+            "dodydodyodydodyd",
+            "ydodyodydoydodyo",
+            "bbbbbbbbbbbbbbbb",
+            "gggggggggggggggg",
+            "gggggggwgggggggg",
+            "gggggggsssgggggg",
+            "ggggggsswssggggg",
+            "gggggssgggssgggg",
+            "ggggwsggrggswggg",
+            "gggggssgbgssgggg",
+            "ggggggssbssggggg",
+            "gggggggswsgggggg",
         ],
     },
     Game {
