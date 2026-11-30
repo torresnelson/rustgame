@@ -1,4 +1,7 @@
 //! Skyfire screens with no engine code: ready, playing, paused and over.
+//! The items the fighter holds show in a CARGO box beside the field (or
+//! in a row at the foot of the field when upright) and in full on the
+//! pause screen; a taken item's name and what it does show in a banner.
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
@@ -15,7 +18,7 @@ use touch::{Button, button_at};
 mod draw;
 
 #[cfg(test)]
-use draw::{all_sprites, item_look, tile_art};
+use draw::{all_sprites, item_icon, item_look, tile_art};
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
@@ -53,6 +56,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::BossDown => "bossdown",
         Sound::PlayerHit => "playerhit",
         Sound::ExtraLife => "life",
+        Sound::Item => "item",
     }
 }
 
@@ -104,6 +108,9 @@ pub struct Layout {
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
+    /// The CARGO box of items held, where the help was, once a game is
+    /// on; `None` puts the latest items at the foot of the field.
+    pub cargo: Option<Rect>,
 }
 
 impl Layout {
@@ -120,8 +127,8 @@ impl Layout {
     }
 }
 
-/// Sideways: scores and help left of the field, PAUSE and a big BOMB
-/// button right of it for the right thumb.
+/// Sideways: scores and help (the items held, once a game is on) left of
+/// the field, PAUSE and a big BOMB button right of it for the right thumb.
 pub fn landscape() -> Layout {
     Layout {
         size: (560, 336),
@@ -149,6 +156,7 @@ pub fn landscape() -> Layout {
             "FIRES WHILE HELD",
         ],
         help_pos: (8, 176),
+        cargo: Some(Rect::new(4, 168, 144, 160)),
     }
 }
 
@@ -169,6 +177,7 @@ pub fn portrait() -> Layout {
         ],
         help: &[],
         help_pos: (0, 0),
+        cargo: None,
     }
 }
 
@@ -320,6 +329,11 @@ impl Game {
         match event {
             FieldEvent::Nothing => {}
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
+            FieldEvent::ItemTaken => {
+                if let Some(item) = self.field.items.last() {
+                    self.show(item.info().name.to_string());
+                }
+            }
             FieldEvent::StageStart => self.show(format!("SECTOR {}", self.field.stage)),
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => self.show("SECTOR CLEAR".to_string()),

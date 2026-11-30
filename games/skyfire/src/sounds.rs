@@ -46,6 +46,18 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "powerup",
             tune(PULSE, &[523.0, 659.0, 784.0, 1047.0, 1319.0], 0.04, 0.3),
         ),
+        // An item for the run: a slow, bright climb on a soft bell, apart
+        // from the quick pulse run of a pickup.
+        (
+            "item",
+            render(&[
+                note(Wave::Triangle, (392.0, 392.0), 0.08, (0.4, 0.4)),
+                note(Wave::Triangle, (587.0, 587.0), 0.08, (0.4, 0.4)),
+                note(Wave::Triangle, (784.0, 784.0), 0.08, (0.4, 0.4)),
+                note(THIN, (1175.0, 1175.0), 0.06, (0.2, 0.2)),
+                note(Wave::Triangle, (1568.0, 1568.0), 0.3, (0.45, 0.0)),
+            ]),
+        ),
         // A ringing clang as the shield gives way.
         (
             "shield",

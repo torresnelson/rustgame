@@ -3,6 +3,8 @@
 //! fortress; see [`station`]), shooting
 //! the enemy waves each stage's script sends in, picking up the items
 //! marked enemies drop, and meeting a boss at the end of every stage.
+//! A fallen boss leaves two item pods: the fighter takes one, and that
+//! item ([`items`]) changes its gun for the rest of the run.
 //! Stages loop after the last script, harder each time up to fixed caps.
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
@@ -10,9 +12,11 @@
 use fastrand::Rng;
 use std::f32::consts::{PI, TAU};
 
+pub mod items;
 pub mod stages;
 pub mod station;
 
+pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Stats};
 pub use stages::{Cue, STAGES, Wave, script};
 pub use station::{Station, Theme, Tile};
 
@@ -49,10 +53,21 @@ pub const SHIP_BOTTOM: f32 = HEIGHT - 10.0;
 /// Where a new ship comes in.
 pub const SHIP_START: (f32, f32) = (WIDTH / 2.0, 280.0);
 
+/// A plain shot's size (items change it, see [`Stats`]).
 pub const SHOT_W: f32 = 2.0;
 pub const SHOT_H: f32 = 8.0;
-/// Shots cross the field in 40 steps.
+/// Plain shots cross the field in 40 steps.
 pub const SHOT_SPEED: f32 = 8.0;
+/// At most this many of the ship's shots are on the field at once.
+pub const MAX_SHOTS: usize = 128;
+/// Fragments fly off this far (radians) either side of their shot.
+pub const SPLIT_ANGLE: f32 = 0.5;
+/// Seeking shots look for enemies this close.
+pub const HOMING_RANGE: f32 = 100.0;
+/// Hit points and damage count in tenths, so items can add half a hit.
+pub const HP_UNIT: u32 = 10;
+/// What a shot that hits the boss remembers as its last hit.
+pub const BOSS_ID: u32 = u32::MAX;
 /// Steps between volleys while fire is held (ten a second).
 pub const FIRE_COOLDOWN: u32 = 6;
 /// The spread level's cap; level `n` fires `1 + 2n` shots.
@@ -113,7 +128,8 @@ pub const GUNSHIP_SPREAD: f32 = 0.3;
 /// Enemies start this far above the top edge.
 pub const ENTRY: f32 = 12.0;
 
-/// A boss: hit points on the first stage, more each stage, the cap.
+/// A boss: hit points on the first stage, more each stage, the cap (in
+/// whole hits; `boss_hp` gives tenths).
 pub const BOSS_HP_START: u32 = 80;
 pub const BOSS_HP_STEP: u32 = 20;
 pub const BOSS_HP_MAX: u32 = 200;
@@ -168,12 +184,12 @@ pub const EXTRA_LIFE_EVERY: u32 = 25_000;
 pub const START_BOMBS: u32 = 3;
 pub const MAX_BOMBS: u32 = 5;
 /// A bomb's damage to every enemy on screen, and to a boss.
-pub const BOMB_DAMAGE: u32 = 4;
-pub const BOMB_BOSS_DAMAGE: u32 = 10;
+pub const BOMB_DAMAGE: u32 = 4 * HP_UNIT;
+pub const BOMB_BOSS_DAMAGE: u32 = 10 * HP_UNIT;
 /// A bomb keeps clearing bullets (and the ship cannot be hit) this long.
 pub const BOMB_STEPS: u32 = 40;
 /// An enemy that rams the ship takes this much damage.
-pub const RAM_DAMAGE: u32 = 4;
+pub const RAM_DAMAGE: u32 = 4 * HP_UNIT;
 /// After a hit the next ship comes in after this many steps, then blinks
 /// (and cannot be hit) this many.
 pub const RESPAWN_STEPS: u32 = 60;
@@ -210,8 +226,9 @@ pub fn extra_enemies(d: u32) -> u32 {
     (d.min(MAX_DIFFICULTY) / 2).min(EXTRA_MAX)
 }
 
+/// The boss's hit points, in tenths (`HP_UNIT`).
 pub fn boss_hp(d: u32) -> u32 {
-    (BOSS_HP_START + BOSS_HP_STEP * d.min(MAX_DIFFICULTY)).min(BOSS_HP_MAX)
+    (BOSS_HP_START + BOSS_HP_STEP * d.min(MAX_DIFFICULTY)).min(BOSS_HP_MAX) * HP_UNIT
 }
 
 /// Bullets in a boss's fan (always odd, so one goes straight down).
@@ -275,7 +292,7 @@ fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
 
 /// What a marked enemy drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Item {
+pub enum Pickup {
     /// One more spread level, up to `MAX_LEVEL`.
     Spread,
     /// Absorbs one hit.
@@ -307,12 +324,14 @@ impl Kind {
         }
     }
 
+    /// Hit points, in tenths (`HP_UNIT`).
     pub fn hp(self) -> u32 {
-        match self {
-            Kind::Dart | Kind::Sweeper => 1,
-            Kind::Gunship => 8,
-            Kind::Turret => 3,
-        }
+        HP_UNIT
+            * match self {
+                Kind::Dart | Kind::Sweeper => 1,
+                Kind::Gunship => 8,
+                Kind::Turret => 3,
+            }
     }
 
     pub fn points(self) -> u32 {
@@ -372,6 +391,9 @@ impl Path {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Enemy {
+    /// Tells it apart, so a piercing shot hits it only once (0 for one
+    /// put on the field by hand).
+    pub id: u32,
     pub kind: Kind,
     pub x: f32,
     pub y: f32,
@@ -381,7 +403,7 @@ pub struct Enemy {
     origin: (f32, f32),
     path: Path,
     /// Marked: drops this when shot down.
-    pub carries: Option<Item>,
+    pub carries: Option<Pickup>,
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
@@ -390,6 +412,7 @@ pub struct Enemy {
 impl Enemy {
     fn new(kind: Kind, origin: (f32, f32), path: Path) -> Self {
         Self {
+            id: 0,
             kind,
             x: origin.0,
             y: origin.1,
@@ -440,13 +463,65 @@ impl Enemy {
 pub struct Shot {
     pub x: f32,
     pub y: f32,
-    /// Sideways speed (spread shots fan out).
+    /// Its speed on each axis (spread shots fan out, seeking ones turn).
     pub vx: f32,
+    pub vy: f32,
+    /// Its hit box.
+    pub w: f32,
+    pub h: f32,
+    /// In tenths of a hit point.
+    pub damage: u32,
+    pub mods: ShotMods,
+    /// The enemy (or `BOSS_ID`) it last hit, which it passes through.
+    pub last_hit: Option<u32>,
 }
 
 impl Shot {
+    /// A shot from the gun `stats` make, at `at`, going up with sideways
+    /// speed `vx`.
+    pub fn fired(stats: &Stats, at: (f32, f32), vx: f32) -> Self {
+        Self {
+            x: at.0,
+            y: at.1,
+            vx,
+            vy: -stats.shot_speed,
+            w: stats.shot_w,
+            h: stats.shot_h,
+            damage: stats.damage,
+            mods: stats.mods,
+            last_hit: None,
+        }
+    }
+
     pub fn rect(&self) -> FRect {
-        FRect::centred((self.x, self.y), SHOT_W, SHOT_H)
+        FRect::centred((self.x, self.y), self.w, self.h)
+    }
+
+    /// The fragments it bursts into after hitting `hit`: half its size and
+    /// damage, turned `SPLIT_ANGLE` either way, with its other behaviours
+    /// (a seeking shot throws seeking shards) but no further burst.
+    pub fn fragments(&self, hit: u32) -> Vec<Shot> {
+        let speed = self.vx.hypot(self.vy);
+        let heading = self.vy.atan2(self.vx);
+        (0..self.mods.split)
+            .map(|k| {
+                let side = if k % 2 == 0 { -1.0 } else { 1.0 };
+                let angle = heading + side * (k / 2 + 1) as f32 * SPLIT_ANGLE;
+                Shot {
+                    vx: speed * angle.cos(),
+                    vy: speed * angle.sin(),
+                    w: (self.w / 2.0).max(items::SHOT_W_MIN),
+                    h: (self.h / 2.0).max(items::SHOT_H_MIN),
+                    damage: (self.damage / 2).max(1),
+                    mods: ShotMods {
+                        split: 0,
+                        ..self.mods
+                    },
+                    last_hit: Some(hit),
+                    ..*self
+                }
+            })
+            .collect()
     }
 }
 
@@ -462,7 +537,7 @@ pub struct Bullet {
 /// A falling item.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drop {
-    pub item: Item,
+    pub item: Pickup,
     pub x: f32,
     pub y: f32,
 }
@@ -569,6 +644,9 @@ pub enum Leg {
     /// The warning before the boss, with the steps left.
     Warning(u32),
     Boss,
+    /// The boss fell and left item pods: the stage goes on once one is
+    /// taken.
+    Salvage,
     /// The pause after the boss falls, with the steps left.
     Clear(u32),
 }
@@ -590,6 +668,8 @@ pub enum Sound {
     /// The ship was lost.
     PlayerHit,
     ExtraLife,
+    /// An item was taken from its pod.
+    Item,
 }
 
 /// What a step brought, the most important first: a step that brings two
@@ -598,6 +678,8 @@ pub enum Sound {
 pub enum Event {
     Nothing,
     ExtraLife,
+    /// An item was taken (the last of [`Field::items`]).
+    ItemTaken,
     /// A new stage begins (the stage number is [`Field::stage`]).
     StageStart,
     BossWarning,
@@ -642,6 +724,18 @@ pub struct Field {
     pending: Vec<(u32, Enemy)>,
     pub drops: Vec<Drop>,
     pub boss: Option<Boss>,
+    /// Item pods on offer after a boss; taking one takes the others away.
+    pub pedestals: Vec<Pedestal>,
+    /// The items held, oldest first, and the gun they make.
+    pub items: Vec<Item>,
+    pub stats: Stats,
+    /// Items offered this run, never offered again ([`Item::bit`]).
+    pub seen: u64,
+    /// Draws the items on offer, apart from `rng` so the offers depend on
+    /// the seed alone.
+    loot: Rng,
+    /// The next enemy's id.
+    next_id: u32,
     pub pops: Vec<Pop>,
     /// Steps a bomb still clears bullets.
     pub bomb_steps: u32,
@@ -687,6 +781,12 @@ impl Field {
             pending: Vec::new(),
             drops: Vec::new(),
             boss: None,
+            pedestals: Vec::new(),
+            items: Vec::new(),
+            stats: Stats::default(),
+            seen: 0,
+            loot: Rng::with_seed(seed ^ items::LOOT_SALT),
+            next_id: 1,
             pops: Vec::new(),
             bomb_steps: 0,
             scroll: HEIGHT,
@@ -771,6 +871,7 @@ impl Field {
         }
         self.enemies_fire();
         self.boss_act();
+        self.steer();
         let (dx, dy) = self.ship_motion(&held);
         let part = 1.0 / SUBSTEPS as f32;
         for k in 1..=SUBSTEPS {
@@ -778,7 +879,7 @@ impl Field {
             self.ship.y += dy * part;
             for shot in &mut self.shots {
                 shot.x += shot.vx * part;
-                shot.y -= SHOT_SPEED * part;
+                shot.y += shot.vy * part;
             }
             for bullet in &mut self.bullets {
                 bullet.x += bullet.vx * part;
@@ -790,6 +891,9 @@ impl Field {
             }
             for drop in &mut self.drops {
                 drop.y += ITEM_SPEED * part;
+            }
+            for pod in &mut self.pedestals {
+                pod.y = (pod.y + items::PEDESTAL_SPEED * part).min(items::PEDESTAL_Y);
             }
             event = event.max(self.collide(from));
         }
@@ -823,7 +927,6 @@ impl Field {
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
                 ship.invulnerable = INVULNERABLE_STEPS;
-                self.bombs = self.bombs.max(START_BOMBS);
             }
         }
         let mut waiting = std::mem::take(&mut self.pending);
@@ -857,7 +960,7 @@ impl Field {
             }
             Leg::Warning(steps) if steps > 1 => self.leg = Leg::Warning(steps - 1),
             Leg::Warning(_) => self.start_boss(),
-            Leg::Boss => {}
+            Leg::Boss | Leg::Salvage => {}
             Leg::Clear(steps) if steps > 1 => self.leg = Leg::Clear(steps - 1),
             Leg::Clear(_) => {
                 self.next_stage();
@@ -882,7 +985,7 @@ impl Field {
     }
 
     /// Bring in a wave; its last enemy carries `drop`.
-    pub fn spawn(&mut self, wave: Wave, drop: Option<Item>) {
+    pub fn spawn(&mut self, wave: Wave, drop: Option<Pickup>) {
         let d = self.difficulty();
         let speed = enemy_speed(d);
         let extra = extra_enemies(d);
@@ -945,6 +1048,10 @@ impl Field {
         if let Some((_, last)) = group.last_mut() {
             last.carries = drop;
         }
+        for (_, enemy) in &mut group {
+            enemy.id = self.next_id;
+            self.next_id += 1;
+        }
         for (delay, enemy) in group {
             if delay == 0 {
                 self.enemies.push(enemy);
@@ -979,21 +1086,60 @@ impl Field {
         )
     }
 
-    /// A volley when the gun is ready: `1 + 2 * level` shots fanned out.
+    /// A volley when the gun is ready: `1 + 2 * level` shots fanned out,
+    /// made as the items say ([`Field::stats`]).
     fn fire(&mut self, from: usize) {
         if self.cooldown > 0 || !self.ship.in_play() {
             return;
         }
-        self.cooldown = FIRE_COOLDOWN;
+        self.cooldown = self.stats.cooldown;
         let level = self.ship.level as i32;
         for k in -level..=level {
-            self.shots.push(Shot {
-                x: self.ship.x + k as f32 * 3.0,
-                y: self.ship.y - SHIP_H / 2.0,
-                vx: k as f32 * SPREAD_DX,
-            });
+            let at = (self.ship.x + k as f32 * 3.0, self.ship.y - SHIP_H / 2.0);
+            self.add_shot(Shot::fired(&self.stats, at, k as f32 * SPREAD_DX));
         }
         self.sound(Sound::Shot, from);
+    }
+
+    /// Put a shot on the field unless `MAX_SHOTS` are there already.
+    fn add_shot(&mut self, shot: Shot) {
+        if self.shots.len() < MAX_SHOTS {
+            self.shots.push(shot);
+        }
+    }
+
+    /// Turn every seeking shot towards the nearest target within
+    /// `HOMING_RANGE` (not the one it just hit), at most its `homing`
+    /// angle a step, keeping its speed.
+    fn steer(&mut self) {
+        let boss = self
+            .boss
+            .filter(|b| !b.entering())
+            .map(|b| (BOSS_ID, (b.x, b.y)));
+        let targets: Vec<(u32, (f32, f32))> = self
+            .enemies
+            .iter()
+            .filter(|e| e.on_screen())
+            .map(|e| (e.id, (e.x, e.y)))
+            .chain(boss)
+            .collect();
+        for shot in self.shots.iter_mut().filter(|s| s.mods.homing > 0.0) {
+            let near = targets
+                .iter()
+                .filter(|(id, _)| shot.last_hit != Some(*id))
+                .map(|&(_, at)| (distance(at, (shot.x, shot.y)), at))
+                .filter(|&(d, _)| d < HOMING_RANGE)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((_, (tx, ty))) = near else {
+                continue;
+            };
+            let heading = shot.vy.atan2(shot.vx);
+            let wanted = (ty - shot.y).atan2(tx - shot.x);
+            let off = (wanted - heading + PI).rem_euclid(TAU) - PI;
+            let turned = heading + off.clamp(-shot.mods.homing, shot.mods.homing);
+            let speed = shot.vx.hypot(shot.vy);
+            (shot.vx, shot.vy) = (speed * turned.cos(), speed * turned.sin());
+        }
     }
 
     /// Whether a gun at `from` may fire: the ship is in play and not too
@@ -1216,36 +1362,88 @@ impl Field {
                 big: true,
             });
         }
-        self.drops.push(Drop {
-            item: Item::Spread,
-            x: boss.x,
-            y: boss.y,
-        });
-        self.leg = Leg::Clear(CLEAR_STEPS);
+        if self.offer_items() {
+            self.leg = Leg::Salvage;
+        } else {
+            // Every item has been offered: a wider shot instead.
+            self.drops.push(Drop {
+                item: Pickup::Spread,
+                x: boss.x,
+                y: boss.y,
+            });
+            self.leg = Leg::Clear(CLEAR_STEPS);
+        }
         self.sound(Sound::BossDown, from);
         Event::StageClear
+    }
+
+    /// Leave up to two pods from the boss pool where the boss fell; false
+    /// when the pool is used up.
+    fn offer_items(&mut self) -> bool {
+        let middle = WIDTH / 2.0;
+        let mut offers = Vec::new();
+        for _ in 0..2 {
+            offers.extend(items::roll(&mut self.loot, &mut self.seen, Pool::Boss));
+        }
+        let xs: &[f32] = match offers.len() {
+            1 => &[middle],
+            _ => &[middle - items::PEDESTAL_GAP, middle + items::PEDESTAL_GAP],
+        };
+        for (&item, &x) in offers.iter().zip(xs) {
+            self.pedestals.push(Pedestal { item, x, y: BOSS_Y });
+        }
+        !offers.is_empty()
+    }
+
+    /// Take an item for the rest of the run: the gun changes at once.
+    pub fn take_item(&mut self, item: Item) {
+        let from = self.sounds.len();
+        self.items.push(item);
+        self.seen |= item.bit();
+        self.stats = Stats::from_items(&self.items);
+        self.sound(Sound::Item, from);
     }
 
     /// Everything that meets after a part of a step.
     fn collide(&mut self, from: usize) -> Event {
         let mut event = Event::Nothing;
+        let mut fragments = Vec::new();
         let mut i = 0;
         while i < self.shots.len() {
-            let rect = self.shots[i].rect();
-            if let Some(j) = self.enemies.iter().position(|e| e.rect().overlaps(&rect)) {
-                self.shots.remove(i);
-                self.damage(j, 1, from);
+            let shot = self.shots[i];
+            let rect = shot.rect();
+            if let Some(j) = self
+                .enemies
+                .iter()
+                .position(|e| shot.last_hit != Some(e.id) && e.rect().overlaps(&rect))
+            {
+                let id = self.enemies[j].id;
+                self.damage(j, shot.damage, from);
+                fragments.extend(shot.fragments(id));
+                if shot.mods.pierce > 0 {
+                    let shot = &mut self.shots[i];
+                    shot.mods.pierce -= 1;
+                    shot.last_hit = Some(id);
+                    i += 1;
+                } else {
+                    self.shots.remove(i);
+                }
                 continue;
             }
-            if self
-                .boss
-                .is_some_and(|b| !b.entering() && b.rect().overlaps(&rect))
+            if shot.last_hit != Some(BOSS_ID)
+                && self
+                    .boss
+                    .is_some_and(|b| !b.entering() && b.rect().overlaps(&rect))
             {
                 self.shots.remove(i);
-                event = event.max(self.hurt_boss(1, from));
+                fragments.extend(shot.fragments(BOSS_ID));
+                event = event.max(self.hurt_boss(shot.damage, from));
                 continue;
             }
             i += 1;
+        }
+        for shot in fragments {
+            self.add_shot(shot);
         }
         if !self.ship.in_play() {
             return event;
@@ -1258,6 +1456,17 @@ impl Field {
         {
             let drop = self.drops.remove(i);
             self.collect(drop.item, from);
+        }
+        if let Some(pod) = self
+            .pedestals
+            .iter()
+            .find(|p| p.stopped() && distance((p.x, p.y), ship) < items::PEDESTAL_REACH)
+        {
+            let item = pod.item;
+            self.pedestals.clear();
+            self.take_item(item);
+            self.leg = Leg::Clear(CLEAR_STEPS);
+            event = event.max(Event::ItemTaken);
         }
         if !self.vulnerable() {
             return event;
@@ -1289,18 +1498,18 @@ impl Field {
     }
 
     /// Take an item.
-    fn collect(&mut self, item: Item, from: usize) {
+    fn collect(&mut self, item: Pickup, from: usize) {
         let ship = &mut self.ship;
         let raised = match item {
-            Item::Spread if ship.level < MAX_LEVEL => {
+            Pickup::Spread if ship.level < MAX_LEVEL => {
                 ship.level += 1;
                 true
             }
-            Item::Shield if !ship.shield => {
+            Pickup::Shield if !ship.shield => {
                 ship.shield = true;
                 true
             }
-            Item::Bomb if self.bombs < MAX_BOMBS => {
+            Pickup::Bomb if self.bombs < MAX_BOMBS => {
                 self.bombs += 1;
                 true
             }
