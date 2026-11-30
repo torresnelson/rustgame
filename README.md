@@ -46,6 +46,16 @@ https://torresnelson.github.io/rustgame/
   three cannons and one more at 1500 points, with 8-bit sound. Animated
   moths, beetles and jellies march over dark hills; the shelters are
   brick walls that crumble.
+- **Garden**: a fixed shooter in a night garden. A vine worm winds down
+  through the toadstools, sideways, a row lower and turning round at each
+  edge or toadstool; a small gnome-bot in the vegetable patch at the
+  bottom shoots it up with seeds. A hit segment becomes a toadstool and
+  cuts the worm in two, the rear part growing its own head; toadstools
+  take four hits. A cricket hops through the patch eating toadstools, a
+  seed beetle drops planting new ones, and a snail poisons the ones it
+  slides over, sending the worm diving straight down. Each wave is faster
+  with more heads and new toadstool colours; lost bots restore the
+  damaged toadstools for a bonus, with 8-bit sound.
 - **Defend**: guard the six glowing domes of a moon colony from meteors
   falling on them. Pick a point in the sky and one of three launch towers
   fires an interceptor that bursts there; whatever the blast catches is
@@ -122,8 +132,9 @@ Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
 `plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
-Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
-`plans/claude/skyfire.md`) are new to this repository, with their own
+Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
+`plans/claude/skyfire.md`) and Garden (plan: `plans/claude/garden.md`)
+are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -206,6 +217,15 @@ Four in a Row) like Tetris keeps its table.
   phone hold `<` or `>` to move and FIRE to shoot, both at once; held
   sideways the move buttons sit left of the field and FIRE right of it,
   held upright all three sit under the field.
+- Garden: arrows or WASD move the bot inside the patch, space fires
+  (hold for auto-fire, one seed in the air at a time); the mouse moves
+  the bot towards the cursor within the patch and its left button fires.
+  Enter or space starts, p pauses and goes on (and starts from the ready
+  screen), m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone drag
+  anywhere: the bot moves by the finger's motion (it never jumps to the
+  finger) and fires while a finger is down; a second finger does not
+  disturb the first. Upright is the natural way to hold it.
 - Defend: a tap or click fires at that point from the nearest tower with
   interceptors left. On the keyboard the arrows move the crosshair (so
   does the mouse), Q, W (or S) and E fire from the left, centre and right
@@ -297,6 +317,7 @@ crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, 
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
+crates/garden-core   garden shooter rules: crawler on a mushroom grid, splitting, creatures, restore
 crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
@@ -348,7 +369,7 @@ target) and the browser build tools:
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, defend, dive,
-                                     # skyfire
+                                     # skyfire, garden
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
