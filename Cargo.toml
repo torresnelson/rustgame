@@ -63,9 +63,13 @@ all = { level = "warn", priority = -1 }
 # Bevy is slow without optimisations; optimise dependencies even in debug builds.
 [profile.dev]
 opt-level = 1
+# Line tables keep panic backtraces readable at a fraction of full debug info.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+# No debug info for dependencies: smaller `target` and faster linking.
+debug = false
 
 # Browser builds: small downloads over speed of compiling.
 #   cargo build --profile web-release --target wasm32-unknown-unknown
