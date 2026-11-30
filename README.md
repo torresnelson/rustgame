@@ -69,6 +69,16 @@ https://torresnelson.github.io/rustgame/
   go higher), duck under low flyers, and grab gems. The course is made
   from a seed and always clearable; one touch or one fall ends the run.
   Score is metres plus gems, with 8-bit sound.
+- **Rally**: a top-down road racer. A little red rally car drives up a
+  road that bends, narrows, widens, splits round islands and crosses
+  bridges, through countryside, desert and night stages (at night only
+  the headlights light the road). Pass slow trucks, cars that blink
+  before changing lane and racers that come fast from behind (warned at
+  the bottom edge); the grass slows you, oil makes you skid, and a
+  barrier or a car costs one of three cars. Fuel drains with distance
+  and speed, so grab the cans: an empty tank ends the run. Each stage
+  ends at a checkpoint with a bonus (more for a clean stage), and
+  traffic grows each stage up to a cap. With sound.
 - **Hopper**: hop a small creature across a busy road and a river of
   drifting logs and lily pads into the five goal slots at the top, one
   hop at a time. Cars squash it, the water drowns it, and a log carrying
@@ -119,7 +129,7 @@ Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
-`plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
+`plans/claude/runner.md`), Rally (plan: `plans/claude/rally.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
 `plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
 Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
@@ -234,6 +244,16 @@ Four in a Row) like Tetris keeps its table.
   held; swipe down to duck and up to jump. Held sideways DUCK is under
   the left thumb and JUMP under the right; held upright JUMP sits over
   DUCK under the field.
+- Rally: left/right or A/D steer, up, W or space accelerate, down or S
+  brake; enter (or the gas) starts, p pauses, goes on and starts from the
+  ready screen, m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone a finger
+  down accelerates and steers by where it is: left of the middle steers
+  left, right of it right, the middle straight (a left and a right
+  finger cancel out); a finger that lands on BRAKE brakes wherever it
+  slides. Upright, the natural way to hold it, BRAKE runs along the
+  bottom; sideways the road shows more verge and a BRAKE pad sits under
+  each thumb.
 - Hopper: arrows or WASD hop, one hop per press; enter or space starts, p
   pauses, goes on and starts from the ready screen, m turns the sound off
   and on, esc quits on the desktop (keeping a new best) and pauses in the
@@ -301,6 +321,7 @@ crates/defend-core   missile-defence rules: threats, interceptors, chain blasts,
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
+crates/rally-core    road racer rules: seeded bending road, islands, bridges, traffic, fuel, stages
 crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
@@ -347,7 +368,7 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap, arena, defend, dive,
+                                     # rally, hopper, flap, arena, defend, dive,
                                      # skyfire
     cargo test --workspace
 
