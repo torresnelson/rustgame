@@ -2,8 +2,9 @@
 //!
 //! `cargo xtask build-web [game...] [--site DIR]` builds the browser version
 //! of each game (size-optimised `web-release` profile for
-//! `wasm32-unknown-unknown`, then `wasm-bindgen`, then `wasm-opt` when it is
-//! installed) and stages a static site:
+//! `wasm32-unknown-unknown`, all games in one cargo build so their links run
+//! in parallel, then `wasm-bindgen` and `wasm-opt` when it is installed, a
+//! game per core) and stages a static site:
 //!
 //! ```text
 //! site/index.html          landing page, a card per game by genre
@@ -767,19 +768,16 @@ fn landing_page(template: &str, games: &[&Game]) -> String {
         .replace("{{SECTIONS}}", &sections.join("\n"))
 }
 
-fn build_command(game: &Game) -> Vec<String> {
-    [
-        "cargo",
-        "build",
-        "--profile",
-        PROFILE,
-        "--target",
-        TARGET,
-        "-p",
-        game.crate_name,
-    ]
-    .map(String::from)
-    .to_vec()
+/// One cargo build for every game: cargo then runs the slow single-threaded
+/// LTO link of each game in parallel instead of one game after another.
+fn build_command(games: &[&Game]) -> Vec<String> {
+    let mut command: Vec<String> = ["cargo", "build", "--profile", PROFILE, "--target", TARGET]
+        .map(String::from)
+        .to_vec();
+    for game in games {
+        command.extend(["-p".to_owned(), game.crate_name.to_owned()]);
+    }
+    command
 }
 
 /// Where cargo puts its output: `CARGO_TARGET_DIR` when set (relative to the
@@ -836,15 +834,16 @@ fn run(command: &[String], cwd: &Path) -> Result<(), String> {
         .ok_or_else(|| format!("{} failed: {status}", command[0]))
 }
 
-fn build_game(root: &Path, game: &Game, site: &Path, template: &str) -> Result<(), String> {
+/// Bind, shrink and stage one game already built by [`build_command`].
+fn package_game(
+    root: &Path,
+    target: &Path,
+    game: &Game,
+    site: &Path,
+    template: &str,
+) -> Result<(), String> {
     let out_dir = site.join(game.path);
-    if out_dir.exists() {
-        fs::remove_dir_all(&out_dir).map_err(|error| error.to_string())?;
-    }
-    fs::create_dir_all(&out_dir).map_err(|error| error.to_string())?;
-    run(&build_command(game), root)?;
-    let target = target_dir(root, std::env::var_os("CARGO_TARGET_DIR"));
-    run(&bindgen_command(&target, game, &out_dir), root)?;
+    run(&bindgen_command(target, game, &out_dir), root)?;
     // Optional size pass: an old or missing wasm-opt only costs download size.
     let wasm = out_dir.join(format!("{OUTPUT_NAME}_bg.wasm"));
     if let Err(error) = run(&optimise_command(&wasm), root) {
@@ -856,6 +855,30 @@ fn build_game(root: &Path, game: &Game, site: &Path, template: &str) -> Result<(
         .len();
     println!("{}: {:.1} MB wasm", game.path, size as f64 / 1e6);
     Ok(())
+}
+
+/// Run `task` on every game with at most `workers` at a time; the first
+/// error (in game order) wins.
+fn for_each_parallel<F>(games: &[&'static Game], workers: usize, task: F) -> Result<(), String>
+where
+    F: Fn(&'static Game) -> Result<(), String> + Sync,
+{
+    let chunk = games.len().div_ceil(workers.max(1)).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = games
+            .chunks(chunk)
+            .map(|part| scope.spawn(|| part.iter().try_for_each(|game| task(game))))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("a build thread panicked".to_owned()))
+            })
+            .collect::<Result<Vec<()>, String>>()
+            .map(|_| ())
+    })
 }
 
 /// The site folder and the games to build, from `build-web`'s arguments.
@@ -933,8 +956,20 @@ fn build_web(args: &[String]) -> Result<(), String> {
         |name: &str| fs::read_to_string(root.join("web").join(name)).map_err(|e| e.to_string());
     let (game_template, landing_template) = (read("game.html")?, read("landing.html")?);
     for game in &games {
-        build_game(&root, game, &site, &game_template)?;
+        let out_dir = site.join(game.path);
+        if out_dir.exists() {
+            fs::remove_dir_all(&out_dir).map_err(|error| error.to_string())?;
+        }
+        fs::create_dir_all(&out_dir).map_err(|error| error.to_string())?;
     }
+    if !games.is_empty() {
+        run(&build_command(&games), &root)?;
+    }
+    let target = target_dir(&root, std::env::var_os("CARGO_TARGET_DIR"));
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    for_each_parallel(&games, workers, |game| {
+        package_game(&root, &target, game, &site, &game_template)
+    })?;
     let landed: Vec<&Game> = GAMES
         .iter()
         .filter(|game| site.join(game.path).is_dir())
