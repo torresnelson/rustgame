@@ -124,9 +124,9 @@ impl Game {
         }
     }
 
-    /// The team in a side of the game shown.
-    fn team(&self, side: usize) -> usize {
-        self.ballgame.teams[side]
+    /// The club on a side of the game shown.
+    fn club(&self, side: usize) -> &Club {
+        &self.ballgame.clubs[side]
     }
 
     /// The line score: each side's runs by inning, runs and hits.
@@ -155,12 +155,12 @@ impl Game {
         centered(canvas, "H", (rx + 38, rows[0] + 3), DIM, 1);
         for side in 0..2 {
             let y = rows[side + 1];
-            let team = self.team(side);
-            let (jersey, trim) = palette::KITS[team];
+            let club = self.club(side);
+            let (jersey, trim) = palette::kit_colors(club.kit);
             fill(canvas, Rect::new(rect.x + 8, y, 4, 7), rect, jersey);
             fill(canvas, Rect::new(rect.x + 12, y, 3, 7), rect, trim);
             let you = self.phase != Phase::Ready && side == self.side;
-            let code = TEAMS[team].code;
+            let code = club.code.as_str();
             label(
                 canvas,
                 code,
@@ -257,7 +257,7 @@ impl Game {
             if g.human_fields() {
                 ("THROW", "THROW")
             } else {
-                ("", "RUN")
+                ("BACK", "RUN")
             }
         } else if g.human_fields() {
             ("PITCH", "TYPE")
@@ -339,12 +339,12 @@ impl Game {
             Phase::Playing => {
                 let batter = format!(
                     "{} BATTER {}",
-                    TEAMS[self.team(g.batting())].code,
+                    self.club(g.batting()).code,
                     g.order[g.batting()] + 1
                 );
                 match (g.in_field, g.human_fields(), g.phase) {
                     (true, true, _) => "RUN TO THE BALL, AIM AND THROW".to_string(),
-                    (true, false, _) => "B SENDS THE RUNNERS".to_string(),
+                    (true, false, _) => "B SENDS THE RUNNERS, A CALLS THEM BACK".to_string(),
                     (false, true, GamePhase::Windup) => {
                         format!("{}  AIM, THEN A   B: PITCH", g.kind.name())
                     }
@@ -439,8 +439,7 @@ impl Game {
                 fill(canvas, Rect::new(x - 1, view.y + 3, 10, 3), view, WHITE);
             }
         }
-        let home = self.team(1);
-        let (jersey, trim) = palette::KITS[home];
+        let (jersey, trim) = palette::kit_colors(self.club(1).kit);
         let wall = Rect::new(view.x, view.y + SKY_H + STANDS_H, view.w, WALL_H);
         fill(canvas, wall, view, jersey);
         fill(canvas, Rect::new(wall.x, wall.y, wall.w, 1), view, trim);
@@ -529,7 +528,7 @@ impl Game {
         // Umpire and catcher behind the plate.
         let big = Look::scaled(2);
         Sprite::new(&UMPIRE).draw_as(canvas, (cx - 14, view.y + 38), &palette::UMPIRE, big, view);
-        let catcher_kit = kit(self.team(g.fielding()));
+        let catcher_kit = kit(self.club(g.fielding()).kit);
         let catcher = Sprite::new(&CATCHER);
         catcher.draw_as(canvas, (cx - 16, plate - 36), &catcher_kit, big, view);
         let mitt = (cx as f32 - 2.0, (plate - 22) as f32);
@@ -589,7 +588,7 @@ impl Game {
     /// The batter: body, face, hands and the bat at its swing.
     fn draw_batter(&self, canvas: &mut Canvas, view: Rect) {
         let g = &self.ballgame;
-        let team = self.team(g.batting());
+        let team = self.club(g.batting()).kit;
         let skin = palette::SKINS[g.order[g.batting()] as usize % palette::SKINS.len()];
         let shift = (g.batter.at.x * K_FAR * 0.6) as i32;
         let left = view.x + view.w / 2 + 20 + shift;
@@ -623,7 +622,7 @@ impl Game {
     /// up, coming over and following through.
     fn draw_pitcher(&self, canvas: &mut Canvas, view: Rect) {
         let g = &self.ballgame;
-        let team = self.team(g.fielding());
+        let team = self.club(g.fielding()).kit;
         let big = Look::scaled(3);
         let left = view.x + view.w / 2 - 32;
         let top = view.y + 148;
@@ -653,7 +652,7 @@ impl Game {
         };
         let (dx, dy) = (angle.to_radians().cos(), angle.to_radians().sin());
         let hand = (shoulder.0 + dx * 26.0, shoulder.1 + dy * 26.0);
-        let (jersey, _) = palette::KITS[team];
+        let (jersey, _) = palette::kit_colors(team);
         fill_capsule(canvas, shoulder, hand, 6.0, BLACK);
         fill_capsule(canvas, shoulder, hand, 4.5, jersey);
         fill_disc(canvas, hand, 4.5, palette::SKINS[1][1]);
@@ -669,7 +668,7 @@ impl Game {
         let top = HOME_AT.1 - (FENCE * FIELD_SCALE) as i32;
         let stands = Rect::new(view.x, view.y, view.w, view.h - top / 2);
         self.draw_crowd(canvas, stands, view, colors, 3);
-        let wall = palette::KITS[g.teams[1]].0;
+        let wall = palette::kit_colors(g.clubs[1].kit).0;
         for y in 0..view.h {
             let mut run_start = 0;
             let mut run_color = field_color(colors, wall, 0, y);
@@ -711,8 +710,8 @@ impl Game {
             let (x, y) = field_to_view(view, base_pos(b));
             ring(canvas, (x, y), 6, 1, GOLD, view);
         }
-        let fielding = kit(self.team(g.fielding()));
-        let batting = kit(self.team(g.batting()));
+        let fielding = kit(self.club(g.fielding()).kit);
+        let batting = kit(self.club(g.batting()).kit);
         let run = frame(self.steps, 6, 2);
         let active = field.active();
         for (i, &at) in field.fielders.iter().enumerate() {
@@ -862,10 +861,10 @@ impl Game {
         };
         let score = format!(
             "{} {} - {} {}",
-            TEAMS[self.team(0)].code,
+            self.club(0).code,
             g.score(0),
             g.score(1),
-            TEAMS[self.team(1)].code
+            self.club(1).code
         );
         let season = self.season_line();
         let best = format!("NEW BEST: {} WINS", self.best);
@@ -954,7 +953,7 @@ impl Game {
         for (row, team, tag) in [(80, self.you, "YOU"), (112, rival, "CPU")] {
             let y = view.y + row;
             label(canvas, tag, (view.x + 50, y + 2), DIM, 1);
-            let (jersey, trim) = palette::KITS[team];
+            let (jersey, trim) = palette::kit_colors(TEAMS[team].kit);
             fill(canvas, Rect::new(view.x + 50, y + 12, 8, 10), view, jersey);
             fill(canvas, Rect::new(view.x + 58, y + 12, 6, 10), view, trim);
             let name = TEAMS[team].full_name();

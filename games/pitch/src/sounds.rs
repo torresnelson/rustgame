@@ -111,6 +111,33 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(SQUARE, (1047.0, 1047.0), 0.2, (0.25, 0.0)),
             ]),
         ),
+        // A dull clunk and a sagging blip: a fielder boots it.
+        (
+            "error",
+            render(&[
+                note(Wave::Noise, (450.0, 200.0), 0.05, (0.35, 0.1)),
+                note(PULSE, (233.0, 175.0), 0.14, (0.25, 0.0)),
+            ]),
+        ),
+        // A falling whistle and a thump on the backstop: a wild pitch or
+        // a passed ball.
+        (
+            "wild",
+            render(&[
+                note(Wave::Triangle, (1400.0, 500.0), 0.16, (0.3, 0.2)),
+                note(Wave::Noise, (600.0, 200.0), 0.06, (0.35, 0.0)),
+            ]),
+        ),
+        // A short organ call, three notes up: a new pitcher or a pinch
+        // hitter.
+        (
+            "change",
+            render(&[
+                note(SQUARE, (392.0, 392.0), 0.07, (0.2, 0.2)),
+                note(SQUARE, (494.0, 494.0), 0.07, (0.2, 0.2)),
+                note(SQUARE, (587.0, 587.0), 0.16, (0.2, 0.0)),
+            ]),
+        ),
         // Two notes: a new half inning.
         (
             "half",

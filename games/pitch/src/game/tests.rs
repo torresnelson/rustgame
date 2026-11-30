@@ -109,7 +109,12 @@ fn the_ready_screen_picks_the_mode_and_the_teams() {
         press(&mut game, &layout, ONE, menu_button(&layout, "you-"));
         assert_eq!(game.phase, Phase::Ready);
         key(&mut game, Key::Enter);
-        assert_eq!(game.ballgame.teams, [game.you, game.rival], "you bat first");
+        let codes = game.ballgame.clubs.clone().map(|c| c.code);
+        assert_eq!(
+            codes,
+            [TEAMS[game.you].code, TEAMS[game.rival].code],
+            "you bat first"
+        );
     }
 }
 
@@ -279,7 +284,8 @@ fn a_season_game_counts_and_saves_the_season_and_best() {
     key(&mut again, Key::Enter);
     assert_eq!(again.rival, season.schedule[1]);
     assert_eq!(again.side, 1, "home and away in turn");
-    assert_eq!(again.ballgame.teams, [season.schedule[1], you]);
+    let codes = again.ballgame.clubs.clone().map(|c| c.code);
+    assert_eq!(codes, [TEAMS[season.schedule[1]].code, TEAMS[you].code]);
     // N starts a new one.
     again.phase = Phase::Ready;
     assert_eq!(key(&mut again, Key::New), Outcome::Save);
@@ -325,22 +331,7 @@ fn the_sound_key_turns_sound_off_and_on() {
 fn every_sound_the_game_plays_exists_and_is_audible() {
     let sounds = crate::sounds::sounds();
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
-    let table = [
-        Sound::Pitch,
-        Sound::Crack,
-        Sound::Foul,
-        Sound::Glove,
-        Sound::Strike,
-        Sound::Ball,
-        Sound::Out,
-        Sound::Safe,
-        Sound::Throw,
-        Sound::Fence,
-        Sound::Run,
-        Sound::HomeRun,
-        Sound::BigPlay,
-    ];
-    let played = table.map(sound_name);
+    let played = Sound::ALL.map(sound_name);
     let ui = ["start", "pause", "resume", "half", "win", "lose", "click"];
     for name in played.iter().chain(&ui) {
         assert!(names.contains(name), "no sound called {name}");
@@ -637,10 +628,18 @@ fn every_sprite_has_three_colours_and_clear() {
 
 #[test]
 fn every_team_wears_its_own_two_colours() {
-    for (i, kit) in palette::KITS.iter().enumerate() {
-        assert_ne!(kit.0, kit.1, "{}", TEAMS[i].code);
-        for other in &palette::KITS[i + 1..] {
-            assert_ne!(kit, other, "{} shares a kit", TEAMS[i].code);
+    let names: Vec<&str> = palette::KIT_COLORS.iter().map(|c| c.0).collect();
+    assert_eq!(names, pitch_core::teams::COLORS, "kit colours by name");
+    for (i, team) in TEAMS.iter().enumerate() {
+        let kit = palette::kit_colors(team.kit);
+        assert_ne!(kit.0, kit.1, "{}", team.code);
+        for other in &TEAMS[i + 1..] {
+            assert_ne!(
+                kit,
+                palette::kit_colors(other.kit),
+                "{} shares a kit",
+                team.code
+            );
         }
     }
 }
@@ -696,7 +695,8 @@ fn every_text_on_screen_is_in_the_font() {
         "YOU BAT FIRST. THREE INNINGS.",
         "1 QUICK GAME  2 SEASON  ENTER PLAY",
         "RUN TO THE BALL, AIM AND THROW",
-        "B SENDS THE RUNNERS",
+        "B SENDS THE RUNNERS, A CALLS THEM BACK",
+        "BACK",
         "STEER IT WITH THE STICK!",
         "SWING!",
         "STICK",
@@ -733,22 +733,7 @@ fn every_text_on_screen_is_in_the_font() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    for call in [
-        Call::Ball,
-        Call::Strike,
-        Call::Foul,
-        Call::StrikeOut,
-        Call::Walk,
-        Call::Out,
-        Call::DoublePlay,
-        Call::TriplePlay,
-        Call::Single,
-        Call::Double,
-        Call::Triple,
-        Call::HomeRun,
-        Call::GrandSlam,
-        Call::Safe,
-    ] {
+    for call in Call::ALL {
         texts.push(call_text(call).to_string());
     }
     for team in TEAMS {

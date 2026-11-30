@@ -6,9 +6,16 @@
 //! the release point towards the plate, `x` feet across (positive to
 //! the screen's right, the third-base side) and `y` feet above the
 //! ground. A pitch is aimed at a point over the plate and arrives there
-//! after exactly [`PitchKind::steps`] steps unless aftertouch moves it.
+//! after exactly [`Pitch::total`] steps unless aftertouch moves it.
+//!
+//! Ratings shape the duel ([`Arm`], [`Bat`]): velocity shortens a
+//! pitch's flight, break bends it more, control keeps it near the spot
+//! aimed at; contact widens the batter's timing window and power sends
+//! the ball further. A pitcher tires with his pitch count ([`fatigue`]),
+//! losing velocity, break and control.
 
 use crate::V2;
+use crate::roster::{LEVEL_AVG, LEVEL_MAX, LEVEL_MIN};
 
 /// From the release point to the front of the plate.
 pub const PLATE_D: f32 = 55.0;
@@ -38,8 +45,31 @@ pub const SWING_TO_CONTACT: i32 = 8;
 /// A swing lasts this many steps.
 pub const SWING_STEPS: u32 = 20;
 /// The bat meets the ball when it is at most this many steps early or
-/// late.
+/// late, for an average contact hitter ([`Bat::of`]: 3 to 7 steps from
+/// contact 1 to 9).
 pub const CONTACT_WINDOW: i32 = 5;
+/// Each power level above or below average adds or takes this part of
+/// the exit speed above [`MIN_EXIT`].
+pub const POWER_PER_LEVEL: f32 = 0.03;
+/// Each velocity level above average cuts this part of a pitch's flight
+/// time (a level 9 fastball arrives in 35 steps, a level 1 one in 45).
+pub const VELOCITY_PER_LEVEL: f32 = 0.03;
+/// Each break level above average adds this part of the pitch's bend.
+pub const BREAK_PER_LEVEL: f32 = 0.1;
+/// A pitch misses the spot aimed at by up to this many feet at control
+/// 1, nothing at control 9.
+pub const WILD_SCATTER: f32 = 0.6;
+/// A pitcher throws this many pitches fresh, plus [`FRESH_PER_LEVEL`]
+/// per stamina level (40 at stamina 5), then tires over [`TIRE_SPAN`]
+/// more pitches.
+pub const FRESH_PITCHES: u32 = 10;
+pub const FRESH_PER_LEVEL: u32 = 6;
+pub const TIRE_SPAN: u32 = 30;
+/// Fully tired, a pitcher loses this many levels of velocity, break and
+/// control.
+pub const TIRED_VELOCITY: f32 = 4.0;
+pub const TIRED_BREAK: f32 = 2.0;
+pub const TIRED_CONTROL: f32 = 5.0;
 /// The bat meets balls this far either side of its sweet spot.
 pub const REACH_X: f32 = 0.9;
 /// And this far above or below it.
@@ -93,18 +123,14 @@ impl PitchKind {
         }
     }
 
-    /// Steps from the hand to the plate: 0.67, 0.83 and 1 s.
+    /// Steps from the hand to the plate for an average arm: 0.67, 0.83
+    /// and 1 s.
     pub fn steps(self) -> u32 {
         match self {
             PitchKind::Fast => 40,
             PitchKind::Curve => 50,
             PitchKind::Change => 60,
         }
-    }
-
-    /// Feet towards the plate per step.
-    pub fn speed(self) -> f32 {
-        PLATE_D / self.steps() as f32
     }
 
     /// The pitch's own pull (x, y) in ft/step^2: its break.
@@ -131,10 +157,63 @@ pub fn in_zone(at: V2) -> bool {
     at.x.abs() <= ZONE_HALF_W && (ZONE_LOW..=ZONE_HIGH).contains(&at.y)
 }
 
+/// A pitcher's arm as it is now: velocity, break and control levels
+/// (fractions, after fatigue).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arm {
+    pub velocity: f32,
+    pub bend: f32,
+    pub control: f32,
+}
+
+impl Arm {
+    /// An average, fresh arm.
+    pub const AVERAGE: Arm = Arm {
+        velocity: LEVEL_AVG as f32,
+        bend: LEVEL_AVG as f32,
+        control: LEVEL_AVG as f32,
+    };
+
+    /// A pitcher with ratings `levels` (velocity, break, control,
+    /// stamina) and `fatigue` from 0 (fresh) to 1 (spent).
+    pub fn of(levels: [u8; 4], fatigue: f32) -> Arm {
+        let low = f32::from(LEVEL_MIN);
+        let f = fatigue.clamp(0.0, 1.0);
+        Arm {
+            velocity: (f32::from(levels[0]) - TIRED_VELOCITY * f).max(low),
+            bend: (f32::from(levels[1]) - TIRED_BREAK * f).max(low),
+            control: (f32::from(levels[2]) - TIRED_CONTROL * f).max(low),
+        }
+    }
+
+    /// Steps a `kind` pitch takes to the plate from this arm.
+    pub fn steps(&self, kind: PitchKind) -> u32 {
+        let scale = 1.0 - (self.velocity - f32::from(LEVEL_AVG)) * VELOCITY_PER_LEVEL;
+        (kind.steps() as f32 * scale).round().max(1.0) as u32
+    }
+
+    /// How far (feet) a pitch may miss the spot aimed at.
+    pub fn scatter(&self) -> f32 {
+        let span = f32::from(LEVEL_MAX - LEVEL_MIN);
+        WILD_SCATTER * ((f32::from(LEVEL_MAX) - self.control) / span).clamp(0.0, 1.0)
+    }
+}
+
+/// How tired a pitcher with `stamina` is after `pitches`: 0 fresh, 1
+/// spent.
+pub fn fatigue(stamina: u8, pitches: u32) -> f32 {
+    let fresh = FRESH_PITCHES + FRESH_PER_LEVEL * u32::from(stamina);
+    (pitches.saturating_sub(fresh) as f32 / TIRE_SPAN as f32).min(1.0)
+}
+
 /// A pitch on its way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pitch {
     pub kind: PitchKind,
+    /// Steps from the hand to the plate (the arm's velocity).
+    pub total: u32,
+    /// Its pull (x, y) in ft/step^2: the kind's break times the arm's.
+    pub accel: V2,
     /// Where it was aimed over the plate.
     pub target: V2,
     /// Feet flown towards the plate.
@@ -147,15 +226,26 @@ pub struct Pitch {
 }
 
 impl Pitch {
-    /// A pitch leaving the hand aimed to cross the plate at `target`:
-    /// the starting speed allows for the pitch's break over its steps
-    /// (`p_n = p_0 + n v_0 + a n (n + 1) / 2` for the step used here).
+    /// A pitch from an average arm, aimed to cross the plate at `target`.
     pub fn thrown(kind: PitchKind, target: V2) -> Pitch {
-        let n = kind.steps() as f32;
-        let pull = kind.accel() * (n * (n + 1.0) / 2.0);
+        Pitch::thrown_by(kind, target, Arm::AVERAGE)
+    }
+
+    /// A pitch by `arm` leaving the hand aimed to cross the plate at
+    /// `target`: the starting speed allows for the pitch's break over
+    /// its steps (`p_n = p_0 + n v_0 + a n (n + 1) / 2` for the step used
+    /// here).
+    pub fn thrown_by(kind: PitchKind, target: V2, arm: Arm) -> Pitch {
+        let total = arm.steps(kind);
+        let n = total as f32;
+        let bend = (1.0 + (arm.bend - f32::from(LEVEL_AVG)) * BREAK_PER_LEVEL).max(0.2);
+        let accel = kind.accel() * bend;
+        let pull = accel * (n * (n + 1.0) / 2.0);
         let vel = (target - RELEASE - pull) * (1.0 / n);
         Pitch {
             kind,
+            total,
+            accel,
             target,
             d: 0.0,
             pos: RELEASE,
@@ -166,18 +256,18 @@ impl Pitch {
 
     /// How far it has flown, 0 at the hand and 1 at the plate.
     pub fn progress(&self) -> f32 {
-        self.steps as f32 / self.kind.steps() as f32
+        self.steps as f32 / self.total as f32
     }
 
     /// Whether it has reached the plate.
     pub fn arrived(&self) -> bool {
-        self.steps >= self.kind.steps()
+        self.steps >= self.total
     }
 
     /// One step, with the pitcher's stick `steer` (each part -1 to 1)
     /// as aftertouch while it still works. True when it reaches the plate.
     pub fn step(&mut self, steer: V2) -> bool {
-        let mut accel = self.kind.accel();
+        let mut accel = self.accel;
         if self.progress() < AFTERTOUCH_UNTIL {
             let steer = steer.clamped(1.0);
             accel += V2::new(steer.x, steer.y * AFTERTOUCH_DROP) * AFTERTOUCH;
@@ -185,7 +275,7 @@ impl Pitch {
         self.vel += accel;
         self.pos += self.vel;
         self.steps += 1;
-        self.d = self.kind.speed() * self.steps as f32;
+        self.d = PLATE_D * self.progress();
         self.arrived()
     }
 
@@ -266,20 +356,52 @@ pub struct Hit {
     pub power: f32,
 }
 
-/// What a swing `timing` steps early (late if negative) does to a ball
-/// crossing at `ball` with the sweet spot at `bat`: nothing (a miss) or
-/// a hit. Timing sets the direction and much of the power; where the
-/// ball meets the bat sets the rest of the power and the launch angle.
+/// A batter's skill with the bat, from his contact and power ratings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bat {
+    /// Steps early or late the bat still meets the ball.
+    pub window: i32,
+    /// Scales the exit speed above [`MIN_EXIT`].
+    pub power: f32,
+}
+
+impl Bat {
+    /// An average batter.
+    pub const AVERAGE: Bat = Bat {
+        window: CONTACT_WINDOW,
+        power: 1.0,
+    };
+
+    /// A batter with `contact` and `power` levels: the window grows a
+    /// step every two contact levels (3 at 1, 7 at 9).
+    pub fn of(contact: u8, power: u8) -> Bat {
+        Bat {
+            window: CONTACT_WINDOW + (i32::from(contact) - i32::from(LEVEL_AVG)) / 2,
+            power: 1.0 + (f32::from(power) - f32::from(LEVEL_AVG)) * POWER_PER_LEVEL,
+        }
+    }
+}
+
+/// What an average batter's swing does: see [`contact_by`].
 pub fn contact(timing: i32, ball: V2, bat: V2) -> Option<Hit> {
+    contact_by(timing, ball, bat, Bat::AVERAGE)
+}
+
+/// What a swing `timing` steps early (late if negative) by a batter
+/// with `skill` does to a ball crossing at `ball` with the sweet spot at
+/// `bat`: nothing (a miss) or a hit. Timing sets the direction and much
+/// of the power; where the ball meets the bat sets the rest of the power
+/// and the launch angle.
+pub fn contact_by(timing: i32, ball: V2, bat: V2, skill: Bat) -> Option<Hit> {
     let off = ball - bat;
-    if timing.abs() > CONTACT_WINDOW || off.x.abs() > REACH_X || off.y.abs() > REACH_Y {
+    if timing.abs() > skill.window || off.x.abs() > REACH_X || off.y.abs() > REACH_Y {
         return None;
     }
-    let t = timing as f32 / CONTACT_WINDOW as f32;
+    let t = timing as f32 / skill.window as f32;
     let l = off.x / REACH_X;
     let v = off.y / REACH_Y;
     let power = (1.0 - 0.55 * t * t) * (1.0 - 0.8 * l * l) * (1.0 - 0.4 * v * v);
-    let speed = MIN_EXIT + (MAX_EXIT - MIN_EXIT) * power * power;
+    let speed = MIN_EXIT + (MAX_EXIT - MIN_EXIT) * power * power * skill.power;
     let launch = LAUNCH_BASE + v * LAUNCH_SPREAD - l.abs() * 0.1;
     let spray = t * SPRAY_TIMING + l * SPRAY_REACH;
     Some(Hit {
