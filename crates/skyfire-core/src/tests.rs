@@ -529,6 +529,10 @@ fn per_part_motion_is_well_under_the_thinnest_contact() {
     assert!(shot < (items::SHOT_H_MIN + dart_h) / 2.0, "{shot}");
     assert!(sideways < (items::SHOT_W_MIN + dart_w) / 2.0, "{sideways}");
     assert!(ship < (SHIP_HIT + BULLET_R), "{ship}");
+    // The fastest ship the items make, with the smallest core.
+    let fastest = (items::DRAG_MAX * 2f32.sqrt() + BULLET_SPEED_MAX) / part;
+    assert!(fastest < items::HIT_MIN + BULLET_R, "{fastest}");
+    const { assert!(items::SPEED_MAX <= items::DRAG_MAX) };
 }
 
 #[test]
@@ -661,8 +665,18 @@ fn the_scripts_are_well_formed() {
             );
             let drops: Vec<Pickup> = script.iter().filter_map(|c| c.drop).collect();
             assert_eq!(drops, stages::DROPS, "{at}: each drop on its own wave");
+            let freighters = script
+                .iter()
+                .filter(|c| matches!(c.wave, Wave::Freighter { .. }))
+                .count();
+            assert!(freighters <= 1, "{at}: {freighters} freighters");
             let xs = script.iter().flat_map(|c| match c.wave {
                 Wave::Column { x, .. } | Wave::Vee { x, .. } | Wave::Gunship { x } => vec![x],
+                Wave::Freighter { x } => {
+                    let half = Kind::Freighter.size().0 / 2.0;
+                    assert!((half..=WIDTH - half).contains(&x), "{at}: freighter {x}");
+                    vec![x]
+                }
                 Wave::Turrets(guns) => guns.xs().to_vec(),
                 Wave::Sweep { y, .. } => {
                     let half = Kind::Sweeper.size().1 / 2.0;
@@ -686,14 +700,21 @@ fn the_scripts_are_well_formed() {
             }
         }
     }
-    for kind in [Kind::Dart, Kind::Sweeper, Kind::Gunship, Kind::Turret] {
+    let all = [
+        Kind::Dart,
+        Kind::Sweeper,
+        Kind::Gunship,
+        Kind::Turret,
+        Kind::Freighter,
+    ];
+    for kind in all {
         assert!(kinds.contains(&kind), "no {kind:?}");
     }
 }
 
 #[test]
 fn every_block_comes_in_at_its_difficulty() {
-    for (stage, blocks) in [(1, 10), (3, 13)] {
+    for (stage, blocks) in [(1, 11), (3, 14)] {
         let names: std::collections::HashSet<&str> = (1..=30)
             .flat_map(|seed| stages::plan(stage, &mut plan_rng(seed, stage)))
             .map(|p| p.block.name)
@@ -777,7 +798,10 @@ fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
     // It leaves two pods to choose from, and the stage waits for a pick.
     assert_eq!(field.leg, Leg::Salvage);
     assert_eq!(field.pedestals.len(), 2);
-    assert!(field.drops.is_empty());
+    // Only its scrap drops.
+    let scrap = field.drops.iter().filter(|d| d.item == Pickup::Scrap);
+    assert_eq!(scrap.count() as u32, BOSS_SCRAP);
+    assert_eq!(field.drops.len() as u32, BOSS_SCRAP);
 }
 
 #[test]
@@ -1140,7 +1164,7 @@ fn a_ship_that_never_moves_does_not_last_at_the_hardest() {
 
 // Items.
 
-/// Every order of `items` (all of them for up to six).
+/// Every order of `items`.
 fn orders(items: &[Item]) -> Vec<Vec<Item>> {
     if items.len() <= 1 {
         return vec![items.to_vec()];
@@ -1159,12 +1183,24 @@ fn orders(items: &[Item]) -> Vec<Vec<Item>> {
 
 #[test]
 fn the_same_items_make_the_same_gun_in_any_order() {
-    let all = orders(&Item::ALL);
+    // Every order of the first six passives ...
+    let first = &Item::PASSIVES[..6];
+    let all = orders(first);
     assert_eq!(all.len(), 720);
-    let gun = Stats::from_items(&Item::ALL);
+    let gun = Stats::from_items(first);
     for order in all {
         assert_eq!(Stats::from_items(&order), gun, "{order:?}");
     }
+    // ... and seeded shuffles of all of them.
+    let gun = Stats::from_items(&Item::PASSIVES);
+    let mut rng = Rng::with_seed(9);
+    for _ in 0..50 {
+        let mut order = Item::PASSIVES.to_vec();
+        rng.shuffle(&mut order);
+        assert_eq!(Stats::from_items(&order), gun, "{order:?}");
+    }
+    // Actives change no stats.
+    assert_eq!(Stats::from_items(&Item::ACTIVES), Stats::default());
 }
 
 #[test]
@@ -1199,6 +1235,14 @@ fn no_pile_of_items_breaks_the_guns_limits() {
     let pile: Vec<Item> = Item::ALL.iter().flat_map(|&i| [i; 10]).collect();
     for items in [&pile[..], &Item::ALL[..], &[]] {
         let gun = Stats::from_items(items);
+        assert!((items::HIT_MIN..=items::HIT_MAX).contains(&gun.hit));
+        assert!((items::SPEED_MIN..=items::SPEED_MAX).contains(&gun.speed));
+        assert!(gun.drag <= items::DRAG_MAX);
+        assert!(gun.wings < items::MAX_VOLLEY);
+        assert!(gun.drones <= items::DRONES_MAX);
+        assert!((1..=items::CHARGE_GAIN_MAX).contains(&gun.charge_gain));
+        assert!(gun.grace <= items::GRACE_MAX);
+        assert!(gun.scrap_bonus <= items::SCRAP_BONUS_MAX);
         assert!((items::DAMAGE_MIN..=items::DAMAGE_MAX).contains(&gun.damage));
         assert!((items::COOLDOWN_MIN..=items::COOLDOWN_MAX).contains(&gun.cooldown));
         assert!((items::SHOT_SPEED_MIN..=items::SHOT_SPEED_MAX).contains(&gun.shot_speed));
@@ -1221,7 +1265,10 @@ fn every_item_has_a_short_name_a_flavour_line_and_a_pool() {
         assert!(!info.name.is_empty() && info.name.len() <= items::NAME_MAX);
         assert!(!info.flavour.is_empty() && info.flavour.len() <= items::FLAVOUR_MAX);
         assert!((1..=3).contains(&info.quality), "{item:?}");
-        assert!(info.pools.contains(&Pool::Boss));
+        assert!(!info.pools.is_empty(), "{item:?}");
+        let active = matches!(info.slot, Slot::Active { .. });
+        assert_eq!(active, Item::ACTIVES.contains(&item), "{item:?}");
+        assert_eq!(item.kept(), Item::PASSIVES.contains(&item), "{item:?}");
         assert!(!names.contains(&info.name));
         names.push(info.name);
     }
@@ -1481,7 +1528,19 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
     sorted.sort();
     sorted.dedup();
     assert_eq!(sorted.len(), offered.len(), "{offered:?}");
-    assert_eq!(sorted, Item::ALL);
+    // The stage's cargo was drawn first: put it back to see them all.
+    let mut field = Field::new(5);
+    field.seen = 0;
+    let mut offered = Vec::new();
+    while field.offer_items() {
+        offered.extend(field.pedestals.drain(..).map(|p| p.item));
+    }
+    offered.sort();
+    let boss: Vec<Item> = Item::ALL
+        .into_iter()
+        .filter(|i| i.info().pools.contains(&Pool::Boss))
+        .collect();
+    assert_eq!(offered, boss);
     // With every item offered, the boss drops a wider shot instead.
     let mut field = Field::new(5);
     field.seen = Item::ALL.iter().fold(0, |set, i| set | i.bit());
@@ -1516,11 +1575,646 @@ fn the_same_seed_with_the_same_items_plays_the_same_game() {
                 fire: true,
                 ..NOTHING
             };
+            // Every active in turn, fired as soon as it is taken.
+            if i % 150 == 0 {
+                field.take_item(Item::ACTIVES[(i / 150) as usize % 5]);
+                field.use_active();
+            }
             field.step(held);
             let shots: f32 = field.shots.iter().map(|s| s.x + s.y).sum();
-            log.push((field.score, field.lives, field.shots.len(), shots.to_bits()));
+            let drops: f32 = field.drops.iter().map(|d| d.x + d.y).sum();
+            log.push((
+                (field.score, field.lives, field.scrap, field.charge),
+                (field.shots.len(), shots.to_bits(), drops.to_bits()),
+            ));
         }
         log
     };
     assert_eq!(play(), play());
+}
+
+// Actives.
+
+/// Shoot down an enemy of `kind` with id `id` where it stands.
+fn kill(field: &mut Field, kind: Kind, id: u32) {
+    field.enemies.push(tagged(kind, id, 40.0, 60.0));
+    let last = field.enemies.len() - 1;
+    assert!(field.damage(last, u32::MAX, 0));
+}
+
+fn count(sounds: &[Sound], sound: Sound) -> usize {
+    sounds.iter().filter(|&&s| s == sound).count()
+}
+
+#[test]
+fn an_active_needs_full_charge_and_kills_charge_it() {
+    let mut field = empty();
+    assert!(!field.use_active(), "none held");
+    field.take_item(Item::MissileRack);
+    assert_eq!((field.active, field.charge), (Some(Item::MissileRack), 5));
+    assert!(field.items.is_empty(), "actives are not passives");
+    field.charge = 0;
+    assert!(!field.use_active(), "not charged");
+    for id in 1..=5 {
+        assert!(!field.use_active());
+        kill(&mut field, Kind::Dart, id);
+    }
+    assert_eq!(field.charge, 5);
+    field.shots.clear();
+    field.take_sounds();
+    assert!(field.use_active());
+    assert_eq!(field.charge, 0);
+    assert!(field.take_sounds().contains(&Sound::Active));
+    assert_eq!(field.shots.len() as u32, MISSILES);
+    // Overclock: two a kill.
+    field.take_item(Item::Overclock);
+    kill(&mut field, Kind::Dart, 6);
+    assert_eq!(field.charge, 2);
+    // No ship, no active.
+    field.charge = 5;
+    field.ship.respawn = 10;
+    assert!(!field.use_active());
+}
+
+#[test]
+fn a_sector_clear_fills_the_charge() {
+    let mut field = empty();
+    field.take_item(Item::Lance);
+    field.charge = 1;
+    field.start_boss();
+    let boss = field.boss.as_mut().unwrap();
+    boss.y = BOSS_Y;
+    boss.hp = 1;
+    field.take_sounds();
+    assert!(field.bomb());
+    assert!(field.boss.is_none());
+    assert_eq!(field.charge, 8);
+    assert!(field.take_sounds().contains(&Sound::Charged));
+}
+
+#[test]
+fn the_charged_sound_plays_once() {
+    let mut field = empty();
+    field.take_item(Item::PulseWave);
+    field.charge = 0;
+    field.take_sounds();
+    for id in 1..=12 {
+        kill(&mut field, Kind::Dart, id);
+    }
+    assert_eq!(field.charge, 6);
+    assert_eq!(count(&field.take_sounds(), Sound::Charged), 1);
+}
+
+#[test]
+fn taking_a_second_active_leaves_the_first_in_a_pod_that_can_be_taken_back() {
+    let mut field = empty();
+    field.take_item(Item::PulseWave);
+    field.charge = 0;
+    let pod = Pedestal {
+        armed: true,
+        ..Pedestal::new(Item::Lance, 60.0, items::PEDESTAL_Y + 30.0, 99)
+    };
+    field.pedestals.push(pod);
+    (field.ship.x, field.ship.y) = (pod.x, pod.y);
+    assert_eq!(field.step(NOTHING), Event::ItemTaken);
+    assert_eq!(field.taken, Some(Item::Lance));
+    assert_eq!((field.active, field.charge), (Some(Item::Lance), 8));
+    // The pulse wave waits in a pod where the ship was, not armed yet.
+    assert_eq!(field.pedestals.len(), 1);
+    let left = field.pedestals[0];
+    assert_eq!((left.item, left.armed), (Item::PulseWave, false));
+    run(&mut field, NOTHING, 30);
+    assert_eq!(field.active, Some(Item::Lance), "not taken straight back");
+    assert_eq!(field.leg, Leg::Boss, "the stage goes on as it was");
+    // Fly off and back: it swaps again.
+    field.ship.x = left.x + 40.0;
+    field.step(NOTHING);
+    assert!(field.pedestals[0].armed);
+    (field.ship.x, field.ship.y) = (left.x, left.y);
+    assert_eq!(field.step(NOTHING), Event::ItemTaken);
+    assert_eq!(field.active, Some(Item::PulseWave));
+    assert_eq!(field.pedestals[0].item, Item::Lance);
+}
+
+#[test]
+fn a_pulse_clears_bullets_within_70_and_hurts_in_range_only() {
+    let mut field = empty();
+    field.take_item(Item::PulseWave);
+    let (x, y) = field.ship.pos();
+    field
+        .bullets
+        .extend([bullet_at(x, y - 65.0), bullet_at(x, y - 90.0)]);
+    field.enemies.extend([
+        tagged(Kind::Gunship, 1, x, y - 70.0),
+        tagged(Kind::Gunship, 2, x, y - 120.0),
+    ]);
+    assert!(field.use_active());
+    assert_eq!(field.bullets, [bullet_at(x, y - 90.0)]);
+    let hp: Vec<u32> = field.enemies.iter().map(|e| e.hp).collect();
+    let full = Kind::Gunship.hp();
+    assert_eq!(hp, [full - PULSE_DAMAGE, full]);
+    assert_eq!(field.pulse, Some((x, y, PULSE_STEPS)));
+    run(&mut field, NOTHING, PULSE_STEPS);
+    assert_eq!(field.pulse, None);
+}
+
+#[test]
+fn dilation_halves_enemy_and_bullet_motion_for_180_steps_and_turrets_stay_on_the_hull() {
+    let mut field = empty();
+    field.take_item(Item::Dilator);
+    let dart = Enemy::new(Kind::Dart, (40.0, 20.0), Path::Line { vx: 0.0, vy: 0.5 });
+    let turret = Enemy::new(
+        Kind::Turret,
+        (200.0, -40.0),
+        Path::Line {
+            vx: 0.0,
+            vy: SCROLL_SPEED,
+        },
+    );
+    field.enemies.extend([dart, turret]);
+    field.bullets.push(Bullet {
+        vy: 1.0,
+        ..bullet_at(200.0, 150.0)
+    });
+    assert!(field.use_active());
+    run(&mut field, NOTHING, DILATE_STEPS);
+    assert_eq!(field.dilate, 0);
+    // Half the way: the dart flew 90 steps' worth, the bullet 90 px.
+    assert!((field.enemies[0].y - (20.0 + 0.5 * 90.0)).abs() < 1e-3);
+    assert_eq!(field.enemies[0].age, 90);
+    assert!((field.bullets[0].y - 240.0).abs() < 1e-3);
+    // The turret rides the hull at the scroll's speed all along.
+    let ridden = -40.0 + SCROLL_SPEED * DILATE_STEPS as f32;
+    assert!((field.enemies[1].y - ridden).abs() < 1e-3);
+    // Then full speed again.
+    field.step(NOTHING);
+    assert!((field.enemies[0].y - (20.0 + 0.5 * 91.0)).abs() < 1e-3);
+    assert!((field.bullets[0].y - 241.0).abs() < 1e-3);
+}
+
+#[test]
+fn dilated_guns_fire_half_as_often() {
+    // Bullets from a hovering gunship over 200 steps.
+    let volleys = |dilated: bool| {
+        let mut field = empty();
+        field.ship.invulnerable = u32::MAX;
+        field.spawn(Wave::Gunship { x: 60.0 }, None);
+        run(&mut field, NOTHING, 100);
+        field.bullets.clear();
+        let mut bullets = 0;
+        for _ in 0..200 {
+            if dilated {
+                field.dilate = DILATE_STEPS;
+            }
+            let before = field.bullets.len();
+            field.step(NOTHING);
+            bullets += field.bullets.len().saturating_sub(before);
+            field.bullets.clear();
+        }
+        bullets
+    };
+    let (slow, fast) = (volleys(true), volleys(false));
+    assert!(slow > 0 && slow * 2 <= fast, "{slow} vs {fast}");
+}
+
+#[test]
+fn the_lance_hits_every_4_steps_only_in_its_beam() {
+    let mut field = empty();
+    field.take_item(Item::Lance);
+    let x = field.ship.x;
+    for (id, at) in [(1, x), (2, x - 40.0)] {
+        let mut gunship = tagged(Kind::Gunship, id, at, 60.0);
+        gunship.hp = 1000;
+        field.enemies.push(gunship);
+    }
+    assert!(field.use_active());
+    run(&mut field, NOTHING, LANCE_STEPS + 10);
+    let hits = (1000 - field.enemies[0].hp) / LANCE_DAMAGE;
+    assert_eq!(hits, LANCE_STEPS / LANCE_EVERY);
+    assert_eq!(field.enemies[1].hp, 1000, "outside the beam");
+    assert_eq!(field.lance, 0);
+}
+
+#[test]
+fn aimed_fire_follows_the_decoy_but_safe_distance_uses_the_ship() {
+    let mut field = empty();
+    field.take_item(Item::Decoy);
+    assert!(field.use_active());
+    let decoy = field.ship.pos();
+    assert_eq!(field.aim_point(), decoy);
+    field.ship.x = 30.0;
+    field.enemies.push(parked(Kind::Turret, 200.0, 40.0));
+    field.step(NOTHING);
+    assert_eq!(field.bullets.len(), 1);
+    let b = field.bullets[0];
+    let (dx, dy) = (decoy.0 - b.x, decoy.1 - b.y);
+    assert!((b.vx * dy - b.vy * dx).abs() < 1e-3, "aimed at the decoy");
+    // A gun close to the ship holds fire, though the decoy is far.
+    let mut field = empty();
+    field.take_item(Item::Decoy);
+    field.use_active();
+    (field.ship.x, field.ship.y) = (30.0, PLAYER_TOP);
+    field
+        .enemies
+        .push(parked(Kind::Turret, 30.0, PLAYER_TOP - 40.0));
+    run(&mut field, NOTHING, 3 * fire_gap(0));
+    assert!(field.bullets.is_empty());
+    // It goes after `DECOY_STEPS`.
+    run(&mut field, NOTHING, DECOY_STEPS);
+    assert_eq!(field.decoy, None);
+    assert_eq!(field.aim_point(), field.ship.pos());
+}
+
+#[test]
+fn missiles_home_and_carry_mods_within_max_shots() {
+    let mut field = empty();
+    field.take_item(Item::ShatterShells);
+    field.take_item(Item::MissileRack);
+    assert!(field.use_active());
+    assert_eq!(field.shots.len() as u32, MISSILES);
+    let mut vx: Vec<f32> = field.shots.iter().map(|s| s.vx).collect();
+    vx.sort_by(f32::total_cmp);
+    vx.dedup();
+    assert_eq!(vx.len() as u32, MISSILES, "a fan");
+    for shot in &field.shots {
+        assert!(shot.mods.homing >= MISSILE_HOMING);
+        assert_eq!(shot.mods.split, 2);
+        assert!((shot.vx.hypot(shot.vy) - field.stats.shot_speed).abs() < 1e-4);
+        assert!(shot.vy < 0.0);
+    }
+    // Never past the cap.
+    let spare = field.shots[0];
+    field.shots.resize(MAX_SHOTS - 2, spare);
+    field.charge = 5;
+    assert!(field.use_active());
+    assert_eq!(field.shots.len(), MAX_SHOTS);
+}
+
+// Scrap.
+
+#[test]
+fn scrap_drops_are_the_same_for_the_same_seed() {
+    assert_eq!(scrap_roll(4, 9), scrap_roll(4, 9));
+    assert_ne!(scrap_roll(4, 9), scrap_roll(5, 9));
+    let rolls: Vec<f32> = (1..=6000).map(|id| scrap_roll(4, id)).collect();
+    assert!(rolls.iter().all(|r| (0.0..1.0).contains(r)));
+    let small = rolls.iter().filter(|&&r| r < SCRAP_CHANCE_SMALL).count();
+    assert!((850..1150).contains(&small), "{small} of 6000");
+    let play = || {
+        let mut field = Field::new(21);
+        let mut log = Vec::new();
+        for i in 0..2000u32 {
+            let held = Held {
+                left: i % 300 < 150,
+                right: i % 300 >= 150,
+                ..FIRE
+            };
+            field.step(held);
+            let drops = field.drops.iter().filter(|d| d.item == Pickup::Scrap);
+            log.push((drops.count(), field.scrap));
+        }
+        log
+    };
+    let log = play();
+    assert!(log.iter().any(|&(drops, _)| drops > 0), "scrap dropped");
+    assert_eq!(log, play());
+}
+
+#[test]
+fn scrap_does_not_shift_the_offers() {
+    let mut fresh = Field::new(11);
+    let mut played = Field::new(11);
+    let mut dropped = false;
+    for i in 0..2000u32 {
+        let held = Held {
+            left: i % 300 < 150,
+            right: i % 300 >= 150,
+            ..FIRE
+        };
+        played.step(held);
+        dropped |= played.drops.iter().any(|d| d.item == Pickup::Scrap);
+    }
+    assert!(dropped && played.score > 0, "kills that dropped scrap");
+    assert!(fresh.offer_items() && played.offer_items());
+    let items = |field: &Field| field.pedestals.iter().map(|p| p.item).collect::<Vec<_>>();
+    assert_eq!(items(&fresh), items(&played));
+}
+
+#[test]
+fn scrap_caps_at_99_then_scores() {
+    let mut field = empty();
+    field.collect(Pickup::Scrap, 0);
+    assert_eq!((field.scrap, field.score), (1, 0));
+    field.scrap = SCRAP_MAX - 1;
+    field.collect(Pickup::Scrap, 0);
+    assert_eq!((field.scrap, field.score), (SCRAP_MAX, 0));
+    field.collect(Pickup::Scrap, 0);
+    assert_eq!((field.scrap, field.score), (SCRAP_MAX, SCRAP_POINTS));
+    let sounds = field.take_sounds();
+    assert!(sounds.iter().all(|&s| s == Sound::Scrap), "{sounds:?}");
+}
+
+#[test]
+fn every_kill_can_drop_scrap_and_big_ones_always_do() {
+    let mut field = empty();
+    kill(&mut field, Kind::Gunship, 1);
+    let scrap = |field: &Field| {
+        let drops = field.drops.iter().filter(|d| d.item == Pickup::Scrap);
+        drops.count() as u32
+    };
+    assert_eq!(scrap(&field), GUNSHIP_SCRAP);
+    // A dart drops one exactly when its roll says so.
+    for id in 2..40 {
+        let mut field = empty();
+        kill(&mut field, Kind::Dart, id);
+        let roll = scrap_roll(7, id) < SCRAP_CHANCE_SMALL;
+        assert_eq!(scrap(&field), roll as u32, "id {id}");
+    }
+    // A salvage rig doubles the chance.
+    let doubled = (2..400)
+        .filter(|&id| {
+            let mut field = empty();
+            field.take_item(Item::SalvageRig);
+            kill(&mut field, Kind::Dart, id);
+            scrap(&field) > 0
+        })
+        .count();
+    let plain = (2..400)
+        .filter(|&id| scrap_roll(7, id) < SCRAP_CHANCE_SMALL)
+        .count();
+    assert!(doubled > plain * 3 / 2, "{doubled} vs {plain}");
+}
+
+#[test]
+fn the_magnet_pulls_drops() {
+    let pull = |magnet: bool| {
+        let mut field = empty();
+        if magnet {
+            field.take_item(Item::ScrapMagnet);
+        }
+        let (x, y) = field.ship.pos();
+        for dy in [40.0, 100.0] {
+            field.drops.push(Drop {
+                item: Pickup::Scrap,
+                x,
+                y: y - dy,
+            });
+        }
+        field.step(NOTHING);
+        [
+            field.drops[0].y - (y - 40.0),
+            field.drops[1].y - (y - 100.0),
+        ]
+    };
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    let [near, far] = pull(false);
+    assert!(close(near, ITEM_SPEED) && close(far, ITEM_SPEED));
+    let [near, far] = pull(true);
+    assert!(close(near, MAGNET_SPEED + ITEM_SPEED), "{near}");
+    assert!(close(far, ITEM_SPEED), "out of range");
+}
+
+// More passives.
+
+#[test]
+fn wing_pods_add_two_shots_never_past_max_volley() {
+    let mut field = empty();
+    field.take_item(Item::WingPods);
+    field.step(FIRE);
+    assert_eq!(field.shots.len(), 3);
+    let x = field.ship.x;
+    let mut wings: Vec<f32> = field.shots[1..].iter().map(|s| s.x - x).collect();
+    wings.sort_by(f32::total_cmp);
+    assert_eq!(wings, [-WING_DX, WING_DX]);
+    assert!(field.shots.iter().all(|s| s.vx == 0.0));
+    for level in 0..=MAX_LEVEL {
+        let mut field = empty();
+        field.ship.level = level;
+        field.stats.wings = 8;
+        field.step(FIRE);
+        assert_eq!(field.shots.len() as u32, items::MAX_VOLLEY, "{level}");
+    }
+}
+
+#[test]
+fn drones_fire_and_cap_at_three() {
+    let mut field = empty();
+    for _ in 0..5 {
+        field.take_item(Item::EscortDrone);
+    }
+    assert_eq!(field.stats.drones, items::DRONES_MAX);
+    run(&mut field, FIRE, 60);
+    assert_eq!(field.drones.len(), 3);
+    let (x, y) = field.ship.pos();
+    for (drone, (dx, dy)) in field.drones.iter().zip(DRONE_OFFSETS) {
+        assert!(distance(*drone, (x + dx, y + dy)) < 1.0, "{drone:?}");
+    }
+    for dx in [-18.0, 18.0] {
+        let from_drone = field.shots.iter().filter(|s| (s.x - (x + dx)).abs() < 0.5);
+        assert!(from_drone.count() >= 2, "a drone at {dx} fires");
+    }
+    // No fire held, no drone shots.
+    let mut field = empty();
+    field.take_item(Item::EscortDrone);
+    run(&mut field, NOTHING, 30);
+    assert!(field.shots.is_empty());
+}
+
+#[test]
+fn arcs_and_burns_damage_as_stated() {
+    let mut field = empty();
+    field.take_item(Item::ArcEmitter);
+    field.enemies.extend([
+        tagged(Kind::Gunship, 1, 100.0, 100.0),
+        tagged(Kind::Gunship, 2, 135.0, 100.0),
+        tagged(Kind::Gunship, 3, 200.0, 100.0),
+    ]);
+    field
+        .shots
+        .push(shot_with(&[Item::ArcEmitter], 100.0, 130.0));
+    run(&mut field, NOTHING, 10);
+    let full = Kind::Gunship.hp();
+    let shot = items::SHOT_DAMAGE;
+    let hp: Vec<u32> = field.enemies.iter().map(|e| e.hp).collect();
+    let share = (shot as f32 * ARC_SHARE) as u32;
+    assert_eq!(hp, [full - shot, full - share, full]);
+
+    let mut field = empty();
+    field.enemies.push(tagged(Kind::Gunship, 1, 100.0, 100.0));
+    field
+        .shots
+        .push(shot_with(&[Item::ThermiteTips], 100.0, 130.0));
+    while field.enemies[0].burn == 0 {
+        field.step(NOTHING);
+    }
+    assert_eq!(field.enemies[0].burn, BURN_STEPS);
+    run(&mut field, NOTHING, BURN_STEPS + 20);
+    let ticks = BURN_STEPS / BURN_EVERY;
+    assert_eq!(field.enemies[0].hp, full - shot - ticks * BURN_DAMAGE);
+    assert_eq!(field.enemies[0].burn, 0);
+}
+
+#[test]
+fn plating_pulses_on_a_hit() {
+    let mut field = empty();
+    field.take_item(Item::ReactivePlating);
+    field.ship.shield = true;
+    let (x, y) = field.ship.pos();
+    field
+        .bullets
+        .extend([bullet_at(x + 40.0, y), bullet_at(x, y - 100.0)]);
+    assert_eq!(shoot_ship(&mut field), Event::Nothing);
+    assert_eq!((field.hits, field.ship.shield), (1, false));
+    assert!(field.pulse.is_some());
+    assert_eq!(field.bullets, [bullet_at(x, y - 100.0)]);
+}
+
+#[test]
+fn phase_shunt_lengthens_the_grace() {
+    let mut field = empty();
+    field.take_item(Item::PhaseShunt);
+    field.ship.shield = true;
+    shoot_ship(&mut field);
+    assert_eq!(field.ship.invulnerable, SHIELD_GRACE + 60);
+}
+
+#[test]
+fn deflector_rim_gives_a_shield_each_stage() {
+    for rim in [false, true] {
+        let mut field = Field::new(2);
+        if rim {
+            field.take_item(Item::DeflectorRim);
+        }
+        for stage in 2..=3 {
+            field.ship.shield = false;
+            field.leg = Leg::Clear(1);
+            field.step(NOTHING);
+            assert_eq!(field.stage, stage);
+            assert_eq!(field.ship.shield, rim);
+        }
+    }
+}
+
+#[test]
+fn spare_parts_give_bombs_and_a_shield_once() {
+    let mut field = empty();
+    field.bombs = MAX_BOMBS - 1;
+    field.take_item(Item::SpareParts);
+    assert_eq!((field.bombs, field.ship.shield), (MAX_BOMBS, true));
+    assert_eq!(field.stats, Stats::default());
+}
+
+#[test]
+fn ship_items_change_its_speed_and_core() {
+    let mut field = empty();
+    field.take_item(Item::Afterburner);
+    let x = field.ship.x;
+    field.step(Held {
+        left: true,
+        ..NOTHING
+    });
+    assert_eq!(x - field.ship.x, SHIP_SPEED + 0.5);
+    let mut field = empty();
+    field.take_item(Item::MicroHull);
+    let (x, y) = field.ship.pos();
+    // A bullet 4 px off: it would hit the plain core, not the small one.
+    field.bullets.push(bullet_at(x + 4.0, y));
+    field.step(NOTHING);
+    assert_eq!(field.hits, 0);
+}
+
+// The freighter.
+
+/// A seed whose first sector has a freighter (and so a cargo item).
+fn freighter_seed() -> u64 {
+    (1..100)
+        .find(|&seed| Field::new(seed).cargo.is_some())
+        .expect("some first sector has a freighter")
+}
+
+#[test]
+fn only_a_sector_with_a_freighter_draws_a_cargo_item() {
+    for seed in 1..30 {
+        let field = Field::new(seed);
+        let freighter = field
+            .script
+            .iter()
+            .any(|c| matches!(c.wave, Wave::Freighter { .. }));
+        assert_eq!(field.cargo.is_some(), freighter, "seed {seed}");
+    }
+}
+
+#[test]
+fn the_freighter_never_enters_the_ships_zone_and_drops_a_cargo_pod_without_ending_the_stage() {
+    let mut field = Field::new(3);
+    field.next_cue = usize::MAX;
+    field.spawn(Wave::Freighter { x: 120.0 }, None);
+    let mut lowest: f32 = -100.0;
+    let mut steps = 0;
+    while !field.enemies.is_empty() {
+        field.step(NOTHING);
+        assert!(field.bullets.is_empty(), "it never fires");
+        if let Some(f) = field.enemies.first() {
+            lowest = lowest.max(f.rect().y + f.rect().h);
+        }
+        steps += 1;
+        assert!(steps < 2000);
+    }
+    assert_eq!(lowest, FREIGHTER_STOP + Kind::Freighter.size().1 / 2.0);
+    assert!(lowest < PLAYER_TOP - items::HIT_MAX);
+    // Shot down, it drops scrap and its pod.
+    let mut field = Field::new(freighter_seed());
+    field.next_cue = usize::MAX;
+    let cargo = field.cargo.expect("stage 1 has cargo");
+    assert!(cargo.info().pools.contains(&Pool::Cargo));
+    field.spawn(Wave::Freighter { x: 120.0 }, None);
+    run(&mut field, NOTHING, 200);
+    assert!(field.damage(0, u32::MAX, 0));
+    let scrap = field.drops.iter().filter(|d| d.item == Pickup::Scrap);
+    assert_eq!(scrap.count() as u32, FREIGHTER_SCRAP);
+    assert_eq!(field.pedestals.len(), 1);
+    assert_eq!(field.pedestals[0].item, cargo);
+    settle(&mut field);
+    let pod = field.pedestals[0];
+    (field.ship.x, field.ship.y) = (pod.x, pod.y);
+    assert_eq!(field.step(NOTHING), Event::ItemTaken);
+    assert_eq!(field.taken, Some(cargo));
+    assert_eq!(field.leg, Leg::Waves, "the stage goes on");
+    // A second freighter in the stage drops a bomb instead.
+    field.spawn(Wave::Freighter { x: 120.0 }, None);
+    let last = field.enemies.len() - 1;
+    field.damage(last, u32::MAX, 0);
+    assert!(field.drops.iter().any(|d| d.item == Pickup::Bomb));
+}
+
+#[test]
+fn leftover_pods_go_at_the_next_stage() {
+    let mut field = empty();
+    field
+        .pedestals
+        .push(Pedestal::new(Item::Lance, 60.0, 180.0, 5));
+    field.leg = Leg::Clear(1);
+    field.step(NOTHING);
+    assert!(field.pedestals.is_empty());
+}
+
+#[test]
+fn a_priced_pod_waits_for_the_scrap() {
+    let mut field = empty();
+    let pod = Pedestal {
+        price: 10,
+        armed: true,
+        ..Pedestal::new(Item::RailCoil, 60.0, items::PEDESTAL_Y, 3)
+    };
+    field.pedestals.push(pod);
+    (field.ship.x, field.ship.y) = (pod.x, pod.y);
+    field.scrap = 9;
+    field.step(NOTHING);
+    assert!(field.items.is_empty());
+    field.scrap = 12;
+    assert_eq!(field.step(NOTHING), Event::ItemTaken);
+    assert_eq!(
+        (field.items.as_slice(), field.scrap),
+        (&[Item::RailCoil][..], 2)
+    );
 }
