@@ -13,9 +13,19 @@
 //! for the base he stands on (a force or a tag, the same here) or any
 //! runner off a base he touches. Runners take the next base when they
 //! can make it with time to spare, and must when the runner behind them
-//! is coming.
+//! is coming; the batting side can send them all on, or call them all
+//! back ([`Control::back`]).
+//!
+//! Ratings play here too ([`Field::set_skills`], [`Runner::speed`]): a
+//! fielder's level sets how fast he runs, how hard he throws and how
+//! seldom he boots a ball or throws it away ([`error_chance`]); a
+//! runner's speed sets how fast he goes round. At most one error a play.
+//!
+//! A foul fly ([`Field::start_foul`]) is in play until it lands: caught,
+//! the batter is out; dropped, it is just a foul.
 
 use crate::V2;
+use crate::roster::{LEVEL_AVG, LEVEL_MAX};
 
 /// From one base to the next.
 pub const BASE_DIST: f32 = 90.0;
@@ -94,6 +104,42 @@ pub const SWITCH_MARGIN: f32 = 8.0;
 pub const PITCHER_LAG: f32 = 25.0;
 /// Pushes below this on the stick do nothing.
 pub const STICK_DEAD: f32 = 0.25;
+/// Each fielding level above average makes a fielder this much faster
+/// and his throws this much harder (0.84 to 1.16 times the average).
+pub const RANGE_PER_LEVEL: f32 = 0.04;
+/// Each speed level above average makes a runner this much faster (0.8
+/// to 1.2 times [`RUN_SPEED`]).
+pub const SPEED_PER_LEVEL: f32 = 0.05;
+/// Chance a fielder of level 1 boots a ball he gets to; a level 9 one
+/// boots a ninth as many ([`error_chance`]).
+pub const ERROR_CHANCE: f32 = 0.03;
+/// Chance a level 1 fielder throws the ball away, scaled the same way.
+pub const THROW_ERROR_CHANCE: f32 = 0.02;
+/// A booted ball rolls off at this speed, and the fielder who booted it
+/// (or missed the bad throw) cannot pick it up for this many steps.
+pub const BOBBLE_SPEED: f32 = 1.0;
+pub const BOBBLE_STEPS: u32 = 30;
+/// A bad throw rolls on past the base at this part of the throw's speed.
+pub const WILD_THROW_KEEP: f32 = 0.35;
+
+/// The chance (0 to 1) a fielder of `level` boots a ball, or with
+/// `throw` throws one away. Every runner on his way when it happens is
+/// safe at the base he runs to ([`Runner::safe`]).
+pub fn error_chance(level: u8, throw: bool) -> f32 {
+    let base = if throw {
+        THROW_ERROR_CHANCE
+    } else {
+        ERROR_CHANCE
+    };
+    let level = level.clamp(1, LEVEL_MAX);
+    base * f32::from(LEVEL_MAX + 1 - level) / f32::from(LEVEL_MAX)
+}
+
+/// How many times the average a rating of `level` makes something, with
+/// `per_level` for each level away from the average.
+pub fn skill(level: u8, per_level: f32) -> f32 {
+    1.0 + (f32::from(level) - f32::from(LEVEL_AVG)) * per_level
+}
 
 /// The fielders, as indices into [`Field::fielders`].
 pub const PITCHER: usize = 0;
@@ -245,11 +291,21 @@ pub struct Runner {
     pub batter: bool,
     /// Rounds the base he heads for and keeps going.
     pub round: bool,
+    /// Safe at the base he heads for: he was running when a fielder
+    /// erred.
+    pub safe: bool,
+    /// His running speed, ft/step.
+    pub speed: f32,
 }
 
 impl Runner {
-    /// A runner standing on base `b`.
+    /// An average runner standing on base `b`.
     pub fn on(b: u8) -> Runner {
+        Runner::on_at(b, RUN_SPEED)
+    }
+
+    /// A runner of `speed` standing on base `b`.
+    pub fn on_at(b: u8, speed: f32) -> Runner {
         Runner {
             from: b,
             to: b,
@@ -259,7 +315,14 @@ impl Runner {
             hold: false,
             batter: false,
             round: false,
+            safe: false,
+            speed,
         }
+    }
+
+    /// Steps he takes from one base to the next.
+    pub fn base_steps(&self) -> f32 {
+        BASE_DIST / self.speed
     }
 
     pub fn running(&self) -> bool {
@@ -272,7 +335,7 @@ impl Runner {
 
     /// Steps to reach the base he heads for.
     pub fn left(&self) -> f32 {
-        (1.0 - self.t) * BASE_DIST / RUN_SPEED
+        (1.0 - self.t) * self.base_steps()
     }
 
     /// Set off for base `to`.
@@ -310,6 +373,10 @@ pub enum FieldEvent {
     Gone,
     /// The ball hit the fence.
     Fence,
+    /// A fielder booted the ball or threw it away.
+    Error,
+    /// A foul fly came down uncaught: a foul ball.
+    FoulDrop,
 }
 
 /// What the human does with the fielding team or the runners this step.
@@ -325,6 +392,8 @@ pub struct Control {
     pub throw: bool,
     /// The human sends every runner on to the next base.
     pub go: bool,
+    /// The human calls every runner back to the base he left.
+    pub back: bool,
 }
 
 /// The base a stick points at: right first, up second, left third,
@@ -361,6 +430,28 @@ pub struct Field {
     pub held_for: u32,
     /// Steps of calm.
     pub quiet: u32,
+    /// Each fielder's running speed and throwing speed, ft/step, and
+    /// fielding level (for errors).
+    pub range: [f32; 9],
+    pub arm: [f32; 9],
+    pub glove: [u8; 9],
+    /// The batter's running speed, for the next ball in play.
+    pub batter_speed: f32,
+    /// Scales every error chance: 1 in a game (tests set 0 or raise it).
+    pub error_odds: f32,
+    /// Errors made this play.
+    pub errors: u32,
+    /// This play is a foul fly: caught it is an out, else a foul.
+    pub foul: bool,
+    /// The runners were called back: they take no base they are not
+    /// forced to, until sent again.
+    pub back: bool,
+    /// The fielder who last threw.
+    pub thrower: usize,
+    /// A fielder who just booted the ball, and steps until he may pick
+    /// it up.
+    bobble: Option<(usize, u32)>,
+    rng: fastrand::Rng,
 }
 
 impl Field {
@@ -380,18 +471,51 @@ impl Field {
             turf,
             held_for: 0,
             quiet: 0,
+            range: [FIELDER_SPEED; 9],
+            arm: [THROW_SPEED; 9],
+            glove: [LEVEL_AVG; 9],
+            batter_speed: RUN_SPEED,
+            error_odds: 1.0,
+            errors: 0,
+            foul: false,
+            back: false,
+            thrower: PITCHER,
+            bobble: None,
+            rng: fastrand::Rng::with_seed(0),
+        }
+    }
+
+    /// Seed the lot that decides errors.
+    pub fn seed(&mut self, seed: u64) {
+        self.rng = fastrand::Rng::with_seed(seed);
+    }
+
+    /// Each fielder's fielding level (indexed like [`SPOTS`]): his
+    /// range, arm and sure hands.
+    pub fn set_skills(&mut self, gloves: [u8; 9]) {
+        self.glove = gloves;
+        for (i, &level) in gloves.iter().enumerate() {
+            self.range[i] = FIELDER_SPEED * skill(level, RANGE_PER_LEVEL);
+            self.arm[i] = THROW_SPEED * skill(level, RANGE_PER_LEVEL);
         }
     }
 
     /// Back to the places for the next pitch, the pitcher with the
-    /// ball, runners kept on their bases.
+    /// ball, runners kept on their bases; the skills and the lot stay.
     pub fn reset(&mut self) {
         let runners = std::mem::take(&mut self.runners);
-        *self = Field::new(self.turf);
+        let mut fresh = Field::new(self.turf);
+        fresh.range = self.range;
+        fresh.arm = self.arm;
+        fresh.glove = self.glove;
+        fresh.batter_speed = self.batter_speed;
+        fresh.error_odds = self.error_odds;
+        fresh.rng = self.rng.clone();
+        *self = fresh;
         self.runners = runners
             .into_iter()
             .filter(|r| !r.running())
-            .map(|r| Runner::on(r.from))
+            .map(|r| Runner::on_at(r.from, r.speed))
             .collect();
     }
 
@@ -426,6 +550,9 @@ impl Field {
         self.live = true;
         self.quiet = 0;
         self.held_for = 0;
+        self.errors = 0;
+        self.foul = false;
+        self.back = false;
         // Forced: every runner with all the bases behind him filled.
         let mut forced = true;
         for b in 1..=3 {
@@ -448,7 +575,29 @@ impl Field {
             hold: false,
             batter: true,
             round: false,
+            safe: false,
+            speed: self.batter_speed,
         });
+        self.update_chaser(true);
+    }
+
+    /// A foul fly: the fielders go for it, the runners stay on their
+    /// bases and the batter waits. Caught, he is out; once it lands
+    /// (or leaves the park) it is a foul ball.
+    pub fn start_foul(&mut self, ball: Ball) {
+        self.ball = ball;
+        self.holding = Holding::Loose;
+        self.live = true;
+        self.quiet = 0;
+        self.held_for = 0;
+        self.errors = 0;
+        self.foul = true;
+        self.back = false;
+        for r in &mut self.runners {
+            r.start = r.from;
+            r.forced = false;
+            r.hold = true;
+        }
         self.update_chaser(true);
     }
 
@@ -471,7 +620,7 @@ impl Field {
     pub fn cancel_steal(&mut self) {
         for r in &mut self.runners {
             if r.running() {
-                *r = Runner::on(r.from);
+                *r = Runner::on_at(r.from, r.speed);
             }
         }
     }
@@ -482,6 +631,9 @@ impl Field {
         self.live = true;
         self.quiet = 0;
         self.held_for = 0;
+        self.errors = 0;
+        self.foul = false;
+        self.back = false;
         for r in &mut self.runners {
             r.start = r.from;
             r.forced = false;
@@ -506,18 +658,18 @@ impl Field {
     /// Runners move along the base paths; one crossing home scores.
     pub fn move_runners(&mut self) -> Vec<FieldEvent> {
         let mut events = Vec::new();
-        let step = RUN_SPEED / BASE_DIST;
         self.runners.retain_mut(|r| {
             if !r.running() {
                 return true;
             }
-            r.t += step;
+            r.t += r.speed / BASE_DIST;
             if r.t < 1.0 {
                 return true;
             }
             r.from = r.to;
             r.t = 0.0;
             r.forced = false;
+            r.safe = false;
             if r.to >= 4 {
                 events.push(FieldEvent::Run);
                 return false;
@@ -544,34 +696,42 @@ impl Field {
         path
     }
 
-    /// Where and how soon (steps) a fielder at `from` can meet the
-    /// ball on `path`: the first catchable point he can reach in time,
-    /// else its end.
+    /// Where and how soon (steps) an average fielder at `from` can meet
+    /// the ball on `path`: see [`Field::intercept_at`].
     pub fn intercept(path: &[(V2, f32)], from: V2) -> (V2, f32) {
+        Field::intercept_at(path, from, FIELDER_SPEED)
+    }
+
+    /// Where and how soon (steps) a fielder at `from` running at `speed`
+    /// can meet the ball on `path`: the first catchable point he can
+    /// reach in time, else its end.
+    pub fn intercept_at(path: &[(V2, f32)], from: V2, speed: f32) -> (V2, f32) {
         for (k, &(at, z)) in path.iter().enumerate() {
             let steps = (k + 1) as f32;
-            let need = ((at - from).length() - CATCH_REACH + 1.0).max(0.0) / FIELDER_SPEED;
+            let need = ((at - from).length() - CATCH_REACH + 1.0).max(0.0) / speed;
             if z <= CATCH_HEIGHT && need <= steps {
                 return (at, steps);
             }
         }
         let end = path.last().map_or(from, |p| p.0);
-        (
-            end,
-            path.len() as f32 + (end - from).length() / FIELDER_SPEED,
-        )
+        (end, path.len() as f32 + (end - from).length() / speed)
     }
 
     /// Pick the fielder who reaches the loose ball first (keeping the
     /// one going unless another is clearly quicker).
     fn update_chaser(&mut self, fresh: bool) {
-        let path = self.path();
+        let mut path = self.path();
+        if self.foul {
+            // Only the flight counts: once down it is a foul ball.
+            let landing = path.iter().position(|p| p.1 <= 0.0);
+            path.truncate(landing.map_or(path.len(), |k| k + 1));
+        }
         let meets: Vec<(V2, f32)> = self
             .fielders
             .iter()
             .enumerate()
             .map(|(i, &f)| {
-                let (at, steps) = Field::intercept(&path, f);
+                let (at, steps) = Field::intercept_at(&path, f, self.range[i]);
                 (
                     at,
                     if i == PITCHER {
@@ -639,14 +799,16 @@ impl Field {
         match self.holding {
             Holding::Held(i) => {
                 let wait = THROW_DELAY.saturating_sub(self.held_for) as f32;
-                wait + (self.fielders[i] - at).length() / THROW_SPEED
+                wait + (self.fielders[i] - at).length() / self.arm[i]
             }
             Holding::Thrown { to } => {
                 let target = base_pos(to);
-                ((self.ball.pos - target).length() + (target - at).length()) / THROW_SPEED
+                let speed = self.arm[self.thrower];
+                ((self.ball.pos - target).length() + (target - at).length()) / speed
             }
             Holding::Loose => {
-                self.meet.1 + THROW_DELAY as f32 + (self.meet.0 - at).length() / THROW_SPEED
+                let arm = self.arm[self.chaser];
+                self.meet.1 + THROW_DELAY as f32 + (self.meet.0 - at).length() / arm
             }
             Holding::Gone => f32::INFINITY,
         }
@@ -659,11 +821,12 @@ impl Field {
             return None;
         };
         let from = self.fielders[i];
+        let arm = self.arm[i];
         let mut running: Vec<&Runner> = self.runners.iter().filter(|r| r.running()).collect();
         running.sort_by_key(|r| std::cmp::Reverse(r.to));
         let beats = running.iter().find(|r| {
             let base = base_pos(r.to);
-            let throw = (from - base).length() / THROW_SPEED;
+            let throw = (from - base).length() / arm;
             (from - base).length() > BASE_REACH && throw + 2.0 < r.left()
         });
         if let Some(r) = beats {
@@ -679,8 +842,10 @@ impl Field {
 
     /// The batter's team runs on their own: forced runners go, others
     /// take the next base when it is safe or when told (`go`), and a
-    /// runner about to be beaten turns back.
+    /// runner about to be beaten turns back. Called back, they take only
+    /// the bases they are forced to.
     fn run_bases(&mut self, go: bool) {
+        let back = self.back;
         for i in 0..self.runners.len() {
             let r = self.runners[i];
             if r.running() {
@@ -689,9 +854,9 @@ impl Field {
                 let back_free = !self.claimed(r.from, i);
                 if !r.forced && forward && r.t < TURN_BACK && beaten && back_free && !go {
                     self.runners[i].turn_back();
-                } else if forward && r.to < 4 && r.t >= ROUND_AT && !r.round && !r.hold {
+                } else if forward && r.to < 4 && r.t >= ROUND_AT && !r.round && !r.hold && !back {
                     let next = r.to + 1;
-                    let need = r.left() + BASE_DIST / RUN_SPEED + RUN_MARGIN;
+                    let need = r.left() + r.base_steps() + RUN_MARGIN;
                     let free = !self.claimed(next, i);
                     self.runners[i].round = free && (go || need < self.ball_time_to(next));
                 }
@@ -707,9 +872,21 @@ impl Field {
                 .enumerate()
                 .any(|(j, o)| j != i && o.running() && o.to == r.from);
             let free = !self.claimed(next, i);
-            let safe = BASE_DIST / RUN_SPEED + RUN_MARGIN < self.ball_time_to(next);
-            if pushed || free && (go || safe) {
+            let safe = r.base_steps() + RUN_MARGIN < self.ball_time_to(next);
+            if pushed || free && !back && (go || safe) {
                 self.runners[i].go(next);
+            }
+        }
+    }
+
+    /// Every runner heading on who is not forced turns back to the base
+    /// he left, if it is free.
+    fn retreat(&mut self) {
+        self.back = true;
+        for i in 0..self.runners.len() {
+            let r = self.runners[i];
+            if r.running() && r.to > r.from && !r.forced && !self.claimed(r.from, i) {
+                self.runners[i].turn_back();
             }
         }
     }
@@ -746,7 +923,7 @@ impl Field {
         let glove = self.fielders[i];
         let mut events = Vec::new();
         self.runners.retain(|r| {
-            if !r.running() {
+            if !r.running() || r.safe {
                 return true;
             }
             let on_base = (glove - base_pos(r.to)).length() <= BASE_REACH;
@@ -783,7 +960,7 @@ impl Field {
                 SPOTS[i]
             };
             let way = goal - at;
-            let pos = at + way.clamped(FIELDER_SPEED);
+            let pos = at + way.clamped(self.range[i]);
             let r = pos.length();
             self.fielders[i] = if r > FENCE - 2.0 {
                 pos * ((FENCE - 2.0) / r)
@@ -799,47 +976,92 @@ impl Field {
         if !self.live {
             return events;
         }
+        if let Some((i, left)) = self.bobble {
+            self.bobble = (left > 1).then_some((i, left - 1));
+        }
+        if control.back {
+            self.retreat();
+        }
+        if control.go {
+            self.back = false;
+        }
         match self.holding {
             Holding::Loose => {
                 let before = self.ball;
-                match self.ball.fly(self.turf) {
-                    Flight::Gone => {
-                        self.holding = Holding::Gone;
+                let flight = self.ball.fly(self.turf);
+                if self.foul {
+                    if let Some(i) = self.catcher_of(before) {
+                        // Caught: from here it is an ordinary ball, and
+                        // the runners may tag up and go.
+                        self.foul = false;
+                        for r in &mut self.runners {
+                            r.hold = false;
+                        }
+                        self.holding = Holding::Held(i);
+                        self.held_for = 0;
+                        events.push(FieldEvent::Caught { fly: true });
+                        events.push(FieldEvent::Out {
+                            batter: true,
+                            forced: false,
+                        });
+                    } else if flight != Flight::Air {
                         self.live = false;
-                        events.push(FieldEvent::Gone);
+                        events.push(FieldEvent::FoulDrop);
                         return events;
-                    }
-                    Flight::Fence => events.push(FieldEvent::Fence),
-                    _ => {}
-                }
-                if self.ball.bounced {
-                    for r in &mut self.runners {
-                        r.hold = false;
-                    }
-                }
-                if let Some(i) = self.catcher_of(before) {
-                    self.holding = Holding::Held(i);
-                    self.held_for = 0;
-                    let fly = !self.ball.bounced;
-                    events.push(FieldEvent::Caught { fly });
-                    if fly {
-                        events.extend(self.tag_up());
+                    } else {
+                        self.update_chaser(false);
                     }
                 } else {
-                    self.update_chaser(false);
+                    match flight {
+                        Flight::Gone => {
+                            self.holding = Holding::Gone;
+                            self.live = false;
+                            events.push(FieldEvent::Gone);
+                            return events;
+                        }
+                        Flight::Fence => events.push(FieldEvent::Fence),
+                        _ => {}
+                    }
+                    if self.ball.bounced {
+                        for r in &mut self.runners {
+                            r.hold = false;
+                        }
+                    }
+                    if let Some(i) = self.catcher_of(before) {
+                        if self.boots(i, false) {
+                            events.push(self.bobble_ball(i, None));
+                        } else {
+                            self.holding = Holding::Held(i);
+                            self.held_for = 0;
+                            let fly = !self.ball.bounced;
+                            events.push(FieldEvent::Caught { fly });
+                            if fly {
+                                events.extend(self.tag_up());
+                            }
+                        }
+                    } else {
+                        self.update_chaser(false);
+                    }
                 }
             }
             Holding::Thrown { to } => {
                 let target = base_pos(to);
                 let way = target - self.ball.pos;
-                if way.length() <= THROW_SPEED {
+                let speed = self.arm[self.thrower];
+                if way.length() <= speed {
                     let i = self.receiver(to);
-                    self.fielders[i] = target;
-                    self.holding = Holding::Held(i);
-                    self.held_for = 0;
-                    events.push(FieldEvent::Caught { fly: false });
+                    if self.boots(self.thrower, true) {
+                        self.ball.pos = target;
+                        let past = way.normalized() * (speed * WILD_THROW_KEEP);
+                        events.push(self.bobble_ball(i, Some(past)));
+                    } else {
+                        self.fielders[i] = target;
+                        self.holding = Holding::Held(i);
+                        self.held_for = 0;
+                        events.push(FieldEvent::Caught { fly: false });
+                    }
                 } else {
-                    self.ball.pos += way.normalized() * THROW_SPEED;
+                    self.ball.pos += way.normalized() * speed;
                     self.ball.z = HELD_Z + 2.0;
                 }
             }
@@ -872,6 +1094,7 @@ impl Field {
                 && (self.fielders[i] - base_pos(b)).length() > BASE_REACH
             {
                 self.holding = Holding::Thrown { to: b };
+                self.thrower = i;
                 events.push(FieldEvent::Throw);
             }
         }
@@ -880,11 +1103,41 @@ impl Field {
         events
     }
 
+    /// Whether fielder `i` boots the ball (or with `throw` throws it
+    /// away) this time: by lot, at most once a play.
+    fn boots(&mut self, i: usize, throw: bool) -> bool {
+        let chance = error_chance(self.glove[i], throw) * self.error_odds;
+        self.errors == 0 && chance > 0.0 && self.rng.f32() < chance
+    }
+
+    /// An error: the ball gets away from fielder `i`, rolling on with
+    /// `vel` (past a base) or off at random (booted), and every runner
+    /// may go.
+    fn bobble_ball(&mut self, i: usize, vel: Option<V2>) -> FieldEvent {
+        self.errors += 1;
+        self.bobble = Some((i, BOBBLE_STEPS));
+        self.holding = Holding::Loose;
+        let angle = self.rng.f32() * std::f32::consts::TAU;
+        self.ball.vel = vel.unwrap_or(V2::new(angle.cos(), angle.sin()) * BOBBLE_SPEED);
+        self.ball.z = 0.0;
+        self.ball.vz = 0.0;
+        self.ball.bounced = true;
+        for r in &mut self.runners {
+            r.hold = false;
+            r.safe = r.running();
+        }
+        self.update_chaser(true);
+        FieldEvent::Error
+    }
+
     /// The fielder who catches the ball on its last step from `before`,
-    /// if any: low enough and passing within reach.
+    /// if any: low enough and passing within reach (not one who just
+    /// booted it).
     fn catcher_of(&self, before: Ball) -> Option<usize> {
         let motion = self.ball.pos - before.pos;
+        let bobbled = self.bobble.map(|(i, _)| i);
         (0..9)
+            .filter(|&i| Some(i) != bobbled)
             .filter_map(|i| {
                 let f = self.fielders[i];
                 let along = if motion.dot(motion) > 0.0 {

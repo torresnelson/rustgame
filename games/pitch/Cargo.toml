@@ -1,6 +1,6 @@
 [package]
 name = "pitch"
-description = "Pitch: arcade baseball between 15 original teams; pitch with aftertouch from behind the mound, time your swing, field, run the bases, in a quick game or a short season with playoffs."
+description = "Pitch: arcade baseball between 15 original teams and your own; pitch with aftertouch from behind the mound, time your swing, field, run the bases; build a team, grow its players, play a quick game, a short season with playoffs or a league."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

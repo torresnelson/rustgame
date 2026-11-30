@@ -8,7 +8,7 @@
 //! shadow). Banners for calls, bigger and striped for big plays, with
 //! fireworks for a home run. Sprites come from `sprites`, colours from
 //! `palette`, the shared pieces from `sandbox_ui::pixel`; everything in
-//! the view is clipped to it.
+//! the view is clipped to it. The menu screens are drawn by `screens`.
 
 use super::*;
 use crate::palette::{self, Park, kit, park};
@@ -116,6 +116,12 @@ impl Game {
             ),
             if lit { GOLD } else { WHITE },
         );
+        let subs = matches!(self.phase, Phase::Playing | Phase::Subs);
+        draw_button(
+            canvas,
+            &layout.sub,
+            if subs { WHITE } else { master::NIGHT },
+        );
         self.draw_pads(canvas, layout);
         self.draw_view(canvas, layout);
         self.draw_status(canvas, layout.status);
@@ -124,9 +130,9 @@ impl Game {
         }
     }
 
-    /// The team in a side of the game shown.
-    fn team(&self, side: usize) -> usize {
-        self.ballgame.teams[side]
+    /// The club on a side of the game shown.
+    fn club(&self, side: usize) -> &Club {
+        &self.ballgame.clubs[side]
     }
 
     /// The line score: each side's runs by inning, runs and hits.
@@ -155,12 +161,12 @@ impl Game {
         centered(canvas, "H", (rx + 38, rows[0] + 3), DIM, 1);
         for side in 0..2 {
             let y = rows[side + 1];
-            let team = self.team(side);
-            let (jersey, trim) = palette::KITS[team];
+            let club = self.club(side);
+            let (jersey, trim) = palette::kit_colors(club.kit);
             fill(canvas, Rect::new(rect.x + 8, y, 4, 7), rect, jersey);
             fill(canvas, Rect::new(rect.x + 12, y, 3, 7), rect, trim);
             let you = self.phase != Phase::Ready && side == self.side;
-            let code = TEAMS[team].code;
+            let code = club.code.as_str();
             label(
                 canvas,
                 code,
@@ -257,7 +263,7 @@ impl Game {
             if g.human_fields() {
                 ("THROW", "THROW")
             } else {
-                ("", "RUN")
+                ("BACK", "RUN")
             }
         } else if g.human_fields() {
             ("PITCH", "TYPE")
@@ -330,23 +336,35 @@ impl Game {
         let g = &self.ballgame;
         match self.phase {
             Phase::Ready => match self.mode {
-                Mode::Quick => "1 QUICK GAME  2 SEASON  ENTER PLAY".to_string(),
+                Mode::Quick => "1 QUICK  2 SEASON  3 LEAGUE  T TEAMS".to_string(),
                 Mode::Season => self.season_line(),
+                Mode::League => self.league_line(),
             },
             Phase::Paused => "PAUSED".to_string(),
             Phase::Over if self.mode == Mode::Season => self.season_line(),
             Phase::Over => "TAP TO GO ON".to_string(),
+            Phase::Subs => "BETWEEN BATTERS: A NEW ARM OR A PINCH HITTER".to_string(),
+            Phase::Teams => "PICK A TEAM TO BUILD".to_string(),
+            Phase::Builder => "NAME IT, DRESS IT, PICK ITS PARK".to_string(),
+            Phase::Roster => "LEFT/RIGHT: PLAYER. CASH BUYS RATINGS".to_string(),
+            Phase::Picker => "ARROWS AND A, OR TAP THE LETTERS".to_string(),
+            Phase::Setup => "UP TO 6 CLUBS, EACH YOURS OR THE CPU'S".to_string(),
+            Phase::League => "CPU GAMES PLAY THEMSELVES".to_string(),
             Phase::Playing => {
+                let side = g.batting();
                 let batter = format!(
-                    "{} BATTER {}",
-                    TEAMS[self.team(g.batting())].code,
-                    g.order[g.batting()] + 1
+                    "{} {}. {}",
+                    self.club(side).code,
+                    g.order[side] + 1,
+                    g.at_bat().name
                 );
                 match (g.in_field, g.human_fields(), g.phase) {
                     (true, true, _) => "RUN TO THE BALL, AIM AND THROW".to_string(),
-                    (true, false, _) => "B SENDS THE RUNNERS".to_string(),
+                    (true, false, _) => "B SENDS THE RUNNERS, A CALLS THEM BACK".to_string(),
                     (false, true, GamePhase::Windup) => {
-                        format!("{}  AIM, THEN A   B: PITCH", g.kind.name())
+                        let side = g.fielding();
+                        let arm = ((1.0 - g.fatigue(side)) * 100.0).round() as u32;
+                        format!("{}  AIM, THEN A  ARM {arm}", g.kind.name())
                     }
                     (false, true, GamePhase::Flight) => "STEER IT WITH THE STICK!".to_string(),
                     (false, false, GamePhase::Windup) if g.steal => {
@@ -388,6 +406,7 @@ impl Game {
         }
         match self.phase {
             Phase::Ready => self.draw_title(canvas, layout),
+            phase if phase.menu() => self.draw_menu(canvas, view),
             Phase::Paused => {
                 self.draw_panel(
                     canvas,
@@ -398,7 +417,7 @@ impl Game {
                 draw_button(canvas, &layout.menu_button(), WHITE);
             }
             Phase::Over => self.draw_over(canvas, view),
-            Phase::Playing => {
+            _ => {
                 self.draw_call(canvas, view);
                 self.draw_banner(canvas, view);
             }
@@ -439,8 +458,7 @@ impl Game {
                 fill(canvas, Rect::new(x - 1, view.y + 3, 10, 3), view, WHITE);
             }
         }
-        let home = self.team(1);
-        let (jersey, trim) = palette::KITS[home];
+        let (jersey, trim) = palette::kit_colors(self.club(1).kit);
         let wall = Rect::new(view.x, view.y + SKY_H + STANDS_H, view.w, WALL_H);
         fill(canvas, wall, view, jersey);
         fill(canvas, Rect::new(wall.x, wall.y, wall.w, 1), view, trim);
@@ -529,7 +547,7 @@ impl Game {
         // Umpire and catcher behind the plate.
         let big = Look::scaled(2);
         Sprite::new(&UMPIRE).draw_as(canvas, (cx - 14, view.y + 38), &palette::UMPIRE, big, view);
-        let catcher_kit = kit(self.team(g.fielding()));
+        let catcher_kit = kit(self.club(g.fielding()).kit);
         let catcher = Sprite::new(&CATCHER);
         catcher.draw_as(canvas, (cx - 16, plate - 36), &catcher_kit, big, view);
         let mitt = (cx as f32 - 2.0, (plate - 22) as f32);
@@ -589,7 +607,7 @@ impl Game {
     /// The batter: body, face, hands and the bat at its swing.
     fn draw_batter(&self, canvas: &mut Canvas, view: Rect) {
         let g = &self.ballgame;
-        let team = self.team(g.batting());
+        let team = self.club(g.batting()).kit;
         let skin = palette::SKINS[g.order[g.batting()] as usize % palette::SKINS.len()];
         let shift = (g.batter.at.x * K_FAR * 0.6) as i32;
         let left = view.x + view.w / 2 + 20 + shift;
@@ -623,7 +641,7 @@ impl Game {
     /// up, coming over and following through.
     fn draw_pitcher(&self, canvas: &mut Canvas, view: Rect) {
         let g = &self.ballgame;
-        let team = self.team(g.fielding());
+        let team = self.club(g.fielding()).kit;
         let big = Look::scaled(3);
         let left = view.x + view.w / 2 - 32;
         let top = view.y + 148;
@@ -653,7 +671,7 @@ impl Game {
         };
         let (dx, dy) = (angle.to_radians().cos(), angle.to_radians().sin());
         let hand = (shoulder.0 + dx * 26.0, shoulder.1 + dy * 26.0);
-        let (jersey, _) = palette::KITS[team];
+        let (jersey, _) = palette::kit_colors(team);
         fill_capsule(canvas, shoulder, hand, 6.0, BLACK);
         fill_capsule(canvas, shoulder, hand, 4.5, jersey);
         fill_disc(canvas, hand, 4.5, palette::SKINS[1][1]);
@@ -669,7 +687,7 @@ impl Game {
         let top = HOME_AT.1 - (FENCE * FIELD_SCALE) as i32;
         let stands = Rect::new(view.x, view.y, view.w, view.h - top / 2);
         self.draw_crowd(canvas, stands, view, colors, 3);
-        let wall = palette::KITS[g.teams[1]].0;
+        let wall = palette::kit_colors(g.clubs[1].kit).0;
         for y in 0..view.h {
             let mut run_start = 0;
             let mut run_color = field_color(colors, wall, 0, y);
@@ -711,8 +729,8 @@ impl Game {
             let (x, y) = field_to_view(view, base_pos(b));
             ring(canvas, (x, y), 6, 1, GOLD, view);
         }
-        let fielding = kit(self.team(g.fielding()));
-        let batting = kit(self.team(g.batting()));
+        let fielding = kit(self.club(g.fielding()).kit);
+        let batting = kit(self.club(g.batting()).kit);
         let run = frame(self.steps, 6, 2);
         let active = field.active();
         for (i, &at) in field.fielders.iter().enumerate() {
@@ -852,24 +870,34 @@ impl Game {
         }
     }
 
-    /// The game over panel: who won, the score, the season.
+    /// The game over panel: who won, the score, the money earned, the
+    /// season or the league.
     fn draw_over(&self, canvas: &mut Canvas, view: Rect) {
         let g = &self.ballgame;
+        let winner = g
+            .winner()
+            .map(|side| format!("{} WINS!", self.club(side).code));
         let heading = match g.winner() {
+            Some(_) if g.humans == [true, true] => (winner.as_deref().unwrap_or(""), GOLD),
             Some(side) if side == self.side => ("YOU WIN!", GOLD),
             Some(_) => ("YOU LOSE", master::SALMON),
             None => ("TIE GAME", WHITE),
         };
         let score = format!(
             "{} {} - {} {}",
-            TEAMS[self.team(0)].code,
+            self.club(0).code,
             g.score(0),
             g.score(1),
-            TEAMS[self.team(1)].code
+            self.club(1).code
         );
         let season = self.season_line();
         let best = format!("NEW BEST: {} WINS", self.best);
         let table = self.standings_lines();
+        let earned: Vec<String> = self
+            .earned
+            .iter()
+            .map(|(code, money)| format!("{code} EARNS {money} CASH"))
+            .collect();
         let mut lines = vec![heading, (score.as_str(), WHITE)];
         if self.mode == Mode::Season {
             lines.push((season.as_str(), WHITE));
@@ -877,10 +905,13 @@ impl Game {
                 lines.push((text.as_str(), if *you { GOLD } else { DIM }));
             }
         }
+        for text in &earned {
+            lines.push((text.as_str(), GREEN));
+        }
         if self.new_best {
             lines.push((best.as_str(), GREEN));
         }
-        if self.mode == Mode::Quick {
+        if self.mode != Mode::Season {
             lines.push(("TAP TO GO ON", DIM));
         }
         self.draw_panel(canvas, view, &lines, 0);
@@ -931,52 +962,95 @@ impl Game {
             panel,
         );
         let locked = self.mode == Mode::Season && self.season_on();
+        let league = self.mode == Mode::League;
+        let picked = match self.mode {
+            Mode::Quick => "quick",
+            Mode::Season => "season",
+            Mode::League => "league",
+        };
         for button in layout.menu() {
             let color = match button.action {
-                "quick" if self.mode == Mode::Quick => GOLD,
-                "season" if self.mode == Mode::Season => GOLD,
-                "quick" | "season" => DIM,
-                "you-" | "you+" if locked => master::NIGHT,
-                "rival-" | "rival+" if self.mode == Mode::Season => master::NIGHT,
+                action if action == picked => GOLD,
+                "quick" | "season" | "league" => DIM,
+                "you-" | "you+" if locked || league => master::NIGHT,
+                "rival-" | "rival+" if self.mode != Mode::Quick => master::NIGHT,
                 "play" if (self.steps / 30) % 3 == 2 => DIM,
                 _ => WHITE,
             };
             draw_button(canvas, &button, color);
-            if matches!(
-                (button.action, self.mode),
-                ("quick", Mode::Quick) | ("season", Mode::Season)
-            ) {
+            if button.action == picked {
                 let r = button.rect;
                 canvas.outline(Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4), GOLD, 1);
             }
+            if button.action == "innings" {
+                let text = format!("{} INN", self.innings);
+                centered(canvas, &text, center(button.rect), WHITE, 2);
+            }
         }
-        let rival = self.next_rival();
-        for (row, team, tag) in [(80, self.you, "YOU"), (112, rival, "CPU")] {
-            let y = view.y + row;
-            label(canvas, tag, (view.x + 50, y + 2), DIM, 1);
-            let (jersey, trim) = palette::KITS[team];
-            fill(canvas, Rect::new(view.x + 50, y + 12, 8, 10), view, jersey);
-            fill(canvas, Rect::new(view.x + 58, y + 12, 6, 10), view, trim);
-            let name = TEAMS[team].full_name();
-            let scale = if pixelfont::text_size(&name, 2).0 <= 236 {
-                2
-            } else {
-                1
-            };
-            centered(canvas, &name, (middle + 16, y + 17), WHITE, scale);
-            let park = if TEAMS[team].turf { "TURF" } else { "GRASS" };
-            label(canvas, park, (view.x + 268, y + 2), DIM, 1);
+        if league {
+            self.draw_league_card(canvas, view);
+        } else {
+            let rival = self.next_rival();
+            for (row, pick, tag) in [(80, self.you, "YOU"), (112, rival, "CPU")] {
+                let y = view.y + row;
+                let club = self.pick_club(pick);
+                let tag = match pick {
+                    Pick::Custom(_) => format!("{tag}  CUSTOM"),
+                    Pick::Builtin(t) => format!("{tag}  {}", TEAMS[t].style),
+                };
+                label(canvas, &tag, (view.x + 50, y + 2), DIM, 1);
+                let (jersey, trim) = palette::kit_colors(club.kit);
+                fill(canvas, Rect::new(view.x + 50, y + 12, 8, 10), view, jersey);
+                fill(canvas, Rect::new(view.x + 58, y + 12, 6, 10), view, trim);
+                let name = club.full_name();
+                let scale = if pixelfont::text_size(&name, 2).0 <= 236 {
+                    2
+                } else {
+                    1
+                };
+                centered(canvas, &name, (middle + 16, y + 17), WHITE, scale);
+                let park = if club.turf { "TURF" } else { "GRASS" };
+                label(canvas, park, (view.x + 268, y + 2), DIM, 1);
+            }
         }
         let info = match self.mode {
-            Mode::Quick => "YOU BAT FIRST. THREE INNINGS.".to_string(),
+            Mode::Quick => "YOU BAT FIRST.".to_string(),
             Mode::Season => self.season_line(),
+            Mode::League => self.league_line(),
         };
-        centered(canvas, &info, (middle, view.y + 152), master::SAND, 1);
-        if self.mode == Mode::Season {
+        centered(canvas, &info, (middle + 32, view.y + 153), master::SAND, 1);
+        if self.mode != Mode::Quick {
             draw_button(canvas, &layout.new_season(), WHITE);
         }
         let best = format!("BEST SEASON {} WINS", self.best);
         centered(canvas, &best, (middle, view.y + 214), DIM, 1);
+    }
+
+    /// The league on the ready screen: its leader and the next game.
+    fn draw_league_card(&self, canvas: &mut Canvas, view: Rect) {
+        let middle = view.x + view.w / 2;
+        let Some(league) = &self.league else {
+            centered(
+                canvas,
+                "UP TO SIX CLUBS, YOURS OR CPU",
+                (middle, view.y + 96),
+                WHITE,
+                1,
+            );
+            centered(canvas, "NEW SETS ONE UP", (middle, view.y + 112), DIM, 1);
+            return;
+        };
+        if let Some(&top) = league.standings().first() {
+            let e = &league.entries[top];
+            let club = self.pick_club(e.pick);
+            let text = format!("TOP: {} {}-{}", club.full_name(), e.wins, e.losses);
+            centered(canvas, &text, (middle, view.y + 96), WHITE, 1);
+        }
+        if let Some((a, h)) = league.next() {
+            let code = |i: usize| self.pick_club(league.entries[i].pick).code;
+            let text = format!("NEXT: {} AT {}", code(a), code(h));
+            centered(canvas, &text, (middle, view.y + 116), GOLD, 2);
+        }
     }
 }
 

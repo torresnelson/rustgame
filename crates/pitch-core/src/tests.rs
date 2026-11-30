@@ -1,5 +1,7 @@
 //! Rules tests: the count, walks, sides, contact and flight, home runs,
-//! fielding, turf, the teams, the season and whole computer games.
+//! fielding, turf, the teams, the season and whole computer games; then
+//! ratings, fatigue, substitutions, errors, wild pitches, foul flies,
+//! the retreat, the economy, custom clubs and the league.
 
 use super::field::{
     Ball, Control, FENCE, Field, Flight, Holding, PITCHER, Runner, base_pos, base_toward,
@@ -7,9 +9,12 @@ use super::field::{
 use super::pitch::{
     BAT_HOME, CONTACT_WINDOW, PitchKind, SWING_TO_CONTACT, ZONE_HALF_W, contact, in_zone,
 };
+use super::roster::Club;
 use super::season::{SERIES_WINS, Season, Stage, TEAM_COUNT};
 use super::teams::TEAMS;
 use super::*;
+
+mod ratings;
 
 const IDLE: Input = Input {
     stick: V2::ZERO,
@@ -18,10 +23,26 @@ const IDLE: Input = Input {
     kind: None,
 };
 
-/// A game where the human bats first (and so the away side waits for
-/// the human's pitches only in the bottom half).
+/// A game between two average clubs where the human bats first (and so
+/// the away side waits for the human's pitches only in the bottom half),
+/// with no errors or wild pitches to blur the rule under test.
 fn batting_game() -> Ballgame {
-    Ballgame::new(0, 1, Some(0), 7)
+    let mut game = Ballgame::with_clubs(
+        [Club::average(), Club::average()],
+        [true, false],
+        INNINGS,
+        7,
+    );
+    game.wild_odds = 0.0;
+    game.field.error_odds = 0.0;
+    game
+}
+
+/// A field with no errors.
+fn sure_field() -> Field {
+    let mut field = Field::new(false);
+    field.error_odds = 0.0;
+    field
 }
 
 /// Throw `kind` at `target` and play the pitch out; with `swing`, the
@@ -249,7 +270,7 @@ fn a_ball_over_the_fence_is_a_home_run_that_scores_all_runners() {
 
 #[test]
 fn a_routine_grounder_to_the_left_side_is_an_out_at_first() {
-    let mut field = Field::new(false);
+    let mut field = sure_field();
     // Hard on the ground towards the shortstop.
     field.start_play(Ball::hit(2.6, -0.05, 0.2), false);
     let mut outs = Vec::new();
@@ -280,7 +301,7 @@ fn a_routine_grounder_to_the_left_side_is_an_out_at_first() {
 
 #[test]
 fn a_fly_caught_is_an_out_and_the_runners_go_back() {
-    let mut field = Field::new(false);
+    let mut field = sure_field();
     field.runners = vec![Runner::on(1)];
     // A high fly straight at the centre fielder.
     field.start_play(Ball::hit(2.8, 0.9, 0.0), true);
@@ -307,7 +328,7 @@ fn a_fly_caught_is_an_out_and_the_runners_go_back() {
 
 #[test]
 fn a_fielder_on_a_base_with_the_ball_forces_the_runner() {
-    let mut field = Field::new(false);
+    let mut field = sure_field();
     field.runners = vec![Runner::on(1)];
     field.start_play(Ball::hit(2.0, -0.1, 0.0), false);
     // The second baseman already has the ball on the bag.
@@ -463,6 +484,7 @@ fn the_home_team_skips_its_last_turn_with_the_lead_and_walks_off() {
     assert_eq!(game.winner(), Some(1));
     // A walk-off: the home team takes the lead in the last inning.
     let mut game = Ballgame::new(0, 1, Some(1), 7);
+    game.wild_odds = 0.0;
     game.inning = INNINGS;
     game.half = 1;
     game.runs = [vec![0, 0, 0], vec![0, 0, 0]];

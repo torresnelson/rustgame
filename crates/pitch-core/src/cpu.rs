@@ -9,7 +9,10 @@
 //! - **Batting**: it reads where the pitch will cross as it leaves the
 //!   hand (aftertouch fools it), swings at most strikes and some balls,
 //!   with its timing and its bat a little off by lot.
-//! - **Running**: now and then it sends a runner from first to steal.
+//! - **Running**: now and then it sends a runner from first to steal,
+//!   more often a fast one.
+//! - **Bullpen**: it brings in a reliever between batters once its
+//!   pitcher tires.
 //!
 //! It is seeded, so a game with the same seed and inputs plays the same.
 
@@ -32,6 +35,9 @@ pub const BAT_ERROR: V2 = V2::new(0.5, 0.6);
 pub const STEAL_CHANCE: f32 = 0.12;
 /// Chance it leans on a pitch with aftertouch.
 pub const STEER_CHANCE: f32 = 0.4;
+/// It changes pitchers between batters once the one on the mound is
+/// this tired (and a reliever is left).
+pub const HOOK_FATIGUE: f32 = 0.5;
 
 /// What it will throw.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,7 +130,7 @@ impl Manager {
         };
         // Two lots summed: timing errors near zero are likelier.
         let error = self.rng.i32(-2..=2) + self.rng.i32(-(TIMING_ERROR - 2)..=TIMING_ERROR - 2);
-        let arrive = pitch.kind.steps() as i32;
+        let arrive = pitch.total as i32;
         let press = (self.rng.f32() < chance)
             .then(|| (arrive + 1 - SWING_TO_CONTACT - error).max(1) as u32);
         let spot = cross
@@ -153,8 +159,15 @@ impl Manager {
     }
 
     /// Whether to send a runner on this pitch: only with first base
-    /// taken and second free.
-    pub fn steal(&mut self, first: bool, second: bool) -> bool {
-        first && !second && self.rng.f32() < STEAL_CHANCE
+    /// taken and second free; a runner `speed` times the average one
+    /// goes more often (twice as often at 1.2, under half at 0.8).
+    pub fn steal(&mut self, first: bool, second: bool, speed: f32) -> bool {
+        first && !second && self.rng.f32() < STEAL_CHANCE * speed.powi(4)
+    }
+
+    /// Whether to bring in a reliever for the next batter: the pitcher
+    /// is at least [`HOOK_FATIGUE`] tired.
+    pub fn hook(&self, fatigue: f32) -> bool {
+        fatigue >= HOOK_FATIGUE
     }
 }
