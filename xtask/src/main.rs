@@ -22,6 +22,7 @@
 //! site/bricks/             Bricks
 //! site/lander/             Lander
 //! site/snake/              Snake
+//! site/trails/             Trails
 //! site/pong/               Pong
 //! site/tetris/             Tetris            (puzzle)
 //! site/merge/              Merge
@@ -146,7 +147,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 23] = [
+const GAMES: [Game; 24] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -466,6 +467,29 @@ const GAMES: [Game; 23] = [
             "k...g..........k",
             "k...g...d...d..k",
             "k......d...d...k",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "trails",
+        crate_name: "trails",
+        title: "Trails",
+        blurb: "Ride a light bike and box your rival in with your glowing trail.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer, Play::Duo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "k..............k",
+            "k.ccccccc..o...k",
+            "k.c.....c..o...k",
+            "k.c..d..c..o.d.k",
+            "k.c..wccc..o...k",
+            "k.c........o...k",
+            "k.c.d...yoooo..k",
+            "k.c............k",
+            "k.c....d.....d.k",
+            "k.b............k",
             "kkkkkkkkkkkkkkkk",
         ],
     },
