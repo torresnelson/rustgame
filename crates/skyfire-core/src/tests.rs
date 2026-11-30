@@ -832,18 +832,40 @@ fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
 }
 
 #[test]
-fn stages_follow_one_another_and_loop_harder() {
+fn stages_follow_the_route_harder_each_time_to_the_final() {
     let mut field = Field::new(5);
-    for stage in 1..=7 {
+    for stage in 1..RUN_STAGES {
         assert_eq!(field.stage, stage);
-        assert_eq!(field.difficulty(), (stage - 1).min(MAX_DIFFICULTY));
-        field.leg = Leg::Clear(1);
-        assert_eq!(field.step(NOTHING), Event::StageStart);
-        assert_eq!((field.leg, field.clock, field.next_cue), (Leg::Waves, 0, 0));
+        let harder = u32::from(matches!(field.node, Node::Hard | Node::Nest));
+        let want = (stage - 1 + harder).min(MAX_DIFFICULTY);
+        assert_eq!(field.difficulty(), want, "stage {stage} {:?}", field.node);
+        // As if its boss fell and a pod was taken, or its dock closed.
+        field.leave_stage();
+        if stage + 1 < RUN_STAGES {
+            let pair = field.route.choices(stage + 1).unwrap();
+            assert_eq!(pick(&mut field, 0), Event::StageStart);
+            assert_eq!(field.node, pair[0]);
+        } else {
+            assert_eq!(
+                field.leg,
+                Leg::Clear(CLEAR_STEPS),
+                "no pick before the final"
+            );
+            assert_eq!(
+                run(&mut field, NOTHING, CLEAR_STEPS).last(),
+                Some(&Event::StageStart)
+            );
+        }
+        let leg = if field.node.fights() {
+            Leg::Waves
+        } else {
+            Leg::Dock(DOCK_STEPS)
+        };
+        assert_eq!((field.leg, field.clock, field.next_cue), (leg, 0, 0));
     }
-    assert_eq!(field.stage, 8);
+    assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
     assert_eq!(field.difficulty(), MAX_DIFFICULTY);
-    // A looped stage brings more enemies in each wave.
+    // A later stage brings more enemies in each wave.
     let count = |stage: u32| {
         let mut field = empty();
         field.stage = stage;
@@ -1295,7 +1317,13 @@ fn every_item_has_a_short_name_a_flavour_line_and_a_pool() {
         assert!(!info.pools.is_empty(), "{item:?}");
         let active = matches!(info.slot, Slot::Active { .. });
         assert_eq!(active, Item::ACTIVES.contains(&item), "{item:?}");
-        assert_eq!(item.kept(), Item::PASSIVES.contains(&item), "{item:?}");
+        let kept = Item::PASSIVES.contains(&item) || Item::CURSES.contains(&item);
+        assert_eq!(item.kept(), kept, "{item:?}");
+        assert_eq!(
+            item.is_service(),
+            Item::SERVICES.contains(&item),
+            "{item:?}"
+        );
         assert!(!names.contains(&info.name));
         names.push(info.name);
     }
@@ -1466,6 +1494,12 @@ fn the_ships_shots_never_pass_their_cap() {
 /// A field whose boss has just fallen, its pods on the way down.
 fn salvage(seed: u64) -> Field {
     let mut field = Field::new(seed);
+    kill_boss(&mut field);
+    field
+}
+
+/// Bring the stage's boss in and shoot it down at once.
+fn kill_boss(field: &mut Field) {
     field.leg = Leg::Boss;
     field.ship.invulnerable = u32::MAX;
     field.start_boss();
@@ -1477,7 +1511,6 @@ fn salvage(seed: u64) -> Field {
         field.step(FIRE);
     }
     field.shots.clear();
-    field
 }
 
 /// Step until the pods have come to rest.
@@ -1510,10 +1543,10 @@ fn a_fallen_boss_leaves_two_pods_and_taking_one_takes_both() {
     assert_eq!(field.items, [offers[1]]);
     assert_eq!(field.stats, Stats::from_items(&[offers[1]]));
     assert!(field.pedestals.is_empty(), "the other pod goes");
-    assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
+    assert_eq!(field.leg, Leg::Route(0));
     assert!(field.take_sounds().contains(&Sound::Item));
-    // Then the next stage, as before.
-    run(&mut field, NOTHING, CLEAR_STEPS);
+    // Then a pick on the route, and the next stage.
+    pick(&mut field, 0);
     assert_eq!(field.stage, 2);
 }
 
@@ -1582,7 +1615,7 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
         field.step(FIRE);
     }
     assert!(field.pedestals.is_empty());
-    assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
+    assert_eq!(field.leg, Leg::Route(0));
     assert_eq!(field.drops.last().map(|d| d.item), Some(Pickup::Spread));
 }
 
@@ -2585,4 +2618,629 @@ fn a_hunter_slows_when_dilated_and_chases_a_decoy() {
     let (dx, dy) = (hunter.x - x, hunter.y - y);
     assert!((dy - HUNTER_SPEED * DILATE_RATE).abs() < 1e-4, "{dy}");
     assert!((dx + HUNTER_TURN * DILATE_RATE).abs() < 1e-4, "{dx}");
+}
+
+// Routes.
+
+/// Step until the route cards take picks.
+fn open_route(field: &mut Field) {
+    for _ in 0..=ROUTE_WAIT {
+        if matches!(field.leg, Leg::Route(s) if s >= ROUTE_WAIT) {
+            return;
+        }
+        field.step(NOTHING);
+    }
+    panic!("no route: {:?}", field.leg);
+}
+
+/// Pick route card `index` once it can be, and fly the jump to the next
+/// sector; what the jump's last step brought.
+fn pick(field: &mut Field, index: usize) -> Event {
+    open_route(field);
+    assert!(field.choose(index));
+    let mut event = Event::Nothing;
+    while matches!(field.leg, Leg::Clear(_)) {
+        event = field.step(NOTHING);
+    }
+    event
+}
+
+/// A field at the start of a dock of kind `node` (stage 2).
+fn dock(seed: u64, node: Node) -> Field {
+    let mut field = Field::new(seed);
+    field.node = node;
+    field.leg = Leg::Clear(1);
+    assert_eq!(field.step(NOTHING), Event::StageStart);
+    assert_eq!(field.leg, Leg::Dock(DOCK_STEPS));
+    field
+}
+
+/// Fly into a pod and take it.
+fn take(field: &mut Field, pod: Pedestal) -> Event {
+    (field.ship.x, field.ship.y) = (pod.x, pod.y);
+    field.step(NOTHING)
+}
+
+#[test]
+fn the_route_is_the_same_for_the_same_seed_and_differs_across_seeds() {
+    assert_eq!(Route::new(3), Route::new(3));
+    assert_eq!(Field::new(3).route, Route::new(3));
+    let first = Route::new(1);
+    let differ = (2..22).filter(|&seed| Route::new(seed) != first).count();
+    assert!(differ >= 15, "{differ}");
+}
+
+#[test]
+fn every_pair_has_a_fight_where_required_and_a_shop_appears() {
+    use std::collections::HashSet;
+    let mut sides = [HashSet::new(), HashSet::new()];
+    for seed in 0..500 {
+        let route = Route::new(seed);
+        let mut derelicts = 0;
+        for (depth, pair) in route.picks.iter().enumerate() {
+            let fights = pair.iter().filter(|n| n.fights()).count();
+            assert!(!pair.contains(&Node::Final));
+            match depth {
+                0 | 2 | 4 => assert_eq!(fights, 2, "seed {seed} depth {depth}"),
+                5 => {
+                    let supplies = [Node::Shop, Node::Repair, Node::Treasure];
+                    assert!(pair.iter().all(|n| supplies.contains(n)), "{pair:?}");
+                }
+                _ => assert_eq!(fights, 1, "seed {seed} depth {depth}"),
+            }
+            if depth != 1 && depth != 3 {
+                assert_ne!(pair[0], pair[1], "seed {seed} depth {depth}");
+            }
+            if pair.contains(&Node::Derelict) {
+                assert!(depth >= 3, "seed {seed}: a derelict at depth {depth}");
+                derelicts += 1;
+            }
+            for (side, node) in pair.iter().enumerate() {
+                sides[side].insert(*node);
+            }
+        }
+        assert!(derelicts <= 1, "seed {seed}");
+        let mut later = route.picks[1..].iter().flatten();
+        assert!(later.any(|&n| n == Node::Shop), "seed {seed}");
+        assert_eq!(route.choices(1), None);
+        assert_eq!(route.choices(2), Some(route.picks[0]));
+        assert_eq!(
+            route.choices(RUN_STAGES - 1),
+            Some(route.picks[route::PICKS - 1])
+        );
+        assert_eq!(route.choices(RUN_STAGES), None);
+    }
+    // Every kind turns up, on either side.
+    for node in [
+        Node::Normal,
+        Node::Hard,
+        Node::Nest,
+        Node::Treasure,
+        Node::Shop,
+        Node::Derelict,
+        Node::Repair,
+    ] {
+        assert!(
+            sides[0].contains(&node) && sides[1].contains(&node),
+            "{node:?}"
+        );
+        assert!(node.name().len() <= route::NODE_NAME_MAX);
+    }
+}
+
+#[test]
+fn every_path_reaches_the_final() {
+    for seed in 0..4 {
+        for path in 0..1u32 << route::PICKS {
+            let mut field = Field::new(seed);
+            let (mut fights, mut docks) = (2, 0); // sector 1 and the final
+            for depth in 0..route::PICKS {
+                field.leave_stage();
+                field.leg = Leg::Route(ROUTE_WAIT);
+                assert!(field.choose((path >> depth & 1) as usize));
+                field.leg = Leg::Clear(1);
+                assert_eq!(field.step(NOTHING), Event::StageStart);
+                if field.node.fights() {
+                    fights += 1;
+                } else {
+                    docks += 1;
+                }
+            }
+            field.leave_stage();
+            assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
+            field.leg = Leg::Clear(1);
+            field.step(NOTHING);
+            assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+            assert!(
+                (5..=7).contains(&fights),
+                "seed {seed} path {path}: {fights}"
+            );
+            assert!((1..=3).contains(&docks), "seed {seed} path {path}: {docks}");
+        }
+    }
+}
+
+#[test]
+fn a_choice_waits_for_route_wait() {
+    let mut field = empty();
+    assert!(!field.choose(0), "not during a fight");
+    field.leave_stage();
+    assert_eq!(field.leg, Leg::Route(0));
+    field.take_sounds();
+    let mut events = run(&mut field, NOTHING, ROUTE_WAIT - 1);
+    assert!(!field.choose(0), "too soon");
+    events.push(field.step(NOTHING));
+    let opened = events.iter().filter(|&&e| e == Event::RouteOpen).count();
+    assert_eq!((opened, events.last()), (1, Some(&Event::RouteOpen)));
+    assert_eq!(field.take_sounds(), [Sound::Route]);
+    assert!(!field.choose(2), "two cards only");
+    let pair = field.route.choices(2).unwrap();
+    assert!(field.choose(1));
+    assert_eq!(field.node, pair[1]);
+    assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
+    assert_eq!(field.take_sounds(), [Sound::Pick]);
+    assert!(!field.choose(0), "once");
+}
+
+#[test]
+fn hard_and_nest_add_difficulty_and_pods() {
+    for (node, extra, pods) in [(Node::Normal, 0, 2), (Node::Hard, 1, 3), (Node::Nest, 1, 2)] {
+        let mut field = Field::new(3);
+        field.stage = 3;
+        field.node = node;
+        assert_eq!(field.difficulty(), difficulty(3) + extra, "{node:?}");
+        field.stage = 7;
+        assert_eq!(field.difficulty(), MAX_DIFFICULTY, "{node:?}: capped");
+        field.stage = 3;
+        kill_boss(&mut field);
+        assert_eq!(field.pedestals.len(), pods, "{node:?}");
+        let set = field.pedestals[0].set;
+        assert!(field.pedestals.iter().all(|p| p.set == set && p.price == 0));
+        let xs: Vec<f32> = field.pedestals.iter().map(|p| p.x).collect();
+        assert!(xs.windows(2).all(|w| w[1] - w[0] >= 40.0), "{xs:?}");
+        let rare = field.pedestals.iter().any(|p| p.item.info().quality == 3);
+        if node == Node::Nest {
+            assert!(rare, "a nest offers the rare ones first");
+        }
+        // Taking one takes the set and opens the route.
+        settle(&mut field);
+        let pod = field.pedestals[pods - 1];
+        assert_eq!(take(&mut field, pod), Event::ItemTaken);
+        assert_eq!(field.taken, Some(pod.item));
+        assert_eq!(field.leg, Leg::Route(0));
+        assert!(field.pedestals.is_empty());
+    }
+}
+
+#[test]
+fn docks_have_no_enemies_and_end_by_pick_beacon_or_timeout() {
+    for (node, pods) in [
+        (Node::Treasure, 2),
+        (Node::Shop, 4),
+        (Node::Derelict, 2),
+        (Node::Repair, 2),
+    ] {
+        let mut field = dock(4, node);
+        assert!(field.safe());
+        assert!(field.script.is_empty(), "no script, no guns");
+        for _ in 0..300 {
+            field.step(FIRE);
+            assert!(
+                field.enemies.is_empty() && field.bullets.is_empty(),
+                "{node:?}"
+            );
+            assert!(field.boss.is_none(), "{node:?}");
+        }
+        assert!(matches!(field.leg, Leg::Dock(_)), "{node:?}");
+        assert_eq!(field.pedestals.len(), pods, "{node:?}");
+        assert!(field.pedestals.iter().all(Pedestal::stopped));
+        let pool = match node {
+            Node::Treasure => Pool::Cargo,
+            Node::Shop => Pool::Shop,
+            Node::Derelict => Pool::Derelict,
+            _ => Pool::Repair,
+        };
+        for (i, pod) in field.pedestals.iter().enumerate() {
+            let service = node == Node::Shop && i == 3;
+            assert!(service || pod.item.info().pools.contains(&pool), "{pod:?}");
+        }
+    }
+    // A pick ends a dock that offers one set.
+    for node in [Node::Treasure, Node::Derelict] {
+        let mut field = dock(4, node);
+        settle(&mut field);
+        let pod = field.pedestals[0];
+        assert_eq!(take(&mut field, pod), Event::ItemTaken);
+        assert_eq!(field.taken, Some(pod.item));
+        assert_eq!(field.leg, Leg::Route(0), "{node:?}");
+        assert!(field.pedestals.is_empty(), "{node:?}");
+    }
+    // A shop sells one pod at a time and stays open.
+    let mut field = dock(4, Node::Shop);
+    field.scrap = items::SERVICE_PRICE + 60;
+    settle(&mut field);
+    let pod = field.pedestals[0];
+    take(&mut field, pod);
+    assert_eq!(field.taken, Some(pod.item));
+    assert_eq!(field.pedestals.len(), 3);
+    assert!(matches!(field.leg, Leg::Dock(_)));
+    // The beacon takes a ship that comes to it, not one that starts there.
+    let mut field = dock(4, Node::Shop);
+    (field.ship.x, field.ship.y) = EXIT;
+    run(&mut field, NOTHING, 10);
+    assert!(matches!(field.leg, Leg::Dock(_)), "not on arrival");
+    field.ship.y = EXIT.1 - 40.0;
+    field.step(NOTHING);
+    field.ship.y = EXIT.1;
+    field.step(NOTHING);
+    assert_eq!(field.leg, Leg::Route(0));
+    assert!(field.pedestals.is_empty(), "the shelves are left behind");
+    // A dock closes in time.
+    let mut field = dock(4, Node::Repair);
+    run(&mut field, NOTHING, DOCK_STEPS - 1);
+    assert_eq!(field.leg, Leg::Dock(1));
+    field.step(NOTHING);
+    assert_eq!(field.leg, Leg::Route(0));
+}
+
+#[test]
+fn shop_prices_by_quality_and_scrap_is_spent() {
+    assert_eq!(items::price(Item::FusionCell, false), 25);
+    assert_eq!(items::price(Item::HeavySlugs, false), 40);
+    assert_eq!(items::price(Item::SeekerChip, false), 60);
+    assert_eq!(items::price(Item::ShieldRefit, false), items::SERVICE_PRICE);
+    // A black market takes two fifths off.
+    assert_eq!(items::price(Item::FusionCell, true), 15);
+    assert_eq!(items::price(Item::HeavySlugs, true), 24);
+    assert_eq!(items::price(Item::SeekerChip, true), 36);
+    assert_eq!(items::price(Item::ShieldRefit, true), 9);
+    let mut field = dock(6, Node::Shop);
+    field.scrap = 99;
+    settle(&mut field);
+    let xs: Vec<f32> = field.pedestals.iter().map(|p| p.x).collect();
+    assert_eq!(xs, SHOP_XS);
+    let mut sets: Vec<u32> = field.pedestals.iter().map(|p| p.set).collect();
+    sets.dedup();
+    assert_eq!(sets.len(), 4, "each pod its own set");
+    for (i, pod) in field.pedestals.iter().enumerate() {
+        assert_eq!(pod.price, items::price(pod.item, false));
+        assert_eq!(pod.item.is_service(), i == 3, "{:?}", pod.item);
+        assert!(i == 3 || pod.item.info().pools.contains(&Pool::Shop));
+    }
+    // Buying spends the price, and only that pod goes.
+    let pod = field.pedestals[1];
+    assert_eq!(take(&mut field, pod), Event::ItemTaken);
+    assert_eq!(field.taken, Some(pod.item));
+    assert_eq!(field.scrap, 99 - pod.price);
+    assert_eq!(field.pedestals.len(), 3);
+    assert!(matches!(field.leg, Leg::Dock(_)));
+    // With a black market held, the shelves are cheaper.
+    let mut field = dock(6, Node::Shop);
+    field.take_item(Item::BlackMarket);
+    field.start_stage(2);
+    for pod in &field.pedestals {
+        assert_eq!(pod.price, items::price(pod.item, true), "{pod:?}");
+    }
+}
+
+#[test]
+fn unaffordable_pods_stay() {
+    let mut field = dock(6, Node::Shop);
+    settle(&mut field);
+    let pod = field.pedestals[0];
+    field.scrap = pod.price - 1;
+    field.take_sounds();
+    assert_eq!(take(&mut field, pod), Event::Nothing);
+    run(&mut field, NOTHING, 30);
+    assert_eq!(field.pedestals.len(), 4, "still on the shelf");
+    assert_eq!((field.scrap, field.taken), (pod.price - 1, None));
+    assert!(!field.take_sounds().contains(&Sound::Item));
+    // Once it is paid for, it goes (it was armed while the ship was
+    // still away from it).
+    field.scrap = pod.price;
+    assert_eq!(field.step(NOTHING), Event::ItemTaken);
+    assert_eq!((field.scrap, field.taken), (0, Some(pod.item)));
+}
+
+#[test]
+fn repair_services_are_not_items() {
+    for item in Item::SERVICES {
+        assert!(!item.kept() && item.is_service());
+        assert_eq!(item.info().slot, Slot::Service);
+        assert_eq!(item.info().pools, [Pool::Repair]);
+        assert_eq!(Stats::from_items(&[item]), Stats::default());
+    }
+    let mut field = dock(4, Node::Repair);
+    settle(&mut field);
+    field.ship.shield = false;
+    field.bombs = 0;
+    let pod = *field
+        .pedestals
+        .iter()
+        .find(|p| p.item == Item::BombRefill)
+        .unwrap();
+    let seen = field.seen;
+    field.take_sounds();
+    assert_eq!(take(&mut field, pod), Event::ItemTaken);
+    assert_eq!(field.bombs, START_BOMBS);
+    assert_eq!(field.taken, Some(Item::BombRefill));
+    assert!(
+        field.items.is_empty() && field.seen == seen,
+        "not held, not seen"
+    );
+    assert!(!field.ship.shield, "one or the other");
+    assert!(field.pedestals.is_empty());
+    assert_eq!(field.leg, Leg::Route(0));
+    assert!(field.take_sounds().contains(&Sound::Item));
+    // The shield refit, and a refill never takes bombs away.
+    field.take_item(Item::ShieldRefit);
+    assert!(field.ship.shield);
+    field.bombs = MAX_BOMBS;
+    field.take_item(Item::BombRefill);
+    assert_eq!(field.bombs, MAX_BOMBS);
+    assert!(field.items.is_empty());
+}
+
+#[test]
+fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
+    let fired = |leg: Leg| {
+        let mut field = empty();
+        field.leg = leg;
+        field.enemies.push(parked(Kind::Turret, 120.0, 40.0));
+        field.bullets.push(bullet_at(field.ship.x, field.ship.y));
+        run(&mut field, NOTHING, 200);
+        (field.hits, field.bullets.len())
+    };
+    for leg in [
+        Leg::Route(0),
+        Leg::Dock(DOCK_STEPS),
+        Leg::Victory(VICTORY_STEPS),
+    ] {
+        assert_eq!(fired(leg), (0, 1), "{leg:?}");
+    }
+    let (hits, bullets) = fired(Leg::Boss);
+    assert!(hits > 0 && bullets > 0, "in a fight it does");
+}
+
+#[test]
+fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
+    let mut field = Field::new(2);
+    field.stage = RUN_STAGES - 1;
+    field.leave_stage();
+    assert_eq!(
+        field.leg,
+        Leg::Clear(CLEAR_STEPS),
+        "no pick before the final"
+    );
+    let events = run(&mut field, NOTHING, CLEAR_STEPS);
+    assert_eq!(events.last(), Some(&Event::StageStart));
+    assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+    assert_eq!((field.leg, field.theme()), (Leg::Waves, Theme::Fortress));
+    field.start_boss();
+    let boss = field.boss.unwrap();
+    assert_eq!(boss.kind, field.route.final_boss);
+    assert_eq!(boss.max_hp, boss_hp(MAX_DIFFICULTY) * 3 / 2);
+    // Its attacks are at their caps already.
+    let d = field.difficulty();
+    assert_eq!(fan_count(d), FAN_MAX);
+    assert_eq!(fan_gap(d), FAN_GAP_FLOOR);
+    assert_eq!(stream_gap(d), STREAM_GAP_FLOOR);
+    // Its fall leaves no pods: the jump home, then the victory.
+    kill_boss(&mut field);
+    assert!(field.pedestals.is_empty());
+    assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
+    let (score, lives) = (field.score, field.lives);
+    field.take_sounds();
+    let events = run(&mut field, NOTHING, CLEAR_STEPS);
+    assert_eq!(events.last(), Some(&Event::Victory));
+    assert_eq!(
+        field.score - score,
+        VICTORY_POINTS + VICTORY_LIFE_POINTS * lives
+    );
+    assert!(field.take_sounds().contains(&Sound::Victory));
+    assert_eq!(field.leg, Leg::Victory(VICTORY_STEPS));
+    let events = run(&mut field, NOTHING, VICTORY_STEPS + 10);
+    assert!(events.iter().all(|&e| e == Event::Nothing), "no loop");
+    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+}
+
+/// What `play_run` logs each step: stage, node, score and items held.
+type RunLog = Vec<(u32, Node, u32, usize)>;
+
+/// A whole run, always taking the left card and the first pod, with an
+/// unhittable ship, waves cut short and bosses that fall to one shot:
+/// the log of each step, and the field at the end.
+fn play_run(seed: u64) -> (RunLog, Field) {
+    let mut field = Field::new(seed);
+    field.ship.invulnerable = u32::MAX;
+    let mut log = Vec::new();
+    for i in 0..60_000u32 {
+        let mut held = Held {
+            left: i % 200 < 100,
+            right: i % 200 >= 100,
+            ..FIRE
+        };
+        match field.leg {
+            Leg::Waves if field.clock > 600 => {
+                field.clock = STAGE_STEPS;
+                field.next_cue = usize::MAX;
+                field.enemies.clear();
+                field.pending.clear();
+            }
+            Leg::Boss => {
+                if let Some(boss) = field.boss.as_mut() {
+                    boss.hp = boss.hp.min(1);
+                    let target = Some((boss.x, SHIP_START.1));
+                    held = Held { target, ..FIRE };
+                }
+            }
+            Leg::Salvage | Leg::Dock(_) => {
+                let scrap = field.scrap;
+                let pod = field
+                    .pedestals
+                    .iter()
+                    .find(|p| p.stopped() && p.price <= scrap);
+                let target = pod.map(|p| (p.x, p.y));
+                held = Held { target, ..NOTHING };
+            }
+            Leg::Route(_) => {
+                field.choose(0);
+            }
+            Leg::Victory(0) => break,
+            _ => {}
+        }
+        field.step(held);
+        log.push((field.stage, field.node, field.score, field.items.len()));
+    }
+    (log, field)
+}
+
+#[test]
+fn the_same_seed_plays_the_same_run_to_victory_picking_left() {
+    let (log, field) = play_run(9);
+    assert_eq!(log, play_run(9).0);
+    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+    assert_eq!(field.hits, 0);
+    // It went the left way.
+    let nodes: Vec<Node> = log.iter().map(|l| l.1).collect();
+    for pair in Route::new(9).picks {
+        assert!(nodes.contains(&pair[0]), "{pair:?}");
+    }
+    assert!(!field.items.is_empty() || field.active.is_some());
+}
+
+#[test]
+fn the_final_boss_kind_is_seeded_and_stage_7_never_matches_it() {
+    let mut kinds = Vec::new();
+    for seed in 0..60 {
+        let route = Route::new(seed);
+        kinds.push(route.final_boss);
+        let mut field = Field::new(seed);
+        field.stage = RUN_STAGES - 1;
+        let seventh = field.boss_kind();
+        assert_ne!(seventh, route.final_boss, "seed {seed}");
+        assert_ne!(seventh, boss_kind(seed, RUN_STAGES - 2), "seed {seed}");
+        if boss_kind(seed, RUN_STAGES - 1) != route.final_boss {
+            assert_eq!(seventh, boss_kind(seed, RUN_STAGES - 1), "kept");
+        }
+        field.start_boss();
+        assert_eq!(field.boss.unwrap().kind, seventh);
+    }
+    assert!(BossKind::ALL.iter().all(|k| kinds.contains(k)));
+}
+
+#[test]
+fn every_final_boss_kind_can_be_dodged() {
+    for kind in BossKind::ALL {
+        for seed in [1, 2] {
+            let mut field = Field::new(seed);
+            field.route.final_boss = kind;
+            field.start_stage(RUN_STAGES);
+            field.start_boss();
+            let boss = field.boss.as_mut().unwrap();
+            assert_eq!(boss.kind, kind);
+            let full = boss_hp(MAX_DIFFICULTY) * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
+            assert_eq!(boss.max_hp, full);
+            boss.hp = u32::MAX;
+            let (mut hits, mut most) = (0, 0);
+            for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
+                hits += dodge(&mut field, REPLAN);
+                most = most.max(field.bullets.len());
+            }
+            assert_eq!(hits, 0, "{kind:?} seed {seed}");
+            assert!(most >= 8, "{kind:?} seed {seed} fired only {most}");
+        }
+    }
+}
+
+#[test]
+fn a_nest_brings_more_elites() {
+    use stages::{NEST_ELITE_MAX, NEST_ELITES_MAX, elite_chance, nest_elite_chance};
+    for d in 1..=MAX_DIFFICULTY {
+        let chance = nest_elite_chance(d);
+        assert!(chance <= NEST_ELITE_MAX && chance >= elite_chance(d), "{d}");
+    }
+    assert_eq!(nest_elite_chance(MAX_DIFFICULTY), NEST_ELITE_MAX);
+    let elites = |cues: &[Cue]| cues.iter().filter(|c| c.elite.is_some()).count();
+    let at = |cues: &[Cue]| cues.iter().map(|c| (c.at, c.drop)).collect::<Vec<_>>();
+    let (mut plain, mut nest) = (0, 0);
+    for seed in 0..40 {
+        let a = generate_for(4, &mut plan_rng(seed, 4), false);
+        let b = generate_for(4, &mut plan_rng(seed, 4), true);
+        assert_eq!(at(&a), at(&b), "the same blocks");
+        assert!(elites(&a) <= stages::ELITES_MAX);
+        assert!(elites(&b) <= NEST_ELITES_MAX && elites(&b) >= elites(&a));
+        plain += elites(&a);
+        nest += elites(&b);
+    }
+    assert!(nest > plain * 3 / 2, "{plain} {nest}");
+    // A nest node plays its script this way, a difficulty up.
+    let mut field = Field::new(3);
+    field.node = Node::Nest;
+    field.start_stage(4);
+    assert_eq!(field.script, generate_for(5, &mut plan_rng(3, 4), true));
+}
+
+// Curses.
+
+#[test]
+fn curses_apply_and_stay_in_items() {
+    for item in Item::CURSES {
+        let info = item.info();
+        assert_eq!(info.slot, Slot::Curse);
+        assert_eq!(info.pools, [Pool::Derelict]);
+        assert!(item.kept());
+    }
+    let plain = Stats::default();
+    // GLASS REACTOR: double damage, no shield ever.
+    let mut field = empty();
+    field.ship.shield = true;
+    field.take_item(Item::GlassReactor);
+    assert_eq!(field.items, [Item::GlassReactor]);
+    assert_eq!(field.stats.damage, plain.damage * 2);
+    assert!(!field.ship.shield, "the shield goes at once");
+    field.collect(Pickup::Shield, 0);
+    field.take_item(Item::ShieldRefit);
+    assert!(!field.ship.shield);
+    // HOT CORE: a faster gun, faster bullets.
+    let mut field = empty();
+    field.take_item(Item::HotCore);
+    assert_eq!(field.stats.cooldown, plain.cooldown - 2);
+    field.shoot((120.0, 40.0), 0.0);
+    let speed = bullet_speed(field.difficulty()) * items::HOT_BULLET_MUL;
+    assert!((field.bullets[0].vy - speed).abs() < 1e-4);
+    // BLACK MARKET: double scrap, two bombs at most, at once.
+    let mut field = empty();
+    field.bombs = MAX_BOMBS;
+    field.take_item(Item::BlackMarket);
+    assert_eq!(field.bombs, items::MARKET_BOMBS);
+    field.collect(Pickup::Bomb, 0);
+    field.take_item(Item::BombRefill);
+    field.take_item(Item::SpareParts);
+    assert_eq!(field.bombs, items::MARKET_BOMBS);
+    field.collect(Pickup::Scrap, 0);
+    assert_eq!(field.scrap, items::MARKET_SCRAP);
+    assert!(field.stats.market);
+    assert_eq!(
+        field.items,
+        [Item::BlackMarket, Item::SpareParts],
+        "curses stay held"
+    );
+}
+
+#[test]
+fn hot_core_bullets_stay_under_the_contact_limit() {
+    let stats = Stats::from_items(&Item::CURSES);
+    assert_eq!(stats.bullet_mul, items::BULLET_MUL_MAX);
+    let fastest = BULLET_SPEED_MAX * items::BULLET_MUL_MAX;
+    assert!((fastest - 3.22).abs() < 1e-3, "{fastest}");
+    let part = (items::DRAG_MAX * 2f32.sqrt() + fastest) / SUBSTEPS as f32;
+    assert!(part < items::HIT_MIN + BULLET_R, "{part}");
+    // In play, at the hardest.
+    let mut field = empty();
+    field.stage = RUN_STAGES;
+    field.take_item(Item::HotCore);
+    field.shoot((120.0, 40.0), 0.7);
+    let b = field.bullets[0];
+    assert!(b.vx.hypot(b.vy) <= fastest + 1e-4);
 }

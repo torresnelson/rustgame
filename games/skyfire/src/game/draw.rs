@@ -8,27 +8,29 @@
 use super::*;
 use crate::palette::{self, Palette};
 use crate::sprites::{
-    BOMB_ICON, BOSS, CARRIER, CARRIER_HOLES, CARRIER_PORTS, DART, DECOY, DRONE, ELITE_PIP, FLAME,
-    FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY,
-    ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_HEAVY, ICON_LANCE, ICON_MAGNET,
-    ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE,
-    ICON_RAIL, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING,
-    ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD, LANCER, LANCER_HOLES, LANCER_PORTS, LAYER, LIFE_ICON,
-    MINE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON,
-    TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER,
-    TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL,
-    TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT,
-    TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_HOLES, CARRIER_PORTS, DART, DECOY, DRONE, ELITE_PIP,
+    FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
+    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
+    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
+    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
+    ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_BOMB,
+    ITEM_SHIELD, ITEM_SPREAD, LANCER, LANCER_HOLES, LANCER_PORTS, LAYER, LIFE_ICON, MINE,
+    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    NODE_TREASURE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER,
+    TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK,
+    TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR,
+    TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT,
+    TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{Burst, Sprite, banner, fill, hash, logo, ring};
+use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, ring};
 use sandbox_ui::widgets::{DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, label, title};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, BossKind, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, POP_STEPS, PULSE_RADIUS,
-    PULSE_STEPS, Pedestal, Pickup, TILE, Tile,
+    BOMB_STEPS, BossKind, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
+    POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -56,6 +58,10 @@ const ICON_PITCH: i32 = 16;
 const STRIP_ITEMS: usize = 6;
 /// The pause screen lists at most this many items.
 const BUILD_ROWS: usize = 8;
+/// Banners show this far down the field, or higher while the route cards
+/// are up.
+const BANNER_Y: i32 = 96;
+const ROUTE_BANNER_Y: i32 = 36;
 
 /// An item's letter and its colour.
 #[cfg(test)]
@@ -108,6 +114,39 @@ pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
         Item::SalvageRig => (&ICON_SALVAGE, palette::SALVAGE),
         Item::SpareParts => (&ICON_SPARE, palette::SPARE),
         Item::ScrapMagnet => (&ICON_MAGNET, palette::MAGNET),
+        Item::GlassReactor => (&ICON_GLASS, palette::GLASS),
+        Item::HotCore => (&ICON_HOT_CORE, palette::HOT_CORE),
+        Item::BlackMarket => (&ICON_MARKET, palette::MARKET),
+        Item::ShieldRefit => (&ICON_REFIT, palette::REFIT),
+        Item::BombRefill => (&ICON_REFILL, palette::REFILL),
+    }
+}
+
+/// A route node's icon.
+pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
+    match node {
+        Node::Normal => &NODE_PATROL,
+        Node::Hard => &NODE_HARD,
+        Node::Nest => &NODE_NEST,
+        Node::Treasure => &NODE_TREASURE,
+        Node::Shop => &NODE_SHOP,
+        Node::Derelict => &NODE_DERELICT,
+        Node::Repair => &NODE_REPAIR,
+        Node::Final => &NODE_FINAL,
+    }
+}
+
+/// The line under a route card's name: what the sector holds.
+pub fn node_hint(node: Node) -> &'static str {
+    match node {
+        Node::Normal => "A FIGHT",
+        Node::Hard => "+1 DANGER",
+        Node::Nest => "RARE PODS",
+        Node::Treasure => "FREE POD",
+        Node::Shop => "BUY",
+        Node::Derelict => "CURSED",
+        Node::Repair => "FIX UP",
+        Node::Final => "THE END",
     }
 }
 
@@ -277,7 +316,7 @@ impl Game {
             }
         } else {
             Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
-            label(canvas, &format!("x{lives}"), (x - 4, y - 1), WHITE, 1);
+            label(canvas, &format!("X{lives}"), (x - 4, y - 1), WHITE, 1);
         }
     }
 
@@ -374,6 +413,7 @@ impl Game {
         for pod in &field.pedestals {
             self.draw_pedestal(canvas, layout, pod);
         }
+        self.draw_exit(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -426,6 +466,7 @@ impl Game {
             blast(canvas, at, age, pop.big, seed, area);
         }
         self.draw_wreck(canvas, layout);
+        self.draw_route(canvas, layout);
         if field.bomb_steps > 0 {
             // A ring of fire spreading out from the ship.
             let radius = (flash * 8 + 6) as i32;
@@ -441,6 +482,10 @@ impl Game {
     fn draw_station(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let field = &self.field;
+        if let Leg::Victory(_) = field.leg {
+            // Jumped home: nothing below but space.
+            return;
+        }
         let theme = field.theme();
         let colors = palette::tiles(theme);
         let tile = TILE as i64;
@@ -643,7 +688,12 @@ impl Game {
             centered(canvas, &pod.price.to_string(), (x, y + 14), color, 1);
         }
         let resting = field.pedestals.iter().all(Pedestal::stopped);
-        if field.leg == Leg::Salvage && resting && pod == &field.pedestals[0] {
+        let choose = match field.leg {
+            Leg::Salvage => true,
+            Leg::Dock(_) => field.node != Node::Shop,
+            _ => false,
+        };
+        if choose && resting && pod == &field.pedestals[0] {
             let text = if field.pedestals.len() == 1 {
                 "TAKE IT"
             } else {
@@ -688,28 +738,45 @@ impl Game {
         }
     }
 
-    /// The boss's health bar on top, the spread level at the bottom.
+    /// A bar along the top of the field: `name`, then `part` of `whole`
+    /// in lit cells of `colors` (main, top edge).
+    fn draw_bar(
+        canvas: &mut Canvas,
+        area: Rect,
+        name: &str,
+        (part, whole): (u32, u32),
+        colors: (Rgb, Rgb),
+    ) {
+        label(canvas, name, (area.x + 6, area.y + 4), WHITE, 1);
+        let bar = Rect::new(area.x + 56, area.y + 3, area.w - 64, 9);
+        canvas.fill_rect(bar, master::BLACK);
+        canvas.outline(bar, master::SILVER, 1);
+        let cells = (bar.w - 3) / 4;
+        let lit = (cells as u64 * part as u64).div_ceil(whole.max(1) as u64) as i32;
+        for i in 0..lit {
+            let cell = Rect::new(bar.x + 2 + i * 4, bar.y + 2, 3, 5);
+            canvas.fill_rect(cell, colors.0);
+            canvas.fill_rect(Rect::new(cell.x, cell.y, 3, 1), colors.1);
+        }
+    }
+
+    /// The boss's health bar (or a dock's time left) on top, the spread
+    /// level at the bottom.
     fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         if let Some(boss) = &self.field.boss {
-            label(
-                canvas,
-                boss.kind.label(),
-                (area.x + 6, area.y + 4),
-                WHITE,
-                1,
-            );
-            // Room for the longest name, CARRIER.
-            let bar = Rect::new(area.x + 52, area.y + 3, area.w - 60, 9);
-            canvas.fill_rect(bar, master::BLACK);
-            canvas.outline(bar, master::SILVER, 1);
-            let cells = (bar.w - 3) / 4;
-            let lit = (cells as u64 * boss.hp as u64).div_ceil(boss.max_hp.max(1) as u64) as i32;
-            for i in 0..lit {
-                let cell = Rect::new(bar.x + 2 + i * 4, bar.y + 2, 3, 5);
-                canvas.fill_rect(cell, master::RED);
-                canvas.fill_rect(Rect::new(cell.x, cell.y, 3, 1), master::SALMON);
-            }
+            let name = if self.field.is_final() {
+                "FINAL"
+            } else {
+                boss.kind.label()
+            };
+            let health = (boss.hp, boss.max_hp);
+            Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
+        }
+        if let Leg::Dock(left) = self.field.leg {
+            let time = (left, DOCK_STEPS);
+            let name = self.field.node.name();
+            Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
         let bottom = area.y + area.h - 10;
         label(canvas, "PWR", (area.x + 4, bottom), WHITE, 1);
@@ -750,8 +817,13 @@ impl Game {
         let lines: Vec<(&str, Rgb)> = match self.phase {
             Phase::Ready => return self.draw_title(canvas, layout),
             Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
+            Phase::Over | Phase::Won => {
+                let heading = if self.phase == Phase::Won {
+                    "VICTORY"
+                } else {
+                    "GAME OVER"
+                };
+                let mut lines = vec![(heading, GOLD), (score.as_str(), WHITE)];
                 if self.new_best {
                     lines.push(("NEW BEST!", GREEN));
                 }
@@ -765,7 +837,11 @@ impl Game {
                     .filter(|(_, until)| self.steps < *until);
                 if let Some((text, until)) = banner {
                     let age = self.steps + BANNER_STEPS - until;
-                    self.draw_banner(canvas, area, text, age);
+                    let y = match self.field.leg {
+                        Leg::Route(_) => ROUTE_BANNER_Y,
+                        _ => BANNER_Y,
+                    };
+                    self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
                 return;
             }
@@ -799,15 +875,19 @@ impl Game {
         }
     }
 
-    /// A banner on a band across the field: in the sector's hull colours
-    /// (with its station's name under SECTOR n), or hazard stripes for
-    /// WARNING. The band opens out from the middle.
-    fn draw_banner(&self, canvas: &mut Canvas, area: Rect, text: &str, age: u64) {
+    /// A banner on a band across the field at `y`: in the sector's hull
+    /// colours (with its station's name, or what the sector holds, under
+    /// SECTOR n), or hazard stripes for WARNING. The band opens out from
+    /// the middle.
+    fn draw_banner(&self, canvas: &mut Canvas, area: Rect, (text, y): (&str, i32), age: u64) {
         let warning = text == "WARNING";
         let sector = text.starts_with("SECTOR ") && text != "SECTOR CLEAR";
-        let item = Item::ALL.into_iter().find(|i| i.info().name == text);
+        let item = Item::ALL
+            .into_iter()
+            .chain(Item::SERVICES)
+            .find(|i| i.info().name == text);
         let height = if sector || item.is_some() { 36 } else { 26 };
-        let (band, open) = banner::opening(area, area.y + 96, height, age, BANNER_GROW);
+        let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
@@ -825,13 +905,97 @@ impl Game {
         let color = if warning { master::WHITE } else { master::GOLD };
         title(canvas, text, (middle, band.y + 13), color, 2);
         if sector {
-            let name = self.field.theme().name();
+            let name = match self.field.node {
+                Node::Normal => self.field.theme().name(),
+                node => node.name(),
+            };
             centered(canvas, name, (middle, band.y + 28), hull[2], 1);
         }
         if let Some(item) = item {
             let flavour = item.info().flavour;
             centered(canvas, flavour, (middle, band.y + 28), WHITE, 1);
         }
+    }
+
+    /// A dock's exit beacon, blinking, with LEAVE over it.
+    fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
+        if !matches!(self.field.leg, Leg::Dock(_)) {
+            return;
+        }
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas(EXIT);
+        let frame = ((self.steps / 10) % 2) as usize;
+        Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
+        centered(canvas, "LEAVE", (x, y - 15), master::LIME, 1);
+    }
+
+    /// The route screen over the field: the next sector's two cards (icon,
+    /// name, what it holds), the one picked outlined in gold and blinking,
+    /// the run's progress and the final; dim until the cards take picks.
+    fn draw_route(&self, canvas: &mut Canvas, layout: &Layout) {
+        let field = &self.field;
+        let Leg::Route(shown) = field.leg else {
+            return;
+        };
+        let Some(pair) = field.route.choices(field.stage + 1) else {
+            return;
+        };
+        let area = layout.field_rect();
+        let open = shown >= ROUTE_WAIT;
+        let middle = area.x + area.w / 2;
+        let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
+        centered(canvas, "CHOOSE A ROUTE", (middle, area.y + 80), bright, 1);
+        for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
+            draw_box(canvas, rect, None);
+            if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {
+                canvas.outline(rect, master::GOLD, 2);
+            }
+            let colors = if open {
+                palette::node(node)
+            } else {
+                master::solid(master::SLATE)
+            };
+            let (x, _) = center(rect);
+            let look = Look {
+                scale: 2,
+                ..Look::PLAIN
+            };
+            let icon = Sprite::new(node_icon(node));
+            icon.draw_as(canvas, (x - 16, rect.y + 14), &colors, look, area);
+            let name = node.name();
+            let scale = if pixelfont::text_size(name, 2).0 <= rect.w - 12 {
+                2
+            } else {
+                1
+            };
+            centered(canvas, name, (x, rect.y + 64), bright, scale);
+            centered(canvas, node_hint(node), (x, rect.y + 84), plain, 1);
+            let sector = format!("SECTOR {}", field.stage + 1);
+            centered(canvas, &sector, (x, rect.y + 112), DIM, 1);
+        }
+        // The run so far: sectors done in gold, the next blinking, the
+        // final in its own colour.
+        draw_box(
+            canvas,
+            Rect::new(area.x + 16, area.y + 228, area.w - 32, 48),
+            None,
+        );
+        let pips = RUN_STAGES as i32;
+        let left = middle - (pips * 12 - 4) / 2;
+        for stage in 1..=RUN_STAGES {
+            let pip = Rect::new(left + (stage as i32 - 1) * 12, area.y + 236, 8, 6);
+            let color = match stage {
+                s if s <= field.stage => master::GOLD,
+                s if s == field.stage + 1 && (self.steps / 15).is_multiple_of(2) => master::WHITE,
+                RUN_STAGES => master::MAGENTA,
+                _ => master::DUSK,
+            };
+            canvas.fill_rect(pip, color);
+        }
+        let last = format!("FINAL: {}", self.field.route.final_boss.label());
+        centered(canvas, &last, (middle, area.y + 252), master::ORCHID, 1);
+        let help = "LEFT, RIGHT AND FIRE, OR TAP";
+        centered(canvas, help, (middle, area.y + 268), DIM, 1);
     }
 
     /// The ready screen: the logo, how to start, the best score and what
@@ -897,6 +1061,19 @@ pub const KINDS: [Kind; 7] = [
     Kind::Hunter,
 ];
 
+/// Every route node, for tests.
+#[cfg(test)]
+pub const NODES: [Node; 8] = [
+    Node::Normal,
+    Node::Hard,
+    Node::Nest,
+    Node::Treasure,
+    Node::Shop,
+    Node::Derelict,
+    Node::Repair,
+    Node::Final,
+];
+
 /// Every sprite's frames by name, for tests.
 #[cfg(test)]
 pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
@@ -931,9 +1108,13 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
         ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
     ];
-    for item in Item::ALL {
+    for item in Item::ALL.into_iter().chain(Item::SERVICES) {
         all.push(("icon", vec![&item_icon(item).0[..]]));
     }
+    for node in NODES {
+        all.push(("node", vec![&node_icon(node)[..]]));
+    }
+    all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
     for kind in KINDS {
         all.push(("enemy", enemy_art(kind).0));
     }

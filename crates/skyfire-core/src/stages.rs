@@ -5,8 +5,10 @@
 //! ([`BLOCKS`]), the harder ones only from a given difficulty on, picked
 //! within a budget that grows with the difficulty and paced over the
 //! stage, each mirrored and shifted. Some blocks are led by an elite
-//! ([`Elite`]) on their last wave. Every stage runs `STAGE_STEPS` steps
-//! of waves, then its boss.
+//! ([`Elite`]) on their last wave, more of them in a nest. Every stage
+//! runs `STAGE_STEPS` steps of waves, then its boss. Each fight on the
+//! run's route ([`crate::route`]) gets one (a hard node or a nest is
+//! planned one difficulty up); docks have none.
 
 use crate::Pickup::{self, Bomb, Shield, Spread};
 use crate::{Elite, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty};
@@ -190,6 +192,11 @@ pub const ELITE_MAX: f32 = 0.35;
 pub const ELITE_FROM: u32 = 1;
 pub const GUNNER_FROM: u32 = 2;
 pub const ELITES_MAX: usize = 3;
+/// A nest's elites: the chance times this, up to this cap, and at most
+/// this many a stage.
+pub const NEST_ELITE_MUL: f32 = 2.5;
+pub const NEST_ELITE_MAX: f32 = 0.6;
+pub const NEST_ELITES_MAX: usize = 6;
 
 const fn part(at: u32, shape: Shape) -> Part {
     Part { at, shape }
@@ -451,12 +458,30 @@ pub fn elite_chance(d: u32) -> f32 {
     (ELITE_START + ELITE_STEP * d as f32).min(ELITE_MAX)
 }
 
+/// The chance in a nest: `elite_chance` times `NEST_ELITE_MUL`, up to
+/// `NEST_ELITE_MAX`.
+pub fn nest_elite_chance(d: u32) -> f32 {
+    (elite_chance(d) * NEST_ELITE_MUL).min(NEST_ELITE_MAX)
+}
+
 /// The script of stage `stage`: its planned blocks' waves in order, some
 /// blocks' last waves led by an elite (`elite_chance`, at most
 /// `ELITES_MAX`), with the `DROPS` spread evenly over them, each on its
 /// own wave.
 pub fn generate(stage: u32, rng: &mut Rng) -> Vec<Cue> {
+    generate_for(stage, rng, false)
+}
+
+/// Like [`generate`], for a nest when `nest` is set: elites come at
+/// `nest_elite_chance`, up to `NEST_ELITES_MAX`. The draws are the same,
+/// so the blocks are too.
+pub fn generate_for(stage: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
     let d = difficulty(stage);
+    let (chance, most) = if nest {
+        (nest_elite_chance(d), NEST_ELITES_MAX)
+    } else {
+        (elite_chance(d), ELITES_MAX)
+    };
     let mut cues = Vec::new();
     let mut elites = 0;
     for placed in plan(stage, rng) {
@@ -466,7 +491,7 @@ pub fn generate(stage: u32, rng: &mut Rng) -> Vec<Cue> {
         let roll = rng.f32();
         let kind = rng.u32(..if d >= GUNNER_FROM { 3 } else { 2 });
         let last = cues[start..].iter_mut().max_by_key(|c| c.at);
-        if let Some(cue) = last.filter(|_| roll < elite_chance(d) && elites < ELITES_MAX) {
+        if let Some(cue) = last.filter(|_| roll < chance && elites < most) {
             cue.elite = Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind as usize]);
             elites += 1;
         }

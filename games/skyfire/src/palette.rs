@@ -6,7 +6,7 @@
 
 use sandbox_ui::pixel::Logo;
 use sandbox_ui::pixel::palette::*;
-use skyfire_core::{BossKind, Elite, Theme};
+use skyfire_core::{BossKind, Elite, Node, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -70,6 +70,32 @@ pub const MAGNET: Palette = [MAROON, RED, SILVER];
 pub const FREIGHTER: Palette = [UMBER, COPPER, CREAM];
 pub const SCRAP: Palette = [RUST, SAND, WHITE];
 pub const DRONE: Palette = SHIP;
+
+/// The curses' icons: sickly violets and greens, so they read as cursed.
+pub const GLASS: Palette = [DEEP_VIOLET, LAVENDER, WHITE];
+pub const HOT_CORE: Palette = [MAROON, MAGENTA, LIME];
+pub const MARKET: Palette = [DEEP_VIOLET, PURPLE, LIME];
+
+/// The services' icons.
+pub const REFIT: Palette = [TEAL, MINT, WHITE];
+pub const REFILL: Palette = [RUST, GOLD, CREAM];
+
+/// A route card's icon by its node: fights warm, docks cool or gold.
+pub fn node(node: Node) -> Palette {
+    match node {
+        Node::Normal => [MAROON, RED, SALMON],
+        Node::Hard => [RUST, SCARLET, GOLD],
+        Node::Nest => [FOREST, LEAF, LIME],
+        Node::Treasure => [UMBER, GOLD, CREAM],
+        Node::Shop => [SLATE, TEAL, MINT],
+        Node::Derelict => [SLATE, GREY, SILVER],
+        Node::Repair => [NAVY, AZURE, SKY],
+        Node::Final => [PURPLE, MAGENTA, ORCHID],
+    }
+}
+
+/// A dock's exit beacon: a green landing ring.
+pub const BEACON: Palette = [FOREST, GREEN, LIME];
 
 /// An item pod by its item's quality (1 to 3): grey hull, its lights
 /// blue, gold or red.
