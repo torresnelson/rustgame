@@ -1,9 +1,14 @@
-//! Skyfire screens with no engine code: ready, playing, paused and over.
-//! The passives the fighter holds show in a CARGO box beside the field
-//! (or in a row at the foot of the field when upright) and in full on the
-//! pause screen; the active and its charge show on the ACTIVE button, and
-//! scrap in a SCRAP box (upright: in the field's status row). A taken
-//! item's name and what it does show in a banner.
+//! Skyfire screens with no engine code: ready, playing, paused, over and
+//! won. The passives the fighter holds show in a CARGO box beside the
+//! field (or in a row at the foot of the field when upright) and in full
+//! on the pause screen; the active and its charge show on the ACTIVE
+//! button, and scrap in a SCRAP box (upright: in the field's status row).
+//! A taken item's name and what it does show in a banner.
+//! Between sectors two route cards show the next sector's choices: left
+//! and right (or a tap on a card) pick, fire takes the one picked. Docks
+//! show their exit beacon and how long they stay open, and a shop's
+//! prices (red when the scrap held is short); the final's fall brings the
+//! victory screen.
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
@@ -12,7 +17,7 @@ use crate::backdrop;
 use pixelfont::Rect;
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, PLAYER_TOP, SHIP_BOTTOM,
+    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, PLAYER_TOP, SHIP_BOTTOM,
     SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Theme, WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
@@ -45,6 +50,9 @@ pub enum Key {
     /// Sound on or off.
     Sound,
     Escape,
+    /// The left or right route card (pressed, apart from held moves).
+    Left,
+    Right,
 }
 
 /// The sound (in `sounds::sounds`) for something on the field.
@@ -64,7 +72,19 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Active => "active",
         Sound::Charged => "charged",
         Sound::Scrap => "scrap",
+        Sound::Route => "route",
+        Sound::Pick => "pick",
+        Sound::Victory => "victory",
     }
+}
+
+/// The route cards on the field, left then right (field pixels: left,
+/// top, width, height).
+pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(16, 92, 100, 132), (124, 92, 100, 132)];
+
+/// The route cards in canvas pixels, left then right.
+pub fn route_cards(layout: &Layout) -> [Rect; 2] {
+    ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
 }
 
 /// Input in canvas pixels.
@@ -100,6 +120,8 @@ pub enum Phase {
     Playing,
     Paused,
     Over,
+    /// The run is won (the victory screen).
+    Won,
 }
 
 /// Where things go on screen, for one orientation.
@@ -254,6 +276,8 @@ pub struct Game {
     /// -1 banking left, 1 right, 0 level.
     pub bank: i32,
     pub wreck: Option<Wreck>,
+    /// The route card picked so far (0 left, 1 right).
+    pub route_cursor: usize,
 }
 
 impl Game {
@@ -276,6 +300,7 @@ impl Game {
             travel: 0.0,
             bank: 0,
             wreck: None,
+            route_cursor: 0,
         }
     }
 
@@ -355,13 +380,40 @@ impl Game {
                     self.show(item.info().name.to_string());
                 }
             }
+            FieldEvent::RouteOpen => {}
             FieldEvent::StageStart => self.show(format!("SECTOR {}", self.field.stage)),
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => self.show("SECTOR CLEAR".to_string()),
+            FieldEvent::Victory => self.show("VICTORY".to_string()),
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
-            FieldEvent::GameOver => return self.finish(),
+            FieldEvent::GameOver => return self.finish(Phase::Over),
+        }
+        if self.field.leg == Leg::Victory(0) {
+            return self.finish(Phase::Won);
         }
         Outcome::Continue
+    }
+
+    /// Picking the next sector on the route.
+    fn on_route(&self) -> bool {
+        self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_))
+    }
+
+    /// Take route card `index`, once the cards take picks.
+    fn pick(&mut self, index: usize) {
+        self.route_cursor = index;
+        if self.field.choose(index) {
+            self.route_cursor = 0;
+        }
+    }
+
+    /// The route card at `pos`, if the route is up.
+    fn card_at(&self, pos: (i32, i32), layout: &Layout) -> Option<usize> {
+        let (x, y) = pos;
+        let inside = |r: &Rect| r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h;
+        self.on_route()
+            .then(|| route_cards(layout).iter().position(inside))
+            .flatten()
     }
 
     fn show(&mut self, text: String) {
@@ -380,6 +432,9 @@ impl Game {
                 }
             }
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
+            Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
+            Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
+            Event::Key(Key::Right) if self.on_route() => self.route_cursor = 1,
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
             Event::Key(Key::Active) => self.active_queued = self.phase == Phase::Playing,
             Event::Key(_) => {}
@@ -393,12 +448,15 @@ impl Game {
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
                     _ if self.phase != Phase::Playing => self.go(),
-                    _ => self.drags.push(Drag {
-                        id,
-                        start: pos,
-                        pos,
-                        ship: self.field.ship.pos(),
-                    }),
+                    _ => match self.card_at(pos, layout) {
+                        Some(card) => self.pick(card),
+                        None => self.drags.push(Drag {
+                            id,
+                            start: pos,
+                            pos,
+                            ship: self.field.ship.pos(),
+                        }),
+                    },
                 }
             }
             Event::Move { id, pos } => {
@@ -422,14 +480,15 @@ impl Game {
             Phase::Ready => self.begin(),
             Phase::Paused => self.resume(),
             Phase::Playing => {}
-            Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
+            Phase::Over | Phase::Won if self.steps >= self.over_step + RESTART_STEPS => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
                 self.field = Field::new(self.seed);
                 self.new_best = false;
                 self.wreck = None;
+                self.route_cursor = 0;
                 self.begin();
             }
-            Phase::Over => {}
+            Phase::Over | Phase::Won => {}
         }
     }
 
@@ -444,7 +503,7 @@ impl Game {
         match self.phase {
             Phase::Playing => self.pause(),
             Phase::Paused | Phase::Ready => self.go(),
-            Phase::Over => {}
+            Phase::Over | Phase::Won => {}
         }
     }
 
@@ -477,12 +536,16 @@ impl Game {
         Outcome::Quit
     }
 
-    fn finish(&mut self) -> Outcome {
-        self.phase = Phase::Over;
+    /// The run is over (`Phase::Over`) or won (`Phase::Won`, whose tune
+    /// the field has played).
+    fn finish(&mut self, phase: Phase) -> Outcome {
+        self.phase = phase;
         self.over_step = self.steps;
         self.banner = None;
         self.drags.clear();
-        self.sounds.push("over");
+        if phase == Phase::Over {
+            self.sounds.push("over");
+        }
         if self.field.score > self.best {
             self.best = self.field.score;
             self.new_best = true;

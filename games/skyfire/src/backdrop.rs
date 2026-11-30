@@ -10,7 +10,9 @@ use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Dither, Drift, Layer, Starfield, dither, fill, hash, sphere};
-use skyfire_core::{Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, WIDTH as FIELD_W};
+use skyfire_core::{
+    DOCK_STEPS, Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, VICTORY_STEPS, WIDTH as FIELD_W,
+};
 
 /// Far, mid and near stars: dimmer and slower the farther, and all slower
 /// than the stations, which scroll at `SCROLL_SPEED` (they are nearer).
@@ -62,11 +64,24 @@ pub fn warp(field: &Field) -> f32 {
             let p = 1.0 - left as f32 / WARP_IN as f32;
             WARP_MAX * p * p
         }
-        Leg::Waves if field.stage > 1 && field.clock < WARP_OUT => {
-            let p = 1.0 - field.clock as f32 / WARP_OUT as f32;
-            WARP_MAX * p * p
-        }
-        _ => 0.0,
+        _ => match arrived(field) {
+            Some(since) if since < WARP_OUT => {
+                let p = 1.0 - since as f32 / WARP_OUT as f32;
+                WARP_MAX * p * p
+            }
+            _ => 0.0,
+        },
+    }
+}
+
+/// Steps since the fighter came out of a jump (into a sector, a dock or
+/// home after the final), if it did.
+fn arrived(field: &Field) -> Option<u32> {
+    match field.leg {
+        Leg::Waves if field.stage > 1 => Some(field.clock),
+        Leg::Dock(left) => Some(DOCK_STEPS.saturating_sub(left)),
+        Leg::Victory(left) => Some(VICTORY_STEPS.saturating_sub(left)),
+        _ => None,
     }
 }
 

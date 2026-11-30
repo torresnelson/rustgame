@@ -167,8 +167,8 @@ active's icon and a pip per charge, blinking once full.
 
 ## Next
 
-Shops priced in scrap, curses, routes, and a permadeath decision on
-lives.
+Routes (with shops priced in scrap and curses), and a permadeath
+decision on lives.
 
 # Phase 3: elites, new kinds, boss kinds
 
@@ -218,3 +218,70 @@ lives.
 Every boss kind passes the dodge autopilot with 0 hits at stages 2 and 8,
 seeds 1 and 2; the stage dodge tests now include the new kinds and
 elites through the scripts.
+
+# Phase 4: routes
+
+A run is `RUN_STAGES = 8` sectors: sector 1 a patrol, six picks (stages
+2 to 7) from two route cards, then the final. No loop after it.
+
+- `skyfire_core::route`: `Node` (Normal "PATROL", Hard, Nest, Treasure,
+  Shop, Derelict, Repair, Final) and `Route::new(seed)` on its own
+  generator (`seed ^ ROUTE_SALT`), so the route depends on the seed alone.
+  By depth: two different fights (0, 2, 4), a fight and a dock (1, 3), two
+  supply docks from shop, repair, treasure (5). At least one shop; a
+  derelict only from depth 3, at most once; left and right shuffled. Every
+  path has 5 to 7 fights and 1 to 3 docks and reaches the final.
+- Legs: `Salvage` -> `Route(shown)` -> pick -> `Clear` (the jump) ->
+  `Waves` or `Dock(left)`. `Field::choose` takes a card only after
+  `ROUTE_WAIT = 45` steps. After stage 7 there is no pick: straight to
+  the final. On the route, at docks and after the final nothing fires
+  and the ship cannot be hit (`Field::safe`).
+- Hard and nest: difficulty +1, capped at `MAX_DIFFICULTY`. A hard boss
+  leaves 3 pods (x = 70, 120, 170), a nest's pods are quality 3 first.
+  A nest's script (`generate_for(.., nest)`) leads blocks with elites at
+  `NEST_ELITE_MUL` 2.5 times the chance, capped at `NEST_ELITE_MAX` 0.6,
+  and up to `NEST_ELITES_MAX` 6 a sector (the same draws, so the same
+  blocks).
+- Fights build their script with `generate` from `plan_rng(seed,
+  stage)`; a hard node or a nest is planned one difficulty up, the final
+  at the hardest (difficulty 6) over the fortress.
+- Docks: no script and no guns, `DOCK_STEPS = 1200` (20 s), pods in at
+  once; treasure a free pair from `Pool::Cargo`, the derelict a free pair
+  of curses from `Pool::Derelict`, the shop 3 items from `Pool::Shop`
+  (quality 1-2 passives and the actives) plus a service at x = 36, 92,
+  148, 204, each its own set and priced (service 15, quality 1/2/3:
+  25/40/60), repair both services. A pod is taken only once armed and
+  when `price <= scrap`, and taking it spends the price; a price shows red
+  while the scrap is short. Treasure, derelict and repair pairs are a
+  closing set (`Field::closing_set`, like the boss's pair): taking one
+  ends the dock. A shop ends when sold out, at the exit beacon (`EXIT =
+  (120, 296)`, reach 14, armed once the ship has been 8 px further away)
+  or on time; so does any dock.
+- Services (`ShieldRefit`, `BombRefill`) are `Slot::Service` items in
+  `Pool::Repair`: used at once, never held or seen. Pods carry `set` and
+  `price`; taking one removes its set.
+- Curses (`Slot::Curse`, quality 3, `Pool::Derelict`), kept like
+  passives:
+
+  | Curse | Effect |
+  | --- | --- |
+  | GLASS REACTOR | damage x `GLASS_DAMAGE_MUL` 2.0; no shield ever (`Stats::no_shield`: pickups, refits, spare parts and the deflector rim give none, and taking it drops the one held) |
+  | HOT CORE | cooldown -2; enemy bullets x `HOT_BULLET_MUL` 1.15 (`Stats::bullet_mul`, capped at `BULLET_MUL_MAX` 1.15) |
+  | BLACK MARKET | `MARKET_SCRAP` 2 scrap a drop; shop prices x 3/5 (`MARKET_PRICE`); `bombs_max` `MARKET_BOMBS` 2, clamped at once |
+
+  Contact check for HOT CORE: the fastest bullet is 2.8 x 1.15 = 3.22 px
+  a step; with the fastest drag (5 px, diagonal 7.07) a part moves
+  (7.07 + 3.22) / 4 = 2.57 px, under `HIT_MIN` 2 + `BULLET_R` 2 = 4.
+- Final: the fortress, the route's boss kind (`Route::final_boss`, drawn
+  after the picks so they do not shift; stage 7's kind is redrawn as the
+  one that is neither stage 6's nor the final's), its attacks at
+  difficulty 6 (`MAX_DIFFICULTY`) and `FINAL_HP_MUL = 3/2` hit points.
+  Every kind passes the dodge autopilot as the final with 0 hits, seeds
+  1 and 2. Its fall: the jump home, `Leg::Victory(VICTORY_STEPS = 180)`,
+  `Event::Victory`, `VICTORY_POINTS = 20_000` plus `5_000` a ship left,
+  then the WON screen.
+- Game: `Key::Left/Right` (arrows, A, D, pressed) move the cursor, fire or
+  enter takes it, a tap on a card takes it (cards at field (16, 92) and
+  (124, 92), 100 x 132). Sounds `route`, `pick`, `victory`. The route
+  screen shows "FINAL: <KIND>"; the status bar names the boss kind, or
+  "FINAL" for the final.
