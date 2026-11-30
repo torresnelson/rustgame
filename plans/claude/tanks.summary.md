@@ -56,7 +56,7 @@ Add Tanks, a top-down tank duel in a maze
 ## Stats
 
 - 1 commit
-- 22 tests in `tanks-core` and 29 in `tanks`, all passing
+- 23 tests in `tanks-core` and 28 in `tanks`, all passing
 - `checks.sh --no-wasm` locally: fmt, clippy, tests and docs; the
   `wasm32` steps run in CI
 

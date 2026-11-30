@@ -99,6 +99,32 @@ fn the_walls_are_the_border_and_the_cell_walls() {
 }
 
 #[test]
+fn every_wall_is_a_thin_strip_one_cell_long_or_a_border() {
+    for seed in 0..100 {
+        let maze = Maze::generate(&mut fastrand::Rng::with_seed(seed));
+        let (border, inner) = maze.walls().split_at(4);
+        for wall in border {
+            let sides = [(wall.w, WIDTH), (wall.h, HEIGHT)];
+            assert!(
+                sides == [(WALL, WIDTH), (HEIGHT, HEIGHT)]
+                    || sides == [(WIDTH, WIDTH), (WALL, HEIGHT)],
+                "seed {seed}: {wall:?}"
+            );
+        }
+        for wall in inner {
+            let (w, h) = (wall.w, wall.h);
+            assert!(
+                (w, h) == (WALL, CELL + WALL) || (w, h) == (CELL + WALL, WALL),
+                "seed {seed}: {wall:?}"
+            );
+            // On a grid line, from one line crossing to the next.
+            assert_eq!(wall.x % CELL, 0.0, "seed {seed}: {wall:?}");
+            assert_eq!(wall.y % CELL, 0.0, "seed {seed}: {wall:?}");
+        }
+    }
+}
+
+#[test]
 fn the_tanks_start_far_apart_facing_an_open_way() {
     for seed in 0..300 {
         let battle = Battle::new(seed);
