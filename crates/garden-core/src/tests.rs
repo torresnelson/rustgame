@@ -434,8 +434,10 @@ fn waves_get_faster_with_more_heads_up_to_caps() {
     assert!(speed(1) > speed(0));
     // The fastest crawler moves less than a third of a cell a step, far
     // slower than a shot, and the long crawler is never empty.
-    assert!(SPEED_MAX * CELL < SHOT_SPEED / 2.0);
-    assert!(SEGMENTS > HEADS_MAX as usize);
+    const {
+        assert!(SPEED_MAX * CELL < SHOT_SPEED / 2.0);
+        assert!(SEGMENTS > HEADS_MAX as usize);
+    }
 }
 
 #[test]
