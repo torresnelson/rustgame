@@ -5,7 +5,10 @@
 //! see [`stages`]), picking up the items marked enemies drop, and meeting
 //! a boss at the end of every stage.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
-//! item ([`items`]) changes its gun for the rest of the run.
+//! item ([`items`]) changes its gun for the rest of the run, or becomes
+//! its one active, which kills charge and a full charge fires. Shot-down
+//! enemies sometimes drop scrap, a count apart from the score; a cargo
+//! freighter that crosses some stages drops scrap and an item pod.
 //! The stations loop after the third, harder each time up to fixed caps.
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
@@ -17,7 +20,7 @@ pub mod items;
 pub mod stages;
 pub mod station;
 
-pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Stats};
+pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Slot, Stats, scrap_roll};
 pub use stages::{Cue, Guns, Wave, generate, plan_rng};
 pub use station::{Station, Theme, Tile};
 
@@ -201,6 +204,68 @@ pub const SHIELD_GRACE: u32 = 60;
 pub const POP_STEPS: u32 = 18;
 pub const FLASH_STEPS: u32 = 4;
 
+/// The chance a shot-down dart or sweeper, or a turret, drops scrap
+/// (rolled with [`scrap_roll`]); gunships, freighters and bosses always
+/// drop this many.
+pub const SCRAP_CHANCE_SMALL: f32 = 1.0 / 6.0;
+pub const SCRAP_CHANCE_TURRET: f32 = 1.0 / 3.0;
+pub const GUNSHIP_SCRAP: u32 = 2;
+pub const FREIGHTER_SCRAP: u32 = 5;
+pub const BOSS_SCRAP: u32 = 5;
+/// Scrap held at most; scrap picked up at the cap scores this instead.
+pub const SCRAP_MAX: u32 = 99;
+pub const SCRAP_POINTS: u32 = 50;
+/// Several scrap drops spread this far either side of where they fell.
+pub const SCRAP_SCATTER: f32 = 6.0;
+/// A scrap magnet pulls drops this close in at this speed.
+pub const MAGNET_RANGE: f32 = 60.0;
+pub const MAGNET_SPEED: f32 = 2.5;
+/// Escort drones fire this often (while fire is held), from these places
+/// round the ship, closing this share of the way to them each step.
+pub const DRONE_COOLDOWN: u32 = 12;
+pub const DRONE_OFFSETS: [(f32, f32); 3] = [(-18.0, 6.0), (18.0, 6.0), (0.0, 18.0)];
+pub const DRONE_FOLLOW: f32 = 0.2;
+/// An arcing hit jumps to the nearest other enemy this close, for this
+/// share of its damage.
+pub const ARC_RANGE: f32 = 50.0;
+pub const ARC_SHARE: f32 = 0.5;
+/// A burning enemy takes `BURN_DAMAGE` tenths every `BURN_EVERY` steps
+/// for `BURN_STEPS`.
+pub const BURN_STEPS: u32 = 60;
+pub const BURN_EVERY: u32 = 10;
+pub const BURN_DAMAGE: u32 = 2;
+/// Wing shots fire straight up this far either side of the ship.
+pub const WING_DX: f32 = 10.0;
+/// Bombs spare parts give.
+pub const SPARE_BOMBS: u32 = 2;
+/// A freighter comes down this fast to this height (its bottom edge at
+/// 90, well above the ship's zone), waits this long and goes back up.
+pub const FREIGHTER_SPEED: f32 = 0.6;
+pub const FREIGHTER_STOP: f32 = 80.0;
+pub const FREIGHTER_WAIT: f32 = 360.0;
+
+/// The pulse wave: bullets this close go, enemies this close take this
+/// much; its ring shows this many steps.
+pub const PULSE_RADIUS: f32 = 70.0;
+pub const PULSE_DAMAGE: u32 = 2 * HP_UNIT;
+pub const PULSE_STEPS: u32 = 12;
+/// The dilator: enemies (not ground guns) and bullets move at this rate
+/// for this many steps.
+pub const DILATE_STEPS: u32 = 180;
+pub const DILATE_RATE: f32 = 0.5;
+/// The lance: a beam this wide up from the ship for this many steps,
+/// hurting all in it every `LANCE_EVERY` steps.
+pub const LANCE_W: f32 = 12.0;
+pub const LANCE_STEPS: u32 = 45;
+pub const LANCE_EVERY: u32 = 4;
+pub const LANCE_DAMAGE: u32 = HP_UNIT;
+/// The decoy stays this long where it was dropped.
+pub const DECOY_STEPS: u32 = 240;
+/// The missile rack: this many seeking shots, this far apart (radians).
+pub const MISSILES: u32 = 6;
+pub const MISSILE_HOMING: f32 = 0.08;
+pub const MISSILE_FAN: f32 = 0.25;
+
 /// The stage's difficulty: 0 on stage 1, up to `MAX_DIFFICULTY`.
 pub fn difficulty(stage: u32) -> u32 {
     stage.saturating_sub(1).min(MAX_DIFFICULTY)
@@ -300,6 +365,8 @@ pub enum Pickup {
     Shield,
     /// One more bomb, up to `MAX_BOMBS`.
     Bomb,
+    /// One more scrap, up to `SCRAP_MAX`.
+    Scrap,
 }
 
 /// The kinds of enemy.
@@ -313,6 +380,8 @@ pub enum Kind {
     Gunship,
     /// A gun built into a station's hull, carried down by the scroll.
     Turret,
+    /// An unarmed cargo ship: scrap and an item pod when shot down.
+    Freighter,
 }
 
 impl Kind {
@@ -322,6 +391,7 @@ impl Kind {
             Kind::Dart | Kind::Sweeper => (14.0, 12.0),
             Kind::Gunship => (28.0, 20.0),
             Kind::Turret => (16.0, 16.0),
+            Kind::Freighter => (32.0, 20.0),
         }
     }
 
@@ -332,6 +402,7 @@ impl Kind {
                 Kind::Dart | Kind::Sweeper => 1,
                 Kind::Gunship => 8,
                 Kind::Turret => 3,
+                Kind::Freighter => 12,
             }
     }
 
@@ -341,6 +412,7 @@ impl Kind {
             Kind::Sweeper => 150,
             Kind::Gunship => 600,
             Kind::Turret => 300,
+            Kind::Freighter => 800,
         }
     }
 
@@ -399,8 +471,13 @@ pub struct Enemy {
     pub x: f32,
     pub y: f32,
     pub hp: u32,
-    /// Steps since it came in.
+    /// Steps of its path flown, whole (fewer than steps since it came in
+    /// while dilated).
     pub age: u32,
+    /// Steps of its path flown.
+    time: f32,
+    /// Whether `age` moved on in the last step (guns count only then).
+    ticked: bool,
     origin: (f32, f32),
     path: Path,
     /// Marked: drops this when shot down.
@@ -408,6 +485,8 @@ pub struct Enemy {
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
+    /// Steps it still burns.
+    pub burn: u32,
 }
 
 impl Enemy {
@@ -419,11 +498,14 @@ impl Enemy {
             y: origin.1,
             hp: kind.hp(),
             age: 0,
+            time: 0.0,
+            ticked: true,
             origin,
             path,
             carries: None,
             fire_timer: 0,
             flash: 0,
+            burn: 0,
         }
     }
 
@@ -442,7 +524,7 @@ impl Enemy {
         match self.path {
             Path::Hover { vy, stop, wait } => {
                 let down = (stop - self.origin.1) / vy;
-                let t = self.age as f32;
+                let t = self.time;
                 t > down && t <= down + wait
             }
             _ => false,
@@ -601,6 +683,8 @@ pub struct Boss {
     stream_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
+    /// Steps it still burns.
+    pub burn: u32,
 }
 
 impl Boss {
@@ -619,6 +703,7 @@ impl Boss {
             stream_left: 0,
             stream_timer: 0,
             flash: 0,
+            burn: 0,
         }
     }
 
@@ -671,6 +756,12 @@ pub enum Sound {
     ExtraLife,
     /// An item was taken from its pod.
     Item,
+    /// The active went off.
+    Active,
+    /// The active is fully charged.
+    Charged,
+    /// Scrap was picked up.
+    Scrap,
 }
 
 /// What a step brought, the most important first: a step that brings two
@@ -679,7 +770,7 @@ pub enum Sound {
 pub enum Event {
     Nothing,
     ExtraLife,
-    /// An item was taken (the last of [`Field::items`]).
+    /// An item was taken ([`Field::taken`]).
     ItemTaken,
     /// A new stage begins (the stage number is [`Field::stage`]).
     StageStart,
@@ -729,9 +820,32 @@ pub struct Field {
     pub boss: Option<Boss>,
     /// Item pods on offer after a boss; taking one takes the others away.
     pub pedestals: Vec<Pedestal>,
-    /// The items held, oldest first, and the gun they make.
+    /// The passives held, oldest first, and the gun they make.
     pub items: Vec<Item>,
     pub stats: Stats,
+    /// The active held, and its charge (full at its [`Slot::Active`]).
+    pub active: Option<Item>,
+    pub charge: u32,
+    /// The item taken last.
+    pub taken: Option<Item>,
+    /// Scrap held (apart from the score).
+    pub scrap: u32,
+    /// A pulse going off: its centre and the steps it still shows.
+    pub pulse: Option<(f32, f32, u32)>,
+    /// Steps the dilator and the lance still run.
+    pub dilate: u32,
+    pub lance: u32,
+    /// The decoy: where it is and the steps it stays.
+    pub decoy: Option<(f32, f32, u32)>,
+    /// Where the escort drones are.
+    pub drones: Vec<(f32, f32)>,
+    drone_cooldown: u32,
+    /// The last set of pods offered ([`Pedestal::set`]), and the boss's.
+    next_set: u32,
+    salvage_set: u32,
+    /// This stage's cargo item, drawn at the stage's start so the offers
+    /// do not depend on whether the freighter falls.
+    cargo: Option<Item>,
     /// Items offered this run, never offered again ([`Item::bit`]).
     pub seen: u64,
     /// Draws the items on offer, apart from `rng` so the offers depend on
@@ -788,6 +902,19 @@ impl Field {
             pedestals: Vec::new(),
             items: Vec::new(),
             stats: Stats::default(),
+            active: None,
+            charge: 0,
+            taken: None,
+            scrap: 0,
+            pulse: None,
+            dilate: 0,
+            lance: 0,
+            decoy: None,
+            drones: Vec::new(),
+            drone_cooldown: 0,
+            next_set: 0,
+            salvage_set: 0,
+            cargo: None,
             seen: 0,
             loot: Rng::with_seed(seed ^ items::LOOT_SALT),
             next_id: 1,
@@ -861,24 +988,45 @@ impl Field {
             .collect();
         let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
         self.station = Station::new(Theme::of_stage(self.stage), seed, &guns);
+        let freighter = self
+            .script
+            .iter()
+            .any(|cue| matches!(cue.wave, Wave::Freighter { .. }));
+        self.cargo = if freighter {
+            items::roll(&mut self.loot, &mut self.seen, Pool::Cargo)
+        } else {
+            None
+        };
     }
 
     /// One 1/60 s step.
     pub fn step(&mut self, held: Held) -> Event {
         let from = self.sounds.len();
+        // Enemies in the air and bullets run at this rate (slow while
+        // dilated); ground guns and the boss act on every other step.
+        let rate = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
         self.scroll += SCROLL_SPEED;
         self.tick();
+        let beat = rate == 1.0 || self.dilate.is_multiple_of(2);
         let mut event = std::mem::replace(&mut self.queued, Event::Nothing);
         event = event.max(self.advance_stage(from));
         self.cooldown = self.cooldown.saturating_sub(1);
         if held.fire {
             self.fire(from);
         }
-        self.enemies_fire();
-        self.boss_act();
+        self.drones_fire(held.fire);
+        self.enemies_fire(beat);
+        if beat {
+            self.boss_act();
+        }
+        self.follow_drones();
+        self.magnet();
         self.steer();
+        event = event.max(self.lance_tick(from));
+        event = event.max(self.burn_tick(from));
         let (dx, dy) = self.ship_motion(&held);
         let part = 1.0 / SUBSTEPS as f32;
+        let enemy_rate = |enemy: &Enemy| if enemy.kind.on_ground() { 1.0 } else { rate };
         for k in 1..=SUBSTEPS {
             self.ship.x += dx * part;
             self.ship.y += dy * part;
@@ -887,23 +1035,27 @@ impl Field {
                 shot.y += shot.vy * part;
             }
             for bullet in &mut self.bullets {
-                bullet.x += bullet.vx * part;
-                bullet.y += bullet.vy * part;
+                bullet.x += bullet.vx * part * rate;
+                bullet.y += bullet.vy * part * rate;
             }
             let t = k as f32 * part;
             for enemy in &mut self.enemies {
-                (enemy.x, enemy.y) = enemy.path.at(enemy.origin, enemy.age as f32 + t);
+                let time = enemy.time + t * enemy_rate(enemy);
+                (enemy.x, enemy.y) = enemy.path.at(enemy.origin, time);
             }
             for drop in &mut self.drops {
                 drop.y += ITEM_SPEED * part;
             }
-            for pod in &mut self.pedestals {
+            for pod in self.pedestals.iter_mut().filter(|p| !p.stopped()) {
                 pod.y = (pod.y + items::PEDESTAL_SPEED * part).min(items::PEDESTAL_Y);
             }
             event = event.max(self.collide(from));
         }
         for enemy in &mut self.enemies {
-            enemy.age += 1;
+            enemy.time += enemy_rate(enemy);
+            let age = enemy.time as u32;
+            enemy.ticked = age != enemy.age;
+            enemy.age = age;
         }
         self.clean_up();
         if self.bomb_steps > 0 {
@@ -925,13 +1077,22 @@ impl Field {
             boss.flash = boss.flash.saturating_sub(1);
         }
         self.bomb_steps = self.bomb_steps.saturating_sub(1);
+        self.dilate = self.dilate.saturating_sub(1);
+        self.lance = self.lance.saturating_sub(1);
+        for timed in [&mut self.decoy, &mut self.pulse] {
+            if let Some((_, _, steps)) = timed {
+                *steps -= 1;
+            }
+            *timed = timed.filter(|t| t.2 > 0);
+        }
+        let grace = self.stats.grace;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
         if ship.respawn > 0 && self.lives > 0 {
             ship.respawn -= 1;
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
-                ship.invulnerable = INVULNERABLE_STEPS;
+                ship.invulnerable = INVULNERABLE_STEPS + grace;
             }
         }
         let mut waiting = std::mem::take(&mut self.pending);
@@ -992,6 +1153,10 @@ impl Field {
         self.leg = Leg::Waves;
         self.clock = 0;
         self.next_cue = 0;
+        self.pedestals.clear();
+        if self.stats.mantle {
+            self.ship.shield = true;
+        }
         self.lay_station();
     }
 
@@ -1055,6 +1220,14 @@ impl Field {
                 gunship.fire_timer = fire_gap(d) / 2;
                 group.push((0, gunship));
             }
+            Wave::Freighter { x } => {
+                let path = Path::Hover {
+                    vy: FREIGHTER_SPEED,
+                    stop: FREIGHTER_STOP,
+                    wait: FREIGHTER_WAIT,
+                };
+                group.push((0, Enemy::new(Kind::Freighter, (x, -ENTRY - 4.0), path)));
+            }
         }
         if let Some((_, last)) = group.last_mut() {
             last.carries = drop;
@@ -1084,12 +1257,12 @@ impl Field {
         };
         let keys = (axis(held.left, held.right), axis(held.up, held.down));
         let (x, y) = self.ship.pos();
+        let (speed, drag) = (self.stats.speed, self.stats.drag);
         let (dx, dy) = match held.target {
-            Some((tx, ty)) if keys == (0.0, 0.0) => (
-                (tx - x).clamp(-DRAG_SPEED, DRAG_SPEED),
-                (ty - y).clamp(-DRAG_SPEED, DRAG_SPEED),
-            ),
-            _ => (keys.0 * SHIP_SPEED, keys.1 * SHIP_SPEED),
+            Some((tx, ty)) if keys == (0.0, 0.0) => {
+                ((tx - x).clamp(-drag, drag), (ty - y).clamp(-drag, drag))
+            }
+            _ => (keys.0 * speed, keys.1 * speed),
         };
         (
             (x + dx).clamp(SHIP_LEFT, SHIP_RIGHT) - x,
@@ -1098,18 +1271,69 @@ impl Field {
     }
 
     /// A volley when the gun is ready: `1 + 2 * level` shots fanned out,
-    /// made as the items say ([`Field::stats`]).
+    /// then the wing shots straight up, at most `MAX_VOLLEY` in all, made
+    /// as the items say ([`Field::stats`]).
     fn fire(&mut self, from: usize) {
         if self.cooldown > 0 || !self.ship.in_play() {
             return;
         }
         self.cooldown = self.stats.cooldown;
         let level = self.ship.level as i32;
+        let nose = self.ship.y - SHIP_H / 2.0;
         for k in -level..=level {
-            let at = (self.ship.x + k as f32 * 3.0, self.ship.y - SHIP_H / 2.0);
+            let at = (self.ship.x + k as f32 * 3.0, nose);
             self.add_shot(Shot::fired(&self.stats, at, k as f32 * SPREAD_DX));
         }
+        let wings = self
+            .stats
+            .wings
+            .min(items::MAX_VOLLEY.saturating_sub(1 + 2 * level as u32));
+        for i in 0..wings {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let x = self.ship.x + side * WING_DX * (i / 2 + 1) as f32;
+            self.add_shot(Shot::fired(&self.stats, (x, nose + 4.0), 0.0));
+        }
         self.sound(Sound::Shot, from);
+    }
+
+    /// The escort drones fire with the gun, every `DRONE_COOLDOWN` steps.
+    fn drones_fire(&mut self, fire: bool) {
+        self.drone_cooldown = self.drone_cooldown.saturating_sub(1);
+        if !fire || self.drone_cooldown > 0 || !self.ship.in_play() || self.drones.is_empty() {
+            return;
+        }
+        self.drone_cooldown = DRONE_COOLDOWN;
+        for k in 0..self.drones.len() {
+            let (x, y) = self.drones[k];
+            self.add_shot(Shot::fired(&self.stats, (x, y - 4.0), 0.0));
+        }
+    }
+
+    /// One drone for each the items give, each closing on its place
+    /// beside the ship.
+    fn follow_drones(&mut self) {
+        let ship = self.ship.pos();
+        self.drones.resize(self.stats.drones as usize, ship);
+        for (drone, (dx, dy)) in self.drones.iter_mut().zip(DRONE_OFFSETS) {
+            drone.0 += (ship.0 + dx - drone.0) * DRONE_FOLLOW;
+            drone.1 += (ship.1 + dy - drone.1) * DRONE_FOLLOW;
+        }
+    }
+
+    /// With a scrap magnet, drops near the ship move towards it.
+    fn magnet(&mut self) {
+        if !self.stats.magnet || !self.ship.in_play() {
+            return;
+        }
+        let ship = self.ship.pos();
+        for drop in &mut self.drops {
+            let d = distance((drop.x, drop.y), ship);
+            if d > 0.0 && d < MAGNET_RANGE {
+                let step = MAGNET_SPEED.min(d);
+                drop.x += (ship.0 - drop.x) / d * step;
+                drop.y += (ship.1 - drop.y) / d * step;
+            }
+        }
     }
 
     /// Put a shot on the field unless `MAX_SHOTS` are there already.
@@ -1166,7 +1390,8 @@ impl Field {
     /// A bullet from `from` at the stage's speed, `turn` radians off the
     /// line to the ship.
     fn aimed(&mut self, from: (f32, f32), turn: f32) {
-        let (dx, dy) = (self.ship.x - from.0, self.ship.y - from.1);
+        let (x, y) = self.aim_point();
+        let (dx, dy) = (x - from.0, y - from.1);
         let angle = dx.atan2(dy) + turn;
         self.shoot(from, angle);
     }
@@ -1183,15 +1408,25 @@ impl Field {
         });
     }
 
-    /// Every enemy whose gun is due fires.
-    fn enemies_fire(&mut self) {
+    /// Where enemy guns aim: the decoy while one is out, else the ship.
+    pub fn aim_point(&self) -> (f32, f32) {
+        match self.decoy {
+            Some((x, y, _)) => (x, y),
+            None => self.ship.pos(),
+        }
+    }
+
+    /// Every enemy whose gun is due fires. Guns count on the steps their
+    /// enemy's path moved on a whole step (ground guns on each `beat`).
+    fn enemies_fire(&mut self, beat: bool) {
         let d = self.difficulty();
         for i in 0..self.enemies.len() {
             let enemy = self.enemies[i];
             let from = (enemy.x, enemy.y);
+            let due = |age: u32| enemy.ticked && enemy.age == age;
             match enemy.kind {
                 Kind::Dart => {
-                    if d >= DART_FIRE_FROM && enemy.age == DART_FIRE_AGE && self.may_fire(from) {
+                    if d >= DART_FIRE_FROM && due(DART_FIRE_AGE) && self.may_fire(from) {
                         self.aimed(from, 0.0);
                     }
                 }
@@ -1200,16 +1435,22 @@ impl Field {
                         continue;
                     };
                     let half = (sweep_span(vx) / 2.0) as u32;
-                    if d >= SWEEP_FIRE_FROM && enemy.age == half && self.may_fire(from) {
+                    if d >= SWEEP_FIRE_FROM && due(half) && self.may_fire(from) {
                         self.aimed(from, 0.0);
                     }
                 }
+                Kind::Freighter => {}
                 Kind::Gunship | Kind::Turret => {
                     let ready = match enemy.kind {
                         Kind::Gunship => enemy.hovering(),
                         _ => enemy.y < TURRET_FIRE_LINE,
                     };
-                    if !ready || !self.may_fire(from) {
+                    let counts = if enemy.kind.on_ground() {
+                        beat
+                    } else {
+                        enemy.ticked
+                    };
+                    if !ready || !self.may_fire(from) || !counts {
                         continue;
                     }
                     let timer = &mut self.enemies[i].fire_timer;
@@ -1316,6 +1557,166 @@ impl Field {
         true
     }
 
+    /// The charge that fills the active held, if one is.
+    pub fn full_charge(&self) -> Option<u32> {
+        match self.active?.info().slot {
+            Slot::Active { charge } => Some(charge),
+            _ => None,
+        }
+    }
+
+    /// Fire the active: false (and nothing happens) without an active, a
+    /// full charge or a ship. What it brings is reported by the next step.
+    pub fn use_active(&mut self) -> bool {
+        let (Some(item), Some(full)) = (self.active, self.full_charge()) else {
+            return false;
+        };
+        if self.charge < full || !self.ship.in_play() || self.lives == 0 {
+            return false;
+        }
+        let from = self.sounds.len();
+        self.charge = 0;
+        self.sound(Sound::Active, from);
+        let (x, y) = self.ship.pos();
+        match item {
+            Item::PulseWave => self.pulse_at((x, y), from),
+            Item::Dilator => self.dilate = DILATE_STEPS,
+            Item::Lance => self.lance = LANCE_STEPS,
+            Item::Decoy => self.decoy = Some((x, y, DECOY_STEPS)),
+            Item::MissileRack => self.missiles(),
+            _ => {}
+        }
+        true
+    }
+
+    /// Kills charge the active, with a chime once it is full.
+    fn gain_charge(&mut self, amount: u32, from: usize) {
+        let Some(full) = self.full_charge() else {
+            return;
+        };
+        if self.charge < full {
+            self.charge = (self.charge + amount).min(full);
+            if self.charge == full {
+                self.sound(Sound::Charged, from);
+            }
+        }
+    }
+
+    /// A ring from `at`: bullets inside it go, enemies it reaches (and the
+    /// boss) take `PULSE_DAMAGE`.
+    fn pulse_at(&mut self, at: (f32, f32), from: usize) {
+        self.pulse = Some((at.0, at.1, PULSE_STEPS));
+        self.bullets
+            .retain(|b| distance((b.x, b.y), at) >= PULSE_RADIUS);
+        let mut i = 0;
+        while i < self.enemies.len() {
+            let enemy = &self.enemies[i];
+            let reached = enemy.on_screen() && enemy.rect().touches_circle(at, PULSE_RADIUS);
+            if reached && self.damage(i, PULSE_DAMAGE, from) {
+                continue;
+            }
+            i += 1;
+        }
+        if self
+            .boss
+            .is_some_and(|b| !b.entering() && b.rect().touches_circle(at, PULSE_RADIUS))
+        {
+            let event = self.hurt_boss(PULSE_DAMAGE, from);
+            self.queued = self.queued.max(event);
+        }
+    }
+
+    /// A fan of `MISSILES` seeking shots from the gun the items make.
+    fn missiles(&mut self) {
+        let at = (self.ship.x, self.ship.y - SHIP_H / 2.0);
+        let speed = self.stats.shot_speed;
+        let first = -MISSILE_FAN * (MISSILES - 1) as f32 / 2.0;
+        for k in 0..MISSILES {
+            let heading = first + k as f32 * MISSILE_FAN;
+            let mut shot = Shot::fired(&self.stats, at, speed * heading.sin());
+            shot.vy = -speed * heading.cos();
+            shot.mods.homing = shot.mods.homing.max(MISSILE_HOMING);
+            self.add_shot(shot);
+        }
+    }
+
+    /// The lance's beam: from the ship's nose to the top of the field.
+    pub fn lance_beam(&self) -> FRect {
+        let (x, y) = self.ship.pos();
+        FRect::new(x - LANCE_W / 2.0, 0.0, LANCE_W, y - SHIP_H / 2.0)
+    }
+
+    /// While the lance runs, every `LANCE_EVERY` steps it hurts everything
+    /// in its beam, the boss too.
+    fn lance_tick(&mut self, from: usize) -> Event {
+        if self.lance == 0 || !self.lance.is_multiple_of(LANCE_EVERY) || !self.ship.in_play() {
+            return Event::Nothing;
+        }
+        let beam = self.lance_beam();
+        let mut i = 0;
+        while i < self.enemies.len() {
+            if self.enemies[i].rect().overlaps(&beam) && self.damage(i, LANCE_DAMAGE, from) {
+                continue;
+            }
+            i += 1;
+        }
+        if self
+            .boss
+            .is_some_and(|b| !b.entering() && b.rect().overlaps(&beam))
+        {
+            return self.hurt_boss(LANCE_DAMAGE, from);
+        }
+        Event::Nothing
+    }
+
+    /// Burning enemies (and the boss) take `BURN_DAMAGE` every
+    /// `BURN_EVERY` steps.
+    fn burn_tick(&mut self, from: usize) -> Event {
+        let mut i = 0;
+        while i < self.enemies.len() {
+            let enemy = &mut self.enemies[i];
+            if enemy.burn > 0 {
+                enemy.burn -= 1;
+                if enemy.burn.is_multiple_of(BURN_EVERY) && self.damage(i, BURN_DAMAGE, from) {
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        if let Some(boss) = &mut self.boss
+            && boss.burn > 0
+        {
+            boss.burn -= 1;
+            if boss.burn.is_multiple_of(BURN_EVERY) {
+                return self.hurt_boss(BURN_DAMAGE, from);
+            }
+        }
+        Event::Nothing
+    }
+
+    /// `count` scrap drops round `at`, spread `SCRAP_SCATTER` either side.
+    fn drop_scrap(&mut self, at: (f32, f32), count: u32) {
+        for k in 0..count {
+            let dx = if count > 1 {
+                SCRAP_SCATTER * (2.0 * k as f32 / (count - 1) as f32 - 1.0)
+            } else {
+                0.0
+            };
+            let dy = if k % 2 == 1 { -4.0 } else { 0.0 };
+            self.drops.push(Drop {
+                item: Pickup::Scrap,
+                x: (at.0 + dx).clamp(ITEM_SIZE, WIDTH - ITEM_SIZE),
+                y: at.1 + dy,
+            });
+        }
+    }
+
+    /// A fresh id for a set of pods.
+    fn new_set(&mut self) -> u32 {
+        self.next_set += 1;
+        self.next_set
+    }
+
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
         let enemy = &mut self.enemies[index];
@@ -1331,7 +1732,7 @@ impl Field {
             x: enemy.x,
             y: enemy.y,
             steps: POP_STEPS,
-            big: enemy.kind == Kind::Gunship,
+            big: matches!(enemy.kind, Kind::Gunship | Kind::Freighter),
         });
         if let Some(item) = enemy.carries {
             self.drops.push(Drop {
@@ -1339,6 +1740,26 @@ impl Field {
                 x: enemy.x.clamp(ITEM_SIZE, WIDTH - ITEM_SIZE),
                 y: enemy.y,
             });
+        }
+        self.gain_charge(self.stats.charge_gain, from);
+        let at = (enemy.x, enemy.y);
+        match enemy.kind {
+            Kind::Gunship => self.drop_scrap(at, GUNSHIP_SCRAP),
+            Kind::Freighter => {
+                self.drop_scrap(at, FREIGHTER_SCRAP);
+                self.offer_cargo(at);
+            }
+            kind => {
+                let chance = if kind == Kind::Turret {
+                    SCRAP_CHANCE_TURRET
+                } else {
+                    SCRAP_CHANCE_SMALL
+                };
+                let chances = (1 + self.stats.scrap_bonus) as f32;
+                if scrap_roll(self.seed, enemy.id) < chance * chances {
+                    self.drop_scrap(at, 1);
+                }
+            }
         }
         self.sound(Sound::Explosion, from);
         true
@@ -1373,6 +1794,14 @@ impl Field {
                 big: true,
             });
         }
+        if let Some(full) = self.full_charge()
+            && self.charge < full
+        {
+            self.charge = full;
+            self.sound(Sound::Charged, from);
+        }
+        let scrap = BOSS_SCRAP * (1 + self.stats.scrap_bonus);
+        self.drop_scrap((boss.x, boss.y), scrap);
         if self.offer_items() {
             self.leg = Leg::Salvage;
         } else {
@@ -1400,19 +1829,76 @@ impl Field {
             1 => &[middle],
             _ => &[middle - items::PEDESTAL_GAP, middle + items::PEDESTAL_GAP],
         };
+        let set = self.new_set();
+        self.salvage_set = set;
         for (&item, &x) in offers.iter().zip(xs) {
-            self.pedestals.push(Pedestal { item, x, y: BOSS_Y });
+            self.pedestals.push(Pedestal::new(item, x, BOSS_Y, set));
         }
         !offers.is_empty()
     }
 
-    /// Take an item for the rest of the run: the gun changes at once.
+    /// A shot-down freighter's pod, with this stage's cargo item, coming
+    /// down from `at`; a bomb when the cargo pool was used up.
+    fn offer_cargo(&mut self, (x, y): (f32, f32)) {
+        match self.cargo.take() {
+            Some(item) => {
+                let set = self.new_set();
+                let half = items::PEDESTAL_SIZE;
+                let x = x.clamp(half, WIDTH - half);
+                self.pedestals.push(Pedestal::new(item, x, y, set));
+            }
+            None => self.drops.push(Drop {
+                item: Pickup::Bomb,
+                x: x.clamp(ITEM_SIZE, WIDTH - ITEM_SIZE),
+                y,
+            }),
+        }
+    }
+
+    /// Take an item: a passive for the rest of the run (the gun changes at
+    /// once), or the active, fully charged, leaving the one held before in
+    /// a pod where the ship is, so it can be taken back.
     pub fn take_item(&mut self, item: Item) {
         let from = self.sounds.len();
-        self.items.push(item);
         self.seen |= item.bit();
-        self.stats = Stats::from_items(&self.items);
+        match item.info().slot {
+            Slot::Active { charge } => {
+                if let Some(old) = self.active.replace(item) {
+                    let set = self.new_set();
+                    let (x, y) = self.ship.pos();
+                    self.pedestals.push(Pedestal::new(old, x, y, set));
+                }
+                self.charge = charge;
+            }
+            Slot::Passive | Slot::Curse => {
+                self.items.push(item);
+                self.stats = Stats::from_items(&self.items);
+            }
+            Slot::Service => {}
+        }
+        if item == Item::SpareParts {
+            self.bombs = (self.bombs + SPARE_BOMBS).min(MAX_BOMBS);
+            self.ship.shield = true;
+        }
+        self.taken = Some(item);
         self.sound(Sound::Item, from);
+    }
+
+    /// An arcing hit on `target` jumps to the nearest other enemy within
+    /// `ARC_RANGE` for `ARC_SHARE` of `damage`.
+    fn arc_from(&mut self, target: &Enemy, damage: u32, from: usize) {
+        let near = self
+            .enemies
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.id != target.id && e.on_screen())
+            .map(|(k, e)| (k, distance((e.x, e.y), (target.x, target.y))))
+            .filter(|&(_, d)| d < ARC_RANGE)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((k, _)) = near {
+            let share = ((damage as f32 * ARC_SHARE).round() as u32).max(1);
+            self.damage(k, share, from);
+        }
     }
 
     /// Everything that meets after a part of a step.
@@ -1428,8 +1914,15 @@ impl Field {
                 .iter()
                 .position(|e| shot.last_hit != Some(e.id) && e.rect().overlaps(&rect))
             {
-                let id = self.enemies[j].id;
+                let target = self.enemies[j];
+                let id = target.id;
+                if shot.mods.burn {
+                    self.enemies[j].burn = BURN_STEPS;
+                }
                 self.damage(j, shot.damage, from);
+                if shot.mods.arc {
+                    self.arc_from(&target, shot.damage, from);
+                }
                 fragments.extend(shot.fragments(id));
                 if shot.mods.pierce > 0 {
                     let shot = &mut self.shots[i];
@@ -1447,6 +1940,11 @@ impl Field {
                     .is_some_and(|b| !b.entering() && b.rect().overlaps(&rect))
             {
                 self.shots.remove(i);
+                if shot.mods.burn
+                    && let Some(boss) = &mut self.boss
+                {
+                    boss.burn = BURN_STEPS;
+                }
                 fragments.extend(shot.fragments(BOSS_ID));
                 event = event.max(self.hurt_boss(shot.damage, from));
                 continue;
@@ -1468,21 +1966,31 @@ impl Field {
             let drop = self.drops.remove(i);
             self.collect(drop.item, from);
         }
-        if let Some(pod) = self
-            .pedestals
-            .iter()
-            .find(|p| p.stopped() && distance((p.x, p.y), ship) < items::PEDESTAL_REACH)
-        {
-            let item = pod.item;
-            self.pedestals.clear();
-            self.take_item(item);
-            self.leg = Leg::Clear(CLEAR_STEPS);
+        // A pod at rest, armed and paid for: taking it takes its set away,
+        // and taking the boss's lets the stage go on.
+        let scrap = self.scrap;
+        if let Some(&pod) = self.pedestals.iter().find(|p| {
+            p.stopped()
+                && p.armed
+                && p.price <= scrap
+                && distance((p.x, p.y), ship) < items::PEDESTAL_REACH
+        }) {
+            self.scrap -= pod.price;
+            self.pedestals.retain(|p| p.set != pod.set);
+            self.take_item(pod.item);
+            if self.leg == Leg::Salvage && pod.set == self.salvage_set {
+                self.leg = Leg::Clear(CLEAR_STEPS);
+            }
             event = event.max(Event::ItemTaken);
+        }
+        for pod in &mut self.pedestals {
+            pod.armed |= distance((pod.x, pod.y), ship) > items::PEDESTAL_ARM;
         }
         if !self.vulnerable() {
             return event;
         }
-        let reach = SHIP_HIT + BULLET_R;
+        let hit = self.stats.hit;
+        let reach = hit + BULLET_R;
         if let Some(i) = self
             .bullets
             .iter()
@@ -1494,14 +2002,14 @@ impl Field {
         if let Some(i) = self
             .enemies
             .iter()
-            .position(|e| !e.kind.on_ground() && e.rect().touches_circle(ship, SHIP_HIT))
+            .position(|e| !e.kind.on_ground() && e.rect().touches_circle(ship, hit))
         {
             self.damage(i, RAM_DAMAGE, from);
             return event.max(self.hit_ship(from));
         }
         if self
             .boss
-            .is_some_and(|b| b.rect().touches_circle(ship, SHIP_HIT))
+            .is_some_and(|b| b.rect().touches_circle(ship, hit))
         {
             return event.max(self.hit_ship(from));
         }
@@ -1510,6 +2018,15 @@ impl Field {
 
     /// Take an item.
     fn collect(&mut self, item: Pickup, from: usize) {
+        if item == Pickup::Scrap {
+            if self.scrap < SCRAP_MAX {
+                self.scrap += 1;
+            } else {
+                self.score += SCRAP_POINTS;
+            }
+            self.sound(Sound::Scrap, from);
+            return;
+        }
         let ship = &mut self.ship;
         let raised = match item {
             Pickup::Spread if ship.level < MAX_LEVEL => {
@@ -1532,13 +2049,18 @@ impl Field {
         self.sound(Sound::PowerUp, from);
     }
 
-    /// The ship is hit: the shield takes it, or a life is lost.
+    /// The ship is hit: the shield takes it, or a life is lost. Reactive
+    /// plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
+        if self.stats.plating {
+            self.pulse_at(self.ship.pos(), from);
+        }
+        let grace = self.stats.grace;
         let ship = &mut self.ship;
         if ship.shield {
             ship.shield = false;
-            ship.invulnerable = SHIELD_GRACE;
+            ship.invulnerable = SHIELD_GRACE + grace;
             self.sound(Sound::ShieldHit, from);
             return Event::Nothing;
         }

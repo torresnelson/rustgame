@@ -8,20 +8,27 @@
 //! that takes one hit, and bombs that clear the bullets and hurt
 //! everything on screen. Each sector ends with a boss, a station core,
 //! which leaves two item pods: fly into one to keep its item for the run
-//! (see `skyfire_core::items`). Then a hyperspace jump to the next
+//! (see `skyfire_core::items`), or to hold it as the one active, which
+//! kills charge and a full charge fires (a pulse that wipes bullets, a
+//! time dilator, a lance beam, a decoy, a fan of missiles). Shot-down
+//! enemies sometimes drop scrap, counted apart from the score; a cargo
+//! freighter in some sectors drops scrap and an item pod. Then a
+//! hyperspace jump to the next
 //! sector; after the third they come round
 //! again, harder. Three ships and one more every 25 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
-//! drops a bomb; enter (or space) starts, p pauses and goes on (and starts
+//! drops a bomb, L or E fires the charged active; enter (or space)
+//! starts, p pauses and goes on (and starts
 //! from the ready screen), m turns the sound on or off, esc quits on the
 //! desktop (keeping a new best) and pauses in the browser. On a touch
 //! screen drag anywhere to fly: the ship follows the finger's motion and
 //! keeps its distance from it, so the finger never covers it, and fires
-//! while the finger is down; the BOMB button drops a bomb. A left click
-//! and drag works the same. A window (or phone) taller than wide gets the
-//! portrait layout, with BOMB under the field; `--portrait` opens one.
+//! while the finger is down; the BOMB button drops a bomb and the ACTIVE
+//! button fires the active. A left click and drag works the same. A
+//! window (or phone) taller than wide gets the portrait layout, with
+//! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
 //! The best score is kept in the browser's local storage, or in the
 //! user's data folder on desktop. Sound effects are made in code
@@ -75,6 +82,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
     }
     match code {
         KeyCode::KeyB | KeyCode::KeyK => Some(Key::Bomb),
+        KeyCode::KeyL | KeyCode::KeyE => Some(Key::Active),
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
@@ -205,11 +213,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keys_map_to_fire_bomb_and_screens() {
+    fn keys_map_to_fire_bomb_active_and_screens() {
         assert_eq!(key_for(KeyCode::Space), Some(Key::Fire));
         assert_eq!(key_for(KeyCode::KeyJ), Some(Key::Fire));
         assert_eq!(key_for(KeyCode::KeyB), Some(Key::Bomb));
         assert_eq!(key_for(KeyCode::KeyK), Some(Key::Bomb));
+        assert_eq!(key_for(KeyCode::KeyL), Some(Key::Active));
+        assert_eq!(key_for(KeyCode::KeyE), Some(Key::Active));
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));

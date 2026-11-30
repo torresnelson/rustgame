@@ -1,17 +1,21 @@
-//! Items: passive upgrades that stay for the rest of the run. Each one
-//! changes the gun's numbers ([`Stats`]) or how its shots behave
+//! Items. Passives stay for the rest of the run: each one changes the
+//! gun's and the ship's numbers ([`Stats`]) or how its shots behave
 //! ([`ShotMods`]); the behaviours ride on every shot, fragments included,
 //! so they combine on their own (seeking shots that shatter throw seeking
-//! shards). Items come from pools ([`Pool`]), drawn with the run's own
-//! loot generator so the offers depend on the seed alone, and never twice
-//! in a run.
+//! shards). The fighter holds one active at a time ([`Slot::Active`]):
+//! kills charge it, and a full charge fires it. Items come from pools
+//! ([`Pool`]), drawn with the run's own loot generator so the offers
+//! depend on the seed alone, and never twice in a run. Scrap drops are
+//! rolled without a generator ([`scrap_roll`]), so they shift nothing.
 
-use crate::{FIRE_COOLDOWN, HP_UNIT, SHOT_H, SHOT_SPEED, SHOT_W};
+use crate::{DRAG_SPEED, FIRE_COOLDOWN, HP_UNIT, SHIP_HIT, SHIP_SPEED, SHOT_H, SHOT_SPEED, SHOT_W};
 use fastrand::Rng;
 
 /// Mixed into the run's seed for the loot generator, so item offers do
 /// not shift with what happened in the fights.
 pub const LOOT_SALT: u64 = 0x51A7_7A6E_C0DE_1005;
+/// Mixed into the run's seed and an enemy's id for its scrap roll.
+pub const SCRAP_SALT: u64 = 0x5C4A_9D20_77E1_B0B5;
 
 /// A plain shot's damage (one hit point).
 pub const SHOT_DAMAGE: u32 = HP_UNIT;
@@ -32,8 +36,24 @@ pub const SHOT_H_MAX: f32 = 16.0;
 pub const PIERCE_MAX: u32 = 3;
 pub const SPLIT_MAX: u32 = 2;
 pub const HOMING_MAX: f32 = 0.1;
+/// The ship's limits: its hit core's radius, its key speed and its drag
+/// speed (px, px per step).
+pub const HIT_MIN: f32 = 2.0;
+pub const HIT_MAX: f32 = 3.0;
+pub const SPEED_MIN: f32 = 2.0;
+pub const SPEED_MAX: f32 = 3.5;
+pub const DRAG_MAX: f32 = 5.0;
+/// At most this many shots in a volley, spread and wing shots together.
+pub const MAX_VOLLEY: u32 = 9;
+/// Escort drones at most, charge a kill gives at most, and extra steps of
+/// blinking after a hit at most.
+pub const DRONES_MAX: u32 = 3;
+pub const CHARGE_GAIN_MAX: u32 = 2;
+pub const GRACE_MAX: u32 = 120;
+/// Extra scrap chances at most (each adds the plain chance once more).
+pub const SCRAP_BONUS_MAX: u32 = 1;
 
-/// The passive items.
+/// The items: passives first, then the actives, then more passives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
     /// More damage.
@@ -48,6 +68,44 @@ pub enum Item {
     ShatterShells,
     /// Shots that turn towards enemies, a little slower.
     SeekerChip,
+    /// Active: a ring that wipes bullets and hurts what is near.
+    PulseWave,
+    /// Active: enemies and their bullets at half speed for a while.
+    Dilator,
+    /// Active: a beam straight up that hurts all in it for a while.
+    Lance,
+    /// Active: a dummy the enemy guns aim at instead of the ship.
+    Decoy,
+    /// Active: a fan of seeking missiles.
+    MissileRack,
+    /// Faster, harder shots.
+    RailCoil,
+    /// A fresh shield at the start of every sector.
+    DeflectorRim,
+    /// Two more shots, straight up from the wings.
+    WingPods,
+    /// A drone that flies beside the ship and fires with it.
+    EscortDrone,
+    /// A faster ship.
+    Afterburner,
+    /// A smaller hit core, a slower ship.
+    MicroHull,
+    /// Hits jump to one more enemy nearby.
+    ArcEmitter,
+    /// Hits set enemies burning.
+    ThermiteTips,
+    /// A free pulse whenever the ship is hit.
+    ReactivePlating,
+    /// Kills charge the active twice as fast.
+    Overclock,
+    /// Longer blinking after a hit.
+    PhaseShunt,
+    /// Scrap drops twice as often.
+    SalvageRig,
+    /// Two bombs and a shield, once.
+    SpareParts,
+    /// Pulls drops in to the ship.
+    ScrapMagnet,
 }
 
 /// Where an item can come from.
@@ -55,6 +113,22 @@ pub enum Item {
 pub enum Pool {
     /// The pair left behind by a fallen boss.
     Boss,
+    /// The pod a shot-down freighter drops.
+    Cargo,
+}
+
+/// How an item is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// Kept for the run in [`crate::Field::items`].
+    Passive,
+    /// The one active held ([`crate::Field::active`]), fired once kills
+    /// have charged it this much.
+    Active { charge: u32 },
+    /// A passive with a price (none yet).
+    Curse,
+    /// Used at once, never held (none yet).
+    Service,
 }
 
 /// What the player is told about an item, and where it is found.
@@ -67,6 +141,7 @@ pub struct ItemInfo {
     /// 1 (plain) to 3 (rare): the colour of its pod.
     pub quality: u8,
     pub pools: &'static [Pool],
+    pub slot: Slot,
 }
 
 /// The longest item name and flavour line that fit the banner.
@@ -74,13 +149,63 @@ pub const NAME_MAX: usize = 14;
 pub const FLAVOUR_MAX: usize = 34;
 
 impl Item {
-    pub const ALL: [Item; 6] = [
+    pub const ALL: [Item; 25] = [
         Item::FusionCell,
         Item::CoolantLoop,
         Item::HeavySlugs,
         Item::NeedleRounds,
         Item::ShatterShells,
         Item::SeekerChip,
+        Item::PulseWave,
+        Item::Dilator,
+        Item::Lance,
+        Item::Decoy,
+        Item::MissileRack,
+        Item::RailCoil,
+        Item::DeflectorRim,
+        Item::WingPods,
+        Item::EscortDrone,
+        Item::Afterburner,
+        Item::MicroHull,
+        Item::ArcEmitter,
+        Item::ThermiteTips,
+        Item::ReactivePlating,
+        Item::Overclock,
+        Item::PhaseShunt,
+        Item::SalvageRig,
+        Item::SpareParts,
+        Item::ScrapMagnet,
+    ];
+    /// The items kept for the run.
+    pub const PASSIVES: [Item; 20] = [
+        Item::FusionCell,
+        Item::CoolantLoop,
+        Item::HeavySlugs,
+        Item::NeedleRounds,
+        Item::ShatterShells,
+        Item::SeekerChip,
+        Item::RailCoil,
+        Item::DeflectorRim,
+        Item::WingPods,
+        Item::EscortDrone,
+        Item::Afterburner,
+        Item::MicroHull,
+        Item::ArcEmitter,
+        Item::ThermiteTips,
+        Item::ReactivePlating,
+        Item::Overclock,
+        Item::PhaseShunt,
+        Item::SalvageRig,
+        Item::SpareParts,
+        Item::ScrapMagnet,
+    ];
+    /// The items held one at a time and fired with a full charge.
+    pub const ACTIVES: [Item; 5] = [
+        Item::PulseWave,
+        Item::Dilator,
+        Item::Lance,
+        Item::Decoy,
+        Item::MissileRack,
     ];
 
     pub fn info(self) -> ItemInfo {
@@ -91,12 +216,45 @@ impl Item {
             Item::NeedleRounds => ("NEEDLE ROUNDS", "THIN SHOTS PIERCE ONE ENEMY", 2),
             Item::ShatterShells => ("SHATTER SHELLS", "SHOTS BURST INTO SHARDS", 2),
             Item::SeekerChip => ("SEEKER CHIP", "SHOTS TURN TOWARDS ENEMIES", 3),
+            Item::PulseWave => ("PULSE WAVE", "A RING WIPES BULLETS NEARBY", 2),
+            Item::Dilator => ("DILATOR", "ENEMIES SLOW TO HALF SPEED", 3),
+            Item::Lance => ("LANCE", "A BEAM BURNS ALL ABOVE YOU", 2),
+            Item::Decoy => ("DECOY", "ENEMY GUNS AIM AT A DUMMY", 1),
+            Item::MissileRack => ("MISSILE RACK", "A FAN OF SEEKING MISSILES", 2),
+            Item::RailCoil => ("RAIL COIL", "FASTER, HARDER SHOTS", 2),
+            Item::DeflectorRim => ("DEFLECTOR RIM", "A FRESH SHIELD EVERY SECTOR", 3),
+            Item::WingPods => ("WING PODS", "TWO MORE GUNS ON THE WINGS", 2),
+            Item::EscortDrone => ("ESCORT DRONE", "A DRONE FIRES BESIDE YOU", 2),
+            Item::Afterburner => ("AFTERBURNER", "A FASTER SHIP", 1),
+            Item::MicroHull => ("MICRO HULL", "SMALLER CORE. SLOWER SHIP", 2),
+            Item::ArcEmitter => ("ARC EMITTER", "HITS JUMP TO A NEIGHBOUR", 2),
+            Item::ThermiteTips => ("THERMITE TIPS", "HITS SET ENEMIES BURNING", 2),
+            Item::ReactivePlating => ("REACTIVE PLATE", "A FREE PULSE WHEN HIT", 2),
+            Item::Overclock => ("OVERCLOCK", "KILLS CHARGE THE ACTIVE FASTER", 1),
+            Item::PhaseShunt => ("PHASE SHUNT", "LONGER GRACE AFTER A HIT", 1),
+            Item::SalvageRig => ("SALVAGE RIG", "MORE SCRAP FROM KILLS", 1),
+            Item::SpareParts => ("SPARE PARTS", "TWO BOMBS AND A SHIELD", 1),
+            Item::ScrapMagnet => ("SCRAP MAGNET", "PULLS DROPS IN TO THE SHIP", 1),
+        };
+        let slot = match self {
+            Item::PulseWave => Slot::Active { charge: 6 },
+            Item::Dilator | Item::Decoy => Slot::Active { charge: 10 },
+            Item::Lance => Slot::Active { charge: 8 },
+            Item::MissileRack => Slot::Active { charge: 5 },
+            _ => Slot::Passive,
+        };
+        // Actives and the plainer passives come in cargo too; the rare
+        // passives only from a boss.
+        let pools: &'static [Pool] = match slot {
+            Slot::Passive if quality >= 3 => &[Pool::Boss],
+            _ => &[Pool::Boss, Pool::Cargo],
         };
         ItemInfo {
             name,
             flavour,
             quality,
-            pools: &[Pool::Boss],
+            pools,
+            slot,
         }
     }
 
@@ -105,7 +263,15 @@ impl Item {
         1 << self as u32
     }
 
-    /// What it changes: amounts added, then factors multiplied.
+    /// Whether it is kept in [`crate::Field::items`] and changes the
+    /// [`Stats`].
+    pub fn kept(self) -> bool {
+        matches!(self.info().slot, Slot::Passive | Slot::Curse)
+    }
+
+    /// What it changes: amounts added, then factors multiplied. Actives,
+    /// services and spare parts (which act once, when taken) change
+    /// nothing.
     fn change(self) -> Change {
         let none = Change::default();
         match self {
@@ -135,11 +301,54 @@ impl Item {
                 homing: 0.07,
                 ..none
             },
+            Item::RailCoil => Change {
+                shot_speed: 4.0,
+                damage: 2.0,
+                ..none
+            },
+            Item::DeflectorRim => Change {
+                mantle: true,
+                ..none
+            },
+            Item::WingPods => Change { wings: 2, ..none },
+            Item::EscortDrone => Change { drones: 1, ..none },
+            Item::Afterburner => Change {
+                speed: 0.5,
+                drag: 1.0,
+                ..none
+            },
+            Item::MicroHull => Change {
+                hit: -1.0,
+                speed: -0.5,
+                ..none
+            },
+            Item::ArcEmitter => Change { arc: true, ..none },
+            Item::ThermiteTips => Change { burn: true, ..none },
+            Item::ReactivePlating => Change {
+                plating: true,
+                ..none
+            },
+            Item::Overclock => Change {
+                charge_gain: 1,
+                ..none
+            },
+            Item::PhaseShunt => Change { grace: 60, ..none },
+            Item::SalvageRig => Change { scrap: 1, ..none },
+            Item::ScrapMagnet => Change {
+                magnet: true,
+                ..none
+            },
+            Item::SpareParts
+            | Item::PulseWave
+            | Item::Dilator
+            | Item::Lance
+            | Item::Decoy
+            | Item::MissileRack => none,
         }
     }
 }
 
-/// One item's effect on the gun.
+/// One item's effect on the gun and the ship.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Change {
     damage: f32,
@@ -152,6 +361,19 @@ struct Change {
     pierce: u32,
     split: u32,
     homing: f32,
+    hit: f32,
+    speed: f32,
+    drag: f32,
+    wings: u32,
+    drones: u32,
+    arc: bool,
+    burn: bool,
+    charge_gain: u32,
+    grace: u32,
+    scrap: u32,
+    magnet: bool,
+    mantle: bool,
+    plating: bool,
 }
 
 impl Default for Change {
@@ -167,6 +389,19 @@ impl Default for Change {
             pierce: 0,
             split: 0,
             homing: 0.0,
+            hit: 0.0,
+            speed: 0.0,
+            drag: 0.0,
+            wings: 0,
+            drones: 0,
+            arc: false,
+            burn: false,
+            charge_gain: 0,
+            grace: 0,
+            scrap: 0,
+            magnet: false,
+            mantle: false,
+            plating: false,
         }
     }
 }
@@ -181,9 +416,13 @@ pub struct ShotMods {
     pub split: u32,
     /// How far it turns towards the nearest enemy each step (radians).
     pub homing: f32,
+    /// A hit jumps to the nearest other enemy (`ARC_RANGE`, `ARC_SHARE`).
+    pub arc: bool,
+    /// A hit sets the target burning (`BURN_STEPS`).
+    pub burn: bool,
 }
 
-/// The gun as the held items make it.
+/// The gun and the ship as the held items make them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stats {
     /// A shot's damage in tenths of a hit point (`HP_UNIT`).
@@ -196,6 +435,27 @@ pub struct Stats {
     pub shot_w: f32,
     pub shot_h: f32,
     pub mods: ShotMods,
+    /// The ship's hit core's radius.
+    pub hit: f32,
+    /// The ship's key speed and drag speed, px per step.
+    pub speed: f32,
+    pub drag: f32,
+    /// Extra shots from the wings in each volley.
+    pub wings: u32,
+    /// Escort drones.
+    pub drones: u32,
+    /// Charge each kill gives the active.
+    pub charge_gain: u32,
+    /// Extra steps of blinking after a hit.
+    pub grace: u32,
+    /// Extra scrap chances (each adds the plain chance once more).
+    pub scrap_bonus: u32,
+    /// Drops are pulled in to the ship.
+    pub magnet: bool,
+    /// A fresh shield at every sector's start.
+    pub mantle: bool,
+    /// A free pulse when the ship is hit.
+    pub plating: bool,
 }
 
 impl Default for Stats {
@@ -209,8 +469,9 @@ impl Stats {
     /// then every factor multiplied in, then each number kept inside its
     /// limits. Sums and products do not care about order, and the items
     /// are sorted first, so the same items always make the same gun.
+    /// Actives and services are left out.
     pub fn from_items(items: &[Item]) -> Self {
-        let mut items = items.to_vec();
+        let mut items: Vec<Item> = items.iter().copied().filter(|i| i.kept()).collect();
         items.sort();
         let mut sum = Change::default();
         for change in items.iter().map(|item| item.change()) {
@@ -221,6 +482,19 @@ impl Stats {
             sum.pierce += change.pierce;
             sum.split += change.split;
             sum.homing += change.homing;
+            sum.hit += change.hit;
+            sum.speed += change.speed;
+            sum.drag += change.drag;
+            sum.wings += change.wings;
+            sum.drones += change.drones;
+            sum.arc |= change.arc;
+            sum.burn |= change.burn;
+            sum.charge_gain += change.charge_gain;
+            sum.grace += change.grace;
+            sum.scrap += change.scrap;
+            sum.magnet |= change.magnet;
+            sum.mantle |= change.mantle;
+            sum.plating |= change.plating;
         }
         for change in items.iter().map(|item| item.change()) {
             sum.damage_mul *= change.damage_mul;
@@ -239,7 +513,20 @@ impl Stats {
                 pierce: sum.pierce.min(PIERCE_MAX),
                 split: sum.split.min(SPLIT_MAX),
                 homing: sum.homing.min(HOMING_MAX),
+                arc: sum.arc,
+                burn: sum.burn,
             },
+            hit: (SHIP_HIT + sum.hit).clamp(HIT_MIN, HIT_MAX),
+            speed: (SHIP_SPEED + sum.speed).clamp(SPEED_MIN, SPEED_MAX),
+            drag: (DRAG_SPEED + sum.drag).min(DRAG_MAX),
+            wings: sum.wings.min(MAX_VOLLEY - 1),
+            drones: sum.drones.min(DRONES_MAX),
+            charge_gain: (1 + sum.charge_gain).min(CHARGE_GAIN_MAX),
+            grace: sum.grace.min(GRACE_MAX),
+            scrap_bonus: sum.scrap.min(SCRAP_BONUS_MAX),
+            magnet: sum.magnet,
+            mantle: sum.mantle,
+            plating: sum.plating,
         }
     }
 }
@@ -259,6 +546,18 @@ pub fn roll(rng: &mut Rng, seen: &mut u64, pool: Pool) -> Option<Item> {
     Some(item)
 }
 
+/// Where the scrap roll of enemy `id` falls in `0..1`: a hash of the run's
+/// seed and the id, so drops are the same for the same seed and draw
+/// nothing from the generators.
+pub fn scrap_roll(seed: u64, id: u32) -> f32 {
+    // splitmix64.
+    let mut z = (seed ^ SCRAP_SALT ^ id as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 40) as f32 / (1u64 << 24) as f32
+}
+
 /// The pods a fallen boss leaves: a pod's size, where they stop, how fast
 /// they come down, how far apart they are, and how close the ship must be
 /// to take one.
@@ -267,6 +566,8 @@ pub const PEDESTAL_Y: f32 = 170.0;
 pub const PEDESTAL_SPEED: f32 = 0.8;
 pub const PEDESTAL_GAP: f32 = 50.0;
 pub const PEDESTAL_REACH: f32 = 12.0;
+/// A pod arms once the ship is further than this from it.
+pub const PEDESTAL_ARM: f32 = PEDESTAL_REACH + 8.0;
 
 /// An item on offer in its pod, by its centre.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -274,9 +575,30 @@ pub struct Pedestal {
     pub item: Item,
     pub x: f32,
     pub y: f32,
+    /// Scrap it costs (0: free).
+    pub price: u32,
+    /// Pods offered together share a set: taking one takes the others
+    /// away.
+    pub set: u32,
+    /// It can be taken only once the ship has been more than
+    /// `PEDESTAL_ARM` px away, so a pod left where the ship is is not
+    /// taken straight back.
+    pub armed: bool,
 }
 
 impl Pedestal {
+    /// A free pod of `set`, not armed yet.
+    pub fn new(item: Item, x: f32, y: f32, set: u32) -> Self {
+        Self {
+            item,
+            x,
+            y,
+            price: 0,
+            set,
+            armed: false,
+        }
+    }
+
     /// Come to rest: only then can it be taken, so no pod is taken by
     /// accident as it comes down.
     pub fn stopped(&self) -> bool {

@@ -200,7 +200,13 @@ https://torresnelson.github.io/rustgame/
   its health bar falls; it leaves two item pods, and the one you fly
   into changes your gun for the rest of the run (more damage, a faster
   gun, heavy slugs, piercing needles, shots that shatter or seek, and
-  they combine: shards of a seeking shot seek too). Items held show in a
+  they combine: shards of a seeking shot seek too; wing guns, escort
+  drones, arcing or burning hits, a faster ship or a smaller core). Or it
+  is an active, held one at a time, that kills charge and a full charge
+  fires: a pulse that wipes nearby bullets, a time dilator, a lance beam,
+  a decoy the guns aim at, a fan of seeking missiles. Kills sometimes drop
+  scrap, counted apart from the score, and a cargo freighter in some
+  sectors drops scrap and one more item pod. Items held show in a
   CARGO box (a row at the foot of the field when upright) and on the pause
   screen. Then a hyperspace jump to the next sector; the three
   stations loop, harder each time up to a cap. Three ships, one more every
@@ -478,13 +484,15 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   Upright, the natural way to hold it, a steering pad under the field
   keeps the finger off the ship.
 - Skyfire: arrows or WASD move the fighter, space or J fires (hold for
-  auto-fire), B or K drops a bomb; enter or space starts, p pauses and
+  auto-fire), B or K drops a bomb, L or E fires the charged active; enter
+  or space starts, p pauses and
   goes on (and starts from the ready screen), m turns the sound off and
   on, esc quits on the desktop (keeping a new best) and pauses in the
   browser. On a phone drag anywhere to fly: the fighter follows the finger's
   motion and keeps its distance from it, so the finger never covers it,
-  and fires while the finger is down; BOMB drops a bomb (upright it sits
-  under the field, sideways right of it). A left click and drag works the
+  and fires while the finger is down; BOMB drops a bomb and ACTIVE fires
+  the active (upright they sit under the field, sideways right of it). A
+  left click and drag works the
   same. Upright is the natural way to hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,
   HARD or 2 PLAYERS, and enter, space or p starts (a tap on a mode starts
