@@ -2,101 +2,226 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Landing page; `cargo xtask build-web` fills in the FILTERS and SECTIONS
-     placeholders from its GAMES table (a section of cards per genre).
-     Without JavaScript the filter chips jump to their section. -->
+<!-- Landing page, laid out as a game library: a shelf of every game on the
+     left and the picked game's page on the right (screenshots, about,
+     controls, PLAY). `cargo xtask build-web` fills in the COUNT, SHELF and
+     GAMES placeholders from its GAMES table and the web/shots pictures.
+     Without JavaScript every game page shows, one after another, and the
+     shelf links jump to them. -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Small 8-bit games that run in the browser and on the desktop.">
+<meta name="theme-color" content="#0b0618">
 <title>rustgame</title>
 <style>
-  :root { --white: #fcfcfc; --blue: #0058f8; --gold: #f8b800; --soft: #bcbcbc;
-          --hover: #28285a; color-scheme: dark; }
+  :root {
+    --bg: #0b0618; --panel: #120a26; --panel-2: #1a0f36; --line: #34205f;
+    --text: #ece6ff; --dim: #9d92c7; --pink: #ff3ea5; --cyan: #3cf0ff;
+    --gold: #ffd23c; --violet: #8b5cff;
+    --glow-pink: 0 0 6px rgba(255, 62, 165, 0.75), 0 0 18px rgba(255, 62, 165, 0.35);
+    --glow-cyan: 0 0 6px rgba(60, 240, 255, 0.7), 0 0 18px rgba(60, 240, 255, 0.3);
+    color-scheme: dark;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: #000; color: var(--white);
-         font: 16px/1.5 ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
-         padding: 32px 16px 48px; }
-  main { max-width: 1080px; margin: 0 auto; }
+  html { background: var(--bg); }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+         font: 15px/1.55 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
   ul { list-style: none; padding: 0; margin: 0; }
   a { color: inherit; }
-  a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  img { image-rendering: pixelated; }
 
-  header h1 { margin: 0; font-size: 32px; letter-spacing: 4px; text-transform: uppercase; }
-  header p { margin: 8px 0 0; color: var(--soft); max-width: 60ch; }
+  /* Top bar: chrome logo over a neon horizon grid. */
+  .top { position: relative; overflow: hidden; border-bottom: 2px solid var(--pink);
+         box-shadow: 0 2px 18px rgba(255, 62, 165, 0.35);
+         background: linear-gradient(#07031a, #1d0b3d 70%, #3a0d4a); }
+  .top::after { content: ""; position: absolute; left: -50%; right: -50%; bottom: 0; height: 60%;
+                background:
+                  repeating-linear-gradient(90deg, rgba(255, 62, 165, 0.45) 0 1px, transparent 1px 48px),
+                  repeating-linear-gradient(0deg, rgba(255, 62, 165, 0.45) 0 1px, transparent 1px 14px);
+                transform: perspective(160px) rotateX(55deg); transform-origin: bottom;
+                pointer-events: none; }
+  .top-inner { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto;
+               padding: 18px 16px 26px; display: flex; flex-wrap: wrap; align-items: flex-end;
+               gap: 8px 24px; }
+  .top h1 { margin: 0; font-size: 34px; line-height: 1; letter-spacing: 6px;
+            text-transform: uppercase; font-style: italic;
+            background: linear-gradient(#ffffff 0%, #b9f6ff 45%, #2a1458 50%, #ff3ea5 75%, #ffd23c 100%);
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+            filter: drop-shadow(0 0 6px rgba(60, 240, 255, 0.55)); }
+  .top p { margin: 0; color: var(--dim); font-size: 13px; letter-spacing: 1px; }
+  .top p b { color: var(--cyan); font-weight: normal; text-shadow: var(--glow-cyan); }
+  .top nav { margin-left: auto; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+  .top nav a { text-decoration: none; color: var(--dim); }
+  .top nav a:hover { color: var(--cyan); text-shadow: var(--glow-cyan); }
 
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 8px; }
-  .filters a { display: block; min-height: 44px; padding: 10px 14px; text-decoration: none;
-               border: 2px solid var(--white); text-transform: uppercase; letter-spacing: 1px;
-               font-size: 14px; line-height: 20px; }
-  .filters a:hover { background: var(--hover); }
-  .filters a[aria-current="true"] { background: var(--blue); }
-  .legend { margin: 0 0 8px; font-size: 13px; color: var(--soft); }
+  .library { max-width: 1280px; margin: 0 auto; display: grid;
+             grid-template-columns: minmax(0, 1fr); }
+  /* Let the sideways shelf strip scroll instead of widening the page. */
+  .library > * { min-width: 0; }
+  @media (min-width: 820px) {
+    .library { grid-template-columns: 260px minmax(0, 1fr); min-height: calc(100vh - 82px); }
+  }
 
-  h2 { margin: 24px 0 12px; font-size: 18px; letter-spacing: 2px; color: var(--gold);
-       text-transform: uppercase; }
-  .cards { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  @media (min-width: 600px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
-  @media (min-width: 900px) { .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  /* The shelf: search, then the games by genre. */
+  .shelf { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 0 20px; }
+  .search { display: block; padding: 0 12px 10px; }
+  .search input { width: 100%; min-height: 40px; padding: 8px 10px; font: inherit; font-size: 14px;
+                  color: var(--text); background: #07031a; border: 1px solid var(--line);
+                  border-radius: 0; }
+  .search input::placeholder { color: var(--dim); }
+  .search input:focus { outline: none; border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+  .shelf h2 { margin: 12px 12px 4px; font-size: 12px; letter-spacing: 3px; font-weight: normal;
+              text-transform: uppercase; color: var(--pink); text-shadow: var(--glow-pink); }
+  .shelf h2 span { color: var(--dim); text-shadow: none; }
+  .shelf a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 12px;
+             text-decoration: none; border-left: 3px solid transparent; font-size: 14px; }
+  .shelf a:hover { background: var(--panel-2); }
+  .shelf a[aria-current="true"] { background: linear-gradient(90deg, rgba(60, 240, 255, 0.16), transparent);
+                                  border-left-color: var(--cyan); color: #fff; }
+  .shelf svg { flex: none; width: 32px; height: 24px; }
+  .shelf .none { margin: 8px 12px; color: var(--dim); font-size: 13px; }
+  @media (max-width: 819px) {
+    /* On a phone the shelf is a strip that scrolls sideways. */
+    .shelf { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    .js .shelf nav { display: flex; gap: 4px; overflow-x: auto; padding: 0 12px 6px;
+                     scroll-snap-type: x proximity; scrollbar-width: thin;
+                     scrollbar-color: var(--line) transparent; }
+    .js .shelf section { display: contents; }
+    .js .shelf h2 { display: none; }
+    .js .shelf ul { display: contents; }
+    .js .shelf li { scroll-snap-align: start; }
+    .js .shelf a { flex-direction: column; gap: 4px; min-width: 76px; padding: 6px;
+                   border-left: 0; border-bottom: 3px solid transparent; font-size: 11px;
+                   text-align: center; }
+    .js .shelf a[aria-current="true"] { border-bottom-color: var(--cyan); background: var(--panel-2); }
+    .js .shelf svg { width: 48px; height: 36px; }
+  }
 
-  /* White border with the blue inner outline, as on the game menus. */
-  .card a { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 12px;
-            text-decoration: none; border: 2px solid var(--white);
-            outline: 2px solid var(--blue); outline-offset: -6px;
-            transition: transform 0.1s, background-color 0.1s; }
-  .card a:hover { background: var(--hover); transform: translateY(-2px); }
-  .card a:focus-visible { background: var(--hover); outline: 3px solid var(--gold);
-                          outline-offset: 3px; }
-  .card svg { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
-  .card strong { font-size: 16px; letter-spacing: 1px; text-transform: uppercase;
-                 line-height: 1.25; overflow-wrap: anywhere; }
-  .card span { font-size: 13px; line-height: 1.4; color: var(--soft); }
-  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
-  .tags li { font-size: 11px; line-height: 16px; padding: 0 4px; border: 1px solid currentColor;
-             text-transform: uppercase; }
-  .tags li:first-child { color: var(--gold); }
+  /* A game's page. */
+  .pages { padding: 20px 16px 40px; }
+  @media (min-width: 820px) { .pages { padding: 24px 28px 48px; } }
+  .game + .game { margin-top: 56px; }
+  .js .game + .game { margin-top: 0; }
+  .js .game:not(.shown) { display: none; }
+  .hero { position: relative; margin: 0; background: #000; border: 1px solid var(--line);
+          box-shadow: 0 0 0 1px #000, 0 0 28px rgba(139, 92, 255, 0.25); }
+  .hero img { display: block; width: 100%; height: auto; max-height: 68vh; object-fit: contain; }
+  /* Scanlines over the picture, like an old monitor. */
+  .hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                 background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 3px); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 18px 0 10px; }
+  .head h2 { margin: 0; font-size: 30px; line-height: 1.1; letter-spacing: 4px;
+             text-transform: uppercase; color: #fff; text-shadow: var(--glow-cyan); }
+  .head p { margin: 4px 0 0; color: var(--dim); }
+  .play { margin-left: auto; display: inline-block; min-width: 150px; padding: 12px 26px;
+          text-align: center; text-decoration: none; font-size: 18px; letter-spacing: 6px;
+          text-transform: uppercase; color: #fff; background: rgba(255, 62, 165, 0.12);
+          border: 2px solid var(--pink); box-shadow: var(--glow-pink), inset 0 0 12px rgba(255, 62, 165, 0.35);
+          text-shadow: var(--glow-pink); transition: background-color 0.12s; }
+  .play:hover { background: var(--pink); color: #12001f; text-shadow: none; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tags li { font-size: 11px; line-height: 18px; padding: 0 6px; letter-spacing: 1px;
+             text-transform: uppercase; color: var(--cyan); border: 1px solid rgba(60, 240, 255, 0.5); }
+  .tags li:first-child { color: var(--gold); border-color: rgba(255, 210, 60, 0.55); }
+  .body { display: grid; gap: 20px; margin-top: 18px; }
+  @media (min-width: 1080px) { .body { grid-template-columns: minmax(0, 1fr) 300px; } }
+  .body h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 3px; font-weight: normal;
+             text-transform: uppercase; color: var(--pink); }
+  .body p { margin: 0 0 16px; max-width: 68ch; }
+  .thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-content: start; }
+  @media (min-width: 1080px) { .thumbs { grid-template-columns: 1fr 1fr; } }
+  .thumbs a { display: block; background: #000; border: 1px solid var(--line); }
+  .thumbs a:hover, .thumbs a[aria-current="true"] { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+  .thumbs img { display: block; width: 100%; height: 72px; object-fit: contain; }
 
-  footer { margin-top: 32px; font-size: 13px; color: var(--soft); }
+  footer { grid-column: 1 / -1; padding: 16px; border-top: 1px solid var(--line);
+           font-size: 12px; color: var(--dim); text-align: center; letter-spacing: 1px; }
 
   @media (prefers-reduced-motion: reduce) {
-    .card a { transition: none; }
-    .card a:hover { transform: none; }
+    .play { transition: none; }
   }
 </style>
 </head>
 <body>
-<main id="games">
-<header>
+<header class="top">
+<div class="top-inner">
 <h1>rustgame</h1>
-<p>Small 8-bit games that run in the browser and on the desktop. Play with touch or keyboard.</p>
+<p><b>{{COUNT}}</b> small 8-bit games for the browser and the desktop. Touch or keyboard.</p>
+<nav><a href="https://github.com/torresnelson/rustgame">Source</a></nav>
+</div>
 </header>
-<nav aria-label="Genres">
-<ul class="filters">
-{{FILTERS}}
-</ul>
+<div class="library">
+<aside class="shelf" aria-label="Games">
+<label class="search"><span hidden>Search games</span><input type="search" placeholder="Search {{COUNT}} games" autocomplete="off"></label>
+<nav>
+{{SHELF}}
 </nav>
-<p class="legend">1P: one player. 2P: two players on one device. VS CPU: against the
-computer. Touch: plays with plain taps and swipes.</p>
-{{SECTIONS}}
-<footer><a href="https://github.com/torresnelson/rustgame">Source on GitHub</a>, written in Rust with bevy.</footer>
+<p class="none" hidden>No game matches.</p>
+</aside>
+<main class="pages" id="games">
+{{GAMES}}
 </main>
+<footer>Written in Rust with bevy. 1P: one player. 2P: two on one device. VS CPU: against the computer. Touch: plays with plain taps and swipes.</footer>
+</div>
 <script>
-  // Filter chips: show one genre's section, or all of them. Without this
-  // script they are links that jump to the section, and every game shows.
-  const chips = document.querySelectorAll('.filters a');
-  const sections = document.querySelectorAll('section.genre');
-  function show(genre) {
-    if (![...chips].some((chip) => chip.dataset.genre === genre)) genre = 'all';
-    for (const section of sections) section.hidden = genre !== 'all' && section.id !== genre;
-    for (const chip of chips) chip.setAttribute('aria-current', chip.dataset.genre === genre);
+  // Library: show one game's page at a time, picked from the shelf (and
+  // kept in the URL fragment), filter the shelf by the search box, and swap
+  // the big screenshot from its thumbnails. Without this script every page
+  // shows and the shelf links jump to them.
+  document.documentElement.classList.add('js');
+  const pages = [...document.querySelectorAll('.game')];
+  const links = [...document.querySelectorAll('.shelf a')];
+  function show(id, scroll) {
+    const page = pages.find((p) => p.id === id) || pages[0];
+    for (const p of pages) p.classList.toggle('shown', p === page);
+    for (const a of links) a.setAttribute('aria-current', a.dataset.game === page.id);
+    const link = links.find((a) => a.dataset.game === page.id);
+    if (link) link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (scroll && matchMedia('(max-width: 819px)').matches) {
+      document.getElementById('games').scrollIntoView();
+    }
   }
-  for (const chip of chips) {
-    chip.addEventListener('click', (event) => {
+  for (const a of links) {
+    a.addEventListener('click', (event) => {
       event.preventDefault();
-      show(chip.dataset.genre);
-      const all = chip.dataset.genre === 'all';
-      history.replaceState(null, '', all ? location.pathname + location.search : chip.hash);
+      history.replaceState(null, '', '#' + a.dataset.game);
+      show(a.dataset.game, true);
     });
   }
-  show(location.hash.slice(1) || 'all');
+  window.addEventListener('hashchange', () => show(location.hash.slice(1), false));
+
+  const search = document.querySelector('.search input');
+  search.addEventListener('input', () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let any = false;
+    for (const group of document.querySelectorAll('.shelf section')) {
+      let shown = 0;
+      for (const li of group.querySelectorAll('li')) {
+        const text = li.firstElementChild.dataset.search;
+        const match = words.every((word) => text.includes(word));
+        li.hidden = !match;
+        if (match) shown++;
+      }
+      group.hidden = shown === 0;
+      any = any || shown > 0;
+    }
+    document.querySelector('.shelf .none').hidden = any;
+  });
+
+  for (const page of pages) {
+    const hero = page.querySelector('.hero img');
+    const thumbs = [...page.querySelectorAll('.thumbs a')];
+    for (const thumb of thumbs) {
+      thumb.addEventListener('click', (event) => {
+        event.preventDefault();
+        hero.src = thumb.getAttribute('href');
+        hero.width = Number(thumb.dataset.w);
+        hero.height = Number(thumb.dataset.h);
+        for (const t of thumbs) t.setAttribute('aria-current', t === thumb);
+      });
+    }
+  }
+  show(location.hash.slice(1), false);
 </script>
 </body>
 </html>

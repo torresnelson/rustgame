@@ -576,7 +576,8 @@ crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, pixel-art toolkit, sound playback
 games/*              one bevy app per game
-web/                 page templates (landing page, game page with loading screen)
+web/                 page templates (landing page, game page with loading screen),
+                     landing screenshots (shots/, refreshed by shots.sh)
 xtask/               build tasks (`cargo xtask`, aliased in .cargo/config.toml)
 plans/               design plans and their summaries
 ai/                  prompt records for AI-assisted changes
@@ -631,13 +632,18 @@ The first build compiles bevy and takes several minutes.
     cargo xtask build-web sandsimulator
     python3 -m http.server -d site   # then open http://localhost:8000
 
-The landing page (`web/landing.html`) is a game picker: a card per game
-with a small pixel-art picture, a one-line blurb and tags (genre; 1P, 2P
-on one device or VS CPU; Touch when plain taps and swipes are enough),
-grouped by genre with filter chips. Each card comes from the game's entry
-in the `GAMES` table in `xtask/src/main.rs` (`blurb`, `genre`, `players`,
-`touch` and a 16x12 `picture` drawn in palette letters), so a new game
-fills those fields in there.
+The landing page (`web/landing.html`) is a game library in an 80s neon
+look: a shelf of every game by genre with a search box (a strip that
+scrolls sideways on a phone), and the picked game's page with real
+screenshots, a one-line blurb, tags (genre; 1P, 2P on one device or VS
+CPU; Touch when plain taps and swipes are enough), an about text, the
+controls and a PLAY link. Each page comes from the game's entry in the
+`GAMES` table in `xtask/src/main.rs` (`blurb`, `about`, `keys`, `genre`,
+`players`, `touch` and a 16x12 shelf icon `picture` drawn in palette
+letters), so a new game fills those fields in there. The screenshots are
+`web/shots/<path>-<n>.png` (1 is the big one); `web/shots.sh` renders
+every game headlessly and rewrites them from its list of screens, so a new
+game adds a line there.
 
 It needs `wasm-bindgen-cli` at the version of `wasm-bindgen` in
 `Cargo.lock` (0.2.130) and, optionally, `wasm-opt` from binaryen for a
