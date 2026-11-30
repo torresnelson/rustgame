@@ -55,6 +55,14 @@ https://torresnelson.github.io/rustgame/
   a bonus, and a lost dome comes back every 10 000 points. With sound.
   A moonscape with glass domes, launch towers with ammo racks and fiery
   meteor trails.
+- **Shield**: guard six cities in a red canyon at dusk. Pick a point and
+  one of three laser batteries fires a bolt that opens a green energy
+  shield there; whatever touches it is destroyed and sparks, setting off
+  chains. Splitters fork, fast warheads dive, bombers and satellites
+  cross the sky dropping more, and only so many threats fill the sky at
+  once. Unused bolts and standing cities score a bonus, lost batteries
+  are rebuilt each wave and every 10 000 points rebuilds a lost city.
+  Held upright the sky is taller. With sound.
 - **Lander**: turn a small craft and fire its engine to set it down on a
   landing pad, slow and upright, before the fuel runs out. The ground is
   new every game; narrow pads pay more, fuel left over is a bonus, and
@@ -122,9 +130,10 @@ Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
 `plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
-Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
-`plans/claude/skyfire.md`) are new to this repository, with their own
-look (and, for Crates, levels designed here); each keeps its best
+Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
+`plans/claude/skyfire.md`) and Shield (plan: `plans/claude/shield.md`)
+are new to this repository, with their own look (and, for Crates,
+levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
 Four in a Row) like Tetris keeps its table.
@@ -213,6 +222,14 @@ Four in a Row) like Tetris keeps its table.
   goes on (and starts from the ready screen), m turns the sound off and
   on, esc quits on the desktop (keeping a new best) and pauses in the
   browser. Each tower's interceptors left show as pips under it.
+- Shield: a tap or click fires at that point from the nearest battery
+  with bolts left, and every finger's tap counts. On the keyboard the
+  arrows or WASD move the crosshair (so does the mouse), Z, X and C (or
+  1, 2 and 3) fire from the left, centre and right battery, and space
+  from the nearest; enter or space starts, p pauses and goes on (and
+  starts from the ready screen), m turns the sound off and on, esc quits
+  on the desktop (keeping a new best) and pauses in the browser. Each
+  battery's bolts left show as pips under it.
 - Lander: left/A and right/D turn the craft, up/W/space fires the engine;
   enter starts, p pauses, s turns the sound off and on, esc quits on the
   desktop (keeping a new best) and pauses in the browser. On a phone hold
@@ -298,6 +315,7 @@ crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
 crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
+crates/shield-core   shield rules: capped waves, crossers, swept shield hits, chains, bonus cities
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
 crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
@@ -348,7 +366,7 @@ target) and the browser build tools:
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, defend, dive,
-                                     # skyfire
+                                     # skyfire, shield
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

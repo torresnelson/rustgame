@@ -5134,6 +5134,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "shield"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "shield-core",
+ "touch",
+]
+
+[[package]]
+name = "shield-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

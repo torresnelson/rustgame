@@ -1,0 +1,13 @@
+[package]
+name = "shield-core"
+description = "Shield rules: warheads, splitters, fast warheads, bombers and satellites falling on six cities, laser batteries, growing shields with swept hits and chains, seeded capped waves, bonuses and bonus cities."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
