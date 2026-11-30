@@ -169,3 +169,52 @@ active's icon and a pip per charge, blinking once full.
 
 Shops priced in scrap, curses, routes, and a permadeath decision on
 lives.
+
+# Phase 3: elites, new kinds, boss kinds
+
+## Design
+
+- `Elite` on the last enemy of a wave (the drop carrier), from
+  `Cue::elite`: Armoured (hp x `ELITE_HP_MUL` 3), Shielded (a ward of
+  `ELITE_WARD` 2 hits taken first), Gunner (one more aimed bullet
+  `GUNNER_TURN` 0.2 rad off each volley; darts and sweepers fire on any
+  stage). One that carries no pickup drops `ELITE_SCRAP` 3 scrap; a
+  carrier's darts drop nothing. Drawn with a lavender outline and a pip (grey, blue, red); a
+  ward shows a ring.
+- `generate` rolls once per block (after `plan`, so the blocks do not
+  move): an elite leads the block's last wave with chance `ELITE_START`
+  0.10 + `ELITE_STEP` 0.05 per difficulty, capped at `ELITE_MAX` 0.35,
+  from difficulty 1 (gunners from 2), at most `ELITES_MAX` 3 a sector.
+- `Kind::Layer` (16 x 14, 3 hits): crosses on `Path::Sweep` at y 40
+  (`LAYER_SPEED` 1.0, `LAYER_DIP` 20) and leaves a mine every `MINE_GAP`
+  50 steps. A mine is a `Bullet` with `vx` 0, `vy = SCROLL_SPEED` and
+  `ttl = Some(MINE_STEPS)` (400 steps); `may_fire` applies, so none drops
+  within `SAFE_FIRE_DISTANCE`. Mines move at the bullets' rate (half
+  while dilated) and are laid on whole steps of path time. Block "minefield" (2 layers, from
+  difficulty 2, cost 2).
+- `Kind::Hunter` (12 x 12, 2 hits): `Path::Chase { vy, max_vx }` with
+  `HUNTER_SPEED` 1.2 and `HUNTER_TURN` 0.8 (times the stage's speed). Its
+  `y` follows from its path time, its `x` is integrated each step (`vx`
+  set by `chase()` towards the aim point, the ship or a decoy, while
+  above it), both times its rate, so dilation slows it like the rest. Block "hunter pack" (3, `HUNTER_DELAY` 24 apart, from difficulty
+  1, cost 2).
+- `BossKind` Core (64 x 32, fan + stream), Carrier (72 x 28, ring +
+  spawn), Lancer (48 x 40, sweep + stream). `boss_kind(seed, stage)`:
+  Core on stage 1, then a pick from `plan_rng(seed ^ BOSS_SALT, stage)`
+  that never repeats the kind before.
+
+## Arithmetic
+
+| Thing | Numbers | Check |
+| --- | --- | --- |
+| Hunter speed | 1.2 x 1.3 = 1.56 down, 1.04 across, 1.87 diagonal | under a dart's 2.6; the turn under the ship's 2.5 |
+| Hunter contact | (14 + 1.56) / 4 = 3.9 head on, (14 + 1.04) / 4 = 3.8 across | under (4 + 12) / 2 = 8 and (1 + 12) / 2 = 6.5 |
+| Mine speed | 0.5 | under `BULLET_SPEED_MAX` 2.8 |
+| Ring | 18 bullets from difficulty 4, gap 2 pi / 18 | at 71 px (carrier) the gap is 24.7 px against 12 needed |
+| Sweep | 12 shots, 6 steps apart, 1.4 / 11 = 0.127 rad apart | at 68 px: 8.6 px across plus 6 x 2.8 = 16.8 px along, about 19 px apart; the test measures the closest pair in the ship's zone |
+| Spawn | 2 darts every 240 steps, at most 6 enemies | darts carry nothing and get ids |
+| Lancer | bottom at 52 + 20 = 72 | far above `PLAYER_TOP` 140 |
+
+Every boss kind passes the dodge autopilot with 0 hits at stages 2 and 8,
+seeds 1 and 2; the stage dodge tests now include the new kinds and
+elites through the scripts.
