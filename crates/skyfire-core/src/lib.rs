@@ -1,11 +1,12 @@
 //! Skyfire rules with no engine code: a small fighter flies up over space
 //! stations that scroll down beneath it (an outpost, a refinery, a
 //! fortress; see [`station`]), shooting
-//! the enemy waves each stage's script sends in, picking up the items
-//! marked enemies drop, and meeting a boss at the end of every stage.
+//! the enemy waves each stage's script sends in (generated from the seed;
+//! see [`stages`]), picking up the items marked enemies drop, and meeting
+//! a boss at the end of every stage.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
 //! item ([`items`]) changes its gun for the rest of the run.
-//! Stages loop after the last script, harder each time up to fixed caps.
+//! The stations loop after the third, harder each time up to fixed caps.
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -17,7 +18,7 @@ pub mod stages;
 pub mod station;
 
 pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Stats};
-pub use stages::{Cue, STAGES, Wave, script};
+pub use stages::{Cue, Guns, Wave, generate, plan_rng};
 pub use station::{Station, Theme, Tile};
 
 pub const WIDTH: f32 = 240.0;
@@ -710,6 +711,8 @@ pub struct Field {
     pub leg: Leg,
     /// Steps into the stage's waves.
     pub clock: u32,
+    /// This stage's waves, in order ([`generate`]).
+    pub script: Vec<Cue>,
     /// The next cue of the script to come in.
     pub next_cue: usize,
     pub score: u32,
@@ -762,6 +765,7 @@ impl Field {
             stage: 1,
             leg: Leg::Waves,
             clock: 0,
+            script: Vec::new(),
             next_cue: 0,
             score: 0,
             lives: START_LIVES,
@@ -798,7 +802,7 @@ impl Field {
             queued: Event::Nothing,
             sounds: Vec::new(),
         };
-        field.lay_station();
+        field.start_stage(1);
         field
     }
 
@@ -843,15 +847,16 @@ impl Field {
         let base = self.origin as f32 * TILE;
         // A turret coming in at step `at` rides at world y
         // `start + SCROLL_SPEED * (at - 1) + ENTRY` (see `spawn`).
-        let guns: Vec<(f32, f32)> = script(self.stage)
+        let guns: Vec<(f32, f32)> = self
+            .script
             .iter()
             .filter_map(|cue| match cue.wave {
-                Wave::Turrets(xs) => Some((cue.at, xs)),
+                Wave::Turrets(guns) => Some((cue.at, guns)),
                 _ => None,
             })
-            .flat_map(|(at, xs)| {
+            .flat_map(|(at, guns)| {
                 let y = start + SCROLL_SPEED * (at as f32 - 1.0) + ENTRY - base;
-                xs.iter().map(move |&x| (x, y))
+                (0..guns.len as usize).map(move |i| (guns.xs[i], y))
             })
             .collect();
         let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
@@ -945,8 +950,11 @@ impl Field {
         match self.leg {
             Leg::Waves => {
                 self.clock += 1;
-                let script = script(self.stage);
-                while let Some(cue) = script.get(self.next_cue).filter(|c| c.at <= self.clock) {
+                while let Some(&cue) = self
+                    .script
+                    .get(self.next_cue)
+                    .filter(|c| c.at <= self.clock)
+                {
                     self.spawn(cue.wave, cue.drop);
                     self.next_cue += 1;
                 }
@@ -963,7 +971,7 @@ impl Field {
             Leg::Boss | Leg::Salvage => {}
             Leg::Clear(steps) if steps > 1 => self.leg = Leg::Clear(steps - 1),
             Leg::Clear(_) => {
-                self.next_stage();
+                self.start_stage(self.stage + 1);
                 return Event::StageStart;
             }
         }
@@ -976,8 +984,11 @@ impl Field {
         self.leg = Leg::Boss;
     }
 
-    fn next_stage(&mut self) {
-        self.stage += 1;
+    /// Start stage `stage` from here: its waves (from the seed and the
+    /// stage alone), its station and its clock.
+    pub fn start_stage(&mut self, stage: u32) {
+        self.stage = stage;
+        self.script = generate(stage, &mut plan_rng(self.seed, stage));
         self.leg = Leg::Waves;
         self.clock = 0;
         self.next_cue = 0;
@@ -1023,12 +1034,12 @@ impl Field {
                     group.push((i * SWEEP_DELAY, Enemy::new(Kind::Sweeper, (x, y), path)));
                 }
             }
-            Wave::Turrets(xs) => {
+            Wave::Turrets(guns) => {
                 let path = Path::Line {
                     vx: 0.0,
                     vy: SCROLL_SPEED,
                 };
-                for &x in xs {
+                for &x in guns.xs() {
                     let mut turret = Enemy::new(Kind::Turret, (x, -ENTRY), path);
                     turret.fire_timer = fire_gap(d) / 2 + self.rng.u32(0..=fire_gap(d) / 2);
                     group.push((0, turret));
