@@ -11,9 +11,14 @@
 //! site/pinball/            Pinball           (arcade)
 //! site/rocks/              Rocks
 //! site/arena/              Arena
+//! site/blast/              Blast
+//! site/burrow/             Burrow
+//! site/tanks/              Tanks
 //! site/runner/             Runner
+//! site/rally/              Rally
 //! site/flap/               Flap
 //! site/swarm/              Swarm
+//! site/garden/             Garden
 //! site/defend/             Defend
 //! site/dive/               Dive
 //! site/skyfire/            Skyfire
@@ -21,6 +26,7 @@
 //! site/bricks/             Bricks
 //! site/lander/             Lander
 //! site/snake/              Snake
+//! site/trails/             Trails
 //! site/pong/               Pong
 //! site/tetris/             Tetris            (puzzle)
 //! site/merge/              Merge
@@ -145,7 +151,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 22] = [
+const GAMES: [Game; 28] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -216,6 +222,75 @@ const GAMES: [Game; 22] = [
         ],
     },
     Game {
+        path: "blast",
+        crate_name: "blast",
+        title: "Blast",
+        blurb: "Drop lantern-bombs, burst blocks, burn foes, outlast a friend.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo, Play::Duo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "kyy..sn...o....k",
+            "kbbk.k.k.kok.k.k",
+            "k......oywyo.ggk",
+            "k.k.k.k.kok.kggk",
+            "k.sn.....o.....k",
+            "k.k.k.k.k.k.k.sk",
+            "k..k...sn....snk",
+            "k.krrk.k.k.k.k.k",
+            "k..rr.....g....k",
+            "k.k.k.k.k.ggk.sk",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "burrow",
+        crate_name: "burrow",
+        title: "Burrow",
+        blurb: "Dig for crystals, drop boulders on beetles, dodge the diggers.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "gggggggggggggggg",
+            "n...nnnnnnnnkknn",
+            "n.rr.nnnnnnkwkkn",
+            "nn..nnnnnnnnnnnn",
+            "ooo.ooooocoooooo",
+            "ooo.oooocccooooo",
+            "ooo.ooooocoooooo",
+            "ooo.....ooooooco",
+            "ddddddd.dddddccd",
+            "ddd...yy.dddddcd",
+            "ddd..ppps.dddddd",
+            "dddddddddddddddd",
+        ],
+    },
+    Game {
+        path: "tanks",
+        crate_name: "tanks",
+        title: "Tanks",
+        blurb: "Duel tank to tank in a maze with shells that bounce off walls.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer, Play::Duo],
+        touch: true,
+        picture: [
+            "nnnnnnnnnnnnnnnn",
+            "nggggggngggggggn",
+            "ngbbbggngggrrrgn",
+            "ngbcbkgnggkrorgn",
+            "ngbbbggngggrrrgn",
+            "nggggggnnnnngggn",
+            "nggwgggggggngggn",
+            "nnnnngggggggnggn",
+            "nggggggwgggggggn",
+            "nggnnnnnngggwggn",
+            "nggggggggggggggn",
+            "nnnnnnnnnnnnnnnn",
+        ],
+    },
+    Game {
         path: "runner",
         crate_name: "runner",
         title: "Runner",
@@ -236,6 +311,29 @@ const GAMES: [Game; 22] = [
             "gkgkgggggggkkkgg",
             "gggggggg..gggggg",
             "nnnnnnnn..nnnnnn",
+        ],
+    },
+    Game {
+        path: "rally",
+        crate_name: "rally",
+        title: "Rally",
+        blurb: "Race up a winding road past traffic, and never run out of fuel.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "ggrkkkkkkkkbkrgg",
+            "g.wkkkkwkkbbkwgg",
+            "ggrkkkkwkkbbkr.g",
+            "ggwkkkkkkkkkkwgg",
+            "g.rkknkkkkkkkrgg",
+            "ggwknnkwkkykkwgg",
+            "ggrknnkwkkkkkr.g",
+            "ggwknnkkkkkkkwgg",
+            "g.rkkkkkkkkkkrgg",
+            "ggwkkkkwkrrkkwgg",
+            "ggrkkkkwkrrkkr.g",
+            "ggwkkkkkkrrkkwgg",
         ],
     },
     Game {
@@ -282,6 +380,29 @@ const GAMES: [Game; 22] = [
             ".oso.......oso..",
             ".o.o..dccd.o.o..",
             "gggggggggggggggg",
+        ],
+    },
+    Game {
+        path: "garden",
+        crate_name: "garden",
+        title: "Garden",
+        blurb: "Shoot a vine worm winding down through toadstools to the patch.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo],
+        touch: true,
+        picture: [
+            "................",
+            "..r.....ygggggg.",
+            ".rrr............",
+            "..s......r......",
+            ".....r..rrr.....",
+            "....rrr..s...r..",
+            ".....s..y...rrr.",
+            ".............s..",
+            "...gggy.........",
+            "nnnnnnnnnnnnnnnn",
+            "........b.......",
+            ".......bcb......",
         ],
     },
     Game {
@@ -442,6 +563,29 @@ const GAMES: [Game; 22] = [
             "k...g..........k",
             "k...g...d...d..k",
             "k......d...d...k",
+            "kkkkkkkkkkkkkkkk",
+        ],
+    },
+    Game {
+        path: "trails",
+        crate_name: "trails",
+        title: "Trails",
+        blurb: "Ride a light bike and box your rival in with your glowing trail.",
+        genre: Genre::Arcade,
+        players: &[Play::Computer, Play::Duo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "k..............k",
+            "k.ccccccc..o...k",
+            "k.c.....c..o...k",
+            "k.c..d..c..o.d.k",
+            "k.c..wccc..o...k",
+            "k.c........o...k",
+            "k.c.d...yoooo..k",
+            "k.c............k",
+            "k.c....d.....d.k",
+            "k.b............k",
             "kkkkkkkkkkkkkkkk",
         ],
     },
