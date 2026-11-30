@@ -1,9 +1,15 @@
-//! The stage scripts: which waves come in at which step of a stage, and
-//! which of them carry an item. Every stage runs `STAGE_STEPS` steps of
-//! waves, then its boss; after the last script the first comes round
-//! again, harder.
+//! The sector scripts: which waves come in at which step of a stage, and
+//! which of them carry a pickup. A stage's script is generated from the
+//! run's seed and the stage number alone ([`plan_rng`]), so it does not
+//! depend on how the fight goes: blocks of waves from a catalogue
+//! ([`BLOCKS`]), the harder ones only from a given difficulty on, picked
+//! within a budget that grows with the difficulty and paced over the
+//! stage, each mirrored and shifted. Every stage runs `STAGE_STEPS` steps
+//! of waves, then its boss.
 
 use crate::Pickup::{self, Bomb, Shield, Spread};
+use crate::{PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty};
+use fastrand::Rng;
 
 /// A group of enemies that comes in together.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,10 +22,37 @@ pub enum Wave {
     /// Sweepers one after another across from the left (or the right) at
     /// height `y`, dipping towards the ship's zone and back.
     Sweep { left: bool, y: f32, count: u32 },
-    /// Turrets built into the station, coming down with it at these `x`.
-    Turrets(&'static [f32]),
+    /// Turrets built into the station, coming down with it.
+    Turrets(Guns),
     /// A gunship that comes down at `x`, hovers and fires, then leaves.
     Gunship { x: f32 },
+}
+
+/// The most turrets in one wave.
+pub const MAX_GUNS: usize = 4;
+
+/// Where a wave's turrets stand across the field (up to `MAX_GUNS`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guns {
+    pub xs: [f32; MAX_GUNS],
+    pub len: u8,
+}
+
+impl Guns {
+    /// Turrets at `xs`; any past `MAX_GUNS` are left out.
+    pub fn new(xs: &[f32]) -> Self {
+        let mut guns = Self {
+            xs: [0.0; MAX_GUNS],
+            len: xs.len().min(MAX_GUNS) as u8,
+        };
+        guns.xs[..guns.len as usize].copy_from_slice(&xs[..guns.len as usize]);
+        guns
+    }
+
+    /// The turrets' x positions.
+    pub fn xs(&self) -> &[f32] {
+        &self.xs[..self.len as usize]
+    }
 }
 
 /// One line of a script: at step `at` of the stage, `wave` comes in, and
@@ -31,102 +64,331 @@ pub struct Cue {
     pub drop: Option<Pickup>,
 }
 
-const fn cue(at: u32, wave: Wave, drop: Option<Pickup>) -> Cue {
-    Cue { at, wave, drop }
+/// A wave of a block, before the block is mirrored and shifted: as
+/// [`Wave`], with `x` in px within `X_MIN..=X_MAX`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Column { x: f32, count: u32 },
+    Vee { x: f32, arm: u32 },
+    Sweep { left: bool, y: f32, count: u32 },
+    Turrets(&'static [f32]),
+    Gunship { x: f32 },
 }
 
-const fn column(x: f32, count: u32) -> Wave {
-    Wave::Column { x, count }
+impl Shape {
+    /// The x positions it covers.
+    fn xs(&self) -> &[f32] {
+        match self {
+            Shape::Column { x, .. } | Shape::Vee { x, .. } | Shape::Gunship { x } => {
+                std::slice::from_ref(x)
+            }
+            Shape::Turrets(xs) => xs,
+            Shape::Sweep { .. } => &[],
+        }
+    }
 }
 
-const fn vee(x: f32, arm: u32) -> Wave {
-    Wave::Vee { x, arm }
+/// A wave of a block, `at` steps after the block starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub at: u32,
+    pub shape: Shape,
 }
 
-const fn sweep(left: bool, y: f32, count: u32) -> Wave {
-    Wave::Sweep { left, y, count }
+/// A few waves that make one move of a script, taken from the hand-made
+/// scripts of the first version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Block {
+    pub name: &'static str,
+    /// Steps from the block's start before the next block's gap starts.
+    pub span: u32,
+    /// What it spends of the stage's budget.
+    pub cost: u32,
+    /// The lowest difficulty it comes in at.
+    pub from: u32,
+    pub parts: &'static [Part],
 }
 
-const fn gunship(x: f32) -> Wave {
-    Wave::Gunship { x }
+impl Block {
+    /// The step of its last wave, from its start.
+    pub fn last(&self) -> u32 {
+        self.parts.iter().map(|p| p.at).max().unwrap_or(0)
+    }
+
+    /// Whether it brings turrets (which need station hull under them).
+    pub fn has_turrets(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|p| matches!(p.shape, Shape::Turrets(_)))
+    }
+
+    /// The leftmost and rightmost x it covers, if any.
+    fn extent(&self) -> Option<(f32, f32)> {
+        let xs = self.parts.iter().flat_map(|p| p.shape.xs().iter().copied());
+        xs.fold(None, |span, x| match span {
+            None => Some((x, x)),
+            Some((lo, hi)) => Some((x.min(lo), x.max(hi))),
+        })
+    }
 }
 
-/// Stage 1, over the outpost: darts and sweeps, a few turrets.
-const OUTPOST: &[Cue] = &[
-    cue(60, column(60.0, 4), None),
-    cue(180, column(180.0, 4), None),
-    cue(300, vee(120.0, 2), Some(Spread)),
-    cue(450, sweep(true, 50.0, 5), None),
-    cue(600, Wave::Turrets(&[60.0, 180.0]), None),
-    cue(720, sweep(false, 70.0, 5), Some(Shield)),
-    cue(880, column(40.0, 5), None),
-    cue(940, column(200.0, 5), None),
-    cue(1080, gunship(120.0), Some(Spread)),
-    cue(1300, vee(80.0, 2), None),
-    cue(1400, vee(160.0, 2), None),
-    cue(1520, Wave::Turrets(&[40.0, 120.0, 200.0]), Some(Bomb)),
-    cue(1680, sweep(true, 40.0, 6), None),
-    cue(1800, sweep(false, 70.0, 6), None),
-    cue(1940, gunship(70.0), None),
-    cue(2040, column(180.0, 5), Some(Spread)),
-    cue(2180, vee(120.0, 3), None),
-    cue(2280, Wave::Turrets(&[80.0, 160.0]), None),
-];
+/// The first wave of a stage comes in at this step ...
+pub const FIRST_CUE: u32 = 60;
+/// ... and the last at this step at the latest.
+pub const LAST_CUE: u32 = STAGE_STEPS - 120;
+/// Steps of quiet after a block's span, at least and at most.
+pub const GAP_MIN: u32 = 40;
+pub const GAP_MAX: u32 = 90;
+/// A block is shifted across by up to this many px either way.
+pub const SHIFT_MAX: f32 = 40.0;
+/// Waves stand within these x.
+pub const X_MIN: f32 = 8.0;
+pub const X_MAX: f32 = WIDTH - 8.0;
+/// Sweeps fly no lower than this, so their dip stays above the ship.
+pub const SWEEP_Y_MAX: f32 = PLAYER_TOP - SWEEP_DIP - 6.0;
+/// A stage's budget on the first stage, and its growth per difficulty.
+pub const BUDGET_START: u32 = 18;
+pub const BUDGET_STEP: u32 = 3;
+/// Turret blocks start at least this many steps apart, so each has its
+/// own stretch of station hull.
+pub const TURRET_SPACING: u32 = 160;
+/// The pickups a stage carries, in order through the stage, each on its
+/// own wave.
+pub const DROPS: [Pickup; 5] = [Spread, Shield, Spread, Bomb, Spread];
+/// Salts the plan generator, apart from the fight's and the loot's.
+pub const PLAN_SALT: u64 = 0x5EC7_0125_C819_7A11;
 
-/// Stage 2, over the refinery: more turrets and crossing sweeps.
-const REFINERY: &[Cue] = &[
-    cue(60, sweep(true, 60.0, 5), None),
-    cue(160, sweep(false, 40.0, 5), None),
-    cue(280, Wave::Turrets(&[50.0, 120.0, 190.0]), Some(Spread)),
-    cue(440, vee(120.0, 3), None),
-    cue(580, column(40.0, 5), None),
-    cue(620, column(120.0, 5), None),
-    cue(660, column(200.0, 5), Some(Shield)),
-    cue(820, gunship(60.0), None),
-    cue(900, gunship(180.0), Some(Spread)),
-    cue(1140, Wave::Turrets(&[30.0, 90.0, 150.0, 210.0]), None),
-    cue(1300, sweep(true, 70.0, 6), None),
-    cue(1360, sweep(false, 50.0, 6), Some(Bomb)),
-    cue(1520, vee(70.0, 2), None),
-    cue(1580, vee(170.0, 2), None),
-    cue(1720, gunship(120.0), Some(Spread)),
-    cue(1940, Wave::Turrets(&[60.0, 180.0]), None),
-    cue(2040, column(80.0, 6), None),
-    cue(2100, column(160.0, 6), None),
-    cue(2240, sweep(true, 40.0, 6), Some(Shield)),
-];
+const fn part(at: u32, shape: Shape) -> Part {
+    Part { at, shape }
+}
 
-/// Stage 3, over the fortress core: gunships, turret rows and dense
-/// columns.
-const FORTRESS: &[Cue] = &[
-    cue(60, Wave::Turrets(&[40.0, 100.0, 140.0, 200.0]), None),
-    cue(220, vee(120.0, 3), Some(Spread)),
-    cue(360, gunship(60.0), None),
-    cue(420, gunship(180.0), None),
-    cue(660, sweep(true, 50.0, 6), None),
-    cue(740, sweep(false, 70.0, 6), Some(Shield)),
-    cue(900, Wave::Turrets(&[30.0, 120.0, 210.0]), None),
-    cue(980, column(70.0, 6), None),
-    cue(1040, column(170.0, 6), Some(Bomb)),
-    cue(1200, gunship(120.0), Some(Spread)),
-    cue(1440, vee(80.0, 3), None),
-    cue(1540, vee(160.0, 3), None),
-    cue(
-        1660,
-        Wave::Turrets(&[50.0, 110.0, 130.0, 190.0]),
-        Some(Spread),
+const fn column(x: f32, count: u32) -> Shape {
+    Shape::Column { x, count }
+}
+
+const fn vee(x: f32, arm: u32) -> Shape {
+    Shape::Vee { x, arm }
+}
+
+const fn sweep(left: bool, y: f32, count: u32) -> Shape {
+    Shape::Sweep { left, y, count }
+}
+
+const fn gunship(x: f32) -> Shape {
+    Shape::Gunship { x }
+}
+
+const fn block(
+    name: &'static str,
+    span: u32,
+    cost: u32,
+    from: u32,
+    parts: &'static [Part],
+) -> Block {
+    Block {
+        name,
+        span,
+        cost,
+        from,
+        parts,
+    }
+}
+
+/// Every block a script is made of.
+pub const BLOCKS: [Block; 13] = [
+    block("column", 60, 1, 0, &[part(0, column(80.0, 4))]),
+    block(
+        "twin columns",
+        120,
+        2,
+        0,
+        &[part(0, column(40.0, 5)), part(60, column(200.0, 5))],
     ),
-    cue(1820, sweep(true, 40.0, 7), None),
-    cue(1880, sweep(false, 70.0, 7), None),
-    cue(2020, gunship(60.0), None),
-    cue(2080, gunship(180.0), Some(Shield)),
-    cue(2300, column(120.0, 6), None),
+    block(
+        "triple columns",
+        140,
+        3,
+        0,
+        &[
+            part(0, column(40.0, 5)),
+            part(40, column(120.0, 5)),
+            part(80, column(200.0, 5)),
+        ],
+    ),
+    block(
+        "dense columns",
+        120,
+        3,
+        2,
+        &[part(0, column(70.0, 6)), part(60, column(170.0, 6))],
+    ),
+    block("vee", 60, 1, 0, &[part(0, vee(120.0, 2))]),
+    block(
+        "vee pair",
+        160,
+        2,
+        0,
+        &[part(0, vee(80.0, 2)), part(100, vee(160.0, 2))],
+    ),
+    block("sweep", 90, 1, 0, &[part(0, sweep(true, 50.0, 5))]),
+    block(
+        "crossing sweeps",
+        150,
+        2,
+        0,
+        &[
+            part(0, sweep(true, 70.0, 6)),
+            part(60, sweep(false, 50.0, 6)),
+        ],
+    ),
+    block(
+        "turret pair",
+        60,
+        1,
+        0,
+        &[part(0, Shape::Turrets(&[60.0, 180.0]))],
+    ),
+    block(
+        "turret row of 3",
+        80,
+        2,
+        0,
+        &[part(0, Shape::Turrets(&[40.0, 120.0, 200.0]))],
+    ),
+    block(
+        "turret row of 4",
+        80,
+        3,
+        2,
+        &[part(0, Shape::Turrets(&[30.0, 90.0, 150.0, 210.0]))],
+    ),
+    block("gunship", 120, 2, 0, &[part(0, gunship(120.0))]),
+    block(
+        "gunship pair",
+        180,
+        3,
+        1,
+        &[part(0, gunship(60.0)), part(60, gunship(180.0))],
+    ),
+    // Slice 2b: the freighter block goes here (from 0, at most one a
+    // sector; `plan` then needs to count it).
 ];
 
-/// Every stage's script, in order; they loop.
-pub const STAGES: [&[Cue]; 3] = [OUTPOST, REFINERY, FORTRESS];
+/// A block placed in a script: from step `at`, mirrored left to right or
+/// not, then shifted `shift` px across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub at: u32,
+    pub block: &'static Block,
+    pub mirror: bool,
+    pub shift: f32,
+}
 
-/// The script for stage `stage` (1 is the first).
-pub fn script(stage: u32) -> &'static [Cue] {
-    STAGES[(stage.max(1) as usize - 1) % STAGES.len()]
+impl Placed {
+    fn x(&self, x: f32) -> f32 {
+        let x = if self.mirror { WIDTH - x } else { x };
+        (x + self.shift).clamp(X_MIN, X_MAX)
+    }
+
+    fn wave(&self, shape: Shape) -> Wave {
+        match shape {
+            Shape::Column { x, count } => Wave::Column {
+                x: self.x(x),
+                count,
+            },
+            Shape::Vee { x, arm } => Wave::Vee { x: self.x(x), arm },
+            Shape::Sweep { left, y, count } => Wave::Sweep {
+                left: left != self.mirror,
+                y: y.min(SWEEP_Y_MAX),
+                count,
+            },
+            Shape::Turrets(xs) => {
+                let mut guns = Guns::new(xs);
+                for x in &mut guns.xs[..guns.len as usize] {
+                    *x = self.x(*x);
+                }
+                Wave::Turrets(guns)
+            }
+            Shape::Gunship { x } => Wave::Gunship { x: self.x(x) },
+        }
+    }
+
+    /// Its waves as cues, with no drops yet.
+    pub fn cues(&self) -> impl Iterator<Item = Cue> + '_ {
+        self.block.parts.iter().map(|p| Cue {
+            at: self.at + p.at,
+            wave: self.wave(p.shape),
+            drop: None,
+        })
+    }
+}
+
+/// The stage's budget at difficulty `d`.
+pub fn budget(d: u32) -> u32 {
+    BUDGET_START + BUDGET_STEP * d
+}
+
+/// The plan generator of stage `stage` of the run seeded `seed`: it
+/// depends on nothing else, so neither the fight nor the loot moves it.
+pub fn plan_rng(seed: u64, stage: u32) -> Rng {
+    Rng::with_seed(seed ^ PLAN_SALT ^ (stage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// The blocks of stage `stage`, in order. A block may go in once the
+/// budget spent so far has come due (the budget is paced evenly from
+/// `FIRST_CUE` to `LAST_CUE`), it fits the budget left and the stage, and
+/// it is not a turret block too close to the last one.
+pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
+    let d = difficulty(stage);
+    let budget = budget(d);
+    let pace = (LAST_CUE - FIRST_CUE) / budget;
+    let mut placed: Vec<Placed> = Vec::new();
+    let (mut at, mut spent) = (FIRST_CUE, 0);
+    let mut last_guns: Option<u32> = None;
+    loop {
+        let choices: Vec<&'static Block> = BLOCKS
+            .iter()
+            .filter(|b| b.from <= d && spent + b.cost <= budget && at + b.last() <= LAST_CUE)
+            .filter(|b| !b.has_turrets() || last_guns.is_none_or(|t| at >= t + TURRET_SPACING))
+            .collect();
+        let Some(&block) = choices.get(rng.usize(..choices.len().max(1))) else {
+            break;
+        };
+        let mirror = rng.bool();
+        let mut shift = rng.i32(-(SHIFT_MAX as i32)..=SHIFT_MAX as i32) as f32;
+        if let Some((lo, hi)) = block.extent() {
+            let (lo, hi) = if mirror {
+                (WIDTH - hi, WIDTH - lo)
+            } else {
+                (lo, hi)
+            };
+            shift = shift.clamp(X_MIN - lo, X_MAX - hi);
+        }
+        placed.push(Placed {
+            at,
+            block,
+            mirror,
+            shift,
+        });
+        if block.has_turrets() {
+            last_guns = Some(at);
+        }
+        spent += block.cost;
+        at = (at + block.span + rng.u32(GAP_MIN..=GAP_MAX)).max(FIRST_CUE + spent * pace);
+    }
+    placed
+}
+
+/// The script of stage `stage`: its planned blocks' waves in order, with
+/// the `DROPS` spread evenly over them, each on its own wave.
+pub fn generate(stage: u32, rng: &mut Rng) -> Vec<Cue> {
+    let mut cues: Vec<Cue> = plan(stage, rng).iter().flat_map(Placed::cues).collect();
+    cues.sort_by_key(|c| c.at);
+    let n = cues.len();
+    for (k, &drop) in DROPS.iter().enumerate() {
+        if let Some(cue) = cues.get_mut((2 * k + 1) * n / (2 * DROPS.len())) {
+            cue.drop = Some(drop);
+        }
+    }
+    cues
 }
