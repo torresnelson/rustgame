@@ -4,8 +4,8 @@ name: Pages
 # a landing page at / and one folder per game (/gameoflife/, /tetris/,
 # /sandsimulator/, /pong/, /snake/, /minesweeper/, /merge/, /bricks/,
 # /pinball/, /rocks/, /crates/, /fourinarow/, /swarm/, /lander/,
-# /lights/, /runner/, /hopper/, /flap/, /arena/, /defend/, /dive/,
-# /skyfire/).
+# /lights/, /runner/, /hopper/, /flap/, /arena/, /blast/, /defend/,
+# /dive/, /skyfire/).
 
 # It runs after CI passes on master, so a commit that fails format, lint or
 # tests is never published; it can also be started by hand.

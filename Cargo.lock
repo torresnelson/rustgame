@@ -2004,6 +2004,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "blast"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "blast-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "blast-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "block2"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
