@@ -138,6 +138,18 @@ https://torresnelson.github.io/rustgame/
   streak of rounds won against the computer kept as the best, and 8-bit
   sound. Glowing blue and amber trails with white-hot ends on a dark
   circuit-grid floor.
+- **Burrow**: a tunnel-digging game. A mole in a miner's helmet digs
+  through layered soil (sandy topsoil, orange clay, red earth, deep
+  violet rock) for crystals, a bonus for four in quick succession.
+  Boulders wobble and fall once the dirt under them is dug, crushing the
+  beetles (or the mole) below, and break into gold after a long fall;
+  the mole can push one sideways into an empty tunnel. Beetles come out
+  of a den in a corner: walkers follow the tunnels toward the mole, and
+  diggers tunnel straight at it for a while. The mole's lamp fires a bolt
+  along open tunnel once it has recharged. A level clears when its
+  crystals are gone or all its beetles are; each level is generated from
+  a seed, denser and faster than the last. Three lives, one more every
+  10 000 points, with 8-bit sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -341,6 +353,16 @@ Four in a Row, the longest streak of rounds won for Trails) like Tetris keeps it
   Upright, the board is turned with player one at the bottom and player
   two at the top, whose score, boost meter and pause button are drawn
   upside down for them.
+- Burrow: arrows or WASD move and dig (the newest key held wins), space
+  or Z fires the lamp once it is charged (hold to fire whenever it is);
+  enter or space starts, p pauses and goes on (and starts from the ready
+  screen), m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone a virtual
+  thumbstick appears where a thumb lands in the left half (four ways,
+  with a dead zone) and a thumb held in the right half fires, both at
+  once; each finger keeps the control it landed on. Sideways is the
+  natural way to hold it; upright, the field sits on top with room for
+  the thumbs under it.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -378,6 +400,7 @@ crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pic
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
+crates/burrow-core   digging rules: boulders, beetles, tunnel pathing, seeded levels, thumbstick
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, pixel-art toolkit, sound playback
