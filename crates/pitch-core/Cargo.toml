@@ -1,6 +1,6 @@
 [package]
 name = "pitch-core"
-description = "Pitch rules: pitches with break and aftertouch, swing timing to contact, ball flight on grass or turf, fielders, runners, force and tag outs, the count and innings, 15 original teams, a season with playoffs and a final series, and a computer manager."
+description = "Pitch rules: pitches with break and aftertouch, swing timing to contact, ball flight on grass or turf, fielders, runners, force and tag outs, errors, wild pitches and foul flies, the count and innings, player ratings and fatigue, rosters and custom clubs with an economy, 15 original teams, a season with playoffs, a league of up to six clubs, and a computer manager."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -343,7 +343,7 @@ const GAMES: [Game; 31] = [
         path: "pitch",
         crate_name: "pitch",
         title: "Pitch",
-        blurb: "Pitch with aftertouch, time your swing, win a short season.",
+        blurb: "Pitch with aftertouch, build your team, run a league.",
         genre: Genre::Arcade,
         players: &[Play::Computer],
         touch: false,

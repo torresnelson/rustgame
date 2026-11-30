@@ -150,19 +150,34 @@ https://torresnelson.github.io/rustgame/
   double-teaming near its hoop); the first loss ends the run, and the
   best run is kept. With sound.
 - **Pitch**: arcade baseball between 15 original teams, one per city
-  (made-up nicknames, each in its own two colours), three innings a
-  game. Pitch from behind the mound: pick a fastball, curve or change-up
-  and a spot, then steer the ball with aftertouch while it flies. Bat:
-  move in the box and time the swing; timing and where the ball meets
-  the bat make a grounder, a liner, a fly or a home run. In the field
-  the fielder nearest the ball is yours and throws go to a base by
-  direction; runners run on their own, or when sent, and steal. Balls,
+  (made-up nicknames, each in its own two colours and with its own
+  character: sluggers, speed, control pitchers...), and up to four
+  teams of your own, 3, 5 or 9 innings a game (3 by default). Pitch
+  from behind the mound: pick a fastball, curve or change-up and a
+  spot, then steer the ball with aftertouch while it flies. Bat: move
+  in the box and time the swing; timing and where the ball meets the
+  bat make a grounder, a liner, a fly or a home run. In the field the
+  fielder nearest the ball is yours and throws go to a base by
+  direction; runners run on their own, or when sent, or called back,
+  and steal. Every player has ratings (contact, power, speed and
+  fielding; velocity, break, control and stamina for pitchers) that
+  drive the play: the timing window, how far the ball goes, how fast
+  runners and fielders are, how often a ball is booted, how fast and
+  sharp a pitch is and how wild. Pitchers tire with their pitch count;
+  between batters bring in a reliever or send up a pinch hitter.
+  Errors, wild pitches and passed balls, catchable foul flies, balls,
   strikes, outs, force and tag outs, a line score, day and night games,
   grass or faster turf by home park, and banners and stings for home
-  runs, grand slams, double and triple plays and strikeouts. A quick
-  game against any team, or a season: one game against each other team,
-  playoffs for the top four and a best-of-three final series, saved as
-  it goes, with the best season record kept. With sound.
+  runs, grand slams, double and triple plays and strikeouts. Build a
+  team: its city, nickname, kit colours, park and every player's name,
+  on an on-screen letter picker; its games earn cash that buys rating
+  levels on the roster card (dearer each level, up to 9). A quick game
+  against any team, a season (one game against each other team,
+  playoffs for the top four and a best-of-three final series, with the
+  best season record kept), or a league of up to six clubs, each yours
+  or the computer's, where each pair meets one to four times and the
+  computer's games are simulated. Everything is saved as it goes. With
+  sound.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -235,7 +250,8 @@ a win, loss and draw record per difficulty for Four in a Row, the
 longest streak of rounds won for Trails, per level for Tanks, the best
 run's goal difference for Kick, the best run's total winning margin for
 Hoops and the most wins in a season for Pitch) like Tetris keeps its
-table.
+table. Pitch's upgrade (team builder, ratings, league) is planned in
+`plans/claude/pitch-upgrade.md`.
 
 ## Controls
 
@@ -427,19 +443,26 @@ table.
   half is a thumbstick that appears where the thumb lands, and the right
   half has the PASS (STEAL on defence), SHOOT and TURBO pads; several
   fingers at once, each keeping the job it landed on.
-- Pitch: on the ready screen 1 or 2 pick a quick game or the season,
-  left/right your team, up/down the computer's (quick game), N starts a
-  new season, enter or space plays (or tap the buttons). In a game the
-  arrows or WASD are the stick: aim the pitch, then steer it in the air
-  (aftertouch); move the batter in the box; run your fielder and point
-  the throw (right first, up second, left third, down home). Z, J or
-  space is A: pitch, swing, throw. X, K or shift is B: the next pitch
-  type, send the runners (or call a steal before the pitch), throw. 1,
-  2 and 3 pick the fastball, curve and change-up. P pauses and goes on,
-  q goes back to the ready screen from a pause, m turns the sound off
-  and on, esc quits on the desktop and pauses in the browser. On a phone
-  a thumbstick appears where the thumb lands and the A and B buttons sit
-  under the other thumb.
+- Pitch: on the ready screen 1, 2 or 3 pick a quick game, the season
+  or the league, left/right your team, up/down the computer's (quick
+  game), N starts a new season or league, T opens your teams, I changes
+  the innings (3, 5, 9), enter or space plays (or tap the buttons). In
+  a game the arrows or WASD are the stick: aim the pitch, then steer it
+  in the air (aftertouch); move the batter in the box; run your fielder
+  and point the throw (right first, up second, left third, down home).
+  Z, J or space is A: pitch, swing, throw, and with the ball in play
+  while batting it calls the runners back. X, K or shift is B: the next
+  pitch type, send the runners (or call a steal before the pitch),
+  throw. 1, 2 and 3 pick the fastball, curve and change-up. L or the
+  SUB button opens the bullpen or the bench between batters. On the
+  menu screens (teams, builder, roster, letter picker, league) tap a
+  button, or move with the arrows and pick with A or enter; B, q or esc
+  goes back, and B or backspace deletes a letter in the picker; on the
+  roster card left/right turns to the next player. P pauses and goes
+  on, q goes back to the ready screen from a pause, m turns the sound
+  off and on, esc quits on the desktop and pauses in the browser. On a
+  phone a thumbstick appears where the thumb lands and the A and B
+  buttons sit under the other thumb.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -519,7 +542,7 @@ crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pic
 crates/tanks-core    tank duel rules: seeded mazes with loops, bouncing swept shells, rounds, computer opponent
 crates/kick-core     5-a-side soccer rules: ball physics, dribbling, passes, curling shots, tackles, keepers, halves, computer sides
 crates/hoops-core    2-on-2 basketball rules: ball arcs off rim and board, shot odds, dunks, clocks, computer players
-crates/pitch-core    baseball rules: pitches with break and aftertouch, swing timing, ball flight, fielding, runners, teams, season
+crates/pitch-core    baseball rules: pitches with break and aftertouch, swing timing, ball flight, fielding, runners, ratings and fatigue, errors, rosters, teams, season, league
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider

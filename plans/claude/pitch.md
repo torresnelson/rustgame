@@ -30,23 +30,27 @@ strikeout; big readable batter and pitcher sprites.
 
 ## Teams (`pitch_core::teams`)
 
-| Code | Team | Kit (jersey, trim) | Park |
-| --- | --- | --- | --- |
-| BAL | Baltimore Beacons | COPPER, CREAM | grass |
-| BOS | Boston Harbors | NAVY, SCARLET | grass |
-| NYC | New York Skylines | SLATE, SILVER | grass |
-| TBY | Tampa Bay Mangroves | TEAL, LIME | turf |
-| TOR | Toronto Ravines | BLUE, WHITE | turf |
-| CHI | Chicago Railcars | MAROON, SILVER | grass |
-| CLE | Cleveland Furnaces | RED, GOLD | grass |
-| DET | Detroit Sparkplugs | INDIGO, SAND | grass |
-| KCY | Kansas City Fountains | AZURE, ICE | grass |
-| MIN | Minnesota Snowshoes | PURPLE, CREAM | turf |
-| HOU | Houston Orbiters | RUST, GOLD | turf |
-| LAX | Los Angeles Freeways | SKY, NAVY | grass |
-| SAC | Sacramento Goldpans | GOLD, UMBER | grass |
-| SEA | Seattle Ferries | FOREST, MINT | grass |
-| TEX | Texas Windmills | SALMON, MAROON | grass |
+Since the upgrade (`plans/claude/pitch-upgrade.md`) each team also has a
+style and a lean added to its batters' (contact, power, speed,
+fielding) and pitchers' (velocity, break, control, stamina) ratings.
+
+| Code | Team | Kit (jersey, trim) | Park | Style | Bats | Arms |
+| --- | --- | --- | --- | --- | --- | --- |
+| BAL | Baltimore Beacons | COPPER, CREAM | grass | GLOVES | 0 0 0 +2 | 0 0 +1 +1 |
+| BOS | Boston Harbors | NAVY, SCARLET | grass | SLUGGERS | 0 +2 -1 0 | 0 0 0 -1 |
+| NYC | New York Skylines | SLATE, SILVER | grass | ALL STARS | +1 +1 0 0 | +1 0 0 0 |
+| TBY | Tampa Bay Mangroves | TEAL, LIME | turf | SPEED | 0 -1 +2 0 | 0 +1 0 0 |
+| TOR | Toronto Ravines | BLUE, WHITE | turf | CONTACT | +2 -1 0 0 | 0 0 +1 0 |
+| CHI | Chicago Railcars | MAROON, SILVER | grass | BIG BATS | -1 +2 0 -1 | 0 0 0 0 |
+| CLE | Cleveland Furnaces | RED, GOLD | grass | FIREBALLERS | 0 0 0 0 | +2 0 -1 0 |
+| DET | Detroit Sparkplugs | INDIGO, SAND | grass | HUSTLE | +1 0 +1 0 | 0 0 0 0 |
+| KCY | Kansas City Fountains | AZURE, ICE | grass | RUNNERS | 0 -1 +2 +1 | 0 0 0 -1 |
+| MIN | Minnesota Snowshoes | PURPLE, CREAM | turf | CONTROL | 0 0 0 0 | -1 0 +2 +1 |
+| HOU | Houston Orbiters | RUST, GOLD | turf | CONTENDERS | +1 +1 0 0 | 0 +1 0 0 |
+| LAX | Los Angeles Freeways | SKY, NAVY | grass | POWER ARMS | 0 +1 0 -1 | +1 +1 0 0 |
+| SAC | Sacramento Goldpans | GOLD, UMBER | grass | UNDERDOGS | -1 -1 0 0 | 0 0 0 +1 |
+| SEA | Seattle Ferries | FOREST, MINT | grass | BENDERS | 0 0 0 0 | 0 +2 0 0 |
+| TEX | Texas Windmills | SALMON, MAROON | grass | ALL OR NOTHING | -2 +3 0 0 | 0 0 -1 0 |
 
 A test checks 15 unique names and codes, the cities in order, and
 that no nickname is on a list of real major league and well-known
@@ -98,9 +102,12 @@ All speeds per 1/60 s step, lengths in feet.
   in the air. B sends them all; before a pitch it calls a steal (runners
   leave with a `STEAL_LEAD` 0.12 lead and the catcher throws).
 - **Count and innings**: four balls walk the batter and force runners;
-  three outs switch sides; `INNINGS` 3, extra innings to `MAX_INNINGS`
-  9 then a tie; the home team skips its last turn with the lead and wins
-  on a walk-off.
+  three outs switch sides; `INNINGS` 3 by default (3, 5 or 9 since the
+  upgrade), then up to `EXTRA_INNINGS` 6 extra innings and a tie; the
+  home team skips its last turn with the lead and wins on a walk-off.
+- **Since the upgrade**: ratings, fatigue, substitutions, errors, wild
+  pitches and passed balls, foul flies, the retreat, rosters, money and
+  the league; see `plans/claude/pitch-upgrade.md`.
 - **Computer** (`cpu`): pitches after 45 to 90 steps, mostly fastballs,
   in the zone more when behind; sometimes aftertouch. Bats by reading
   the crossing at release (so aftertouch fools it), swinging at 80 % of
@@ -134,10 +141,12 @@ pitch still leaves the park (`a_perfectly_timed_swing_on_a_centred_pitch_goes_fa
 
 ## Game (`games/pitch`)
 
-- Ready screen: QUICK GAME or SEASON, your team and (quick game) the
-  computer's with arrows, PLAY, NEW season; the season line (game,
-  record, place, playoffs, series). Quick game: you bat first. Season:
-  home and away in turn.
+- Ready screen: QUICK, SEASON or LEAGUE, your team and (quick game) the
+  computer's with arrows, PLAY, NEW season or league, TEAMS, the
+  innings; the season or league line. Quick game: you bat first.
+  Season: home and away in turn. The menu screens of the upgrade
+  (teams, builder, roster, letter picker, league setup and table,
+  bullpen and bench) are in `plans/claude/pitch-upgrade.md`.
 - Views (352 x 232): behind the pitcher for the duel (sky and stands,
   night light towers, the wall in the home team's colours, mown grass,
   dirt, the plate, umpire and catcher, the batter at scale 2 with a bat
@@ -151,11 +160,13 @@ pitch still leaves the park (`a_perfectly_timed_swing_on_a_centred_pitch_goes_fa
 - Banners: calls in a violet band; big plays in a striped red band with
   flashing text; fireworks for home runs; half innings over the stands.
 - Controls: see `games/pitch/src/main.rs` and the README.
-- Saves: `pitch.best` (most wins in a regular season) and
-  `pitch.season`.
+- Saves: `pitch.best` (most wins in a regular season), `pitch.season`,
+  and since the upgrade `pitch.teams`, `pitch.league` and
+  `pitch.options`.
 - Sounds: pitch, crack, foul, glove, strike, ball, out, safe, throw,
   fence, run, homerun (crowd swell and fanfare), bigplay, half, win,
-  lose, start, click, pause, resume.
+  lose, start, click, pause, resume; since the upgrade error, wild,
+  change, cash and nope.
 
 ## Registration
 

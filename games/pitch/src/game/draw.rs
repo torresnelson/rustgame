@@ -876,7 +876,7 @@ impl Game {
         let g = &self.ballgame;
         let winner = g
             .winner()
-            .map(|side| format!("{} WIN!", self.club(side).code));
+            .map(|side| format!("{} WINS!", self.club(side).code));
         let heading = match g.winner() {
             Some(_) if g.humans == [true, true] => (winner.as_deref().unwrap_or(""), GOLD),
             Some(side) if side == self.side => ("YOU WIN!", GOLD),
