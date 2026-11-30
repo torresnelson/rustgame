@@ -34,7 +34,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 
+      # Pull requests reuse master's cache but do not upload their own: the
+      # upload costs about a minute and a branch cache is rarely hit again.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Format
         run: cargo fmt --all --check
