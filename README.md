@@ -192,12 +192,16 @@ https://torresnelson.github.io/rustgame/
   fortress, each sector its own), and shoot down the enemy waves, laid
   out afresh for every run from its seed:
   arrowhead drones in lines and V shapes, spinning discs from the sides,
-  hovering armoured gunships and gun emplacements in the station hulls
-  that aim at you. Gold enemies drop a wider spread
+  hovering armoured gunships, gun emplacements in the station hulls
+  that aim at you, mine layers and hunter drones that steer at you; some
+  waves are led by an armoured, shielded or extra-gun elite. Gold enemies
+  drop a wider spread
   shot (three levels, one lost with each ship), a shield that takes one
   hit, or a bomb that clears the bullets and hurts everything on screen.
-  Each sector ends with a boss, an armoured station core that burns as
-  its health bar falls; it leaves two item pods, and the one you fly
+  Each sector ends with a boss that burns as its health bar falls: a
+  station core (fans and streams), a carrier (rings and launched darts)
+  or a lancer (sweeping lines), never the same twice in a row; it leaves
+  two item pods, and the one you fly
   into changes your gun for the rest of the run (more damage, a faster
   gun, heavy slugs, piercing needles, shots that shatter or seek, and
   they combine: shards of a seeking shot seek too; wing guns, escort

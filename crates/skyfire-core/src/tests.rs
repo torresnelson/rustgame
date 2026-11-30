@@ -36,6 +36,7 @@ fn bullet_at(x: f32, y: f32) -> Bullet {
         y,
         vx: 0.0,
         vy: 0.0,
+        ttl: None,
     }
 }
 
@@ -533,6 +534,21 @@ fn per_part_motion_is_well_under_the_thinnest_contact() {
     let fastest = (items::DRAG_MAX * 2f32.sqrt() + BULLET_SPEED_MAX) / part;
     assert!(fastest < items::HIT_MIN + BULLET_R, "{fastest}");
     const { assert!(items::SPEED_MAX <= items::DRAG_MAX) };
+    // The smallest new kind, a hunter, at its fastest down and sideways;
+    // it stays slower than a dart, its turn slower than the slowest ship
+    // the items make, and mines slower than any bullet.
+    let (vy, vx) = (
+        HUNTER_SPEED * ENEMY_SPEED_MAX,
+        HUNTER_TURN * ENEMY_SPEED_MAX,
+    );
+    let (hunter_w, hunter_h) = Kind::Hunter.size();
+    let head_on = (items::SHOT_SPEED_MAX + vy) / part;
+    let across = (items::SHOT_SPEED_MAX + vx) / part;
+    assert!(head_on < (items::SHOT_H_MIN + hunter_h) / 2.0, "{head_on}");
+    assert!(across < (items::SHOT_W_MIN + hunter_w) / 2.0, "{across}");
+    assert!(vx.hypot(vy) < DART_SPEED * ENEMY_SPEED_MAX);
+    const { assert!(HUNTER_TURN * ENEMY_SPEED_MAX < items::SPEED_MIN) };
+    const { assert!(SCROLL_SPEED <= BULLET_SPEED_MAX) };
 }
 
 #[test]
@@ -599,6 +615,7 @@ fn a_fast_bullet_cannot_pass_a_ship_dragged_into_it() {
                     y,
                     vx: -ux * BULLET_SPEED_MAX,
                     vy: -uy * BULLET_SPEED_MAX,
+                    ttl: None,
                 });
                 let target = Some((field.ship.x + sx * 200.0, field.ship.y + sy * 200.0));
                 run(&mut field, Held { target, ..NOTHING }, 8);
@@ -671,13 +688,21 @@ fn the_scripts_are_well_formed() {
                 .count();
             assert!(freighters <= 1, "{at}: {freighters} freighters");
             let xs = script.iter().flat_map(|c| match c.wave {
-                Wave::Column { x, .. } | Wave::Vee { x, .. } | Wave::Gunship { x } => vec![x],
+                Wave::Column { x, .. }
+                | Wave::Vee { x, .. }
+                | Wave::Gunship { x }
+                | Wave::Hunters { x, .. } => vec![x],
                 Wave::Freighter { x } => {
                     let half = Kind::Freighter.size().0 / 2.0;
                     assert!((half..=WIDTH - half).contains(&x), "{at}: freighter {x}");
                     vec![x]
                 }
                 Wave::Turrets(guns) => guns.xs().to_vec(),
+                Wave::Layers { y, .. } => {
+                    let low = y + LAYER_DIP + Kind::Layer.size().1;
+                    assert!(y <= 60.0 && low <= PLAYER_TOP, "{at}: layers fly high");
+                    vec![]
+                }
                 Wave::Sweep { y, .. } => {
                     let half = Kind::Sweeper.size().1 / 2.0;
                     assert!(
@@ -693,7 +718,7 @@ fn the_scripts_are_well_formed() {
             if seed <= 3 {
                 let mut field = empty();
                 for cue in &script {
-                    field.spawn(cue.wave, cue.drop);
+                    field.spawn_led(cue.wave, cue.drop, cue.elite);
                 }
                 run(&mut field, NOTHING, 100);
                 kinds.extend(field.enemies.iter().map(|e| e.kind));
@@ -706,6 +731,8 @@ fn the_scripts_are_well_formed() {
         Kind::Gunship,
         Kind::Turret,
         Kind::Freighter,
+        Kind::Layer,
+        Kind::Hunter,
     ];
     for kind in all {
         assert!(kinds.contains(&kind), "no {kind:?}");
@@ -714,7 +741,7 @@ fn the_scripts_are_well_formed() {
 
 #[test]
 fn every_block_comes_in_at_its_difficulty() {
-    for (stage, blocks) in [(1, 11), (3, 14)] {
+    for (stage, blocks) in [(1, 11), (2, 13), (3, 16)] {
         let names: std::collections::HashSet<&str> = (1..=30)
             .flat_map(|seed| stages::plan(stage, &mut plan_rng(seed, stage)))
             .map(|p| p.block.name)
@@ -2217,4 +2244,345 @@ fn a_priced_pod_waits_for_the_scrap() {
         (field.items.as_slice(), field.scrap),
         (&[Item::RailCoil][..], 2)
     );
+}
+
+// Elites, new kinds and boss kinds.
+
+#[test]
+fn elites_are_seeded_capped_and_always_drop() {
+    let mut found = Vec::new();
+    for seed in 1..=30 {
+        for stage in 1..=9 {
+            let d = difficulty(stage);
+            let script = script(seed, stage);
+            let elites: Vec<Elite> = script.iter().filter_map(|c| c.elite).collect();
+            assert!(
+                elites.len() <= stages::ELITES_MAX,
+                "seed {seed} stage {stage}"
+            );
+            if d < stages::ELITE_FROM {
+                assert!(elites.is_empty(), "none on the first stage");
+            }
+            if d < stages::GUNNER_FROM {
+                assert!(
+                    !elites.contains(&Elite::Gunner),
+                    "gunners from difficulty 2"
+                );
+            }
+            found.extend(elites);
+        }
+    }
+    for elite in [Elite::Armoured, Elite::Shielded, Elite::Gunner] {
+        assert!(found.contains(&elite), "no {elite:?}");
+    }
+    assert!(stages::elite_chance(MAX_DIFFICULTY + 10) <= stages::ELITE_MAX);
+    // The wave's last enemy, the one with the drop, is the elite.
+    let mut field = empty();
+    let wave = Wave::Column { x: 100.0, count: 3 };
+    field.spawn_led(wave, Some(Pickup::Bomb), Some(Elite::Armoured));
+    run(&mut field, NOTHING, 3 * COLUMN_DELAY);
+    let elites: Vec<&Enemy> = field.enemies.iter().filter(|e| e.elite.is_some()).collect();
+    assert_eq!(elites.len(), 1);
+    let elite = *elites[0];
+    assert_eq!(elite.carries, Some(Pickup::Bomb));
+    assert_eq!(elite.hp, Kind::Dart.hp() * ELITE_HP_MUL);
+    assert_eq!(field.enemies.last().map(|e| e.id), Some(elite.id));
+    let index = field.enemies.len() - 1;
+    assert!(field.damage(index, u32::MAX, 0));
+    assert!(field.drops.iter().any(|d| d.item == Pickup::Bomb));
+    // One that carries nothing drops scrap instead.
+    let mut field = empty();
+    let mut elite = tagged(Kind::Dart, 1, 100.0, 60.0);
+    elite.promote(Elite::Gunner);
+    field.enemies.push(elite);
+    assert!(field.damage(0, u32::MAX, 0));
+    let scrap = field.drops.iter().filter(|d| d.item == Pickup::Scrap);
+    assert_eq!(scrap.count() as u32, ELITE_SCRAP);
+}
+
+#[test]
+fn a_shielded_elite_absorbs_its_ward_first() {
+    let mut field = empty();
+    let mut turret = parked(Kind::Turret, 100.0, 60.0);
+    turret.promote(Elite::Shielded);
+    field.enemies.push(turret);
+    assert!(!field.damage(0, HP_UNIT, 0));
+    let hit = field.enemies[0];
+    assert_eq!(
+        (hit.ward, hit.hp),
+        (ELITE_WARD - HP_UNIT, Kind::Turret.hp())
+    );
+    // The rest of the ward goes, then the hull takes what is left.
+    assert!(!field.damage(0, HP_UNIT + 5, 0));
+    let hit = field.enemies[0];
+    assert_eq!((hit.ward, hit.hp), (0, Kind::Turret.hp() - 5));
+}
+
+#[test]
+fn a_gunner_fires_one_extra_bullet() {
+    let fired = |kind: Kind, elite: Option<Elite>| {
+        let mut field = empty();
+        let mut enemy = parked(kind, 120.0, 40.0);
+        enemy.elite = elite;
+        field.enemies.push(enemy);
+        run(&mut field, NOTHING, DART_FIRE_AGE + 1);
+        field.bullets.len()
+    };
+    // A turret fires one bullet at once; a gunner two.
+    assert_eq!(fired(Kind::Turret, None), 1);
+    assert_eq!(fired(Kind::Turret, Some(Elite::Gunner)), 2);
+    // Darts hold fire on the first stage, but not gunners.
+    assert_eq!(fired(Kind::Dart, None), 0);
+    assert_eq!(fired(Kind::Dart, Some(Elite::Gunner)), 2);
+    assert_eq!(fired(Kind::Turret, Some(Elite::Armoured)), 1);
+}
+
+#[test]
+fn mines_expire_and_never_drop_near_the_ship() {
+    let mut field = empty();
+    field.ship.invulnerable = u32::MAX;
+    field.enemies.push(parked(Kind::Layer, 60.0, 40.0));
+    run(&mut field, NOTHING, MINE_GAP + 1);
+    assert_eq!(field.bullets.len(), 1);
+    let mine = field.bullets[0];
+    assert_eq!(
+        (mine.vx, mine.vy, mine.ttl),
+        (0.0, SCROLL_SPEED, Some(MINE_STEPS))
+    );
+    field.enemies.clear();
+    run(&mut field, NOTHING, MINE_STEPS - 1);
+    assert_eq!(field.bullets.len(), 1, "still there");
+    field.step(NOTHING);
+    assert!(field.bullets.is_empty(), "gone after its time");
+    // Within the safe distance of the ship, no mines.
+    let mut field = empty();
+    let (x, y) = field.ship.pos();
+    field
+        .enemies
+        .push(parked(Kind::Layer, x, y - SAFE_FIRE_DISTANCE + 4.0));
+    run(&mut field, NOTHING, 3 * MINE_GAP + 1);
+    assert!(field.bullets.is_empty());
+}
+
+#[test]
+fn a_hunter_turns_at_most_max_vx() {
+    let mut field = empty();
+    field.ship.invulnerable = u32::MAX;
+    field.ship.x = 200.0;
+    field.spawn(Wave::Hunters { x: 40.0, count: 1 }, None);
+    let (mut x, mut y) = (field.enemies[0].x, field.enemies[0].y);
+    let mut closest = f32::MAX;
+    for _ in 0..200 {
+        field.step(NOTHING);
+        let Some(hunter) = field.enemies.first() else {
+            break;
+        };
+        let (dx, dy) = (hunter.x - x, hunter.y - y);
+        assert!((0.0..=HUNTER_TURN + 1e-4).contains(&dx), "{dx}");
+        assert!((dy - HUNTER_SPEED).abs() < 1e-4, "{dy}");
+        (x, y) = (hunter.x, hunter.y);
+        closest = closest.min((field.ship.x - x).abs());
+    }
+    assert!(closest < 1.0, "it caught up sideways: {closest}");
+    // Past the ship it goes straight on.
+    let mut field = empty();
+    let path = Path::Chase {
+        vy: HUNTER_SPEED,
+        max_vx: HUNTER_TURN,
+    };
+    field
+        .enemies
+        .push(tagged_on(Kind::Hunter, 1, (100.0, 290.0), path));
+    run(&mut field, NOTHING, 5);
+    assert_eq!(field.enemies[0].x, 100.0);
+}
+
+/// An enemy of `kind` with its own id, on `path` from `at`.
+fn tagged_on(kind: Kind, id: u32, at: (f32, f32), path: Path) -> Enemy {
+    Enemy {
+        id,
+        ..Enemy::new(kind, at, path)
+    }
+}
+
+/// A field on `stage` (with `seed`) whose boss of `kind` never falls.
+fn boss_field(seed: u64, kind: BossKind, stage: u32) -> Field {
+    let mut field = Field::new(seed);
+    field.stage = stage;
+    field.leg = Leg::Boss;
+    let mut boss = Boss::new(field.difficulty(), kind);
+    boss.hp = u32::MAX;
+    field.boss = Some(boss);
+    field
+}
+
+/// The same, the boss already at its height.
+fn boss_at_height(kind: BossKind, stage: u32) -> Field {
+    let mut field = boss_field(7, kind, stage);
+    field.boss.as_mut().unwrap().y = BOSS_Y;
+    field
+}
+
+#[test]
+fn each_boss_kind_uses_its_two_attacks() {
+    for kind in BossKind::ALL {
+        let mut field = boss_at_height(kind, 1);
+        field.ship.invulnerable = u32::MAX;
+        let (w, h) = kind.size();
+        let rect = field.boss.unwrap().rect();
+        assert_eq!((rect.w, rect.h), (w, h));
+        let mut attacks = Vec::new();
+        let mut fired = Vec::new();
+        for _ in 0..3 * ATTACK_STEPS + 10 {
+            let enemies = field.enemies.len();
+            field.step(NOTHING);
+            let attack = field.boss.unwrap().attack;
+            if attacks.last() != Some(&attack) {
+                attacks.push(attack);
+            }
+            let shot = !field.bullets.is_empty() || field.enemies.len() > enemies;
+            if shot && !fired.contains(&attack) {
+                fired.push(attack);
+            }
+            field.bullets.clear();
+        }
+        let [first, second] = kind.attacks();
+        assert_eq!(attacks, [first, second, first, second], "{kind:?}");
+        assert_eq!(fired, [first, second], "{kind:?}");
+        assert!(!kind.label().is_empty());
+    }
+    // A tall boss comes in from wholly above the field.
+    let lancer = Boss::new(0, BossKind::Lancer);
+    assert_eq!(lancer.rect().y + lancer.rect().h, -20.0);
+}
+
+#[test]
+fn the_ring_leaves_gaps_wider_than_the_ship() {
+    // Neighbouring bullets of the fullest ring, at the top of the ship's
+    // zone, are further apart than the ship's core plus a bullet each side.
+    let gap = TAU / RING_COUNT_MAX as f32;
+    for kind in BossKind::ALL {
+        let nearest = PLAYER_TOP - SHIP_HIT - (BOSS_Y + kind.size().1 / 2.0);
+        let room = 2.0 * nearest * (gap / 2.0).sin();
+        assert!(room > 2.0 * (SHIP_HIT + BULLET_R) + 2.0, "{kind:?}: {room}");
+    }
+    assert_eq!(ring_count(0), RING_COUNT);
+    assert_eq!(ring_count(MAX_DIFFICULTY), RING_COUNT_MAX);
+    let angles = ring_angles(RING_COUNT_MAX, 0.0);
+    assert_eq!(angles.len() as u32, RING_COUNT_MAX);
+    assert_eq!(angles[0], 0.0, "one straight down");
+    let turned = ring_angles(RING_COUNT_MAX, 0.5);
+    assert!((turned[0] - gap / 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_sweep_line_can_be_crossed() {
+    // At the hardest, every two bullets of the sweep in the ship's zone are
+    // far enough apart for the ship's core and a bullet each side.
+    let mut field = boss_at_height(BossKind::Lancer, MAX_DIFFICULTY + 1);
+    field.ship.invulnerable = u32::MAX;
+    (field.ship.x, field.ship.y) = (WIDTH / 2.0, SHIP_BOTTOM);
+    let room = 2.0 * (SHIP_HIT + BULLET_R) + 2.0;
+    let mut closest = f32::MAX;
+    for _ in 0..ATTACK_STEPS - 1 {
+        field.step(NOTHING);
+        assert_eq!(field.boss.unwrap().attack, Attack::Sweep);
+        let zone: Vec<(f32, f32)> = field
+            .bullets
+            .iter()
+            .filter(|b| b.y >= PLAYER_TOP - SHIP_HIT)
+            .map(|b| (b.x, b.y))
+            .collect();
+        for (i, &a) in zone.iter().enumerate() {
+            for &b in &zone[i + 1..] {
+                closest = closest.min(distance(a, b));
+            }
+        }
+    }
+    assert!(closest > room && closest < 100.0, "{closest}");
+    // Each sweep swings all the way across, back and forth.
+    assert_eq!(sweep_angle(0, false), -SWEEP_ARC);
+    assert!((sweep_angle(SWEEP_SHOTS - 1, false) - SWEEP_ARC).abs() < 1e-6);
+    assert_eq!(sweep_angle(0, true), SWEEP_ARC);
+}
+
+#[test]
+fn minions_cap_at_six() {
+    let mut field = empty();
+    let boss = Boss::new(0, BossKind::Carrier);
+    field.launch(&boss);
+    assert_eq!(field.enemies.len(), SPAWN_COUNT);
+    let ids: Vec<u32> = field.enemies.iter().map(|e| e.id).collect();
+    assert!(ids[0] > 0 && ids[0] != ids[1], "{ids:?}");
+    assert!(field.enemies.iter().all(|e| e.carries.is_none()));
+    for _ in 0..5 {
+        field.launch(&boss);
+    }
+    assert_eq!(field.enemies.len(), MINIONS_MAX);
+    // Shot down, they drop nothing at all, not even scrap.
+    while !field.enemies.is_empty() {
+        assert!(field.damage(0, u32::MAX, 0));
+    }
+    assert!(field.drops.is_empty());
+}
+
+#[test]
+fn boss_kind_sequence_is_seeded_and_never_repeats() {
+    let run_of = |seed| (1..=12).map(|s| boss_kind(seed, s)).collect::<Vec<_>>();
+    let mut seen = Vec::new();
+    for seed in 1..=20 {
+        let kinds = run_of(seed);
+        assert_eq!(kinds, run_of(seed));
+        assert_eq!(kinds[0], BossKind::Core);
+        assert!(kinds.windows(2).all(|w| w[0] != w[1]), "{kinds:?}");
+        seen.extend(kinds);
+    }
+    assert!(BossKind::ALL.iter().all(|k| seen.contains(k)));
+    assert!((2..=20).any(|seed| run_of(seed) != run_of(1)));
+    // The field brings in the boss its seed and stage pick.
+    let mut field = Field::new(4);
+    field.stage = 5;
+    field.start_boss();
+    assert_eq!(field.boss.unwrap().kind, boss_kind(4, 5));
+}
+
+/// A boss of `kind` coming in, then through both its attacks twice, for
+/// the autopilot: the hits taken and the most bullets on the field.
+fn dodge_boss(seed: u64, kind: BossKind, stage: u32) -> (u32, usize) {
+    let mut field = boss_field(seed, kind, stage);
+    let (mut hits, mut most) = (0, 0);
+    for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
+        hits += dodge(&mut field, REPLAN);
+        most = most.max(field.bullets.len());
+    }
+    (hits, most)
+}
+
+#[test]
+fn every_boss_kind_can_be_dodged() {
+    for kind in BossKind::ALL {
+        for stage in [2, 8] {
+            for seed in [1, 2] {
+                let (hits, most) = dodge_boss(seed, kind, stage);
+                assert_eq!(hits, 0, "{kind:?} stage {stage} seed {seed}");
+                assert!(most >= 8, "{kind:?} stage {stage} fired only {most}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hunter_slows_when_dilated_and_chases_a_decoy() {
+    let mut field = empty();
+    field.ship.invulnerable = u32::MAX;
+    field.spawn(Wave::Hunters { x: 120.0, count: 1 }, None);
+    // A decoy far to the left pulls it that way, not towards the ship.
+    field.decoy = Some((20.0, 250.0, 1_000));
+    field.dilate = 1_000;
+    let (x, y) = (field.enemies[0].x, field.enemies[0].y);
+    field.step(NOTHING);
+    let hunter = field.enemies[0];
+    let (dx, dy) = (hunter.x - x, hunter.y - y);
+    assert!((dy - HUNTER_SPEED * DILATE_RATE).abs() < 1e-4, "{dy}");
+    assert!((dx + HUNTER_TURN * DILATE_RATE).abs() < 1e-4, "{dx}");
 }

@@ -2,17 +2,22 @@
 //! stations that scroll by beneath it (an outpost, a refinery, a
 //! fortress) and shoot down the enemy waves: arrowhead drones in lines
 //! and V shapes, spinning discs crossing from the sides, armoured
-//! gunships that hover and fire, and gun emplacements built into the
-//! station hulls. Gold enemies drop items: a
+//! gunships that hover and fire, gun emplacements built into the
+//! station hulls, mine layers whose mines ride down with the station,
+//! and hunter drones that steer at the fighter. Some waves are led by an
+//! elite (armoured, shielded or with an extra gun; outlined, with a pip).
+//! Gold enemies drop items: a
 //! wider spread shot (three levels, one lost with each ship), a shield
 //! that takes one hit, and bombs that clear the bullets and hurt
-//! everything on screen. Each sector ends with a boss, a station core,
-//! which leaves two item pods: fly into one to keep its item for the run
-//! (see `skyfire_core::items`), or to hold it as the one active, which
-//! kills charge and a full charge fires (a pulse that wipes bullets, a
-//! time dilator, a lance beam, a decoy, a fan of missiles). Shot-down
-//! enemies sometimes drop scrap, counted apart from the score; a cargo
-//! freighter in some sectors drops scrap and an item pod. Then a
+//! everything on screen. Each sector ends with a boss: a station core
+//! (fans and streams), a carrier (rings and launched darts) or a lancer
+//! (sweeping lines and streams), the core first and never the same kind
+//! twice in a row. It leaves two item pods: fly into one to keep its item
+//! for the run (see `skyfire_core::items`), or to hold it as the one
+//! active, which kills charge and a full charge fires (a pulse that wipes
+//! bullets, a time dilator, a lance beam, a decoy, a fan of missiles).
+//! Shot-down enemies sometimes drop scrap, counted apart from the score;
+//! a cargo freighter in some sectors drops scrap and an item pod. Then a
 //! hyperspace jump to the next
 //! sector; after the third they come round
 //! again, harder. Three ships and one more every 25 000 points. The art

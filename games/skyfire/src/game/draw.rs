@@ -8,16 +8,17 @@
 use super::*;
 use crate::palette::{self, Palette};
 use crate::sprites::{
-    BOMB_ICON, BOSS, DART, DECOY, DRONE, FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, ICON_AFTERBURNER,
-    ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION,
-    ICON_HEAVY, ICON_LANCE, ICON_MAGNET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK,
-    ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER,
-    ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD, LIFE_ICON, PELLET,
-    POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM,
-    TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
-    TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR,
-    TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT,
-    TILE_WINDOW, TURRET, Tile as Art,
+    BOMB_ICON, BOSS, CARRIER, CARRIER_HOLES, CARRIER_PORTS, DART, DECOY, DRONE, ELITE_PIP, FLAME,
+    FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY,
+    ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_HEAVY, ICON_LANCE, ICON_MAGNET,
+    ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE,
+    ICON_RAIL, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING,
+    ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD, LANCER, LANCER_HOLES, LANCER_PORTS, LAYER, LIFE_ICON,
+    MINE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON,
+    TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER,
+    TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL,
+    TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT,
+    TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -26,8 +27,8 @@ use sandbox_ui::pixel::{Burst, Sprite, banner, fill, hash, logo, ring};
 use sandbox_ui::widgets::{DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, label, title};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, POP_STEPS, PULSE_RADIUS, PULSE_STEPS,
-    Pedestal, Pickup, TILE, Tile,
+    BOMB_STEPS, BossKind, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, POP_STEPS, PULSE_RADIUS,
+    PULSE_STEPS, Pedestal, Pickup, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -168,6 +169,21 @@ pub fn enemy_art(kind: Kind) -> (Vec<&'static [&'static str]>, Palette) {
             FREIGHTER.iter().map(|f| &f[..]).collect(),
             palette::FREIGHTER,
         ),
+        Kind::Layer => (LAYER.iter().map(|f| &f[..]).collect(), palette::LAYER),
+        Kind::Hunter => (HUNTER.iter().map(|f| &f[..]).collect(), palette::HUNTER),
+    }
+}
+
+/// A gun port or burning hole, from a boss's top-left.
+type Spots = &'static [(i32, i32)];
+
+/// A boss's art, gun ports and burning holes (the first three below two
+/// thirds of its health, the rest below one third), by kind.
+pub fn boss_art(kind: BossKind) -> (&'static [&'static str], Spots, Spots) {
+    match kind {
+        BossKind::Core => (&BOSS, &PORTS, &HOLES),
+        BossKind::Carrier => (&CARRIER, &CARRIER_PORTS, &CARRIER_HOLES),
+        BossKind::Lancer => (&LANCER, &LANCER_PORTS, &LANCER_HOLES),
     }
 }
 
@@ -396,7 +412,12 @@ impl Game {
         let pulse = ((self.steps / 5) % 2) as usize;
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
-            Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
+            if bullet.ttl.is_some() {
+                let blink = ((self.steps / 12) % 2) as usize;
+                Sprite::new(&MINE[blink]).draw(canvas, (x - 3, y - 3), &palette::MINE, area);
+            } else {
+                Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
+            }
         }
         for pop in &field.pops {
             let at = layout.to_canvas((pop.x, pop.y));
@@ -458,7 +479,24 @@ impl Game {
         };
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
+        if enemy.elite.is_some() {
+            // An elite stands out with a light outline.
+            let rim = [palette::ELITE[1]; 3];
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                Sprite::new(frames[frame]).draw(canvas, (at.0 + dx, at.1 + dy), &rim, area);
+            }
+        }
         Sprite::new(frames[frame]).draw(canvas, at, &colors, area);
+        if let Some(elite) = enemy.elite {
+            // Its pip at the top right, and a ring while its ward holds.
+            let pip = (at.0 + rect.w as i32 - 3, at.1 - 2);
+            Sprite::new(&ELITE_PIP).draw(canvas, pip, &palette::elite(elite), area);
+            if enemy.ward > 0 && (self.steps / 6) % 4 != 3 {
+                let radius = (rect.w.max(rect.h) / 2.0) as i32 + 3;
+                let centre = layout.to_canvas((enemy.x, enemy.y));
+                ring(canvas, centre, radius, 1, palette::SHIELD[1], area);
+            }
+        }
         if enemy.kind == Kind::Turret {
             // The barrel points where the guns aim (the ship or a decoy).
             let ship = self.field.aim_point();
@@ -477,8 +515,8 @@ impl Game {
         }
     }
 
-    /// The boss: armour in its sector's colours, glowing gun ports, and
-    /// burning holes as it weakens.
+    /// The boss: its kind's art in its kind's and sector's colours,
+    /// glowing gun ports, and burning holes as it weakens.
     fn draw_boss(&self, canvas: &mut Canvas, layout: &Layout) {
         let Some(boss) = &self.field.boss else {
             return;
@@ -486,25 +524,26 @@ impl Game {
         let area = layout.field_rect();
         let rect = boss.rect();
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss(self.field.theme());
+        let colors = palette::boss(boss.kind, self.field.theme());
         let colors = if boss.flash > 0 {
             palette::flash(colors)
         } else {
             colors
         };
-        Sprite::new(&BOSS).draw(canvas, (x, y), &colors, area);
+        let (art, ports, holes) = boss_art(boss.kind);
+        Sprite::new(art).draw(canvas, (x, y), &colors, area);
         let glow = ((self.steps / 6) % 2) as usize;
-        for (px, py) in PORTS {
+        for (px, py) in ports {
             Sprite::new(&PORT[glow]).draw(canvas, (x + px, y + py), &palette::PORT, area);
         }
         let health = boss.hp as f32 / boss.max_hp.max(1) as f32;
-        let holes = match health {
-            h if h < 1.0 / 3.0 => HOLES.len(),
+        let burning = match health {
+            h if h < 1.0 / 3.0 => holes.len(),
             h if h < 2.0 / 3.0 => 3,
             _ => 0,
         };
         let flicker = ((self.steps / 4) % 2) as usize;
-        for (i, (hx, hy)) in HOLES.iter().take(holes).enumerate() {
+        for (i, (hx, hy)) in holes.iter().take(burning).enumerate() {
             let frame = (flicker + i) % 2;
             Sprite::new(&HOLE[frame]).draw(canvas, (x + hx, y + hy), &palette::FIRE, area);
         }
@@ -528,7 +567,7 @@ impl Game {
             }
         }
         // Armour plates flung out, in the boss's colours.
-        let colors = palette::boss(wreck.theme);
+        let colors = palette::boss(wreck.kind, wreck.theme);
         for k in 0..10 {
             let angle = hash(k, 5, 21) * TAU;
             let reach = 6.0 + age as f32 * (0.8 + hash(k, 6, 21));
@@ -653,8 +692,15 @@ impl Game {
     fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         if let Some(boss) = &self.field.boss {
-            label(canvas, "CORE", (area.x + 6, area.y + 4), WHITE, 1);
-            let bar = Rect::new(area.x + 34, area.y + 3, area.w - 42, 9);
+            label(
+                canvas,
+                boss.kind.label(),
+                (area.x + 6, area.y + 4),
+                WHITE,
+                1,
+            );
+            // Room for the longest name, CARRIER.
+            let bar = Rect::new(area.x + 52, area.y + 3, area.w - 60, 9);
             canvas.fill_rect(bar, master::BLACK);
             canvas.outline(bar, master::SILVER, 1);
             let cells = (bar.w - 3) / 4;
@@ -839,6 +885,18 @@ impl Game {
     }
 }
 
+/// Every kind of enemy, for tests.
+#[cfg(test)]
+pub const KINDS: [Kind; 7] = [
+    Kind::Dart,
+    Kind::Sweeper,
+    Kind::Gunship,
+    Kind::Turret,
+    Kind::Freighter,
+    Kind::Layer,
+    Kind::Hunter,
+];
+
 /// Every sprite's frames by name, for tests.
 #[cfg(test)]
 pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
@@ -859,6 +917,10 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
                 .collect(),
         ),
         ("BOSS", vec![&BOSS[..]]),
+        ("CARRIER", vec![&CARRIER[..]]),
+        ("LANCER", vec![&LANCER[..]]),
+        ("MINE", MINE.iter().map(|f| &f[..]).collect()),
+        ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
         ("LIFE_ICON", vec![&LIFE_ICON[..]]),
@@ -872,14 +934,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     for item in Item::ALL {
         all.push(("icon", vec![&item_icon(item).0[..]]));
     }
-    let kinds = [
-        Kind::Dart,
-        Kind::Sweeper,
-        Kind::Gunship,
-        Kind::Turret,
-        Kind::Freighter,
-    ];
-    for kind in kinds {
+    for kind in KINDS {
         all.push(("enemy", enemy_art(kind).0));
     }
     all
