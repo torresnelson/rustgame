@@ -13,8 +13,8 @@ use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::center;
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Bullet, Drop, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pedestal, Pickup, Pop,
-    RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
+    BOSS_H, BOSS_W, Bullet, Drop, Guns, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pedestal, Pickup,
+    Pop, RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -589,7 +589,7 @@ fn busy(game: &mut Game) {
     for wave in [
         Wave::Vee { x: 120.0, arm: 2 },
         Wave::Gunship { x: 60.0 },
-        Wave::Turrets(&[200.0]),
+        Wave::Turrets(Guns::new(&[200.0])),
         Wave::Sweep {
             left: true,
             y: 60.0,
