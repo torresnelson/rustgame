@@ -37,6 +37,33 @@ pub const HEAVY: Palette = [SLATE, GREY, SILVER];
 pub const NEEDLE: Palette = [FOREST, LEAF, LIME];
 pub const SHATTER: Palette = [MAROON, SCARLET, SALMON];
 pub const SEEKER: Palette = [PURPLE, MAGENTA, ORCHID];
+pub const PULSE: Palette = [BLUE, SKY, ICE];
+pub const DILATOR: Palette = [INDIGO, LAVENDER, WHITE];
+/// The lance's icon and its beam.
+pub const LANCE: Palette = [NAVY, SKY, WHITE];
+/// The decoy's icon and the decoy itself.
+pub const DECOY: Palette = [BROWN, GOLD, WHITE];
+pub const MISSILE: Palette = [RUST, RED, WHITE];
+pub const RAIL: Palette = [SLATE, TEAL, MINT];
+pub const DEFLECTOR: Palette = [BLUE, AZURE, ICE];
+pub const WING: Palette = [GREY, SILVER, WHITE];
+pub const DRONE_ICON: Palette = [FOREST, GREEN, MINT];
+pub const AFTERBURNER: Palette = [RUST, COPPER, GOLD];
+pub const MICRO: Palette = [DEEP_VIOLET, INDIGO, LAVENDER];
+pub const ARC: Palette = [NAVY, AZURE, WHITE];
+pub const THERMITE: Palette = [RUST, SCARLET, GOLD];
+pub const PLATING: Palette = [UMBER, BROWN, SAND];
+pub const OVERCLOCK: Palette = [MAROON, MAGENTA, ORCHID];
+pub const PHASE: Palette = [PURPLE, ORCHID, WHITE];
+pub const SALVAGE: Palette = [UMBER, COPPER, SAND];
+pub const SPARE: Palette = [SLATE, GREY, GOLD];
+pub const MAGNET: Palette = [MAROON, RED, SILVER];
+
+/// The cargo freighter, scrap, and the escort drones (the fighter's
+/// colours).
+pub const FREIGHTER: Palette = [UMBER, COPPER, CREAM];
+pub const SCRAP: Palette = [RUST, SAND, WHITE];
+pub const DRONE: Palette = SHIP;
 
 /// An item pod by its item's quality (1 to 3): grey hull, its lights
 /// blue, gold or red.

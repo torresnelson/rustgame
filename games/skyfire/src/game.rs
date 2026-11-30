@@ -1,7 +1,9 @@
 //! Skyfire screens with no engine code: ready, playing, paused and over.
-//! The items the fighter holds show in a CARGO box beside the field (or
-//! in a row at the foot of the field when upright) and in full on the
-//! pause screen; a taken item's name and what it does show in a banner.
+//! The passives the fighter holds show in a CARGO box beside the field
+//! (or in a row at the foot of the field when upright) and in full on the
+//! pause screen; the active and its charge show on the ACTIVE button, and
+//! scrap in a SCRAP box (upright: in the field's status row). A taken
+//! item's name and what it does show in a banner.
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
@@ -36,6 +38,8 @@ pub enum Key {
     /// Fire (also starts a game).
     Fire,
     Bomb,
+    /// Fire the active.
+    Active,
     Start,
     Pause,
     /// Sound on or off.
@@ -57,6 +61,9 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::PlayerHit => "playerhit",
         Sound::ExtraLife => "life",
         Sound::Item => "item",
+        Sound::Active => "active",
+        Sound::Charged => "charged",
+        Sound::Scrap => "scrap",
     }
 }
 
@@ -102,9 +109,9 @@ pub struct Layout {
     /// Top-left of the field.
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
-    /// SCORE, BEST (if shown), SECTOR and LIVES.
+    /// SCORE, BEST (if shown), SECTOR, LIVES and SCRAP (if shown).
     pub stat_boxes: Vec<(&'static str, Rect)>,
-    /// PAUSE and BOMB.
+    /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
@@ -128,7 +135,8 @@ impl Layout {
 }
 
 /// Sideways: scores and help (the items held, once a game is on) left of
-/// the field, PAUSE and a big BOMB button right of it for the right thumb.
+/// the field, PAUSE and big ACTIVE and BOMB buttons right of it for the
+/// right thumb.
 pub fn landscape() -> Layout {
     Layout {
         size: (560, 336),
@@ -137,17 +145,20 @@ pub fn landscape() -> Layout {
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 12, 144, 44)),
             ("BEST", Rect::new(4, 64, 144, 44)),
-            ("SECTOR", Rect::new(4, 116, 70, 44)),
-            ("LIVES", Rect::new(78, 116, 70, 44)),
+            ("SECTOR", Rect::new(4, 116, 46, 44)),
+            ("LIVES", Rect::new(54, 116, 46, 44)),
+            ("SCRAP", Rect::new(102, 116, 46, 44)),
         ],
         buttons: vec![
             Button::new("pause", "PAUSE", Rect::new(412, 64, 144, 44)),
-            Button::new("bomb", "BOMB", Rect::new(412, 120, 144, 208)),
+            Button::new("active", "ACTIVE", Rect::new(412, 120, 144, 100)),
+            Button::new("bomb", "BOMB", Rect::new(412, 228, 144, 100)),
         ],
         help: &[
             "ARROWS, WASD: MOVE",
             "SPACE, J: FIRE",
             "B, K: BOMB",
+            "L, E: ACTIVE",
             "P: PAUSE",
             "M: SOUND ON/OFF",
             "ENTER: START",
@@ -160,7 +171,8 @@ pub fn landscape() -> Layout {
     }
 }
 
-/// Upright: scores on top, the field, a wide BOMB button under it.
+/// Upright: scores on top, the field, ACTIVE and BOMB side by side under
+/// it.
 pub fn portrait() -> Layout {
     Layout {
         size: (256, 460),
@@ -173,7 +185,8 @@ pub fn portrait() -> Layout {
         ],
         buttons: vec![
             Button::new("pause", "II", Rect::new(204, 6, 48, 44)),
-            Button::new("bomb", "BOMB", Rect::new(8, 392, 240, 60)),
+            Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
+            Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
         ],
         help: &[],
         help_pos: (0, 0),
@@ -230,6 +243,8 @@ pub struct Game {
     sounds: Vec<&'static str>,
     /// A bomb press waiting for the next step.
     bomb_queued: bool,
+    /// An active press waiting for the next step.
+    active_queued: bool,
     over_step: u64,
     drags: Vec<Drag>,
     /// How far the fighter has flown, in steps of normal flight (the
@@ -254,6 +269,7 @@ impl Game {
             seed,
             sounds: Vec::new(),
             bomb_queued: false,
+            active_queued: false,
             over_step: 0,
             drags: Vec::new(),
             travel: 0.0,
@@ -290,6 +306,9 @@ impl Game {
         }
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
+        }
+        if std::mem::take(&mut self.active_queued) {
+            self.field.use_active();
         }
         let boss = self.field.boss.map(|b| (b.x, b.y));
         let theme = self.field.theme();
@@ -330,7 +349,7 @@ impl Game {
             FieldEvent::Nothing => {}
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
             FieldEvent::ItemTaken => {
-                if let Some(item) = self.field.items.last() {
+                if let Some(item) = self.field.taken {
                     self.show(item.info().name.to_string());
                 }
             }
@@ -360,6 +379,7 @@ impl Game {
             }
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
+            Event::Key(Key::Active) => self.active_queued = self.phase == Phase::Playing,
             Event::Key(_) => {}
             Event::Press { id, pos } => {
                 if id == PointerId::MouseRight {
@@ -369,6 +389,7 @@ impl Game {
                 match button_at(&layout.buttons, pos) {
                     Some("pause") => self.toggle_pause(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
+                    Some("active") if self.phase == Phase::Playing => self.active_queued = true,
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => self.drags.push(Drag {
                         id,
@@ -431,6 +452,7 @@ impl Game {
             self.phase = Phase::Paused;
             self.drags.clear();
             self.bomb_queued = false;
+            self.active_queued = false;
             self.sounds.push("pause");
         }
     }
