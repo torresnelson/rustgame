@@ -181,7 +181,12 @@ https://torresnelson.github.io/rustgame/
   shot (three levels, one lost with each ship), a shield that takes one
   hit, or a bomb that clears the bullets and hurts everything on screen.
   Each sector ends with a boss, an armoured station core that burns as
-  its health bar falls, then a hyperspace jump to the next; the three
+  its health bar falls; it leaves two item pods, and the one you fly
+  into changes your gun for the rest of the run (more damage, a faster
+  gun, heavy slugs, piercing needles, shots that shatter or seek, and
+  they combine: shards of a seeking shot seek too). Items held show in a
+  CARGO box (a row at the foot of the field when upright) and on the pause
+  screen. Then a hyperspace jump to the next sector; the three
   sectors loop, harder each time up to a cap. Three ships, one more every
   25 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
