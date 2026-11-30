@@ -1033,6 +1033,211 @@ pub const HOLES: [(i32, i32); 7] = [
     (5, 17),
 ];
 
+/// A mine layer: a flat craft with a lit mine bay underneath.
+#[rustfmt::skip]
+pub const LAYER: [[&str; 14]; 2] = [
+    [
+        "....cccccccc....",
+        "..ccbbbbbbbbba..",
+        ".cbbbaaaaaabbba.",
+        "cbbbacccccabbbba",
+        "cbbbbbbbbbbbbbba",
+        "cbcbbcbbbbcbbcba",
+        ".cbbbbbbbbbbbba.",
+        "..aabbbbbbbbaa..",
+        "....abbbbbba....",
+        "....acccccca....",
+        "....abaaaaba....",
+        ".....abbbba.....",
+        "......aaaa......",
+        "................",
+    ],
+    [
+        "....cccccccc....",
+        "..ccbbbbbbbbba..",
+        ".cbbbaaaaaabbba.",
+        "cbbbacccccabbbba",
+        "cbbbbbbbbbbbbbba",
+        "cbbcbbcbbcbbcbba",
+        ".cbbbbbbbbbbbba.",
+        "..aabbbbbbbbaa..",
+        "....abbbbbba....",
+        "....acbcbcba....",
+        "....abaccaba....",
+        ".....abbbba.....",
+        "......aaaa......",
+        "................",
+    ],
+];
+
+/// A hunter: a small pronged drone with a staring eye (it blinks).
+#[rustfmt::skip]
+pub const HUNTER: [[&str; 12]; 2] = [
+    [
+        "c....cc....c",
+        "cb..cbba..ba",
+        ".cbcbbbbaba.",
+        "..cbbccbba..",
+        "..cbcaacba..",
+        "..cbcaacba..",
+        "..cbbccbba..",
+        ".cbabbbbaba.",
+        "cb..abba..ba",
+        "c....aa....a",
+        "............",
+        "............",
+    ],
+    [
+        "............",
+        "c....cc....c",
+        "cb..cbba..ba",
+        ".cbcbbbbaba.",
+        "..cbbccbba..",
+        "..cbcccbba..",
+        "..cbbccbba..",
+        ".cbabbbbaba.",
+        "cb..abba..ba",
+        "c....aa....a",
+        "............",
+        "............",
+    ],
+];
+
+/// A mine: a spiked ball, its core blinking (unlike a round pellet).
+#[rustfmt::skip]
+pub const MINE: [[&str; 6]; 2] = [
+    [
+        "a.bb.a",
+        ".abba.",
+        "bbccbb",
+        "bbccbb",
+        ".abba.",
+        "a.bb.a",
+    ],
+    [
+        "a.bb.a",
+        ".abba.",
+        "bbaabb",
+        "bbaabb",
+        ".abba.",
+        "a.bb.a",
+    ],
+];
+
+/// An elite's pip, at its top right, in the colours of its kind.
+#[rustfmt::skip]
+pub const ELITE_PIP: [&str; 5] = [
+    "..c..",
+    ".cba.",
+    "cbbba",
+    ".bba.",
+    "..a..",
+];
+
+/// The carrier boss: a long deck with a bridge and two launch bays.
+#[rustfmt::skip]
+pub const CARRIER: [&str; 28] = [
+    "...............................ccccccccca...............................",
+    "...............................cbbbbbbbba...............................",
+    "...cccca....cccca..........cccccbbbbbbbbaccca..........cccca....cccca...",
+    "...cbbba....cbbba..........cbbbaaaaaaaaaabbba..........cbbba....cbbba...",
+    "...cbbba....cbbba..........cbbbbbbbbbbbbbbbba..........cbbba....cbbba...",
+    "...cbbba....cbbba..........cbaabaabaabaabaaba..........cbbba....cbbba...",
+    "cccaaaaaccccaaaaacca.......cbbbbbbbbbbbbbbbba.......cccaaaaaccccaaaaacca",
+    "cbbbbbbbbbbbbbbbbbba.......cbbbbbbbbbbbbbbbba.......cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbba.......cbbbbbbbbbbbbbbbba.......cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbba..cccccaaaaaaaaaaaaaaaaaacccca..cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbcccccabbbbbbbbbbbbbbbbbbbbbbbbcccccabbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbcbbbbabcbbbbbcbbbbbcbbbbbcbbbbcbbbbabbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbcbbbbabbbbbbbbbbbbbbbbbbbbbbbbcbbbbabbbbbbbbbbbbbbbbba",
+    "cbbbccccccccccccbbcbbbbabbbbbbbbbbbbbbbbbbbbbbbbcbbbbabbccccccccccccbbba",
+    "cbbbaaaaaaaaaaaabbcbbbbaaaaaaaaaaaaaaaaaaaaaaaaaabbbbabbaaaaaaaaaaaabbba",
+    "cbbbaaaaaaaaaaaabbcbbbbccccccccccccccccccccccccccbbbbabbaaaaaaaaaaaabbba",
+    "cbbbaaaaaaaaaaaabbcbbbbabbbbbbbbbbbbbbbbbbbbbbbbcbbbbabbaaaaaaaaaaaabbba",
+    "cbbbaaaaaaaaaaaabbcbbbbabbbbbbbbbbbbbbbbbbbbbbbbcbbbbabbaaaaaaaaaaaabbba",
+    "cbbbaaaaaaaaaaaabbaaaaaababbbbbabbbbbabbbbbabbbbaaaaaabbaaaaaaaaaaaabbba",
+    "cbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbbbbbbbbbba..cbbbbbbbbbbbbbbbbbba",
+    "cbbbbbbbbbbbbbbbbbba..aaaacccccccccccccccccccaaaaa..cbbbbbbbbbbbbbbbbbba",
+    "aaaaaaaaaaaaaaaaaaaa......cbbbbbbbbbbbbbbbbbba......aaaaaaaaaaaaaaaaaaaa",
+    "..........................cbbbbbbbbbbbbbbbbbba..........................",
+    "..........................cbbbbbbbbbbbbbbbbbba..........................",
+    "..........................aaaaaacccccccaaaaaaa..........................",
+    "................................aaaaaaaa................................",
+];
+
+/// The lancer boss: a wide head over a long gun spine.
+#[rustfmt::skip]
+pub const LANCER: [&str; 40] = [
+    "..............ccccccccccccccccccca..............",
+    "..............cbbbbbbbbbbbbbbbbbba..............",
+    "......cccccccccbbbbbbbbbbbbbbbbbbaccccccca......",
+    "......cbbbbbbbaaaaaaaaaaaaaaaaaaaabbbbbbba......",
+    "......cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba......",
+    "......cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba......",
+    "......cbbbbbcbbbbbbbbbbbbbbbbbbbbbbabbbbba......",
+    "......cbbbbbbbcbbbbbbbbbbbbbbbbbbabbbbbbba......",
+    "cccccccabbbbbbbbcbbbbbbbbbbbbbbabbbbbbbbccccccca",
+    "cbbbbbbabbbbbbbbbbcbbbbbbbbbbabbbbbbbbbbcbbbbbba",
+    "cbbbbbbabbbbbbbbbbbbcbbbbbbabbbbbbbbbbbbcbbbbbba",
+    "cbaaaababbbbbbbbbbbbccccccccbbbbbbbbbbbbcbaaaaba",
+    "cbbbbbbabbbbbbbbbbaaaaaaaaaaaabbbbbbbbbbcbbbbbba",
+    "cbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcbbbbbba",
+    "cbaaaababbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcbaaaaba",
+    "cbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcbbbbbba",
+    "cbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcbbbbbba",
+    "cbaaaabaaaaaaaaaacccccccccccccaaaaaaaaaacbaaaaba",
+    "cbbbbbba.........cbbbbbbbbbbbba.........cbbbbbba",
+    "cbbbbbba.........cbbbbbbbbbbbba.........cbbbbbba",
+    "cbaaaaba.........cbbbbbbbbbbbba.........cbaaaaba",
+    "cbbbbbba.........caaaaaaaaaaaaa.........cbbbbbba",
+    "cbbbbbba.........ccccccccccccca.........cbbbbbba",
+    "cbaaaaba.........cbbbbbbbbbbbba.........cbaaaaba",
+    "cbbbbbba.........cbbbbbbbbbbbba.........cbbbbbba",
+    "aaaaaaaa.........caaaaaaaaaaaaa.........aaaaaaaa",
+    ".................ccccccccccccca.................",
+    ".................cbbbbbbbbbbbba.................",
+    ".................cbbbbbbbbbbbba.................",
+    ".................caaaaaaaaaaaaa.................",
+    ".................ccccccccccccca.................",
+    ".................aacccccccccaaa.................",
+    "...................cbbbbbbbba...................",
+    "...................cbbbaabbba...................",
+    "...................cbbbaabbba...................",
+    "...................cbbbaabbba...................",
+    "...................aaccaacaaa...................",
+    ".....................cbaaba.....................",
+    ".....................cbaaba.....................",
+    ".....................aaaaaa.....................",
+];
+
+/// Where the carrier's gun ports and burning holes are, from its top-left.
+pub const CARRIER_PORTS: [(i32, i32); 6] =
+    [(9, 17), (61, 17), (28, 24), (35, 24), (42, 24), (35, 26)];
+pub const CARRIER_HOLES: [(i32, i32); 7] = [
+    (8, 9),
+    (60, 9),
+    (30, 12),
+    (40, 18),
+    (14, 20),
+    (52, 20),
+    (34, 4),
+];
+
+/// Where the lancer's gun ports and burning holes are, from its top-left.
+pub const LANCER_PORTS: [(i32, i32); 6] =
+    [(23, 37), (3, 16), (43, 16), (21, 12), (26, 12), (23, 33)];
+pub const LANCER_HOLES: [(i32, i32); 7] = [
+    (10, 4),
+    (32, 8),
+    (20, 22),
+    (2, 18),
+    (42, 10),
+    (25, 26),
+    (14, 13),
+];
+
 /// Hull edges, raised: a lit lip on top...
 #[rustfmt::skip]
 pub const TILE_TOP: Tile = [

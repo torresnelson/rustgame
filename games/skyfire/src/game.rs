@@ -12,15 +12,15 @@ use crate::backdrop;
 use pixelfont::Rect;
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, PLAYER_TOP, SHIP_BOTTOM, SHIP_LEFT,
-    SHIP_RIGHT, SHIP_START, Sound, Theme, WIDTH as FIELD_W,
+    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, PLAYER_TOP, SHIP_BOTTOM,
+    SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Theme, WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
 mod draw;
 
 #[cfg(test)]
-use draw::{all_sprites, item_icon, item_look, tile_art};
+use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
@@ -224,6 +224,7 @@ pub struct Wreck {
     /// When it fell ([`Game::steps`]).
     pub step: u64,
     pub theme: Theme,
+    pub kind: BossKind,
 }
 
 pub struct Game {
@@ -310,7 +311,7 @@ impl Game {
         if std::mem::take(&mut self.active_queued) {
             self.field.use_active();
         }
-        let boss = self.field.boss.map(|b| (b.x, b.y));
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind));
         let theme = self.field.theme();
         let x = self.field.ship.x;
         let event = self.field.step(self.held(keys));
@@ -323,12 +324,13 @@ impl Game {
             0
         };
         self.travel += 1.0 + backdrop::warp(&self.field);
-        if let (FieldEvent::StageClear, Some((x, y))) = (event, boss) {
+        if let (FieldEvent::StageClear, Some((x, y, kind))) = (event, boss) {
             self.wreck = Some(Wreck {
                 x,
                 y,
                 step: self.steps,
                 theme,
+                kind,
             });
         }
         if !self.field.ship.in_play() {
