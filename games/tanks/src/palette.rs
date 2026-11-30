@@ -28,8 +28,8 @@ pub const WRECK: Palette = [BLACK, UMBER, GREY];
 /// Round wins in the HUD: won and still to win.
 pub const MEDAL: Palette = [BROWN, GOLD, CREAM];
 pub const NO_MEDAL: Palette = [BLACK, DUSK, NIGHT];
-/// Banner plates.
-pub const PLATE: Palette = [UMBER, BROWN, SAND];
+/// Banner plates: a violet band with a lavender edge, unlike any wall.
+pub const PLATE: Palette = [DEEP_VIOLET, INDIGO, LAVENDER];
 /// The TANKS logo: brass letters, graded light to dark, an umber
 /// outline and a black drop shadow.
 pub const LOGO: Logo = Logo {

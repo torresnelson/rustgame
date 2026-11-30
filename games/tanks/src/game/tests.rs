@@ -705,6 +705,10 @@ fn screenshots() {
         shot(&game, "ready");
         key(&mut game, Key::Enter);
         game.step(NO_KEYS);
+        shot(&game, "banner-opening");
+        for _ in 0..10 {
+            game.step(NO_KEYS);
+        }
         shot(&game, "round");
         // The player drives and fires round the maze against the computer.
         for i in 0..900u32 {
@@ -772,6 +776,25 @@ fn every_sprite_has_three_colours_and_clear() {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
     }
+}
+
+#[test]
+fn a_banner_never_looks_like_a_wall() {
+    // While a banner's band opens it carries no text yet: it must not be
+    // mistaken for a block of brick in the maze.
+    for color in palette::PLATE {
+        assert!(!palette::BRICK.contains(&color), "{color:?}");
+        assert!(!palette::GRASS.contains(&color), "{color:?}");
+    }
+    // An opening banner draws only its plate colours on the field.
+    let layout = landscape();
+    let mut game = playing(false);
+    let area = layout.field_rect();
+    game.banner = Some(("ROUND 2".to_string(), game.steps + BANNER_STEPS - 1));
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (x, y) = (area.x + area.w / 2, area.y + 50);
+    assert_eq!(canvas.get(x, y), Some(palette::PLATE[0]));
 }
 
 #[test]
