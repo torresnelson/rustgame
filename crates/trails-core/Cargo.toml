@@ -1,0 +1,13 @@
+[package]
+name = "trails-core"
+description = "Trails rules: two riders leave solid light trails on a walled grid; the first to crash loses the round."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true

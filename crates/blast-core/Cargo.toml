@@ -1,0 +1,13 @@
+[package]
+name = "blast-core"
+description = "Blast rules: miners drop lantern-bombs in a grid quarry, chain blasts, pickups, enemy levels and a versus mode with a squeeze."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
