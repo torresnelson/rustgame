@@ -604,43 +604,102 @@ fn a_fast_bullet_cannot_pass_a_ship_dragged_into_it() {
     }
 }
 
+/// Stage `stage`'s script in the run seeded `seed`.
+fn script(seed: u64, stage: u32) -> Vec<Cue> {
+    generate(stage, &mut plan_rng(seed, stage))
+}
+
+#[test]
+fn the_same_seed_makes_the_same_script() {
+    for stage in 1..=9 {
+        assert_eq!(script(5, stage), script(5, stage));
+    }
+    // A stage's script does not depend on the stages before it.
+    let mut field = Field::new(5);
+    field.start_stage(4);
+    assert_eq!(field.script, script(5, 4));
+    assert_eq!(Field::new(5).script, script(5, 1));
+}
+
+#[test]
+fn different_seeds_make_different_scripts() {
+    let first = script(1, 1);
+    let differ = (2..=20).filter(|&seed| script(seed, 1) != first).count();
+    assert!(differ >= 15, "{differ} of 19 differ");
+    let stages = (2..=9).filter(|&stage| script(1, stage) != first).count();
+    assert_eq!(stages, 8, "every stage differs from the first");
+}
+
 #[test]
 fn the_scripts_are_well_formed() {
-    assert!(STAGES.len() >= 3);
-    for (n, stage) in STAGES.iter().enumerate() {
-        assert!(stage.windows(2).all(|w| w[0].at <= w[1].at), "stage {n}");
-        assert!(stage.iter().all(|c| c.at > 0 && c.at < STAGE_STEPS));
-        let has = |item| stage.iter().any(|c| c.drop == Some(item));
-        assert!(has(Pickup::Spread) && has(Pickup::Shield) && has(Pickup::Bomb));
-        let xs = stage.iter().flat_map(|c| match c.wave {
-            Wave::Column { x, .. } | Wave::Vee { x, .. } | Wave::Gunship { x } => vec![x],
-            Wave::Turrets(xs) => xs.to_vec(),
-            Wave::Sweep { y, .. } => {
-                let half = Kind::Sweeper.size().1 / 2.0;
-                assert!(
-                    y + SWEEP_DIP + half <= PLAYER_TOP,
-                    "sweeps dip above the ship"
-                );
-                vec![]
-            }
-        });
-        for x in xs {
-            assert!((8.0..=WIDTH - 8.0).contains(&x), "stage {n} x {x}");
-        }
-        for kind in [Kind::Dart, Kind::Sweeper, Kind::Gunship, Kind::Turret] {
-            let mut field = empty();
-            for cue in stage.iter() {
-                field.spawn(cue.wave, cue.drop);
-            }
-            run(&mut field, NOTHING, 100);
+    let mut kinds = Vec::new();
+    for seed in 1..=30 {
+        for stage in 1..=9 {
+            let at = format!("seed {seed} stage {stage}");
+            let d = difficulty(stage);
+            let plan = stages::plan(stage, &mut plan_rng(seed, stage));
+            let spent: u32 = plan.iter().map(|p| p.block.cost).sum();
+            assert!(spent <= stages::budget(d), "{at}: spent {spent}");
+            assert!(plan.iter().all(|p| p.block.from <= d), "{at}");
+            let guns: Vec<u32> = plan
+                .iter()
+                .filter(|p| p.block.has_turrets())
+                .map(|p| p.at)
+                .collect();
             assert!(
-                field.enemies.iter().any(|e| e.kind == kind),
-                "stage {n} has no {kind:?}"
+                guns.windows(2)
+                    .all(|w| w[1] >= w[0] + stages::TURRET_SPACING),
+                "{at}: turret blocks too close {guns:?}"
             );
+            let script = script(seed, stage);
+            assert!(script.windows(2).all(|w| w[0].at <= w[1].at), "{at}");
+            assert!(
+                script
+                    .iter()
+                    .all(|c| (stages::FIRST_CUE..=stages::LAST_CUE).contains(&c.at)),
+                "{at}"
+            );
+            let drops: Vec<Pickup> = script.iter().filter_map(|c| c.drop).collect();
+            assert_eq!(drops, stages::DROPS, "{at}: each drop on its own wave");
+            let xs = script.iter().flat_map(|c| match c.wave {
+                Wave::Column { x, .. } | Wave::Vee { x, .. } | Wave::Gunship { x } => vec![x],
+                Wave::Turrets(guns) => guns.xs().to_vec(),
+                Wave::Sweep { y, .. } => {
+                    let half = Kind::Sweeper.size().1 / 2.0;
+                    assert!(
+                        y + SWEEP_DIP + half <= PLAYER_TOP,
+                        "{at}: sweeps dip above the ship"
+                    );
+                    vec![]
+                }
+            });
+            for x in xs {
+                assert!((8.0..=WIDTH - 8.0).contains(&x), "{at}: x {x}");
+            }
+            if seed <= 3 {
+                let mut field = empty();
+                for cue in &script {
+                    field.spawn(cue.wave, cue.drop);
+                }
+                run(&mut field, NOTHING, 100);
+                kinds.extend(field.enemies.iter().map(|e| e.kind));
+            }
         }
     }
-    assert_eq!(script(4), script(1));
-    assert_eq!(script(9), script(3));
+    for kind in [Kind::Dart, Kind::Sweeper, Kind::Gunship, Kind::Turret] {
+        assert!(kinds.contains(&kind), "no {kind:?}");
+    }
+}
+
+#[test]
+fn every_block_comes_in_at_its_difficulty() {
+    for (stage, blocks) in [(1, 10), (3, 13)] {
+        let names: std::collections::HashSet<&str> = (1..=30)
+            .flat_map(|seed| stages::plan(stage, &mut plan_rng(seed, stage)))
+            .map(|p| p.block.name)
+            .collect();
+        assert_eq!(names.len(), blocks, "stage {stage}: {names:?}");
+    }
 }
 
 #[test]
@@ -654,7 +713,7 @@ fn a_stage_runs_its_waves_then_a_warning_then_the_boss() {
         field.ship.invulnerable = 10;
     }
     assert!(seen > 0, "waves came");
-    assert_eq!(field.next_cue, script(1).len(), "the whole script ran");
+    assert_eq!(field.next_cue, field.script.len(), "the whole script ran");
     field.enemies.clear();
     field.take_sounds();
     assert_eq!(field.step(NOTHING), Event::BossWarning);
@@ -855,10 +914,10 @@ fn each_station_has_its_own_pieces() {
 
 #[test]
 fn every_turret_rides_on_station_hull() {
-    for seed in [1, 2, 3] {
+    for seed in 1..=10 {
         let mut field = Field::new(seed);
         let mut seen = 0;
-        for stage in 1..=6 {
+        for stage in 1..=3 {
             while field.stage == stage && field.leg == Leg::Waves {
                 field.ship.invulnerable = 10;
                 field.lives = 3;
@@ -885,7 +944,7 @@ fn every_turret_rides_on_station_hull() {
             field.leg = Leg::Clear(1);
             field.step(NOTHING);
         }
-        assert!(seen > 1000, "{seen}");
+        assert!(seen > 200, "seed {seed}: {seen}");
     }
 }
 
@@ -1008,9 +1067,9 @@ fn dodge(field: &mut Field, steps: u32) -> u32 {
 /// A stage's waves, then its boss (never falling) through both attacks
 /// twice, for the autopilot: the hits taken in each, and the most bullets
 /// on the field at once.
-fn dodge_stage(stage: u32) -> (u32, u32, usize) {
-    let mut field = Field::new(stage as u64);
-    field.stage = stage;
+fn dodge_stage(seed: u64, stage: u32) -> (u32, u32, usize) {
+    let mut field = Field::new(seed);
+    field.start_stage(stage);
     let (mut waves, mut boss, mut most) = (0, 0, 0);
     while field.leg == Leg::Waves {
         waves += dodge(&mut field, REPLAN);
@@ -1027,20 +1086,43 @@ fn dodge_stage(stage: u32) -> (u32, u32, usize) {
 
 #[test]
 fn every_wave_and_boss_attack_can_be_dodged_on_the_first_stages() {
-    for stage in 1..=3 {
-        let (waves, boss, most) = dodge_stage(stage);
-        assert_eq!((waves, boss), (0, 0), "stage {stage}");
-        assert!(most >= 8, "stage {stage} fired only {most} at once");
+    for seed in [1, 2] {
+        for stage in 1..=3 {
+            let (waves, boss, most) = dodge_stage(seed, stage);
+            assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
+            assert!(
+                most >= 8,
+                "seed {seed} stage {stage} fired only {most} at once"
+            );
+        }
     }
 }
 
 #[test]
 fn every_wave_and_boss_attack_can_be_dodged_at_the_hardest() {
-    for stage in 7..=9 {
-        assert_eq!(difficulty(stage), MAX_DIFFICULTY);
-        let (waves, boss, most) = dodge_stage(stage);
-        assert_eq!((waves, boss), (0, 0), "stage {stage}");
-        assert!(most >= 12, "stage {stage} fired only {most} at once");
+    for seed in [1, 2] {
+        for stage in 7..=9 {
+            assert_eq!(difficulty(stage), MAX_DIFFICULTY);
+            let (waves, boss, most) = dodge_stage(seed, stage);
+            assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
+            assert!(
+                most >= 12,
+                "seed {seed} stage {stage} fired only {most} at once"
+            );
+        }
+    }
+}
+
+/// The dodge tests over many seeds; slow, so run by hand:
+/// `cargo test -p skyfire-core --release -- --ignored`.
+#[test]
+#[ignore]
+fn every_seed_can_be_dodged() {
+    for seed in 1..=20 {
+        for stage in (1..=3).chain(7..=9) {
+            let (waves, boss, _) = dodge_stage(seed, stage);
+            assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
+        }
     }
 }
 

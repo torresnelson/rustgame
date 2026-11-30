@@ -189,7 +189,8 @@ https://torresnelson.github.io/rustgame/
 - **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
   fighter over a parallax starfield and the metal space stations that
   scroll by below (a grey outpost, a copper refinery, a dark violet
-  fortress, each sector its own), and shoot down the enemy waves:
+  fortress, each sector its own), and shoot down the enemy waves, laid
+  out afresh for every run from its seed:
   arrowhead drones in lines and V shapes, spinning discs from the sides,
   hovering armoured gunships and gun emplacements in the station hulls
   that aim at you. Gold enemies drop a wider spread
@@ -202,7 +203,7 @@ https://torresnelson.github.io/rustgame/
   they combine: shards of a seeking shot seek too). Items held show in a
   CARGO box (a row at the foot of the field when upright) and on the pause
   screen. Then a hyperspace jump to the next sector; the three
-  sectors loop, harder each time up to a cap. Three ships, one more every
+  stations loop, harder each time up to a cap. Three ships, one more every
   25 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
