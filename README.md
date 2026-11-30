@@ -125,6 +125,20 @@ https://torresnelson.github.io/rustgame/
   you through the maze, banks shots off a wall and dodges shells it sees
   coming), keeping the longest run of rounds won at each level, or two
   players on one device. With sound.
+- **Pitch**: arcade baseball between 15 original teams, one per city
+  (made-up nicknames, each in its own two colours), three innings a
+  game. Pitch from behind the mound: pick a fastball, curve or change-up
+  and a spot, then steer the ball with aftertouch while it flies. Bat:
+  move in the box and time the swing; timing and where the ball meets
+  the bat make a grounder, a liner, a fly or a home run. In the field
+  the fielder nearest the ball is yours and throws go to a base by
+  direction; runners run on their own, or when sent, and steal. Balls,
+  strikes, outs, force and tag outs, a line score, day and night games,
+  grass or faster turf by home park, and banners and stings for home
+  runs, grand slams, double and triple plays and strikeouts. A quick
+  game against any team, or a season: one game against each other team,
+  playoffs for the top four and a best-of-three final series, saved as
+  it goes, with the best season record kept. With sound.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -187,13 +201,15 @@ Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
 `plans/claude/skyfire.md`), Blast (plan: `plans/claude/blast.md`),
 Burrow (plan: `plans/claude/burrow.md`), Garden (plan:
 `plans/claude/garden.md`), Rally (plan: `plans/claude/rally.md`), Tanks
-(plan: `plans/claude/tanks.md`) and Trails (plan:
+(plan: `plans/claude/tanks.md`), Pitch (plan: `plans/claude/pitch.md`)
+and Trails (plan:
 `plans/claude/trails.md`) are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
 Four in a Row, the longest streak of rounds won for Trails, and per
-level for Tanks) like Tetris keeps its table.
+level for Tanks, the most wins in a season for Pitch) like Tetris
+keeps its table.
 
 ## Controls
 
@@ -366,6 +382,19 @@ level for Tanks) like Tetris keeps its table.
   with two, each player owns half the screen (left and right held
   sideways, bottom and top held upright, the top player's side turned to
   face them), several fingers at once, each keeping the job it landed on.
+- Pitch: on the ready screen 1 or 2 pick a quick game or the season,
+  left/right your team, up/down the computer's (quick game), N starts a
+  new season, enter or space plays (or tap the buttons). In a game the
+  arrows or WASD are the stick: aim the pitch, then steer it in the air
+  (aftertouch); move the batter in the box; run your fielder and point
+  the throw (right first, up second, left third, down home). Z, J or
+  space is A: pitch, swing, throw. X, K or shift is B: the next pitch
+  type, send the runners (or call a steal before the pitch), throw. 1,
+  2 and 3 pick the fastball, curve and change-up. P pauses and goes on,
+  q goes back to the ready screen from a pause, m turns the sound off
+  and on, esc quits on the desktop and pauses in the browser. On a phone
+  a thumbstick appears where the thumb lands and the A and B buttons sit
+  under the other thumb.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -443,6 +472,7 @@ crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze
 crates/tanks-core    tank duel rules: seeded mazes with loops, bouncing swept shells, rounds, computer opponent
+crates/pitch-core    baseball rules: pitches with break and aftertouch, swing timing, ball flight, fielding, runners, teams, season
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
@@ -490,7 +520,7 @@ target) and the browser build tools:
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, blast, defend,
                                      # dive, skyfire, trails, garden, tanks,
-                                     # burrow, rally
+                                     # burrow, rally, pitch
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

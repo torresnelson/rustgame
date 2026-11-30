@@ -4652,6 +4652,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "pitch"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pitch-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "pitch-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "pixelfont"
 version = "0.1.0"
 
