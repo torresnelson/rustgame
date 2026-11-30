@@ -125,6 +125,18 @@ https://torresnelson.github.io/rustgame/
   you through the maze, banks shots off a wall and dodges shells it sees
   coming), keeping the longest run of rounds won at each level, or two
   players on one device. With sound.
+- **Kick**: 5-a-side arcade soccer seen from above on an indoor pitch
+  with boards round it, the view scrolling with the ball. You play the
+  teammate nearest the ball (a marker shows who, switching by itself):
+  dribble with the ball at your feet, pass to the teammate you face or
+  slide in to win it back, and hold shoot for power, then steer to curl
+  the shot or pull back to lift it. Keepers dive, catch soft shots and
+  parry hard ones; the computer's players press, cover, sidestep and
+  shoot. Two one-minute halves with ends changed and a kick-off after
+  every goal. Win to face a better side (eight levels), draw to play the
+  level again, lose and the run is over; the run's goal difference is
+  its score, and the best is kept. With sound: kicks, whistles and a
+  crowd that cheers or groans.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -187,13 +199,14 @@ Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
 `plans/claude/skyfire.md`), Blast (plan: `plans/claude/blast.md`),
 Burrow (plan: `plans/claude/burrow.md`), Garden (plan:
 `plans/claude/garden.md`), Rally (plan: `plans/claude/rally.md`), Tanks
-(plan: `plans/claude/tanks.md`) and Trails (plan:
-`plans/claude/trails.md`) are new to this repository, with their own
-look (and, for Crates, levels designed here); each keeps its best
-score (best times for Minesweeper, fewest moves per level for Crates,
-fewest moves for Lights, a win, loss and draw record per difficulty for
-Four in a Row, the longest streak of rounds won for Trails, and per
-level for Tanks) like Tetris keeps its table.
+(plan: `plans/claude/tanks.md`), Kick (plan: `plans/claude/kick.md`)
+and Trails (plan: `plans/claude/trails.md`) are new to this repository,
+with their own look (and, for Crates, levels designed here); each keeps
+its best score (best times for Minesweeper, fewest moves per level for
+Crates, fewest moves for Lights, a win, loss and draw record per
+difficulty for Four in a Row, the longest streak of rounds won for
+Trails, per level for Tanks, and the best run's goal difference for
+Kick) like Tetris keeps its table.
 
 ## Controls
 
@@ -366,6 +379,16 @@ level for Tanks) like Tetris keeps its table.
   with two, each player owns half the screen (left and right held
   sideways, bottom and top held upright, the top player's side turned to
   face them), several fingers at once, each keeping the job it landed on.
+- Kick: arrows or WASD run, Z or J (and enter) pass with the ball or
+  slide tackle without it, X or K (and space) shoot: hold to charge,
+  release to shoot, then steer to curl it (pull back to lift it). Enter
+  or space start and go on, p pauses and goes on, q goes back to the
+  ready screen from a pause, m turns the sound off and on, esc quits on
+  the desktop and pauses in the browser. On a phone the left half is a
+  thumbstick that appears where the thumb lands, and the right half has
+  the PASS (TACKLE when defending) and SHOOT pads; a finger works the
+  nearer pad and keeps it as it slides. Sideways or upright both work;
+  upright, the pitch is on top and the thumbs below it.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -443,6 +466,7 @@ crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze
 crates/tanks-core    tank duel rules: seeded mazes with loops, bouncing swept shells, rounds, computer opponent
+crates/kick-core     5-a-side soccer rules: ball physics, dribbling, passes, curling shots, tackles, keepers, halves, computer sides
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
@@ -490,7 +514,7 @@ target) and the browser build tools:
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, blast, defend,
                                      # dive, skyfire, trails, garden, tanks,
-                                     # burrow, rally
+                                     # burrow, rally, kick
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

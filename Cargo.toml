@@ -40,6 +40,7 @@ rally-core = { path = "crates/rally-core" }
 burrow-core = { path = "crates/burrow-core" }
 garden-core = { path = "crates/garden-core" }
 tanks-core = { path = "crates/tanks-core" }
+kick-core = { path = "crates/kick-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
