@@ -38,6 +38,7 @@ blast-core = { path = "crates/blast-core" }
 trails-core = { path = "crates/trails-core" }
 rally-core = { path = "crates/rally-core" }
 burrow-core = { path = "crates/burrow-core" }
+garden-core = { path = "crates/garden-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
