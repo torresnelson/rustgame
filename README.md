@@ -108,6 +108,18 @@ https://torresnelson.github.io/rustgame/
   sectors loop, harder each time up to a cap. Three ships, one more every
   25 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
+- **Burrow**: a tunnel-digging game. A mole in a miner's helmet digs
+  through layered soil (sandy topsoil, orange clay, red earth, deep
+  violet rock) for crystals, a bonus for four in quick succession.
+  Boulders wobble and fall once the dirt under them is dug, crushing the
+  beetles (or the mole) below, and break into gold after a long fall;
+  the mole can push one sideways into an empty tunnel. Beetles come out
+  of a den in a corner: walkers follow the tunnels toward the mole, and
+  diggers tunnel straight at it for a while. The mole's lamp fires a bolt
+  along open tunnel once it has recharged. A level clears when its
+  crystals are gone or all its beetles are; each level is generated from
+  a seed, denser and faster than the last. Three lives, one more every
+  10 000 points, with 8-bit sound.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -122,8 +134,9 @@ Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
 `plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
-Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
-`plans/claude/skyfire.md`) are new to this repository, with their own
+Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
+`plans/claude/skyfire.md`) and Burrow (plan: `plans/claude/burrow.md`)
+are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
@@ -272,6 +285,16 @@ Four in a Row) like Tetris keeps its table.
   and fires while the finger is down; BOMB drops a bomb (upright it sits
   under the field, sideways right of it). A left click and drag works the
   same. Upright is the natural way to hold it.
+- Burrow: arrows or WASD move and dig (the newest key held wins), space
+  or Z fires the lamp once it is charged (hold to fire whenever it is);
+  enter or space starts, p pauses and goes on (and starts from the ready
+  screen), m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone a virtual
+  thumbstick appears where a thumb lands in the left half (four ways,
+  with a dead zone) and a thumb held in the right half fires, both at
+  once; each finger keeps the control it landed on. Sideways is the
+  natural way to hold it; upright, the field sits on top with room for
+  the thumbs under it.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -306,6 +329,7 @@ crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
+crates/burrow-core   digging rules: boulders, beetles, tunnel pathing, seeded levels, thumbstick
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, pixel-art toolkit, sound playback
@@ -348,7 +372,7 @@ target) and the browser build tools:
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, defend, dive,
-                                     # skyfire
+                                     # skyfire, burrow
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:

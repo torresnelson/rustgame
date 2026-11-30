@@ -2059,6 +2059,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "burrow"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "burrow-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "burrow-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,6 +1,6 @@
 //! The 8-bit look shared by the newer games (snake, minesweeper, 2048,
 //! bricks, pinball, rocks, four in a row, swarm, lander, lights, runner,
-//! hopper, flap, arena, defend, dive, skyfire): NES-style boxes and
+//! hopper, flap, arena, defend, dive, skyfire, burrow): NES-style boxes and
 //! buttons, bevelled tiles, discs and capsules, and checked text.
 //! Tetris keeps its own copies in `games/tetris/src/draw.rs`. Sprites,
 //! effects and title logos are in [`pixel`](crate::pixel).
