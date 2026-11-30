@@ -1,0 +1,18 @@
+[package]
+name = "pitch"
+description = "Pitch: arcade baseball between 15 original teams; pitch with aftertouch from behind the mound, time your swing, field, run the bases, in a quick game or a short season with playoffs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+pitch-core.workspace = true
+pixelfont.workspace = true
+sandbox-ui.workspace = true
+sfx.workspace = true
+touch.workspace = true
+
+[lints]
+workspace = true

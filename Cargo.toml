@@ -42,6 +42,7 @@ garden-core = { path = "crates/garden-core" }
 tanks-core = { path = "crates/tanks-core" }
 kick-core = { path = "crates/kick-core" }
 hoops-core = { path = "crates/hoops-core" }
+pitch-core = { path = "crates/pitch-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
