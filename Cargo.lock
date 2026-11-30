@@ -2536,6 +2536,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoops"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "hoops-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "hoops-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "hopper"
 version = "0.1.0"
 dependencies = [
