@@ -1,9 +1,9 @@
 //! Pitch's colours, all from the shared master palette
 //! (`sandbox_ui::pixel::palette`): each sprite takes three of them
 //! ([`Palette`]: dark, mid, light, plus clear), lit from the top left.
-//! Every team wears its own two colours ([`KITS`], indexed like
-//! `pitch_core::teams::TEAMS`); the park changes with the home team's
-//! grass or turf and with day or night ([`Park`]).
+//! Every club wears two kit colours, indices into [`KIT_COLORS`] (named
+//! like `pitch_core::teams::COLORS`, in the same order); the park changes
+//! with the home team's grass or turf and with day or night ([`Park`]).
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Logo;
@@ -11,28 +11,51 @@ use sandbox_ui::pixel::palette::*;
 
 pub use sandbox_ui::pixel::Palette;
 
-/// Each team's uniform: jersey and trim (cap, belt, socks).
-pub const KITS: [(Rgb, Rgb); 15] = [
-    (COPPER, CREAM),  // Baltimore Beacons
-    (NAVY, SCARLET),  // Boston Harbors
-    (SLATE, SILVER),  // New York Skylines
-    (TEAL, LIME),     // Tampa Bay Mangroves
-    (BLUE, WHITE),    // Toronto Ravines
-    (MAROON, SILVER), // Chicago Railcars
-    (RED, GOLD),      // Cleveland Furnaces
-    (INDIGO, SAND),   // Detroit Sparkplugs
-    (AZURE, ICE),     // Kansas City Fountains
-    (PURPLE, CREAM),  // Minnesota Snowshoes
-    (RUST, GOLD),     // Houston Orbiters
-    (SKY, NAVY),      // Los Angeles Freeways
-    (GOLD, UMBER),    // Sacramento Goldpans
-    (FOREST, MINT),   // Seattle Ferries
-    (SALMON, MAROON), // Texas Windmills
+/// The colours a kit can use, by name, in the order of
+/// `pitch_core::teams::COLORS` (a test checks the names match).
+pub const KIT_COLORS: [(&str, Rgb); 31] = [
+    ("GREY", GREY),
+    ("SILVER", SILVER),
+    ("WHITE", WHITE),
+    ("NAVY", NAVY),
+    ("BLUE", BLUE),
+    ("AZURE", AZURE),
+    ("SKY", SKY),
+    ("ICE", ICE),
+    ("INDIGO", INDIGO),
+    ("LAVENDER", LAVENDER),
+    ("PURPLE", PURPLE),
+    ("MAGENTA", MAGENTA),
+    ("ORCHID", ORCHID),
+    ("MAROON", MAROON),
+    ("RED", RED),
+    ("SCARLET", SCARLET),
+    ("SALMON", SALMON),
+    ("RUST", RUST),
+    ("COPPER", COPPER),
+    ("UMBER", UMBER),
+    ("BROWN", BROWN),
+    ("GOLD", GOLD),
+    ("SAND", SAND),
+    ("CREAM", CREAM),
+    ("FOREST", FOREST),
+    ("GREEN", GREEN),
+    ("LEAF", LEAF),
+    ("LIME", LIME),
+    ("SLATE", SLATE),
+    ("TEAL", TEAL),
+    ("MINT", MINT),
 ];
 
-/// A team's sprite palette: black outline, jersey, trim.
-pub fn kit(team: usize) -> Palette {
-    let (jersey, trim) = KITS[team % KITS.len()];
+/// A kit's jersey and trim colours.
+pub fn kit_colors(kit: [u8; 2]) -> (Rgb, Rgb) {
+    let color = |i: u8| KIT_COLORS[i as usize % KIT_COLORS.len()].1;
+    (color(kit[0]), color(kit[1]))
+}
+
+/// A kit as a sprite palette: black outline, jersey, trim.
+pub fn kit(kit: [u8; 2]) -> Palette {
+    let (jersey, trim) = kit_colors(kit);
     [BLACK, jersey, trim]
 }
 
@@ -110,7 +133,7 @@ pub fn park(night: bool, turf: bool) -> Park {
 /// Every sub-palette, for the test that they are master colours.
 #[cfg(test)]
 pub fn all() -> Vec<Palette> {
-    let mut all: Vec<Palette> = (0..KITS.len()).map(kit).collect();
+    let mut all: Vec<Palette> = (0..KIT_COLORS.len() as u8).map(|c| kit([c, c])).collect();
     all.extend(SKINS);
     all.extend([BAT, BALL, UMPIRE, DIRT, PLATE, BIG_PLATE]);
     all.push([LOGO.rows[0], LOGO.rows[2], LOGO.rows[4]]);

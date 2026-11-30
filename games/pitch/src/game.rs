@@ -8,6 +8,7 @@
 //! the B button (pitch type, run, throw) sit under the other thumb.
 
 use pitch_core::pitch::PitchKind;
+use pitch_core::roster::Club;
 use pitch_core::season::{SERIES_NAME, Season, Stage};
 use pitch_core::teams::TEAMS;
 use pitch_core::{Ballgame, Call, Event as GameEvent, Input, Sound, V2};
@@ -132,6 +133,9 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Run => "run",
         Sound::HomeRun => "homerun",
         Sound::BigPlay => "bigplay",
+        Sound::Error => "error",
+        Sound::Wild => "wild",
+        Sound::Change => "change",
     }
 }
 
@@ -152,6 +156,10 @@ pub fn call_text(call: Call) -> &'static str {
         Call::HomeRun => "HOME RUN!",
         Call::GrandSlam => "GRAND SLAM!",
         Call::Safe => "SAFE",
+        Call::Error => "ERROR!",
+        Call::WildPitch => "WILD PITCH",
+        Call::PassedBall => "PASSED BALL",
+        Call::FoulOut => "FOUL OUT",
     }
 }
 
