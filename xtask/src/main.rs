@@ -11,6 +11,7 @@
 //! site/pinball/            Pinball           (arcade)
 //! site/rocks/              Rocks
 //! site/arena/              Arena
+//! site/blast/              Blast
 //! site/runner/             Runner
 //! site/flap/               Flap
 //! site/swarm/              Swarm
@@ -145,7 +146,7 @@ struct Game {
 
 /// Every game, in landing page order: grouped by [`Genre`] (in
 /// `Genre::ALL` order), the strongest first within each group.
-const GAMES: [Game; 22] = [
+const GAMES: [Game; 23] = [
     Game {
         path: "pinball",
         crate_name: "pinball",
@@ -213,6 +214,29 @@ const GAMES: [Game; 22] = [
             "odooddddddddkrdo",
             "oddddddddddddddo",
             "oooooooyyooooooo",
+        ],
+    },
+    Game {
+        path: "blast",
+        crate_name: "blast",
+        title: "Blast",
+        blurb: "Drop lantern-bombs, burst blocks, burn foes, outlast a friend.",
+        genre: Genre::Arcade,
+        players: &[Play::Solo, Play::Duo],
+        touch: true,
+        picture: [
+            "kkkkkkkkkkkkkkkk",
+            "kyy..sn...o....k",
+            "kbbk.k.k.kok.k.k",
+            "k......oywyo.ggk",
+            "k.k.k.k.kok.kggk",
+            "k.sn.....o.....k",
+            "k.k.k.k.k.k.k.sk",
+            "k..k...sn....snk",
+            "k.krrk.k.k.k.k.k",
+            "k..rr.....g....k",
+            "k.k.k.k.k.ggk.sk",
+            "kkkkkkkkkkkkkkkk",
         ],
     },
     Game {

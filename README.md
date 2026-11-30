@@ -86,6 +86,16 @@ https://torresnelson.github.io/rustgame/
   gates that flash first. Each wave is bigger and mixes in harder kinds;
   kills without being hit raise a score multiplier up to x8, and pickups
   give rapid fire, triple shot or an extra life. Three lives, with sound.
+- **Blast**: a grid-maze bomb game in a night stone quarry. Little miners
+  drop fizzing lantern-bombs that burst in a cross of flames: the flames
+  stop at granite pillars, break the first sandstone block they reach
+  (some hide an extra bomb, longer flames or a faster walk) and set off
+  any other lantern in a chain. Alone, clear each level's slimes, bats
+  and block-passing wisps to open the exit hidden under a block before
+  the clock runs out; three lives, score for blocks, foes and time left.
+  With a friend on one screen, be the last miner standing (caught in the
+  same flames is a draw), first to three rounds, while late in a round
+  stones fall in a spiral and squeeze the quarry. With sound.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -121,7 +131,7 @@ a Row (plan: `plans/claude/four.md`), Swarm (plan:
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
-`plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
+`plans/claude/arena.md`), Blast (plan: `plans/claude/blast.md`), Defend (plan: `plans/claude/defend.md`),
 Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
 `plans/claude/skyfire.md`) are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
@@ -255,6 +265,18 @@ Four in a Row) like Tetris keeps its table.
   walks, one in the right half aims and fires, both at once, and each
   keeps its stick wherever it slides. Sideways is the natural way to hold
   it; upright, the arena sits on top with room for the thumbs under it.
+- Blast: on the ready screen 1 or 2 start one or two players (up and
+  down pick, enter, space or p start the one picked). Alone, arrows or
+  WASD walk and space or Z drops a lantern; two players, player 1 WASD
+  and space, player 2 the arrows and enter. P pauses and goes on, Q on
+  the pause screen goes back to the ready screen, m turns the sound off
+  and on, esc quits on the desktop (keeping a new best) and pauses in
+  the browser. On a phone a 4-way thumbstick appears where the thumb
+  lands and a BOMB button drops: alone, the left half walks and the
+  right half drops; with two players each owns a half (left and right
+  held sideways; bottom and top held upright, player 2's controls turned
+  to face them across the table) with their own stick and BOMB button,
+  and each finger keeps the control it landed on.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -304,6 +326,7 @@ crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded c
 crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
+crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/sfx           8-bit sound effects synthesised in code
@@ -347,8 +370,8 @@ target) and the browser build tools:
                                      # snake, minesweeper, merge, bricks,
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
-                                     # hopper, flap, arena, defend, dive,
-                                     # skyfire
+                                     # hopper, flap, arena, blast, defend,
+                                     # dive, skyfire
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
