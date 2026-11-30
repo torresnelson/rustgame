@@ -161,14 +161,15 @@ Pinball (plan: `plans/claude/pinball.md`), Rocks (plan:
 a Row (plan: `plans/claude/four.md`), Swarm (plan:
 `plans/claude/swarm.md`), Lander (plan: `plans/claude/lander.md`),
 Lights (plan: `plans/claude/lights.md`), Runner (plan:
-`plans/claude/runner.md`), Rally (plan: `plans/claude/rally.md`), Hopper (plan: `plans/claude/hopper.md`),
+`plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
-`plans/claude/arena.md`), Blast (plan: `plans/claude/blast.md`), Defend
-(plan: `plans/claude/defend.md`), Dive (plan: `plans/claude/dive.md`),
-Skyfire (plan: `plans/claude/skyfire.md`), Trails (plan:
-`plans/claude/trails.md`), Garden (plan: `plans/claude/garden.md`), Tanks
-(plan: `plans/claude/tanks.md`), Burrow (plan: `plans/claude/burrow.md`)
-and Rally (plan: `plans/claude/rally.md`) are new to this repository, with their own
+`plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
+Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
+`plans/claude/skyfire.md`), Blast (plan: `plans/claude/blast.md`),
+Burrow (plan: `plans/claude/burrow.md`), Garden (plan:
+`plans/claude/garden.md`), Rally (plan: `plans/claude/rally.md`), Tanks
+(plan: `plans/claude/tanks.md`) and Trails (plan:
+`plans/claude/trails.md`) are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
