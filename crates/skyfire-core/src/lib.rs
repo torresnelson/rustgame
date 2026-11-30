@@ -4,6 +4,10 @@
 //! the enemy waves each stage's script sends in (generated from the seed;
 //! see [`stages`]), picking up the items marked enemies drop, and meeting
 //! a boss at the end of every stage.
+//! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
+//! extra gun) that always drops a pickup or scrap. Bosses come in kinds
+//! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks;
+//! the first is always the core, then [`boss_kind`] picks by the seed.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
 //! item ([`items`]) changes its gun for the rest of the run, or becomes
 //! its one active, which kills charge and a full charge fires. Shot-down
@@ -129,6 +133,29 @@ pub const GUNSHIP_STOP: f32 = 56.0;
 pub const GUNSHIP_WAIT: f32 = 240.0;
 /// A gunship's volley: three aimed bullets this far apart (radians).
 pub const GUNSHIP_SPREAD: f32 = 0.3;
+/// Mine layers cross this fast (times the stage's speed), dipping this
+/// far, `LAYER_DELAY` steps apart; each leaves a mine every `MINE_GAP`
+/// steps of its flight.
+pub const LAYER_SPEED: f32 = 1.0;
+pub const LAYER_DIP: f32 = 20.0;
+pub const LAYER_DELAY: u32 = 40;
+pub const MINE_GAP: u32 = 50;
+/// A mine rides down with the station and is gone after this many steps.
+pub const MINE_STEPS: u32 = 400;
+/// Hunters come down this fast and turn towards the ship's x at most
+/// this fast (both times the stage's speed), `HUNTER_DELAY` steps apart.
+/// The turn stays under the ship's speed, so a hunter can be dodged.
+pub const HUNTER_SPEED: f32 = 1.2;
+pub const HUNTER_TURN: f32 = 0.8;
+pub const HUNTER_DELAY: u32 = 24;
+/// An armoured elite has this many times its kind's hit points ...
+pub const ELITE_HP_MUL: u32 = 3;
+/// ... a shielded one a ward that takes this much damage first ...
+pub const ELITE_WARD: u32 = 2 * HP_UNIT;
+/// ... and a gunner fires one more aimed bullet this far (radians) off
+/// each volley. An elite that carries no pickup drops this much scrap.
+pub const GUNNER_TURN: f32 = 0.2;
+pub const ELITE_SCRAP: u32 = 3;
 /// Enemies start this far above the top edge.
 pub const ENTRY: f32 = 12.0;
 
@@ -137,6 +164,7 @@ pub const ENTRY: f32 = 12.0;
 pub const BOSS_HP_START: u32 = 80;
 pub const BOSS_HP_STEP: u32 = 20;
 pub const BOSS_HP_MAX: u32 = 200;
+/// The core's size (each [`BossKind`] has its own).
 pub const BOSS_W: f32 = 64.0;
 pub const BOSS_H: f32 = 32.0;
 /// The boss comes down to this height this fast, then sways from side to
@@ -163,6 +191,29 @@ pub const STREAM_SPACING: u32 = 8;
 pub const STREAM_GAP_START: u32 = 90;
 pub const STREAM_GAP_STEP: u32 = 6;
 pub const STREAM_GAP_FLOOR: u32 = 60;
+/// The ring: this many bullets evenly round (`RING_COUNT_MAX` from
+/// difficulty `RING_MAX_FROM`), every `RING_GAP` steps, every other ring
+/// turned half a gap.
+pub const RING_COUNT: u32 = 16;
+pub const RING_COUNT_MAX: u32 = 18;
+pub const RING_MAX_FROM: u32 = 4;
+pub const RING_GAP: u32 = 80;
+/// The boss's sweep: this many bullets, this many steps apart, swinging
+/// across `SWEEP_ARC` radians either side of straight down (back and
+/// forth on alternate sweeps); sweeps start every `SWEEP_GAP` steps.
+pub const SWEEP_SHOTS: u32 = 12;
+pub const SWEEP_SPACING: u32 = 6;
+pub const SWEEP_ARC: f32 = 0.7;
+pub const SWEEP_GAP: u32 = 120;
+/// The carrier launches this many darts every `SPAWN_GAP` steps, this far
+/// either side of its middle, while fewer than `MINIONS_MAX` enemies are
+/// on the field. They carry nothing.
+pub const SPAWN_COUNT: usize = 2;
+pub const SPAWN_GAP: u32 = 240;
+pub const SPAWN_DX: f32 = 20.0;
+pub const MINIONS_MAX: usize = 6;
+/// Salts the seed for the choice of boss kinds.
+pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more each stage.
 pub const BOSS_POINTS: u32 = 5000;
 pub const BOSS_POINTS_STEP: u32 = 1000;
@@ -318,6 +369,29 @@ pub fn boss_points(d: u32) -> u32 {
     BOSS_POINTS + BOSS_POINTS_STEP * d.min(MAX_DIFFICULTY)
 }
 
+/// Bullets in a boss's ring.
+pub fn ring_count(d: u32) -> u32 {
+    if d >= RING_MAX_FROM {
+        RING_COUNT_MAX
+    } else {
+        RING_COUNT
+    }
+}
+
+/// The boss of `stage`: the core on stage 1, then a pick by the seed,
+/// never the kind of the stage before. It draws from a plan generator of
+/// its own per stage ([`stages::plan_rng`], salted apart from the
+/// script's), so it depends on the seed and the stage alone.
+pub fn boss_kind(seed: u64, stage: u32) -> BossKind {
+    let mut kind = BossKind::Core;
+    for stage in 2..=stage {
+        let mut rng = stages::plan_rng(seed ^ BOSS_SALT, stage);
+        let others: Vec<BossKind> = BossKind::ALL.into_iter().filter(|&k| k != kind).collect();
+        kind = others[rng.usize(..others.len())];
+    }
+    kind
+}
+
 /// A rectangle by its top-left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FRect {
@@ -382,6 +456,10 @@ pub enum Kind {
     Turret,
     /// An unarmed cargo ship: scrap and an item pod when shot down.
     Freighter,
+    /// A slow craft crossing high up and leaving mines behind it.
+    Layer,
+    /// A small drone coming down and steering towards the ship.
+    Hunter,
 }
 
 impl Kind {
@@ -392,6 +470,8 @@ impl Kind {
             Kind::Gunship => (28.0, 20.0),
             Kind::Turret => (16.0, 16.0),
             Kind::Freighter => (32.0, 20.0),
+            Kind::Layer => (16.0, 14.0),
+            Kind::Hunter => (12.0, 12.0),
         }
     }
 
@@ -401,8 +481,9 @@ impl Kind {
             * match self {
                 Kind::Dart | Kind::Sweeper => 1,
                 Kind::Gunship => 8,
-                Kind::Turret => 3,
+                Kind::Turret | Kind::Layer => 3,
                 Kind::Freighter => 12,
+                Kind::Hunter => 2,
             }
     }
 
@@ -413,6 +494,8 @@ impl Kind {
             Kind::Gunship => 600,
             Kind::Turret => 300,
             Kind::Freighter => 800,
+            Kind::Layer => 400,
+            Kind::Hunter => 200,
         }
     }
 
@@ -431,6 +514,21 @@ pub enum Path {
     Sweep { vx: f32, dip: f32 },
     /// Down at `vy` to `stop`, still for `wait` steps, then back up.
     Hover { vy: f32, stop: f32, wait: f32 },
+    /// Down at `vy`, turning towards the ship at most `max_vx` a step. Only
+    /// `y` follows from the time; the field moves `x` step by step.
+    Chase { vy: f32, max_vx: f32 },
+}
+
+/// What makes an elite, the last enemy of some waves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elite {
+    /// `ELITE_HP_MUL` times the hit points.
+    Armoured,
+    /// A ward of `ELITE_WARD` that takes damage first.
+    Shielded,
+    /// One more bullet in each volley, and darts and sweepers fire on any
+    /// stage.
+    Gunner,
 }
 
 /// Steps a sweep takes to cross the field from `ENTRY` off one side to
@@ -448,6 +546,7 @@ impl Path {
                 let progress = (t / sweep_span(vx)).min(1.0);
                 (x + vx * t, y + dip * (PI * progress).sin())
             }
+            Path::Chase { vy, .. } => (x, y + vy * t),
             Path::Hover { vy, stop, wait } => {
                 let down = (stop - y) / vy;
                 if t <= down {
@@ -482,6 +581,13 @@ pub struct Enemy {
     path: Path,
     /// Marked: drops this when shot down.
     pub carries: Option<Pickup>,
+    pub elite: Option<Elite>,
+    /// A shielded elite's ward left, in tenths: it takes damage first.
+    pub ward: u32,
+    /// A hunter's sideways speed this step.
+    vx: f32,
+    /// Launched by a boss: it drops nothing, not even scrap.
+    minion: bool,
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
@@ -503,10 +609,36 @@ impl Enemy {
             origin,
             path,
             carries: None,
+            elite: None,
+            ward: 0,
+            vx: 0.0,
+            minion: false,
             fire_timer: 0,
             flash: 0,
             burn: 0,
         }
+    }
+
+    /// Make it an elite.
+    fn promote(&mut self, elite: Elite) {
+        self.elite = Some(elite);
+        match elite {
+            Elite::Armoured => self.hp *= ELITE_HP_MUL,
+            Elite::Shielded => self.ward = ELITE_WARD,
+            Elite::Gunner => {}
+        }
+    }
+
+    /// Move to path time `time`, `part` of a step (times its rate) on
+    /// from the last place: a hunter's `x` moves by its turn, the rest
+    /// follow their paths.
+    fn advance(&mut self, time: f32, part: f32) {
+        let (x, y) = self.path.at(self.origin, time);
+        self.x = match self.path {
+            Path::Chase { .. } => self.x + self.vx * part,
+            _ => x,
+        };
+        self.y = y;
     }
 
     pub fn rect(&self) -> FRect {
@@ -608,13 +740,16 @@ impl Shot {
     }
 }
 
-/// An enemy bullet.
+/// An enemy bullet, or a mine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bullet {
     pub x: f32,
     pub y: f32,
     pub vx: f32,
     pub vy: f32,
+    /// A mine's steps left (`None` for a bullet, which lasts until it
+    /// leaves the field).
+    pub ttl: Option<u32>,
 }
 
 /// A falling item.
@@ -658,17 +793,66 @@ impl Ship {
     }
 }
 
-/// A boss's attacks, taken in turn.
+/// A boss's attacks, two per kind, taken in turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attack {
     /// Fans of bullets with even gaps.
     Fan,
     /// Streams of bullets aimed at the ship.
     Stream,
+    /// Rings of bullets all round, every other one turned half a gap.
+    Ring,
+    /// A line of bullets swinging from one side to the other.
+    Sweep,
+    /// Darts launched from its sides.
+    Spawn,
+}
+
+/// The kinds of boss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BossKind {
+    /// An armoured station core: fans and streams.
+    Core,
+    /// A wide carrier: rings and darts.
+    Carrier,
+    /// A tall gun platform: sweeps and streams.
+    Lancer,
+}
+
+impl BossKind {
+    pub const ALL: [BossKind; 3] = [BossKind::Core, BossKind::Carrier, BossKind::Lancer];
+
+    /// The hit box (and sprite) size.
+    pub fn size(self) -> (f32, f32) {
+        match self {
+            BossKind::Core => (BOSS_W, BOSS_H),
+            BossKind::Carrier => (72.0, 28.0),
+            BossKind::Lancer => (48.0, 40.0),
+        }
+    }
+
+    /// Its name over the health bar.
+    pub fn label(self) -> &'static str {
+        match self {
+            BossKind::Core => "CORE",
+            BossKind::Carrier => "CARRIER",
+            BossKind::Lancer => "LANCER",
+        }
+    }
+
+    /// Its two attacks, the first first.
+    pub fn attacks(self) -> [Attack; 2] {
+        match self {
+            BossKind::Core => [Attack::Fan, Attack::Stream],
+            BossKind::Carrier => [Attack::Ring, Attack::Spawn],
+            BossKind::Lancer => [Attack::Sweep, Attack::Stream],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boss {
+    pub kind: BossKind,
     pub x: f32,
     pub y: f32,
     pub hp: u32,
@@ -688,14 +872,16 @@ pub struct Boss {
 }
 
 impl Boss {
-    fn new(d: u32) -> Self {
+    /// A boss of `kind` for difficulty `d`, coming down from above.
+    pub fn new(d: u32, kind: BossKind) -> Self {
         let hp = boss_hp(d);
         Self {
+            kind,
             x: WIDTH / 2.0,
-            y: -BOSS_H,
+            y: -kind.size().1,
             hp,
             max_hp: hp,
-            attack: Attack::Fan,
+            attack: kind.attacks()[0],
             sway: 0,
             attack_left: ATTACK_STEPS,
             volley_timer: 30,
@@ -708,7 +894,8 @@ impl Boss {
     }
 
     pub fn rect(&self) -> FRect {
-        FRect::centred((self.x, self.y), BOSS_W, BOSS_H)
+        let (w, h) = self.kind.size();
+        FRect::centred((self.x, self.y), w, h)
     }
 
     /// Still coming down: it cannot be hit and does not fire.
@@ -718,7 +905,7 @@ impl Boss {
 
     /// Where its bullets come from.
     fn muzzle(&self) -> (f32, f32) {
-        (self.x, self.y + BOSS_H / 2.0)
+        (self.x, self.y + self.kind.size().1 / 2.0)
     }
 }
 
@@ -1024,6 +1211,7 @@ impl Field {
         self.steer();
         event = event.max(self.lance_tick(from));
         event = event.max(self.burn_tick(from));
+        self.chase();
         let (dx, dy) = self.ship_motion(&held);
         let part = 1.0 / SUBSTEPS as f32;
         let enemy_rate = |enemy: &Enemy| if enemy.kind.on_ground() { 1.0 } else { rate };
@@ -1040,8 +1228,8 @@ impl Field {
             }
             let t = k as f32 * part;
             for enemy in &mut self.enemies {
-                let time = enemy.time + t * enemy_rate(enemy);
-                (enemy.x, enemy.y) = enemy.path.at(enemy.origin, time);
+                let rate = enemy_rate(enemy);
+                enemy.advance(enemy.time + t * rate, part * rate);
             }
             for drop in &mut self.drops {
                 drop.y += ITEM_SPEED * part;
@@ -1073,6 +1261,10 @@ impl Field {
         for enemy in &mut self.enemies {
             enemy.flash = enemy.flash.saturating_sub(1);
         }
+        for mine in self.bullets.iter_mut().filter_map(|b| b.ttl.as_mut()) {
+            *mine = mine.saturating_sub(1);
+        }
+        self.bullets.retain(|b| b.ttl != Some(0));
         if let Some(boss) = &mut self.boss {
             boss.flash = boss.flash.saturating_sub(1);
         }
@@ -1116,7 +1308,7 @@ impl Field {
                     .get(self.next_cue)
                     .filter(|c| c.at <= self.clock)
                 {
-                    self.spawn(cue.wave, cue.drop);
+                    self.spawn_led(cue.wave, cue.drop, cue.elite);
                     self.next_cue += 1;
                 }
                 let clear = self.enemies.is_empty() && self.pending.is_empty();
@@ -1141,7 +1333,8 @@ impl Field {
 
     /// Bring the stage's boss in now.
     pub fn start_boss(&mut self) {
-        self.boss = Some(Boss::new(self.difficulty()));
+        let kind = boss_kind(self.seed, self.stage);
+        self.boss = Some(Boss::new(self.difficulty(), kind));
         self.leg = Leg::Boss;
     }
 
@@ -1162,6 +1355,12 @@ impl Field {
 
     /// Bring in a wave; its last enemy carries `drop`.
     pub fn spawn(&mut self, wave: Wave, drop: Option<Pickup>) {
+        self.spawn_led(wave, drop, None);
+    }
+
+    /// Bring in a wave; its last enemy carries `drop` and is an `elite`
+    /// if there is one.
+    pub fn spawn_led(&mut self, wave: Wave, drop: Option<Pickup>, elite: Option<Elite>) {
         let d = self.difficulty();
         let speed = enemy_speed(d);
         let extra = extra_enemies(d);
@@ -1228,9 +1427,32 @@ impl Field {
                 };
                 group.push((0, Enemy::new(Kind::Freighter, (x, -ENTRY - 4.0), path)));
             }
+            Wave::Layers { left, y, count } => {
+                let vx = LAYER_SPEED * speed * if left { 1.0 } else { -1.0 };
+                let x = if left { -ENTRY } else { WIDTH + ENTRY };
+                let path = Path::Sweep { vx, dip: LAYER_DIP };
+                for i in 0..count {
+                    group.push((i * LAYER_DELAY, Enemy::new(Kind::Layer, (x, y), path)));
+                }
+            }
+            Wave::Hunters { x, count } => {
+                let path = Path::Chase {
+                    vy: HUNTER_SPEED * speed,
+                    max_vx: HUNTER_TURN * speed,
+                };
+                for i in 0..count {
+                    group.push((
+                        i * HUNTER_DELAY,
+                        Enemy::new(Kind::Hunter, (x, -ENTRY), path),
+                    ));
+                }
+            }
         }
         if let Some((_, last)) = group.last_mut() {
             last.carries = drop;
+            if let Some(elite) = elite {
+                last.promote(elite);
+            }
         }
         for (_, enemy) in &mut group {
             enemy.id = self.next_id;
@@ -1377,6 +1599,23 @@ impl Field {
         }
     }
 
+    /// Turn every hunter above the aim point (the ship, or a decoy)
+    /// towards it, at most its turn a step; past it (or with no ship) it
+    /// goes straight on.
+    fn chase(&mut self) {
+        let playing = self.ship.in_play();
+        let (x, y) = self.aim_point();
+        for enemy in &mut self.enemies {
+            if let Path::Chase { max_vx, .. } = enemy.path {
+                enemy.vx = if playing && enemy.y < y {
+                    (x - enemy.x).clamp(-max_vx, max_vx)
+                } else {
+                    0.0
+                };
+            }
+        }
+    }
+
     /// Whether a gun at `from` may fire: the ship is in play and not too
     /// close, no bomb is going off, and the gun is on the field.
     fn may_fire(&self, from: (f32, f32)) -> bool {
@@ -1405,6 +1644,7 @@ impl Field {
             y: from.1,
             vx: speed * angle.sin(),
             vy: speed * angle.cos(),
+            ttl: None,
         });
     }
 
@@ -1416,6 +1656,24 @@ impl Field {
         }
     }
 
+    /// Aimed bullets from `enemy`, these `turns` off the line to the aim
+    /// point, and one more `GUNNER_TURN` off it (to a side of its own)
+    /// from a gunner.
+    fn volley(&mut self, enemy: &Enemy, turns: &[f32]) {
+        let from = (enemy.x, enemy.y);
+        for &turn in turns {
+            self.aimed(from, turn);
+        }
+        if enemy.elite == Some(Elite::Gunner) {
+            let side = if enemy.id.is_multiple_of(2) {
+                -1.0
+            } else {
+                1.0
+            };
+            self.aimed(from, side * GUNNER_TURN);
+        }
+    }
+
     /// Every enemy whose gun is due fires. Guns count on the steps their
     /// enemy's path moved on a whole step (ground guns on each `beat`).
     fn enemies_fire(&mut self, beat: bool) {
@@ -1424,10 +1682,12 @@ impl Field {
             let enemy = self.enemies[i];
             let from = (enemy.x, enemy.y);
             let due = |age: u32| enemy.ticked && enemy.age == age;
+            let gunner = enemy.elite == Some(Elite::Gunner);
             match enemy.kind {
                 Kind::Dart => {
-                    if d >= DART_FIRE_FROM && due(DART_FIRE_AGE) && self.may_fire(from) {
-                        self.aimed(from, 0.0);
+                    let armed = d >= DART_FIRE_FROM || gunner;
+                    if armed && due(DART_FIRE_AGE) && self.may_fire(from) {
+                        self.volley(&enemy, &[0.0]);
                     }
                 }
                 Kind::Sweeper => {
@@ -1435,11 +1695,24 @@ impl Field {
                         continue;
                     };
                     let half = (sweep_span(vx) / 2.0) as u32;
-                    if d >= SWEEP_FIRE_FROM && due(half) && self.may_fire(from) {
-                        self.aimed(from, 0.0);
+                    let armed = d >= SWEEP_FIRE_FROM || gunner;
+                    if armed && due(half) && self.may_fire(from) {
+                        self.volley(&enemy, &[0.0]);
                     }
                 }
-                Kind::Freighter => {}
+                Kind::Freighter | Kind::Hunter => {}
+                Kind::Layer => {
+                    let laying = enemy.age > 0 && enemy.age.is_multiple_of(MINE_GAP);
+                    if enemy.ticked && laying && self.may_fire(from) {
+                        self.bullets.push(Bullet {
+                            x: from.0,
+                            y: from.1,
+                            vx: 0.0,
+                            vy: SCROLL_SPEED,
+                            ttl: Some(MINE_STEPS),
+                        });
+                    }
+                }
                 Kind::Gunship | Kind::Turret => {
                     let ready = match enemy.kind {
                         Kind::Gunship => enemy.hovering(),
@@ -1460,11 +1733,9 @@ impl Field {
                     }
                     *timer = fire_gap(d);
                     if enemy.kind == Kind::Gunship {
-                        for turn in [-GUNSHIP_SPREAD, 0.0, GUNSHIP_SPREAD] {
-                            self.aimed(from, turn);
-                        }
+                        self.volley(&enemy, &[-GUNSHIP_SPREAD, 0.0, GUNSHIP_SPREAD]);
                     } else {
-                        self.aimed(from, 0.0);
+                        self.volley(&enemy, &[0.0]);
                     }
                 }
             }
@@ -1486,10 +1757,8 @@ impl Field {
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
         boss.attack_left = boss.attack_left.saturating_sub(1);
         if boss.attack_left == 0 {
-            boss.attack = match boss.attack {
-                Attack::Fan => Attack::Stream,
-                Attack::Stream => Attack::Fan,
-            };
+            let [first, second] = boss.kind.attacks();
+            boss.attack = if boss.attack == first { second } else { first };
             boss.attack_left = ATTACK_STEPS;
             boss.volley_timer = 30;
             boss.stream_left = 0;
@@ -1517,19 +1786,66 @@ impl Field {
                     boss.stream_left = STREAM_SHOTS;
                     boss.stream_timer = 0;
                 }
+                Attack::Sweep => {
+                    boss.volley_timer = SWEEP_GAP;
+                    boss.stream_left = SWEEP_SHOTS;
+                    boss.stream_timer = 0;
+                }
+                Attack::Ring => {
+                    boss.volley_timer = RING_GAP;
+                    if self.may_fire(muzzle) {
+                        let turn = if boss.volleys.is_multiple_of(2) {
+                            0.5
+                        } else {
+                            0.0
+                        };
+                        for angle in ring_angles(ring_count(d), turn) {
+                            self.shoot(muzzle, angle);
+                        }
+                    }
+                }
+                Attack::Spawn => {
+                    boss.volley_timer = SPAWN_GAP;
+                    if self.may_fire(muzzle) {
+                        self.launch(&boss);
+                    }
+                }
             }
         }
         if boss.stream_left > 0 {
             boss.stream_timer = boss.stream_timer.saturating_sub(1);
             if boss.stream_timer == 0 {
                 boss.stream_left -= 1;
-                boss.stream_timer = STREAM_SPACING;
-                if self.may_fire(muzzle) {
+                let sweep = boss.attack == Attack::Sweep;
+                boss.stream_timer = if sweep { SWEEP_SPACING } else { STREAM_SPACING };
+                if self.may_fire(muzzle) && sweep {
+                    let shot = SWEEP_SHOTS - 1 - boss.stream_left;
+                    let back = boss.volleys.is_multiple_of(2);
+                    self.shoot(muzzle, sweep_angle(shot, back));
+                } else if self.may_fire(muzzle) {
                     self.aimed(muzzle, 0.0);
                 }
             }
         }
         self.boss = Some(boss);
+    }
+
+    /// The carrier launches up to `SPAWN_COUNT` darts from its sides, as
+    /// long as fewer than `MINIONS_MAX` enemies are on the field.
+    fn launch(&mut self, boss: &Boss) {
+        let path = Path::Line {
+            vx: 0.0,
+            vy: DART_SPEED * enemy_speed(self.difficulty()),
+        };
+        let room = MINIONS_MAX.saturating_sub(self.enemies.len());
+        let (_, y) = boss.muzzle();
+        for side in [-1.0, 1.0].into_iter().take(SPAWN_COUNT.min(room)) {
+            let mut dart = Enemy::new(Kind::Dart, (boss.x + side * SPAWN_DX, y), path);
+            dart.minion = true;
+            dart.id = self.next_id;
+            self.next_id += 1;
+            self.enemies.push(dart);
+        }
     }
 
     /// Drop a bomb: clear the bullets, hurt everything on the field. False
@@ -1720,7 +2036,9 @@ impl Field {
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
         let enemy = &mut self.enemies[index];
-        enemy.hp = enemy.hp.saturating_sub(amount);
+        let warded = amount.min(enemy.ward);
+        enemy.ward -= warded;
+        enemy.hp = enemy.hp.saturating_sub(amount - warded);
         enemy.flash = FLASH_STEPS;
         if enemy.hp > 0 {
             self.sound(Sound::Hit, from);
@@ -1734,16 +2052,20 @@ impl Field {
             steps: POP_STEPS,
             big: matches!(enemy.kind, Kind::Gunship | Kind::Freighter),
         });
+        let at = (enemy.x, enemy.y);
         if let Some(item) = enemy.carries {
             self.drops.push(Drop {
                 item,
                 x: enemy.x.clamp(ITEM_SIZE, WIDTH - ITEM_SIZE),
                 y: enemy.y,
             });
+        } else if enemy.elite.is_some() {
+            // An elite always drops something.
+            self.drop_scrap(at, ELITE_SCRAP);
         }
         self.gain_charge(self.stats.charge_gain, from);
-        let at = (enemy.x, enemy.y);
         match enemy.kind {
+            _ if enemy.minion => {}
             Kind::Gunship => self.drop_scrap(at, GUNSHIP_SCRAP),
             Kind::Freighter => {
                 self.drop_scrap(at, FREIGHTER_SCRAP);
@@ -2102,6 +2424,22 @@ impl Field {
         self.sound(Sound::ExtraLife, from);
         Event::ExtraLife
     }
+}
+
+/// The angles of a ring of `count` bullets evenly round, turned by `turn`
+/// gaps (0 is straight down).
+pub fn ring_angles(count: u32, turn: f32) -> Vec<f32> {
+    (0..count)
+        .map(|i| TAU * (i as f32 + turn) / count as f32)
+        .collect()
+}
+
+/// The angle of shot `shot` (0 first) of a boss's sweep: from
+/// `-SWEEP_ARC` to `SWEEP_ARC` in equal steps, or the other way round
+/// when `back`.
+pub fn sweep_angle(shot: u32, back: bool) -> f32 {
+    let angle = -SWEEP_ARC + 2.0 * SWEEP_ARC * shot as f32 / (SWEEP_SHOTS - 1) as f32;
+    if back { -angle } else { angle }
 }
 
 /// The angles of a fan of `count` bullets spread evenly over `FAN_ANGLE`

@@ -4,7 +4,7 @@ use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
 use crate::sprites::{
-    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_BOMB, PELLET, POD, SHIP, SWEEPER, TURRET,
+    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_BOMB, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
@@ -15,8 +15,9 @@ use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::center;
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Bullet, Drop, Guns, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pedestal, Pickup,
-    Pop, RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
+    BOSS_H, BOSS_W, Boss, Bullet, Drop, Elite, Guns, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL,
+    MINE_STEPS, Pedestal, Pickup, Pop, RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS,
+    START_LIVES, Tile, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -68,6 +69,7 @@ fn shoot_ship(game: &mut Game) -> Outcome {
         y: ship.y,
         vx: 0.0,
         vy: 0.0,
+        ttl: None,
     });
     game.step(NOTHING)
 }
@@ -175,6 +177,7 @@ fn the_bomb_key_and_button_drop_bombs() {
         y: 20.0,
         vx: 0.0,
         vy: 0.0,
+        ttl: None,
     });
     key(&mut game, Key::Bomb);
     game.step(NOTHING);
@@ -456,6 +459,32 @@ fn sprites_match_their_hit_boxes() {
         assert_eq!(size(frame), Kind::Freighter.size());
     }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
+    for kind in KINDS {
+        for frame in enemy_art(kind).0 {
+            assert_eq!(size(frame), kind.size(), "{kind:?}");
+        }
+    }
+    for kind in BossKind::ALL {
+        let (art, ports, holes) = boss_art(kind);
+        let (w, h) = kind.size();
+        assert_eq!(size(art), (w, h), "{kind:?}");
+        // Ports (2 x 2) and holes (4 x 4) sit on the boss.
+        for &(x, y) in ports {
+            assert!(
+                x + 2 <= w as i32 && y + 2 <= h as i32,
+                "{kind:?} port {x},{y}"
+            );
+        }
+        for &(x, y) in holes {
+            assert!(
+                x + 4 <= w as i32 && y + 4 <= h as i32,
+                "{kind:?} hole {x},{y}"
+            );
+        }
+        assert!(holes.len() > 3);
+    }
+    // A mine is drawn like a pellet: centred, a little over its hit circle.
+    assert_eq!(size(&MINE[0]), (6.0, 6.0));
     assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
@@ -512,12 +541,22 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::LANCE,
         palette::DECOY,
         palette::PULSE,
+        palette::LAYER,
+        palette::HUNTER,
+        palette::MINE,
+        palette::ELITE,
+        palette::elite(Elite::Armoured),
+        palette::elite(Elite::Shielded),
+        palette::elite(Elite::Gunner),
     ];
     let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
-        [tiles.hull, tiles.glow, palette::boss(t), palette::planet(t)]
+        let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
+        [tiles.hull, tiles.glow, palette::planet(t)]
+            .into_iter()
+            .chain(bosses)
     });
     for colors in palettes.into_iter().chain(icons).chain(themed) {
         for color in colors {
@@ -658,9 +697,35 @@ fn busy(game: &mut Game) {
     ] {
         field.spawn(wave, Some(Pickup::Shield));
     }
+    field.spawn_led(
+        Wave::Column { x: 30.0, count: 1 },
+        Some(Pickup::Bomb),
+        Some(Elite::Shielded),
+    );
+    field.spawn_led(
+        Wave::Gunship { x: 180.0 },
+        Some(Pickup::Spread),
+        Some(Elite::Gunner),
+    );
+    field.spawn(
+        Wave::Layers {
+            left: false,
+            y: 40.0,
+            count: 1,
+        },
+        None,
+    );
+    field.spawn(Wave::Hunters { x: 90.0, count: 2 }, None);
     for _ in 0..40 {
         field.step(NOTHING);
     }
+    field.bullets.push(Bullet {
+        x: 200.0,
+        y: 180.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: Some(MINE_STEPS),
+    });
     for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
         .into_iter()
         .enumerate()
@@ -733,6 +798,7 @@ fn every_screen_draws_in_both_layouts() {
             y: 200.0,
             vx: 0.0,
             vy: 1.0,
+            ttl: None,
         });
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
@@ -761,6 +827,15 @@ fn every_screen_draws_in_both_layouts() {
         }
         game.show("WARNING".to_string());
         game.draw(&mut canvas, &layout);
+        // Every kind of boss, whole and burning.
+        for kind in BossKind::ALL {
+            let mut boss = Boss::new(game.field.difficulty(), kind);
+            boss.y = skyfire_core::BOSS_Y;
+            game.field.boss = Some(boss);
+            game.draw(&mut canvas, &layout);
+            game.field.boss.as_mut().unwrap().hp = 1;
+            game.draw(&mut canvas, &layout);
+        }
         // An item's banner, and every item held: the CARGO box or the
         // row at the foot of the field, and the pause screen's list.
         for item in Item::ALL {
@@ -893,6 +968,7 @@ fn nothing_on_the_field_draws_outside_it() {
             y: FIELD_H - 0.5,
             vx: 0.0,
             vy: 0.0,
+            ttl: None,
         });
         let mut full = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut full, &layout);
@@ -1077,6 +1153,7 @@ fn screenshots() {
             y: 230.0,
             step: 1_000 - 30,
             theme: Theme::Fortress,
+            kind: BossKind::Carrier,
         });
         shot(&blasts, "blasts");
         key(&mut game, Key::Pause);
@@ -1142,6 +1219,66 @@ fn screenshots() {
             assert_eq!(game.field.stage, stage);
             shot(&game, &format!("sector-{stage}"));
         }
+        // Each kind of boss at two thirds of its health, over its own
+        // sector, with the elites and mines of the busy field.
+        for (kind, stage) in [
+            (BossKind::Core, 1),
+            (BossKind::Carrier, 2),
+            (BossKind::Lancer, 3),
+        ] {
+            let mut bosses = Game::new(false, 1, 0);
+            key(&mut bosses, Key::Start);
+            bosses.field.start_stage(stage);
+            bosses.field.leg = Leg::Boss;
+            bosses.steps = 500;
+            let mut boss = Boss::new(0, kind);
+            boss.y = skyfire_core::BOSS_Y;
+            boss.hp = boss.max_hp / 2;
+            bosses.field.boss = Some(boss);
+            let name = kind.label().to_lowercase();
+            shot(&bosses, &format!("boss-{name}"));
+        }
+        let mut elites = Game::new(false, 1, 0);
+        key(&mut elites, Key::Start);
+        elites.field.start_stage(3);
+        elites.field.leg = Leg::Boss;
+        for (x, elite) in [
+            (40.0, Elite::Armoured),
+            (120.0, Elite::Shielded),
+            (200.0, Elite::Gunner),
+        ] {
+            let wave = Wave::Vee { x, arm: 0 };
+            elites
+                .field
+                .spawn_led(wave, Some(Pickup::Spread), Some(elite));
+        }
+        elites
+            .field
+            .spawn(Wave::Hunters { x: 120.0, count: 3 }, None);
+        for _ in 0..50 {
+            elites.step(NOTHING);
+        }
+        elites.banner = None;
+        shot(&elites, "elites");
+        let mut mines = Game::new(false, 1, 0);
+        key(&mut mines, Key::Start);
+        mines.field.start_stage(3);
+        mines.field.leg = Leg::Boss;
+        mines.field.ship.invulnerable = u32::MAX;
+        mines.field.spawn(
+            Wave::Layers {
+                left: true,
+                y: 40.0,
+                count: 2,
+            },
+            None,
+        );
+        for _ in 0..200 {
+            mines.step(NOTHING);
+        }
+        mines.field.ship.invulnerable = 0;
+        mines.banner = None;
+        shot(&mines, "mines");
         game.field.lives = 1;
         game.field.score = 4_321;
         game.field.ship.invulnerable = 0;

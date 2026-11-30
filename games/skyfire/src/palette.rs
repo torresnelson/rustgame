@@ -6,7 +6,7 @@
 
 use sandbox_ui::pixel::Logo;
 use sandbox_ui::pixel::palette::*;
-use skyfire_core::Theme;
+use skyfire_core::{BossKind, Elite, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -17,6 +17,12 @@ pub const DART: Palette = [MAROON, RED, SALMON];
 pub const SWEEPER: Palette = [FOREST, LEAF, LIME];
 pub const GUNSHIP: Palette = [SLATE, TEAL, MINT];
 pub const TURRET: Palette = [BLACK, SCARLET, CREAM];
+pub const LAYER: Palette = [UMBER, RUST, SAND];
+pub const HUNTER: Palette = [BLACK, MAGENTA, ORCHID];
+/// A mine: hot red spikes round a white core.
+pub const MINE: Palette = [MAROON, SCARLET, WHITE];
+/// An elite's outline is the mid colour.
+pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
 /// Marked enemies, which drop an item.
 pub const MARKED: Palette = [BROWN, GOLD, CREAM];
 pub const ITEM_SPREAD: Palette = [MAROON, SCARLET, WHITE];
@@ -108,12 +114,27 @@ pub fn tiles(theme: Theme) -> Tiles {
     }
 }
 
-/// The boss's armour, a colour apart from its station's hull.
-pub fn boss(theme: Theme) -> Palette {
-    match theme {
-        Theme::Outpost => [BLACK, MAROON, SALMON],
-        Theme::Refinery => [BLACK, BLUE, ICE],
-        Theme::Fortress => [BLACK, PURPLE, ORCHID],
+/// An elite's pip: grey for armour, blue for a ward, red for a gunner.
+pub fn elite(elite: Elite) -> Palette {
+    match elite {
+        Elite::Armoured => [SLATE, SILVER, WHITE],
+        Elite::Shielded => [NAVY, SKY, WHITE],
+        Elite::Gunner => [MAROON, RED, SALMON],
+    }
+}
+
+/// A boss's armour by its kind, a colour apart from its station's hull.
+pub fn boss(kind: BossKind, theme: Theme) -> Palette {
+    match (kind, theme) {
+        (BossKind::Core, Theme::Outpost) => [BLACK, MAROON, SALMON],
+        (BossKind::Core, Theme::Refinery) => [BLACK, BLUE, ICE],
+        (BossKind::Core, Theme::Fortress) => [BLACK, PURPLE, ORCHID],
+        (BossKind::Carrier, Theme::Outpost) => [BLACK, TEAL, MINT],
+        (BossKind::Carrier, Theme::Refinery) => [BLACK, FOREST, LIME],
+        (BossKind::Carrier, Theme::Fortress) => [BLACK, RUST, SAND],
+        (BossKind::Lancer, Theme::Outpost) => [BLACK, PURPLE, LAVENDER],
+        (BossKind::Lancer, Theme::Refinery) => [BLACK, MAROON, SALMON],
+        (BossKind::Lancer, Theme::Fortress) => [BLACK, TEAL, MINT],
     }
 }
 

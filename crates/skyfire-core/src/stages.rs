@@ -4,11 +4,12 @@
 //! depend on how the fight goes: blocks of waves from a catalogue
 //! ([`BLOCKS`]), the harder ones only from a given difficulty on, picked
 //! within a budget that grows with the difficulty and paced over the
-//! stage, each mirrored and shifted. Every stage runs `STAGE_STEPS` steps
+//! stage, each mirrored and shifted. Some blocks are led by an elite
+//! ([`Elite`]) on their last wave. Every stage runs `STAGE_STEPS` steps
 //! of waves, then its boss.
 
 use crate::Pickup::{self, Bomb, Shield, Spread};
-use crate::{PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty};
+use crate::{Elite, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty};
 use fastrand::Rng;
 
 /// A group of enemies that comes in together.
@@ -29,6 +30,12 @@ pub enum Wave {
     /// A cargo freighter that comes down at `x`, waits and leaves; shot
     /// down, it drops scrap and an item pod.
     Freighter { x: f32 },
+    /// Mine layers one after another across from the left (or the right)
+    /// at height `y`, leaving mines behind them.
+    Layers { left: bool, y: f32, count: u32 },
+    /// A pack of hunters one after another down from `x`, each steering
+    /// towards the ship.
+    Hunters { x: f32, count: u32 },
 }
 
 /// The most turrets in one wave.
@@ -59,12 +66,14 @@ impl Guns {
 }
 
 /// One line of a script: at step `at` of the stage, `wave` comes in, and
-/// its last enemy carries `drop` (drawn marked) if there is one.
+/// its last enemy carries `drop` (drawn marked) if there is one, and is
+/// an `elite` if there is one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cue {
     pub at: u32,
     pub wave: Wave,
     pub drop: Option<Pickup>,
+    pub elite: Option<Elite>,
 }
 
 /// A wave of a block, before the block is mirrored and shifted: as
@@ -77,6 +86,8 @@ pub enum Shape {
     Turrets(&'static [f32]),
     Gunship { x: f32 },
     Freighter { x: f32 },
+    Layers { left: bool, y: f32, count: u32 },
+    Hunters { x: f32, count: u32 },
 }
 
 impl Shape {
@@ -86,9 +97,10 @@ impl Shape {
             Shape::Column { x, .. }
             | Shape::Vee { x, .. }
             | Shape::Gunship { x }
-            | Shape::Freighter { x } => std::slice::from_ref(x),
+            | Shape::Freighter { x }
+            | Shape::Hunters { x, .. } => std::slice::from_ref(x),
             Shape::Turrets(xs) => xs,
-            Shape::Sweep { .. } => &[],
+            Shape::Sweep { .. } | Shape::Layers { .. } => &[],
         }
     }
 }
@@ -169,6 +181,15 @@ pub const TURRET_SPACING: u32 = 160;
 pub const DROPS: [Pickup; 5] = [Spread, Shield, Spread, Bomb, Spread];
 /// Salts the plan generator, apart from the fight's and the loot's.
 pub const PLAN_SALT: u64 = 0x5EC7_0125_C819_7A11;
+/// A block is led by an elite with this chance, this much more per
+/// difficulty, up to the cap; from difficulty `ELITE_FROM`, gunners from
+/// `GUNNER_FROM`, and at most `ELITES_MAX` a stage.
+pub const ELITE_START: f32 = 0.10;
+pub const ELITE_STEP: f32 = 0.05;
+pub const ELITE_MAX: f32 = 0.35;
+pub const ELITE_FROM: u32 = 1;
+pub const GUNNER_FROM: u32 = 2;
+pub const ELITES_MAX: usize = 3;
 
 const fn part(at: u32, shape: Shape) -> Part {
     Part { at, shape }
@@ -190,6 +211,14 @@ const fn gunship(x: f32) -> Shape {
     Shape::Gunship { x }
 }
 
+const fn layers(left: bool, y: f32, count: u32) -> Shape {
+    Shape::Layers { left, y, count }
+}
+
+const fn hunters(x: f32, count: u32) -> Shape {
+    Shape::Hunters { x, count }
+}
+
 const fn block(
     name: &'static str,
     span: u32,
@@ -207,7 +236,7 @@ const fn block(
 }
 
 /// Every block a script is made of.
-pub const BLOCKS: [Block; 14] = [
+pub const BLOCKS: [Block; 16] = [
     block("column", 60, 1, 0, &[part(0, column(80.0, 4))]),
     block(
         "twin columns",
@@ -282,6 +311,8 @@ pub const BLOCKS: [Block; 14] = [
         1,
         &[part(0, gunship(60.0)), part(60, gunship(180.0))],
     ),
+    block("hunter pack", 120, 2, 1, &[part(0, hunters(120.0, 3))]),
+    block("minefield", 160, 2, 2, &[part(0, layers(true, 40.0, 2))]),
     // At most one a sector (see `plan`).
     block(
         "freighter",
@@ -329,6 +360,15 @@ impl Placed {
             }
             Shape::Gunship { x } => Wave::Gunship { x: self.x(x) },
             Shape::Freighter { x } => Wave::Freighter { x: self.x(x) },
+            Shape::Layers { left, y, count } => Wave::Layers {
+                left: left != self.mirror,
+                y,
+                count,
+            },
+            Shape::Hunters { x, count } => Wave::Hunters {
+                x: self.x(x),
+                count,
+            },
         }
     }
 
@@ -338,6 +378,7 @@ impl Placed {
             at: self.at + p.at,
             wave: self.wave(p.shape),
             drop: None,
+            elite: None,
         })
     }
 }
@@ -402,10 +443,34 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
     placed
 }
 
-/// The script of stage `stage`: its planned blocks' waves in order, with
-/// the `DROPS` spread evenly over them, each on its own wave.
+/// The chance that a block at difficulty `d` is led by an elite.
+pub fn elite_chance(d: u32) -> f32 {
+    if d < ELITE_FROM {
+        return 0.0;
+    }
+    (ELITE_START + ELITE_STEP * d as f32).min(ELITE_MAX)
+}
+
+/// The script of stage `stage`: its planned blocks' waves in order, some
+/// blocks' last waves led by an elite (`elite_chance`, at most
+/// `ELITES_MAX`), with the `DROPS` spread evenly over them, each on its
+/// own wave.
 pub fn generate(stage: u32, rng: &mut Rng) -> Vec<Cue> {
-    let mut cues: Vec<Cue> = plan(stage, rng).iter().flat_map(Placed::cues).collect();
+    let d = difficulty(stage);
+    let mut cues = Vec::new();
+    let mut elites = 0;
+    for placed in plan(stage, rng) {
+        let start = cues.len();
+        cues.extend(placed.cues());
+        // One roll per block, so the elites do not shift the blocks.
+        let roll = rng.f32();
+        let kind = rng.u32(..if d >= GUNNER_FROM { 3 } else { 2 });
+        let last = cues[start..].iter_mut().max_by_key(|c| c.at);
+        if let Some(cue) = last.filter(|_| roll < elite_chance(d) && elites < ELITES_MAX) {
+            cue.elite = Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind as usize]);
+            elites += 1;
+        }
+    }
     cues.sort_by_key(|c| c.at);
     let n = cues.len();
     for (k, &drop) in DROPS.iter().enumerate() {
