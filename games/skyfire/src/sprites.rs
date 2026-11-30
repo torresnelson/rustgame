@@ -576,6 +576,439 @@ pub const ICON_SEEKER: [&str; 12] = [
     "..b..b..b...",
 ];
 
+/// A cargo freighter: a slow box of containers, its running lights blinking.
+#[rustfmt::skip]
+pub const FREIGHTER: [[&str; 20]; 2] = [
+    [
+        "....cbbba..............cbbba....",
+        "....cbaba..............cbaba....",
+        "....cbbba....cbbbba....cbbba....",
+        "..cccbbbbcccccbbbbbccccbbbbaa...",
+        ".cbbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        "cbbccccccbbccccccbbccccccbbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
+        "cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba",
+        "cbbccccccbbccccccbbccccccbbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        "..abbcbbbbbbbbbbbbbbbbbbbcbbba..",
+        "....abbbbbbbbbbbbbbbbbbbbbba....",
+        ".........abbbbbccbbbbba.........",
+        "...........abbcccbbba...........",
+        ".............aabbaa.............",
+    ],
+    [
+        "....cbbba..............cbbba....",
+        "....cbaba..............cbaba....",
+        "....cbbba....cbbbba....cbbba....",
+        "..cccbbbbcccccbbbbbccccbbbbaa...",
+        ".cbbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        "cbbccccccbbccccccbbccccccbbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
+        "cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba",
+        "cbbccccccbbccccccbbccccccbbbbbba",
+        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
+        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        "..abbabbbbbbbbbbbbbbbbbbbabbba..",
+        "....abbbbbbbbbbbbbbbbbbbbbba....",
+        ".........abbbbbccbbbbba.........",
+        "...........abbbbbbbba...........",
+        ".............aabbaa.............",
+    ],
+];
+
+/// An escort drone: a small round craft with a lit eye.
+#[rustfmt::skip]
+pub const DRONE: [&str; 8] = [
+    "..cbba..",
+    ".cbbbba.",
+    "cbbccbba",
+    "cbcaacba",
+    "cbbccbba",
+    ".abbbba.",
+    "..a..a..",
+    ".a....a.",
+];
+
+/// The decoy: a hollow outline of the fighter.
+#[rustfmt::skip]
+pub const DECOY: [&str; 10] = [
+    "....cb....",
+    "...c..a...",
+    "...c..a...",
+    "..c....a..",
+    "cc......bb",
+    "c..cbba..a",
+    "..c....a..",
+    "...c..a...",
+    "..c.aa.a..",
+    "..........",
+];
+
+/// A bit of scrap: a twisted plate, its glint moving.
+#[rustfmt::skip]
+pub const SCRAP: [[&str; 6]; 2] = [
+    [
+        "..cb..",
+        ".cbba.",
+        "cbbcba",
+        ".abba.",
+        "..ba..",
+        "...a..",
+    ],
+    [
+        "..cc..",
+        ".cbba.",
+        "cbbbba",
+        ".abca.",
+        "..ba..",
+        "...a..",
+    ],
+];
+
+/// A shield held, for the status row.
+#[rustfmt::skip]
+pub const SHIELD_ICON: [&str; 7] = [
+    "ccccccb",
+    "cbbbbba",
+    "cbcbbba",
+    "cbbbbba",
+    ".cbbba.",
+    "..cba..",
+    "...a...",
+];
+
+/// Rings spreading out.
+#[rustfmt::skip]
+pub const ICON_PULSE: [&str; 12] = [
+    "...cccccc...",
+    "..cb....ba..",
+    ".cb.cccc.ba.",
+    "cb.cb..ba.ba",
+    "c.cb.cc.ba.a",
+    "c.c.cbba.a.a",
+    "c.c.cbba.a.a",
+    "c.ca.aa.aa.a",
+    "cb.ca..aa.ba",
+    ".cb.aaaa.ba.",
+    "..cb....ba..",
+    "...aaaaaa...",
+];
+
+/// An hourglass.
+#[rustfmt::skip]
+pub const ICON_DILATOR: [&str; 12] = [
+    "cccccccccccc",
+    ".cbbbbbbbba.",
+    "..cbbbbbba..",
+    "...cbbbba...",
+    "....cbba....",
+    ".....ca.....",
+    ".....ca.....",
+    "....c..a....",
+    "...c.bb.a...",
+    "..c.bbbb.a..",
+    ".cbbbbbbbba.",
+    "aaaaaaaaaaaa",
+];
+
+/// A beam going up from its emitter.
+#[rustfmt::skip]
+pub const ICON_LANCE: [&str; 12] = [
+    ".....cc.....",
+    ".....cb.....",
+    ".....cb.....",
+    "....ccba....",
+    ".....cb.....",
+    ".....cb.....",
+    "....ccba....",
+    ".....cb.....",
+    "..cbbbbbba..",
+    ".cbbccbbbba.",
+    ".cbbbbbbbba.",
+    "..aaaaaaaa..",
+];
+
+/// A dotted outline of the fighter.
+#[rustfmt::skip]
+pub const ICON_DECOY: [&str; 12] = [
+    ".....cb.....",
+    ".....cb.....",
+    "....c..a....",
+    "....c..a....",
+    ".c.c....a.b.",
+    ".cc......bb.",
+    ".c........b.",
+    ".c.c.cb.a.b.",
+    "..c..cb..a..",
+    "....c..a....",
+    "...c....a...",
+    "....aaaa....",
+];
+
+/// Three missiles in a rack.
+#[rustfmt::skip]
+pub const ICON_MISSILE: [&str; 12] = [
+    ".c...c...c..",
+    "cba.cba.cba.",
+    "cba.cba.cba.",
+    "cba.cba.cba.",
+    "cba.cba.cba.",
+    "cba.cba.cba.",
+    "cba.cba.cba.",
+    "aba.aba.aba.",
+    "c.a.c.a.c.a.",
+    "............",
+    "bbbbbbbbbbbb",
+    "aaaaaaaaaaaa",
+];
+
+/// A rail wound with a coil.
+#[rustfmt::skip]
+pub const ICON_RAIL: [&str; 12] = [
+    "....cccc....",
+    "...c.bb.a...",
+    "....cbba....",
+    "...cbbbba...",
+    "....cbba....",
+    "...cbbbba...",
+    "....cbba....",
+    "...cbbbba...",
+    "....cbba....",
+    "...c.bb.a...",
+    "....aaaa....",
+    "............",
+];
+
+/// A shield's rim over a hull.
+#[rustfmt::skip]
+pub const ICON_DEFLECTOR: [&str; 12] = [
+    "...cccccc...",
+    ".ccbbbbbbaa.",
+    "cbb......bba",
+    "cb........ba",
+    "c..........a",
+    "............",
+    "....cbba....",
+    "...cbbbba...",
+    "...cbbbba...",
+    "....abba....",
+    "............",
+    "............",
+];
+
+/// A wing with a gun pod at each tip.
+#[rustfmt::skip]
+pub const ICON_WING: [&str; 12] = [
+    "............",
+    ".c........c.",
+    "cba......cba",
+    "cba..cb..cba",
+    "cbbbcbbabbba",
+    "cbbbbbbbbbba",
+    "abbbbbbbbbba",
+    ".a..abba..a.",
+    ".....aa.....",
+    "............",
+    "............",
+    "............",
+];
+
+/// A round drone with a lit eye.
+#[rustfmt::skip]
+pub const ICON_DRONE: [&str; 12] = [
+    "............",
+    "....cccc....",
+    "...cbbbba...",
+    "..cbbccbba..",
+    "ccbbcaacbbaa",
+    "cbbbcaacbbba",
+    "..cbbccbba..",
+    "...cbbbba...",
+    "....aaaa....",
+    "...a....a...",
+    "..a......a..",
+    "............",
+];
+
+/// A jet flame.
+#[rustfmt::skip]
+pub const ICON_AFTERBURNER: [&str; 12] = [
+    ".....c......",
+    "....cb......",
+    "....cba.....",
+    "...cbbba....",
+    "...cbcba....",
+    "..cbcccba...",
+    "..cbcccbba..",
+    ".cbbcccbba..",
+    ".cbbbcbbba..",
+    "..cbbbbba...",
+    "...abbba....",
+    "....aaa.....",
+];
+
+/// A small fighter between corner marks.
+#[rustfmt::skip]
+pub const ICON_MICRO: [&str; 12] = [
+    "cc........aa",
+    "c..........a",
+    ".....cb.....",
+    "....cbba....",
+    "...cbbbba...",
+    "..cbbaabba..",
+    "..cbbaabba..",
+    "...ab..ba...",
+    "............",
+    "............",
+    "c..........a",
+    "cc........aa",
+];
+
+/// A lightning bolt.
+#[rustfmt::skip]
+pub const ICON_ARC: [&str; 12] = [
+    "......ccc...",
+    ".....cbba...",
+    "....cbba....",
+    "...cbba.....",
+    "..cbbbbbba..",
+    "...aacbba...",
+    ".....cba....",
+    "....cba.....",
+    "...cba......",
+    "..cba.......",
+    ".cba........",
+    ".a..........",
+];
+
+/// A shot's tip over a flame.
+#[rustfmt::skip]
+pub const ICON_THERMITE: [&str; 12] = [
+    ".....c......",
+    "....cba.....",
+    "....cba.....",
+    "...cbbba....",
+    "...cbbba....",
+    "...cbbba....",
+    "...aaaaa....",
+    "..c.b.b.a...",
+    "...cb.ba....",
+    "..c.cba.a...",
+    "....cba.....",
+    ".....a......",
+];
+
+/// An armour plate throwing sparks.
+#[rustfmt::skip]
+pub const ICON_PLATING: [&str; 12] = [
+    "c....c....c.",
+    ".c...c...c..",
+    "............",
+    "cbbbbbbbbbba",
+    "cbccbbccbbba",
+    "cbbbbbbbbbba",
+    "cbccbbccbbba",
+    "cbbbbbbbbbba",
+    "aaaaaaaaaaaa",
+    "............",
+    ".a...a...a..",
+    "a....a....a.",
+];
+
+/// A dial turned up.
+#[rustfmt::skip]
+pub const ICON_OVERCLOCK: [&str; 12] = [
+    "...cccccc...",
+    "..cbbbbbba..",
+    ".cbbbcbbbba.",
+    ".cbbbcbbbba.",
+    "cbbbbcbbbbba",
+    "cbbbbccccbba",
+    "cbbbbbbbbbba",
+    ".cbbbbbbbba.",
+    ".cbbbbbbbba.",
+    "..abbbbbba..",
+    "...aaaaaa...",
+    "............",
+];
+
+/// A hull and its shifted ghost.
+#[rustfmt::skip]
+pub const ICON_PHASE: [&str; 12] = [
+    "............",
+    "cccccc......",
+    "cb..ba......",
+    "cb..ba......",
+    "cb.cccccc...",
+    "cb.cbbbbba..",
+    "aaacbbbbba..",
+    "...cbbbbba..",
+    "...cbbbbba..",
+    "...aaaaaaa..",
+    "............",
+    "............",
+];
+
+/// A grabbing claw.
+#[rustfmt::skip]
+pub const ICON_SALVAGE: [&str; 12] = [
+    "....cccc....",
+    "....cbba....",
+    ".....cb.....",
+    ".....cb.....",
+    "..ccccbbaa..",
+    ".cb......ba.",
+    "cb........ba",
+    "cb........ba",
+    "ca........aa",
+    ".c........a.",
+    "............",
+    "............",
+];
+
+/// Two crossed spanners.
+#[rustfmt::skip]
+pub const ICON_SPARE: [&str; 12] = [
+    "..c......c..",
+    ".cba....cba.",
+    "..cba..cba..",
+    "...cbacba...",
+    "....cbba....",
+    "....cbba....",
+    "...cbacba...",
+    "..cba..cba..",
+    ".cba....cba.",
+    "cba......cba",
+    "aa........aa",
+    "............",
+];
+
+/// A horseshoe magnet.
+#[rustfmt::skip]
+pub const ICON_MAGNET: [&str; 12] = [
+    "cccc....cccc",
+    "cbba....cbba",
+    "cbba....cbba",
+    "cbba....cbba",
+    "cbba....cbba",
+    "cbbba..cbbba",
+    ".cbbbccbbba.",
+    "..cbbbbbba..",
+    "...aaaaaa...",
+    "............",
+    "..c..c..c...",
+    "............",
+];
+
 /// Where the boss's gun ports are, from its top-left.
 pub const PORTS: [(i32, i32); 8] = [
     (12, 20),

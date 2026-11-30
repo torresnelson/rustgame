@@ -3,7 +3,9 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, DART, GUNSHIP, ITEM_BOMB, PELLET, POD, SHIP, SWEEPER, TURRET};
+use crate::sprites::{
+    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_BOMB, PELLET, POD, SHIP, SWEEPER, TURRET,
+};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -326,7 +328,7 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     let pod = game.field.pedestals[0];
     (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
     game.step(NOTHING);
-    assert_eq!(game.field.items, [pod.item]);
+    assert_eq!(game.field.taken, Some(pod.item));
     assert_eq!(
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some(pod.item.info().name)
@@ -358,10 +360,12 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        assert_eq!(actions, ["pause", "bomb"]);
-        // A bomb button big enough to find without looking.
-        let bomb = layout.buttons[1].rect;
-        assert!(bomb.w >= 120 && bomb.h >= 56, "{bomb:?}");
+        assert_eq!(actions, ["pause", "active", "bomb"]);
+        // Active and bomb buttons big enough to find without looking.
+        for button in &layout.buttons[1..] {
+            let rect = button.rect;
+            assert!(rect.w >= 112 && rect.h >= 56, "{rect:?}");
+        }
         // The CARGO box (where the help was) stays clear of the rest.
         if let Some(cargo) = layout.cargo {
             assert!(inside(cargo, layout.size), "{cargo:?}");
@@ -376,10 +380,57 @@ fn layouts_fit_the_canvas_without_overlaps() {
             assert!(rects.iter().all(|r| !overlaps(rect, *r)), "{line}");
         }
     }
-    // Upright, BOMB sits under the field.
+    // Upright, ACTIVE and BOMB sit under the field.
     let layout = portrait();
     let field = layout.field_rect();
-    assert!(layout.buttons[1].rect.y > field.y + field.h);
+    for button in &layout.buttons[1..] {
+        assert!(button.rect.y > field.y + field.h);
+    }
+}
+
+#[test]
+fn the_active_key_and_button_use_the_active() {
+    let layout = portrait();
+    let mut game = playing();
+    // Nothing held: nothing happens.
+    key(&mut game, Key::Active);
+    game.step(NOTHING);
+    assert!(!game.take_sounds().contains(&"active"));
+    game.field.take_item(Item::PulseWave);
+    key(&mut game, Key::Active);
+    game.step(NOTHING);
+    assert_eq!(game.field.charge, 0);
+    assert!(game.field.pulse.is_some());
+    assert!(game.take_sounds().contains(&"active"));
+    // The button, once charged again; it does not fly the ship.
+    game.field.charge = 6;
+    press(&mut game, &layout, FINGER, button(&layout, "active"));
+    assert_eq!(game.held(NOTHING), NOTHING);
+    game.step(NOTHING);
+    assert_eq!(game.field.charge, 0);
+    // Not while paused, and a press before the pause is dropped.
+    game.field.charge = 6;
+    key(&mut game, Key::Active);
+    key(&mut game, Key::Pause);
+    key(&mut game, Key::Active);
+    key(&mut game, Key::Pause);
+    game.step(NOTHING);
+    assert_eq!(game.field.charge, 6);
+}
+
+#[test]
+fn the_item_banner_names_the_item_just_taken() {
+    let mut game = playing();
+    game.field.take_item(Item::FusionCell);
+    let pod = Pedestal {
+        armed: true,
+        ..Pedestal::new(Item::Lance, 60.0, 200.0, 7)
+    };
+    game.field.pedestals.push(pod);
+    (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
+    game.step(NOTHING);
+    assert_eq!(game.field.active, Some(Item::Lance));
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("LANCE"));
 }
 
 #[test]
@@ -400,6 +451,9 @@ fn sprites_match_their_hit_boxes() {
     }
     for frame in &TURRET {
         assert_eq!(size(frame), Kind::Turret.size());
+    }
+    for frame in &FREIGHTER {
+        assert_eq!(size(frame), Kind::Freighter.size());
     }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
@@ -452,6 +506,12 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),
+        palette::FREIGHTER,
+        palette::SCRAP,
+        palette::DRONE,
+        palette::LANCE,
+        palette::DECOY,
+        palette::PULSE,
     ];
     let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
@@ -629,12 +689,30 @@ fn busy(game: &mut Game) {
         .into_iter()
         .enumerate()
     {
-        field.pedestals.push(Pedestal {
-            item,
-            x: 70.0 + 100.0 * i as f32,
-            y: 170.0,
+        let x = 70.0 + 100.0 * i as f32;
+        field.pedestals.push(Pedestal::new(item, x, 170.0, 1));
+    }
+    // A priced pod the ship cannot afford yet.
+    field.pedestals.push(Pedestal {
+        price: 15,
+        ..Pedestal::new(Item::RailCoil, 120.0, 170.0, 2)
+    });
+    // An active, drones, a decoy, a lance and scrap.
+    field.take_item(Item::EscortDrone);
+    field.take_item(Item::EscortDrone);
+    field.take_item(Item::Lance);
+    field.step(NOTHING);
+    field.use_active();
+    field.decoy = Some((60.0, 250.0, 100));
+    field.scrap = 7;
+    for i in 0..3 {
+        field.drops.push(Drop {
+            item: Pickup::Scrap,
+            x: 150.0 + 8.0 * i as f32,
+            y: 130.0,
         });
     }
+    field.spawn(Wave::Freighter { x: 180.0 }, None);
     field.start_boss();
 }
 
@@ -657,6 +735,13 @@ fn every_screen_draws_in_both_layouts() {
             vy: 1.0,
         });
         key(&mut game, Key::Sound);
+        game.draw(&mut canvas, &layout);
+        // A pulse going off and time slowed.
+        game.field.pulse = Some((120.0, 250.0, 6));
+        game.field.dilate = 50;
+        game.draw(&mut canvas, &layout);
+        game.field.pulse = None;
+        game.field.dilate = 0;
         game.draw(&mut canvas, &layout);
         let (x, y) = layout.to_canvas((100.0, 201.0));
         let pellet = canvas.get(x, y).unwrap();
@@ -843,6 +928,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::PlayerHit,
         Sound::ExtraLife,
         Sound::Item,
+        Sound::Active,
+        Sound::Charged,
+        Sound::Scrap,
     ];
     let played = table.map(sound_name);
     for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
@@ -1061,5 +1149,89 @@ fn screenshots() {
         game.field.bomb_steps = 0;
         shoot_ship(&mut game);
         shot(&game, "over");
+        actives_shots(&shot);
     }
+}
+
+/// The screenshots of the actives, scrap and the freighter.
+fn actives_shots(shot: &dyn Fn(&Game, &str)) {
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    let mut game = Game::new(false, 1, 0);
+    key(&mut game, Key::Start);
+    let field = &mut game.field;
+    field.leg = Leg::Boss;
+    field.ship.invulnerable = u32::MAX;
+    field.ship.shield = true;
+    field.ship.level = 1;
+    field.scrap = 42;
+    for item in [Item::EscortDrone, Item::EscortDrone, Item::RailCoil] {
+        field.take_item(item);
+    }
+    field.take_item(Item::Lance);
+    field.spawn(Wave::Vee { x: 120.0, arm: 2 }, None);
+    field.spawn(Wave::Turrets(Guns::new(&[60.0, 180.0])), None);
+    for _ in 0..50 {
+        game.step(NOTHING);
+    }
+    game.steps = 60;
+    shot(&game, "active-ready");
+    shot(&game, "scrap-hud");
+    key(&mut game, Key::Active);
+    for _ in 0..10 {
+        game.step(fire);
+    }
+    shot(&game, "lance");
+    game.field.take_item(Item::PulseWave);
+    for _ in 0..30 {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Active);
+    for _ in 0..5 {
+        game.step(NOTHING);
+    }
+    shot(&game, "pulse");
+    game.field.take_item(Item::Dilator);
+    game.field.spawn(
+        Wave::Sweep {
+            left: true,
+            y: 50.0,
+            count: 4,
+        },
+        None,
+    );
+    key(&mut game, Key::Active);
+    for _ in 0..40 {
+        game.step(NOTHING);
+    }
+    shot(&game, "dilate");
+    // A freighter, then its cargo pod.
+    // A seed whose first sector has a freighter, so it carries cargo.
+    let seed = (1..100)
+        .find(|&seed| {
+            let script = &Field::new(seed).script;
+            script
+                .iter()
+                .any(|c| matches!(c.wave, Wave::Freighter { .. }))
+        })
+        .unwrap();
+    let mut cargo = Game::new(false, seed, 0);
+    key(&mut cargo, Key::Start);
+    cargo.field.leg = Leg::Boss;
+    cargo.field.ship.invulnerable = u32::MAX;
+    cargo.field.spawn(Wave::Freighter { x: 120.0 }, None);
+    for _ in 0..150 {
+        cargo.step(NOTHING);
+    }
+    shot(&cargo, "freighter");
+    cargo.field.enemies[0].hp = 1;
+    key(&mut cargo, Key::Bomb);
+    cargo.step(NOTHING);
+    assert_eq!(cargo.field.pedestals.len(), 1, "the freighter fell");
+    while cargo.field.pedestals.iter().any(|p| !p.stopped()) {
+        cargo.step(NOTHING);
+    }
+    shot(&cargo, "cargo-pod");
 }

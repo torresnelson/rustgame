@@ -58,6 +58,21 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (1568.0, 1568.0), 0.3, (0.45, 0.0)),
             ]),
         ),
+        // The active goes off: a square sweep up into a bright ring.
+        (
+            "active",
+            render(&[
+                note(SQUARE, (300.0, 1200.0), 0.12, (0.35, 0.35)),
+                note(Wave::Triangle, (1200.0, 1200.0), 0.08, (0.35, 0.0)),
+            ]),
+        ),
+        // The active is charged: two thin blips going up.
+        ("charged", tune(THIN, &[1319.0, 1760.0], 0.05, 0.25)),
+        // Scrap picked up: one quiet, thin tick (it comes often).
+        (
+            "scrap",
+            render(&[note(THIN, (2093.0, 2093.0), 0.03, (0.15, 0.0))]),
+        ),
         // A ringing clang as the shield gives way.
         (
             "shield",

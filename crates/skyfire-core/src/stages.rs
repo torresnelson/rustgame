@@ -26,6 +26,9 @@ pub enum Wave {
     Turrets(Guns),
     /// A gunship that comes down at `x`, hovers and fires, then leaves.
     Gunship { x: f32 },
+    /// A cargo freighter that comes down at `x`, waits and leaves; shot
+    /// down, it drops scrap and an item pod.
+    Freighter { x: f32 },
 }
 
 /// The most turrets in one wave.
@@ -73,15 +76,17 @@ pub enum Shape {
     Sweep { left: bool, y: f32, count: u32 },
     Turrets(&'static [f32]),
     Gunship { x: f32 },
+    Freighter { x: f32 },
 }
 
 impl Shape {
     /// The x positions it covers.
     fn xs(&self) -> &[f32] {
         match self {
-            Shape::Column { x, .. } | Shape::Vee { x, .. } | Shape::Gunship { x } => {
-                std::slice::from_ref(x)
-            }
+            Shape::Column { x, .. }
+            | Shape::Vee { x, .. }
+            | Shape::Gunship { x }
+            | Shape::Freighter { x } => std::slice::from_ref(x),
             Shape::Turrets(xs) => xs,
             Shape::Sweep { .. } => &[],
         }
@@ -120,6 +125,13 @@ impl Block {
         self.parts
             .iter()
             .any(|p| matches!(p.shape, Shape::Turrets(_)))
+    }
+
+    /// Whether it brings a freighter (at most one a sector).
+    pub fn has_freighter(&self) -> bool {
+        self.parts
+            .iter()
+            .any(|p| matches!(p.shape, Shape::Freighter { .. }))
     }
 
     /// The leftmost and rightmost x it covers, if any.
@@ -195,7 +207,7 @@ const fn block(
 }
 
 /// Every block a script is made of.
-pub const BLOCKS: [Block; 13] = [
+pub const BLOCKS: [Block; 14] = [
     block("column", 60, 1, 0, &[part(0, column(80.0, 4))]),
     block(
         "twin columns",
@@ -270,8 +282,14 @@ pub const BLOCKS: [Block; 13] = [
         1,
         &[part(0, gunship(60.0)), part(60, gunship(180.0))],
     ),
-    // Slice 2b: the freighter block goes here (from 0, at most one a
-    // sector; `plan` then needs to count it).
+    // At most one a sector (see `plan`).
+    block(
+        "freighter",
+        60,
+        2,
+        0,
+        &[part(0, Shape::Freighter { x: 180.0 })],
+    ),
 ];
 
 /// A block placed in a script: from step `at`, mirrored left to right or
@@ -310,6 +328,7 @@ impl Placed {
                 Wave::Turrets(guns)
             }
             Shape::Gunship { x } => Wave::Gunship { x: self.x(x) },
+            Shape::Freighter { x } => Wave::Freighter { x: self.x(x) },
         }
     }
 
@@ -336,8 +355,9 @@ pub fn plan_rng(seed: u64, stage: u32) -> Rng {
 
 /// The blocks of stage `stage`, in order. A block may go in once the
 /// budget spent so far has come due (the budget is paced evenly from
-/// `FIRST_CUE` to `LAST_CUE`), it fits the budget left and the stage, and
-/// it is not a turret block too close to the last one.
+/// `FIRST_CUE` to `LAST_CUE`), it fits the budget left and the stage, it
+/// is not a turret block too close to the last one, and it is not a
+/// second freighter.
 pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
     let d = difficulty(stage);
     let budget = budget(d);
@@ -345,11 +365,13 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
     let mut placed: Vec<Placed> = Vec::new();
     let (mut at, mut spent) = (FIRST_CUE, 0);
     let mut last_guns: Option<u32> = None;
+    let mut freighter = false;
     loop {
         let choices: Vec<&'static Block> = BLOCKS
             .iter()
             .filter(|b| b.from <= d && spent + b.cost <= budget && at + b.last() <= LAST_CUE)
             .filter(|b| !b.has_turrets() || last_guns.is_none_or(|t| at >= t + TURRET_SPACING))
+            .filter(|b| !(freighter && b.has_freighter()))
             .collect();
         let Some(&block) = choices.get(rng.usize(..choices.len().max(1))) else {
             break;
@@ -373,6 +395,7 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
         if block.has_turrets() {
             last_guns = Some(at);
         }
+        freighter |= block.has_freighter();
         spent += block.cost;
         at = (at + block.span + rng.u32(GAP_MIN..=GAP_MAX)).max(FIRST_CUE + spent * pace);
     }
