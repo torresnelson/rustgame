@@ -12,13 +12,15 @@ pixelfont.workspace = true
 sfx.workspace = true
 touch.workspace = true
 
-# The desktop draws with bevy's renderer (`display::gpu`).
+# The desktop draws with bevy's renderer (`display::gpu`). Only the pieces the
+# games use: sprites, a 2D camera and WAV sound. The `2d` preset would also
+# build text, UI, gizmos, scenes, picking, gamepads, PNG and Vorbis.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy = { workspace = true, features = [
-    "2d",
-    "bevy_state",
-    "audio",
+    "bevy_sprite_render",
+    "bevy_audio",
     "wav",
+    "multi_threaded",
     "x11",
     "wayland",
 ] }
