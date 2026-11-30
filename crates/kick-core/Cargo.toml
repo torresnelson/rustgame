@@ -1,0 +1,10 @@
+[package]
+name = "kick-core"
+description = "Kick rules: a 5-a-side indoor pitch with boards, a rolling and lofted ball, dribbling, passes, charged shots with after-touch, slide tackles, diving keepers, timed halves and computer players by level."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
