@@ -1,0 +1,19 @@
+[package]
+name = "trails"
+description = "Trails: a light-trail duel on a walled grid, against the computer or a friend."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+fastrand.workspace = true
+pixelfont.workspace = true
+sandbox-ui.workspace = true
+sfx.workspace = true
+touch.workspace = true
+trails-core.workspace = true
+
+[lints]
+workspace = true
