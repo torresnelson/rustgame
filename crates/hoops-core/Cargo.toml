@@ -1,0 +1,13 @@
+[package]
+name = "hoops-core"
+description = "Hoops rules: a 2-on-2 side-view basketball court, ball arcs off rim and board, shot odds by release timing and distance, dunks, steals, blocks, hot streaks, clocks and computer players."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true
