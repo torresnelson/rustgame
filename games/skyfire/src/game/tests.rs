@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, DART, GUNSHIP, ITEM_BOMB, PELLET, SHIP, SWEEPER, TURRET};
+use crate::sprites::{BOSS, DART, GUNSHIP, ITEM_BOMB, PELLET, POD, SHIP, SWEEPER, TURRET};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -11,9 +11,10 @@ use sandbox_ui::pixel::paint::overlaps;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::center;
+use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Bullet, Drop, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pop, RESPAWN_STEPS,
-    SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
+    BOSS_H, BOSS_W, Bullet, Drop, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Pedestal, Pickup, Pop,
+    RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -317,6 +318,20 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
         Some("SECTOR CLEAR")
     );
     assert!(game.take_sounds().contains(&"bossdown"));
+    // Then two pods; flying into one takes its item, with its banner.
+    assert_eq!(game.field.leg, Leg::Salvage);
+    while !game.field.pedestals.iter().all(Pedestal::stopped) {
+        game.step(NOTHING);
+    }
+    let pod = game.field.pedestals[0];
+    (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
+    game.step(NOTHING);
+    assert_eq!(game.field.items, [pod.item]);
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some(pod.item.info().name)
+    );
+    assert!(game.take_sounds().contains(&"item"));
     for _ in 0..skyfire_core::CLEAR_STEPS {
         game.step(NOTHING);
     }
@@ -347,6 +362,11 @@ fn layouts_fit_the_canvas_without_overlaps() {
         // A bomb button big enough to find without looking.
         let bomb = layout.buttons[1].rect;
         assert!(bomb.w >= 120 && bomb.h >= 56, "{bomb:?}");
+        // The CARGO box (where the help was) stays clear of the rest.
+        if let Some(cargo) = layout.cargo {
+            assert!(inside(cargo, layout.size), "{cargo:?}");
+            assert!(rects.iter().all(|r| !overlaps(cargo, *r)), "{cargo:?}");
+        }
         // The help lines stay on the canvas, clear of the boxes.
         let (x, y) = layout.help_pos;
         for (i, line) in layout.help.iter().enumerate() {
@@ -383,6 +403,10 @@ fn sprites_match_their_hit_boxes() {
     }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
+    assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
+    for item in Item::ALL {
+        assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));
+    }
     // A pellet is centred on its bullet and a little bigger than its
     // hit circle, so it reads.
     assert_eq!(size(&PELLET[0]), (6.0, 6.0));
@@ -424,13 +448,18 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::FIRE,
         palette::SHIELD,
         palette::BOMB_ICON,
+        palette::ITEM_BANNER,
+        palette::pod(1),
+        palette::pod(2),
+        palette::pod(3),
     ];
+    let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
         [tiles.hull, tiles.glow, palette::boss(t), palette::planet(t)]
     });
-    for colors in palettes.into_iter().chain(themed) {
+    for colors in palettes.into_iter().chain(icons).chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
@@ -567,12 +596,12 @@ fn busy(game: &mut Game) {
             count: 2,
         },
     ] {
-        field.spawn(wave, Some(Item::Shield));
+        field.spawn(wave, Some(Pickup::Shield));
     }
     for _ in 0..40 {
         field.step(NOTHING);
     }
-    for (i, item) in [Item::Spread, Item::Shield, Item::Bomb]
+    for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
         .into_iter()
         .enumerate()
     {
@@ -590,6 +619,22 @@ fn busy(game: &mut Game) {
     });
     field.ship.shield = true;
     field.ship.level = 2;
+    for item in [Item::SeekerChip, Item::HeavySlugs, Item::ShatterShells] {
+        field.take_item(item);
+    }
+    field
+        .shots
+        .push(skyfire_core::Shot::fired(&field.stats, (150.0, 200.0), 0.0));
+    for (i, item) in [Item::FusionCell, Item::NeedleRounds]
+        .into_iter()
+        .enumerate()
+    {
+        field.pedestals.push(Pedestal {
+            item,
+            x: 70.0 + 100.0 * i as f32,
+            y: 170.0,
+        });
+    }
     field.start_boss();
 }
 
@@ -631,6 +676,16 @@ fn every_screen_draws_in_both_layouts() {
         }
         game.show("WARNING".to_string());
         game.draw(&mut canvas, &layout);
+        // An item's banner, and every item held: the CARGO box or the
+        // row at the foot of the field, and the pause screen's list.
+        for item in Item::ALL {
+            game.field.take_item(item);
+        }
+        game.show(Item::SeekerChip.info().name.to_string());
+        game.draw(&mut canvas, &layout);
+        key(&mut game, Key::Pause);
+        game.draw(&mut canvas, &layout);
+        key(&mut game, Key::Pause);
         game.field.lives = 1;
         game.field.score = 123_456;
         game.field.ship.invulnerable = 0;
@@ -787,6 +842,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::BossDown,
         Sound::PlayerHit,
         Sound::ExtraLife,
+        Sound::Item,
     ];
     let played = table.map(sound_name);
     for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
@@ -824,8 +880,55 @@ fn the_sound_key_turns_sound_off_and_on() {
 }
 
 #[test]
+fn every_item_name_and_flavour_can_be_written_and_fits_the_field() {
+    for item in Item::ALL {
+        let info = item.info();
+        for (text, scale) in [(info.name, 2), (info.flavour, 1)] {
+            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+            let (w, _) = pixelfont::text_size(text, scale);
+            assert!(w <= FIELD_W as i32 - 8, "{text} is {w} px wide");
+        }
+    }
+}
+
+#[test]
+fn every_item_icon_differs() {
+    for (i, a) in Item::ALL.iter().enumerate() {
+        for b in &Item::ALL[i + 1..] {
+            assert_ne!(item_icon(*a).0, item_icon(*b).0, "{a:?} and {b:?}");
+            assert_ne!(item_icon(*a).1, item_icon(*b).1, "{a:?} and {b:?}");
+        }
+    }
+}
+
+#[test]
+fn the_items_held_show_beside_the_field_or_at_its_foot() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        let mut before = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut before, &layout);
+        game.field.take_item(Item::CoolantLoop);
+        let mut after = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut after, &layout);
+        let (rows, colors) = item_icon(Item::CoolantLoop);
+        let found = (0..layout.size.1).any(|y| {
+            (0..layout.size.0).any(|x| {
+                rows.iter().enumerate().all(|(r, row)| {
+                    row.bytes().enumerate().all(|(c, letter)| {
+                        let want = color_of(letter, &colors);
+                        want.is_none() || after.get(x + c as i32, y + r as i32) == want
+                    })
+                })
+            })
+        });
+        assert!(found, "the icon is drawn");
+        assert_ne!(before, after);
+    }
+}
+
+#[test]
 fn every_item_has_its_own_letter_and_colour() {
-    let looks = [Item::Spread, Item::Shield, Item::Bomb].map(item_look);
+    let looks = [Pickup::Spread, Pickup::Shield, Pickup::Bomb].map(item_look);
     for (i, a) in looks.iter().enumerate() {
         for b in &looks[i + 1..] {
             assert!(a.0 != b.0 && a.1 != b.1);
@@ -891,6 +994,48 @@ fn screenshots() {
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);
+        // A fallen boss's pods, then an item's banner.
+        let mut salvage = Game::new(false, 1, 0);
+        key(&mut salvage, Key::Start);
+        salvage.field.leg = Leg::Boss;
+        salvage.field.ship.invulnerable = u32::MAX;
+        salvage.field.start_boss();
+        let boss = salvage.field.boss.as_mut().unwrap();
+        boss.y = skyfire_core::BOSS_Y;
+        boss.hp = 1;
+        salvage.field.ship.x = boss.x;
+        while salvage.field.boss.is_some() {
+            salvage.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+        }
+        while !salvage.field.pedestals.iter().all(Pedestal::stopped) {
+            salvage.step(NOTHING);
+        }
+        salvage.field.ship.x = 120.0;
+        salvage.field.ship.y = 250.0;
+        shot(&salvage, "salvage");
+        let pod = salvage.field.pedestals[0];
+        (salvage.field.ship.x, salvage.field.ship.y) = (pod.x, pod.y);
+        for _ in 0..12 {
+            salvage.step(NOTHING);
+        }
+        shot(&salvage, "item");
+        for item in Item::ALL {
+            if !salvage.field.items.contains(&item) {
+                salvage.field.take_item(item);
+            }
+        }
+        for _ in 0..skyfire_core::CLEAR_STEPS + 60 {
+            salvage.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+        }
+        shot(&salvage, "armed");
+        key(&mut salvage, Key::Pause);
+        shot(&salvage, "cargo");
         game.show("WARNING".to_string());
         game.step(NOTHING);
         for _ in 0..12 {

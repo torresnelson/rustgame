@@ -7,7 +7,9 @@
 //! wider spread shot (three levels, one lost with each ship), a shield
 //! that takes one hit, and bombs that clear the bullets and hurt
 //! everything on screen. Each sector ends with a boss, a station core,
-//! and a hyperspace jump to the next; after the third they come round
+//! which leaves two item pods: fly into one to keep its item for the run
+//! (see `skyfire_core::items`). Then a hyperspace jump to the next
+//! sector; after the third they come round
 //! again, harder. Three ships and one more every 25 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!

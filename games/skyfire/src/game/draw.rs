@@ -7,19 +7,24 @@
 use super::*;
 use crate::palette::{self, Palette};
 use crate::sprites::{
-    BOMB_ICON, BOSS, DART, FLAME, GUNSHIP, HOLE, HOLES, ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD,
-    LIFE_ICON, PELLET, PORT, PORTS, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM,
-    TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
-    TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR,
-    TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT,
-    TILE_WINDOW, TURRET, Tile as Art,
+    BOMB_ICON, BOSS, DART, FLAME, GUNSHIP, HOLE, HOLES, ICON_COOLANT, ICON_FUSION, ICON_HEAVY,
+    ICON_NEEDLE, ICON_SEEKER, ICON_SHATTER, ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD, LIFE_ICON, PELLET,
+    POD, PORT, PORTS, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
+    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
+    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET,
+    Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Burst, Sprite, banner, fill, hash, logo, ring};
 use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, center, centered, draw_box, label, title};
-use skyfire_core::{BOMB_STEPS, Enemy, ITEM_SIZE, Item, Kind, MAX_LEVEL, POP_STEPS, TILE, Tile};
+use skyfire_core::items::PEDESTAL_Y;
+use skyfire_core::{
+    BOMB_STEPS, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, POP_STEPS, Pedestal, Pickup, TILE,
+    Tile,
+};
 use std::f32::consts::TAU;
 
 /// The explosions of a falling boss: offset from its centre, start step,
@@ -39,25 +44,50 @@ const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
 const SHADOW: (i32, i32) = (6, 9);
 /// A banner's band grows to the field's width over this many steps.
 const BANNER_GROW: u64 = 8;
+/// Item icons are laid out this far apart in the CARGO box, the build
+/// list and the row at the foot of an upright field.
+const ICON_PITCH: i32 = 16;
+/// The upright field's foot shows this many of the latest items.
+const STRIP_ITEMS: usize = 6;
+/// The pause screen lists at most this many items.
+const BUILD_ROWS: usize = 8;
 
 /// An item's letter and its colour.
 #[cfg(test)]
-pub fn item_look(item: Item) -> (&'static str, Rgb) {
+pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
     let (letter, palette) = match item {
-        Item::Spread => ("P", palette::ITEM_SPREAD),
-        Item::Shield => ("S", palette::ITEM_SHIELD),
-        Item::Bomb => ("B", palette::ITEM_BOMB),
+        Pickup::Spread => ("P", palette::ITEM_SPREAD),
+        Pickup::Shield => ("S", palette::ITEM_SHIELD),
+        Pickup::Bomb => ("B", palette::ITEM_BOMB),
     };
     (letter, palette[1])
 }
 
 /// An item's two frames (the outline pulses) and palette.
-pub fn item_art(item: Item) -> (&'static [[&'static str; 12]; 2], Palette) {
+pub fn item_art(item: Pickup) -> (&'static [[&'static str; 12]; 2], Palette) {
     match item {
-        Item::Spread => (&ITEM_SPREAD, palette::ITEM_SPREAD),
-        Item::Shield => (&ITEM_SHIELD, palette::ITEM_SHIELD),
-        Item::Bomb => (&ITEM_BOMB, palette::ITEM_BOMB),
+        Pickup::Spread => (&ITEM_SPREAD, palette::ITEM_SPREAD),
+        Pickup::Shield => (&ITEM_SHIELD, palette::ITEM_SHIELD),
+        Pickup::Bomb => (&ITEM_BOMB, palette::ITEM_BOMB),
     }
+}
+
+/// An item's icon and its colours.
+pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
+    match item {
+        Item::FusionCell => (&ICON_FUSION, palette::FUSION),
+        Item::CoolantLoop => (&ICON_COOLANT, palette::COOLANT),
+        Item::HeavySlugs => (&ICON_HEAVY, palette::HEAVY),
+        Item::NeedleRounds => (&ICON_NEEDLE, palette::NEEDLE),
+        Item::ShatterShells => (&ICON_SHATTER, palette::SHATTER),
+        Item::SeekerChip => (&ICON_SEEKER, palette::SEEKER),
+    }
+}
+
+/// Draw an item's icon with its top-left at `at`.
+fn draw_icon(canvas: &mut Canvas, item: Item, at: (i32, i32), area: Rect) {
+    let (rows, colors) = item_icon(item);
+    Sprite::new(rows).draw(canvas, at, &colors, area);
 }
 
 /// A station tile's art and whether it takes the glow sub-palette.
@@ -145,15 +175,39 @@ impl Game {
             };
             centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
         }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
+        match layout.cargo {
+            Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
+            _ => {
+                for (i, line) in layout.help.iter().enumerate() {
+                    let (x, y) = layout.help_pos;
+                    label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
+                }
+            }
         }
         for button in &layout.buttons {
             self.draw_button(canvas, button);
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
+    }
+
+    /// The CARGO box: every item held, in the order taken.
+    fn draw_cargo(&self, canvas: &mut Canvas, rect: Rect) {
+        draw_box(canvas, rect, Some("CARGO"));
+        if self.field.items.is_empty() {
+            let (x, y) = center(rect);
+            centered(canvas, "EMPTY", (x, y), DIM, 1);
+            return;
+        }
+        let columns = ((rect.w - 12) / ICON_PITCH) as usize;
+        for (i, &item) in self.field.items.iter().enumerate() {
+            let (column, row) = ((i % columns) as i32, (i / columns) as i32);
+            let at = (
+                rect.x + 8 + column * ICON_PITCH,
+                rect.y + 12 + row * ICON_PITCH,
+            );
+            draw_icon(canvas, item, at, rect);
+        }
     }
 
     /// Ships left as small fighters (one and a count when they do not fit).
@@ -223,17 +277,40 @@ impl Game {
             let at = layout.to_canvas((drop.x, drop.y));
             self.draw_item(canvas, area, drop.item, at);
         }
+        for pod in &field.pedestals {
+            self.draw_pedestal(canvas, layout, pod);
+        }
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
         self.draw_boss(canvas, layout);
         for shot in &field.shots {
             let (x, y) = layout.to_canvas((shot.x, shot.y));
-            // Twin bolts: white tips, gold bodies, sand tails.
-            for bolt in [x - 1, x + 1] {
-                fill(canvas, Rect::new(bolt, y - 4, 1, 2), area, palette::BOLT[2]);
-                fill(canvas, Rect::new(bolt, y - 2, 1, 4), area, palette::BOLT[1]);
-                fill(canvas, Rect::new(bolt, y + 2, 1, 2), area, palette::BOLT[0]);
+            let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
+            // Twin bolts for a plain shot, one bolt as wide as the shot
+            // otherwise: white tips, gold bodies, sand tails.
+            let bolts = if w == 2 {
+                [(x - 1, 1), (x + 1, 1)]
+            } else {
+                [(x - w / 2, w), (x, 0)]
+            };
+            let (top, end) = (y - h / 2, h / 4);
+            for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
+                let body = h - 2 * end;
+                fill(
+                    canvas,
+                    Rect::new(left, top, width, end),
+                    area,
+                    palette::BOLT[2],
+                );
+                fill(
+                    canvas,
+                    Rect::new(left, top + end, width, body),
+                    area,
+                    palette::BOLT[1],
+                );
+                let tail = Rect::new(left, top + end + body, width, end);
+                fill(canvas, tail, area, palette::BOLT[0]);
             }
         }
         self.draw_ship(canvas, layout);
@@ -385,11 +462,36 @@ impl Game {
         }
     }
 
-    fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Item, (cx, cy): (i32, i32)) {
+    fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Pickup, (cx, cy): (i32, i32)) {
         let (frames, colors) = item_art(item);
         let pulse = ((self.steps / 8) % 2) as usize;
         let half = ITEM_SIZE as i32 / 2;
         Sprite::new(&frames[pulse]).draw(canvas, (cx - half, cy - half), &colors, area);
+    }
+
+    /// An item pod: the cradle lit in its quality's colour, the item's
+    /// icon bobbing in it, and a hint once the pods have come to rest.
+    fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas((pod.x, pod.y));
+        let colors = palette::pod(pod.item.info().quality);
+        Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
+        let bob = ((self.steps / 16) % 2) as i32;
+        draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
+        let field = &self.field;
+        let resting = field.pedestals.iter().all(Pedestal::stopped);
+        if field.leg == Leg::Salvage && resting && pod == &field.pedestals[0] {
+            let text = if field.pedestals.len() == 1 {
+                "TAKE IT"
+            } else {
+                "TAKE ONE"
+            };
+            if (self.steps / 20) % 3 != 2 {
+                let middle = area.x + area.w / 2;
+                let below = area.y + PEDESTAL_Y as i32 + 20;
+                centered(canvas, text, (middle, below), GOLD, 1);
+            }
+        }
     }
 
     fn draw_ship(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -451,6 +553,15 @@ impl Game {
         if self.field.ship.shield {
             label(canvas, "SHIELD", (area.x + 50, bottom), master::SKY, 1);
         }
+        if layout.cargo.is_none() {
+            // No room beside the field: the latest items at its foot.
+            let items = &self.field.items;
+            let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
+            for (i, &item) in latest.iter().enumerate() {
+                let at = (area.x + 92 + i as i32 * (ICON_PITCH - 3), bottom - 4);
+                draw_icon(canvas, item, at, area);
+            }
+        }
         if !self.sound_on {
             label(canvas, "SOUND OFF", (area.x + area.w - 58, bottom), DIM, 1);
         }
@@ -490,6 +601,26 @@ impl Game {
             let y = rect.y + 23 + i as i32 * 26;
             centered(canvas, text, (middle, y), color, 2);
         }
+        if self.phase == Phase::Paused {
+            self.draw_build(canvas, area);
+        }
+    }
+
+    /// The pause screen's list of the items held, icon and name.
+    fn draw_build(&self, canvas: &mut Canvas, area: Rect) {
+        let items = &self.field.items;
+        if items.is_empty() {
+            return;
+        }
+        let rows = items.len().min(BUILD_ROWS);
+        let height = 18 + rows as i32 * ICON_PITCH;
+        let rect = Rect::new(area.x + 16, area.y + 150, area.w - 32, height);
+        draw_box(canvas, rect, Some("CARGO"));
+        for (i, &item) in items.iter().take(BUILD_ROWS).enumerate() {
+            let y = rect.y + 12 + i as i32 * ICON_PITCH;
+            draw_icon(canvas, item, (rect.x + 10, y), area);
+            label(canvas, item.info().name, (rect.x + 28, y + 3), WHITE, 1);
+        }
     }
 
     /// A banner on a band across the field: in the sector's hull colours
@@ -498,7 +629,8 @@ impl Game {
     fn draw_banner(&self, canvas: &mut Canvas, area: Rect, text: &str, age: u64) {
         let warning = text == "WARNING";
         let sector = text.starts_with("SECTOR ") && text != "SECTOR CLEAR";
-        let height = if sector { 36 } else { 26 };
+        let item = Item::ALL.into_iter().find(|i| i.info().name == text);
+        let height = if sector || item.is_some() { 36 } else { 26 };
         let (band, open) = banner::opening(area, area.y + 96, height, age, BANNER_GROW);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
@@ -506,6 +638,8 @@ impl Game {
             let stripes = Some((master::BLACK, self.steps as i32 / 2));
             let colors = [master::MAROON, hull[1], master::RED];
             banner::plate(canvas, band, colors, stripes, area);
+        } else if item.is_some() {
+            banner::plate(canvas, band, palette::ITEM_BANNER, None, area);
         } else {
             banner::plate(canvas, band, hull, None, area);
         }
@@ -517,6 +651,10 @@ impl Game {
         if sector {
             let name = self.field.theme().name();
             centered(canvas, name, (middle, band.y + 28), hull[2], 1);
+        }
+        if let Some(item) = item {
+            let flavour = item.info().flavour;
+            centered(canvas, flavour, (middle, band.y + 28), WHITE, 1);
         }
     }
 
@@ -559,9 +697,9 @@ impl Game {
         label(canvas, "GOLD ONES DROP", (x + 22, y + 3), WHITE, 1);
         y += 22;
         for (item, text) in [
-            (Item::Spread, "WIDER SHOT"),
-            (Item::Shield, "TAKES A HIT"),
-            (Item::Bomb, "ONE MORE BOMB"),
+            (Pickup::Spread, "WIDER SHOT"),
+            (Pickup::Shield, "TAKES A HIT"),
+            (Pickup::Bomb, "ONE MORE BOMB"),
         ] {
             let half = ITEM_SIZE as i32 / 2;
             self.draw_item(canvas, area, item, (x + half, y + half));
@@ -595,7 +733,11 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
         ("LIFE_ICON", vec![&LIFE_ICON[..]]),
         ("BOMB_ICON", vec![&BOMB_ICON[..]]),
+        ("POD", vec![&POD[..]]),
     ];
+    for item in Item::ALL {
+        all.push(("icon", vec![&item_icon(item).0[..]]));
+    }
     for kind in [Kind::Dart, Kind::Sweeper, Kind::Gunship, Kind::Turret] {
         all.push(("enemy", enemy_art(kind).0));
     }
