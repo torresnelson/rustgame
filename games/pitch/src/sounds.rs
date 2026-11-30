@@ -175,6 +175,19 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (784.0, 784.0), 0.12, (0.3, 0.0)),
             ]),
         ),
+        // A bright coin chime, two notes up: a rating bought.
+        (
+            "cash",
+            render(&[
+                note(Wave::Triangle, (988.0, 988.0), 0.05, (0.3, 0.3)),
+                note(Wave::Triangle, (1319.0, 1319.0), 0.14, (0.3, 0.0)),
+            ]),
+        ),
+        // A low buzz: not enough cash, or the name will not do.
+        (
+            "nope",
+            render(&[note(PULSE, (147.0, 131.0), 0.12, (0.25, 0.0))]),
+        ),
         // A menu click.
         (
             "click",

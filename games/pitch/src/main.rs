@@ -1,29 +1,36 @@
-//! Pitch: arcade baseball between two of 15 original teams, three
-//! innings a game. Pitch from behind the mound (pick a fastball, curve
-//! or change-up and a spot, then steer it with aftertouch), bat (move in
-//! the box and time the swing), field (the fielder nearest the ball is
-//! yours; throw to a base by direction) and run the bases (runners go on
-//! their own; send them or steal). A quick game against any team, or a
-//! season: one game against each other team, playoffs for the top four
-//! and a best-of-three final series.
+//! Pitch: arcade baseball between 15 original teams and up to four of
+//! your own, 3, 5 or 9 innings a game. Pitch from behind the mound (pick
+//! a fastball, curve or change-up and a spot, then steer it with
+//! aftertouch), bat (move in the box and time the swing), field (the
+//! fielder nearest the ball is yours; throw to a base by direction) and
+//! run the bases (runners go on their own; send them, call them back or
+//! steal). Every player has ratings; pitchers tire. A quick game against
+//! any team, a season (one game against each other team, playoffs for
+//! the top four and a best-of-three final series), or a league of up to
+//! six clubs, each yours or the computer's.
 //!
-//! On the ready screen 1 or 2 pick a quick game or the season,
-//! left/right your team, up/down the computer's (quick game), N starts a
-//! new season, enter or space plays. In a game the arrows or WASD are
-//! the stick: aim the pitch, then steer it in the air; move the batter;
-//! run your fielder and point the throw (right first, up second, left
-//! third, down home). Z, J or space is A: pitch, swing, throw. X, K or
-//! shift is B: next pitch type, send the runners (or call a steal before
-//! the pitch), throw. 1, 2 and 3 pick the fastball, curve and change-up.
-//! P pauses and goes on, q goes back to the ready screen from a pause, m
-//! turns the sound on or off, esc quits on the desktop and pauses in the
-//! browser. On a touch screen a virtual thumbstick appears where the
-//! thumb lands, and the A and B buttons sit under the other thumb. A
-//! window (or phone) taller than wide gets the portrait layout;
-//! `--portrait` opens one. The game runs at 60 steps per second
-//! whatever the screen's frame rate. The season in progress and the best
-//! season record are kept in the browser's local storage, or in the
-//! user's data folder on desktop. Sound effects are made in code
+//! On the ready screen 1, 2 or 3 pick a quick game, the season or the
+//! league, left/right your team, up/down the computer's (quick game), N
+//! starts a new season or league, T opens your teams, I changes the
+//! innings, enter or space plays. In a game the arrows or WASD are the
+//! stick: aim the pitch, then steer it in the air; move the batter; run
+//! your fielder and point the throw (right first, up second, left third,
+//! down home). Z, J or space is A: pitch, swing, throw; with the ball in
+//! play while batting it calls the runners back. X, K or shift is B:
+//! next pitch type, send the runners (or call a steal before the pitch),
+//! throw. 1, 2 and 3 pick the fastball, curve and change-up. L (or the
+//! SUB button) opens the bullpen or the bench between batters. On menu
+//! screens the arrows move, A or enter picks, B, q or esc goes back, and
+//! backspace or B deletes a letter in the letter picker. P pauses and
+//! goes on, q goes back to the ready screen from a pause, m turns the
+//! sound on or off, esc quits on the desktop and pauses in the browser.
+//! On a touch screen a virtual thumbstick appears where the thumb lands,
+//! and the A and B buttons sit under the other thumb. A window (or
+//! phone) taller than wide gets the portrait layout; `--portrait` opens
+//! one. The game runs at 60 steps per second whatever the screen's frame
+//! rate. The season and league in progress, your teams, the innings and
+//! the best season record are kept in the browser's local storage, or in
+//! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`).
 
 mod game;
@@ -32,7 +39,10 @@ mod sounds;
 mod sprites;
 
 use bevy::prelude::*;
-use game::{Event, Game, Key, Keys, Layout, Outcome, STORAGE_BEST, STORAGE_SEASON};
+use game::{
+    Event, Game, Key, Keys, Layout, Outcome, STORAGE_BEST, STORAGE_LEAGUE, STORAGE_OPTIONS,
+    STORAGE_SEASON, STORAGE_TEAMS,
+};
 use sandbox_ui::audio::Audio;
 use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
 
@@ -58,6 +68,10 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::KeyM => Some(Key::Sound),
         KeyCode::KeyQ => Some(Key::Menu),
         KeyCode::KeyN => Some(Key::New),
+        KeyCode::KeyT => Some(Key::Teams),
+        KeyCode::KeyI => Some(Key::Innings),
+        KeyCode::KeyL => Some(Key::Lineup),
+        KeyCode::Backspace => Some(Key::Back),
         KeyCode::Escape => Some(Key::Escape),
         KeyCode::Digit1 | KeyCode::Numpad1 => Some(Key::One),
         KeyCode::Digit2 | KeyCode::Numpad2 => Some(Key::Two),
@@ -84,12 +98,18 @@ fn held_keys(keys: &ButtonInput<KeyCode>) -> Keys {
 fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
+    let load = sandbox_ui::storage::load_text;
     let pitch = Pitch {
         game: Game::new(
             web,
             sandbox_ui::clock::seed(),
             sandbox_ui::storage::load_best(STORAGE_BEST),
-            sandbox_ui::storage::load_text(STORAGE_SEASON),
+            load(STORAGE_SEASON),
+        )
+        .with_saves(
+            load(STORAGE_TEAMS),
+            load(STORAGE_LEAGUE),
+            load(STORAGE_OPTIONS),
         ),
         landscape: game::landscape(),
         portrait: game::portrait(),
@@ -186,13 +206,21 @@ fn play(
     game.draw(&mut pixel.canvas, layout);
 }
 
-/// Keep the best record and the season in progress.
+/// Keep the best record, the season and league in progress, the custom
+/// teams and the options.
 fn save(game: &Game) {
     if let Err(error) = sandbox_ui::storage::save_best(STORAGE_BEST, game.best) {
         warn!("could not save the best record: {error}");
     }
-    if let Err(error) = sandbox_ui::storage::save_text(STORAGE_SEASON, &game.season_text()) {
-        warn!("could not save the season: {error}");
+    for (key, text) in [
+        (STORAGE_SEASON, game.season_text()),
+        (STORAGE_TEAMS, game.teams_text()),
+        (STORAGE_LEAGUE, game.league_text()),
+        (STORAGE_OPTIONS, game.options_text()),
+    ] {
+        if let Err(error) = sandbox_ui::storage::save_text(key, &text) {
+            warn!("could not save {key}: {error}");
+        }
     }
 }
 
@@ -210,6 +238,10 @@ mod tests {
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyQ), Some(Key::Menu));
         assert_eq!(key_for(KeyCode::KeyN), Some(Key::New));
+        assert_eq!(key_for(KeyCode::KeyT), Some(Key::Teams));
+        assert_eq!(key_for(KeyCode::KeyI), Some(Key::Innings));
+        assert_eq!(key_for(KeyCode::KeyL), Some(Key::Lineup));
+        assert_eq!(key_for(KeyCode::Backspace), Some(Key::Back));
         assert_eq!(key_for(KeyCode::Digit3), Some(Key::Three));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyY), None);
