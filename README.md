@@ -108,6 +108,16 @@ https://torresnelson.github.io/rustgame/
   sectors loop, harder each time up to a cap. Three ships, one more every
   25 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
+- **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
+  never stop and leave solid trails of light; turn a quarter turn to box
+  the other rider in, because whoever hits a wall, a trail or the other
+  bike loses the round (both at once is a draw). The riders speed up
+  during a round and each has a short boost that recharges. First to five
+  rounds wins, against the computer (easy, medium or hard; it looks ahead
+  for the most room) or a friend on the same device, with the longest
+  streak of rounds won against the computer kept as the best, and 8-bit
+  sound. Glowing blue and amber trails with white-hot ends on a dark
+  circuit-grid floor.
 
 Game of Life, Tetris and Sand Simulator are ports of the Python/pygame
 versions in [torresnelson/pygame](https://github.com/torresnelson/pygame)
@@ -122,12 +132,12 @@ Lights (plan: `plans/claude/lights.md`), Runner (plan:
 `plans/claude/runner.md`), Hopper (plan: `plans/claude/hopper.md`),
 Flap (plan: `plans/claude/flap.md`), Arena (plan:
 `plans/claude/arena.md`), Defend (plan: `plans/claude/defend.md`),
-Dive (plan: `plans/claude/dive.md`) and Skyfire (plan:
-`plans/claude/skyfire.md`) are new to this repository, with their own
+Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
+`plans/claude/skyfire.md`) and Trails (plan: `plans/claude/trails.md`) are new to this repository, with their own
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
-Four in a Row) like Tetris keeps its table.
+Four in a Row, the longest streak of rounds won for Trails) like Tetris keeps its table.
 
 ## Controls
 
@@ -272,6 +282,20 @@ Four in a Row) like Tetris keeps its table.
   and fires while the finger is down; BOMB drops a bomb (upright it sits
   under the field, sideways right of it). A left click and drag works the
   same. Upright is the natural way to hold it.
+- Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,
+  HARD or 2 PLAYERS, and enter, space or p starts (a tap on a mode starts
+  it). Alone, the arrows or WASD turn and space or either shift boosts;
+  with two players, player one turns with WASD and boosts with left
+  shift, player two turns with the arrows and boosts with right shift or
+  enter. P pauses and goes on, m turns the sound off and on, esc quits on
+  the desktop (keeping a new best) and in the browser pauses (and from
+  the pause or match over screen goes back to the menu). On a phone swipe
+  to turn your rider towards the swipe (a swipe straight back is
+  ignored) and hold a finger still to boost; with two players each finger
+  steers the rider of the half of the screen it landed in, both at once.
+  Upright, the board is turned with player one at the bottom and player
+  two at the top, whose score, boost meter and pause button are drawn
+  upside down for them.
 
 In every game but Pong, a phone held upright gets a portrait layout with
 bigger buttons, and the game follows the phone when it is turned; on the
@@ -306,6 +330,7 @@ crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
+crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
 crates/sfx           8-bit sound effects synthesised in code
 crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
                      saves, 8-bit widgets, pixel-art toolkit, sound playback
@@ -348,7 +373,7 @@ target) and the browser build tools:
                                      # pinball, rocks, crates, four-in-a-row,
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, defend, dive,
-                                     # skyfire
+                                     # skyfire, trails
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
