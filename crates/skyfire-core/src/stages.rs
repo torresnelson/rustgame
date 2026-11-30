@@ -3,7 +3,7 @@
 //! waves, then its boss; after the last script the first comes round
 //! again, harder.
 
-use crate::Item::{self, Bomb, Shield, Spread};
+use crate::Pickup::{self, Bomb, Shield, Spread};
 
 /// A group of enemies that comes in together.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,10 +28,10 @@ pub enum Wave {
 pub struct Cue {
     pub at: u32,
     pub wave: Wave,
-    pub drop: Option<Item>,
+    pub drop: Option<Pickup>,
 }
 
-const fn cue(at: u32, wave: Wave, drop: Option<Item>) -> Cue {
+const fn cue(at: u32, wave: Wave, drop: Option<Pickup>) -> Cue {
     Cue { at, wave, drop }
 }
 

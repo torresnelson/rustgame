@@ -451,6 +451,131 @@ pub const BOMB_ICON: [&str; 7] = [
     ".aaaaa.",
 ];
 
+/// An item pod left by a fallen boss: an open cradle the item floats in,
+/// with lights along its keel (`c`, in the colour of the item's quality).
+#[rustfmt::skip]
+pub const POD: [&str; 16] = [
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cb............ba",
+    "cbb..........bba",
+    "cbbbbbbbbbbbbbba",
+    "abbbbbbbbbbbbbba",
+    ".bcbbcbbcbbcbba.",
+    "..abbbbbbbbbba..",
+    "...aaaaaaaaaa...",
+    "......abba......",
+];
+
+/// The item icons (on their pods, in the CARGO box and the build lists).
+/// A power cell with a spark down it.
+#[rustfmt::skip]
+pub const ICON_FUSION: [&str; 12] = [
+    "....cccc....",
+    "...cbbbba...",
+    "..cbbbbbba..",
+    "..cbbcbbba..",
+    "..cbccbbba..",
+    "..cbbccbba..",
+    "..cbbbccba..",
+    "..cbbcbbba..",
+    "..cbbbbbba..",
+    "..cbbbbbba..",
+    "...abbbba...",
+    "....aaaa....",
+];
+
+/// A loop of cooling pipe.
+#[rustfmt::skip]
+pub const ICON_COOLANT: [&str; 12] = [
+    "...cccccc...",
+    "..cbbbbbba..",
+    ".cba....aba.",
+    "cba......aba",
+    "cb........ba",
+    "cb........ba",
+    "cb........ba",
+    "cb........ba",
+    "cbc......aba",
+    ".cbc....aba.",
+    "..abbbbbba..",
+    "...aaaaaa...",
+];
+
+/// One big round-nosed slug.
+#[rustfmt::skip]
+pub const ICON_HEAVY: [&str; 12] = [
+    ".....cc.....",
+    "....cbba....",
+    "...cbbbba...",
+    "...cbbbba...",
+    "..cbbbbbba..",
+    "..cbbbbbba..",
+    "..cbbbbbba..",
+    "..cbbbbbba..",
+    "..cbbbbbba..",
+    "..aaaaaaaa..",
+    "..cbbbbbba..",
+    "..aaaaaaaa..",
+];
+
+/// Three thin needles.
+#[rustfmt::skip]
+pub const ICON_NEEDLE: [&str; 12] = [
+    "..c...c...c.",
+    "..c...c...c.",
+    ".cb..cb..cb.",
+    ".cb..cb..cb.",
+    ".cb..cb..cb.",
+    ".cb..cb..cb.",
+    ".cb..cb..cb.",
+    ".cb..cb..cb.",
+    ".ab..ab..ab.",
+    ".ab..ab..ab.",
+    ".aa..aa..aa.",
+    "............",
+];
+
+/// A shell bursting into shards.
+#[rustfmt::skip]
+pub const ICON_SHATTER: [&str; 12] = [
+    "c....c....c.",
+    ".c...c...c..",
+    "..c..b..c...",
+    "............",
+    "....cbba....",
+    "...cbbbba...",
+    "cb.cbbbba.ba",
+    "...cbbbba...",
+    "....abba....",
+    "............",
+    "..a..b..a...",
+    ".a...a...a..",
+];
+
+/// A guidance chip with a target eye.
+#[rustfmt::skip]
+pub const ICON_SEEKER: [&str; 12] = [
+    "..b..b..b...",
+    ".cccccccccb.",
+    ".cbbbbbbbba.",
+    "bcbbcccbbbab",
+    ".cbcbaacbba.",
+    "bcbcaaacbbab",
+    ".cbcbaacbba.",
+    "bcbbcccbbbab",
+    ".cbbbbbbbba.",
+    ".abbbbbbbba.",
+    ".aaaaaaaaaa.",
+    "..b..b..b...",
+];
+
 /// Where the boss's gun ports are, from its top-left.
 pub const PORTS: [(i32, i32); 8] = [
     (12, 20),

@@ -30,6 +30,28 @@ pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
 pub const BOMB_ICON: Palette = [RUST, GOLD, WHITE];
 
+/// The item icons: each item keeps its own colours everywhere.
+pub const FUSION: Palette = [UMBER, GOLD, CREAM];
+pub const COOLANT: Palette = [NAVY, AZURE, ICE];
+pub const HEAVY: Palette = [SLATE, GREY, SILVER];
+pub const NEEDLE: Palette = [FOREST, LEAF, LIME];
+pub const SHATTER: Palette = [MAROON, SCARLET, SALMON];
+pub const SEEKER: Palette = [PURPLE, MAGENTA, ORCHID];
+
+/// An item pod by its item's quality (1 to 3): grey hull, its lights
+/// blue, gold or red.
+pub fn pod(quality: u8) -> Palette {
+    let light = match quality {
+        0 | 1 => SKY,
+        2 => GOLD,
+        _ => SALMON,
+    };
+    [SLATE, GREY, light]
+}
+
+/// The band behind an item's name when it is taken.
+pub const ITEM_BANNER: Palette = [MIDNIGHT, INDIGO, LAVENDER];
+
 /// A station's tile palette: the hull's colours and the glow of its
 /// windows and lights, each a sub-palette of three.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
