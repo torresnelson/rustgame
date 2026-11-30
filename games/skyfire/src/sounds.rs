@@ -138,6 +138,31 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "start",
             tune(PULSE, &[392.0, 523.0, 659.0, 784.0], 0.06, 0.3),
         ),
+        // The route cards open: a soft chime of two triangle notes.
+        (
+            "route",
+            render(&[
+                note(Wave::Triangle, (659.0, 659.0), 0.08, (0.35, 0.35)),
+                note(Wave::Triangle, (988.0, 988.0), 0.18, (0.35, 0.0)),
+            ]),
+        ),
+        // A card is taken: one thin blip sliding up.
+        (
+            "pick",
+            render(&[note(THIN, (880.0, 1760.0), 0.07, (0.25, 0.0))]),
+        ),
+        // The run is won: a long pulse fanfare, held at the top.
+        (
+            "victory",
+            render(&[
+                note(PULSE, (523.0, 523.0), 0.1, (0.3, 0.3)),
+                note(PULSE, (659.0, 659.0), 0.1, (0.3, 0.3)),
+                note(PULSE, (784.0, 784.0), 0.1, (0.3, 0.3)),
+                note(PULSE, (1047.0, 1047.0), 0.15, (0.32, 0.32)),
+                note(PULSE, (784.0, 784.0), 0.08, (0.3, 0.3)),
+                note(PULSE, (1047.0, 1047.0), 0.35, (0.35, 0.0)),
+            ]),
+        ),
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),

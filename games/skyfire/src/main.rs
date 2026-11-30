@@ -17,17 +17,23 @@
 //! active, which kills charge and a full charge fires (a pulse that wipes
 //! bullets, a time dilator, a lance beam, a decoy, a fan of missiles).
 //! Shot-down enemies sometimes drop scrap, counted apart from the score;
-//! a cargo freighter in some sectors drops scrap and an item pod. Then a
-//! hyperspace jump to the next
-//! sector; after the third they come round
-//! again, harder. Three ships and one more every 25 000 points. The art
+//! a cargo freighter in some sectors drops scrap and an item pod. Then the
+//! route: pick the next sector from two cards (a fight, a harder one, a
+//! nest of elites, or a dock with no enemies: treasure, a shop that sells
+//! for scrap, a derelict with cursed items, a repair yard), and a
+//! hyperspace jump there. A run is eight sectors; the eighth is the final
+//! against the boss kind the route shows, and its fall wins the run.
+//! Three ships and one more every 25 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
 //! drops a bomb, L or E fires the charged active; enter (or space)
 //! starts, p pauses and goes on (and starts
 //! from the ready screen), m turns the sound on or off, esc quits on the
-//! desktop (keeping a new best) and pauses in the browser. On a touch
+//! desktop (keeping a new best) and pauses in the browser. On the route
+//! screen left and right (arrows, A, D) pick a card and fire or enter
+//! takes it; a tap on a card takes it. At a dock, fly into a pod to take
+//! it, or into the exit beacon to leave. On a touch
 //! screen drag anywhere to fly: the ship follows the finger's motion and
 //! keeps its distance from it, so the finger never covers it, and fires
 //! while the finger is down; the BOMB button drops a bomb and the ACTIVE
@@ -79,8 +85,8 @@ struct Input<'w> {
     time: Res<'w, Time>,
 }
 
-/// The game key a pressed key stands for, if any (moving is held, not
-/// pressed).
+/// The game key a pressed key stands for, if any (moving is held; left
+/// and right also pick route cards when pressed).
 fn key_for(code: KeyCode) -> Option<Key> {
     if FIRE_KEYS.contains(&code) {
         return Some(Key::Fire);
@@ -92,6 +98,9 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
+        // Also held to move; the press picks a route card.
+        KeyCode::ArrowLeft | KeyCode::KeyA => Some(Key::Left),
+        KeyCode::ArrowRight | KeyCode::KeyD => Some(Key::Right),
         _ => None,
     }
 }
@@ -229,9 +238,13 @@ mod tests {
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
-        // Moving is held, not pressed.
+        // Left and right pick route cards; moving up and down is held only.
+        assert_eq!(key_for(KeyCode::ArrowLeft), Some(Key::Left));
+        assert_eq!(key_for(KeyCode::KeyA), Some(Key::Left));
+        assert_eq!(key_for(KeyCode::ArrowRight), Some(Key::Right));
+        assert_eq!(key_for(KeyCode::KeyD), Some(Key::Right));
         assert_eq!(key_for(KeyCode::KeyW), None);
-        assert_eq!(key_for(KeyCode::ArrowLeft), None);
+        assert_eq!(key_for(KeyCode::ArrowDown), None);
     }
 
     #[test]

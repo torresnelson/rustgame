@@ -3,12 +3,17 @@
 //! ([`ShotMods`]); the behaviours ride on every shot, fragments included,
 //! so they combine on their own (seeking shots that shatter throw seeking
 //! shards). The fighter holds one active at a time ([`Slot::Active`]):
-//! kills charge it, and a full charge fires it. Items come from pools
-//! ([`Pool`]), drawn with the run's own loot generator so the offers
-//! depend on the seed alone, and never twice in a run. Scrap drops are
-//! rolled without a generator ([`scrap_roll`]), so they shift nothing.
+//! kills charge it, and a full charge fires it. Curses ([`Slot::Curse`])
+//! are passives with a price, found on derelicts. Services (a repair
+//! dock's refits, [`Slot::Service`]) are used at once and never held.
+//! Items come from pools ([`Pool`]), drawn with the run's own loot
+//! generator so the offers depend on the seed alone, and never twice in a
+//! run. Scrap drops are rolled without a generator ([`scrap_roll`]), so
+//! they shift nothing.
 
-use crate::{DRAG_SPEED, FIRE_COOLDOWN, HP_UNIT, SHIP_HIT, SHIP_SPEED, SHOT_H, SHOT_SPEED, SHOT_W};
+use crate::{
+    DRAG_SPEED, FIRE_COOLDOWN, HP_UNIT, MAX_BOMBS, SHIP_HIT, SHIP_SPEED, SHOT_H, SHOT_SPEED, SHOT_W,
+};
 use fastrand::Rng;
 
 /// Mixed into the run's seed for the loot generator, so item offers do
@@ -52,8 +57,21 @@ pub const CHARGE_GAIN_MAX: u32 = 2;
 pub const GRACE_MAX: u32 = 120;
 /// Extra scrap chances at most (each adds the plain chance once more).
 pub const SCRAP_BONUS_MAX: u32 = 1;
+/// GLASS REACTOR's damage factor.
+pub const GLASS_DAMAGE_MUL: f32 = 2.0;
+/// HOT CORE's factor on enemy bullet speed, and the most any items make
+/// it: `BULLET_SPEED_MAX * 1.15 = 3.22` px per step, still well under the
+/// contact distance per part (`per_part_motion`).
+pub const HOT_BULLET_MUL: f32 = 1.15;
+pub const BULLET_MUL_MAX: f32 = 1.15;
+/// BLACK MARKET: scrap per drop, the bombs the ship can carry, and the
+/// shop prices as a fraction (`MARKET_PRICE.0 / MARKET_PRICE.1`).
+pub const MARKET_SCRAP: u32 = 2;
+pub const MARKET_BOMBS: u32 = 2;
+pub const MARKET_PRICE: (u32, u32) = (3, 5);
 
-/// The items: passives first, then the actives, then more passives.
+/// The items: passives first, then the actives, more passives, the
+/// curses and the services.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Item {
     /// More damage.
@@ -106,6 +124,16 @@ pub enum Item {
     SpareParts,
     /// Pulls drops in to the ship.
     ScrapMagnet,
+    /// Curse: double damage, but the ship can never hold a shield.
+    GlassReactor,
+    /// Curse: a faster gun, but faster enemy bullets.
+    HotCore,
+    /// Curse: double scrap and cheap shops, but only two bombs.
+    BlackMarket,
+    /// Service: the shield back on.
+    ShieldRefit,
+    /// Service: bombs back up to `START_BOMBS`.
+    BombRefill,
 }
 
 /// Where an item can come from.
@@ -113,8 +141,14 @@ pub enum Item {
 pub enum Pool {
     /// The pair left behind by a fallen boss.
     Boss,
-    /// The pod a shot-down freighter drops.
+    /// The pod a shot-down freighter drops, and a treasure dock's pair.
     Cargo,
+    /// A shop dock's shelves: the plain and good passives and the actives.
+    Shop,
+    /// A derelict's curses.
+    Derelict,
+    /// A repair dock's services.
+    Repair,
 }
 
 /// How an item is held.
@@ -125,9 +159,9 @@ pub enum Slot {
     /// The one active held ([`crate::Field::active`]), fired once kills
     /// have charged it this much.
     Active { charge: u32 },
-    /// A passive with a price (none yet).
+    /// A passive with a price, kept like one.
     Curse,
-    /// Used at once, never held (none yet).
+    /// Used at once, never held and never marked seen.
     Service,
 }
 
@@ -149,7 +183,7 @@ pub const NAME_MAX: usize = 14;
 pub const FLAVOUR_MAX: usize = 34;
 
 impl Item {
-    pub const ALL: [Item; 25] = [
+    pub const ALL: [Item; 30] = [
         Item::FusionCell,
         Item::CoolantLoop,
         Item::HeavySlugs,
@@ -175,6 +209,11 @@ impl Item {
         Item::SalvageRig,
         Item::SpareParts,
         Item::ScrapMagnet,
+        Item::GlassReactor,
+        Item::HotCore,
+        Item::BlackMarket,
+        Item::ShieldRefit,
+        Item::BombRefill,
     ];
     /// The items kept for the run.
     pub const PASSIVES: [Item; 20] = [
@@ -207,6 +246,10 @@ impl Item {
         Item::Decoy,
         Item::MissileRack,
     ];
+    /// The passives with a price, found on derelicts.
+    pub const CURSES: [Item; 3] = [Item::GlassReactor, Item::HotCore, Item::BlackMarket];
+    /// The services, never held and never marked seen.
+    pub const SERVICES: [Item; 2] = [Item::ShieldRefit, Item::BombRefill];
 
     pub fn info(self) -> ItemInfo {
         let (name, flavour, quality) = match self {
@@ -235,19 +278,29 @@ impl Item {
             Item::SalvageRig => ("SALVAGE RIG", "MORE SCRAP FROM KILLS", 1),
             Item::SpareParts => ("SPARE PARTS", "TWO BOMBS AND A SHIELD", 1),
             Item::ScrapMagnet => ("SCRAP MAGNET", "PULLS DROPS IN TO THE SHIP", 1),
+            Item::GlassReactor => ("GLASS REACTOR", "DOUBLE DAMAGE. NO SHIELD EVER", 3),
+            Item::HotCore => ("HOT CORE", "FASTER GUN. FASTER BULLETS", 3),
+            Item::BlackMarket => ("BLACK MARKET", "DOUBLE SCRAP. ONLY TWO BOMBS", 3),
+            Item::ShieldRefit => ("SHIELD REFIT", "A FRESH SHIELD", 1),
+            Item::BombRefill => ("BOMB REFILL", "BOMB BAY RESTOCKED", 1),
         };
         let slot = match self {
             Item::PulseWave => Slot::Active { charge: 6 },
             Item::Dilator | Item::Decoy => Slot::Active { charge: 10 },
             Item::Lance => Slot::Active { charge: 8 },
             Item::MissileRack => Slot::Active { charge: 5 },
+            Item::GlassReactor | Item::HotCore | Item::BlackMarket => Slot::Curse,
+            Item::ShieldRefit | Item::BombRefill => Slot::Service,
             _ => Slot::Passive,
         };
-        // Actives and the plainer passives come in cargo too; the rare
-        // passives only from a boss.
+        // Actives and the plainer passives come in cargo and shops too;
+        // the rare passives only from a boss; curses only on derelicts and
+        // services only at repair docks.
         let pools: &'static [Pool] = match slot {
+            Slot::Curse => &[Pool::Derelict],
+            Slot::Service => &[Pool::Repair],
             Slot::Passive if quality >= 3 => &[Pool::Boss],
-            _ => &[Pool::Boss, Pool::Cargo],
+            _ => &[Pool::Boss, Pool::Cargo, Pool::Shop],
         };
         ItemInfo {
             name,
@@ -256,6 +309,11 @@ impl Item {
             pools,
             slot,
         }
+    }
+
+    /// A service, used at once rather than held.
+    pub fn is_service(self) -> bool {
+        self.info().slot == Slot::Service
     }
 
     /// Its bit in a set of items (`Field::seen`).
@@ -338,7 +396,23 @@ impl Item {
                 magnet: true,
                 ..none
             },
+            Item::GlassReactor => Change {
+                damage_mul: GLASS_DAMAGE_MUL,
+                no_shield: true,
+                ..none
+            },
+            Item::HotCore => Change {
+                cooldown: -2,
+                bullet_mul: HOT_BULLET_MUL,
+                ..none
+            },
+            Item::BlackMarket => Change {
+                market: true,
+                ..none
+            },
             Item::SpareParts
+            | Item::ShieldRefit
+            | Item::BombRefill
             | Item::PulseWave
             | Item::Dilator
             | Item::Lance
@@ -374,6 +448,9 @@ struct Change {
     magnet: bool,
     mantle: bool,
     plating: bool,
+    no_shield: bool,
+    bullet_mul: f32,
+    market: bool,
 }
 
 impl Default for Change {
@@ -402,6 +479,9 @@ impl Default for Change {
             magnet: false,
             mantle: false,
             plating: false,
+            no_shield: false,
+            bullet_mul: 1.0,
+            market: false,
         }
     }
 }
@@ -456,6 +536,16 @@ pub struct Stats {
     pub mantle: bool,
     /// A free pulse when the ship is hit.
     pub plating: bool,
+    /// The ship can never hold a shield (GLASS REACTOR).
+    pub no_shield: bool,
+    /// Enemy bullets' speed factor (HOT CORE), at most `BULLET_MUL_MAX`.
+    pub bullet_mul: f32,
+    /// Scrap each scrap drop gives (BLACK MARKET doubles it).
+    pub scrap_per_drop: u32,
+    /// Shop prices cut (BLACK MARKET).
+    pub market: bool,
+    /// The most bombs the ship can carry.
+    pub bombs_max: u32,
 }
 
 impl Default for Stats {
@@ -495,11 +585,14 @@ impl Stats {
             sum.magnet |= change.magnet;
             sum.mantle |= change.mantle;
             sum.plating |= change.plating;
+            sum.no_shield |= change.no_shield;
+            sum.market |= change.market;
         }
         for change in items.iter().map(|item| item.change()) {
             sum.damage_mul *= change.damage_mul;
             sum.shot_w_mul *= change.shot_w_mul;
             sum.shot_h_mul *= change.shot_h_mul;
+            sum.bullet_mul *= change.bullet_mul;
         }
         let damage = (SHOT_DAMAGE as f32 + sum.damage) * sum.damage_mul;
         Self {
@@ -527,6 +620,11 @@ impl Stats {
             magnet: sum.magnet,
             mantle: sum.mantle,
             plating: sum.plating,
+            no_shield: sum.no_shield,
+            bullet_mul: sum.bullet_mul.clamp(1.0, BULLET_MUL_MAX),
+            scrap_per_drop: if sum.market { MARKET_SCRAP } else { 1 },
+            market: sum.market,
+            bombs_max: if sum.market { MARKET_BOMBS } else { MAX_BOMBS },
         }
     }
 }
@@ -534,9 +632,19 @@ impl Stats {
 /// An item from `pool` that this run has not seen, marked seen; `None`
 /// when the pool is used up.
 pub fn roll(rng: &mut Rng, seen: &mut u64, pool: Pool) -> Option<Item> {
+    roll_where(rng, seen, pool, |_| true)
+}
+
+/// Like [`roll`], among the items `keep` lets through.
+pub fn roll_where(
+    rng: &mut Rng,
+    seen: &mut u64,
+    pool: Pool,
+    keep: impl Fn(Item) -> bool,
+) -> Option<Item> {
     let open: Vec<Item> = Item::ALL
         .into_iter()
-        .filter(|item| item.info().pools.contains(&pool) && *seen & item.bit() == 0)
+        .filter(|&item| item.info().pools.contains(&pool) && *seen & item.bit() == 0 && keep(item))
         .collect();
     if open.is_empty() {
         return None;
@@ -568,6 +676,25 @@ pub const PEDESTAL_GAP: f32 = 50.0;
 pub const PEDESTAL_REACH: f32 = 12.0;
 /// A pod arms once the ship is further than this from it.
 pub const PEDESTAL_ARM: f32 = PEDESTAL_REACH + 8.0;
+
+/// A shop's prices in scrap: a service, then items of quality 1, 2, 3.
+pub const SERVICE_PRICE: u32 = 15;
+pub const PRICES: [u32; 3] = [25, 40, 60];
+
+/// What `item` costs in a shop; a black market (`market`) cuts it to
+/// three fifths.
+pub fn price(item: Item, market: bool) -> u32 {
+    let full = if item.is_service() {
+        SERVICE_PRICE
+    } else {
+        PRICES[(item.info().quality.clamp(1, 3) - 1) as usize]
+    };
+    if market {
+        full * MARKET_PRICE.0 / MARKET_PRICE.1
+    } else {
+        full
+    }
+}
 
 /// An item on offer in its pod, by its centre.
 #[derive(Clone, Copy, Debug, PartialEq)]

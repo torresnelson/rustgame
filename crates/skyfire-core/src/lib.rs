@@ -13,7 +13,11 @@
 //! its one active, which kills charge and a full charge fires. Shot-down
 //! enemies sometimes drop scrap, a count apart from the score; a cargo
 //! freighter that crosses some stages drops scrap and an item pod.
-//! The stations loop after the third, harder each time up to fixed caps.
+//! A run is `RUN_STAGES` sectors: after each one the pilot picks the next
+//! from two on the [`route`] (a fight, a harder one, a nest of elites, or
+//! a dock with no enemies: treasure, a shop, a derelict, repairs), and
+//! the last is the final fight against the route's boss kind, whose fall
+//! wins the run.
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -21,11 +25,13 @@ use fastrand::Rng;
 use std::f32::consts::{PI, TAU};
 
 pub mod items;
+pub mod route;
 pub mod stages;
 pub mod station;
 
 pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Slot, Stats, scrap_roll};
-pub use stages::{Cue, Guns, Wave, generate, plan_rng};
+pub use route::{Node, RUN_STAGES, Route};
+pub use stages::{Cue, Guns, Wave, generate, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
 
 pub const WIDTH: f32 = 240.0;
@@ -106,7 +112,8 @@ pub const ENEMY_SPEED_STEP: f32 = 0.05;
 pub const ENEMY_SPEED_MAX: f32 = 1.3;
 /// Waves get one more enemy every second stage, up to this many more.
 pub const EXTRA_MAX: u32 = 2;
-/// Stage 7 and later all play like stage 7.
+/// Stage 7 and later all play like stage 7 (a hard node adds one, up to
+/// this cap too).
 pub const MAX_DIFFICULTY: u32 = 6;
 
 /// Darts fly straight down this fast (times the stage's speed).
@@ -217,6 +224,13 @@ pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more each stage.
 pub const BOSS_POINTS: u32 = 5000;
 pub const BOSS_POINTS_STEP: u32 = 1000;
+/// The final boss is the route's kind ([`Route::final_boss`]), with its
+/// two attacks at the hardest difficulty (`MAX_DIFFICULTY`) and this
+/// fraction of the hit points of a boss there.
+pub const FINAL_HP_MUL: (u32, u32) = (3, 2);
+/// Winning the run scores this, plus this much per ship left.
+pub const VICTORY_POINTS: u32 = 20_000;
+pub const VICTORY_LIFE_POINTS: u32 = 5_000;
 
 /// Each stage's waves take this many steps (40 s) ...
 pub const STAGE_STEPS: u32 = 2400;
@@ -225,6 +239,20 @@ pub const LINGER_STEPS: u32 = 600;
 /// The warning before a boss, and the pause after it falls.
 pub const WARNING_STEPS: u32 = 150;
 pub const CLEAR_STEPS: u32 = 180;
+/// The route cards take no pick for this many steps after they show.
+pub const ROUTE_WAIT: u32 = 45;
+/// A dock closes after this many steps (20 s).
+pub const DOCK_STEPS: u32 = 1200;
+/// A dock's exit beacon: flying this close to it leaves, once the ship
+/// has been at least `EXIT_ARM` further away (so it is never left by
+/// accident on arrival).
+pub const EXIT: (f32, f32) = (120.0, 296.0);
+pub const EXIT_REACH: f32 = 14.0;
+pub const EXIT_ARM: f32 = 8.0;
+/// A shop's shelves: pods this far across.
+pub const SHOP_XS: [f32; 4] = [36.0, 92.0, 148.0, 204.0];
+/// After the final the victory shows this long before the run ends.
+pub const VICTORY_STEPS: u32 = 180;
 
 /// Items fall this fast and are picked up this close to the ship.
 pub const ITEM_SIZE: f32 = 12.0;
@@ -920,8 +948,15 @@ pub enum Leg {
     /// The boss fell and left item pods: the stage goes on once one is
     /// taken.
     Salvage,
-    /// The pause after the boss falls, with the steps left.
+    /// Picking the next sector on the route, with the steps shown.
+    Route(u32),
+    /// The pause after the boss falls (or the pick), with the steps left;
+    /// the jump to the next sector at its end.
     Clear(u32),
+    /// A dock with no enemies, with the steps left.
+    Dock(u32),
+    /// The final has fallen, with the steps left before the run ends.
+    Victory(u32),
 }
 
 /// Things to hear, drained by [`Field::take_sounds`].
@@ -949,6 +984,12 @@ pub enum Sound {
     Charged,
     /// Scrap was picked up.
     Scrap,
+    /// The route cards open.
+    Route,
+    /// A route card was picked.
+    Pick,
+    /// The run is won.
+    Victory,
 }
 
 /// What a step brought, the most important first: a step that brings two
@@ -959,11 +1000,16 @@ pub enum Event {
     ExtraLife,
     /// An item was taken ([`Field::taken`]).
     ItemTaken,
-    /// A new stage begins (the stage number is [`Field::stage`]).
+    /// The route cards take picks now.
+    RouteOpen,
+    /// A new stage begins (the stage number is [`Field::stage`], what it
+    /// holds [`Field::node`]).
     StageStart,
     BossWarning,
     /// The boss fell.
     StageClear,
+    /// The final fell: the run is won.
+    Victory,
     /// The ship was lost; the next comes after `RESPAWN_STEPS`.
     ShipLost,
     GameOver,
@@ -1009,11 +1055,16 @@ pub struct Field {
     pub pedestals: Vec<Pedestal>,
     /// The passives held, oldest first, and the gun they make.
     pub items: Vec<Item>,
+    /// The run's route, and what this sector holds.
+    pub route: Route,
+    pub node: Node,
+    /// The dock's exit beacon takes the ship (it has been away from it).
+    exit_armed: bool,
     pub stats: Stats,
     /// The active held, and its charge (full at its [`Slot::Active`]).
     pub active: Option<Item>,
     pub charge: u32,
-    /// The item taken last.
+    /// The item (or service) taken last.
     pub taken: Option<Item>,
     /// Scrap held (apart from the score).
     pub scrap: u32,
@@ -1027,9 +1078,10 @@ pub struct Field {
     /// Where the escort drones are.
     pub drones: Vec<(f32, f32)>,
     drone_cooldown: u32,
-    /// The last set of pods offered ([`Pedestal::set`]), and the boss's.
+    /// The last set of pods offered ([`Pedestal::set`]), and the set
+    /// whose pick ends the salvage or a choose-one dock (0: none).
     next_set: u32,
-    salvage_set: u32,
+    closing_set: u32,
     /// This stage's cargo item, drawn at the stage's start so the offers
     /// do not depend on whether the freighter falls.
     cargo: Option<Item>,
@@ -1088,6 +1140,9 @@ impl Field {
             boss: None,
             pedestals: Vec::new(),
             items: Vec::new(),
+            route: Route::new(seed),
+            node: Node::Normal,
+            exit_armed: false,
             stats: Stats::default(),
             active: None,
             charge: 0,
@@ -1100,7 +1155,7 @@ impl Field {
             drones: Vec::new(),
             drone_cooldown: 0,
             next_set: 0,
-            salvage_set: 0,
+            closing_set: 0,
             cargo: None,
             seen: 0,
             loot: Rng::with_seed(seed ^ items::LOOT_SALT),
@@ -1133,13 +1188,26 @@ impl Field {
         }
     }
 
+    /// The stage's difficulty, one more on a hard node or a nest.
     pub fn difficulty(&self) -> u32 {
-        difficulty(self.stage)
+        let harder = matches!(self.node, Node::Hard | Node::Nest);
+        (difficulty(self.stage) + u32::from(harder)).min(MAX_DIFFICULTY)
+    }
+
+    /// The run's last sector.
+    pub fn is_final(&self) -> bool {
+        self.stage >= RUN_STAGES
+    }
+
+    /// On the route, at a dock or after the final: nothing fires and the
+    /// ship cannot be hit.
+    pub fn safe(&self) -> bool {
+        matches!(self.leg, Leg::Route(_) | Leg::Dock(_) | Leg::Victory(_))
     }
 
     /// Whether the ship can be hit now.
     pub fn vulnerable(&self) -> bool {
-        self.ship.in_play() && self.ship.invulnerable == 0 && self.bomb_steps == 0
+        self.ship.in_play() && self.ship.invulnerable == 0 && self.bomb_steps == 0 && !self.safe()
     }
 
     /// The station tile at `column`, world tile `row` (rows count up the
@@ -1174,7 +1242,12 @@ impl Field {
             })
             .collect();
         let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
-        self.station = Station::new(Theme::of_stage(self.stage), seed, &guns);
+        let theme = if self.is_final() {
+            Theme::Fortress
+        } else {
+            Theme::of_stage(self.stage)
+        };
+        self.station = Station::new(theme, seed, &guns);
         let freighter = self
             .script
             .iter()
@@ -1298,7 +1371,8 @@ impl Field {
         self.pending = waiting;
     }
 
-    /// Run the stage's script, the warning, the boss and the pause after.
+    /// Run the stage's script, the warning, the boss and the pause after,
+    /// the route, a dock's clock and the victory.
     fn advance_stage(&mut self, from: usize) -> Event {
         match self.leg {
             Leg::Waves => {
@@ -1322,35 +1396,191 @@ impl Field {
             Leg::Warning(steps) if steps > 1 => self.leg = Leg::Warning(steps - 1),
             Leg::Warning(_) => self.start_boss(),
             Leg::Boss | Leg::Salvage => {}
+            Leg::Route(steps) => {
+                let shown = steps.saturating_add(1);
+                self.leg = Leg::Route(shown);
+                if shown == ROUTE_WAIT {
+                    self.sound(Sound::Route, from);
+                    return Event::RouteOpen;
+                }
+            }
             Leg::Clear(steps) if steps > 1 => self.leg = Leg::Clear(steps - 1),
+            Leg::Clear(_) if self.is_final() => return self.victory(from),
             Leg::Clear(_) => {
                 self.start_stage(self.stage + 1);
                 return Event::StageStart;
             }
+            Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
+            Leg::Dock(_) => self.leave_stage(),
+            Leg::Victory(steps) => self.leg = Leg::Victory(steps.saturating_sub(1)),
         }
         Event::Nothing
     }
 
-    /// Bring the stage's boss in now.
-    pub fn start_boss(&mut self) {
+    /// The shield on, unless a curse forbids it.
+    fn shield_on(&mut self) {
+        self.ship.shield = !self.stats.no_shield;
+    }
+
+    /// This stage's boss kind ([`boss_kind`]); stage 7's is redrawn as the
+    /// one kind that is neither stage 6's nor the final's, so the final
+    /// never meets the same kind twice in a row.
+    pub fn boss_kind(&self) -> BossKind {
         let kind = boss_kind(self.seed, self.stage);
-        self.boss = Some(Boss::new(self.difficulty(), kind));
+        let last = self.route.final_boss;
+        if self.stage + 1 != RUN_STAGES || kind != last {
+            return kind;
+        }
+        let before = boss_kind(self.seed, self.stage - 1);
+        BossKind::ALL
+            .into_iter()
+            .find(|&k| k != last && k != before)
+            .unwrap_or(kind)
+    }
+
+    /// Bring the stage's boss in now (the final's is tougher).
+    pub fn start_boss(&mut self) {
+        let boss = if self.is_final() {
+            // The route's kind, its attacks at their hardest, tougher.
+            let mut boss = Boss::new(MAX_DIFFICULTY, self.route.final_boss);
+            boss.hp = boss.hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
+            boss.max_hp = boss.hp;
+            boss
+        } else {
+            Boss::new(self.difficulty(), self.boss_kind())
+        };
+        self.boss = Some(boss);
         self.leg = Leg::Boss;
     }
 
-    /// Start stage `stage` from here: its waves (from the seed and the
-    /// stage alone), its station and its clock.
+    /// Pick route card `index` (0 left, 1 right) for the next sector: only
+    /// on the route once the cards have shown `ROUTE_WAIT` steps. The jump
+    /// follows.
+    pub fn choose(&mut self, index: usize) -> bool {
+        let Leg::Route(shown) = self.leg else {
+            return false;
+        };
+        let Some(pair) = self.route.choices(self.stage + 1) else {
+            return false;
+        };
+        if shown < ROUTE_WAIT || index >= pair.len() {
+            return false;
+        }
+        let from = self.sounds.len();
+        self.node = pair[index];
+        self.leg = Leg::Clear(CLEAR_STEPS);
+        self.sound(Sound::Pick, from);
+        true
+    }
+
+    /// The sector is done: on to the route, or straight to the jump when
+    /// there is nothing to pick (the final comes next).
+    ///
+    /// The closing set's pods and a shop's shelves go; a free pod of its
+    /// own (a freighter's cargo, a swapped active) stays until the jump.
+    fn leave_stage(&mut self) {
+        let closing = self.closing_set;
+        self.pedestals.retain(|p| p.price == 0 && p.set != closing);
+        self.leg = if self.route.choices(self.stage + 1).is_some() {
+            Leg::Route(0)
+        } else {
+            Leg::Clear(CLEAR_STEPS)
+        };
+    }
+
+    /// The final fell: the run is won.
+    fn victory(&mut self, from: usize) -> Event {
+        self.score += VICTORY_POINTS + VICTORY_LIFE_POINTS * self.lives;
+        self.bullets.clear();
+        self.leg = Leg::Victory(VICTORY_STEPS);
+        self.sound(Sound::Victory, from);
+        Event::Victory
+    }
+
+    /// Start stage `stage` from here, as [`Field::node`] says (the run's
+    /// last is always the final): its waves (from the seed and the stage
+    /// alone; a hard node or a nest is planned a difficulty up, the final
+    /// at the hardest), or a dock with no script; its station and clock.
     pub fn start_stage(&mut self, stage: u32) {
         self.stage = stage;
-        self.script = generate(stage, &mut plan_rng(self.seed, stage));
-        self.leg = Leg::Waves;
+        if self.is_final() {
+            self.node = Node::Final;
+        }
+        let harder = u32::from(matches!(self.node, Node::Hard | Node::Nest));
+        self.script = if self.node.fights() {
+            let nest = self.node == Node::Nest;
+            generate_for(stage + harder, &mut plan_rng(self.seed, stage), nest)
+        } else {
+            Vec::new()
+        };
         self.clock = 0;
         self.next_cue = 0;
         self.pedestals.clear();
         if self.stats.mantle {
-            self.ship.shield = true;
+            self.shield_on();
         }
+        self.exit_armed = false;
+        self.closing_set = 0;
         self.lay_station();
+        if self.node.fights() {
+            self.leg = Leg::Waves;
+        } else {
+            self.leg = Leg::Dock(DOCK_STEPS);
+            self.open_dock();
+        }
+    }
+
+    /// Bring in a dock's pods: a free pair to choose from (treasure from
+    /// the cargo pool, the derelict's curses), a shop's shelves (three
+    /// items and a service, each priced, each its own set), or both
+    /// services to choose from (repair).
+    fn open_dock(&mut self) {
+        let middle = WIDTH / 2.0;
+        let pair = [middle - items::PEDESTAL_GAP, middle + items::PEDESTAL_GAP];
+        let mut pods: Vec<(Item, f32, u32)> = Vec::new();
+        match self.node {
+            Node::Treasure | Node::Derelict => {
+                let pool = if self.node == Node::Treasure {
+                    Pool::Cargo
+                } else {
+                    Pool::Derelict
+                };
+                let set = self.new_set();
+                self.closing_set = set;
+                for x in pair {
+                    if let Some(item) = items::roll(&mut self.loot, &mut self.seen, pool) {
+                        pods.push((item, x, set));
+                    }
+                }
+            }
+            Node::Shop => {
+                for &x in &SHOP_XS[..3] {
+                    if let Some(item) = items::roll(&mut self.loot, &mut self.seen, Pool::Shop) {
+                        let set = self.new_set();
+                        pods.push((item, x, set));
+                    }
+                }
+                let service = Item::SERVICES[self.loot.usize(..Item::SERVICES.len())];
+                let set = self.new_set();
+                pods.push((service, SHOP_XS[3], set));
+            }
+            Node::Repair => {
+                let set = self.new_set();
+                self.closing_set = set;
+                for (item, x) in Item::SERVICES.into_iter().zip(pair) {
+                    pods.push((item, x, set));
+                }
+            }
+            Node::Normal | Node::Hard | Node::Nest | Node::Final => {}
+        }
+        let shop = self.node == Node::Shop;
+        for (item, x, set) in pods {
+            let mut pod = Pedestal::new(item, x, BOSS_Y, set);
+            if shop {
+                pod.price = items::price(item, self.stats.market);
+            }
+            self.pedestals.push(pod);
+        }
     }
 
     /// Bring in a wave; its last enemy carries `drop`.
@@ -1617,10 +1847,12 @@ impl Field {
     }
 
     /// Whether a gun at `from` may fire: the ship is in play and not too
-    /// close, no bomb is going off, and the gun is on the field.
+    /// close, no bomb is going off, the leg is not a safe one, and the gun
+    /// is on the field.
     fn may_fire(&self, from: (f32, f32)) -> bool {
         self.ship.in_play()
             && self.bomb_steps == 0
+            && !self.safe()
             && (0.0..=WIDTH).contains(&from.0)
             && (0.0..=HEIGHT).contains(&from.1)
             && distance(from, self.ship.pos()) >= SAFE_FIRE_DISTANCE
@@ -1638,7 +1870,7 @@ impl Field {
     /// A bullet from `from` at the stage's speed, `angle` radians from
     /// straight down (positive to the right).
     fn shoot(&mut self, from: (f32, f32), angle: f32) {
-        let speed = bullet_speed(self.difficulty());
+        let speed = bullet_speed(self.difficulty()) * self.stats.bullet_mul;
         self.bullets.push(Bullet {
             x: from.0,
             y: from.1,
@@ -2124,7 +2356,9 @@ impl Field {
         }
         let scrap = BOSS_SCRAP * (1 + self.stats.scrap_bonus);
         self.drop_scrap((boss.x, boss.y), scrap);
-        if self.offer_items() {
+        if self.is_final() {
+            self.leg = Leg::Clear(CLEAR_STEPS);
+        } else if self.offer_items() {
             self.leg = Leg::Salvage;
         } else {
             // Every item has been offered: a wider shot instead.
@@ -2133,26 +2367,35 @@ impl Field {
                 x: boss.x,
                 y: boss.y,
             });
-            self.leg = Leg::Clear(CLEAR_STEPS);
+            self.leave_stage();
         }
         self.sound(Sound::BossDown, from);
         Event::StageClear
     }
 
-    /// Leave up to two pods from the boss pool where the boss fell; false
-    /// when the pool is used up.
+    /// Leave pods from the boss pool where the boss fell, one set to take
+    /// one from: two, three on a hard node, the rare ones first in a nest.
+    /// False when the pool is used up.
     fn offer_items(&mut self) -> bool {
-        let middle = WIDTH / 2.0;
+        let count = if self.node == Node::Hard { 3 } else { 2 };
         let mut offers = Vec::new();
-        for _ in 0..2 {
-            offers.extend(items::roll(&mut self.loot, &mut self.seen, Pool::Boss));
+        for _ in 0..count {
+            let (loot, seen) = (&mut self.loot, &mut self.seen);
+            let rare = if self.node == Node::Nest {
+                items::roll_where(loot, seen, Pool::Boss, |i| i.info().quality == 3)
+            } else {
+                None
+            };
+            offers.extend(rare.or_else(|| items::roll(loot, seen, Pool::Boss)));
         }
+        let (middle, gap) = (WIDTH / 2.0, items::PEDESTAL_GAP);
         let xs: &[f32] = match offers.len() {
             1 => &[middle],
-            _ => &[middle - items::PEDESTAL_GAP, middle + items::PEDESTAL_GAP],
+            2 => &[middle - gap, middle + gap],
+            _ => &[middle - gap, middle, middle + gap],
         };
         let set = self.new_set();
-        self.salvage_set = set;
+        self.closing_set = set;
         for (&item, &x) in offers.iter().zip(xs) {
             self.pedestals.push(Pedestal::new(item, x, BOSS_Y, set));
         }
@@ -2177,12 +2420,14 @@ impl Field {
         }
     }
 
-    /// Take an item: a passive for the rest of the run (the gun changes at
-    /// once), or the active, fully charged, leaving the one held before in
+    /// Take an item: a passive or a curse for the rest of the run (the gun
+    /// changes at once), a service used now, or the active, fully charged, leaving the one held before in
     /// a pod where the ship is, so it can be taken back.
     pub fn take_item(&mut self, item: Item) {
         let from = self.sounds.len();
-        self.seen |= item.bit();
+        if !item.is_service() {
+            self.seen |= item.bit();
+        }
         match item.info().slot {
             Slot::Active { charge } => {
                 if let Some(old) = self.active.replace(item) {
@@ -2198,9 +2443,19 @@ impl Field {
             }
             Slot::Service => {}
         }
-        if item == Item::SpareParts {
-            self.bombs = (self.bombs + SPARE_BOMBS).min(MAX_BOMBS);
-            self.ship.shield = true;
+        match item {
+            Item::SpareParts => {
+                self.bombs = (self.bombs + SPARE_BOMBS).min(self.stats.bombs_max);
+                self.shield_on();
+            }
+            Item::ShieldRefit => self.shield_on(),
+            Item::BombRefill => self.bombs = self.bombs.max(START_BOMBS).min(self.stats.bombs_max),
+            _ => {}
+        }
+        // A curse's cap holds at once.
+        self.bombs = self.bombs.min(self.stats.bombs_max);
+        if self.stats.no_shield {
+            self.ship.shield = false;
         }
         self.taken = Some(item);
         self.sound(Sound::Item, from);
@@ -2288,8 +2543,9 @@ impl Field {
             let drop = self.drops.remove(i);
             self.collect(drop.item, from);
         }
-        // A pod at rest, armed and paid for: taking it takes its set away,
-        // and taking the boss's lets the stage go on.
+        // A pod at rest, armed and paid for: taking it takes its set away
+        // and spends its price; taking the boss's pair, or a choose-one
+        // dock's, ends the salvage or the dock (so does buying a shop out).
         let scrap = self.scrap;
         if let Some(&pod) = self.pedestals.iter().find(|p| {
             p.stopped()
@@ -2300,13 +2556,23 @@ impl Field {
             self.scrap -= pod.price;
             self.pedestals.retain(|p| p.set != pod.set);
             self.take_item(pod.item);
-            if self.leg == Leg::Salvage && pod.set == self.salvage_set {
-                self.leg = Leg::Clear(CLEAR_STEPS);
+            let closing = pod.set == self.closing_set;
+            let sold_out = matches!(self.leg, Leg::Dock(_)) && self.pedestals.is_empty();
+            if matches!(self.leg, Leg::Salvage | Leg::Dock(_)) && (closing || sold_out) {
+                self.leave_stage();
             }
             event = event.max(Event::ItemTaken);
         }
         for pod in &mut self.pedestals {
             pod.armed |= distance((pod.x, pod.y), ship) > items::PEDESTAL_ARM;
+        }
+        if let Leg::Dock(_) = self.leg {
+            let away = distance(ship, EXIT);
+            if away > EXIT_REACH + EXIT_ARM {
+                self.exit_armed = true;
+            } else if self.exit_armed && away < EXIT_REACH {
+                self.leave_stage();
+            }
         }
         if !self.vulnerable() {
             return event;
@@ -2342,7 +2608,7 @@ impl Field {
     fn collect(&mut self, item: Pickup, from: usize) {
         if item == Pickup::Scrap {
             if self.scrap < SCRAP_MAX {
-                self.scrap += 1;
+                self.scrap = (self.scrap + self.stats.scrap_per_drop).min(SCRAP_MAX);
             } else {
                 self.score += SCRAP_POINTS;
             }
@@ -2355,11 +2621,11 @@ impl Field {
                 ship.level += 1;
                 true
             }
-            Pickup::Shield if !ship.shield => {
+            Pickup::Shield if !ship.shield && !self.stats.no_shield => {
                 ship.shield = true;
                 true
             }
-            Pickup::Bomb if self.bombs < MAX_BOMBS => {
+            Pickup::Bomb if self.bombs < self.stats.bombs_max => {
                 self.bombs += 1;
                 true
             }

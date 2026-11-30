@@ -1009,6 +1009,300 @@ pub const ICON_MAGNET: [&str; 12] = [
     "............",
 ];
 
+/// A route card: a patrol, a plain fight.
+#[rustfmt::skip]
+pub const NODE_PATROL: [&str; 16] = [
+    ".......ca.......",
+    ".......ca.......",
+    "......cbba......",
+    "......cbba......",
+    ".....cbbbba.....",
+    ".....cbcaba.....",
+    "....cbbcabba....",
+    "...cbbbbbbbba...",
+    "..cbbbbbbbbbba..",
+    ".cbbbaabbaabbba.",
+    "cbbba.cbba.abbba",
+    "cba...cbba...aba",
+    "ca....cbba....aa",
+    "......cbba......",
+    ".....cbbbba.....",
+    ".....aaaaaa.....",
+];
+
+/// A hard fight: a warning sign.
+#[rustfmt::skip]
+pub const NODE_HARD: [&str; 16] = [
+    "................",
+    ".......ca.......",
+    "......cbba......",
+    "......cbba......",
+    ".....cbbbba.....",
+    ".....cbaaba.....",
+    "....cbbaabba....",
+    "....cbbaabba....",
+    "...cbbbaabbba...",
+    "...cbbbbbbbba...",
+    "..cbbbbaabbbba..",
+    "..cbbbbbbbbbba..",
+    ".cbbbbbbbbbbbba.",
+    ".aaaaaaaaaaaaaa.",
+    "................",
+    "................",
+];
+
+/// A nest: a hive full of cells.
+#[rustfmt::skip]
+pub const NODE_NEST: [&str; 16] = [
+    "................",
+    ".....cbbbba.....",
+    "....cbbbbbba....",
+    "...cbaabbaaba...",
+    "...cbaabbaaba...",
+    "..cbbbbbbbbbba..",
+    ".cbbbbbbbbbbbba.",
+    ".cbaabbbbbbaaba.",
+    ".cbaabbbbbbaaba.",
+    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbba.",
+    "..cbbaabbaabba..",
+    "..cbbaabbaabba..",
+    "...cbbbbbbbba...",
+    "....cbbbbbba....",
+    ".....aaaaaa.....",
+];
+
+/// Treasure: a cargo chest.
+#[rustfmt::skip]
+pub const NODE_TREASURE: [&str; 16] = [
+    "................",
+    "................",
+    "................",
+    "..ccccccaaaaaa..",
+    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbba.",
+    ".aaaaaaaaaaaaaa.",
+    ".cbbbbbcabbbbba.",
+    ".cbbbbbcabbbbba.",
+    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbba.",
+    ".aaaaaaaaaaaaaa.",
+    "................",
+    "................",
+    "................",
+];
+
+/// A shop: a credit chip.
+#[rustfmt::skip]
+pub const NODE_SHOP: [&str; 16] = [
+    "................",
+    ".....cccaaa.....",
+    "...ccbbbbbbaa...",
+    "..cbbbbbbbbbba..",
+    ".cbbaaaaaaaabba.",
+    ".cbbabbbbbbabba.",
+    "cbbbabbbbbbabbba",
+    "cbbbaaaaaaaabbba",
+    "cbbbbbbaabbbbbba",
+    "cbbbbbbaabbbbbba",
+    ".cbbaaaaaaaabba.",
+    ".cbbbbbbbbbbbba.",
+    "..cbbbbbbbbbba..",
+    "...aabbbbbbaa...",
+    ".....aaaaaa.....",
+    "................",
+];
+
+/// A derelict: a cracked hull.
+#[rustfmt::skip]
+pub const NODE_DERELICT: [&str; 16] = [
+    "................",
+    ".c............a.",
+    ".cb..........ba.",
+    ".cbb........bba.",
+    ".cbbb..ca..bbba.",
+    ".cbbbbcbbabbbba.",
+    ".cbabbbbbbbbaba.",
+    ".cbbabbbbbbabba.",
+    ".cbbbabbbbabbba.",
+    ".cbbabbbbbbabba.",
+    ".cbabbbbbbbbaba.",
+    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbba.",
+    ".aaaaaaaaaaaaaa.",
+    "................",
+    "................",
+];
+
+/// A repair yard: a cross.
+#[rustfmt::skip]
+pub const NODE_REPAIR: [&str; 16] = [
+    "................",
+    "................",
+    ".....cccaaa.....",
+    ".....cbbbba.....",
+    ".....cbbbba.....",
+    ".....cbbbba.....",
+    "..ccccbbbbaaaa..",
+    "..cbbbbbbbbbba..",
+    "..cbbbbbbbbbba..",
+    "..aaaabbbbaaaa..",
+    ".....cbbbba.....",
+    ".....cbbbba.....",
+    ".....cbbbba.....",
+    ".....aaaaaa.....",
+    "................",
+    "................",
+];
+
+/// The final: a skull.
+#[rustfmt::skip]
+pub const NODE_FINAL: [&str; 16] = [
+    "................",
+    "................",
+    "....ccccaaaa....",
+    "...cbbbbbbbba...",
+    "..cbbbbbbbbbba..",
+    "..cbbbbbbbbbba..",
+    "..cbaaabbaaaba..",
+    "..cbaaabbaaaba..",
+    "..cbbbbbbbbbba..",
+    "...cbbbaabbba...",
+    "...cbbbbbbbba...",
+    "....cbcbbaba....",
+    "....cbcbbaba....",
+    ".....aaaaaa.....",
+    "................",
+    "................",
+];
+
+/// A shield refit (a service).
+#[rustfmt::skip]
+pub const ICON_REFIT: [&str; 12] = [
+    ".cccccaaaaa.",
+    "cbbbbbbbbbba",
+    "cbbbbcabbbba",
+    "cbbbcbbabbba",
+    "cbbbcbbabbba",
+    "cbbbbcabbbba",
+    "cbbbbbbbbbba",
+    ".cbbbbbbbba.",
+    ".cbbbbbbbba.",
+    "..cbbbbbba..",
+    "...cbbbba...",
+    "....caaa....",
+];
+
+/// GLASS REACTOR (a curse): a cracked crystal.
+#[rustfmt::skip]
+pub const ICON_GLASS: [&str; 12] = [
+    ".....cc.....",
+    "....cbba....",
+    "...cbcbba...",
+    "..cbbcbbba..",
+    ".cbbbbcbbba.",
+    "cbbbbacbbbba",
+    "cbbbacbbbbba",
+    ".cbbbacbbba.",
+    "..cbbbacba..",
+    "...cbbbca...",
+    "....cbba....",
+    ".....aa.....",
+];
+
+/// HOT CORE (a curse): a reactor core with its heat rising.
+#[rustfmt::skip]
+pub const ICON_HOT_CORE: [&str; 12] = [
+    "..c..c..c...",
+    ".c..c..c....",
+    "..c..c..c...",
+    "............",
+    "..cbbbbbba..",
+    ".cbccccccba.",
+    ".cbcbbbbcba.",
+    ".cbcbccbcba.",
+    ".cbcbbbbcba.",
+    ".cbaaaaaaba.",
+    "..abbbbbba..",
+    "...aaaaaa...",
+];
+
+/// BLACK MARKET (a curse): a hooded crate with a coin slot.
+#[rustfmt::skip]
+pub const ICON_MARKET: [&str; 12] = [
+    "....cccc....",
+    "...cbbbba...",
+    "..cbbaabba..",
+    "..cbaccaba..",
+    "..cbbaabba..",
+    "cccccccccccc",
+    "cbbbbbbbbbba",
+    "cbbbaaaabbba",
+    "cbbbbbbbbbba",
+    "cbbcbbbbcbba",
+    "cbbbbbbbbbba",
+    "aaaaaaaaaaaa",
+];
+
+/// A bomb refill (a service).
+#[rustfmt::skip]
+pub const ICON_REFILL: [&str; 12] = [
+    ".....ca.....",
+    "....caaa....",
+    "...cbbbba...",
+    "..cbbbbbba..",
+    ".cbbbbbbbba.",
+    "cbbbccaabbba",
+    "cbbbbcabbbba",
+    "cbbbbcabbbba",
+    ".cbbbbbbbba.",
+    ".cbbbbbbbba.",
+    "..cbbbbbba..",
+    "...aaaaaa...",
+];
+
+/// A dock's exit beacon: a landing ring, its core blinking.
+#[rustfmt::skip]
+pub const BEACON: [[&str; 16]; 2] = [
+    [
+        "................",
+        ".....cbbbba.....",
+        "...cbbaaaabba...",
+        "..cba......aba..",
+        ".cba........aba.",
+        ".cb...ccaa...ba.",
+        "cba..cbbbba..aba",
+        "cb...cbbbba...ba",
+        "cb...cbbbba...ba",
+        "cba..cbbbba..aba",
+        ".cb...ccaa...ba.",
+        ".cba........aba.",
+        "..cba......aba..",
+        "...cbbaaaabba...",
+        ".....abbbba.....",
+        "................",
+    ],
+    [
+        "................",
+        ".....cbbbba.....",
+        "...cbbaaaabba...",
+        "..cba......aba..",
+        ".cba........aba.",
+        ".cb...aaaa...ba.",
+        "cba..abbbba..aba",
+        "cb...abbbba...ba",
+        "cb...abbbba...ba",
+        "cba..abbbba..aba",
+        ".cb...aaaa...ba.",
+        ".cba........aba.",
+        "..cba......aba..",
+        "...cbbaaaabba...",
+        ".....abbbba.....",
+        "................",
+    ],
+];
+
 /// Where the boss's gun ports are, from its top-left.
 pub const PORTS: [(i32, i32); 8] = [
     (12, 20),
