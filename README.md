@@ -189,8 +189,7 @@ https://torresnelson.github.io/rustgame/
 - **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
   fighter over a parallax starfield and the metal space stations that
   scroll by below (a grey outpost, a copper refinery, a dark violet
-  fortress, each sector its own), and shoot down the enemy waves, laid
-  out afresh for every run from its seed:
+  fortress, each sector its own), and shoot down the enemy waves:
   arrowhead drones in lines and V shapes, spinning discs from the sides,
   hovering armoured gunships, gun emplacements in the station hulls
   that aim at you, mine layers and hunter drones that steer at you; some
@@ -212,9 +211,14 @@ https://torresnelson.github.io/rustgame/
   scrap, counted apart from the score, and a cargo freighter in some
   sectors drops scrap and one more item pod. Items held show in a
   CARGO box (a row at the foot of the field when upright) and on the pause
-  screen. Then a hyperspace jump to the next sector; the three
-  stations loop, harder each time up to a cap. Three ships, one more every
-  25 000 points, with sound. All its art is drawn in code in a limited
+  screen. Then the route: pick the next sector from two cards (a patrol,
+  a hard fight with a third pod, a nest of elites with rare pods, or a
+  dock with no enemies: treasure, a shop that sells for scrap, a derelict
+  whose cursed items cost you something, a repair yard) and jump there.
+  A run is eight sectors, harder each time up to a cap; the eighth is the
+  final, a tougher boss of the kind the route shows, and its fall wins
+  the run (20 000 points plus 5 000 a ship left). Three ships, one more every 25 000 points, with
+  sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
@@ -496,8 +500,11 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   motion and keeps its distance from it, so the finger never covers it,
   and fires while the finger is down; BOMB drops a bomb and ACTIVE fires
   the active (upright they sit under the field, sideways right of it). A
-  left click and drag works the
-  same. Upright is the natural way to hold it.
+  left click and drag works the same. On the route screen left and right
+  (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
+  takes it. At a dock fly into a pod to take it (a shop's pods cost
+  scrap), or into the exit beacon to leave. Upright is the natural way to
+  hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,
   HARD or 2 PLAYERS, and enter, space or p starts (a tap on a mode starts
   it). Alone, the arrows or WASD turn and space or either shift boosts;
@@ -562,7 +569,7 @@ crates/kick-core     5-a-side soccer rules: ball physics, dribbling, passes, cur
 crates/hoops-core    2-on-2 basketball rules: ball arcs off rim and board, shot odds, dunks, clocks, computer players
 crates/pitch-core    baseball rules: pitches with break and aftertouch, swing timing, ball flight, fielding, runners, ratings and fatigue, errors, rosters, teams, season, league
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
-crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
+crates/skyfire-core  scrolling shooter rules: waves, items, bosses, routes, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
 crates/burrow-core   digging rules: boulders, beetles, tunnel pathing, seeded levels, thumbstick
 crates/sfx           8-bit sound effects synthesised in code

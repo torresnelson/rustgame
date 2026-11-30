@@ -15,9 +15,9 @@ use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::center;
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Boss, Bullet, Drop, Elite, Guns, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL,
-    MINE_STEPS, Pedestal, Pickup, Pop, RESPAWN_STEPS, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS,
-    START_LIVES, Tile, Wave,
+    BOSS_H, BOSS_W, Boss, Bullet, CLEAR_STEPS, Drop, Elite, Guns, ITEM_SIZE, Item, Kind, Leg,
+    MAX_LEVEL, MINE_STEPS, Node, Pedestal, Pickup, Pop, RESPAWN_STEPS, ROUTE_WAIT, RUN_STAGES,
+    SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, VICTORY_STEPS, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -59,6 +59,46 @@ fn drag_to(game: &mut Game, layout: &Layout, id: PointerId, pos: (i32, i32)) {
 fn button(layout: &Layout, action: &str) -> (i32, i32) {
     let button = layout.buttons.iter().find(|b| b.action == action).unwrap();
     center(button.rect)
+}
+
+/// A game on the route screen after sector 1, the cards taking picks.
+fn on_route() -> Game {
+    let mut game = playing();
+    game.field.leg = Leg::Route(0);
+    for _ in 0..ROUTE_WAIT {
+        game.step(NOTHING);
+    }
+    game.take_sounds();
+    game
+}
+
+/// Fly the jump after a pick, to the next sector's first step.
+fn jump(game: &mut Game) {
+    while matches!(game.field.leg, Leg::Clear(_)) {
+        game.step(NOTHING);
+    }
+}
+
+/// A game arrived at a dock of kind `node` (sector 2), its pods at rest.
+fn docked(node: Node) -> Game {
+    let mut game = playing();
+    game.field.node = node;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    while !game.field.pedestals.iter().all(Pedestal::stopped) {
+        game.step(NOTHING);
+    }
+    game
+}
+
+/// A game whose final has just fallen, on its victory leg.
+fn won() -> Game {
+    let mut game = playing();
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    game
 }
 
 /// Put a still bullet on the ship and step once.
@@ -337,11 +377,109 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
         Some(pod.item.info().name)
     );
     assert!(game.take_sounds().contains(&"item"));
-    for _ in 0..skyfire_core::CLEAR_STEPS {
+    // Then the route: the cards open, fire takes the left one, the jump.
+    assert_eq!(game.field.leg, Leg::Route(0));
+    for _ in 0..ROUTE_WAIT {
         game.step(NOTHING);
     }
-    assert_eq!(game.field.stage, 2);
+    assert!(game.take_sounds().contains(&"route"));
+    let node = game.field.route.choices(2).unwrap()[0];
+    key(&mut game, Key::Fire);
+    jump(&mut game);
+    assert_eq!((game.field.stage, game.field.node), (2, node));
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 2"));
+}
+
+#[test]
+fn route_cards_fit_the_field_and_are_at_least_44px() {
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let [left, right] = route_cards(&layout);
+        for card in [left, right] {
+            assert!(card.w >= 44 && card.h >= 44, "{card:?}");
+            assert!(
+                card.x >= field.x
+                    && card.y >= field.y
+                    && card.x + card.w <= field.x + field.w
+                    && card.y + card.h <= field.y + field.h,
+                "{card:?}"
+            );
+            assert!(layout.buttons.iter().all(|b| !overlaps(b.rect, card)));
+        }
+        assert!(!overlaps(left, right));
+    }
+}
+
+#[test]
+fn left_right_and_fire_pick_a_route_after_the_wait() {
+    // Too soon: the keys move the cursor, fire takes nothing.
+    let mut game = playing();
+    game.field.leg = Leg::Route(0);
+    key(&mut game, Key::Right);
+    assert_eq!(game.route_cursor, 1);
+    key(&mut game, Key::Fire);
+    assert!(matches!(game.field.leg, Leg::Route(_)));
+    // Once open, fire (or enter) takes the card under the cursor.
+    let mut game = on_route();
+    let pair = game.field.route.choices(2).unwrap();
+    key(&mut game, Key::Right);
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Right);
+    assert_eq!(game.route_cursor, 1);
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
+    assert_eq!(game.field.node, pair[1]);
+    game.step(NOTHING);
+    assert!(game.take_sounds().contains(&"pick"));
+    // Off the route, left and right do nothing (they are held to move).
+    key(&mut game, Key::Left);
+    assert_eq!(game.route_cursor, 0);
+    key(&mut game, Key::Right);
+    assert_eq!(game.route_cursor, 0);
+    jump(&mut game);
+    assert_eq!(game.field.stage, 2);
+}
+
+#[test]
+fn a_tap_on_a_card_picks_it() {
+    for layout in [landscape(), portrait()] {
+        let mut game = on_route();
+        let pair = game.field.route.choices(2).unwrap();
+        // A tap beside the cards flies as usual.
+        let beside = layout.to_canvas((120.0, 300.0));
+        press(&mut game, &layout, FINGER, beside);
+        assert!(matches!(game.field.leg, Leg::Route(_)));
+        assert!(game.held(NOTHING).fire, "a drag");
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, center(route_cards(&layout)[1]));
+        assert_eq!(game.field.node, pair[1]);
+        assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
+        assert_eq!(game.held(NOTHING), NOTHING, "the tap does not fly");
+    }
+}
+
+#[test]
+fn the_victory_screen_waits_before_a_new_game_and_saves_the_best() {
+    let mut game = won();
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
+    assert!(game.take_sounds().contains(&"victory"));
+    let mut outcome = Outcome::Continue;
+    for _ in 0..VICTORY_STEPS {
+        outcome = game.step(NOTHING);
+    }
+    assert_eq!(game.phase, Phase::Won);
+    assert_eq!(outcome, Outcome::Save);
+    assert_eq!((game.best, game.new_best), (game.field.score, true));
+    assert!(!game.take_sounds().contains(&"over"), "no game over tune");
+    key(&mut game, Key::Pause);
+    key(&mut game, Key::Start);
+    assert_eq!(game.phase, Phase::Won, "too soon");
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Start);
+    assert_eq!(game.phase, Phase::Playing);
+    assert_eq!((game.field.stage, game.field.score), (1, 0));
 }
 
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
@@ -548,7 +686,14 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::elite(Elite::Armoured),
         palette::elite(Elite::Shielded),
         palette::elite(Elite::Gunner),
+        palette::GLASS,
+        palette::HOT_CORE,
+        palette::MARKET,
+        palette::REFIT,
+        palette::REFILL,
+        palette::BEACON,
     ];
+    let nodes = crate::game::draw::NODES.map(palette::node);
     let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
@@ -558,7 +703,7 @@ fn every_sprite_has_three_colours_and_clear() {
             .into_iter()
             .chain(bosses)
     });
-    for colors in palettes.into_iter().chain(icons).chain(themed) {
+    for colors in palettes.into_iter().chain(icons).chain(nodes).chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
@@ -854,6 +999,48 @@ fn every_screen_draws_in_both_layouts() {
         shoot_ship(&mut game);
         game.draw(&mut canvas, &layout);
         assert_eq!(game.phase, Phase::Over);
+        // The route, dim then open, and every dock, the final and the
+        // victory.
+        let mut game = playing();
+        game.field.leg = Leg::Route(0);
+        game.draw(&mut canvas, &layout);
+        let game = on_route();
+        game.draw(&mut canvas, &layout);
+        for node in [Node::Treasure, Node::Shop, Node::Derelict, Node::Repair] {
+            let game = docked(node);
+            game.draw(&mut canvas, &layout);
+        }
+        let mut game = won();
+        game.draw(&mut canvas, &layout);
+        for _ in 0..VICTORY_STEPS {
+            game.step(NOTHING);
+        }
+        game.draw(&mut canvas, &layout);
+        assert_eq!(game.phase, Phase::Won);
+    }
+}
+
+#[test]
+fn every_route_node_has_its_own_icon_colours_and_a_line_that_fits() {
+    use crate::game::draw::{NODES, node_hint, node_icon};
+    for (i, a) in NODES.iter().enumerate() {
+        for b in &NODES[i + 1..] {
+            assert_ne!(node_icon(*a), node_icon(*b), "{a:?} and {b:?}");
+            assert_ne!(palette::node(*a), palette::node(*b), "{a:?} and {b:?}");
+        }
+        for text in [a.name(), node_hint(*a)] {
+            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+            let (w, _) = pixelfont::text_size(text, 1);
+            assert!(w <= ROUTE_CARDS[0].2 - 12, "{text}");
+        }
+    }
+    for text in [
+        "CHOOSE A ROUTE",
+        "LEFT, RIGHT AND FIRE, OR TAP",
+        "LEAVE",
+        "VICTORY",
+    ] {
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
     }
 }
 
@@ -1007,6 +1194,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Active,
         Sound::Charged,
         Sound::Scrap,
+        Sound::Route,
+        Sound::Pick,
+        Sound::Victory,
     ];
     let played = table.map(sound_name);
     for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
@@ -1211,9 +1401,19 @@ fn screenshots() {
             game.step(NOTHING);
         }
         shot(&game, "warning-text");
+        // The route after each sector, picking the left card each time.
         for stage in 2..=3 {
-            game.field.leg = Leg::Clear(backdrop::WARP_IN / 2);
-            for _ in 0..backdrop::WARP_IN / 2 + 60 {
+            game.field.boss = None;
+            game.field.leg = Leg::Route(0);
+            for _ in 0..ROUTE_WAIT + 10 {
+                game.step(NOTHING);
+            }
+            if stage == 2 {
+                shot(&game, "route");
+            }
+            key(&mut game, Key::Fire);
+            assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
+            for _ in 0..CLEAR_STEPS + 60 {
                 game.step(NOTHING);
             }
             assert_eq!(game.field.stage, stage);
@@ -1279,6 +1479,35 @@ fn screenshots() {
         mines.field.ship.invulnerable = 0;
         mines.banner = None;
         shot(&mines, "mines");
+        for (node, screen) in [
+            (Node::Shop, "shop"),
+            (Node::Derelict, "derelict"),
+            (Node::Repair, "repair"),
+            (Node::Treasure, "treasure"),
+        ] {
+            let mut dock = docked(node);
+            (dock.field.ship.x, dock.field.ship.y) = (120.0, 250.0);
+            dock.step(NOTHING);
+            shot(&dock, screen);
+        }
+        let mut last = playing();
+        last.field.stage = RUN_STAGES;
+        last.field.node = Node::Final;
+        last.field.ship.invulnerable = u32::MAX;
+        last.field.start_boss();
+        for _ in 0..200 {
+            last.step(NOTHING);
+        }
+        shot(&last, "final");
+        let mut victory = won();
+        for _ in 0..30 {
+            victory.step(NOTHING);
+        }
+        shot(&victory, "victory-banner");
+        for _ in 0..VICTORY_STEPS {
+            victory.step(NOTHING);
+        }
+        shot(&victory, "victory");
         game.field.lives = 1;
         game.field.score = 4_321;
         game.field.ship.invulnerable = 0;
@@ -1371,4 +1600,26 @@ fn actives_shots(shot: &dyn Fn(&Game, &str)) {
         cargo.step(NOTHING);
     }
     shot(&cargo, "cargo-pod");
+}
+
+#[test]
+fn a_shop_price_is_red_while_the_scrap_is_short() {
+    for layout in [landscape(), portrait()] {
+        let red_under_pod = |scrap: u32| {
+            let mut game = docked(Node::Shop);
+            game.field.scrap = scrap;
+            let pod = game.field.pedestals[0];
+            assert!(pod.price > 0);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let (x, y) = layout.to_canvas((pod.x, pod.y));
+            let red = sandbox_ui::widgets::RED;
+            (x - 10..x + 10)
+                .flat_map(|cx| (y + 10..y + 19).map(move |cy| (cx, cy)))
+                .filter(|&(cx, cy)| canvas.get(cx, cy) == Some(red))
+                .count()
+        };
+        assert!(red_under_pod(0) > 0, "short of scrap: red");
+        assert_eq!(red_under_pod(99), 0, "paid for: gold");
+    }
 }
