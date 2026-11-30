@@ -75,10 +75,18 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
     `Play::Duo` (2P on one device);
   - `touch`: true when it plays with plain taps, holds and swipes, false
     when the phone needs on-screen pads (Rocks, Swarm, Lander);
+  - `about`: two to four sentences (60 to 360 ASCII characters) for the
+    game's page in the landing library, and `keys`: one line on the main
+    keyboard and touch controls (20 to 160 characters); both end in a
+    full stop and name no other game;
   - `picture`: 12 rows of 16 `PALETTE` letters (`.` is the background), a
-    tiny pixel-art scene of the game in its own colours.
+    tiny pixel-art shelf icon of the game in its own colours.
   Put the entry inside its genre's group (`GAMES` is in page order, strongest
   first). xtask tests check every field, the picture and the page.
+- `web/shots.sh`: a line naming the game's crate, its site path and up to
+  four landscape screens from its `screenshots` test (a busy moment of
+  play first), then run it to write `web/shots/<path>-<n>.png`; a test
+  fails until the game has them.
 - `README.md`: the game list blurb, the Controls section, the Layout block
   (`crates/<name>-core` line), the `cargo run -p` list, and the paragraph
   on which games are new to this repo.

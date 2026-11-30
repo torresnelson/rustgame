@@ -7,7 +7,8 @@
 //! game per core) and stages a static site:
 //!
 //! ```text
-//! site/index.html          landing page, a card per game by genre
+//! site/index.html          landing page, a library of every game
+//! site/shots/              screenshots from web/shots
 //! site/pinball/            Pinball           (arcade)
 //! site/rocks/              Rocks
 //! site/arena/              Arena
@@ -41,9 +42,11 @@
 //! site/gameoflife/         Game of Life
 //! ```
 //!
-//! The landing page cards (picture, blurb, genre and tags) come from the
-//! `GAMES` table, so a new game is registered in one place.
+//! The landing page (shelf icon, blurb, about text, controls, genre and
+//! tags) comes from the `GAMES` table, so a new game is registered in one
+//! place; its screenshots are `web/shots/<path>-<n>.png`.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -111,12 +114,16 @@ impl Play {
     }
 }
 
-/// Size of a card picture in pixels.
+/// The screenshots folder: `web/shots` in the repository, `shots/` in
+/// the site.
+const SHOTS_DIR: &str = "shots";
+
+/// Size of a shelf icon in pixels.
 const PICTURE_W: usize = 16;
 const PICTURE_H: usize = 12;
-/// Card picture background (`sandbox_ui::pixel::palette::SPACE`).
+/// Shelf icon background (`sandbox_ui::pixel::palette::SPACE`).
 const PICTURE_BACKGROUND: &str = "#080818";
-/// The letters a card picture is drawn with: colours of the games' master
+/// The letters a shelf icon is drawn with: colours of the games' master
 /// palette (`sandbox_ui::pixel::palette`, which xtask cannot depend on
 /// without building bevy; a test keeps the two in step). A `.` is the
 /// background.
@@ -142,13 +149,18 @@ struct Game {
     /// Workspace crate under `games/`.
     crate_name: &'static str,
     title: &'static str,
-    /// One line on the landing page card: what you do, no other game's name.
+    /// One line under the title in the library: what you do, no other
+    /// game's name.
     blurb: &'static str,
+    /// A few sentences for the game's detail pane.
+    about: &'static str,
+    /// One line on the main keyboard and touch controls.
+    keys: &'static str,
     genre: Genre,
     players: &'static [Play],
     /// Plays with plain taps, holds and swipes (no on-screen pad to aim at).
     touch: bool,
-    /// The card picture, one string per row of [`PALETTE`] letters.
+    /// The shelf icon, one string per row of [`PALETTE`] letters.
     picture: [&'static str; PICTURE_H],
 }
 
@@ -160,6 +172,8 @@ const GAMES: [Game; 31] = [
         crate_name: "pinball",
         title: "Pinball",
         blurb: "Flip a heavy ball into bumpers, drop targets and bonus lanes.",
+        about: "A heavy ball, two flippers and a plunger on a one-screen table: pop bumpers, slingshots, a shuttling bumper, a bank of drop targets and three rollover lanes that raise the bonus multiplier. Three balls a game, each saved once if it drains in its first ten seconds.",
+        keys: "Left/A/Z and right/D/M flip, hold space or down to pull the plunger. On a phone hold either half of the screen to flip.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -183,6 +197,8 @@ const GAMES: [Game; 31] = [
         crate_name: "rocks",
         title: "Rocks",
         blurb: "Steer a drifting ship and shoot the rocks before they hit you.",
+        about: "Steer a little ship with inertia around a field that wraps at every edge and shoot the drifting rocks. Large rocks split into faster medium ones, those into small ones, and smaller rocks score more. Clear the field for a bigger wave; an extra ship every 10 000 points.",
+        keys: "Left/right or A/D turn, up or W thrusts, hold space to fire. On a phone hold the turn, THRUST and FIRE buttons.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: false,
@@ -206,6 +222,8 @@ const GAMES: [Game; 31] = [
         crate_name: "arena",
         title: "Arena",
         blurb: "Move and aim apart to blast waves of slimes, drones and brutes.",
+        about: "A twin-stick shooter in a walled arena with four pillars. Waves of slimes, drones, splitting blobs, turrets and armoured brutes pour in through gates that flash first. Kills without being hit raise a multiplier up to x8; pickups give rapid fire, triple shot or an extra life.",
+        keys: "WASD walk, the arrows aim and fire, or hold the mouse button to fire at the cursor. On a phone two thumbsticks appear where the thumbs land.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -229,6 +247,8 @@ const GAMES: [Game; 31] = [
         crate_name: "blast",
         title: "Blast",
         blurb: "Drop lantern-bombs, burst blocks, burn foes, outlast a friend.",
+        about: "A grid-maze bomb game in a night stone quarry. Drop lantern-bombs that burst in a cross of flames, break sandstone blocks for power-ups and set off other lanterns in a chain. Alone, clear each level's foes and find the hidden exit; with a friend, be the last miner standing, first to three rounds.",
+        keys: "Arrows or WASD walk, space or Z drops a lantern; two players split WASD + space and the arrows + enter.",
         genre: Genre::Arcade,
         players: &[Play::Solo, Play::Duo],
         touch: true,
@@ -252,6 +272,8 @@ const GAMES: [Game; 31] = [
         crate_name: "burrow",
         title: "Burrow",
         blurb: "Dig for crystals, drop boulders on beetles, dodge the diggers.",
+        about: "Dig through layered soil for crystals as a mole in a miner's helmet. Boulders fall once the dirt under them is gone, crushing the beetles below, and break into gold after a long fall. Each level is generated from a seed, denser and faster than the last.",
+        keys: "Arrows or WASD move and dig, space or Z fires the lamp once it is charged.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -275,6 +297,8 @@ const GAMES: [Game; 31] = [
         crate_name: "tanks",
         title: "Tanks",
         blurb: "Duel tank to tank in a maze with shells that bounce off walls.",
+        about: "A top-down tank duel in a walled maze. Shells bounce off the walls and hit any tank, your own too, so a careless bank shot comes home. Every round is a new maze and the first to five round wins takes the match, against the computer at three levels or a friend on one device.",
+        keys: "Arrows or WASD turn and drive, space fires; two players split WASD + space and the arrows + enter.",
         genre: Genre::Arcade,
         players: &[Play::Computer, Play::Duo],
         touch: true,
@@ -298,6 +322,8 @@ const GAMES: [Game; 31] = [
         crate_name: "kick",
         title: "Kick",
         blurb: "Play 5-a-side soccer: dribble, pass, curl shots past keepers.",
+        about: "5-a-side arcade soccer on an indoor pitch with boards round it. Dribble, pass, slide in to win the ball, and hold shoot for power, then steer to curl the shot or pull back to lift it. Win to face a better side across eight levels; the run's goal difference is its score.",
+        keys: "Arrows or WASD run, Z or J passes or tackles, hold X or K to shoot.",
         genre: Genre::Arcade,
         players: &[Play::Computer],
         touch: false,
@@ -321,6 +347,8 @@ const GAMES: [Game; 31] = [
         crate_name: "hoops",
         title: "Hoops",
         blurb: "Play fast 2-on-2 basketball: dunk, steal, block and catch fire.",
+        about: "Fast 2-on-2 arcade basketball on a side-view court. Dribble, burn turbo, pass, steal and block; let go of shoot at the top of the jump for the best shot, and slam dunks shake the board. Three baskets in a row and the ball catches fire.",
+        keys: "Arrows or WASD run, X or K shoots and blocks, Z or J passes or steals, shift is turbo.",
         genre: Genre::Arcade,
         players: &[Play::Computer],
         touch: false,
@@ -344,6 +372,8 @@ const GAMES: [Game; 31] = [
         crate_name: "pitch",
         title: "Pitch",
         blurb: "Pitch with aftertouch, build your team, run a league.",
+        about: "Arcade baseball between 15 original city teams and up to four teams of your own. Pitch with aftertouch, time the swing, field and throw by direction, with player ratings behind every play. Quick games, a season with playoffs, or a league of up to six clubs, all saved as you go.",
+        keys: "Arrows or WASD are the stick, Z, J or space is A (pitch, swing, throw), X, K or shift is B.",
         genre: Genre::Arcade,
         players: &[Play::Computer],
         touch: false,
@@ -367,6 +397,8 @@ const GAMES: [Game; 31] = [
         crate_name: "runner",
         title: "Runner",
         blurb: "Run without end: jump the gaps, duck the flyers, grab gems.",
+        about: "An endless side-scroller: a little robot runs right, faster the further it gets. Jump over blocks and across gaps, duck under low flyers and grab gems. The course is made from a seed and is always clearable; one touch or one fall ends the run.",
+        keys: "Space, up or W jumps (hold for higher), down or S ducks. On a phone press anywhere to jump.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -390,6 +422,8 @@ const GAMES: [Game; 31] = [
         crate_name: "rally",
         title: "Rally",
         blurb: "Race up a winding road past traffic, and never run out of fuel.",
+        about: "A top-down road racer through countryside, desert and night stages, where only the headlights light the road. Pass trucks and rival racers, keep off the grass and the oil, and grab fuel cans before the tank runs dry. Each stage ends at a checkpoint with a bonus.",
+        keys: "Left/right or A/D steer, up, W or space accelerate, down or S brake.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -413,6 +447,8 @@ const GAMES: [Game; 31] = [
         crate_name: "flap",
         title: "Flap",
         blurb: "One button: flap a bat through the gaps between stone columns.",
+        about: "A one-button game: gravity pulls a small bat down and each press flaps it up. Fly through the gaps between stone columns without touching the stone, the roof or the ground. The gaps narrow and the columns speed up with the score.",
+        keys: "Space, up, W, a click or a tap flaps.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -436,6 +472,8 @@ const GAMES: [Game; 31] = [
         crate_name: "swarm",
         title: "Swarm",
         blurb: "Shoot down a marching swarm from behind crumbling shelters.",
+        about: "A fixed shooter: a formation of creatures marches sideways and steps down at the walls, faster as it thins out. Shoot from behind four shelters that crumble pixel by pixel, dodge the bombs and hit the bonus flyer. Each wave starts lower and faster.",
+        keys: "Left/A and right/D move the cannon, space or up fires.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: false,
@@ -459,6 +497,8 @@ const GAMES: [Game; 31] = [
         crate_name: "garden",
         title: "Garden",
         blurb: "Shoot a vine worm winding down through toadstools to the patch.",
+        about: "A fixed shooter in a night garden. A vine worm winds down through the toadstools; a hit segment becomes a toadstool and splits the worm in two. A cricket, a seed beetle and a snail keep changing the patch, and each wave is faster.",
+        keys: "Arrows or WASD move the bot, space fires. On a phone drag anywhere.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -482,6 +522,8 @@ const GAMES: [Game; 31] = [
         crate_name: "defend",
         title: "Defend",
         blurb: "Fire interceptors to shield a moon colony from falling meteors.",
+        about: "Guard the six glowing domes of a moon colony from falling meteors. Pick a point in the sky and an interceptor bursts there, catching meteors in chain reactions. Splitters fork, streaks fall fast and drones drop warheads; each wave is faster and denser.",
+        keys: "Tap or click to fire at a point; Q, W and E fire from the left, centre and right tower.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -505,6 +547,8 @@ const GAMES: [Game; 31] = [
         crate_name: "dive",
         title: "Dive",
         blurb: "Shoot down enemies that fly in, form up and dive at your ship.",
+        about: "A diving-formation shooter. Glowing moths, wasps and beetle commanders fly in on curved paths, settle into a swaying formation, then peel off and dive at your ship. Every fourth stage is a bonus stage of enemies flying past.",
+        keys: "Left/A and right/D move the ship, space or up fires.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -528,6 +572,8 @@ const GAMES: [Game; 31] = [
         crate_name: "skyfire",
         title: "Skyfire",
         blurb: "Fly a fighter over space stations; blast the waves and bosses.",
+        about: "A roguelike vertical shooter in deep space. Fight through eight sectors of enemy waves, elites and bosses; every boss leaves item pods that change your gun for the rest of the run, and the items combine. Between sectors pick your route: patrols, hard fights, elite nests, shops, derelicts and repair yards.",
+        keys: "Arrows or WASD fly, space or J fires, B or K bombs, L or E fires the active item.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -551,6 +597,8 @@ const GAMES: [Game; 31] = [
         crate_name: "hopper",
         title: "Hopper",
         blurb: "Hop across a busy road and a river of logs to the goal slots.",
+        about: "Hop a small creature across a busy road and a river of drifting logs and lily pads into the five goal slots at the top. Cars squash it, the water drowns it, and each crossing has a timer. Fill every slot to clear the level; the next one is faster.",
+        keys: "Arrows or WASD hop, one hop per press. On a phone swipe or tap towards the hop.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -574,6 +622,8 @@ const GAMES: [Game; 31] = [
         crate_name: "bricks",
         title: "Bricks",
         blurb: "Bounce a ball off your paddle to clear four levels of bricks.",
+        about: "Break every brick with a paddle and a bouncing ball. Four levels of bricks, and the ball gets faster every round.",
+        keys: "Left/right, A/D or the mouse move the paddle; space, enter or a click launches the ball.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -597,6 +647,8 @@ const GAMES: [Game; 31] = [
         crate_name: "lander",
         title: "Lander",
         blurb: "Fire the engine to set a craft down on a pad, slow and upright.",
+        about: "Turn a small craft and fire its engine to set it down on a landing pad, slow and upright, before the fuel runs out. The ground is new every game; narrow pads pay more and fuel left over is a bonus. Each level pulls harder over rougher ground.",
+        keys: "Left/A and right/D turn, up, W or space fires the engine.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: false,
@@ -620,6 +672,8 @@ const GAMES: [Game; 31] = [
         crate_name: "snake",
         title: "Snake",
         blurb: "Eat, grow and speed up on a walled grid; never bite yourself.",
+        about: "Eat, grow and speed up on a walled 20x20 grid. Every bite makes the snake longer and faster.",
+        keys: "Arrows or WASD turn, space or p pauses. On a phone swipe to turn.",
         genre: Genre::Arcade,
         players: &[Play::Solo],
         touch: true,
@@ -643,6 +697,8 @@ const GAMES: [Game; 31] = [
         crate_name: "trails",
         title: "Trails",
         blurb: "Ride a light bike and box your rival in with your glowing trail.",
+        about: "A light-trail duel on a walled 40x30 grid. Two light bikes never stop and leave solid trails; turn to box the other rider in, because whoever hits a wall or a trail loses the round. Each rider has a short boost; first to five rounds, against the computer or a friend.",
+        keys: "Arrows or WASD turn, space or shift boosts; two players split WASD and the arrows.",
         genre: Genre::Arcade,
         players: &[Play::Computer, Play::Duo],
         touch: true,
@@ -666,6 +722,8 @@ const GAMES: [Game; 31] = [
         crate_name: "pong",
         title: "Pong",
         blurb: "Paddle tennis against the computer or a friend on one device.",
+        about: "Two paddles and a ball, against a computer that levels up as the game goes on or two players on one keyboard. First to three matches of ten points.",
+        keys: "W/S or the arrows move the paddle. On a phone slide a finger to steer.",
         genre: Genre::Arcade,
         players: &[Play::Computer, Play::Duo],
         touch: true,
@@ -689,6 +747,8 @@ const GAMES: [Game; 31] = [
         crate_name: "tetris",
         title: "Tetris",
         blurb: "Turn and drop the falling blocks to clear full lines.",
+        about: "Falling blocks: rotate and slide each piece to fill whole rows and clear them before the stack reaches the top. A top-10 table keeps the named high scores.",
+        keys: "Arrows move, up rotates, space drops. On a phone tap rotates, drag moves, flick down drops.",
         genre: Genre::Puzzle,
         players: &[Play::Solo],
         touch: true,
@@ -712,6 +772,8 @@ const GAMES: [Game; 31] = [
         crate_name: "merge",
         title: "Merge",
         blurb: "Slide number tiles on a 4x4 board; equal tiles merge.",
+        about: "Slide number tiles on a 4x4 board; equal tiles merge into their sum. Plan your slides and build the biggest tile you can.",
+        keys: "Arrows or WASD slide, or swipe anywhere.",
         genre: Genre::Puzzle,
         players: &[Play::Solo],
         touch: true,
@@ -735,6 +797,8 @@ const GAMES: [Game; 31] = [
         crate_name: "crates",
         title: "Crates",
         blurb: "Push every crate onto a goal in 15 levels, with undo.",
+        about: "Push every crate onto a goal, one push at a time and never pulling, through 15 original levels. Unlimited undo, a level select, and the fewest moves for each level kept.",
+        keys: "Arrows or WASD move, u undoes, r restarts. On a phone swipe to walk.",
         genre: Genre::Puzzle,
         players: &[Play::Solo],
         touch: true,
@@ -758,6 +822,8 @@ const GAMES: [Game; 31] = [
         crate_name: "minesweeper",
         title: "Minesweeper",
         blurb: "Open the board without digging up a mine; numbers are clues.",
+        about: "Clear the board without digging up a mine; each number counts the mines around its cell. Easy, medium and hard boards, the first opening is always safe, and the best time of each is kept.",
+        keys: "Click or tap digs, right click or a held finger flags.",
         genre: Genre::Puzzle,
         players: &[Play::Solo],
         touch: true,
@@ -781,6 +847,8 @@ const GAMES: [Game; 31] = [
         crate_name: "lights",
         title: "Lights",
         blurb: "Each press flips a cross of lights; turn them all off.",
+        about: "A 5x5 grid of lights; pressing a cell toggles it and its four neighbours. Turn every light off in as few presses as you can: each grid shows its par, found by a solver.",
+        keys: "Click or tap a cell; the arrows and space press with the keyboard.",
         genre: Genre::Puzzle,
         players: &[Play::Solo],
         touch: true,
@@ -804,6 +872,8 @@ const GAMES: [Game; 31] = [
         crate_name: "four-in-a-row",
         title: "Four in a Row",
         blurb: "Drop discs to line up four, against the computer or a friend.",
+        about: "Drop discs into a 7x6 board and line up four across, up or diagonally. Play the computer at easy, medium or hard, with a record for each, or a friend on the same device.",
+        keys: "Left/right pick the column, enter or down drops; a click or tap drops there.",
         genre: Genre::Board,
         players: &[Play::Computer, Play::Duo],
         touch: true,
@@ -827,6 +897,8 @@ const GAMES: [Game; 31] = [
         crate_name: "sand-simulator",
         title: "Sand Simulator",
         blurb: "Pour sand and water, build stone walls and watch it all flow.",
+        about: "A falling-sand sandbox: pour sand and water and build stone walls, and watch them settle. Every finger paints on its own, so one can paint while another picks a tool.",
+        keys: "Paint with a finger or the left mouse button, erase with the right; 1-4 pick the material.",
         genre: Genre::Toy,
         players: &[Play::Solo],
         touch: true,
@@ -850,6 +922,8 @@ const GAMES: [Game; 31] = [
         crate_name: "game-of-life",
         title: "Game of Life",
         blurb: "Draw or pick a pattern and watch the cells live and die.",
+        about: "Pick one of 13 classic patterns or draw your own, then watch the cells live, die and multiply generation by generation.",
+        keys: "Tap a pattern, then START; space runs or pauses, n steps, r resets.",
         genre: Genre::Toy,
         players: &[Play::Solo],
         touch: true,
@@ -891,8 +965,9 @@ fn game_page(template: &str, game: &Game) -> String {
         .replace("{{NAME}}", OUTPUT_NAME)
 }
 
-/// A game's card picture as inline SVG: one path per colour, made of the
-/// horizontal runs of that colour's letter.
+/// A game's shelf icon as inline SVG: one path per colour, made of the
+/// horizontal runs of that colour's letter. The game's name sits next to
+/// it, so screen readers skip it.
 fn picture_svg(game: &Game) -> String {
     let mut runs: Vec<String> = vec![String::new(); PALETTE.len()];
     for (y, row) in game.picture.iter().enumerate() {
@@ -913,15 +988,14 @@ fn picture_svg(game: &Game) -> String {
         .map(|((_, color), path)| format!("<path fill=\"{color}\" d=\"{path}\"/>"))
         .collect();
     format!(
-        "<svg viewBox=\"0 0 {PICTURE_W} {PICTURE_H}\" role=\"img\" \
-         aria-label=\"{} picture\" shape-rendering=\"crispEdges\">\
+        "<svg viewBox=\"0 0 {PICTURE_W} {PICTURE_H}\" aria-hidden=\"true\" \
+         shape-rendering=\"crispEdges\">\
          <rect width=\"{PICTURE_W}\" height=\"{PICTURE_H}\" fill=\"{PICTURE_BACKGROUND}\"/>\
-         {paths}</svg>",
-        escape(game.title)
+         {paths}</svg>"
     )
 }
 
-/// The tags on a card: genre, who plays, and touch.
+/// The tags on a game's page: genre, who plays, and touch.
 fn tags(game: &Game) -> Vec<&'static str> {
     let mut tags = vec![game.genre.name()];
     tags.extend(game.players.iter().map(|play| play.tag()));
@@ -931,57 +1005,161 @@ fn tags(game: &Game) -> Vec<&'static str> {
     tags
 }
 
-/// One game's card: a link holding its picture, name, blurb and tags.
-fn card(game: &Game) -> String {
+/// A screenshot on a game's page: its file in the site's `shots/` folder
+/// and its size in pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Shot {
+    file: String,
+    width: u32,
+    height: u32,
+}
+
+/// Each game's screenshots, by site path, in the order they show.
+type Shots = BTreeMap<String, Vec<Shot>>;
+
+/// Width and height of a PNG image, from its header (the IHDR chunk).
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 24 || &bytes[..8] != SIGNATURE || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let word =
+        |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    Some((word(16), word(20)))
+}
+
+/// The screenshots in `dir` (`web/shots`), named `<path>-<n>.png`: each
+/// game's in file name order, so `<path>-1.png` is the big one.
+fn read_shots(dir: &Path) -> Result<Shots, String> {
+    let mut shots = Shots::new();
+    let entries = fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut files: Vec<PathBuf> = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    files.sort();
+    for file in files {
+        let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some((path, _)) = name
+            .strip_suffix(".png")
+            .and_then(|stem| stem.rsplit_once('-'))
+        else {
+            continue;
+        };
+        let bytes = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let (width, height) =
+            png_size(&bytes).ok_or_else(|| format!("{} is not a PNG image", file.display()))?;
+        shots.entry(path.to_owned()).or_default().push(Shot {
+            file: name.to_owned(),
+            width,
+            height,
+        });
+    }
+    Ok(shots)
+}
+
+/// One game on the shelf: a link to its page with its icon and name. The
+/// search box matches the words in `data-search`.
+fn shelf_item(game: &Game) -> String {
+    let search = format!("{} {} {}", game.title, game.blurb, tags(game).join(" ")).to_lowercase();
+    format!(
+        "<li><a href=\"#{0}\" data-game=\"{0}\" data-search=\"{1}\">{2}<span>{3}</span></a></li>",
+        game.path,
+        escape(&search),
+        picture_svg(game),
+        escape(game.title),
+    )
+}
+
+/// One game's page: the big screenshot, its name, blurb and PLAY link,
+/// tags, the about text and controls, and thumbnails of every screenshot.
+/// Only the first page loads its picture straight away.
+fn game_page_html(game: &Game, shots: &[Shot], first: bool) -> String {
+    let title = escape(game.title);
+    let loading = if first { "eager" } else { "lazy" };
+    let hero = shots.first().map_or(String::new(), |shot| {
+        format!(
+            "<figure class=\"hero\"><img src=\"shots/{}\" width=\"{}\" height=\"{}\" \
+             alt=\"{title} screenshot\" loading=\"{loading}\"></figure>\n",
+            shot.file, shot.width, shot.height
+        )
+    });
+    let thumbs: String = shots
+        .iter()
+        .enumerate()
+        .map(|(i, shot)| {
+            format!(
+                "<li><a href=\"shots/{0}\" data-w=\"{1}\" data-h=\"{2}\" aria-current=\"{3}\">\
+                 <img src=\"shots/{0}\" width=\"{1}\" height=\"{2}\" \
+                 alt=\"{title} screenshot {4}\" loading=\"lazy\"></a></li>",
+                shot.file,
+                shot.width,
+                shot.height,
+                i == 0,
+                i + 1
+            )
+        })
+        .collect();
+    let thumbs = if shots.len() > 1 {
+        format!("<ul class=\"thumbs\">{thumbs}</ul>")
+    } else {
+        String::new()
+    };
     let tags: String = tags(game)
         .iter()
         .map(|tag| format!("<li>{tag}</li>"))
         .collect();
     format!(
-        "<li class=\"card\"><a href=\"{}/\">{}<strong>{}</strong><span>{}</span>\
-         <ul class=\"tags\">{tags}</ul></a></li>",
-        game.path,
-        picture_svg(game),
-        escape(game.title),
-        escape(game.blurb),
+        "<article class=\"game\" id=\"{path}\" aria-labelledby=\"{path}-title\">\n\
+         {hero}<div class=\"head\"><div><h2 id=\"{path}-title\">{title}</h2><p>{blurb}</p></div>\
+         <a class=\"play\" href=\"{path}/\">Play</a></div>\n\
+         <ul class=\"tags\">{tags}</ul>\n\
+         <div class=\"body\"><div><h3>About</h3><p>{about}</p><h3>Controls</h3><p>{keys}</p></div>\
+         {thumbs}</div>\n</article>",
+        path = game.path,
+        blurb = escape(game.blurb),
+        about = escape(game.about),
+        keys = escape(game.keys),
     )
 }
 
-/// The landing page: filter chips and a section of cards for each genre
-/// that has games, in `Genre::ALL` order.
-fn landing_page(template: &str, games: &[&Game]) -> String {
-    let genres: Vec<Genre> = Genre::ALL
+/// The landing page: the shelf, a group per genre that has games (in
+/// `Genre::ALL` order), and a page per game.
+fn landing_page(template: &str, games: &[&Game], shots: &Shots) -> String {
+    let shelf: Vec<String> = Genre::ALL
         .into_iter()
-        .filter(|genre| games.iter().any(|game| game.genre == *genre))
-        .collect();
-    let mut filters = vec!["<li><a href=\"#games\" data-genre=\"all\">All</a></li>".to_owned()];
-    filters.extend(genres.iter().map(|genre| {
-        format!(
-            "<li><a href=\"#{0}\" data-genre=\"{0}\">{1}</a></li>",
-            genre.id(),
-            genre.name()
-        )
-    }));
-    let sections: Vec<String> = genres
-        .iter()
-        .map(|genre| {
-            let cards: Vec<String> = games
+        .filter_map(|genre| {
+            let items: Vec<String> = games
                 .iter()
-                .filter(|game| game.genre == *genre)
-                .map(|game| card(game))
+                .filter(|game| game.genre == genre)
+                .map(|game| shelf_item(game))
                 .collect();
-            format!(
-                "<section class=\"genre\" id=\"{0}\" aria-labelledby=\"{0}-title\">\n\
-                 <h2 id=\"{0}-title\">{1}</h2>\n<ul class=\"cards\">\n{2}\n</ul>\n</section>",
-                genre.id(),
-                genre.name(),
-                cards.join("\n")
-            )
+            (!items.is_empty()).then(|| {
+                format!(
+                    "<section aria-labelledby=\"shelf-{0}\">\n\
+                     <h2 id=\"shelf-{0}\">{1} <span>{2}</span></h2>\n<ul>\n{3}\n</ul>\n</section>",
+                    genre.id(),
+                    genre.name(),
+                    items.len(),
+                    items.join("\n")
+                )
+            })
+        })
+        .collect();
+    let pages: Vec<String> = games
+        .iter()
+        .enumerate()
+        .map(|(i, game)| {
+            let game_shots = shots.get(game.path).map_or(&[][..], Vec::as_slice);
+            game_page_html(game, game_shots, i == 0)
         })
         .collect();
     template
-        .replace("{{FILTERS}}", &filters.join("\n"))
-        .replace("{{SECTIONS}}", &sections.join("\n"))
+        .replace("{{COUNT}}", &games.len().to_string())
+        .replace("{{SHELF}}", &shelf.join("\n"))
+        .replace("{{GAMES}}", &pages.join("\n"))
 }
 
 /// One cargo build for every game: cargo then runs the slow single-threaded
@@ -1190,9 +1368,17 @@ fn build_web(args: &[String]) -> Result<(), String> {
         .iter()
         .filter(|game| site.join(game.path).is_dir())
         .collect();
+    let shots_dir = root.join("web").join(SHOTS_DIR);
+    let shots = read_shots(&shots_dir)?;
+    let site_shots = site.join(SHOTS_DIR);
+    fs::create_dir_all(&site_shots).map_err(|error| error.to_string())?;
+    for shot in shots.values().flatten() {
+        fs::copy(shots_dir.join(&shot.file), site_shots.join(&shot.file))
+            .map_err(|error| format!("{}: {error}", shot.file))?;
+    }
     fs::write(
         site.join("index.html"),
-        landing_page(&landing_template, &landed),
+        landing_page(&landing_template, &landed, &shots),
     )
     .map_err(|error| error.to_string())?;
     println!("site ready in {}", site.display());
