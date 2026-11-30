@@ -218,9 +218,16 @@ fn commands_build_bind_and_optimise() {
         .iter()
         .find(|game| game.path == "sandsimulator")
         .unwrap();
-    let build = build_command(game);
+    let build = build_command(&[game]);
     assert_eq!(&build[..4], ["cargo", "build", "--profile", PROFILE]);
     assert_eq!(build.last().unwrap(), game.crate_name);
+    // Every game goes into the same cargo build, each with its own `-p`.
+    let all: Vec<&Game> = GAMES.iter().collect();
+    let build = build_command(&all);
+    assert_eq!(build.iter().filter(|arg| *arg == "-p").count(), GAMES.len());
+    for game in &GAMES {
+        assert!(build.contains(&game.crate_name.to_owned()));
+    }
     let bindgen = bindgen_command(Path::new("/w/target"), game, Path::new("/site/x"));
     assert_eq!(bindgen[0], "wasm-bindgen");
     assert_eq!(
@@ -411,4 +418,31 @@ fn landing_colours_come_from_the_master_palette() {
         );
     }
     assert!(master.contains(&hex(PICTURE_BACKGROUND)));
+}
+
+#[test]
+fn parallel_tasks_visit_every_game_and_report_errors() {
+    use std::sync::Mutex;
+    let games: Vec<&'static Game> = GAMES.iter().collect();
+    for workers in [0, 1, 3, 64] {
+        let seen = Mutex::new(Vec::new());
+        for_each_parallel(&games, workers, |game| {
+            seen.lock().unwrap().push(game.path);
+            Ok(())
+        })
+        .unwrap();
+        let mut seen = seen.into_inner().unwrap();
+        seen.sort_unstable();
+        let mut all: Vec<&str> = GAMES.iter().map(|game| game.path).collect();
+        all.sort_unstable();
+        assert_eq!(seen, all, "{workers} workers");
+    }
+    let failed = for_each_parallel(&games, 4, |game| {
+        if game.path == "pong" {
+            Err("pong failed".to_owned())
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(failed, Err("pong failed".to_owned()));
 }
