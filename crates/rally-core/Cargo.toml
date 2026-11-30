@@ -1,0 +1,13 @@
+[package]
+name = "rally-core"
+description = "Rally rules: a seeded bending road with islands and bridges, a car with sideways inertia, traffic that never blocks every lane, fuel, oil, checkpoints and stages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true
+
+[lints]
+workspace = true

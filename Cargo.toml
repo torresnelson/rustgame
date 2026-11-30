@@ -36,6 +36,7 @@ dive-core = { path = "crates/dive-core" }
 skyfire-core = { path = "crates/skyfire-core" }
 blast-core = { path = "crates/blast-core" }
 trails-core = { path = "crates/trails-core" }
+rally-core = { path = "crates/rally-core" }
 sfx = { path = "crates/sfx" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
