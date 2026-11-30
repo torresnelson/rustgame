@@ -56,13 +56,17 @@ fn park(game: &mut Game) {
     game.field.crawlers = vec![Crawler::entering(1, true, 20, 0)];
 }
 
-/// Put a worm segment on the cell under the bot's middle and step.
+/// Lay a worm across the cells either side of the one under the bot's
+/// middle (so it still touches the bot after the step's move) and step.
 fn hit_bot(game: &mut Game) -> Outcome {
     let (x, y) = game.field.shooter_rect().center();
-    let cell = ((x / CELL) as i32, (y / CELL) as i32);
-    let mut crawler = Crawler::entering(1, true, 0, cell.1);
-    crawler.segments[0].cell = cell;
-    crawler.segments[0].prev = cell;
+    let (column, row) = ((x / CELL) as i32, (y / CELL) as i32);
+    let mut crawler = Crawler::entering(3, true, 0, row);
+    for (i, segment) in crawler.segments.iter_mut().enumerate() {
+        let cell = (column + 1 - i as i32, row);
+        segment.cell = cell;
+        segment.prev = cell;
+    }
     game.field.crawlers = vec![crawler];
     // A shot already in the air, so no seed fired this step hits it first.
     game.field.shot = Some((0.0, -5.0));
