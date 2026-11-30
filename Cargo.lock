@@ -2536,6 +2536,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoops"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "hoops-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "hoops-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+]
+
+[[package]]
 name = "hopper"
 version = "0.1.0"
 dependencies = [
@@ -2718,6 +2737,22 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "kick"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kick-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "kick-core"
+version = "0.1.0"
 
 [[package]]
 name = "lalrpop-util"
@@ -3716,6 +3751,25 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
+]
+
+[[package]]
+name = "pitch"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pitch-core",
+ "pixelfont",
+ "sandbox-ui",
+ "sfx",
+ "touch",
+]
+
+[[package]]
+name = "pitch-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
 ]
 
 [[package]]

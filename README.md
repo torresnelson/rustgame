@@ -125,6 +125,44 @@ https://torresnelson.github.io/rustgame/
   you through the maze, banks shots off a wall and dodges shells it sees
   coming), keeping the longest run of rounds won at each level, or two
   players on one device. With sound.
+- **Kick**: 5-a-side arcade soccer seen from above on an indoor pitch
+  with boards round it, the view scrolling with the ball. You play the
+  teammate nearest the ball (a marker shows who, switching by itself):
+  dribble with the ball at your feet, pass to the teammate you face or
+  slide in to win it back, and hold shoot for power, then steer to curl
+  the shot or pull back to lift it. Keepers dive, catch soft shots and
+  parry hard ones; the computer's players press, cover, sidestep and
+  shoot. Two one-minute halves with ends changed and a kick-off after
+  every goal. Win to face a better side (eight levels), draw to play the
+  level again, lose and the run is over; the run's goal difference is
+  its score, and the best is kept. With sound: kicks, whistles and a
+  crowd that cheers or groans.
+- **Hoops**: fast 2-on-2 arcade basketball on a side-view court that
+  scrolls with the ball. You steer one player (always the one with the
+  ball) and the computer plays your partner and the other team. Dribble,
+  burn turbo for bursts of speed, pass, steal and block; hold shoot to
+  go up and let go at the top of the jump for the best shot, 3 points
+  from beyond the arc, and close to the rim a slam dunk shakes the board
+  and flashes the screen. Shots bounce off rim and board for rebounds;
+  three baskets in a row and the ball catches fire. Four two-minute
+  quarters, an 18 second shot clock and overtime on a tie. Each win banks
+  the winning margin and brings a better computer team (faster, sharper,
+  double-teaming near its hoop); the first loss ends the run, and the
+  best run is kept. With sound.
+- **Pitch**: arcade baseball between 15 original teams, one per city
+  (made-up nicknames, each in its own two colours), three innings a
+  game. Pitch from behind the mound: pick a fastball, curve or change-up
+  and a spot, then steer the ball with aftertouch while it flies. Bat:
+  move in the box and time the swing; timing and where the ball meets
+  the bat make a grounder, a liner, a fly or a home run. In the field
+  the fielder nearest the ball is yours and throws go to a base by
+  direction; runners run on their own, or when sent, and steal. Balls,
+  strikes, outs, force and tag outs, a line score, day and night games,
+  grass or faster turf by home park, and banners and stings for home
+  runs, grand slams, double and triple plays and strikeouts. A quick
+  game against any team, or a season: one game against each other team,
+  playoffs for the top four and a best-of-three final series, saved as
+  it goes, with the best season record kept. With sound.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -187,13 +225,17 @@ Dive (plan: `plans/claude/dive.md`), Skyfire (plan:
 `plans/claude/skyfire.md`), Blast (plan: `plans/claude/blast.md`),
 Burrow (plan: `plans/claude/burrow.md`), Garden (plan:
 `plans/claude/garden.md`), Rally (plan: `plans/claude/rally.md`), Tanks
-(plan: `plans/claude/tanks.md`) and Trails (plan:
-`plans/claude/trails.md`) are new to this repository, with their own
-look (and, for Crates, levels designed here); each keeps its best
-score (best times for Minesweeper, fewest moves per level for Crates,
-fewest moves for Lights, a win, loss and draw record per difficulty for
-Four in a Row, the longest streak of rounds won for Trails, and per
-level for Tanks) like Tetris keeps its table.
+(plan: `plans/claude/tanks.md`), Kick (plan: `plans/claude/kick.md`),
+Hoops (plan: `plans/claude/hoops.md`), Pitch (plan:
+`plans/claude/pitch.md`) and Trails (plan: `plans/claude/trails.md`)
+are new to this repository, with their own look (and, for Crates,
+levels designed here); each keeps its best score (best times for
+Minesweeper, fewest moves per level for Crates, fewest moves for Lights,
+a win, loss and draw record per difficulty for Four in a Row, the
+longest streak of rounds won for Trails, per level for Tanks, the best
+run's goal difference for Kick, the best run's total winning margin for
+Hoops and the most wins in a season for Pitch) like Tetris keeps its
+table.
 
 ## Controls
 
@@ -366,6 +408,38 @@ level for Tanks) like Tetris keeps its table.
   with two, each player owns half the screen (left and right held
   sideways, bottom and top held upright, the top player's side turned to
   face them), several fingers at once, each keeping the job it landed on.
+- Kick: arrows or WASD run, Z or J (and enter) pass with the ball or
+  slide tackle without it, X or K (and space) shoot: hold to charge,
+  release to shoot, then steer to curl it (pull back to lift it). Enter
+  or space start and go on, p pauses and goes on, q goes back to the
+  ready screen from a pause, m turns the sound off and on, esc quits on
+  the desktop and pauses in the browser. On a phone the left half is a
+  thumbstick that appears where the thumb lands, and the right half has
+  the PASS (TACKLE when defending) and SHOOT pads; a finger works the
+  nearer pad and keeps it as it slides. Sideways or upright both work;
+  upright, the pitch is on top and the thumbs below it.
+- Hoops: the arrows or WASD run, X or K (or space) shoots, jumps and
+  blocks (hold it and let go at the top of the jump), Z or J passes or,
+  on defence, steals, and shift, C or L is turbo. Enter or space starts
+  and goes on, p pauses and goes on, q goes back to the ready screen from
+  a pause, m turns the sound off and on, esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone the left
+  half is a thumbstick that appears where the thumb lands, and the right
+  half has the PASS (STEAL on defence), SHOOT and TURBO pads; several
+  fingers at once, each keeping the job it landed on.
+- Pitch: on the ready screen 1 or 2 pick a quick game or the season,
+  left/right your team, up/down the computer's (quick game), N starts a
+  new season, enter or space plays (or tap the buttons). In a game the
+  arrows or WASD are the stick: aim the pitch, then steer it in the air
+  (aftertouch); move the batter in the box; run your fielder and point
+  the throw (right first, up second, left third, down home). Z, J or
+  space is A: pitch, swing, throw. X, K or shift is B: the next pitch
+  type, send the runners (or call a steal before the pitch), throw. 1,
+  2 and 3 pick the fastball, curve and change-up. P pauses and goes on,
+  q goes back to the ready screen from a pause, m turns the sound off
+  and on, esc quits on the desktop and pauses in the browser. On a phone
+  a thumbstick appears where the thumb lands and the A and B buttons sit
+  under the other thumb.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -443,6 +517,9 @@ crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze
 crates/tanks-core    tank duel rules: seeded mazes with loops, bouncing swept shells, rounds, computer opponent
+crates/kick-core     5-a-side soccer rules: ball physics, dribbling, passes, curling shots, tackles, keepers, halves, computer sides
+crates/hoops-core    2-on-2 basketball rules: ball arcs off rim and board, shot odds, dunks, clocks, computer players
+crates/pitch-core    baseball rules: pitches with break and aftertouch, swing timing, ball flight, fielding, runners, teams, season
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
@@ -490,7 +567,8 @@ target) and the browser build tools:
                                      # swarm, lander, lights, runner,
                                      # hopper, flap, arena, blast, defend,
                                      # dive, skyfire, trails, garden, tanks,
-                                     # burrow, rally
+                                     # burrow, rally, kick, hoops,
+                                     # pitch
     cargo test --workspace
 
 On Debian or Ubuntu, install them with rustup and:
