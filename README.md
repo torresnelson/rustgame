@@ -116,6 +116,15 @@ https://torresnelson.github.io/rustgame/
   With a friend on one screen, be the last miner standing (caught in the
   same flames is a draw), first to three rounds, while late in a round
   stones fall in a spiral and squeeze the quarry. With sound.
+- **Tanks**: a top-down tank duel. Two small tracked tanks in a walled
+  maze of sandstone brick and grass turn on the spot, drive forward and
+  back, and fire shells that bounce off the walls; a shell hits any tank,
+  its own too once it has flown a moment, so a careless bank shot comes
+  home. Each round is a new maze with loops; the first to five round wins
+  takes the match. Against the computer (easy, normal or hard: it hunts
+  you through the maze, banks shots off a wall and dodges shells it sees
+  coming), keeping the longest run of rounds won at each level, or two
+  players on one device. With sound.
 - **Dive**: a diving-formation shooter. Glowing moths, wasps and two-hit
   beetle commanders fly in along curved paths, settle into a swaying
   formation, then peel off and dive at your ship along swooping curves,
@@ -183,7 +192,8 @@ Burrow (plan: `plans/claude/burrow.md`), Garden (plan:
 look (and, for Crates, levels designed here); each keeps its best
 score (best times for Minesweeper, fewest moves per level for Crates,
 fewest moves for Lights, a win, loss and draw record per difficulty for
-Four in a Row, the longest streak of rounds won for Trails) like Tetris keeps its table.
+Four in a Row, the longest streak of rounds won for Trails, and per
+level for Tanks) like Tetris keeps its table.
 
 ## Controls
 
@@ -342,6 +352,20 @@ Four in a Row, the longest streak of rounds won for Trails) like Tetris keeps it
   held sideways; bottom and top held upright, player 2's controls turned
   to face them across the table) with their own stick and BOMB button,
   and each finger keeps the control it landed on.
+- Tanks: on the ready screen 1 and 2 (or up/down) pick one player
+  against the computer or two players, left/right the level, and enter,
+  space or p start (or tap the buttons). Alone, the arrows or WASD turn
+  and drive and space fires (F, enter and right ctrl too); two players:
+  player one WASD with space or F, player two the arrows with enter or
+  right ctrl. Up to five shells each in the air. P pauses and goes on, q
+  goes back to the ready screen from a pause, m turns the sound off and
+  on, esc quits on the desktop (keeping a new best) and pauses in the
+  browser. On a phone each player has a thumbstick that appears where the
+  thumb lands (the tank turns towards it and drives while it is pushed)
+  and a FIRE pad: alone the left half steers and the right half fires;
+  with two, each player owns half the screen (left and right held
+  sideways, bottom and top held upright, the top player's side turned to
+  face them), several fingers at once, each keeping the job it landed on.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
   pauses, goes on and starts from the ready screen, s turns the sound off
@@ -418,6 +442,7 @@ crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, 
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze
+crates/tanks-core    tank duel rules: seeded mazes with loops, bouncing swept shells, rounds, computer opponent
 crates/dive-core     dive rules: curved entry and dive paths, swaying formation, stages, bonus
 crates/skyfire-core  scrolling shooter rules: waves, items, bosses, sectors, stations
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
