@@ -2524,3 +2524,189 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 }
 
 mod qa;
+
+// Music cues.
+
+/// A game in play in sector `stage`'s waves (heat `heat`), the script
+/// held back so nothing comes in.
+fn in_waves(stage: u32, heat: u32) -> Game {
+    let mut game = playing();
+    game.field.heat = heat;
+    game.field.start_stage(stage);
+    game.field.script.clear();
+    game.field.ship.invulnerable = 0;
+    game
+}
+
+/// A game whose boss (sector 3) falls on the next step or two.
+fn boss_about_to_fall() -> Game {
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    let mut shot = skyfire_core::Shot::fired(
+        &skyfire_core::Stats::default(),
+        (120.0, skyfire_core::BOSS_Y + 30.0),
+        0.0,
+    );
+    shot.w = skyfire_core::WIDTH;
+    game.field.shots.push(shot);
+    game
+}
+
+#[test]
+fn the_title_plays_on_the_ready_screen_and_after_game_over() {
+    let title = MusicCue {
+        song: Some(SONG_TITLE),
+        level: 1,
+        paused: false,
+    };
+    let game = game();
+    assert_eq!(game.music(), title);
+    let mut game = playing();
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    // Silence under the game over jingle, then the title again.
+    for _ in 1..OVER_JINGLE_STEPS {
+        assert_eq!(game.music().song, None);
+        game.step(NOTHING);
+    }
+    game.step(NOTHING);
+    assert_eq!(game.music(), title);
+    // Docks play the title too.
+    let game = docked(Node::Shop);
+    assert_eq!(game.music().song, Some(SONG_TITLE));
+}
+
+#[test]
+fn a_fight_plays_the_stage_at_the_level_of_the_sectors_peak_danger() {
+    for (stage, heat, level) in [(1, 0, 1), (4, 0, 1), (5, 0, 2), (7, 0, 2), (5, 3, 3)] {
+        let game = in_waves(stage, heat);
+        let peak = game.field.danger_peak();
+        let cue = game.music();
+        assert_eq!(cue.song, Some(SONG_STAGE), "stage {stage}");
+        assert_eq!(cue.level, level, "stage {stage} heat {heat} peak {peak}");
+        assert_eq!(cue.level, stage_level(peak, 1));
+    }
+    // The table's edges.
+    let levels: Vec<u8> = (0..=10).map(|d| stage_level(d, 1)).collect();
+    assert_eq!(levels, [1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3]);
+}
+
+#[test]
+fn the_stage_never_drops_a_level_within_a_sector() {
+    // Sector 4 (base 3) with its surge full: the danger reaches 4.
+    let mut game = in_waves(4, 0);
+    assert_eq!(game.music().level, 1);
+    game.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+    game.step(NOTHING);
+    assert_eq!(game.field.difficulty(), 4);
+    assert_eq!(game.music().level, 2);
+    // A lost ship eases the danger back to 3; the music holds.
+    game.stop = 0;
+    shoot_ship(&mut game);
+    assert_eq!(game.field.difficulty(), 3);
+    assert_eq!(game.music().level, 2);
+    // The next sector starts afresh from its own peak.
+    let next = in_waves(2, 0);
+    assert_eq!(next.music().level, 1);
+}
+
+#[test]
+fn the_warning_silences_the_stage_and_the_boss_brings_its_theme() {
+    let mut game = in_waves(2, 0);
+    assert_eq!(game.music().song, Some(SONG_STAGE));
+    game.field.clock = skyfire_core::STAGE_STEPS;
+    game.step(NOTHING);
+    assert!(matches!(game.field.leg, Leg::Warning(_)));
+    assert_eq!(game.music().song, None);
+    while matches!(game.field.leg, Leg::Warning(_)) {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.leg, Leg::Boss);
+    assert_eq!(
+        game.music(),
+        MusicCue {
+            song: Some(SONG_BOSS),
+            level: 1,
+            paused: false
+        }
+    );
+    // The breathers are quiet.
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+        game.field.leg = leg;
+        assert_eq!(game.music().song, None, "{leg:?}");
+    }
+}
+
+#[test]
+fn each_jingle_is_queued_once() {
+    // A boss falls.
+    let mut game = boss_about_to_fall();
+    for _ in 0..30 {
+        game.step(NOTHING);
+    }
+    assert!(game.field.boss.is_none());
+    assert_eq!(game.take_jingles(), [JINGLE_CLEAR]);
+    // The score passes the best.
+    let mut game = playing();
+    game.field.score = game.best + 100;
+    game.step(NOTHING);
+    game.field.score += 100;
+    game.step(NOTHING);
+    assert_eq!(game.take_jingles(), [JINGLE_BEST]);
+    // A final falls: the victory (not the clear, and not the best its
+    // points pass).
+    let mut game = won();
+    for _ in 0..VICTORY_STEPS + 10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.take_jingles(), [JINGLE_VICTORY]);
+    // The last ship is lost, with a new best: only the game over.
+    let mut game = playing();
+    game.field.lives = 1;
+    game.field.score = game.best + 100;
+    shoot_ship(&mut game);
+    for _ in 0..OVER_JINGLE_STEPS {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.take_jingles(), [JINGLE_OVER]);
+    assert!(game.take_jingles().is_empty());
+}
+
+#[test]
+fn pause_holds_the_music() {
+    let mut game = in_waves(5, 0);
+    let playing = game.music();
+    key(&mut game, Key::Pause);
+    assert_eq!(game.phase, Phase::Paused);
+    assert_eq!(
+        game.music(),
+        MusicCue {
+            paused: true,
+            ..playing
+        }
+    );
+    key(&mut game, Key::Pause);
+    assert_eq!(game.music(), playing);
+}
+
+#[test]
+fn lap_two_starts_the_stage_at_level_two() {
+    let mut game = playing();
+    game.field.lap = 2;
+    game.field.start_stage(1);
+    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_STEP);
+    assert_eq!(stage_level(skyfire_core::LAP_STEP, 1), 1);
+    assert_eq!(game.music().level, LAP_LEVEL_MIN);
+}
+
+#[test]
+fn every_music_name_is_distinct() {
+    for (i, a) in MUSIC_NAMES.iter().enumerate() {
+        assert!(!MUSIC_NAMES[i + 1..].contains(a), "{a}");
+    }
+}

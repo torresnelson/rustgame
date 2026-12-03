@@ -1483,6 +1483,13 @@ impl Field {
         raw - raw.floor()
     }
 
+    /// The highest danger this sector so far: it starts at each
+    /// sector's first danger and never falls within the sector, even
+    /// when a lost ship eases the live danger.
+    pub fn danger_peak(&self) -> u32 {
+        self.danger_peak
+    }
+
     /// Whether combat time counts now: a fight's waves, warning or boss
     /// with the ship in play.
     pub fn in_combat(&self) -> bool {
