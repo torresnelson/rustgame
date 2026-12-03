@@ -26,7 +26,8 @@ bevy = { workspace = true, features = [
 ] }
 
 # The browser draws with the page canvas's 2D context (`web_display`), so it
-# needs no renderer.
+# needs no renderer. `GainNode` and `AudioParam` set the music's stem levels,
+# ducking and fades (`music`); the rest play sounds and draw.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["web"] }
 js-sys = "0.3"
@@ -37,11 +38,13 @@ web-sys = { version = "0.3", features = [
     "AudioContext",
     "AudioDestinationNode",
     "AudioNode",
+    "AudioParam",
     "AudioScheduledSourceNode",
     "BaseAudioContext",
     "CanvasRenderingContext2d",
     "Document",
     "Element",
+    "GainNode",
     "HtmlCanvasElement",
     "ImageData",
     "Storage",
