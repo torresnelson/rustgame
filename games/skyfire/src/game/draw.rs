@@ -382,7 +382,9 @@ impl Game {
             label(canvas, "CHAIN", (rect.x + 5, rect.y + 3), WHITE, 1);
             label(canvas, &mul_text, (rect.x + 40, rect.y + 3), color, 1);
             label(canvas, &links, (rect.x + 56, rect.y + 3), DIM, 1);
-            Rect::new(rect.x + 76, rect.y + 5, rect.w - 82, 3)
+            // A four-digit chain pushes the gauge right, never over it.
+            let left = (56 + pixelfont::text_size(&links, 1).0 + 2).max(76);
+            Rect::new(rect.x + left, rect.y + 5, rect.w - left - 6, 3)
         } else {
             draw_box(canvas, rect, Some("CHAIN"));
             centered(canvas, &mul_text, (x - 10, y - 1), color, 2);

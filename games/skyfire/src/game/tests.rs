@@ -2522,3 +2522,5 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
     assert_eq!(game.phase, Phase::Over);
     assert_ne!(game.progress.medals & medal("CHAIN 25"), 0);
 }
+
+mod qa;
