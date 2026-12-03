@@ -162,7 +162,6 @@ fn a_worse_run_never_overwrites_the_best_or_its_splits() {
 }
 
 #[test]
-#[ignore = "bug: the HEAT chip shows only on the ready screen, which a session never returns to after a game over (see plans/claude/skyfire-test-report.md)"]
 fn a_heat_opened_in_a_run_can_be_picked_before_the_next() {
     // A first win opens HEAT 1 in the middle of a run that goes on.
     let mut game = won();
