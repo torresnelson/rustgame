@@ -612,7 +612,10 @@ impl Game {
             0
         };
         self.travel += 1.0 + backdrop::warp(&self.field);
-        if let (FieldEvent::StageClear, Some((x, y, kind))) = (event, boss) {
+        // A boss can fall on the step a ship is lost, which the step
+        // reports instead: the clear still counts.
+        let cleared = self.field.cleared();
+        if let (true, Some((x, y, kind))) = (cleared, boss) {
             self.wreck = Some(Wreck {
                 x,
                 y,
@@ -668,8 +671,7 @@ impl Game {
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => {
                 self.show("SECTOR CLEAR".to_string());
-                let pace = self.split();
-                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+                self.cleared();
             }
             FieldEvent::BossEscaped => {
                 self.show("ESCAPED".to_string());
@@ -696,8 +698,22 @@ impl Game {
                 self.sounds.push("lap");
                 self.reach();
             }
-            FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
-            FieldEvent::GameOver => return self.finish(),
+            FieldEvent::ShipLost => {
+                self.show("SHIP DOWN".to_string());
+                if cleared {
+                    self.next_banners.push("SECTOR CLEAR".to_string());
+                    self.cleared();
+                    self.award(FieldEvent::StageClear);
+                }
+            }
+            FieldEvent::GameOver => {
+                if cleared {
+                    // Its tally, split and medals are kept with the run.
+                    self.cleared();
+                    self.award(FieldEvent::StageClear);
+                }
+                return self.finish();
+            }
         }
         self.award(event);
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
@@ -722,6 +738,12 @@ impl Game {
             1 => self.field.stage.to_string(),
             lap => format!("{lap}-{}", self.field.stage),
         }
+    }
+
+    /// A boss fell: the sector's split and its tally (counting up).
+    fn cleared(&mut self) {
+        let pace = self.split();
+        self.tally = self.field.tally.map(|t| (t, self.steps, pace));
     }
 
     /// Save if something to keep came up, else go on.

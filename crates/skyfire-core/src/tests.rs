@@ -3843,6 +3843,33 @@ fn down(field: &mut Field) -> Tally {
 }
 
 #[test]
+fn cleared_is_true_only_on_the_step_the_boss_falls() {
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.boss.as_mut().unwrap().hp = 1;
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, BOSS_Y + 40.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
+    let mut falls = 0;
+    for _ in 0..20 {
+        let had = field.boss.is_some();
+        field.step(NOTHING);
+        let fell = had && field.boss.is_none();
+        assert_eq!(field.cleared(), fell);
+        falls += u32::from(fell);
+    }
+    assert_eq!(falls, 1);
+    // A bomb's fall between steps counts for the next step.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.boss.as_mut().unwrap().hp = 1;
+    assert!(field.bomb());
+    assert!(field.boss.is_none());
+    assert_eq!(field.step(NOTHING), Event::StageClear);
+    assert!(field.cleared());
+    field.step(NOTHING);
+    assert!(!field.cleared());
+}
+
+#[test]
 fn a_boss_downed_fast_pays_the_time_bonus_falling_to_zero() {
     let at = |sway| down(&mut boss_after(Node::Normal, 1, sway)).boss_time;
     // The shot takes a step or two to land, and the bonus rounds down

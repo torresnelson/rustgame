@@ -1329,6 +1329,8 @@ pub struct Field {
     pub sector_bombs: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
+    /// The boss fell in this step (whatever event the step reports).
+    cleared: bool,
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
@@ -1409,11 +1411,19 @@ impl Field {
             sector_losses: 0,
             sector_bombs: 0,
             tally: None,
+            cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
         };
         field.start_stage(1);
         field
+    }
+
+    /// Whether the boss fell in the last step (or by a bomb or an active
+    /// just before it), even when the step reports a lost ship, which
+    /// outranks [`Event::StageClear`].
+    pub fn cleared(&self) -> bool {
+        self.cleared
     }
 
     /// The sounds since the last call, oldest first.
@@ -1599,6 +1609,8 @@ impl Field {
     /// One 1/60 s step.
     pub fn step(&mut self, held: Held) -> Event {
         let from = self.sounds.len();
+        // A fall between steps (a bomb, an active) counts for this one.
+        self.cleared = self.queued == Event::StageClear;
         // Enemies in the air and bullets run at this rate (slow while
         // dilated); ground guns and the boss act on every other step.
         let rate = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
@@ -2798,6 +2810,7 @@ impl Field {
         }
         let boss = *boss;
         self.boss = None;
+        self.cleared = true;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
         let points = boss_points(self.base()) * mul;
         let tally = self.tally_for(&boss, points);
