@@ -746,6 +746,39 @@ fn the_scripts_are_well_formed() {
     }
 }
 
+/// FNV-1a over `text`: a hash that never changes between builds.
+fn fnv(hash: u64, text: &str) -> u64 {
+    text.bytes().fold(hash, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+    })
+}
+
+/// The hash of every lap 1 script of seeds 0 to 199, stages 1 to 8, on
+/// each fight node.
+fn lap_one_scripts_hash() -> u64 {
+    let mut hash = 0xCBF2_9CE4_8422_2325;
+    for seed in 0..200 {
+        for stage in 1..=RUN_STAGES {
+            for node in [Node::Normal, Node::Hard, Node::Nest] {
+                let mut field = Field::new(seed);
+                field.node = node;
+                field.start_stage(stage);
+                hash = fnv(hash, &format!("{:?}", field.script));
+            }
+        }
+    }
+    hash
+}
+
+#[test]
+fn lap_one_scripts_are_unchanged_on_200_seeds() {
+    // Recorded before lap 2 brought blocks of its own.
+    assert_eq!(lap_one_scripts_hash(), LAP_ONE_SCRIPTS);
+}
+
+/// [`lap_one_scripts_hash`] before round two's lap blocks.
+const LAP_ONE_SCRIPTS: u64 = 11_932_636_037_655_352_469;
+
 #[test]
 fn every_block_comes_in_at_its_difficulty() {
     for (stage, blocks) in [(1, 11), (2, 13), (3, 16)] {
@@ -2566,37 +2599,228 @@ fn boss_at_height(kind: BossKind, stage: u32) -> Field {
     field
 }
 
+/// The attacks a boss takes in turn over `steps`, and those that fired.
+fn attacks_seen(field: &mut Field, steps: u32) -> (Vec<Attack>, Vec<Attack>) {
+    let mut attacks = Vec::new();
+    let mut fired = Vec::new();
+    for _ in 0..steps {
+        let enemies = field.enemies.len();
+        field.step(NOTHING);
+        let attack = field.boss.unwrap().attack;
+        if attacks.last() != Some(&attack) {
+            attacks.push(attack);
+        }
+        let shot = !field.bullets.is_empty() || field.enemies.len() > enemies;
+        if shot && !fired.contains(&attack) {
+            fired.push(attack);
+        }
+        field.bullets.clear();
+    }
+    (attacks, fired)
+}
+
 #[test]
-fn each_boss_kind_uses_its_two_attacks() {
-    for kind in BossKind::ALL {
+fn lap_one_bosses_keep_two_attacks() {
+    let today = [
+        (BossKind::Core, [Attack::Fan, Attack::Stream], "CORE"),
+        (BossKind::Carrier, [Attack::Ring, Attack::Spawn], "CARRIER"),
+        (BossKind::Lancer, [Attack::Sweep, Attack::Stream], "LANCER"),
+    ];
+    for (kind, attacks, label) in today {
+        assert_eq!(kind.attacks(1), attacks);
+        assert_eq!(kind.label(1), label);
         let mut field = boss_at_height(kind, 1);
         field.ship.invulnerable = u32::MAX;
+        let (seen, fired) = attacks_seen(&mut field, 3 * ATTACK_STEPS + 10);
+        let [first, second] = attacks;
+        assert_eq!(seen, [first, second, first, second], "{kind:?}");
+        assert_eq!(fired, attacks, "{kind:?}");
+    }
+}
+
+#[test]
+fn lap_two_bosses_cycle_three_attacks_in_order() {
+    for kind in BossKind::ALL {
+        let attacks = kind.attacks(2);
+        assert_eq!(attacks.len(), 3);
+        assert_eq!(attacks[..2], *kind.attacks(1), "the first two stay");
+        assert!(!kind.attacks(1).contains(&attacks[2]), "a new third");
+        let label = kind.label(2);
+        assert!(label.ends_with(" II") && label.len() <= 10, "{label}");
+        let mut field = boss_at_height(kind, 1);
+        field.ship.invulnerable = u32::MAX;
+        field.lap = 2;
+        let mut boss = Boss::on_lap(field.difficulty(), kind, 2);
+        boss.y = BOSS_Y;
+        boss.hp = u32::MAX;
+        field.boss = Some(boss);
+        assert_eq!(field.boss.unwrap().label(), label);
+        let (seen, fired) = attacks_seen(&mut field, 4 * ATTACK_STEPS + 10);
+        let want: Vec<Attack> = attacks.iter().chain(&attacks[..2]).copied().collect();
+        assert_eq!(seen, want, "{kind:?}");
+        assert_eq!(fired, attacks, "{kind:?}");
+    }
+    // A field on lap 2 brings its bosses, the final too, in that form.
+    let mut field = Field::new(5);
+    field.lap = 2;
+    field.start_stage(3);
+    field.start_boss();
+    assert_eq!(field.boss.unwrap().lap, 2);
+    field.start_stage(RUN_STAGES);
+    field.start_boss();
+    assert_eq!(field.boss.unwrap().kind.attacks(2).len(), 3);
+    assert_eq!(field.boss.unwrap().lap, 2);
+}
+
+#[test]
+fn lap_blocks_appear_only_from_lap_two() {
+    let lap_block = |p: &stages::Placed| stages::LAP_BLOCKS.iter().any(|b| b.name == p.block.name);
+    let (mut lap1, mut lap2) = (0, 0);
+    for seed in 0..100 {
+        for d in 3..=DANGER_MAX {
+            let stage = d as u64;
+            lap1 += stages::plan_lap(d, &mut plan_rng(seed, stage as u32), 1)
+                .iter()
+                .filter(|p| lap_block(p))
+                .count();
+            let plan = stages::plan_lap(d, &mut plan_rng(seed, stage as u32), 2);
+            lap2 += plan.iter().filter(|p| lap_block(p)).count();
+            assert!(plan.iter().all(|p| p.block.from <= d), "seed {seed} d {d}");
+        }
+    }
+    assert_eq!(lap1, 0);
+    assert!(lap2 > 100, "{lap2}");
+    // In play: a lap 2 field draws them, lap 1 never.
+    let names = |lap: u32| {
+        let mut seen = Vec::new();
+        for seed in 0..40 {
+            let mut field = Field::new(seed);
+            field.lap = lap;
+            field.start_stage(5);
+            let blocks = stages::plan_lap(field.base(), &mut plan_rng(field.course_seed(), 5), lap);
+            seen.extend(blocks.iter().map(|p| p.block.name));
+        }
+        seen
+    };
+    assert!(!names(1).contains(&"escort"));
+    assert!(names(2).contains(&"escort") && names(2).contains(&"pincer"));
+}
+
+#[test]
+fn every_lap_block_fits_the_budget_and_screen() {
+    for block in &stages::LAP_BLOCKS {
+        assert!(block.cost <= stages::budget(block.from), "{}", block.name);
+        assert!(block.last() < block.span, "{}", block.name);
+        assert!(!block.has_turrets() && !block.has_freighter());
+    }
+    for seed in 1..=30 {
+        for d in 3..=DANGER_MAX {
+            let at = format!("seed {seed} d {d}");
+            let plan = stages::plan_lap(d, &mut plan_rng(seed, d), 2);
+            let spent: u32 = plan.iter().map(|p| p.block.cost).sum();
+            assert!(spent <= stages::budget(d), "{at}: spent {spent}");
+            let script = stages::generate_lap(d, &mut plan_rng(seed, d), false, 2);
+            assert!(script.windows(2).all(|w| w[0].at <= w[1].at), "{at}");
+            let drops: Vec<Pickup> = script.iter().filter_map(|c| c.drop).collect();
+            assert_eq!(drops, stages::DROPS, "{at}");
+            for cue in &script {
+                assert!(
+                    (stages::FIRST_CUE..=stages::LAST_CUE).contains(&cue.at),
+                    "{at}"
+                );
+                match cue.wave {
+                    Wave::Column { x, .. } | Wave::Gunship { x } | Wave::Hunters { x, .. } => {
+                        assert!((8.0..=WIDTH - 8.0).contains(&x), "{at}: x {x}");
+                    }
+                    Wave::Sweep { y, .. } => {
+                        let half = Kind::Sweeper.size().1 / 2.0;
+                        assert!(y + SWEEP_DIP + half <= PLAYER_TOP, "{at}");
+                    }
+                    Wave::Layers { y, .. } => {
+                        let low = y + LAYER_DIP + Kind::Layer.size().1;
+                        assert!(low <= PLAYER_TOP, "{at}: layers fly high");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// A field on lap 2 (heat 1, sector 7) whose base is `DANGER_MAX`, its
+/// surge full.
+fn lap_two_at_max(seed: u64) -> Field {
+    let mut field = Field::with(
+        seed,
+        Setup {
+            heat: 1,
+            ..Setup::default()
+        },
+    );
+    field.lap = 2;
+    field.start_stage(7);
+    assert_eq!(field.base(), DANGER_MAX);
+    field.sector_combat = SURGE_STEPS as u32;
+    field
+}
+
+#[test]
+fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
+    for seed in [1, 2] {
+        // Each boss's third attack, through two of its turns.
+        for kind in BossKind::ALL {
+            let mut field = lap_two_at_max(seed);
+            field.script.clear();
+            field.leg = Leg::Boss;
+            let mut boss = Boss::on_lap(DANGER_MAX, kind, 2);
+            boss.y = BOSS_Y;
+            boss.hp = u32::MAX;
+            boss.attack = kind.attacks(2)[2];
+            field.boss = Some(boss);
+            let (mut hits, mut most) = (0, 0);
+            for _ in 0..ATTACK_STEPS / REPLAN - 1 {
+                hits += dodge(&mut field, REPLAN);
+                most = most.max(field.bullets.len());
+            }
+            assert_eq!(field.boss.unwrap().attack, kind.attacks(2)[2]);
+            assert_eq!(field.difficulty(), DANGER_MAX);
+            assert_eq!(hits, 0, "seed {seed} {kind:?}");
+            assert!(most <= BULLETS_READABLE, "seed {seed} {kind:?}: {most}");
+        }
+        // Each lap block, both ways round.
+        for block in &stages::LAP_BLOCKS {
+            for mirror in [false, true] {
+                let mut field = lap_two_at_max(seed);
+                let placed = stages::Placed {
+                    at: stages::FIRST_CUE,
+                    block,
+                    mirror,
+                    shift: 0.0,
+                };
+                field.script = placed.cues().collect();
+                field.script.sort_by_key(|c| c.at);
+                let (mut hits, mut most) = (0, 0);
+                for _ in 0..(stages::FIRST_CUE + block.span + 400) / REPLAN {
+                    hits += dodge(&mut field, REPLAN);
+                    most = most.max(field.bullets.len());
+                }
+                assert_eq!(hits, 0, "seed {seed} {} {mirror}", block.name);
+                assert!(most <= BULLETS_READABLE, "{}: {most}", block.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tall_boss_comes_in_from_wholly_above_the_field() {
+    let lancer = Boss::new(0, BossKind::Lancer);
+    assert_eq!(lancer.rect().y + lancer.rect().h, -20.0);
+    for kind in BossKind::ALL {
+        let field = boss_at_height(kind, 1);
         let (w, h) = kind.size();
         let rect = field.boss.unwrap().rect();
         assert_eq!((rect.w, rect.h), (w, h));
-        let mut attacks = Vec::new();
-        let mut fired = Vec::new();
-        for _ in 0..3 * ATTACK_STEPS + 10 {
-            let enemies = field.enemies.len();
-            field.step(NOTHING);
-            let attack = field.boss.unwrap().attack;
-            if attacks.last() != Some(&attack) {
-                attacks.push(attack);
-            }
-            let shot = !field.bullets.is_empty() || field.enemies.len() > enemies;
-            if shot && !fired.contains(&attack) {
-                fired.push(attack);
-            }
-            field.bullets.clear();
-        }
-        let [first, second] = kind.attacks();
-        assert_eq!(attacks, [first, second, first, second], "{kind:?}");
-        assert_eq!(fired, [first, second], "{kind:?}");
-        assert!(!kind.label().is_empty());
     }
-    // A tall boss comes in from wholly above the field.
-    let lancer = Boss::new(0, BossKind::Lancer);
-    assert_eq!(lancer.rect().y + lancer.rect().h, -20.0);
 }
 
 #[test]

@@ -6,7 +6,8 @@
 //! a boss at the end of every stage.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
 //! extra gun) that always drops a pickup or scrap. Bosses come in kinds
-//! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks;
+//! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
+//! (three in its second form, from lap 2);
 //! the first is always the core, then [`boss_kind`] picks by the seed.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
 //! item ([`items`]) changes its gun for the rest of the run, or becomes
@@ -286,6 +287,9 @@ pub const SPAWN_COUNT: usize = 2;
 pub const SPAWN_GAP: u32 = 240;
 pub const SPAWN_DX: f32 = 20.0;
 pub const MINIONS_MAX: usize = 6;
+/// From this lap every boss comes in its second form: a third attack,
+/// ` II` on its name, new colours.
+pub const SECOND_FORM_LAP: u32 = 2;
 /// Salts the seed for the choice of boss kinds.
 pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more per level of its
@@ -1017,7 +1021,8 @@ impl Ship {
     }
 }
 
-/// A boss's attacks, two per kind, taken in turn.
+/// A boss's attacks, two per kind (three in its second form, from lap
+/// 2), taken in turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attack {
     /// Fans of bullets with even gaps.
@@ -1055,21 +1060,35 @@ impl BossKind {
         }
     }
 
-    /// Its name over the health bar.
-    pub fn label(self) -> &'static str {
-        match self {
-            BossKind::Core => "CORE",
-            BossKind::Carrier => "CARRIER",
-            BossKind::Lancer => "LANCER",
+    /// Its name over the health bar on lap `lap`: ` II` for its second
+    /// form, from lap 2.
+    pub fn label(self, lap: u32) -> &'static str {
+        match (self, lap >= SECOND_FORM_LAP) {
+            (BossKind::Core, false) => "CORE",
+            (BossKind::Carrier, false) => "CARRIER",
+            (BossKind::Lancer, false) => "LANCER",
+            (BossKind::Core, true) => "CORE II",
+            (BossKind::Carrier, true) => "CARRIER II",
+            (BossKind::Lancer, true) => "LANCER II",
         }
     }
 
-    /// Its two attacks, the first first.
-    pub fn attacks(self) -> [Attack; 2] {
-        match self {
-            BossKind::Core => [Attack::Fan, Attack::Stream],
-            BossKind::Carrier => [Attack::Ring, Attack::Spawn],
-            BossKind::Lancer => [Attack::Sweep, Attack::Stream],
+    /// Its attacks on lap `lap`, the first first: two on lap 1, and a
+    /// third borrowed from its kin in its second form (no new bullet
+    /// patterns, only new company).
+    pub fn attacks(self, lap: u32) -> &'static [Attack] {
+        const CORE: [Attack; 3] = [Attack::Fan, Attack::Stream, Attack::Ring];
+        const CARRIER: [Attack; 3] = [Attack::Ring, Attack::Spawn, Attack::Sweep];
+        const LANCER: [Attack; 3] = [Attack::Sweep, Attack::Stream, Attack::Fan];
+        let all: &'static [Attack; 3] = match self {
+            BossKind::Core => &CORE,
+            BossKind::Carrier => &CARRIER,
+            BossKind::Lancer => &LANCER,
+        };
+        if lap >= SECOND_FORM_LAP {
+            all
+        } else {
+            &all[..2]
         }
     }
 }
@@ -1077,6 +1096,8 @@ impl BossKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boss {
     pub kind: BossKind,
+    /// The lap it was met on: from `SECOND_FORM_LAP`, its second form.
+    pub lap: u32,
     pub x: f32,
     pub y: f32,
     pub hp: u32,
@@ -1100,14 +1121,21 @@ pub struct Boss {
 impl Boss {
     /// A boss of `kind` for difficulty `d`, coming down from above.
     pub fn new(d: u32, kind: BossKind) -> Self {
+        Self::on_lap(d, kind, 1)
+    }
+
+    /// A boss of `kind` for difficulty `d` met on lap `lap` (its second
+    /// form from `SECOND_FORM_LAP`).
+    pub fn on_lap(d: u32, kind: BossKind, lap: u32) -> Self {
         let hp = boss_hp(d);
         Self {
             kind,
+            lap,
             x: WIDTH / 2.0,
             y: -kind.size().1,
             hp,
             max_hp: hp,
-            attack: kind.attacks()[0],
+            attack: kind.attacks(lap)[0],
             sway: 0,
             attack_left: ATTACK_STEPS,
             volley_timer: 30,
@@ -1123,6 +1151,11 @@ impl Boss {
     pub fn rect(&self) -> FRect {
         let (w, h) = self.kind.size();
         FRect::centred((self.x, self.y), w, h)
+    }
+
+    /// Its name over the health bar.
+    pub fn label(&self) -> &'static str {
+        self.kind.label(self.lap)
     }
 
     /// Still coming down (or escaping): it cannot be hit and does not
@@ -1884,11 +1917,11 @@ impl Field {
     pub fn start_boss(&mut self) {
         let mut boss = if self.is_final() {
             // The route's kind, tougher.
-            let mut boss = Boss::new(self.base(), self.route.final_boss);
+            let mut boss = Boss::on_lap(self.base(), self.route.final_boss, self.lap);
             boss.hp = boss.hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
             boss
         } else {
-            Boss::new(self.base(), self.boss_kind())
+            Boss::on_lap(self.base(), self.boss_kind(), self.lap)
         };
         let over = self.power().saturating_sub(GEAR_FREE).min(GEAR_HP_OVER_MAX);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
@@ -1978,7 +2011,8 @@ impl Field {
         }
         self.script = if self.node.fights() {
             let nest = self.node == Node::Nest;
-            generate_at(self.base(), &mut plan_rng(self.course_seed(), stage), nest)
+            let rng = &mut plan_rng(self.course_seed(), stage);
+            stages::generate_lap(self.base(), rng, nest, self.lap)
         } else {
             Vec::new()
         };
@@ -2491,8 +2525,9 @@ impl Field {
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
         boss.attack_left = boss.attack_left.saturating_sub(1);
         if boss.attack_left == 0 {
-            let [first, second] = boss.kind.attacks();
-            boss.attack = if boss.attack == first { second } else { first };
+            let attacks = boss.kind.attacks(boss.lap);
+            let now = attacks.iter().position(|&a| a == boss.attack);
+            boss.attack = attacks[now.map_or(0, |i| (i + 1) % attacks.len())];
             boss.attack_left = ATTACK_STEPS;
             boss.volley_timer = 30;
             boss.stream_left = 0;

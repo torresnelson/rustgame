@@ -6,7 +6,7 @@
 
 use sandbox_ui::pixel::Logo;
 use sandbox_ui::pixel::palette::*;
-use skyfire_core::{BossKind, Elite, Node, Theme};
+use skyfire_core::{BossKind, Elite, Node, SECOND_FORM_LAP, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -163,6 +163,25 @@ pub fn boss(kind: BossKind, theme: Theme) -> Palette {
         (BossKind::Lancer, Theme::Outpost) => [BLACK, PURPLE, LAVENDER],
         (BossKind::Lancer, Theme::Refinery) => [BLACK, MAROON, SALMON],
         (BossKind::Lancer, Theme::Fortress) => [BLACK, TEAL, MINT],
+    }
+}
+
+/// A boss's second form (lap 2 on): angry warm armour by its kind,
+/// whatever the station.
+pub fn boss_mk2(kind: BossKind) -> Palette {
+    match kind {
+        BossKind::Core => [RUST, SCARLET, SALMON],
+        BossKind::Carrier => [MAROON, RED, SALMON],
+        BossKind::Lancer => [UMBER, COPPER, SAND],
+    }
+}
+
+/// The armour of a boss of `kind` met over `theme` on lap `lap`.
+pub fn boss_armour(kind: BossKind, theme: Theme, lap: u32) -> Palette {
+    if lap >= SECOND_FORM_LAP {
+        boss_mk2(kind)
+    } else {
+        boss(kind, theme)
     }
 }
 

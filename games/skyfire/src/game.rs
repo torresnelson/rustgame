@@ -146,6 +146,14 @@ pub fn sound_name(sound: Sound) -> &'static str {
     }
 }
 
+/// What is new on lap `lap`, said on a banner after its first sector's.
+pub fn lap_banner(lap: u32) -> Option<&'static str> {
+    match lap {
+        skyfire_core::SECOND_FORM_LAP => Some("BOSSES MK II"),
+        _ => None,
+    }
+}
+
 /// The QUICK line's ticks on the field's edges (width, height).
 pub const QUICK_TICK: (i32, i32) = (2, 1);
 
@@ -401,6 +409,8 @@ pub struct Wreck {
     pub step: u64,
     pub theme: Theme,
     pub kind: BossKind,
+    /// The lap it fell on (its colours).
+    pub lap: u32,
 }
 
 pub struct Game {
@@ -614,7 +624,7 @@ impl Game {
         if std::mem::take(&mut self.active_queued) {
             self.field.use_active();
         }
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind));
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
         let theme = self.field.theme();
         let x = self.field.ship.x;
         let event = self.field.step(self.held(keys));
@@ -630,13 +640,14 @@ impl Game {
         // A boss can fall on the step a ship is lost, which the step
         // reports instead: the clear still counts.
         let cleared = self.field.cleared();
-        if let (true, Some((x, y, kind))) = (cleared, boss) {
+        if let (true, Some((x, y, kind, lap))) = (cleared, boss) {
             self.wreck = Some(Wreck {
                 x,
                 y,
                 step: self.steps,
                 theme,
                 kind,
+                lap,
             });
         }
         if !self.field.ship.in_play() {
@@ -712,6 +723,9 @@ impl Game {
             }
             FieldEvent::LapStart => {
                 self.show(self.sector_name());
+                if let Some(news) = lap_banner(self.field.lap) {
+                    self.next_banners.push(news.to_string());
+                }
                 self.sounds.push("lap");
                 self.reach();
             }

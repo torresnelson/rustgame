@@ -769,7 +769,7 @@ impl Game {
         let area = layout.field_rect();
         let rect = boss.rect();
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss(boss.kind, self.field.theme());
+        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.lap);
         let colors = if boss.flash > 0 {
             palette::flash(colors)
         } else {
@@ -812,7 +812,7 @@ impl Game {
             }
         }
         // Armour plates flung out, in the boss's colours.
-        let colors = palette::boss(wreck.kind, wreck.theme);
+        let colors = palette::boss_armour(wreck.kind, wreck.theme, wreck.lap);
         for k in 0..10 {
             let angle = hash(k, 5, 21) * TAU;
             let reach = 6.0 + age as f32 * (0.8 + hash(k, 6, 21));
@@ -988,7 +988,7 @@ impl Game {
             let name = if self.field.is_final() {
                 "FINAL"
             } else {
-                boss.kind.label()
+                boss.label()
             };
             let health = (boss.hp, boss.max_hp);
             Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
@@ -1304,7 +1304,10 @@ impl Game {
             };
             canvas.fill_rect(pip, color);
         }
-        let last = format!("FINAL: {}", self.field.route.final_boss.label());
+        let last = format!(
+            "FINAL: {}",
+            self.field.route.final_boss.label(self.field.lap)
+        );
         centered(canvas, &last, (middle, area.y + 252), master::ORCHID, 1);
         let help = "LEFT, RIGHT AND FIRE, OR TAP";
         centered(canvas, help, (middle, area.y + 268), DIM, 1);

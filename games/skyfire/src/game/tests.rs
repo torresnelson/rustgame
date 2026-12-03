@@ -754,9 +754,11 @@ fn every_sprite_has_three_colours_and_clear() {
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
         let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
+        let mk2 = BossKind::ALL.map(palette::boss_mk2);
         [tiles.hull, tiles.glow, palette::planet(t)]
             .into_iter()
             .chain(bosses)
+            .chain(mk2)
     });
     for colors in palettes.into_iter().chain(icons).chain(nodes).chain(themed) {
         for color in colors {
@@ -1529,6 +1531,7 @@ fn screenshots() {
             step: 1_000 - 30,
             theme: Theme::Fortress,
             kind: BossKind::Carrier,
+            lap: 1,
         });
         shot(&blasts, "blasts");
         key(&mut game, Key::Pause);
@@ -1620,8 +1623,15 @@ fn screenshots() {
             boss.y = skyfire_core::BOSS_Y;
             boss.hp = boss.max_hp / 2;
             bosses.field.boss = Some(boss);
-            let name = kind.label().to_lowercase();
+            let name = kind.label(1).to_lowercase();
             shot(&bosses, &format!("boss-{name}"));
+            // Its second form, from lap 2.
+            bosses.field.lap = 2;
+            let mut second = boss;
+            second.lap = 2;
+            second.hp = boss.max_hp / 4;
+            bosses.field.boss = Some(second);
+            shot(&bosses, &format!("boss-{name}-mk2"));
         }
         let mut elites = Game::new(false, 1, 0);
         key(&mut elites, Key::Start);
@@ -2764,5 +2774,59 @@ fn the_quick_line_ticks_sit_on_the_field_edges() {
             canvas.get(area.x, y),
             Some(sandbox_ui::pixel::palette::GOLD)
         );
+    }
+}
+
+#[test]
+fn lap_two_announces_the_bosses_second_form() {
+    let mut game = won();
+    for _ in 0..VICTORY_STEPS + 2 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.lap, 2);
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("LAP 2 SECTOR 1")
+    );
+    assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
+    assert_eq!(lap_banner(1), None);
+    for lap in 2..=8 {
+        if let Some(text) = lap_banner(lap) {
+            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+            assert!(pixelfont::text_size(text, 2).0 <= skyfire_core::WIDTH as i32 - 16);
+        }
+    }
+}
+
+#[test]
+fn a_second_form_boss_wears_its_mk_two_colours() {
+    for kind in BossKind::ALL {
+        let draw = |lap: u32| {
+            let layout = landscape();
+            let mut game = playing();
+            game.banner = None;
+            game.field.lap = lap;
+            let mut boss = Boss::on_lap(0, kind, lap);
+            boss.y = skyfire_core::BOSS_Y;
+            game.field.boss = Some(boss);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let rect = boss.rect();
+            let (x, y) = layout.to_canvas((rect.x, rect.y));
+            let mut colours = Vec::new();
+            for py in y..y + rect.h as i32 {
+                for px in x..x + rect.w as i32 {
+                    colours.extend(canvas.get(px, py));
+                }
+            }
+            colours
+        };
+        let (first, second) = (draw(1), draw(2));
+        assert!(second.contains(&palette::boss_mk2(kind)[1]), "{kind:?}");
+        assert!(
+            first.contains(&palette::boss(kind, Theme::Outpost)[1]),
+            "{kind:?}"
+        );
+        assert_ne!(first, second, "{kind:?}");
     }
 }
