@@ -55,6 +55,8 @@
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
+//! A game in play pauses when the page is hidden or the window loses
+//! focus, and nothing moves while the page is hidden.
 //! The best score, the best run's splits and the progress (runs, wins,
 //! the furthest sector) are kept in the browser's local storage, or in
 //! the user's data folder on desktop. Sound effects are made in code
@@ -70,7 +72,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome};
 use sandbox_ui::audio::Audio;
-use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
+use sandbox_ui::{Focus, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
 
 /// The desktop window is this many times the canvas size (as a fraction).
@@ -98,6 +100,7 @@ struct Input<'w> {
     pointers: Res<'w, Pointers>,
     orientation: Res<'w, Orientation>,
     time: Res<'w, Time>,
+    focus: Res<'w, Focus>,
 }
 
 /// The game key a pressed key stands for, if any (moving is held; left
@@ -132,26 +135,41 @@ fn held_keys(keys: &ButtonInput<KeyCode>) -> Held {
     }
 }
 
-/// What the page or the window does for the game: whether it was just
-/// hidden or lost focus, and full screen. A seam for now: nothing is
-/// reported and full screen is never offered until `sandbox_ui` gains
-/// its focus state and full screen bridge (plan `skyfire-addictive`,
-/// A12), when these three bodies call them.
-struct Platform;
+/// The page's or window's state this frame, as the game needs it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Page {
+    /// Hidden or unfocused just now ([`Focus::just_lost`]): pause.
+    lost: bool,
+    /// Hidden ([`Focus::hidden`]): the clock stops. Only unfocused (the
+    /// canvas before the first tap in the browser) never stops it.
+    hidden: bool,
+    /// The page can go full screen (never on the desktop).
+    fullscreen: bool,
+}
 
-impl Platform {
-    /// The page was hidden or the window lost focus this frame.
-    fn focus_lost(&self) -> bool {
-        false
+impl Page {
+    fn now(focus: &Focus) -> Self {
+        Self {
+            lost: focus.just_lost(),
+            hidden: focus.hidden,
+            fullscreen: sandbox_ui::web::fullscreen_available(),
+        }
     }
 
-    /// The page can go full screen.
-    fn fullscreen_available(&self) -> bool {
-        false
+    /// Before this frame's input: a game in play pauses on the loss, and
+    /// the FULL button and key work only where the page offers them.
+    fn meet(self, game: &mut Game) {
+        if self.lost {
+            game.focus_lost();
+        }
+        game.fullscreen = self.fullscreen;
     }
 
-    /// Full screen on or off.
-    fn toggle_fullscreen(&self) {}
+    /// The fixed steps due for `delta` seconds: none while hidden, and
+    /// no catch-up when the page comes back.
+    fn steps_due(self, carry: &mut f32, delta: f32) -> u32 {
+        sandbox_ui::clock::steps_due_unless(carry, delta, self.hidden)
+    }
 }
 
 fn main() {
@@ -224,20 +242,17 @@ fn play(
     );
     let held = held_keys(keys);
 
-    let platform = Platform;
-    if platform.focus_lost() {
-        game.focus_lost();
-    }
-    game.fullscreen = platform.fullscreen_available();
+    let page = Page::now(&input.focus);
+    page.meet(game);
     let mut outcomes: Vec<Outcome> = events
         .into_iter()
         .map(|event| game.handle(event, layout))
         .collect();
     if game.take_fullscreen() {
         // In the frame of the tap, inside the browser's user gesture.
-        platform.toggle_fullscreen();
+        sandbox_ui::web::toggle_fullscreen();
     }
-    for _ in 0..sandbox_ui::clock::steps_due(carry, input.time.delta_secs()) {
+    for _ in 0..page.steps_due(carry, input.time.delta_secs()) {
         outcomes.push(game.step(held));
     }
     audio.muted = !game.sound_on;
@@ -276,6 +291,7 @@ fn save(game: &Game) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game::Phase;
 
     #[test]
     fn keys_map_to_fire_bomb_active_and_screens() {
@@ -312,5 +328,96 @@ mod tests {
         keys.press(KeyCode::ArrowRight);
         let held = held_keys(&keys);
         assert!(held.right && held.down);
+    }
+
+    /// A game in play, as a fresh start leaves it.
+    fn playing() -> Game {
+        let mut game = Game::new(false, 1, 0);
+        game.handle(Event::Key(Key::Start), &game::landscape());
+        assert_eq!(game.phase, Phase::Playing);
+        game.take_sounds();
+        game
+    }
+
+    const LOST: Page = Page {
+        lost: true,
+        hidden: false,
+        fullscreen: false,
+    };
+
+    #[test]
+    fn a_lost_focus_edge_pauses_a_game_in_play_once() {
+        let mut game = playing();
+        LOST.meet(&mut game);
+        assert_eq!(game.phase, Phase::Paused);
+        assert!(game.take_sounds().is_empty(), "quietly");
+        // Back and resumed: frames after the edge leave play alone.
+        game.handle(Event::Key(Key::Pause), &game::landscape());
+        assert_eq!(game.phase, Phase::Playing);
+        let away = Page {
+            lost: false,
+            hidden: false,
+            fullscreen: false,
+        };
+        for _ in 0..10 {
+            away.meet(&mut game);
+            assert_eq!(game.phase, Phase::Playing);
+        }
+        // A new edge pauses again.
+        LOST.meet(&mut game);
+        assert_eq!(game.phase, Phase::Paused);
+    }
+
+    #[test]
+    fn a_lost_focus_edge_leaves_the_ready_and_pause_screens() {
+        let mut ready = Game::new(false, 1, 0);
+        LOST.meet(&mut ready);
+        assert_eq!(ready.phase, Phase::Ready);
+        let mut paused = playing();
+        paused.handle(Event::Key(Key::Pause), &game::landscape());
+        paused.take_sounds();
+        LOST.meet(&mut paused);
+        assert_eq!(paused.phase, Phase::Paused);
+        assert!(paused.take_sounds().is_empty());
+    }
+
+    /// One 60 Hz frame, a hair over a step.
+    const FRAME: f32 = 1.0 / 60.0 + 1e-4;
+
+    #[test]
+    fn a_hidden_page_runs_no_steps() {
+        let hidden = Page {
+            hidden: true,
+            ..Page::default()
+        };
+        let mut carry = 0.5;
+        for _ in 0..30 {
+            // The throttled timer of a hidden tab: about a second a frame.
+            assert_eq!(hidden.steps_due(&mut carry, 1.0), 0);
+        }
+        // Shown again: a normal frame is one step, no catch-up.
+        assert_eq!(Page::default().steps_due(&mut carry, FRAME), 1);
+        // Unfocused but visible (the canvas before the first tap) runs.
+        let mut focus = Focus::default();
+        focus.unfocused = true;
+        let unfocused = Page::now(&focus);
+        assert!(!unfocused.lost && !unfocused.hidden);
+        assert_eq!(unfocused.steps_due(&mut carry, FRAME), 1);
+    }
+
+    #[test]
+    fn the_full_button_shows_only_when_available() {
+        let mut game = Game::new(false, 1, 0);
+        Page::default().meet(&mut game);
+        assert!(!game.full_shown());
+        let offered = Page {
+            fullscreen: true,
+            ..Page::default()
+        };
+        offered.meet(&mut game);
+        assert!(game.full_shown());
+        // The desktop never offers it.
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(!Page::now(&Focus::default()).fullscreen);
     }
 }

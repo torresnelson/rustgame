@@ -539,8 +539,9 @@ Dive also keep S as a second mute key.
   right (or a tap on the HEAT chip) pick it on the title screen. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
-  button (on the ready and pause screens) turns it on and off. Upright is
-  the natural way to hold it.
+  button (on the ready and pause screens) turns it on and off. A game in
+  play pauses when the page is hidden or the window loses focus. Upright
+  is the natural way to hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,
   HARD or 2 PLAYERS, and enter, space or p starts (a tap on a mode starts
   it). Alone, the arrows or WASD turn and space or either shift boosts;
