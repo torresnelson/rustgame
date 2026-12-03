@@ -1,0 +1,110 @@
+# Music engine: songs rendered once, looped by the platform
+
+## Request
+
+Workstream M of `skyfire-round2.md` (M1, M2, M3, M5): a music engine
+for every rustgame game and Skyfire's soundtrack. Research:
+`research/music-tech.md` (option A: render once, loop natively) and
+`research/chiptune-composition.md`. Original music only.
+
+## Design
+
+### `sfx::music` (bevy-free)
+
+- `Song { frames_per_row, rows_per_beat, rows, voices, seed }`, each
+  `Voice { instruments, rows, gain, stem }`, each row `Row::On { note,
+  instrument }`, `Row::Hold` or `Row::Off`; `parse` reads rows from text
+  (`E4 . B4:1 - |`).
+- `Instrument { wave, envelope, arpeggio, vibrato, slide }`: envelope
+  (volume per 60 Hz frame, interpolated inside the frame), arpeggio
+  (semitones per frame, cycled), vibrato (delay, depth, period) and slide
+  (semitones per frame) all move once per frame, as on the chips. Pitch
+  is computed once per frame, so a slide costs nothing per sample.
+- Row `k` starts at `floor(k * 22050 * frames_per_row / 60)`: 6 frames
+  are 2 205 samples, 8 are 2 940, 5 are 1 837.5 (rows alternate 1 837
+  and 1 838, every bar exact). Loop length is exact.
+- A voice's oscillator never restarts; a note fades 2 ms only where it
+  starts and where its run of held rows ends (it looks ahead), so held
+  notes have no dip and every voice starts and ends at zero, which keeps
+  every loop seam click-free.
+- Squares are DC-free (high 1, low `-duty / (1 - duty)`), as a chip's
+  output after its coupling capacitor: no thump when a note starts, and
+  thin duties are quieter, as on the chips.
+- Noise from the `Lfsr`, seeded per song: renders are deterministic.
+- `render_stems` gives one buffer per stem (voices summed times gains);
+  `render` the sum. The gains must sum to at most 1 (asserted), so no
+  mix of stems clips.
+
+### `sandbox_ui::music` (re-exported from `audio`)
+
+- `Track { name, stems, levels, bar, looping }`, `Track::new(name, &song,
+  levels, looping)`.
+- `Music { muted, volume }` with `new`, `want(song, level)`, `jingle`,
+  `duck`, `set_paused`, `playing`. Pure state, driven by tests: a list of
+  players (the loop, a jingle, loops fading out), each with a position, a
+  smoothed gain and smoothed stem gains. The platform advances it by its
+  audio clock each frame (`advance`), then makes its real players match.
+- Level changes wait for the next bar line (at once before the loop has
+  started) and cross-fade the stems over 50 ms. A jingle fades the loop
+  out (25 ms), holds it where it is and gives it back (200 ms) when it
+  ends; a new jingle replaces the old. `duck` lowers the loop to
+  `DUCK_GAIN` 0.5; mute and pause fade to 0 in 25 ms and hold the place.
+  `want(None)` fades out over 0.5 s, a new song replaces the old over
+  0.15 s.
+- Desktop: each player is one bevy audio source (`MusicSource`, a custom
+  `Decodable`) that mixes its stems itself, loops by index, and reads
+  stem gains and a run flag from atomics, smoothing gains per sample.
+  This settles both open questions of the research without listening:
+  the loop is gapless (no `repeat_infinite`, no WAV), and stems cannot
+  drift (one source). The samples are shared (`Arc<[f32]>`), not copied
+  into WAV bytes. Clock: `Time<Real>`.
+- Browser: per player, one `AudioBufferSourceNode` per stem (`loop` on
+  for loops), each through a `GainNode` to the destination, all started
+  with the same `when` and offset, so the stems are sample-locked. Gains
+  follow the state with `setTargetAtTime` (5 ms). A held player stops its
+  nodes; going on starts new ones at its position. Clock: the context's
+  `currentTime`, which stops while the page is hidden (PR #69 suspends
+  the context), so the music stops and stays in step. Before the first
+  tap there is no context: the loop waits and jingles are dropped, as the
+  effects are. The samples are copied into `AudioBuffer`s once and the
+  `Vec`s dropped.
+- New web-sys features: `GainNode` (the per-stem gain) and `AudioParam`
+  (its `gain` and `setTargetAtTime`). No new crates.
+
+## Constants
+
+| Name | Value | Why |
+|---|---|---|
+| `sfx::music::FADE_SECONDS` | 0.002 | short enough for staccato rows at 180 BPM, long enough to never click |
+| `DUCK_GAIN` | 0.5 | audible under the effect, never silent |
+| `FALL_SECONDS` | 0.025 | mute, duck, pause and a jingle's start are quick |
+| `RISE_SECONDS` | 0.2 | the music comes back gently |
+| `LEVEL_SECONDS` | 0.05 | a stem swap on the bar is quick but not a click |
+| `SWITCH_SECONDS` | 0.15 | one song into the next |
+| `STOP_SECONDS` | 0.5 | the stage fades at the boss warning |
+
+## Tests
+
+- `sfx`: exact length at 5, 6 and 8 frames (and 128 rows at 5 frames is
+  235 200); determinism and the seed; stems sum to the mix and stay in
+  headroom; gains over 1 refused; the loop seam; no dip in a held note
+  (and a re-struck one dips); pitch by zero crossings; arpeggio per
+  frame; vibrato and slide; a jingle ends in silence and a loop does not;
+  noise drums short and balanced; parsing.
+- `sandbox_ui`: want starts once and switches; want none stops; a loop
+  wraps; a level change lands on the next bar and levels clamp; mute
+  silences and holds, unmute resumes; volume; duck restores; a jingle
+  holds and gives back the loop, a second replaces the first; pause
+  keeps the place; samples handed over once; a track from a song; an
+  unknown song asserts in debug.
+- `skyfire`: every name exists (A's list stubbed until M4), every stem
+  audible and no trailing silence, seams continuous, equal stems and
+  whole bars, jingles end in silence, peak at most 0.35 at every level,
+  at most four voices per level, both cores share the lead, the budget,
+  and an ignored test that writes the WAVs and times the render.
+
+## Deferred
+
+- M4: the wiring in Skyfire's `main.rs`, after round two's rules merge.
+- A hurry-up tempo step (a second render), per-voice ducking that keeps
+  the bass, music for the other games.
