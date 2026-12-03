@@ -41,6 +41,15 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "explosion",
             render(&[note(Wave::Noise, (1800.0, 250.0), 0.18, (0.35, 0.0))]),
         ),
+        // An elite goes down: a heavier burst than an explosion, then a
+        // low square falling away under it.
+        (
+            "elitedown",
+            render(&[
+                note(Wave::Noise, (2200.0, 150.0), 0.12, (0.4, 0.25)),
+                note(SQUARE, (320.0, 70.0), 0.12, (0.25, 0.0)),
+            ]),
+        ),
         // A quick run up for an item.
         (
             "powerup",
@@ -163,6 +172,53 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (1047.0, 1047.0), 0.35, (0.35, 0.0)),
             ]),
         ),
+        // The chain reaches x2, x3, x4: three quick blips going up, each
+        // tier higher than the last.
+        ("chain2", tune(PULSE, &[660.0, 831.0, 988.0], 0.03, 0.25)),
+        ("chain3", tune(PULSE, &[880.0, 1109.0, 1319.0], 0.03, 0.25)),
+        ("chain4", tune(PULSE, &[1175.0, 1480.0, 1760.0], 0.03, 0.27)),
+        // A long chain breaks: a soft, thin slide down, to inform without
+        // nagging.
+        (
+            "chainbreak",
+            render(&[note(THIN, (880.0, 220.0), 0.15, (0.15, 0.0))]),
+        ),
+        // The boss gets away: the warning siren falling.
+        (
+            "escaped",
+            tune(SQUARE, &[880.0, 660.0, 784.0, 587.0, 523.0], 0.09, 0.22),
+        ),
+        // A new best in the run: a bright triangle arpeggio going up.
+        (
+            "best",
+            render(&[
+                note(Wave::Triangle, (523.0, 523.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (659.0, 659.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (784.0, 784.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (1047.0, 1047.0), 0.2, (0.42, 0.0)),
+            ]),
+        ),
+        // The next lap: the victory's last bar, an octave up.
+        (
+            "lap",
+            render(&[
+                note(PULSE, (1568.0, 1568.0), 0.08, (0.28, 0.28)),
+                note(PULSE, (2093.0, 2093.0), 0.35, (0.3, 0.0)),
+            ]),
+        ),
+        // A medal: three soft triangle notes going up.
+        (
+            "medal",
+            tune(Wave::Triangle, &[784.0, 988.0, 1319.0], 0.1, 0.4),
+        ),
+        // A tally line counts up: one soft, short triangle tick.
+        (
+            "tally",
+            render(&[note(Wave::Triangle, (1047.0, 1319.0), 0.03, (0.25, 0.0))]),
+        ),
+        // The danger rises: two low, quiet square notes going up a
+        // fourth.
+        ("dangerup", tune(SQUARE, &[196.0, 262.0], 0.1, 0.18)),
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),

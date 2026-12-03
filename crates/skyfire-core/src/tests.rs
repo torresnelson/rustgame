@@ -30,6 +30,13 @@ fn parked(kind: Kind, x: f32, y: f32) -> Enemy {
     Enemy::new(kind, (x, y), Path::Line { vx: 0.0, vy: 0.0 })
 }
 
+/// `enemy` as if it had flown `QUICK_AGE` steps: no quick kill.
+fn aged(mut enemy: Enemy) -> Enemy {
+    enemy.time = QUICK_AGE as f32;
+    enemy.age = QUICK_AGE;
+    enemy
+}
+
 fn bullet_at(x: f32, y: f32) -> Bullet {
     Bullet {
         x,
@@ -245,8 +252,8 @@ fn a_bomb_clears_bullets_and_hurts_everything_on_the_field() {
         .bullets
         .extend([bullet_at(50.0, 50.0), bullet_at(200.0, 100.0)]);
     field.enemies.extend([
-        parked(Kind::Dart, 40.0, 40.0),
-        parked(Kind::Turret, 120.0, 60.0),
+        aged(parked(Kind::Dart, 40.0, 40.0)),
+        aged(parked(Kind::Turret, 120.0, 60.0)),
         parked(Kind::Gunship, 200.0, 60.0),
         // Not yet on the field: untouched.
         parked(Kind::Dart, 120.0, -30.0),
@@ -301,7 +308,7 @@ fn bomb_items_add_bombs_up_to_the_cap() {
 #[test]
 fn a_marked_enemy_drops_its_item_and_the_ship_picks_it_up() {
     let mut field = empty();
-    let mut dart = parked(Kind::Dart, SHIP_START.0, 100.0);
+    let mut dart = aged(parked(Kind::Dart, SHIP_START.0, 100.0));
     dart.carries = Some(Pickup::Spread);
     field.enemies.push(dart);
     for _ in 0..30 {
@@ -819,7 +826,9 @@ fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
         }
     }
     assert_eq!(events.last(), Some(&Event::StageClear));
-    assert_eq!(field.score - score, boss_points(0));
+    let tally = field.tally.expect("a tally");
+    assert_eq!(tally.boss, boss_points(0));
+    assert_eq!(field.score - score, boss_points(0) + tally.bonus());
     assert!(field.bullets.is_empty());
     assert!(field.take_sounds().contains(&Sound::BossDown));
     // It leaves two pods to choose from, and the stage waits for a pick.
@@ -875,7 +884,7 @@ fn stages_follow_the_route_harder_each_time_to_the_final() {
     };
     assert_eq!(count(1), 4);
     assert_eq!(count(4), 5);
-    assert_eq!(count(50), 4 + EXTRA_MAX);
+    assert_eq!(count(50), 4 + extra_enemies(MAX_DIFFICULTY));
 }
 
 /// The rows of a plan with no hull (masts, pipes and arms may reach in).
@@ -1195,6 +1204,51 @@ fn every_seed_can_be_dodged() {
         for stage in (1..=3).chain(7..=9) {
             let (waves, boss, _) = dodge_stage(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
+        }
+        for stage in 5..=7 {
+            let (waves, boss, most) = dodge_at_max(seed, stage);
+            assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage} at max");
+            assert!(
+                most <= BULLETS_READABLE,
+                "seed {seed} stage {stage}: {most}"
+            );
+        }
+    }
+}
+
+/// [`dodge_stage`] on a lap high enough that `stage`'s base is
+/// `DANGER_MAX`, the in-sector ramp full.
+fn dodge_at_max(seed: u64, stage: u32) -> (u32, u32, usize) {
+    let mut field = Field::new(seed);
+    field.lap = 3;
+    field.start_stage(stage);
+    assert_eq!(field.base(), DANGER_MAX);
+    field.sector_combat = SURGE_STEPS as u32;
+    let (mut waves, mut boss, mut most) = (0, 0, 0);
+    while field.leg == Leg::Waves {
+        waves += dodge(&mut field, REPLAN);
+        most = most.max(field.bullets.len());
+    }
+    field.start_boss();
+    field.boss.as_mut().unwrap().hp = u32::MAX;
+    for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
+        boss += dodge(&mut field, REPLAN);
+        most = most.max(field.bullets.len());
+    }
+    assert_eq!(field.difficulty(), DANGER_MAX);
+    (waves, boss, most)
+}
+
+#[test]
+fn every_wave_and_boss_attack_can_be_dodged_at_danger_max() {
+    for seed in [1, 2] {
+        for stage in 5..=7 {
+            let (waves, boss, most) = dodge_at_max(seed, stage);
+            assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
+            assert!(
+                (12..=BULLETS_READABLE).contains(&most),
+                "seed {seed} stage {stage}: {most} at once"
+            );
         }
     }
 }
@@ -2334,6 +2388,20 @@ fn elites_are_seeded_capped_and_always_drop() {
 }
 
 #[test]
+fn an_elite_kill_sounds_elite_down_once() {
+    let mut field = empty();
+    let mut elite = tagged(Kind::Dart, 1, 100.0, 60.0);
+    elite.promote(Elite::Armoured);
+    field.enemies.push(elite);
+    field.enemies.push(tagged(Kind::Dart, 2, 160.0, 60.0));
+    let from = field.sounds.len();
+    assert!(field.damage(0, u32::MAX, from));
+    assert_eq!(field.take_sounds(), [Sound::EliteDown]);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.take_sounds(), [Sound::Explosion], "a plain kill");
+}
+
+#[test]
 fn a_shielded_elite_absorbs_its_ward_first() {
     let mut field = empty();
     let mut turret = parked(Kind::Turret, 100.0, 60.0);
@@ -2789,8 +2857,10 @@ fn hard_and_nest_add_difficulty_and_pods() {
         field.stage = 3;
         field.node = node;
         assert_eq!(field.difficulty(), difficulty(3) + extra, "{node:?}");
+        // The node's step comes on top of the stage's cap (only laps and
+        // heat reach `DANGER_MAX`).
         field.stage = 7;
-        assert_eq!(field.difficulty(), MAX_DIFFICULTY, "{node:?}: capped");
+        assert_eq!(field.difficulty(), MAX_DIFFICULTY + extra, "{node:?}");
         field.stage = 3;
         kill_boss(&mut field);
         assert_eq!(field.pedestals.len(), pods, "{node:?}");
@@ -2988,7 +3058,8 @@ fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
         field.leg = leg;
         field.enemies.push(parked(Kind::Turret, 120.0, 40.0));
         field.bullets.push(bullet_at(field.ship.x, field.ship.y));
-        run(&mut field, NOTHING, 200);
+        // Under the victory's length: the next lap fights again.
+        run(&mut field, NOTHING, VICTORY_STEPS - 1);
         (field.hits, field.bullets.len())
     };
     for leg in [
@@ -3003,7 +3074,7 @@ fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
 }
 
 #[test]
-fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
+fn the_final_boss_is_the_routes_kind_and_victory_starts_the_next_lap() {
     let mut field = Field::new(2);
     field.stage = RUN_STAGES - 1;
     field.leave_stage();
@@ -3020,11 +3091,12 @@ fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
     let boss = field.boss.unwrap();
     assert_eq!(boss.kind, field.route.final_boss);
     assert_eq!(boss.max_hp, boss_hp(MAX_DIFFICULTY) * 3 / 2);
-    // Its attacks are at their caps already.
+    // Its attacks start at the stage number's hardest.
     let d = field.difficulty();
+    assert_eq!((field.base(), d), (MAX_DIFFICULTY, MAX_DIFFICULTY));
     assert_eq!(fan_count(d), FAN_MAX);
-    assert_eq!(fan_gap(d), FAN_GAP_FLOOR);
-    assert_eq!(stream_gap(d), STREAM_GAP_FLOOR);
+    assert_eq!(fan_gap(d), FAN_GAPS[MAX_DIFFICULTY as usize]);
+    assert_eq!(stream_gap(d), STREAM_GAPS[MAX_DIFFICULTY as usize]);
     // Its fall leaves no pods: the jump home, then the victory.
     kill_boss(&mut field);
     assert!(field.pedestals.is_empty());
@@ -3039,9 +3111,14 @@ fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
     );
     assert!(field.take_sounds().contains(&Sound::Victory));
     assert_eq!(field.leg, Leg::Victory(VICTORY_STEPS));
-    let events = run(&mut field, NOTHING, VICTORY_STEPS + 10);
-    assert!(events.iter().all(|&e| e == Event::Nothing), "no loop");
-    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+    let events = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert_eq!(events.last(), Some(&Event::LapStart));
+    assert!(
+        events[..events.len() - 1]
+            .iter()
+            .all(|&e| e == Event::Nothing)
+    );
+    assert_eq!((field.lap, field.stage, field.leg), (2, 1, Leg::Waves));
 }
 
 /// What `play_run` logs each step: stage, node, score and items held.
@@ -3089,8 +3166,11 @@ fn play_run(seed: u64) -> (RunLog, Field) {
             Leg::Victory(0) => break,
             _ => {}
         }
-        field.step(held);
+        let event = field.step(held);
         log.push((field.stage, field.node, field.score, field.items.len()));
+        if event == Event::Victory {
+            break;
+        }
     }
     (log, field)
 }
@@ -3099,7 +3179,10 @@ fn play_run(seed: u64) -> (RunLog, Field) {
 fn the_same_seed_plays_the_same_run_to_victory_picking_left() {
     let (log, field) = play_run(9);
     assert_eq!(log, play_run(9).0);
-    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+    assert_eq!(
+        (field.stage, field.leg),
+        (RUN_STAGES, Leg::Victory(VICTORY_STEPS))
+    );
     assert_eq!(field.hits, 0);
     // It went the left way.
     let nodes: Vec<Node> = log.iter().map(|l| l.1).collect();
@@ -3243,4 +3326,1009 @@ fn hot_core_bullets_stay_under_the_contact_limit() {
     field.shoot((120.0, 40.0), 0.7);
     let b = field.bullets[0];
     assert!(b.vx.hypot(b.vy) <= fastest + 1e-4);
+}
+
+// The kill chain and quick kills.
+
+/// Shoot down an old dart (no quick bonus) parked high up; the points.
+fn kill_dart(field: &mut Field) -> u32 {
+    let score = field.score;
+    field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
+    let last = field.enemies.len() - 1;
+    assert!(field.damage(last, u32::MAX, 0));
+    field.score - score
+}
+
+#[test]
+fn kills_within_the_gauge_build_a_chain_and_multiply() {
+    let mut field = empty();
+    field.take_sounds();
+    for links in 1..CHAIN_TIERS[0] {
+        assert_eq!(kill_dart(&mut field), Kind::Dart.points(), "link {links}");
+        run(&mut field, NOTHING, CHAIN_STEPS / 2);
+    }
+    assert!(
+        !field
+            .take_sounds()
+            .iter()
+            .any(|s| matches!(s, Sound::ChainUp(_)))
+    );
+    // The eighth link reaches x2, and scores at it.
+    assert_eq!(kill_dart(&mut field), 2 * Kind::Dart.points());
+    assert_eq!(field.chain.links, CHAIN_TIERS[0]);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    assert_eq!(count(&field.take_sounds(), Sound::ChainUp(2)), 1);
+    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 4)] {
+        field.chain.links = links - 1;
+        assert_eq!(kill_dart(&mut field), mul * Kind::Dart.points());
+        assert!(field.take_sounds().contains(&Sound::ChainUp(mul)));
+    }
+    assert_eq!(field.chain.best, CHAIN_TIERS[2]);
+}
+
+#[test]
+fn the_gauge_does_not_drain_with_no_enemy_on_screen() {
+    let mut field = empty();
+    kill_dart(&mut field);
+    run(&mut field, NOTHING, 5 * CHAIN_STEPS);
+    assert_eq!((field.chain.links, field.chain.gauge), (1, CHAIN_STEPS));
+    // One waiting above the field does not count either.
+    field.enemies.push(parked(Kind::Turret, 60.0, -30.0));
+    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    // One on screen drains it, and empty it breaks.
+    field.enemies[0].y = 40.0;
+    field.enemies[0].origin.1 = 40.0;
+    run(&mut field, NOTHING, CHAIN_STEPS - 1);
+    assert_eq!((field.chain.links, field.chain.gauge), (1, 1));
+    field.step(NOTHING);
+    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
+    assert_eq!(field.chain.best, 1, "the best stays");
+    // Nothing drains on the route or at a dock.
+    let mut field = empty();
+    kill_dart(&mut field);
+    field.leg = Leg::Route(0);
+    field.enemies.push(parked(Kind::Turret, 60.0, 40.0));
+    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.links, 1);
+}
+
+#[test]
+fn a_hit_a_shield_hit_or_a_bomb_breaks_the_chain() {
+    let long = |field: &mut Field| {
+        field.chain.links = CHAIN_TIERS[1];
+        field.chain.gauge = CHAIN_STEPS;
+        field.take_sounds();
+    };
+    let mut field = empty();
+    long(&mut field);
+    field.ship.shield = true;
+    shoot_ship(&mut field);
+    assert_eq!(field.lives, START_LIVES, "the shield took it");
+    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
+    assert!(field.take_sounds().contains(&Sound::ChainBreak));
+    let mut field = empty();
+    long(&mut field);
+    shoot_ship(&mut field);
+    assert_eq!(field.chain.links, 0);
+    // A bomb's kills score at the chain's multiplier, then it breaks.
+    let mut field = empty();
+    long(&mut field);
+    field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
+    assert!(field.bomb());
+    assert_eq!(field.score, 3 * Kind::Dart.points());
+    assert_eq!(field.chain.links, 0);
+    assert!(field.take_sounds().contains(&Sound::ChainBreak));
+    // A short chain breaks quietly; the active never breaks it.
+    let mut field = empty();
+    kill_dart(&mut field);
+    field.bomb();
+    assert!(!field.take_sounds().contains(&Sound::ChainBreak));
+    let mut field = empty();
+    long(&mut field);
+    field.take_item(Item::PulseWave);
+    assert!(field.use_active());
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+}
+
+#[test]
+fn hitting_the_boss_keeps_the_gauge_full() {
+    let mut field = boss_at_height(BossKind::Core, 1);
+    field.ship.invulnerable = u32::MAX;
+    field.chain.links = 3;
+    field.chain.gauge = CHAIN_STEPS;
+    let x = field.boss.unwrap().x;
+    field.ship.x = x;
+    let mut lowest = CHAIN_STEPS;
+    for _ in 0..3 * CHAIN_STEPS {
+        let x = field.boss.unwrap().x;
+        field.step(Held {
+            target: Some((x, SHIP_START.1)),
+            ..FIRE
+        });
+        lowest = lowest.min(field.chain.gauge);
+    }
+    assert_eq!(field.chain.links, 3, "still chained");
+    assert!(lowest > CHAIN_STEPS / 2, "{lowest}");
+    // Without hits it drains while the boss is in the fight.
+    field.shots.clear();
+    field.chain.gauge = CHAIN_STEPS;
+    run(&mut field, NOTHING, CHAIN_STEPS);
+    assert_eq!(field.chain.links, 0);
+}
+
+#[test]
+fn the_multiplier_caps_at_x4() {
+    let chain = |links| Chain {
+        links,
+        ..Chain::default()
+    };
+    assert_eq!(chain(0).mul(), 1);
+    assert_eq!(chain(CHAIN_TIERS[0] - 1).mul(), 1);
+    assert_eq!(chain(CHAIN_TIERS[0]).mul(), 2);
+    assert_eq!(chain(CHAIN_TIERS[2]).mul(), CHAIN_MAX_MUL);
+    assert_eq!(chain(u32::MAX).mul(), CHAIN_MAX_MUL);
+}
+
+#[test]
+fn boss_points_take_the_chain_multiplier() {
+    let mut field = empty();
+    field.chain.links = CHAIN_TIERS[1] - CHAIN_BOSS_LINKS;
+    field.chain.gauge = CHAIN_STEPS;
+    let score = field.score;
+    kill_boss(&mut field);
+    // The fall's links reach x3 first; the bonuses are not multiplied.
+    let tally = field.tally.unwrap();
+    assert_eq!(tally.boss, 3 * boss_points(0));
+    assert_eq!(field.score - score, 3 * boss_points(0) + tally.bonus());
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+    let pop = field.pops.iter().find(|p| p.points > 0).unwrap();
+    assert_eq!((pop.points, pop.mul), (3 * boss_points(0), 3));
+}
+
+#[test]
+fn minion_kills_never_refill_the_gauge() {
+    let mut field = empty();
+    field.chain.links = 2;
+    field.chain.gauge = 10;
+    let mut minion = parked(Kind::Dart, 60.0, 40.0);
+    minion.minion = true;
+    field.enemies.push(minion);
+    let score = field.score;
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score - score, Kind::Dart.points(), "never quick");
+    assert_eq!((field.chain.links, field.chain.gauge), (3, 10));
+}
+
+#[test]
+fn a_kill_younger_than_quick_age_scores_double() {
+    let mut field = empty();
+    let mut young = parked(Kind::Gunship, 60.0, 40.0);
+    young.age = QUICK_AGE - 1;
+    field.enemies.push(young);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score, QUICK_MUL * Kind::Gunship.points());
+    let pop = field.pops.last().unwrap();
+    assert!(pop.quick && pop.points == field.score);
+}
+
+#[test]
+fn a_kill_at_quick_age_scores_once() {
+    let mut field = empty();
+    let mut old = parked(Kind::Gunship, 60.0, 40.0);
+    old.age = QUICK_AGE;
+    field.enemies.push(old);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score, Kind::Gunship.points());
+    assert!(!field.pops.last().unwrap().quick);
+}
+
+#[test]
+fn a_kill_inside_the_safe_distance_has_no_bonus_unless_quick() {
+    let mut field = empty();
+    let ship = field.ship.pos();
+    field
+        .enemies
+        .push(aged(parked(Kind::Dart, ship.0, ship.1 - 40.0)));
+    run(&mut field, FIRE, 10);
+    assert!(field.enemies.is_empty());
+    assert_eq!(field.score, Kind::Dart.points());
+}
+
+#[test]
+fn minions_are_never_quick() {
+    let mut field = boss_at_height(BossKind::Carrier, 2);
+    field.launch(&field.boss.unwrap());
+    let index = field.enemies.iter().position(|e| e.minion).unwrap();
+    assert!(field.enemies[index].age < QUICK_AGE);
+    let score = field.score;
+    assert!(field.damage(index, u32::MAX, 0));
+    assert_eq!(field.score - score, Kind::Dart.points());
+}
+
+// The danger.
+
+#[test]
+fn the_danger_table_rises_to_its_cap_and_holds() {
+    type Column = (&'static str, fn(u32) -> f32, bool);
+    let columns: [Column; 12] = [
+        ("bullet speed", bullet_speed, true),
+        ("fire gap", |d| fire_gap(d) as f32, false),
+        ("enemy speed", enemy_speed, true),
+        ("extra", |d| extra_enemies(d) as f32, true),
+        ("elite chance", stages::elite_chance, true),
+        ("elites", |d| stages::elites_max(d) as f32, true),
+        ("budget", |d| stages::budget(d) as f32, true),
+        ("boss hp", |d| boss_hp(d) as f32, true),
+        ("fan count", |d| fan_count(d) as f32, true),
+        ("fan gap", |d| fan_gap(d) as f32, false),
+        ("stream gap", |d| stream_gap(d) as f32, false),
+        ("ring", |d| ring_count(d) as f32, true),
+    ];
+    for d in 1..=DANGER_MAX {
+        let mut changed = false;
+        for (name, curve, rises) in columns {
+            let (before, now) = (curve(d - 1), curve(d));
+            let harder = if rises { now >= before } else { now <= before };
+            assert!(harder, "{name} eases at {d}");
+            changed |= now != before;
+        }
+        assert!(changed, "a plateau at {d}");
+    }
+    for far in [DANGER_MAX + 1, 50, 1000] {
+        for (name, curve, _) in columns {
+            assert_eq!(curve(far), curve(DANGER_MAX), "{name} at {far}");
+        }
+    }
+    // Rows 0 to 6 are the curves of the first version.
+    for d in 0..=MAX_DIFFICULTY {
+        let old_speed = (1.6 + 0.2 * d as f32).min(2.8);
+        assert!((bullet_speed(d) - old_speed).abs() < 1e-5, "{d}");
+        assert_eq!(fire_gap(d), 100u32.saturating_sub(10 * d).max(50));
+        assert!((enemy_speed(d) - (1.0 + 0.05 * d as f32).min(1.3)).abs() < 1e-5);
+        assert_eq!(extra_enemies(d), (d / 2).min(2));
+        assert_eq!(boss_hp(d), (80 + 20 * d).min(200) * HP_UNIT);
+        assert_eq!(fan_count(d), (5 + 2 * (d / 3)).min(7));
+        assert_eq!(fan_gap(d), 72u32.saturating_sub(4 * d).max(48));
+        assert_eq!(stream_gap(d), 90u32.saturating_sub(6 * d).max(60));
+        assert_eq!(ring_count(d), if d >= 4 { 18 } else { 16 });
+        assert_eq!(stages::budget(d), 18 + 3 * d);
+        let chance = if d < 1 {
+            0.0
+        } else {
+            (0.1 + 0.05 * d as f32).min(0.35)
+        };
+        assert!((stages::elite_chance(d) - chance).abs() < 1e-5, "{d}");
+        assert_eq!(stages::elites_max(d), 3);
+    }
+}
+
+#[test]
+fn danger_fair_limits() {
+    // Bullets barely outrun the ship and leave a reaction's time from
+    // the nearest gun; one gun's volleys stay far apart; darts stay
+    // slower than half a shot.
+    const { assert!(BULLET_SPEED_MAX <= SHIP_SPEED * 1.15) };
+    const { assert!(SAFE_FIRE_DISTANCE / BULLET_SPEED_MAX >= REACTION_STEPS) };
+    const { assert!(FIRE_GAP_FLOOR as f32 * BULLET_SPEED_MAX >= 96.0) };
+    const { assert!(DART_SPEED * ENEMY_SPEED_MAX < SHOT_SPEED / 2.0) };
+    // A dart at the cap still takes over twice a reaction to reach the
+    // ship's zone.
+    const { assert!(PLAYER_TOP / (DART_SPEED * ENEMY_SPEED_MAX) > 2.0 * REACTION_STEPS) };
+    assert_eq!(FAN_MAX % 2, 1);
+    // The hardest boss falls to the plain gun (ten volleys a second) in
+    // under half the time a boss stays.
+    let volleys = (BOSS_HP_MAX * HP_UNIT / Stats::default().damage) as f32;
+    assert!(volleys * FIRE_COOLDOWN as f32 <= 1500.0, "{volleys}");
+}
+
+/// A field at base 0 held in its waves (no script, the clock held back),
+/// with a ship that cannot be hit.
+fn held_in_waves() -> Field {
+    let mut field = Field::new(4);
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    field
+}
+
+/// Step `field` `steps` times, holding its stage clock back.
+fn hold(field: &mut Field, steps: u32) {
+    for _ in 0..steps {
+        field.clock = 0;
+        field.step(NOTHING);
+    }
+}
+
+#[test]
+fn danger_rises_with_combat_time() {
+    // The ramp table: levels added at 0, 30, 60, 120 and 300 s of
+    // combat (the sector as long as the run).
+    for (seconds, want) in [(0, 0.0), (30, 0.8), (60, 1.5), (120, 1.75), (300, 2.07)] {
+        let t = seconds * 60;
+        assert!(
+            (ramp(t, t) - want).abs() < 0.005,
+            "{seconds} s: {}",
+            ramp(t, t)
+        );
+    }
+    assert!(ramp(u32::MAX, u32::MAX) <= RISE_MAX + SURGE_MAX);
+    let mut field = held_in_waves();
+    assert_eq!(field.difficulty(), 0);
+    let mut last = 0;
+    let mut seen = Vec::new();
+    for step in 1..=300 * 60 {
+        hold(&mut field, 1);
+        let d = field.difficulty();
+        assert!(d >= last && d <= DANGER_MAX, "step {step}");
+        last = d;
+        if [30, 60, 120, 300].map(|s| s * 60).contains(&step) {
+            seen.push(d);
+        }
+    }
+    assert_eq!(seen, [0, 1, 1, 2]);
+    assert_eq!(field.combat, 300 * 60);
+}
+
+#[test]
+fn danger_does_not_count_docks_route_or_respawn() {
+    for leg in [
+        Leg::Route(0),
+        Leg::Dock(DOCK_STEPS),
+        Leg::Salvage,
+        Leg::Clear(CLEAR_STEPS),
+        Leg::Victory(VICTORY_STEPS),
+    ] {
+        let mut field = empty();
+        field.leg = leg;
+        field.step(NOTHING);
+        assert_eq!((field.combat, field.sector_combat), (0, 0), "{leg:?}");
+    }
+    let mut field = empty();
+    field.ship.respawn = RESPAWN_STEPS;
+    field.step(NOTHING);
+    assert_eq!(field.combat, 0, "waiting for the next ship");
+    for leg in [Leg::Waves, Leg::Warning(10), Leg::Boss] {
+        let mut field = empty();
+        field.leg = leg;
+        field.script.clear();
+        field.step(NOTHING);
+        assert_eq!(field.combat, 1, "{leg:?}");
+    }
+}
+
+#[test]
+fn danger_eases_after_a_ship_is_lost_but_never_below_the_base() {
+    let mut field = held_in_waves();
+    field.stage = 3;
+    hold(&mut field, 3600);
+    let base = field.base();
+    assert_eq!((base, field.difficulty()), (2, 3));
+    let combat = field.combat;
+    field.ship.invulnerable = 0;
+    shoot_ship(&mut field);
+    assert_eq!(field.lives, START_LIVES - 1);
+    assert_eq!(field.difficulty(), base, "eased");
+    // A second loss never takes it under the base.
+    field.ship.respawn = 0;
+    field.ship.invulnerable = 0;
+    shoot_ship(&mut field);
+    assert_eq!(field.difficulty(), base);
+    assert_eq!(field.combat, combat + 2, "the run's time runs on");
+    field.ship.respawn = 0;
+    field.ship.invulnerable = u32::MAX;
+    hold(&mut field, EASE_STEPS);
+    assert_eq!(field.difficulty(), 3, "back after the ease");
+}
+
+#[test]
+fn each_sector_starts_a_base_higher_and_resets_the_surge() {
+    let mut field = held_in_waves();
+    hold(&mut field, 3000);
+    assert_eq!(field.difficulty(), 1);
+    let combat = field.combat;
+    field.node = Node::Normal;
+    field.start_stage(2);
+    assert_eq!(field.sector_combat, 0);
+    assert_eq!(field.combat, combat, "the run's ramp stays");
+    let rise = ramp(combat, 0);
+    assert!(rise < 1.0);
+    assert_eq!((field.base(), field.difficulty()), (1, 1));
+    field.node = Node::Hard;
+    field.start_stage(3);
+    assert_eq!(field.base(), 3);
+    // The route cards read the next sector's base.
+    assert_eq!(field.base_for(4, Node::Nest), 4);
+    field.lap = 2;
+    field.heat = 1;
+    assert_eq!(field.base_for(1, Node::Normal), LAP_STEP + 1);
+    field.lap = 5;
+    assert_eq!(field.base_for(8, Node::Final), DANGER_MAX);
+}
+
+#[test]
+fn a_rise_past_the_sectors_highest_sounds_once() {
+    let mut field = held_in_waves();
+    field.take_sounds();
+    hold(&mut field, 3000);
+    assert_eq!(field.difficulty(), 1);
+    assert_eq!(count(&field.take_sounds(), Sound::DangerUp), 1);
+    // Back from an ease to a level reached before: quiet.
+    field.ease = 2;
+    hold(&mut field, 4);
+    assert!(!field.take_sounds().contains(&Sound::DangerUp));
+}
+
+#[test]
+fn a_raging_boss_fires_one_danger_level_harder() {
+    // The core's fan: five bullets at level 2, seven at level 3.
+    let fan = |hp_share: (u32, u32)| {
+        let mut field = boss_at_height(BossKind::Core, 3);
+        field.ship.invulnerable = u32::MAX;
+        assert_eq!(field.difficulty(), 2);
+        let boss = field.boss.as_mut().unwrap();
+        boss.hp = boss.max_hp * hp_share.0 / hp_share.1;
+        let mut most = 0;
+        for _ in 0..60 {
+            let before = field.bullets.len();
+            field.step(NOTHING);
+            most = most.max(field.bullets.len().saturating_sub(before));
+        }
+        most as u32
+    };
+    assert_eq!(fan((1, 2)), fan_count(2));
+    assert_eq!(fan((1, 4)), fan_count(2 + RAGE_BONUS));
+}
+
+#[test]
+fn time_promotes_plain_waves_to_elites_within_the_cap() {
+    // At the base nothing is promoted.
+    let mut field = Field::new(11);
+    field.stage = 3;
+    assert_eq!(field.promotion(), None);
+    // Two levels over it, a fifth of the plain waves are, up to the cap.
+    let mut promoted = 0;
+    for id in 1..=1000 {
+        let mut field = held_in_waves();
+        field.stage = 3;
+        field.combat = 1_000_000;
+        field.sector_combat = SURGE_STEPS as u32;
+        assert_eq!(field.difficulty() - field.base(), 2);
+        field.next_id = id;
+        promoted += usize::from(field.promotion().is_some());
+        field.sector_elites = field.elites_cap();
+        assert_eq!(field.promotion(), None, "capped");
+    }
+    assert!((150..250).contains(&promoted), "{promoted}");
+    // The rolls draw from no generator: the run's script is the same.
+    let plain = Field::new(5);
+    let mut late = Field::new(5);
+    late.combat = 1_000_000;
+    late.start_stage(1);
+    assert_eq!(late.script, plain.script);
+}
+
+// The sector tally and the boss timeout.
+
+/// A boss at its height that has stayed `sway` steps, one hit from
+/// falling, the ship under it and unhittable.
+fn boss_after(node: Node, stage: u32, sway: u32) -> Field {
+    let mut field = Field::new(7);
+    field.stage = stage;
+    field.node = node;
+    field.leg = Leg::Boss;
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    field.start_boss();
+    let boss = field.boss.as_mut().unwrap();
+    boss.y = BOSS_Y;
+    boss.sway = sway;
+    field
+}
+
+/// Shoot the boss down with one shot; what it paid.
+fn down(field: &mut Field) -> Tally {
+    let boss = field.boss.as_mut().unwrap();
+    boss.hp = 1;
+    // A shot as wide as the field, so the sway cannot dodge it.
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, boss.y + 20.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
+    let score = field.score;
+    while field.boss.is_some() {
+        field.step(NOTHING);
+    }
+    let tally = field.tally.unwrap();
+    assert_eq!(field.score - score, tally.boss + tally.bonus());
+    tally
+}
+
+#[test]
+fn a_boss_downed_fast_pays_the_time_bonus_falling_to_zero() {
+    let at = |sway| down(&mut boss_after(Node::Normal, 1, sway)).boss_time;
+    // The shot takes a step or two to land, and the bonus rounds down
+    // to hundreds.
+    assert_eq!(at(0), BOSS_TIME_POINTS - 100);
+    assert_eq!(at(BOSS_TIME_STEPS / 2), BOSS_TIME_POINTS / 2 - 100);
+    let late = at(BOSS_TIME_STEPS - 30);
+    assert!(
+        late < BOSS_TIME_POINTS / 10 && late.is_multiple_of(100),
+        "{late}"
+    );
+    assert_eq!(at(BOSS_TIME_STEPS), 0);
+    assert_eq!(at(BOSS_TIMEOUT - 20), 0);
+}
+
+#[test]
+fn no_miss_and_no_bomb_pay_once_per_sector() {
+    let tally = down(&mut boss_after(Node::Normal, 4, 0));
+    assert_eq!(
+        (tally.sector, tally.no_miss, tally.no_bomb),
+        (4, 4 * NO_MISS_POINTS, 4 * NO_BOMB_POINTS)
+    );
+    let mut field = boss_after(Node::Normal, 4, 0);
+    field.bomb();
+    run(&mut field, NOTHING, BOMB_STEPS);
+    let tally = down(&mut field);
+    assert_eq!((tally.no_miss, tally.no_bomb), (4 * NO_MISS_POINTS, 0));
+    // The next sector counts afresh.
+    field.leave_stage();
+    field.node = Node::Normal;
+    field.start_stage(5);
+    assert_eq!((field.sector_losses, field.sector_bombs), (0, 0));
+    // Lap 2 sector 3 counts as sector 11.
+    let mut field = boss_after(Node::Normal, 3, 0);
+    field.lap = 2;
+    assert_eq!(down(&mut field).no_bomb, 11 * NO_BOMB_POINTS);
+}
+
+#[test]
+fn a_lost_ship_voids_no_miss_a_shield_hit_does_not() {
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.ship.invulnerable = 0;
+    field.ship.shield = true;
+    shoot_ship(&mut field);
+    assert_eq!(field.lives, START_LIVES);
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!(down(&mut field).no_miss, 2 * NO_MISS_POINTS);
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.ship.invulnerable = 0;
+    shoot_ship(&mut field);
+    run(&mut field, NOTHING, RESPAWN_STEPS);
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!(down(&mut field).no_miss, 0);
+}
+
+#[test]
+fn hard_and_nest_pay_double_for_no_miss() {
+    for (node, mul) in [
+        (Node::Normal, 1),
+        (Node::Hard, NO_MISS_HARD_MUL),
+        (Node::Nest, NO_MISS_HARD_MUL),
+    ] {
+        let tally = down(&mut boss_after(node, 3, 0));
+        assert_eq!(tally.no_miss, 3 * NO_MISS_POINTS * mul, "{node:?}");
+        assert_eq!(tally.no_bomb, 3 * NO_BOMB_POINTS, "{node:?}");
+    }
+}
+
+#[test]
+fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
+    let mut field = boss_after(Node::Hard, 2, BOSS_TIMEOUT - 1);
+    field.take_sounds();
+    field.step(NOTHING);
+    assert!(!field.boss.unwrap().leaving, "one step to go");
+    let score = field.score;
+    let mut events = Vec::new();
+    let mut fired = 0;
+    for _ in 0..300 {
+        let before = field.bullets.len();
+        events.push(field.step(FIRE));
+        fired += field.bullets.len().saturating_sub(before);
+        if field.boss.is_none() {
+            break;
+        }
+        let boss = field.boss.unwrap();
+        assert!(boss.leaving && boss.entering(), "out of reach");
+    }
+    assert!(field.take_sounds().contains(&Sound::BossEscaped));
+    assert_eq!(events.last(), Some(&Event::BossEscaped));
+    assert_eq!(fired, 0, "it fires nothing on its way");
+    assert_eq!(field.score, score, "no points");
+    assert!(field.drops.is_empty(), "no scrap");
+    assert_eq!(field.tally, None);
+    assert_eq!(field.leg, Leg::Salvage);
+    assert_eq!(field.pedestals.len(), 1, "one pod, even on a hard node");
+}
+
+#[test]
+fn the_final_overloads_instead_of_escaping() {
+    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD - 1);
+    assert!(!field.overloaded());
+    field.chain.links = 5;
+    field.chain.gauge = CHAIN_STEPS;
+    run(&mut field, NOTHING, 2);
+    assert!(field.overloaded());
+    assert!(!field.boss.unwrap().leaving, "it never escapes");
+    assert!(
+        field.difficulty() < DANGER_MAX,
+        "the live level is not raised"
+    );
+    // Its hits no longer feed the chain.
+    let x = field.boss.unwrap().x;
+    field.ship.x = x;
+    let gauge = field.chain.gauge;
+    run(&mut field, FIRE, 30);
+    assert!(field.chain.gauge < gauge, "draining");
+    // Its fans come at `DANGER_MAX`.
+    let mut most = 0;
+    field.boss.as_mut().unwrap().attack = Attack::Fan;
+    for _ in 0..200 {
+        let before = field.bullets.len();
+        field.step(NOTHING);
+        most = most.max(field.bullets.len().saturating_sub(before));
+    }
+    assert_eq!(most as u32, fan_count(DANGER_MAX));
+    // A carrier final's minions are worth nothing.
+    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD + 5);
+    field.boss.as_mut().unwrap().kind = BossKind::Carrier;
+    field.launch(&field.boss.unwrap());
+    let score = field.score;
+    let index = field.enemies.iter().position(|e| e.minion).unwrap();
+    assert!(field.damage(index, u32::MAX, 0));
+    assert_eq!(field.score, score);
+}
+
+// Unlocks.
+
+#[test]
+fn a_locked_shop_never_appears_on_200_seeds() {
+    let locked = Unlocks {
+        shop: false,
+        derelict: false,
+    };
+    for seed in 0..200 {
+        let route = Route::with(seed, locked);
+        for pair in route.picks {
+            assert!(!pair.contains(&Node::Shop), "seed {seed}: {pair:?}");
+            assert!(!pair.contains(&Node::Derelict), "seed {seed}: {pair:?}");
+            assert_ne!(pair[0], pair[1], "seed {seed}: never the same twice");
+        }
+        // The same fights and the same final as with everything open.
+        let open = Route::new(seed);
+        assert_eq!(route.final_boss, open.final_boss);
+        for (a, b) in route
+            .picks
+            .iter()
+            .flatten()
+            .zip(open.picks.iter().flatten())
+        {
+            assert_eq!(a.fights(), b.fights());
+            if a.fights() {
+                assert_eq!(a, b);
+            }
+        }
+        // The shop alone open keeps the derelict out, and the reverse.
+        let shop_only = Route::with(
+            seed,
+            Unlocks {
+                shop: true,
+                derelict: false,
+            },
+        );
+        assert!(
+            !shop_only
+                .picks
+                .iter()
+                .flatten()
+                .any(|&n| n == Node::Derelict)
+        );
+        assert!(shop_only.picks.iter().flatten().any(|&n| n == Node::Shop));
+    }
+}
+
+#[test]
+fn unlocking_everything_gives_todays_route() {
+    for seed in 0..50 {
+        assert_eq!(Route::with(seed, Unlocks::ALL), Route::new(seed));
+    }
+    let field = Field::with(3, Setup::default());
+    assert_eq!(field.route, Route::new(3));
+    assert_eq!(field.script, Field::new(3).script);
+}
+
+#[test]
+fn every_path_still_reaches_the_final_with_docks_locked() {
+    let setup = Setup {
+        unlocks: Unlocks {
+            shop: false,
+            derelict: false,
+        },
+        heat: 0,
+    };
+    for seed in 0..4 {
+        for path in 0..1u32 << route::PICKS {
+            let mut field = Field::with(seed, setup);
+            for depth in 0..route::PICKS {
+                field.leave_stage();
+                field.leg = Leg::Route(ROUTE_WAIT);
+                assert!(field.choose((path >> depth & 1) as usize));
+                field.leg = Leg::Clear(1);
+                assert_eq!(field.step(NOTHING), Event::StageStart);
+                assert!(!matches!(field.node, Node::Shop | Node::Derelict));
+            }
+            field.leave_stage();
+            field.leg = Leg::Clear(1);
+            field.step(NOTHING);
+            assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+        }
+    }
+}
+
+// Laps.
+
+/// A field whose lap 1 final has fallen, `lives` ships left, at the
+/// start of its victory.
+fn won_lap(seed: u64, lives: u32) -> Field {
+    let mut field = Field::new(seed);
+    field.lives = lives;
+    field.stage = RUN_STAGES;
+    field.node = Node::Final;
+    field.leg = Leg::Clear(1);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    field
+}
+
+/// Fly the victory to the next lap.
+fn to_next_lap(field: &mut Field) {
+    let events = run(field, NOTHING, VICTORY_STEPS);
+    assert_eq!(events.last(), Some(&Event::LapStart));
+}
+
+#[test]
+fn winning_the_final_starts_lap_two_with_base_three() {
+    let mut field = won_lap(4, 3);
+    to_next_lap(&mut field);
+    assert_eq!((field.lap, field.stage, field.node), (2, 1, Node::Normal));
+    assert_eq!(field.run_sector(), RUN_STAGES + 1);
+    assert_eq!((field.base(), field.difficulty()), (LAP_STEP, LAP_STEP));
+    assert_eq!(field.leg, Leg::Waves);
+    assert!(!field.script.is_empty());
+    // Its final is the hardest there is.
+    assert_eq!(
+        field.base_for(RUN_STAGES, Node::Final),
+        MAX_DIFFICULTY + LAP_STEP
+    );
+    field.lap = 3;
+    assert_eq!(field.base_for(1, Node::Normal), 2 * LAP_STEP);
+}
+
+#[test]
+fn lap_two_keeps_items_lives_and_score() {
+    let mut field = won_lap(4, 3);
+    field.take_item(Item::SeekerChip);
+    field.scrap = 17;
+    field.bombs = 4;
+    field.chain.links = 33;
+    let kept = (
+        field.score,
+        field.lives,
+        field.scrap,
+        field.bombs,
+        field.items.clone(),
+    );
+    let chain = field.chain.links;
+    to_next_lap(&mut field);
+    assert_eq!(
+        (
+            field.score,
+            field.lives,
+            field.scrap,
+            field.bombs,
+            field.items.clone()
+        ),
+        kept
+    );
+    assert_eq!(field.chain.links, chain);
+}
+
+#[test]
+fn the_route_of_lap_two_differs_and_is_seeded() {
+    let mut differs = 0;
+    for seed in 0..20 {
+        let mut a = won_lap(seed, 3);
+        to_next_lap(&mut a);
+        let mut b = won_lap(seed, 3);
+        to_next_lap(&mut b);
+        assert_eq!(a.route, b.route, "seed {seed}");
+        assert_eq!(a.script, b.script, "seed {seed}");
+        differs += usize::from(a.route != Route::new(seed));
+        assert_ne!(a.script, Field::new(seed).script, "seed {seed}");
+    }
+    assert!(differs >= 18, "{differs}");
+    // The same docks stay locked.
+    let locked = Setup {
+        unlocks: Unlocks {
+            shop: false,
+            derelict: true,
+        },
+        heat: 0,
+    };
+    let mut field = Field::with(5, locked);
+    field.stage = RUN_STAGES;
+    field.node = Node::Final;
+    field.leg = Leg::Clear(1);
+    field.step(NOTHING);
+    to_next_lap(&mut field);
+    assert!(!field.route.picks.iter().flatten().any(|&n| n == Node::Shop));
+}
+
+#[test]
+fn victory_points_scale_with_the_lap() {
+    for lap in [1, 2, 3] {
+        let mut field = Field::new(4);
+        field.lap = lap;
+        field.lives = 2;
+        field.stage = RUN_STAGES;
+        field.node = Node::Final;
+        field.leg = Leg::Clear(1);
+        let score = field.score;
+        assert_eq!(field.step(NOTHING), Event::Victory);
+        let want = (VICTORY_POINTS + 2 * VICTORY_LIFE_POINTS) * lap;
+        assert_eq!(field.score - score, want, "lap {lap}");
+    }
+}
+
+#[test]
+fn heat_raises_every_sector_base() {
+    for heat in 0..=HEAT_LEVELS {
+        let setup = Setup {
+            unlocks: Unlocks::ALL,
+            heat,
+        };
+        let field = Field::with(6, setup);
+        assert_eq!(
+            (field.base(), field.difficulty()),
+            (HEAT_STEP * heat, HEAT_STEP * heat)
+        );
+        for stage in 1..=RUN_STAGES {
+            let plain = Field::new(6).base_for(stage, Node::Normal);
+            assert_eq!(
+                field.base_for(stage, Node::Normal),
+                plain + HEAT_STEP * heat
+            );
+        }
+    }
+    // The top heat's lap 1 starts where lap 2 starts.
+    let mut lap2 = Field::new(6);
+    lap2.lap = 2;
+    let hot = Field::with(
+        6,
+        Setup {
+            unlocks: Unlocks::ALL,
+            heat: HEAT_LEVELS,
+        },
+    );
+    assert_eq!(hot.base(), lap2.base_for(1, Node::Normal));
+    // The script follows the base.
+    assert_ne!(hot.script, Field::new(6).script);
+}
+
+// Bots and balance probes.
+
+mod bots;
+
+#[test]
+fn greedy_bot_survives_the_first_sectors() {
+    // A decent player (the greedy bot, lapses and all) loses at most
+    // one ship in the first sector, whose first 30 s stay at danger 0.
+    for seed in 1..=5 {
+        let run = bots::bot_run_to(seed, bots::Bot::Greedy, 1);
+        let lost = run.sector_losses.first().copied().unwrap_or(0);
+        assert!(lost <= 1, "seed {seed} lost {lost}");
+        assert_eq!(run.danger.first().map(|d| d.1), Some(0));
+    }
+}
+
+/// The balance metrics of `plans/claude/skyfire-addictive.md` over seeds
+/// 1 to 20, printed (CSV rows, then a summary); slow, so run by hand:
+/// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
+#[test]
+#[ignore = "a print-only balance probe, run by hand"]
+fn probe_metrics() {
+    use bots::{Bot, bot_run, median};
+    let seeds = 1..=20u64;
+    println!(
+        "bot,seed,steps,first_loss,sector,won,score,kills,kill_points,x2_points,best_chain,extra_lives"
+    );
+    let mut all = Vec::new();
+    for bot in [Bot::Greedy, Bot::Safe, Bot::Random] {
+        let runs: Vec<_> = seeds.clone().map(|s| (s, bot_run(s, bot))).collect();
+        for (seed, r) in &runs {
+            println!(
+                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{}",
+                r.steps,
+                r.first_loss.unwrap_or(0),
+                r.sector,
+                r.won,
+                r.score,
+                r.kills,
+                r.kill_points,
+                r.kill_points_x2,
+                r.best_chain,
+                r.extra_lives
+            );
+        }
+        all.push((bot, runs));
+    }
+    for (bot, runs) in &all {
+        let pick = |f: &dyn Fn(&bots::RunStats) -> u32| {
+            let mut v: Vec<u32> = runs.iter().map(|(_, r)| f(r)).collect();
+            median(&mut v)
+        };
+        let wins = runs.iter().filter(|(_, r)| r.won).count();
+        let score_min: f32 = runs
+            .iter()
+            .map(|(_, r)| r.score as f32 / (r.steps as f32 / 3600.0))
+            .sum::<f32>()
+            / runs.len() as f32;
+        let kp: u32 = runs.iter().map(|(_, r)| r.kill_points).sum();
+        let kp2: u32 = runs.iter().map(|(_, r)| r.kill_points_x2).sum();
+        println!(
+            "{bot:?}: first loss {} steps, run {} steps, sector {}, wins {wins}/20, score {}, score/min {score_min:.0}, kills {}, best chain {}, x2 share {:.2}, extra lives {}",
+            pick(&|r| r.first_loss.unwrap_or(r.steps)),
+            pick(&|r| r.steps),
+            pick(&|r| r.sector),
+            pick(&|r| r.score),
+            pick(&|r| r.kills),
+            pick(&|r| r.best_chain),
+            kp2 as f32 / kp.max(1) as f32,
+            pick(&|r| r.extra_lives),
+        );
+        if *bot == Bot::Greedy {
+            let mut line = String::from("greedy hits/min by sector:");
+            for sector in 0..RUN_STAGES as usize {
+                let (hits, steps) = runs
+                    .iter()
+                    .filter_map(|(_, r)| r.sector_hits.get(sector))
+                    .fold((0, 0), |(h, s), &(a, b)| (h + a, s + b));
+                let per_min = hits as f32 / (steps.max(1) as f32 / 3600.0);
+                line += &format!(" {}:{per_min:.2}({steps})", sector + 1);
+            }
+            println!("{line}");
+            // The danger curve of the longest run.
+            if let Some((seed, run)) = runs.iter().max_by_key(|(_, r)| r.steps) {
+                println!(
+                    "greedy danger (seed {seed}): sector, start, boss, end: {:?}",
+                    run.danger
+                );
+            }
+            // A series of runs racing the best so far: how many are ahead
+            // of its pace at one sector's end or more.
+            let mut best: Option<(u32, Vec<(u32, u32)>)> = None;
+            let mut ahead = 0;
+            for (_, run) in runs {
+                if let Some((_, splits)) = &best {
+                    let passed = run.splits.iter().any(|&(sector, score)| {
+                        splits.iter().any(|&(s, best)| s == sector && score > best)
+                    });
+                    ahead += usize::from(passed);
+                }
+                if best.as_ref().is_none_or(|b| run.score > b.0) {
+                    best = Some((run.score, run.splits.clone()));
+                }
+            }
+            println!(
+                "greedy ahead of the best pace: {ahead} of {}",
+                runs.len() - 1
+            );
+            let mut escapes = 0;
+            for (_, run) in runs {
+                escapes += run.danger.len().saturating_sub(run.splits.len());
+            }
+            println!("greedy fight sectors with no clear (escape or death): {escapes}");
+            let kills: Vec<u32> = runs.iter().map(|(_, r)| r.kills).collect();
+            let sectors: Vec<u32> = runs.iter().map(|(_, r)| r.sector).collect();
+            println!("greedy kills {kills:?} sectors {sectors:?}");
+        }
+    }
 }

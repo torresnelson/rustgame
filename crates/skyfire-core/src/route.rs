@@ -69,6 +69,28 @@ const SUPPLIES: [Node; 3] = [Node::Shop, Node::Repair, Node::Treasure];
 /// Derelicts turn up from this depth on, at most once a run.
 const DERELICT_FROM: usize = 3;
 
+/// The docks a pilot has opened by playing: a locked one never shows on
+/// the route (a treasure or repair dock stands in for it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unlocks {
+    pub shop: bool,
+    pub derelict: bool,
+}
+
+impl Unlocks {
+    /// Everything open.
+    pub const ALL: Unlocks = Unlocks {
+        shop: true,
+        derelict: true,
+    };
+}
+
+impl Default for Unlocks {
+    fn default() -> Self {
+        Unlocks::ALL
+    }
+}
+
 /// The two nodes on offer before each of stages 2 to 7.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
@@ -125,6 +147,30 @@ impl Route {
         }
         let final_boss = BossKind::ALL[rng.usize(..BossKind::ALL.len())];
         Self { picks, final_boss }
+    }
+
+    /// The route for a run with only `unlocks` open: [`Route::new`]'s,
+    /// with each locked dock replaced by a treasure or a repair dock (the
+    /// one its pair does not hold already), so it draws nothing more.
+    pub fn with(seed: u64, unlocks: Unlocks) -> Self {
+        let mut route = Route::new(seed);
+        for pair in &mut route.picks {
+            for i in 0..2 {
+                let locked = match pair[i] {
+                    Node::Shop => !unlocks.shop,
+                    Node::Derelict => !unlocks.derelict,
+                    _ => false,
+                };
+                if locked {
+                    pair[i] = if pair[1 - i] == Node::Treasure {
+                        Node::Repair
+                    } else {
+                        Node::Treasure
+                    };
+                }
+            }
+        }
+        route
     }
 
     /// The pair to pick from for stage `stage`: `None` for stage 1 and

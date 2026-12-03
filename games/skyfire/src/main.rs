@@ -21,16 +21,29 @@
 //! route: pick the next sector from two cards (a fight, a harder one, a
 //! nest of elites, or a dock with no enemies: treasure, a shop that sells
 //! for scrap, a derelict with cursed items, a repair yard), and a
-//! hyperspace jump there. A run is eight sectors; the eighth is the final
-//! against the boss kind the route shows, and its fall wins the run.
-//! Three ships and one more every 25 000 points. The art
+//! hyperspace jump there (the shop opens from the second run, the
+//! derelict once a run reaches sector 5). Kills build a chain whose
+//! multiplier (x2 to x4) a hit or a bomb breaks, quick kills score
+//! double, and a DANGER level rises with each sector and with time in
+//! combat. A fallen boss pays a tally (a time bonus, no miss, no bomb, the
+//! pace against the best run); a boss not beaten in 50 s escapes. A lap
+//! is eight sectors; the eighth is the final against the boss kind the
+//! route shows, and its fall starts a harder second lap: the run ends on
+//! the last ship. Winning opens HEAT levels (left and right or a tap on
+//! the HEAT chip on the title screen), each starting every sector a
+//! danger level higher, with its own best. Eight medals for feats (long
+//! chains, a clean sector, a fast boss, a hard sector, a nest, the
+//! victory, the second lap) show as pips on the title screen.
+//! Three ships and one more every 80 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
 //! drops a bomb, L or E fires the charged active; enter (or space)
 //! starts, p pauses and goes on (and starts
 //! from the ready screen), m turns the sound on or off, esc quits on the
-//! desktop (keeping a new best) and pauses in the browser. On the route
+//! desktop (keeping a new best) and pauses in the browser, f turns full
+//! screen on and off where the page offers it (so does the FULL button on
+//! the ready and pause screens). On the route
 //! screen left and right (arrows, A, D) pick a card and fire or enter
 //! takes it; a tap on a card takes it. At a dock, fly into a pod to take
 //! it, or into the exit beacon to leave. On a touch
@@ -42,8 +55,11 @@
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
-//! The best score is kept in the browser's local storage, or in the
-//! user's data folder on desktop. Sound effects are made in code
+//! A game in play pauses when the page is hidden or the window loses
+//! focus, and nothing moves while the page is hidden.
+//! The best score, the best run's splits and the progress (runs, wins,
+//! the furthest sector) are kept in the browser's local storage, or in
+//! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`).
 
 mod backdrop;
@@ -54,9 +70,9 @@ mod sprites;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
+use game::{Event, Game, Key, Layout, Outcome};
 use sandbox_ui::audio::Audio;
-use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
+use sandbox_ui::{Focus, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
 
 /// The desktop window is this many times the canvas size (as a fraction).
@@ -84,6 +100,7 @@ struct Input<'w> {
     pointers: Res<'w, Pointers>,
     orientation: Res<'w, Orientation>,
     time: Res<'w, Time>,
+    focus: Res<'w, Focus>,
 }
 
 /// The game key a pressed key stands for, if any (moving is held; left
@@ -98,6 +115,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
+        KeyCode::KeyF => Some(Key::Full),
         KeyCode::Escape => Some(Key::Escape),
         // Also held to move; the press picks a route card.
         KeyCode::ArrowLeft | KeyCode::KeyA => Some(Key::Left),
@@ -117,12 +135,50 @@ fn held_keys(keys: &ButtonInput<KeyCode>) -> Held {
     }
 }
 
+/// The page's or window's state this frame, as the game needs it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Page {
+    /// Hidden or unfocused just now ([`Focus::just_lost`]): pause.
+    lost: bool,
+    /// Hidden ([`Focus::hidden`]): the clock stops. Only unfocused (the
+    /// canvas before the first tap in the browser) never stops it.
+    hidden: bool,
+    /// The page can go full screen (never on the desktop).
+    fullscreen: bool,
+}
+
+impl Page {
+    fn now(focus: &Focus) -> Self {
+        Self {
+            lost: focus.just_lost(),
+            hidden: focus.hidden,
+            fullscreen: sandbox_ui::web::fullscreen_available(),
+        }
+    }
+
+    /// Before this frame's input: a game in play pauses on the loss, and
+    /// the FULL button and key work only where the page offers them.
+    fn meet(self, game: &mut Game) {
+        if self.lost {
+            game.focus_lost();
+        }
+        game.fullscreen = self.fullscreen;
+    }
+
+    /// The fixed steps due for `delta` seconds: none while hidden, and
+    /// no catch-up when the page comes back.
+    fn steps_due(self, carry: &mut f32, delta: f32) -> u32 {
+        sandbox_ui::clock::steps_due_unless(carry, delta, self.hidden)
+    }
+}
+
 fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
-    let best = sandbox_ui::storage::load_best(STORAGE_KEY);
+    let mut game = Game::new(web, sandbox_ui::clock::seed(), 0);
+    game.load(sandbox_ui::storage::load_text);
     let skyfire = Skyfire {
-        game: Game::new(web, sandbox_ui::clock::seed(), best),
+        game,
         landscape: game::landscape(),
         portrait: game::portrait(),
         carry: 0.0,
@@ -186,11 +242,17 @@ fn play(
     );
     let held = held_keys(keys);
 
+    let page = Page::now(&input.focus);
+    page.meet(game);
     let mut outcomes: Vec<Outcome> = events
         .into_iter()
         .map(|event| game.handle(event, layout))
         .collect();
-    for _ in 0..sandbox_ui::clock::steps_due(carry, input.time.delta_secs()) {
+    if game.take_fullscreen() {
+        // In the frame of the tap, inside the browser's user gesture.
+        sandbox_ui::web::toggle_fullscreen();
+    }
+    for _ in 0..page.steps_due(carry, input.time.delta_secs()) {
         outcomes.push(game.step(held));
     }
     audio.muted = !game.sound_on;
@@ -203,11 +265,11 @@ fn play(
             Outcome::Quit => {
                 // A new best from the game in progress.
                 if game.new_best {
-                    save_best(game.best);
+                    save(game);
                 }
                 exit.write(AppExit::Success);
             }
-            Outcome::Save => save_best(game.best),
+            Outcome::Save => save(game),
         }
     }
 
@@ -217,15 +279,19 @@ fn play(
     game.draw(&mut pixel.canvas, layout);
 }
 
-fn save_best(best: u32) {
-    if let Err(error) = sandbox_ui::storage::save_best(STORAGE_KEY, best) {
-        warn!("could not save the best score: {error}");
+/// Keep the best score, the best run's splits and the progress.
+fn save(game: &Game) {
+    for (key, text) in game.saves() {
+        if let Err(error) = sandbox_ui::storage::save_text(&key, &text) {
+            warn!("could not save {key}: {error}");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game::Phase;
 
     #[test]
     fn keys_map_to_fire_bomb_active_and_screens() {
@@ -238,6 +304,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyF), Some(Key::Full));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         // Left and right pick route cards; moving up and down is held only.
         assert_eq!(key_for(KeyCode::ArrowLeft), Some(Key::Left));
@@ -261,5 +328,96 @@ mod tests {
         keys.press(KeyCode::ArrowRight);
         let held = held_keys(&keys);
         assert!(held.right && held.down);
+    }
+
+    /// A game in play, as a fresh start leaves it.
+    fn playing() -> Game {
+        let mut game = Game::new(false, 1, 0);
+        game.handle(Event::Key(Key::Start), &game::landscape());
+        assert_eq!(game.phase, Phase::Playing);
+        game.take_sounds();
+        game
+    }
+
+    const LOST: Page = Page {
+        lost: true,
+        hidden: false,
+        fullscreen: false,
+    };
+
+    #[test]
+    fn a_lost_focus_edge_pauses_a_game_in_play_once() {
+        let mut game = playing();
+        LOST.meet(&mut game);
+        assert_eq!(game.phase, Phase::Paused);
+        assert!(game.take_sounds().is_empty(), "quietly");
+        // Back and resumed: frames after the edge leave play alone.
+        game.handle(Event::Key(Key::Pause), &game::landscape());
+        assert_eq!(game.phase, Phase::Playing);
+        let away = Page {
+            lost: false,
+            hidden: false,
+            fullscreen: false,
+        };
+        for _ in 0..10 {
+            away.meet(&mut game);
+            assert_eq!(game.phase, Phase::Playing);
+        }
+        // A new edge pauses again.
+        LOST.meet(&mut game);
+        assert_eq!(game.phase, Phase::Paused);
+    }
+
+    #[test]
+    fn a_lost_focus_edge_leaves_the_ready_and_pause_screens() {
+        let mut ready = Game::new(false, 1, 0);
+        LOST.meet(&mut ready);
+        assert_eq!(ready.phase, Phase::Ready);
+        let mut paused = playing();
+        paused.handle(Event::Key(Key::Pause), &game::landscape());
+        paused.take_sounds();
+        LOST.meet(&mut paused);
+        assert_eq!(paused.phase, Phase::Paused);
+        assert!(paused.take_sounds().is_empty());
+    }
+
+    /// One 60 Hz frame, a hair over a step.
+    const FRAME: f32 = 1.0 / 60.0 + 1e-4;
+
+    #[test]
+    fn a_hidden_page_runs_no_steps() {
+        let hidden = Page {
+            hidden: true,
+            ..Page::default()
+        };
+        let mut carry = 0.5;
+        for _ in 0..30 {
+            // The throttled timer of a hidden tab: about a second a frame.
+            assert_eq!(hidden.steps_due(&mut carry, 1.0), 0);
+        }
+        // Shown again: a normal frame is one step, no catch-up.
+        assert_eq!(Page::default().steps_due(&mut carry, FRAME), 1);
+        // Unfocused but visible (the canvas before the first tap) runs.
+        let mut focus = Focus::default();
+        focus.unfocused = true;
+        let unfocused = Page::now(&focus);
+        assert!(!unfocused.lost && !unfocused.hidden);
+        assert_eq!(unfocused.steps_due(&mut carry, FRAME), 1);
+    }
+
+    #[test]
+    fn the_full_button_shows_only_when_available() {
+        let mut game = Game::new(false, 1, 0);
+        Page::default().meet(&mut game);
+        assert!(!game.full_shown());
+        let offered = Page {
+            fullscreen: true,
+            ..Page::default()
+        };
+        offered.meet(&mut game);
+        assert!(game.full_shown());
+        // The desktop never offers it.
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(!Page::now(&Focus::default()).fullscreen);
     }
 }

@@ -198,7 +198,7 @@ fn the_next_ship_is_flown_from_where_it_comes_in() {
         game.step(NOTHING);
     }
     shoot_ship(&mut game);
-    for _ in 0..RESPAWN_STEPS + 5 {
+    for _ in 0..HITSTOP_SHIP + RESPAWN_STEPS + 5 {
         game.step(NOTHING);
     }
     assert_eq!(
@@ -294,7 +294,7 @@ fn a_lost_ship_shows_a_banner_and_the_last_one_ends_the_game() {
         Some("SHIP DOWN")
     );
     assert!(game.take_sounds().contains(&"playerhit"));
-    for _ in 0..RESPAWN_STEPS + skyfire_core::INVULNERABLE_STEPS {
+    for _ in 0..HITSTOP_SHIP + RESPAWN_STEPS + skyfire_core::INVULNERABLE_STEPS {
         game.step(NOTHING);
     }
     game.field.lives = 1;
@@ -314,8 +314,13 @@ fn a_low_score_keeps_the_best() {
     let mut game = playing();
     game.field.lives = 1;
     game.field.score = 499;
-    assert_eq!(shoot_ship(&mut game), Outcome::Continue);
+    // The run's end is saved (the progress), the best stays.
+    assert_eq!(shoot_ship(&mut game), Outcome::Save);
     assert_eq!((game.best, game.new_best), (500, false));
+    assert!(
+        game.saves()
+            .contains(&(STORAGE_KEY.to_string(), "500".to_string()))
+    );
 }
 
 #[test]
@@ -459,27 +464,53 @@ fn a_tap_on_a_card_picks_it() {
 }
 
 #[test]
-fn the_victory_screen_waits_before_a_new_game_and_saves_the_best() {
+fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     let mut game = won();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
     assert!(game.take_sounds().contains(&"victory"));
-    let mut outcome = Outcome::Continue;
-    for _ in 0..VICTORY_STEPS {
-        outcome = game.step(NOTHING);
-    }
-    assert_eq!(game.phase, Phase::Won);
-    assert_eq!(outcome, Outcome::Save);
+    assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
-    assert!(!game.take_sounds().contains(&"over"), "no game over tune");
-    key(&mut game, Key::Pause);
-    key(&mut game, Key::Start);
-    assert_eq!(game.phase, Phase::Won, "too soon");
-    for _ in 0..RESTART_STEPS {
-        game.step(NOTHING);
+    let mut outcomes = Vec::new();
+    for _ in 0..VICTORY_STEPS {
+        outcomes.push(game.step(NOTHING));
     }
-    key(&mut game, Key::Start);
-    assert_eq!(game.phase, Phase::Playing);
-    assert_eq!((game.field.stage, game.field.score), (1, 0));
+    assert_eq!(game.phase, Phase::Playing, "the run goes on");
+    assert_eq!((game.field.lap, game.field.stage), (2, 1));
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("LAP 2 SECTOR 1")
+    );
+    assert!(game.take_sounds().contains(&"lap"));
+    assert_eq!(game.progress.sector, RUN_STAGES + 1);
+    // The second lap's final does not count as another win.
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    assert_eq!(game.progress.wins, 1);
+}
+
+#[test]
+fn the_sector_box_reads_lap_dash_sector() {
+    let mut game = playing();
+    assert_eq!(game.sector_label(), "1");
+    game.field.lap = 2;
+    game.field.stage = 3;
+    assert_eq!(game.sector_label(), "2-3");
+    assert_eq!(game.sector_name(), "LAP 2 SECTOR 3");
+    let layout = portrait();
+    let rect = layout
+        .stat_boxes
+        .iter()
+        .find(|b| b.0 == "SECTOR")
+        .unwrap()
+        .1;
+    assert!(
+        pixelfont::text_size("9-8", 2).0 <= rect.w - 8,
+        "fits the box"
+    );
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
 }
 
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
@@ -909,6 +940,9 @@ fn busy(game: &mut Game) {
         y: 30.0,
         steps: 5,
         big: true,
+        points: 1200,
+        mul: 3,
+        quick: true,
     });
     field.ship.shield = true;
     field.ship.level = 2;
@@ -986,6 +1020,7 @@ fn every_screen_draws_in_both_layouts() {
         // Every stage's ground, the warning banner and the boss bar.
         for stage in 1..=4 {
             game.field.leg = Leg::Clear(1);
+            game.stop = 0;
             game.step(NOTHING);
             assert_eq!(game.field.stage, stage + 1);
             for _ in 0..30 {
@@ -1039,7 +1074,7 @@ fn every_screen_draws_in_both_layouts() {
             game.step(NOTHING);
         }
         game.draw(&mut canvas, &layout);
-        assert_eq!(game.phase, Phase::Won);
+        assert_eq!(game.field.lap, 2);
     }
 }
 
@@ -1172,6 +1207,9 @@ fn nothing_on_the_field_draws_outside_it() {
             y: FIELD_H - 2.0,
             steps: 5,
             big: true,
+            points: 600,
+            mul: 2,
+            quick: true,
         });
         game.field.bullets.push(Bullet {
             x: 0.5,
@@ -1206,6 +1244,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Shot,
         Sound::Hit,
         Sound::Explosion,
+        Sound::EliteDown,
         Sound::PowerUp,
         Sound::ShieldHit,
         Sound::Bomb,
@@ -1220,9 +1259,17 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Route,
         Sound::Pick,
         Sound::Victory,
+        Sound::ChainUp(2),
+        Sound::ChainUp(3),
+        Sound::ChainUp(4),
+        Sound::ChainBreak,
+        Sound::DangerUp,
+        Sound::BossEscaped,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
+    for name in played.iter().chain(&[
+        "over", "start", "pause", "resume", "tally", "best", "lap", "medal",
+    ]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -1316,6 +1363,79 @@ fn every_item_has_its_own_letter_and_colour() {
 /// Screenshots of every screen in both layouts, written only when
 /// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
 /// `shots.sh`).
+/// A game in play on a x3 chain with points popping up, and a bullet
+/// over a gold number.
+fn chained() -> Game {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.links = 27;
+    game.field.chain.gauge = 60;
+    game.field.score = 48_250;
+    for (x, points, mul, quick) in [
+        (50.0, 300, 3, false),
+        (120.0, 1_800, 3, true),
+        (190.0, 200, 1, false),
+    ] {
+        game.field.pops.push(Pop {
+            x,
+            y: 120.0,
+            steps: 12,
+            points,
+            mul,
+            quick,
+            ..Pop::default()
+        });
+    }
+    game.field.bullets.push(Bullet {
+        x: 52.0,
+        y: 106.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+    });
+    game
+}
+
+/// A game whose sector 3 boss has just fallen fast, with a chain on.
+fn cleared() -> Game {
+    let mut game = playing();
+    game.field.chain.links = 26;
+    game.field.chain.gauge = 60;
+    cleared_from(game)
+}
+
+/// A game whose boss is getting away.
+fn escaping() -> Game {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.sway = skyfire_core::BOSS_TIMEOUT;
+    while game.field.boss.is_some() {
+        game.step(NOTHING);
+    }
+    for _ in 0..20 {
+        game.step(NOTHING);
+    }
+    game
+}
+
+/// A game late in a hard run: danger 7 and rising (the meter flashing
+/// for `flash` steps more), on the route to a nest.
+fn dangerous(flash: u32) -> Game {
+    let mut game = playing();
+    game.banner = None;
+    game.field.stage = 6;
+    game.field.combat = 30_000;
+    game.field.sector_combat = 3_500;
+    // The rise to 7 sounds on the first step.
+    game.step(NOTHING);
+    game.take_sounds();
+    game.danger_flash = flash;
+    game
+}
+
 #[test]
 fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
@@ -1346,6 +1466,35 @@ fn screenshots() {
         muted.field.score = 123_456;
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
+        shot(&chained(), "chain");
+        shot(&dangerous(0), "danger");
+        shot(&dangerous(DANGER_FLASH - 1), "danger-up");
+        let mut tallied = cleared();
+        for _ in 0..TALLY_STEPS / 2 {
+            tallied.step(NOTHING);
+        }
+        shot(&tallied, "tally");
+        for _ in 0..TALLY_STEPS {
+            tallied.step(NOTHING);
+        }
+        shot(&tallied, "tally-done");
+        shot(&escaping(), "escaped");
+        let mut full = game_on_ready();
+        full.fullscreen = true;
+        shot(&full, "ready-full");
+        let mut hot = game_on_ready();
+        hot.progress.heat = 2;
+        hot.pick_heat(2);
+        hot.progress.medals = 0b0010_1101;
+        shot(&hot, "ready-heat");
+        let mut best = playing();
+        best.banner = None;
+        best.field.score = 12_400;
+        best.step(NOTHING);
+        for _ in 0..12 {
+            best.step(NOTHING);
+        }
+        shot(&best, "new-best");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1363,6 +1512,7 @@ fn screenshots() {
                     y: if big { 150.0 } else { 100.0 },
                     steps,
                     big,
+                    ..Pop::default()
                 });
             }
         }
@@ -1532,16 +1682,22 @@ fn screenshots() {
             victory.step(NOTHING);
         }
         shot(&victory, "victory-banner");
-        for _ in 0..VICTORY_STEPS {
+        for _ in 0..VICTORY_STEPS + 30 {
             victory.step(NOTHING);
         }
-        shot(&victory, "victory");
+        shot(&victory, "lap-2");
         game.field.lives = 1;
         game.field.score = 4_321;
         game.field.ship.invulnerable = 0;
         game.field.ship.shield = false;
         game.field.bomb_steps = 0;
+        game.field.leg = Leg::Boss;
+        game.field.chain.best = 64;
+        game.run_medals = 0b10;
+        game.progress.medals = 0b11;
+        game.stop = 0;
         shoot_ship(&mut game);
+        assert_eq!(game.phase, Phase::Over);
         shot(&game, "over");
         actives_shots(&shot);
     }
@@ -1650,4 +1806,719 @@ fn a_shop_price_is_red_while_the_scrap_is_short() {
         assert!(red_under_pod(0) > 0, "short of scrap: red");
         assert_eq!(red_under_pod(99), 0, "paid for: gold");
     }
+}
+
+// Juice.
+
+/// A dart coming down at `x`, an elite if `elite` says so.
+fn incoming(game: &mut Game, x: f32, elite: Option<Elite>) {
+    game.field
+        .spawn_led(Wave::Column { x, count: 1 }, None, elite);
+}
+
+#[test]
+fn a_lost_ship_freezes_the_field_for_hitstop_steps() {
+    let mut game = playing();
+    game.field.lives = 3;
+    shoot_ship(&mut game);
+    assert_eq!(game.stop, HITSTOP_SHIP);
+    let scroll = game.field.scroll;
+    for _ in 0..HITSTOP_SHIP {
+        game.step(NOTHING);
+        assert_eq!(game.field.scroll, scroll, "frozen");
+    }
+    game.step(NOTHING);
+    assert!(game.field.scroll > scroll, "moving again");
+    assert!(game.shake.reach() > 0 || game.shake.left == 0);
+}
+
+#[test]
+fn two_big_events_freeze_for_the_larger_not_the_sum() {
+    let mut game = playing();
+    game.juice(&[Sound::EliteDown, Sound::PlayerHit, Sound::BossDown]);
+    assert_eq!(game.stop, HITSTOP_BOSS.max(HITSTOP_SHIP));
+    assert!(game.stop <= HITSTOP_MAX);
+    assert_eq!(game.shake.px, SHAKE_BOSS.0);
+    // A bomb shakes but never freezes.
+    let mut game = playing();
+    game.juice(&[Sound::Bomb]);
+    assert_eq!((game.stop, game.shake.px), (0, SHAKE_BOMB.0));
+}
+
+#[test]
+fn ordinary_kills_never_freeze() {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    incoming(&mut game, SHIP_START.0, None);
+    for _ in 0..60 {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+        assert_eq!(game.stop, 0);
+    }
+    assert!(game.field.enemies.is_empty(), "it was shot down");
+    // An elite kill does freeze, briefly.
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    incoming(&mut game, SHIP_START.0, Some(Elite::Shielded));
+    let mut stopped = 0;
+    for _ in 0..120 {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+        stopped = stopped.max(game.stop);
+    }
+    assert_eq!(stopped, HITSTOP_ELITE);
+}
+
+#[test]
+fn the_shake_moves_the_field_but_not_the_hud_and_decays() {
+    let layout = landscape();
+    let mut game = playing();
+    let draw = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        canvas
+    };
+    let calm = draw(&game);
+    game.juice(&[Sound::BossDown]);
+    let shaken = (0..4).any(|_| {
+        game.steps += 1;
+        draw(&game) != calm
+    });
+    assert!(shaken, "the field moved");
+    let field = layout.field_rect();
+    let canvas = draw(&game);
+    for y in 0..layout.size.1 {
+        for x in 0..field.x - 4 {
+            assert_eq!(canvas.get(x, y), calm.get(x, y), "HUD at {x},{y}");
+        }
+    }
+    for _ in 0..SHAKE_BOSS.1 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.shake.reach(), 0);
+}
+
+#[test]
+fn a_danger_rise_flashes_the_meter_white_then_red() {
+    let layout = landscape();
+    let mut game = dangerous(0);
+    assert_eq!(game.field.difficulty(), 7);
+    let rect = layout
+        .stat_boxes
+        .iter()
+        .find(|b| b.0 == "DANGER")
+        .unwrap()
+        .1;
+    let colors = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = center(rect);
+        (x - 8..x + 8)
+            .flat_map(|x| (y - 12..y + 4).map(move |y| (x, y)))
+            .filter_map(|(x, y)| canvas.get(x, y))
+            .collect::<Vec<_>>()
+    };
+    let calm = colors(&game);
+    assert!(
+        calm.contains(&sandbox_ui::pixel::palette::RED),
+        "level 7 reads red"
+    );
+    game.juice(&[Sound::DangerUp]);
+    assert!(colors(&game).contains(&master_white()), "white first");
+    for _ in 0..DANGER_WHITE {
+        game.step(NOTHING);
+    }
+    assert!(!colors(&game).contains(&master_white()), "then red");
+    for _ in 0..DANGER_FLASH {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.danger_flash, 0);
+}
+
+#[test]
+fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
+    let mut game = cleared();
+    let (tally, _, _) = game.tally.expect("a tally");
+    assert!(tally.boss_time > 0 && tally.no_miss > 0 && tally.no_bomb > 0);
+    assert_eq!(tally.chain, 26 + skyfire_core::CHAIN_BOSS_LINKS);
+    game.take_sounds();
+    let mut ticks = 0;
+    for _ in 0..TALLY_SHOW {
+        game.step(NOTHING);
+        ticks += game.take_sounds().iter().filter(|&&s| s == "tally").count();
+    }
+    // A tick every few steps of the count, none in the boss's hit-stop.
+    let most = TALLY_STEPS / TALLY_TICK;
+    assert!((most - 4..=most).contains(&(ticks as u64)), "{ticks}");
+    assert_eq!(game.tally_age(), None, "gone");
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        cleared().draw(&mut canvas, &layout);
+    }
+}
+
+#[test]
+fn an_escaping_boss_shows_escaped() {
+    let game = escaping();
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));
+    assert_eq!(game.field.leg, Leg::Salvage);
+}
+
+// Best pace, NEW BEST and the restart.
+
+/// A game whose last ship has just gone down.
+fn over() -> Game {
+    let mut game = playing();
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    game
+}
+
+#[test]
+fn restarting_takes_at_most_31_steps_and_one_press() {
+    let mut game = over();
+    let mut steps = 0;
+    while game.phase != Phase::Playing {
+        key(&mut game, Key::Fire);
+        game.step(NOTHING);
+        steps += 1;
+        assert!(steps <= 31, "still over after {steps} steps");
+    }
+    assert!(steps >= RESTART_STEPS, "not before the wait: {steps}");
+    assert_eq!(game.field.score, 0);
+}
+
+#[test]
+fn a_held_fire_key_does_not_restart() {
+    let mut game = over();
+    for _ in 0..10 * RESTART_STEPS {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    assert_eq!(game.phase, Phase::Over, "only a new press restarts");
+}
+
+#[test]
+fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.score = 400;
+    assert_eq!(game.step(NOTHING), Outcome::Continue);
+    game.field.score = 501;
+    assert_eq!(game.step(NOTHING), Outcome::Save);
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("NEW BEST"));
+    assert!(game.take_sounds().contains(&"best"));
+    assert_eq!((game.best, game.new_best), (501, true));
+    // Once only, but the best follows the score from then on.
+    game.field.score = 900;
+    assert_eq!(game.step(NOTHING), Outcome::Continue);
+    assert!(!game.take_sounds().contains(&"best"));
+    assert_eq!(game.best, 900);
+    let saves = game.saves();
+    assert!(saves.contains(&(STORAGE_KEY.to_string(), "900".to_string())));
+    // A first run ever (best 0) has nothing to celebrate mid-run.
+    let mut first = Game::new(false, 1, 0);
+    key(&mut first, Key::Start);
+    first.field.leg = Leg::Boss;
+    first.field.score = 100;
+    assert_eq!(first.step(NOTHING), Outcome::Continue);
+    assert!(first.banner.as_ref().is_none_or(|b| b.0 != "NEW BEST"));
+}
+
+#[test]
+fn pace_compares_with_the_best_runs_splits() {
+    let mut game = cleared_with_rival(&[1_000, 2_000, 3_000]);
+    let (_, _, pace) = game.tally.unwrap();
+    assert_eq!(pace, Some(i64::from(game.field.score) - 3_000));
+    assert_eq!(game.splits.len(), 3);
+    assert_eq!(game.splits[2], game.field.score);
+    // The best run never got here: no pace.
+    game = cleared_with_rival(&[1_000]);
+    assert_eq!(game.tally.unwrap().2, None);
+    // A dock's split is the score as it ends.
+    let mut game = docked(Node::Repair);
+    game.field.score = 777;
+    game.field.leg = Leg::Dock(1);
+    while game.field.stage == 2 {
+        if matches!(game.field.leg, Leg::Route(s) if s >= ROUTE_WAIT) {
+            game.field.choose(0);
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.splits, [0, 777]);
+}
+
+/// [`cleared`] after a best run with these splits.
+fn cleared_with_rival(rival: &[u32]) -> Game {
+    let mut game = playing();
+    game.rival = rival.to_vec();
+    let mut done = cleared_from(game);
+    done.take_sounds();
+    done
+}
+
+/// A game whose sector 3 boss has just fallen.
+fn cleared_from(mut game: Game) -> Game {
+    game.field.stage = 3;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    game.field.ship.x = boss.x;
+    while game.field.boss.is_some() {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    game
+}
+
+#[test]
+fn splits_round_trip_through_text() {
+    let splits = [0, 1_500, 30_250, 4_000_000];
+    assert_eq!(parse_splits(&splits_text(&splits)), splits);
+    assert_eq!(splits_text(&[]), "");
+    assert!(parse_splits("").is_empty());
+    assert!(parse_splits("12,x,3").is_empty(), "a bad save gives none");
+    // Saved and loaded with the best.
+    let mut game = over();
+    game.best_splits = vec![10, 20];
+    let saves = game.saves();
+    let mut loaded = Game::new(false, 2, 0);
+    loaded.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert_eq!(
+        (loaded.best, loaded.rival.clone()),
+        (game.best, vec![10, 20])
+    );
+}
+
+#[test]
+fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
+    let mut game = playing();
+    game.field.stage = 5;
+    game.field.chain.best = 27;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"REACHED 1-5".to_string()), "{lines:?}");
+    assert!(lines.contains(&"BEST CHAIN 27".to_string()));
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+    }
+}
+
+// Progress and first-time hints.
+
+#[test]
+fn progress_round_trips_and_tolerates_old_saves() {
+    let progress = Progress {
+        runs: 12,
+        wins: 1,
+        sector: 9,
+        heat: 1,
+        medals: 37,
+        pick: 1,
+    };
+    assert_eq!(Progress::parse(&progress.to_text()), progress);
+    assert_eq!(Progress::parse(""), Progress::default());
+    let odd = Progress::parse("runs=3;wins=x;junk;sector=;medals=5;more=9");
+    assert_eq!((odd.runs, odd.wins, odd.sector, odd.medals), (3, 0, 0, 5));
+    // An old save has only the best: it loads as a first run.
+    let mut game = Game::new(false, 1, 0);
+    game.load(|key| (key == STORAGE_KEY).then(|| "4200".to_string()));
+    assert_eq!((game.best, game.progress), (4200, Progress::default()));
+}
+
+#[test]
+fn runs_are_counted_and_open_the_shop_then_the_derelict() {
+    let mut game = Game::new(false, 1, 0);
+    assert_eq!(
+        key(&mut game, Key::Start),
+        Outcome::Save,
+        "a run start is kept"
+    );
+    assert_eq!(game.progress.runs, 1);
+    assert_eq!(
+        game.field.unlocks,
+        skyfire_core::Unlocks {
+            shop: false,
+            derelict: false
+        }
+    );
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = SHOP_FROM_RUN - 1;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.shop && !game.field.unlocks.derelict);
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = 3;
+    game.progress.sector = DERELICT_FROM_SECTOR;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.derelict);
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = DERELICT_FROM_RUN - 1;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.derelict, "nobody is locked out for ever");
+    // The furthest sector moves on as the run does.
+    let mut game = on_route();
+    game.progress.sector = 1;
+    game.field.choose(0);
+    jump(&mut game);
+    assert_eq!(game.progress.sector, 2);
+}
+
+#[test]
+fn the_first_run_sees_the_route_hint_once() {
+    let mut first = Game::new(false, 1, 0);
+    key(&mut first, Key::Start);
+    first.field.leg = Leg::Boss;
+    let hints = |game: &mut Game| {
+        game.banner = None;
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            game.field.leg = Leg::Route(0);
+            for _ in 0..ROUTE_WAIT + BANNER_STEPS as u32 + 2 {
+                game.step(NOTHING);
+                if let Some((text, _)) = &game.banner
+                    && !seen.contains(text)
+                {
+                    seen.push(text.clone());
+                }
+            }
+        }
+        seen
+    };
+    assert_eq!(hints(&mut first), ["PICK NEXT SECTOR"]);
+    // Not past the first runs.
+    let mut later = Game::new(false, 1, 0);
+    later.progress.runs = HINT_RUNS;
+    key(&mut later, Key::Start);
+    assert!(hints(&mut later).is_empty());
+    // A dock's hint follows its sector banner.
+    let mut game = Game::new(false, 1, 0);
+    key(&mut game, Key::Start);
+    game.field.node = Node::Treasure;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    assert_eq!(game.next_banners, ["FLY INTO A POD"]);
+}
+
+// Focus and full screen.
+
+#[test]
+fn losing_focus_pauses_only_a_game_in_play() {
+    let mut game = playing();
+    game.focus_lost();
+    assert_eq!(game.phase, Phase::Paused);
+    assert!(game.take_sounds().is_empty(), "quietly");
+    game.focus_lost();
+    assert_eq!(game.phase, Phase::Paused);
+    for phase_game in [game_on_ready(), over()] {
+        let mut other = phase_game;
+        let phase = other.phase;
+        other.focus_lost();
+        assert_eq!(other.phase, phase);
+    }
+}
+
+fn game_on_ready() -> Game {
+    game()
+}
+
+#[test]
+fn the_full_button_shows_only_on_ready_and_pause_when_available() {
+    for layout in [landscape(), portrait()] {
+        let full = layout.full;
+        let field = layout.field_rect();
+        assert!(full.w >= 44 && full.h >= 44, "{full:?}");
+        assert!(
+            full.x >= field.x
+                && full.y >= field.y
+                && full.x + full.w <= field.x + field.w
+                && full.y + full.h <= field.y + field.h,
+            "on the field: {full:?}"
+        );
+        // Clear of the fighter waiting at the start.
+        let ship = layout.to_canvas(SHIP_START);
+        assert!(!contains(full, ship));
+        let tap = center(full);
+        // Not offered: the tap starts the game as any other.
+        let mut game = game_on_ready();
+        press(&mut game, &layout, FINGER, tap);
+        assert!(!game.take_fullscreen());
+        assert_eq!(game.phase, Phase::Playing);
+        // Offered: on the ready screen it asks, and does not start.
+        let mut game = game_on_ready();
+        game.fullscreen = true;
+        assert!(game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(game.take_fullscreen());
+        assert!(!game.take_fullscreen(), "once");
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it is gone: the tap flies.
+        key(&mut game, Key::Start);
+        assert!(!game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(!game.take_fullscreen());
+        assert!(!game.drags.is_empty());
+        // Paused it shows again, and does not resume.
+        key(&mut game, Key::Pause);
+        assert!(game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(game.take_fullscreen());
+        assert_eq!(game.phase, Phase::Paused);
+        // The F key asks on any screen, only when offered.
+        key(&mut game, Key::Full);
+        assert!(game.take_fullscreen());
+        game.fullscreen = false;
+        key(&mut game, Key::Full);
+        assert!(!game.take_fullscreen());
+        // Drawn only when shown.
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let mut paused = playing();
+        key(&mut paused, Key::Pause);
+        let hidden = draw(&paused);
+        paused.fullscreen = true;
+        assert_ne!(draw(&paused), hidden);
+    }
+}
+
+// Heat.
+
+#[test]
+fn heat_is_offered_only_once_unlocked() {
+    let layout = landscape();
+    let chip = center(heat_chip(&layout));
+    // A new pilot sees nothing to choose: the tap starts at heat 0.
+    let mut game = game_on_ready();
+    assert!(!game.heat_offered());
+    key(&mut game, Key::Right);
+    assert_eq!(game.heat, 0);
+    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.phase, game.field.heat), (Phase::Playing, 0));
+    // A win opens heat 1, once.
+    let won = won();
+    assert_eq!(won.progress.heat, 1);
+    assert!(won.next_banners.contains(&"HEAT 1 OPEN".to_string()));
+    // Then the chip and the keys pick it, and the run starts at it.
+    let mut game = game_on_ready();
+    game.progress.heat = 2;
+    assert!(game.heat_offered());
+    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.phase, game.heat), (Phase::Ready, 1));
+    key(&mut game, Key::Right);
+    key(&mut game, Key::Right);
+    assert_eq!(game.heat, 0, "round after the highest open");
+    key(&mut game, Key::Left);
+    assert_eq!(game.heat, 2);
+    key(&mut game, Key::Start);
+    assert_eq!(
+        (game.field.heat, game.field.base()),
+        (2, 2 * skyfire_core::HEAT_STEP)
+    );
+    assert_eq!(game.progress.pick, 2, "remembered");
+    for layout in [landscape(), portrait()] {
+        let mut ready = Game::new(false, 1, 0);
+        ready.progress.heat = 1;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        ready.draw(&mut canvas, &layout);
+        let chip = heat_chip(&layout);
+        let field = layout.field_rect();
+        assert!(chip.x >= field.x && chip.x + chip.w <= field.x + field.w);
+        assert!(!overlaps(chip, layout.full));
+    }
+}
+
+#[test]
+fn each_heat_saves_its_own_best() {
+    let mut store: Vec<(String, String)> = vec![
+        (STORAGE_KEY.to_string(), "1000".to_string()),
+        (heat_key(STORAGE_KEY, 1), "300".to_string()),
+        (heat_key(SPLITS_KEY, 1), "100,200".to_string()),
+        (PROGRESS_KEY.to_string(), "runs=4;heat=1;pick=1".to_string()),
+    ];
+    let mut game = Game::new(false, 1, 0);
+    let saved = store.clone();
+    game.load(|key| saved.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert_eq!(
+        (game.heat, game.best, game.rival.clone()),
+        (1, 300, vec![100, 200])
+    );
+    game.pick_heat(0);
+    assert_eq!(game.best, 1000);
+    game.pick_heat(1);
+    key(&mut game, Key::Start);
+    game.field.leg = Leg::Boss;
+    game.field.score = 500;
+    game.step(NOTHING);
+    let saves = game.saves();
+    assert!(saves.contains(&("skyfire.best.h1".to_string(), "500".to_string())));
+    assert!(
+        !saves.iter().any(|(k, _)| k == STORAGE_KEY),
+        "heat 0 untouched"
+    );
+    store.extend(saves);
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.h2");
+}
+
+// Medals.
+
+/// The medal bit of `name`.
+fn medal(name: &str) -> u32 {
+    1 << MEDALS.iter().position(|m| m.name == name).unwrap()
+}
+
+/// What a fresh game, set up by `setup` and stepped once, has earned.
+fn earned_after(setup: impl Fn(&mut Game)) -> u32 {
+    let mut game = playing();
+    setup(&mut game);
+    game.step(NOTHING);
+    game.progress.medals
+}
+
+#[test]
+fn chain_medals_come_at_25_and_60_links() {
+    assert_eq!(earned_after(|g| g.field.chain.best = 24), 0);
+    assert_eq!(earned_after(|g| g.field.chain.best = 25), medal("CHAIN 25"));
+    let both = medal("CHAIN 25") | medal("CHAIN 60");
+    assert_eq!(earned_after(|g| g.field.chain.best = 60), both);
+}
+
+#[test]
+fn a_clean_fast_sector_earns_clean_sector_and_fast_boss() {
+    let game = cleared();
+    assert_eq!(
+        game.progress.medals & (medal("CLEAN SECTOR") | medal("FAST BOSS")),
+        medal("CLEAN SECTOR") | medal("FAST BOSS")
+    );
+    assert_eq!(game.progress.medals & medal("HARD WON"), 0, "a patrol");
+    // A bomb dropped, a slow boss: neither.
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.bomb();
+    game.field.bomb_steps = 0;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    boss.sway = medals::FAST_BOSS_STEPS + 60;
+    while game.field.boss.is_some() {
+        let x = game.field.boss.map_or(0.0, |b| b.x);
+        game.step(Held {
+            fire: true,
+            target: Some((x, 280.0)),
+            ..NOTHING
+        });
+    }
+    let won = medal("CLEAN SECTOR") | medal("FAST BOSS");
+    assert_eq!(game.progress.medals & won, 0);
+}
+
+#[test]
+fn hard_won_and_nest_raider_need_their_nodes() {
+    let mut hard = playing();
+    hard.field.node = Node::Hard;
+    assert_ne!(cleared_from(hard).progress.medals & medal("HARD WON"), 0);
+    let mut lost = playing();
+    lost.field.node = Node::Hard;
+    lost.field.sector_losses = 1;
+    assert_eq!(cleared_from(lost).progress.medals & medal("HARD WON"), 0);
+    let mut nest = playing();
+    nest.field.node = Node::Nest;
+    nest.field.sector_losses = 1;
+    assert_ne!(cleared_from(nest).progress.medals & medal("NEST RAIDER"), 0);
+}
+
+#[test]
+fn victory_and_second_lap_medals() {
+    assert_ne!(won().progress.medals & medal("VICTORY"), 0);
+    let mut second = playing();
+    second.field.lap = 2;
+    let game = cleared_from(second);
+    assert_ne!(game.progress.medals & medal("SECOND LAP"), 0);
+    assert_eq!(game.progress.medals & medal("VICTORY"), 0);
+    let mut lap1 = playing();
+    lap1.field.lap = 1;
+    assert_eq!(cleared_from(lap1).progress.medals & medal("SECOND LAP"), 0);
+}
+
+#[test]
+fn a_medal_is_announced_once() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.best = 30;
+    assert_eq!(game.step(NOTHING), Outcome::Save, "kept at once");
+    assert!(game.take_sounds().contains(&"medal"));
+    // Its banner comes on the next step.
+    game.step(NOTHING);
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("MEDAL: CHAIN 25")
+    );
+    for _ in 0..3 * BANNER_STEPS {
+        game.step(NOTHING);
+        assert!(!game.take_sounds().contains(&"medal"));
+    }
+    // The game over screen names it and the next goal.
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(
+        lines.contains(&"NEW MEDAL: CHAIN 25".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
+        "{lines:?}"
+    );
+    assert!(lines.len() <= 5);
+    // A medal earned before is not new.
+    let mut again = playing();
+    again.progress.medals = medal("CHAIN 25");
+    again.field.chain.best = 30;
+    again.step(NOTHING);
+    assert!(!again.take_sounds().contains(&"medal"));
+    assert_eq!(again.run_medals, 0);
+}
+
+#[test]
+fn every_medal_name_and_hint_can_be_written_and_fits() {
+    for medal in &MEDALS {
+        let banner = format!("MEDAL: {}", medal.name);
+        assert!(sandbox_ui::pixel::text::drawable(&banner), "{banner}");
+        assert!(
+            pixelfont::text_size(&banner, 2).0 <= FIELD_W as i32 - 8,
+            "{banner}"
+        );
+        let next = format!("NEXT: {}", medal.hint);
+        assert!(sandbox_ui::pixel::text::drawable(&next), "{next}");
+        assert!(
+            pixelfont::text_size(&next, 1).0 <= FIELD_W as i32 - 48,
+            "{next}"
+        );
+    }
+}
+
+#[test]
+fn a_medal_finished_by_the_last_crash_still_counts() {
+    let mut game = playing();
+    game.field.lives = 1;
+    game.field.chain.best = 25;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    assert_ne!(game.progress.medals & medal("CHAIN 25"), 0);
 }

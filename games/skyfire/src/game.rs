@@ -1,5 +1,9 @@
-//! Skyfire screens with no engine code: ready, playing, paused, over and
-//! won. The passives the fighter holds show in a CARGO box beside the
+//! Skyfire screens with no engine code: ready, playing, paused and over
+//! (a run goes on lap after lap until its last ship).
+//! The HUD shows the CHAIN and DANGER meters; kills pop their points up,
+//! a fallen boss's tally counts up under SECTOR CLEAR with the pace
+//! against the best run, and NEW BEST shows when the score passes it.
+//! Big events freeze the field for a few steps and shake it. The passives the fighter holds show in a CARGO box beside the
 //! field (or in a row at the foot of the field when upright) and in full
 //! on the pause screen; the active and its charge show on the ACTIVE
 //! button, and scrap in a SCRAP box (upright: in the field's status row).
@@ -8,7 +12,9 @@
 //! and right (or a tap on a card) pick, fire takes the one picked. Docks
 //! show their exit beacon and how long they stay open, and a shop's
 //! prices (red when the scrap held is short); the final's fall brings the
-//! victory screen.
+//! victory and the next lap. The best, the best run's splits and the
+//! progress over runs come and go as text ([`Game::load`],
+//! [`Game::saves`]).
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
@@ -18,26 +24,69 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, PLAYER_TOP, SHIP_BOTTOM,
-    SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Theme, WIDTH as FIELD_W,
+    BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
+    PLAYER_TOP, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
+    WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
 mod draw;
+mod medals;
+mod progress;
+
+pub use medals::{MEDALS, Medal};
+
+#[cfg(test)]
+use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
+pub use progress::{PROGRESS_KEY, Progress};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
+/// First-time hints, a bit each: the route, a dock, a shop.
+const HINT_ROUTE: u8 = 1;
+const HINT_DOCK: u8 = 2;
+const HINT_SHOP: u8 = 4;
+
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
+/// Where the best run's score at each sector's end is saved, comma
+/// separated in run-sector order: the pace to beat.
+pub const SPLITS_KEY: &str = "skyfire.splits";
 /// Banners ("SECTOR 2", "WARNING") show this many steps.
 pub const BANNER_STEPS: u64 = 120;
-/// The game over screen ignores taps this many steps.
-pub const RESTART_STEPS: u64 = 45;
+/// The game over screen ignores taps this many steps: half a second (a
+/// held key or finger never restarts, a new press is needed).
+pub const RESTART_STEPS: u64 = 30;
 /// A fallen boss goes up in explosions for this many steps.
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
 pub const BANK_SPEED: f32 = 0.5;
+/// Hit-stop: the whole field freezes this many steps when the ship is
+/// lost (100 ms, felt but short), a boss falls (the biggest event) or an
+/// elite dies (a small crunch). Ordinary kills never freeze.
+pub const HITSTOP_SHIP: u32 = 6;
+pub const HITSTOP_BOSS: u32 = 8;
+pub const HITSTOP_ELITE: u32 = 3;
+/// Two at once freeze for the larger, never the sum, and never longer
+/// than this.
+pub const HITSTOP_MAX: u32 = 8;
+/// Screen shake, as (px, steps): the field's drawing jolts this far,
+/// decaying to nothing over the steps. Bombs shake but never freeze (the
+/// player is acting).
+pub const SHAKE_SHIP: (u32, u32) = (2, 12);
+pub const SHAKE_BOSS: (u32, u32) = (3, 16);
+pub const SHAKE_BOMB: (u32, u32) = (2, 10);
+pub const SHAKE_ELITE: (u32, u32) = (1, 6);
+/// The sector tally counts up over this many steps, ticking every
+/// `TALLY_TICK`, and shows until `TALLY_SHOW`.
+pub const TALLY_STEPS: u64 = 150;
+pub const TALLY_TICK: u64 = 4;
+pub const TALLY_SHOW: u64 = 220;
+/// When the danger rises its meter flashes white this many steps, then
+/// red until `DANGER_FLASH` is over.
+pub const DANGER_WHITE: u32 = 4;
+pub const DANGER_FLASH: u32 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -50,6 +99,8 @@ pub enum Key {
     Pause,
     /// Sound on or off.
     Sound,
+    /// Full screen on or off, where the page offers it.
+    Full,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
     Left,
@@ -62,6 +113,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Shot => "shot",
         Sound::Hit => "hit",
         Sound::Explosion => "explosion",
+        Sound::EliteDown => "elitedown",
         Sound::PowerUp => "powerup",
         Sound::ShieldHit => "shield",
         Sound::Bomb => "bomb",
@@ -76,6 +128,12 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Route => "route",
         Sound::Pick => "pick",
         Sound::Victory => "victory",
+        Sound::ChainUp(2) => "chain2",
+        Sound::ChainUp(3) => "chain3",
+        Sound::ChainUp(_) => "chain4",
+        Sound::ChainBreak => "chainbreak",
+        Sound::DangerUp => "dangerup",
+        Sound::BossEscaped => "escaped",
     }
 }
 
@@ -86,6 +144,11 @@ pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(16, 92, 100, 132), (124, 92
 /// The route cards in canvas pixels, left then right.
 pub fn route_cards(layout: &Layout) -> [Rect; 2] {
     ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
+}
+
+/// Whether `pos` is on the FULL button at `rect`.
+fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
+    rect.x <= x && x < rect.x + rect.w && rect.y <= y && y < rect.y + rect.h
 }
 
 /// Input in canvas pixels.
@@ -111,8 +174,24 @@ pub enum Event {
 pub enum Outcome {
     Continue,
     Quit,
-    /// A new best score: save `Game::best`.
+    /// Something to keep: write [`Game::saves`].
     Save,
+}
+
+/// Splits as text: numbers joined by commas.
+pub fn splits_text(splits: &[u32]) -> String {
+    let parts: Vec<String> = splits.iter().map(u32::to_string).collect();
+    parts.join(",")
+}
+
+/// Splits from text; anything unreadable gives none.
+pub fn parse_splits(text: &str) -> Vec<u32> {
+    let parts: Result<Vec<u32>, _> = text
+        .split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| p.trim().parse())
+        .collect();
+    parts.unwrap_or_default()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,8 +200,6 @@ pub enum Phase {
     Playing,
     Paused,
     Over,
-    /// The run is won (the victory screen).
-    Won,
 }
 
 /// Where things go on screen, for one orientation.
@@ -132,7 +209,8 @@ pub struct Layout {
     /// Top-left of the field.
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
-    /// SCORE, BEST (if shown), SECTOR, LIVES and SCRAP (if shown).
+    /// SCORE, BEST (if shown), SECTOR, LIVES, SCRAP (if shown) and the
+    /// CHAIN and DANGER meters (strips when upright, under the boxes).
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
@@ -141,11 +219,52 @@ pub struct Layout {
     /// The CARGO box of items held, where the help was, once a game is
     /// on; `None` puts the latest items at the foot of the field.
     pub cargo: Option<Rect>,
+    /// The FULL (screen) button: on the field, shown only on the ready
+    /// and pause screens, so it never covers play.
+    pub full: Rect,
+}
+
+/// The HEAT chip on the ready screen (left, top, width, height on the
+/// field): a tap picks the next heat open.
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (64, 136, 112, 24);
+
+/// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
+/// (so no best from before heat is lost), heat 1 adds `.h1` and so on.
+pub fn heat_key(key: &str, heat: u32) -> String {
+    match heat {
+        0 => key.to_string(),
+        heat => format!("{key}.h{heat}"),
+    }
+}
+
+/// The HEAT chip in canvas pixels, for a layout.
+pub fn heat_chip(layout: &Layout) -> Rect {
+    let (x, y, w, h) = HEAT_CHIP;
+    Rect::new(layout.field.0 + x, layout.field.1 + y, w, h)
+}
+
+/// Where the FULL button sits on the field (left, top, width, height):
+/// its lower right corner, clear of the title and the waiting fighter.
+pub const FULL_BUTTON: (i32, i32, i32, i32) = (180, 268, 56, 44);
+
+/// The FULL button at `FULL_BUTTON` on a field whose top left is
+/// `field`.
+fn full_button(field: (i32, i32)) -> Rect {
+    let (x, y, w, h) = FULL_BUTTON;
+    Rect::new(field.0 + x, field.1 + y, w, h)
 }
 
 impl Layout {
     pub fn field_rect(&self) -> Rect {
         Rect::new(self.field.0, self.field.1, FIELD_W as i32, FIELD_H as i32)
+    }
+
+    /// The same layout with the field drawn `(dx, dy)` off (a shake).
+    pub fn shifted(&self, dx: i32, dy: i32) -> Layout {
+        Layout {
+            field: (self.field.0 + dx, self.field.1 + dy),
+            ..self.clone()
+        }
     }
 
     /// A field point in canvas pixels.
@@ -171,6 +290,8 @@ pub fn landscape() -> Layout {
             ("SECTOR", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
+            ("CHAIN", Rect::new(4, 168, 70, 40)),
+            ("DANGER", Rect::new(78, 168, 70, 40)),
         ],
         buttons: vec![
             Button::new("pause", "PAUSE", Rect::new(460, 64, 96, 44)),
@@ -183,15 +304,13 @@ pub fn landscape() -> Layout {
             "SPACE, J: FIRE",
             "B, K: BOMB",
             "L, E: ACTIVE",
-            "P: PAUSE",
-            "M: SOUND ON/OFF",
-            "ENTER: START",
-            "",
+            "P: PAUSE  M: SOUND",
             "TOUCH: DRAG TO FLY,",
             "FIRES WHILE HELD",
         ],
-        help_pos: (8, 176),
-        cargo: Some(Rect::new(4, 168, 144, 160)),
+        help_pos: (8, 218),
+        cargo: Some(Rect::new(4, 212, 144, 116)),
+        full: full_button((160, 8)),
     }
 }
 
@@ -203,19 +322,23 @@ pub fn portrait() -> Layout {
         field: (8, 60),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 6, 70, 44)),
-            ("SECTOR", Rect::new(78, 6, 46, 44)),
-            ("LIVES", Rect::new(128, 6, 36, 44)),
+            ("SCORE", Rect::new(4, 3, 70, 40)),
+            ("SECTOR", Rect::new(78, 3, 46, 40)),
+            ("LIVES", Rect::new(128, 3, 36, 40)),
+            // A strip of meters between the boxes and the field.
+            ("CHAIN", Rect::new(4, 43, 124, 13)),
+            ("DANGER", Rect::new(128, 43, 124, 13)),
         ],
         buttons: vec![
-            Button::new("pause", "II", Rect::new(212, 6, 40, 44)),
+            Button::new("pause", "II", Rect::new(212, 3, 40, 40)),
             Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
             Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
-            sound_button(Rect::new(168, 6, 40, 44)),
+            sound_button(Rect::new(168, 3, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),
         cargo: None,
+        full: full_button((8, 60)),
     }
 }
 
@@ -241,6 +364,22 @@ impl Drag {
     }
 }
 
+/// A screen shake: `px` at its start, decaying over `steps`, with
+/// `left` to go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shake {
+    pub px: u32,
+    pub steps: u32,
+    pub left: u32,
+}
+
+impl Shake {
+    /// How far the field is jolted now (0 once over).
+    pub fn reach(&self) -> u32 {
+        (self.px * self.left).div_ceil(self.steps.max(1))
+    }
+}
+
 /// A boss going up in explosions, from where it fell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wreck {
@@ -256,12 +395,23 @@ pub struct Game {
     pub web: bool,
     pub phase: Phase,
     pub field: Field,
+    /// The best score, live once this run has passed it.
     pub best: u32,
+    /// This run has beaten the best it started with.
     pub new_best: bool,
+    /// The best score when this run started.
+    pub old_best: u32,
+    /// This run's score at the end of each sector (run order), the best
+    /// run's (to save), and the one this run races (its pace).
+    pub splits: Vec<u32>,
+    pub best_splits: Vec<u32>,
+    pub rival: Vec<u32>,
     /// Steps since the start, for banners and blinking.
     pub steps: u64,
     /// A message over the field until the given step.
     pub banner: Option<(String, u64)>,
+    /// Messages waiting for the banner to end, first first.
+    pub next_banners: Vec<String>,
     pub sound_on: bool,
     /// Seeds the next game's field.
     seed: u64,
@@ -281,6 +431,30 @@ pub struct Game {
     pub wreck: Option<Wreck>,
     /// The route card picked so far (0 left, 1 right).
     pub route_cursor: usize,
+    /// Steps the field stays frozen (hit-stop).
+    pub stop: u32,
+    pub shake: Shake,
+    /// Steps the DANGER meter still flashes after a rise.
+    pub danger_flash: u32,
+    /// What the pilot has done over all runs.
+    pub progress: Progress,
+    /// First-time hints shown this run, a bit each.
+    hints: u8,
+    /// Something to keep came up: the next outcome is a save.
+    saving: bool,
+    /// Medals first earned in this run, a bit each.
+    pub run_medals: u32,
+    /// The heat picked for the next run, and each heat's best score and
+    /// splits (the picked one's mirror `best` and `best_splits`).
+    pub heat: u32,
+    records: Vec<(u32, Vec<u32>)>,
+    /// The page can go full screen (the FULL button and key work).
+    pub fullscreen: bool,
+    /// A full screen toggle asked for, waiting for `main`.
+    full_asked: bool,
+    /// The last sector tally, the step it came and the pace then (the
+    /// score less the best run's at that sector).
+    pub tally: Option<(Tally, u64, Option<i64>)>,
 }
 
 impl Game {
@@ -291,8 +465,13 @@ impl Game {
             field: Field::new(seed),
             best,
             new_best: false,
+            old_best: best,
+            splits: Vec::new(),
+            best_splits: Vec::new(),
+            rival: Vec::new(),
             steps: 0,
             banner: None,
+            next_banners: Vec::new(),
             sound_on: true,
             seed,
             sounds: Vec::new(),
@@ -304,6 +483,75 @@ impl Game {
             bank: 0,
             wreck: None,
             route_cursor: 0,
+            stop: 0,
+            shake: Shake::default(),
+            danger_flash: 0,
+            tally: None,
+            progress: Progress::default(),
+            hints: 0,
+            saving: false,
+            fullscreen: false,
+            full_asked: false,
+            run_medals: 0,
+            heat: 0,
+            records: vec![(0, Vec::new()); HEAT_LEVELS as usize + 1],
+        }
+    }
+
+    /// Whether the HEAT chip is offered: a heat has been opened, on the
+    /// ready screen.
+    pub fn heat_offered(&self) -> bool {
+        self.progress.heat >= 1 && self.phase == Phase::Ready
+    }
+
+    /// Pick heat `heat` (within those open) for the next run: its own
+    /// best and pace.
+    pub fn pick_heat(&mut self, heat: u32) {
+        let heat = heat.min(self.progress.heat);
+        self.records[self.heat as usize] = (self.best, self.best_splits.clone());
+        self.heat = heat;
+        (self.best, self.best_splits) = self.records[heat as usize].clone();
+        self.old_best = self.best;
+        self.rival = self.best_splits.clone();
+        self.progress.pick = heat;
+        // The waiting field shows the heat's danger.
+        self.field = Field::with(self.seed, self.setup());
+    }
+
+    /// How the next run starts: the docks the progress opens, the heat
+    /// picked.
+    fn setup(&self) -> Setup {
+        Setup {
+            unlocks: self.progress.unlocks(),
+            heat: self.heat,
+        }
+    }
+
+    /// The next heat open, round to 0 after the highest.
+    fn next_heat(&mut self, step: i32) {
+        let count = self.progress.heat as i32 + 1;
+        let heat = (self.heat as i32 + step).rem_euclid(count) as u32;
+        self.pick_heat(heat);
+    }
+
+    /// Whether the FULL button shows: full screen is offered and the
+    /// ready or pause screen is up.
+    pub fn full_shown(&self) -> bool {
+        self.fullscreen && matches!(self.phase, Phase::Ready | Phase::Paused)
+    }
+
+    /// Whether a full screen toggle was asked for since the last call
+    /// (`main` does it, inside the tap's user gesture).
+    pub fn take_fullscreen(&mut self) -> bool {
+        std::mem::take(&mut self.full_asked)
+    }
+
+    /// The page was hidden or the window lost focus: a game in play
+    /// pauses (quietly), anything else stays.
+    pub fn focus_lost(&mut self) {
+        if self.phase == Phase::Playing {
+            self.pause();
+            self.sounds.retain(|&s| s != "pause");
         }
     }
 
@@ -332,6 +580,18 @@ impl Game {
             }
             self.bank = 0;
             return Outcome::Continue;
+        }
+        self.shake.left = self.shake.left.saturating_sub(1);
+        self.danger_flash = self.danger_flash.saturating_sub(1);
+        if self.stop > 0 {
+            // Hit-stop: the whole field waits, bullets included.
+            self.stop -= 1;
+            return Outcome::Continue;
+        }
+        let shown = self.banner.as_ref().is_some_and(|b| self.steps < b.1);
+        if !shown && !self.next_banners.is_empty() {
+            let text = self.next_banners.remove(0);
+            self.show(text);
         }
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -368,8 +628,15 @@ impl Game {
                 drag.ship = SHIP_START;
             }
         }
+        if let Some(age) = self.tally_age()
+            && age < TALLY_STEPS
+            && age.is_multiple_of(TALLY_TICK)
+        {
+            self.sounds.push("tally");
+        }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
+        self.juice(&sounds);
         // The game over tune stands in for the last ship's crash.
         let sounds = sounds
             .into_iter()
@@ -383,18 +650,232 @@ impl Game {
                     self.show(item.info().name.to_string());
                 }
             }
-            FieldEvent::RouteOpen => {}
-            FieldEvent::StageStart => self.show(format!("SECTOR {}", self.field.stage)),
+            FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
+            FieldEvent::StageStart => {
+                // A dock has no clear: its split is the score as it ends.
+                let done = self.field.run_sector() as usize - 1;
+                if self.splits.len() < done {
+                    self.splits.resize(done, self.field.score);
+                }
+                self.show(self.sector_name());
+                self.reach();
+                match self.field.node {
+                    Node::Shop => self.hint(HINT_SHOP, "PODS COST SCRAP"),
+                    node if !node.fights() => self.hint(HINT_DOCK, "FLY INTO A POD"),
+                    _ => {}
+                }
+            }
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
-            FieldEvent::StageClear => self.show("SECTOR CLEAR".to_string()),
-            FieldEvent::Victory => self.show("VICTORY".to_string()),
+            FieldEvent::StageClear => {
+                self.show("SECTOR CLEAR".to_string());
+                let pace = self.split();
+                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+            }
+            FieldEvent::BossEscaped => {
+                self.show("ESCAPED".to_string());
+                self.split();
+            }
+            FieldEvent::Victory => {
+                // A won lap is kept at once: the best, the splits, a win.
+                self.show("VICTORY".to_string());
+                if self.field.lap == 1 {
+                    self.progress.wins += 1;
+                    // A win at a heat opens the next.
+                    let next = (self.heat + 1).min(HEAT_LEVELS);
+                    if next > self.progress.heat {
+                        self.progress.heat = next;
+                        self.next_banners.push(format!("HEAT {next} OPEN"));
+                    }
+                }
+                self.reach();
+                self.pass_best();
+                self.saving = true;
+            }
+            FieldEvent::LapStart => {
+                self.show(self.sector_name());
+                self.sounds.push("lap");
+                self.reach();
+            }
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
-            FieldEvent::GameOver => return self.finish(Phase::Over),
+            FieldEvent::GameOver => return self.finish(),
         }
-        if self.field.leg == Leg::Victory(0) {
-            return self.finish(Phase::Won);
+        self.award(event);
+        let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
+        if self.pass_best() || (ended && self.new_best) {
+            return Outcome::Save;
         }
-        Outcome::Continue
+        self.outcome()
+    }
+
+    /// The sector's banner: `SECTOR 3`, or `LAP 2 SECTOR 3` after the
+    /// first lap.
+    pub fn sector_name(&self) -> String {
+        match self.field.lap {
+            1 => format!("SECTOR {}", self.field.stage),
+            lap => format!("LAP {lap} SECTOR {}", self.field.stage),
+        }
+    }
+
+    /// The sector for the SECTOR box: `3`, or `2-3` after the first lap.
+    pub fn sector_label(&self) -> String {
+        match self.field.lap {
+            1 => self.field.stage.to_string(),
+            lap => format!("{lap}-{}", self.field.stage),
+        }
+    }
+
+    /// Save if something to keep came up, else go on.
+    fn outcome(&mut self) -> Outcome {
+        if std::mem::take(&mut self.saving) {
+            Outcome::Save
+        } else {
+            Outcome::Continue
+        }
+    }
+
+    /// Medals the field now shows earned for the first time: a banner and
+    /// a jingle each, kept in the progress (and saved).
+    fn award(&mut self, event: FieldEvent) {
+        let new = medals::earned(&self.field, event) & !self.progress.medals;
+        if new == 0 {
+            return;
+        }
+        for (i, medal) in MEDALS.iter().enumerate() {
+            if new & (1 << i) != 0 {
+                self.next_banners.push(format!("MEDAL: {}", medal.name));
+            }
+        }
+        self.sounds.push("medal");
+        self.progress.medals |= new;
+        self.run_medals |= new;
+        self.saving = true;
+    }
+
+    /// The first medal not yet earned: the next goal, if any.
+    pub fn next_medal(&self) -> Option<&'static Medal> {
+        medals::next(self.progress.medals)
+    }
+
+    /// The furthest sector reached over all runs moves on with this one.
+    fn reach(&mut self) {
+        self.progress.sector = self.progress.sector.max(self.field.run_sector());
+    }
+
+    /// A first-time hint (bit `which`), in the first runs only, after the
+    /// banner up now.
+    fn hint(&mut self, which: u8, text: &str) {
+        if self.progress.hints() && self.hints & which == 0 {
+            self.hints |= which;
+            self.next_banners.push(text.to_string());
+        }
+    }
+
+    /// Record this sector's split (the score now); the pace against the
+    /// best run's, if it got this far.
+    fn split(&mut self) -> Option<i64> {
+        let sector = self.field.run_sector() as usize;
+        let score = self.field.score;
+        self.splits.resize(sector - 1, score);
+        self.splits.push(score);
+        let rival = *self.rival.get(sector - 1)?;
+        Some(i64::from(score) - i64::from(rival))
+    }
+
+    /// Keep the best live once the score passes it; the moment it first
+    /// passes a best of the last runs, NEW BEST with a jingle. True when
+    /// that moment came (time to save).
+    fn pass_best(&mut self) -> bool {
+        if self.field.score <= self.best {
+            return false;
+        }
+        self.best = self.field.score;
+        self.best_splits = self.splits.clone();
+        let first = !self.new_best;
+        self.new_best = true;
+        if first && self.old_best > 0 {
+            // After a banner this step brought (SECTOR CLEAR, VICTORY).
+            let fresh = self
+                .banner
+                .as_ref()
+                .is_some_and(|b| b.1 == self.steps + BANNER_STEPS);
+            if fresh {
+                self.next_banners.push("NEW BEST".to_string());
+            } else {
+                self.show("NEW BEST".to_string());
+            }
+            self.sounds.push("best");
+            return true;
+        }
+        false
+    }
+
+    /// What to keep, as storage keys and texts: the best score and the
+    /// best run's splits.
+    pub fn saves(&self) -> Vec<(String, String)> {
+        vec![
+            (heat_key(STORAGE_KEY, self.heat), self.best.to_string()),
+            (
+                heat_key(SPLITS_KEY, self.heat),
+                splits_text(&self.best_splits),
+            ),
+            (PROGRESS_KEY.to_string(), self.progress.to_text()),
+        ]
+    }
+
+    /// Read what [`Game::saves`] wrote, through `load` (a storage key to
+    /// its text, if any).
+    pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
+        self.progress = load(PROGRESS_KEY)
+            .map(|t| Progress::parse(&t))
+            .unwrap_or_default();
+        self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
+        for (heat, record) in self.records.iter_mut().enumerate() {
+            let heat = heat as u32;
+            let best = load(&heat_key(STORAGE_KEY, heat))
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(0);
+            let splits = load(&heat_key(SPLITS_KEY, heat))
+                .map(|t| parse_splits(&t))
+                .unwrap_or_default();
+            *record = (best, splits);
+        }
+        (self.best, self.best_splits) = self.records[0].clone();
+        self.heat = 0;
+        self.pick_heat(self.progress.pick);
+    }
+
+    /// Steps since the last tally came, while it shows (not once the
+    /// route or the next sector is up).
+    pub fn tally_age(&self) -> Option<u64> {
+        let (_, step, _) = self.tally?;
+        let age = self.steps - step;
+        let shown = !matches!(self.field.leg, Leg::Route(_) | Leg::Waves | Leg::Dock(_));
+        (shown && age < TALLY_SHOW).then_some(age)
+    }
+
+    /// Freeze and shake for the big events among this step's sounds.
+    fn juice(&mut self, sounds: &[Sound]) {
+        for &sound in sounds {
+            let (stop, shake) = match sound {
+                Sound::PlayerHit => (HITSTOP_SHIP, SHAKE_SHIP),
+                Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
+                Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
+                Sound::Bomb => (0, SHAKE_BOMB),
+                Sound::DangerUp => {
+                    self.danger_flash = DANGER_FLASH;
+                    continue;
+                }
+                _ => continue,
+            };
+            self.stop = self.stop.max(stop).min(HITSTOP_MAX);
+            if shake.0 >= self.shake.reach() {
+                self.shake = Shake {
+                    px: shake.0,
+                    steps: shake.1,
+                    left: shake.1,
+                };
+            }
+        }
     }
 
     /// Picking the next sector on the route.
@@ -437,10 +918,13 @@ impl Game {
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Full) => self.full_asked = self.fullscreen,
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
             Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
             Event::Key(Key::Right) if self.on_route() => self.route_cursor = 1,
+            Event::Key(Key::Left) if self.heat_offered() => self.next_heat(-1),
+            Event::Key(Key::Right) if self.heat_offered() => self.next_heat(1),
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
             Event::Key(Key::Active) => self.active_queued = self.phase == Phase::Playing,
             Event::Key(_) => {}
@@ -449,6 +933,14 @@ impl Game {
                     return Outcome::Continue;
                 }
                 self.drags.retain(|d| d.id != id);
+                if self.full_shown() && full_hit(layout.full, pos) {
+                    self.full_asked = true;
+                    return self.outcome();
+                }
+                if self.heat_offered() && full_hit(heat_chip(layout), pos) {
+                    self.next_heat(1);
+                    return self.outcome();
+                }
                 match button_at(&layout.buttons, pos) {
                     Some("pause") => self.toggle_pause(),
                     Some(SOUND) => self.toggle_sound(),
@@ -478,7 +970,7 @@ impl Game {
             }
             Event::Release { id } => self.drags.retain(|d| d.id != id),
         }
-        Outcome::Continue
+        self.outcome()
     }
 
     /// Start, go on or play again, whichever fits the screen.
@@ -487,19 +979,33 @@ impl Game {
             Phase::Ready => self.begin(),
             Phase::Paused => self.resume(),
             Phase::Playing => {}
-            Phase::Over | Phase::Won if self.steps >= self.over_step + RESTART_STEPS => {
+            Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                self.field = Field::new(self.seed);
                 self.new_best = false;
+                self.old_best = self.best;
+                self.rival = self.best_splits.clone();
+                self.splits.clear();
                 self.wreck = None;
                 self.route_cursor = 0;
+                self.stop = 0;
+                self.shake = Shake::default();
+                self.tally = None;
+                self.next_banners.clear();
                 self.begin();
             }
-            Phase::Over | Phase::Won => {}
+            Phase::Over => {}
         }
     }
 
+    /// A run starts: counted (and saved), with the docks and heat the
+    /// progress opens.
     fn begin(&mut self) {
+        self.progress.runs += 1;
+        self.progress.pick = self.heat;
+        self.field = Field::with(self.seed, self.setup());
+        self.run_medals = 0;
+        self.hints = 0;
+        self.saving = true;
         self.phase = Phase::Playing;
         self.show("SECTOR 1".to_string());
         self.sounds.push("start");
@@ -510,7 +1016,7 @@ impl Game {
         match self.phase {
             Phase::Playing => self.pause(),
             Phase::Paused | Phase::Ready => self.go(),
-            Phase::Over | Phase::Won => {}
+            Phase::Over => {}
         }
     }
 
@@ -536,29 +1042,26 @@ impl Game {
     /// Esc on the desktop: keep a new best from the game in progress
     /// (`main` saves it when [`Game::new_best`] is set), then quit.
     fn quit(&mut self) -> Outcome {
-        if self.field.score > self.best {
-            self.best = self.field.score;
-            self.new_best = true;
-        }
+        self.pass_best();
         Outcome::Quit
     }
 
-    /// The run is over (`Phase::Over`) or won (`Phase::Won`, whose tune
-    /// the field has played).
-    fn finish(&mut self, phase: Phase) -> Outcome {
-        self.phase = phase;
+    /// The run is over: its last ship is down.
+    fn finish(&mut self) -> Outcome {
+        self.phase = Phase::Over;
         self.over_step = self.steps;
         self.banner = None;
         self.drags.clear();
-        if phase == Phase::Over {
-            self.sounds.push("over");
+        self.sounds.push("over");
+        // A kill in the crash may still finish a medal.
+        self.award(FieldEvent::GameOver);
+        self.pass_best();
+        self.reach();
+        if self.new_best {
+            // The run's splits, to the end, are the pace to beat.
+            self.best_splits = self.splits.clone();
         }
-        if self.field.score > self.best {
-            self.best = self.field.score;
-            self.new_best = true;
-            return Outcome::Save;
-        }
-        Outcome::Continue
+        Outcome::Save
     }
 }
 
