@@ -103,6 +103,27 @@ for every rustgame game and Skyfire's soundtrack. Research:
   at most four voices per level, both cores share the lead, the budget,
   and an ignored test that writes the WAVs and times the render.
 
+## Measurements
+
+- Render of all seven Skyfire tracks (2 506 350 samples): 26 ms native
+  (release, `write_the_music`); 72 to 91 ms in wasm (`opt-level = "z"`,
+  LTO, the same `music.rs` in a scratch cdylib, timed in node 24's V8
+  over three runs). Under the plan's 300 ms, so everything renders at
+  start-up; a slow phone may take a few times longer (not measured).
+- Memory: 10.03 million bytes of `f32` (9.56 MiB): stage 3 x 564 480,
+  title 376 320, boss 235 200, jingles 201 390 samples. Desktop shares
+  them with the audio thread (`Arc`, no WAV copy); the browser copies
+  them into `AudioBuffer`s once and drops the `Vec`s.
+- Skyfire wasm after `wasm-opt -Oz` (gzip -9 in brackets): master
+  5 245 438 (1 564 660); this branch 5 255 841 (1 568 171), +10.4 KB,
+  the engine only, the songs not linked yet; with `Music::new(tracks())`
+  inserted as M4 will (a trial build, not committed) 5 276 673
+  (1 577 625), +31.2 KB (+13.0 KB gzipped) over master.
+- WAVs of every cue, each stage level and every loop twice back to
+  back: peaks 0.24 (stage level 1) to 0.32 (victory), RMS 0.074 to
+  0.084, the step at every doubled seam 0.0000. Not listened to: the
+  ear test is the user's.
+
 ## Deferred
 
 - M4: the wiring in Skyfire's `main.rs`, after round two's rules merge.
