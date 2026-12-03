@@ -330,6 +330,11 @@ impl Game {
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
+        if self.full_shown() {
+            let rect = layout.full;
+            draw_box(canvas, rect, None);
+            centered(canvas, "FULL", center(rect), WHITE, 2);
+        }
     }
 
     /// The CARGO box: every item held, in the order taken.

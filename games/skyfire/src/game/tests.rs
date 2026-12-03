@@ -1480,6 +1480,9 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        let mut full = game_on_ready();
+        full.fullscreen = true;
+        shot(&full, "ready-full");
         let mut best = playing();
         best.banner = None;
         best.field.score = 12_400;
@@ -2201,4 +2204,88 @@ fn the_first_run_sees_the_route_hint_once() {
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     assert_eq!(game.next_banner.as_deref(), Some("FLY INTO A POD"));
+}
+
+// Focus and full screen.
+
+#[test]
+fn losing_focus_pauses_only_a_game_in_play() {
+    let mut game = playing();
+    game.focus_lost();
+    assert_eq!(game.phase, Phase::Paused);
+    assert!(game.take_sounds().is_empty(), "quietly");
+    game.focus_lost();
+    assert_eq!(game.phase, Phase::Paused);
+    for phase_game in [game_on_ready(), over()] {
+        let mut other = phase_game;
+        let phase = other.phase;
+        other.focus_lost();
+        assert_eq!(other.phase, phase);
+    }
+}
+
+fn game_on_ready() -> Game {
+    game()
+}
+
+#[test]
+fn the_full_button_shows_only_on_ready_and_pause_when_available() {
+    for layout in [landscape(), portrait()] {
+        let full = layout.full;
+        let field = layout.field_rect();
+        assert!(full.w >= 44 && full.h >= 44, "{full:?}");
+        assert!(
+            full.x >= field.x
+                && full.y >= field.y
+                && full.x + full.w <= field.x + field.w
+                && full.y + full.h <= field.y + field.h,
+            "on the field: {full:?}"
+        );
+        // Clear of the fighter waiting at the start.
+        let ship = layout.to_canvas(SHIP_START);
+        assert!(!contains(full, ship));
+        let tap = center(full);
+        // Not offered: the tap starts the game as any other.
+        let mut game = game_on_ready();
+        press(&mut game, &layout, FINGER, tap);
+        assert!(!game.take_fullscreen());
+        assert_eq!(game.phase, Phase::Playing);
+        // Offered: on the ready screen it asks, and does not start.
+        let mut game = game_on_ready();
+        game.fullscreen = true;
+        assert!(game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(game.take_fullscreen());
+        assert!(!game.take_fullscreen(), "once");
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it is gone: the tap flies.
+        key(&mut game, Key::Start);
+        assert!(!game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(!game.take_fullscreen());
+        assert!(!game.drags.is_empty());
+        // Paused it shows again, and does not resume.
+        key(&mut game, Key::Pause);
+        assert!(game.full_shown());
+        press(&mut game, &layout, FINGER, tap);
+        assert!(game.take_fullscreen());
+        assert_eq!(game.phase, Phase::Paused);
+        // The F key asks on any screen, only when offered.
+        key(&mut game, Key::Full);
+        assert!(game.take_fullscreen());
+        game.fullscreen = false;
+        key(&mut game, Key::Full);
+        assert!(!game.take_fullscreen());
+        // Drawn only when shown.
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let mut paused = playing();
+        key(&mut paused, Key::Pause);
+        let hidden = draw(&paused);
+        paused.fullscreen = true;
+        assert_ne!(draw(&paused), hidden);
+    }
 }

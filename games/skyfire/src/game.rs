@@ -89,6 +89,8 @@ pub enum Key {
     Pause,
     /// Sound on or off.
     Sound,
+    /// Full screen on or off, where the page offers it.
+    Full,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
     Left,
@@ -132,6 +134,11 @@ pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(16, 92, 100, 132), (124, 92
 /// The route cards in canvas pixels, left then right.
 pub fn route_cards(layout: &Layout) -> [Rect; 2] {
     ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
+}
+
+/// Whether `pos` is on the FULL button at `rect`.
+fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
+    rect.x <= x && x < rect.x + rect.w && rect.y <= y && y < rect.y + rect.h
 }
 
 /// Input in canvas pixels.
@@ -202,6 +209,20 @@ pub struct Layout {
     /// The CARGO box of items held, where the help was, once a game is
     /// on; `None` puts the latest items at the foot of the field.
     pub cargo: Option<Rect>,
+    /// The FULL (screen) button: on the field, shown only on the ready
+    /// and pause screens, so it never covers play.
+    pub full: Rect,
+}
+
+/// Where the FULL button sits on the field (left, top, width, height):
+/// its lower right corner, clear of the title and the waiting fighter.
+pub const FULL_BUTTON: (i32, i32, i32, i32) = (180, 268, 56, 44);
+
+/// The FULL button at `FULL_BUTTON` on a field whose top left is
+/// `field`.
+fn full_button(field: (i32, i32)) -> Rect {
+    let (x, y, w, h) = FULL_BUTTON;
+    Rect::new(field.0 + x, field.1 + y, w, h)
 }
 
 impl Layout {
@@ -260,6 +281,7 @@ pub fn landscape() -> Layout {
         ],
         help_pos: (8, 218),
         cargo: Some(Rect::new(4, 212, 144, 116)),
+        full: full_button((160, 8)),
     }
 }
 
@@ -287,6 +309,7 @@ pub fn portrait() -> Layout {
         help: &[],
         help_pos: (0, 0),
         cargo: None,
+        full: full_button((8, 60)),
     }
 }
 
@@ -390,6 +413,10 @@ pub struct Game {
     hints: u8,
     /// Something to keep came up: the next outcome is a save.
     saving: bool,
+    /// The page can go full screen (the FULL button and key work).
+    pub fullscreen: bool,
+    /// A full screen toggle asked for, waiting for `main`.
+    full_asked: bool,
     /// The last sector tally, the step it came and the pace then (the
     /// score less the best run's at that sector).
     pub tally: Option<(Tally, u64, Option<i64>)>,
@@ -428,6 +455,29 @@ impl Game {
             progress: Progress::default(),
             hints: 0,
             saving: false,
+            fullscreen: false,
+            full_asked: false,
+        }
+    }
+
+    /// Whether the FULL button shows: full screen is offered and the
+    /// ready or pause screen is up.
+    pub fn full_shown(&self) -> bool {
+        self.fullscreen && matches!(self.phase, Phase::Ready | Phase::Paused)
+    }
+
+    /// Whether a full screen toggle was asked for since the last call
+    /// (`main` does it, inside the tap's user gesture).
+    pub fn take_fullscreen(&mut self) -> bool {
+        std::mem::take(&mut self.full_asked)
+    }
+
+    /// The page was hidden or the window lost focus: a game in play
+    /// pauses (quietly), anything else stays.
+    pub fn focus_lost(&mut self) {
+        if self.phase == Phase::Playing {
+            self.pause();
+            self.sounds.retain(|&s| s != "pause");
         }
     }
 
@@ -754,6 +804,7 @@ impl Game {
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Full) => self.full_asked = self.fullscreen,
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
             Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
@@ -766,6 +817,10 @@ impl Game {
                     return Outcome::Continue;
                 }
                 self.drags.retain(|d| d.id != id);
+                if self.full_shown() && full_hit(layout.full, pos) {
+                    self.full_asked = true;
+                    return self.outcome();
+                }
                 match button_at(&layout.buttons, pos) {
                     Some("pause") => self.toggle_pause(),
                     Some(SOUND) => self.toggle_sound(),

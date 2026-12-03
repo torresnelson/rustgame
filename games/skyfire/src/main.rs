@@ -98,6 +98,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
+        KeyCode::KeyF => Some(Key::Full),
         KeyCode::Escape => Some(Key::Escape),
         // Also held to move; the press picks a route card.
         KeyCode::ArrowLeft | KeyCode::KeyA => Some(Key::Left),
@@ -115,6 +116,28 @@ fn held_keys(keys: &ButtonInput<KeyCode>) -> Held {
         fire: keys.any_pressed(FIRE_KEYS),
         target: None,
     }
+}
+
+/// What the page or the window does for the game: whether it was just
+/// hidden or lost focus, and full screen. A seam for now: nothing is
+/// reported and full screen is never offered until `sandbox_ui` gains
+/// its focus state and full screen bridge (plan `skyfire-addictive`,
+/// A12), when these three bodies call them.
+struct Platform;
+
+impl Platform {
+    /// The page was hidden or the window lost focus this frame.
+    fn focus_lost(&self) -> bool {
+        false
+    }
+
+    /// The page can go full screen.
+    fn fullscreen_available(&self) -> bool {
+        false
+    }
+
+    /// Full screen on or off.
+    fn toggle_fullscreen(&self) {}
 }
 
 fn main() {
@@ -187,10 +210,19 @@ fn play(
     );
     let held = held_keys(keys);
 
+    let platform = Platform;
+    if platform.focus_lost() {
+        game.focus_lost();
+    }
+    game.fullscreen = platform.fullscreen_available();
     let mut outcomes: Vec<Outcome> = events
         .into_iter()
         .map(|event| game.handle(event, layout))
         .collect();
+    if game.take_fullscreen() {
+        // In the frame of the tap, inside the browser's user gesture.
+        platform.toggle_fullscreen();
+    }
     for _ in 0..sandbox_ui::clock::steps_due(carry, input.time.delta_secs()) {
         outcomes.push(game.step(held));
     }
@@ -242,6 +274,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyF), Some(Key::Full));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         // Left and right pick route cards; moving up and down is held only.
         assert_eq!(key_for(KeyCode::ArrowLeft), Some(Key::Left));
