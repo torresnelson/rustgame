@@ -4302,6 +4302,30 @@ fn probe_metrics() {
                     run.danger
                 );
             }
+            // A series of runs racing the best so far: how many are ahead
+            // of its pace at one sector's end or more.
+            let mut best: Option<(u32, Vec<(u32, u32)>)> = None;
+            let mut ahead = 0;
+            for (_, run) in runs {
+                if let Some((_, splits)) = &best {
+                    let passed = run.splits.iter().any(|&(sector, score)| {
+                        splits.iter().any(|&(s, best)| s == sector && score > best)
+                    });
+                    ahead += usize::from(passed);
+                }
+                if best.as_ref().is_none_or(|b| run.score > b.0) {
+                    best = Some((run.score, run.splits.clone()));
+                }
+            }
+            println!(
+                "greedy ahead of the best pace: {ahead} of {}",
+                runs.len() - 1
+            );
+            let mut escapes = 0;
+            for (_, run) in runs {
+                escapes += run.danger.len().saturating_sub(run.splits.len());
+            }
+            println!("greedy fight sectors with no clear (escape or death): {escapes}");
             let kills: Vec<u32> = runs.iter().map(|(_, r)| r.kills).collect();
             let sectors: Vec<u32> = runs.iter().map(|(_, r)| r.sector).collect();
             println!("greedy kills {kills:?} sectors {sectors:?}");

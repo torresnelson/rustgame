@@ -50,6 +50,8 @@ pub struct RunStats {
     pub sector_hits: Vec<(u32, u32)>,
     /// Ships lost per sector of lap 1.
     pub sector_losses: Vec<u32>,
+    /// The score at each fight sector's end: (run sector, score).
+    pub splits: Vec<(u32, u32)>,
     pub extra_lives: u32,
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
@@ -216,6 +218,9 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
             && let Some(last) = stats.danger.last_mut()
         {
             last.3 = field.difficulty();
+        }
+        if matches!(event, Event::StageClear | Event::BossEscaped) {
+            stats.splits.push((field.run_sector(), field.score));
         }
         stats.steps = step + 1;
         // Kills: this step's new blasts of enemies (a boss's last twice
