@@ -225,7 +225,9 @@ https://torresnelson.github.io/rustgame/
   a hard sector, a nest, the victory, lap 2) show on the title; the
   game over screen shows how far you were from your best, every medal
   the run earned and the one you came nearest to, with your number. Three ships, one more every 80 000 points,
-  with sound; all art drawn in code in an NES-like palette (plans:
+  with sound and chip music (a title theme, a stage loop that steps up
+  with the danger, a boss theme and jingles, muted with the sound, plan:
+  `plans/claude/music-engine.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes

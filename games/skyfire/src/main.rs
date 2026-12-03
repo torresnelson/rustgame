@@ -60,13 +60,12 @@
 //! The best score, the best run's splits and the progress (runs, wins,
 //! the furthest sector) are kept in the browser's local storage, or in
 //! the user's data folder on desktop. Sound effects are made in code
-//! (`sounds`).
+//! (`sounds`), and so is the music (`music`: a title theme, a stage loop
+//! that steps up with the danger, a boss theme and jingles), muted with
+//! the sound.
 
 mod backdrop;
 mod game;
-// The soundtrack, rendered and tested here; the game plays it once the
-// round-two music hooks (`Game::music`, `Game::take_jingles`) are in.
-#[allow(dead_code)]
 mod music;
 mod palette;
 mod sounds;
@@ -75,7 +74,7 @@ mod sprites;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome};
-use sandbox_ui::audio::Audio;
+use sandbox_ui::audio::{Audio, Music};
 use sandbox_ui::{Focus, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
 
@@ -200,14 +199,22 @@ fn main() {
         })
         .add_plugins(sandbox_ui::audio::plugin)
         .insert_resource(Audio::new(sounds::sounds()))
+        .insert_resource(Music::new(music::tracks()))
         .insert_resource(skyfire)
         .add_systems(Update, play)
         .run();
 }
 
+/// The effects and the music.
+#[derive(SystemParam)]
+struct Speakers<'w> {
+    audio: ResMut<'w, Audio>,
+    music: ResMut<'w, Music>,
+}
+
 fn play(
     mut skyfire: ResMut<Skyfire>,
-    mut audio: ResMut<Audio>,
+    mut speakers: Speakers,
     mut pixel: ResMut<PixelCanvas>,
     mut exit: MessageWriter<AppExit>,
     input: Input,
@@ -259,10 +266,12 @@ fn play(
     for _ in 0..page.steps_due(carry, input.time.delta_secs()) {
         outcomes.push(game.step(held));
     }
-    audio.muted = !game.sound_on;
-    for name in game.take_sounds() {
-        audio.play(name);
+    let sounds = game.take_sounds();
+    speakers.audio.muted = !game.sound_on;
+    for &name in &sounds {
+        speakers.audio.play(name);
     }
+    game.cue_music(&mut speakers.music, &sounds);
     for outcome in outcomes {
         match outcome {
             Outcome::Continue => {}

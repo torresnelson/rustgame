@@ -312,6 +312,14 @@ impl Music {
             .map(|p| (self.tracks[p.track].name, p.level))
     }
 
+    /// The jingle playing (not one fading out), if any.
+    pub fn jingle_playing(&self) -> Option<&'static str> {
+        self.players
+            .iter()
+            .find(|p| p.role == Role::Jingle)
+            .map(|p| self.tracks[p.track].name)
+    }
+
     /// The gain `player` is heading for.
     fn target(&self, player: &Player) -> f32 {
         let jingle = self.players.iter().any(|p| p.role == Role::Jingle);

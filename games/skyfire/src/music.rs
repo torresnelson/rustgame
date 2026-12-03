@@ -10,7 +10,7 @@
 //!
 //! Four voices at most sound at once, as on the classic chips: a pulse
 //! lead, a pulse harmony (arpeggio chords or an echo), a triangle bass and
-//! noise drums. The music peaks at [`PEAK`], under the effects (0.1 to
+//! noise drums. The music peaks at `PEAK`, under the effects (0.1 to
 //! 0.45), and the lead stays mostly below 600 Hz, under the frequent
 //! `shot` tick.
 
@@ -18,7 +18,9 @@ use sandbox_ui::audio::Track;
 use sfx::Wave;
 use sfx::music::{Instrument, Row, Song, Vibrato, Voice, parse};
 
-/// The loudest the music gets at any level, before ducking.
+/// The loudest the music gets at any level, before ducking (the tests
+/// hold every level to it).
+#[cfg(test)]
 pub const PEAK: f32 = 0.35;
 /// Effects loud enough to duck the music under them.
 pub const DUCK_UNDER: [&str; 4] = ["playerhit", "bossdown", "bomb", "elitedown"];

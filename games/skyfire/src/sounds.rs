@@ -132,16 +132,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "life",
             tune(Wave::Triangle, &[784.0, 988.0, 1175.0, 1568.0], 0.08, 0.45),
         ),
-        // A slow walk down.
-        (
-            "over",
-            render(&[
-                note(SQUARE, (392.0, 392.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (330.0, 330.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (262.0, 262.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (196.0, 110.0), 0.4, (0.3, 0.0)),
-            ]),
-        ),
         // Take-off: a quick climb (also the chime when sound comes back on).
         (
             "start",
@@ -159,18 +149,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         (
             "pick",
             render(&[note(THIN, (880.0, 1760.0), 0.07, (0.25, 0.0))]),
-        ),
-        // The run is won: a long pulse fanfare, held at the top.
-        (
-            "victory",
-            render(&[
-                note(PULSE, (523.0, 523.0), 0.1, (0.3, 0.3)),
-                note(PULSE, (659.0, 659.0), 0.1, (0.3, 0.3)),
-                note(PULSE, (784.0, 784.0), 0.1, (0.3, 0.3)),
-                note(PULSE, (1047.0, 1047.0), 0.15, (0.32, 0.32)),
-                note(PULSE, (784.0, 784.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (1047.0, 1047.0), 0.35, (0.35, 0.0)),
-            ]),
         ),
         // The chain reaches x2, x3, x4: three quick blips going up, each
         // tier higher than the last.
@@ -196,24 +174,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         (
             "escaped",
             tune(SQUARE, &[880.0, 660.0, 784.0, 587.0, 523.0], 0.09, 0.22),
-        ),
-        // A new best in the run: a bright triangle arpeggio going up.
-        (
-            "best",
-            render(&[
-                note(Wave::Triangle, (523.0, 523.0), 0.07, (0.4, 0.4)),
-                note(Wave::Triangle, (659.0, 659.0), 0.07, (0.4, 0.4)),
-                note(Wave::Triangle, (784.0, 784.0), 0.07, (0.4, 0.4)),
-                note(Wave::Triangle, (1047.0, 1047.0), 0.2, (0.42, 0.0)),
-            ]),
-        ),
-        // The next lap: the victory's last bar, an octave up.
-        (
-            "lap",
-            render(&[
-                note(PULSE, (1568.0, 1568.0), 0.08, (0.28, 0.28)),
-                note(PULSE, (2093.0, 2093.0), 0.35, (0.3, 0.0)),
-            ]),
         ),
         // A medal: three soft triangle notes going up.
         (

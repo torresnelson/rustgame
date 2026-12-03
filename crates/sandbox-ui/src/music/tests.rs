@@ -150,6 +150,7 @@ fn muting_silences_and_unmuting_resumes() {
     music.muted = true;
     music.jingle("clear");
     assert_eq!(music.players().len(), 1);
+    assert_eq!(music.jingle_playing(), None);
 }
 
 #[test]
@@ -196,6 +197,7 @@ fn a_jingle_holds_the_loop_and_gives_it_back() {
     let (id, held, gains, running) = the_loop(&music);
     assert!(!running && close(&gains, &[0.0]), "the loop is held");
     assert!(music.players().iter().any(|p| p.role == Role::Jingle));
+    assert_eq!(music.jingle_playing(), Some("clear"));
     run(&mut music, 0.3);
     assert_eq!(the_loop(&music).1, held, "it keeps its place");
     // A second jingle replaces the first.
@@ -212,6 +214,7 @@ fn a_jingle_holds_the_loop_and_gives_it_back() {
         music.players().iter().all(|p| p.role == Role::Loop),
         "the jingle ends"
     );
+    assert_eq!(music.jingle_playing(), None);
     run(&mut music, 0.25);
     let (same, position, gains, running) = the_loop(&music);
     assert!(same == id && running && close(&gains, &[1.0]));

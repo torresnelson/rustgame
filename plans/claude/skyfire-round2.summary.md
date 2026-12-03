@@ -66,6 +66,31 @@ items) so each PR stays under about 2 500 lines:
   medal, the nearest medal with the pilot's number, and the HEAT chip
   (QA O2: QA's test runs again).
 
+## Music (workstream M, `game-music`)
+
+- M1: `sfx::music`, a multi-voice song renderer: phase-continuous
+  voices on a sample-exact row grid, arpeggio, vibrato, slides, volume
+  envelopes and LFSR noise drums advancing per 60 Hz frame, stems
+  rendered apart for layers.
+- M2: `sandbox_ui::music` plays `Track`s with `Music`: loops in layers
+  that change on bar lines, jingles that hold the loop and hand it back,
+  ducking, pause and mute; desktop mixes the stems in one bevy source,
+  the browser loops one `AudioBufferSourceNode` per stem through a
+  `GainNode` (web-sys `GainNode` and `AudioParam`).
+- M3: Skyfire's soundtrack in `games/skyfire/src/music.rs`: `title`,
+  `stage` (three danger levels), `boss` and the `clear`, `over`, `best`
+  and `victory` jingles, on one original motif (cue sheet in
+  `skyfire.md` under `## Music`).
+- M4: `main.rs` inserts `Music::new(music::tracks())` and each frame
+  `Game::cue_music` mutes it with the sound, holds it in a pause, plays
+  the cue of `Game::music`, the jingles due in order, and ducks it for
+  0.4 s under `playerhit`, `bossdown`, `bomb` and `elitedown`. The
+  effect stand-ins the jingles replace (`over`, `best`, `lap` and the
+  `victory` effect, `sound_name(Sound::Victory)` now `None`) are gone;
+  `Music::jingle_playing` lets the tests see the jingle.
+- M5: render of all tracks 26 ms native and 72 to 91 ms in wasm, 10.03
+  million bytes of `f32`; numbers in `music-engine.md`.
+
 ## Deferred
 - A12 (a sky that warms with danger): needs two new master colours in
   `sandbox_ui`, which this round leaves to the music work.
@@ -81,6 +106,10 @@ items) so each PR stays under about 2 500 lines:
   failed), docs and the wasm32 build all pass.
 - With the follow-up: 4 more commits, about 1 100 lines; `checks.sh`
   all pass, 1906 tests passed, 0 failed.
+- Music: 4 commits on `skyfire-music` (M1 to M3, M5) and the M4
+  wiring on `skyfire-round2-late`; `checks.sh` all pass,
+  1945 tests passed, 0 failed; Skyfire wasm 5 283 769 bytes (1 582 500
+  gzipped) with the music playing.
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])

@@ -35,11 +35,11 @@ mod draw;
 mod medals;
 mod progress;
 
-// `main` and the music module use these once the music is wired in.
-#[allow(unused_imports)]
+use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY};
+#[cfg(test)]
 pub use cues::{
-    JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, LAP_LEVEL_MIN, MUSIC_LEVELS,
-    MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_level,
+    LAP_LEVEL_MIN, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE,
+    stage_level,
 };
 
 pub use medals::{MEDALS, Medal, RunFacts};
@@ -123,9 +123,10 @@ pub enum Key {
     Right,
 }
 
-/// The sound (in `sounds::sounds`) for something on the field.
-pub fn sound_name(sound: Sound) -> &'static str {
-    match sound {
+/// The sound (in `sounds::sounds`) for something on the field, if it
+/// has one (the victory has its jingle instead).
+pub fn sound_name(sound: Sound) -> Option<&'static str> {
+    Some(match sound {
         Sound::Shot => "shot",
         Sound::Hit => "hit",
         Sound::Explosion => "explosion",
@@ -143,7 +144,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Scrap => "scrap",
         Sound::Route => "route",
         Sound::Pick => "pick",
-        Sound::Victory => "victory",
+        Sound::Victory => return None,
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
@@ -151,7 +152,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ChainDrop(_) => "chaindrop",
         Sound::DangerUp => "dangerup",
         Sound::BossEscaped => "escaped",
-    }
+    })
 }
 
 /// What is new on lap `lap`, said on a banner after its first sector's:
@@ -736,11 +737,11 @@ impl Game {
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
         self.juice(&sounds);
-        // The game over tune stands in for the last ship's crash.
+        // The game over jingle stands in for the last ship's crash.
         let sounds = sounds
             .into_iter()
             .filter(|&s| !(over && s == Sound::PlayerHit));
-        self.sounds.extend(sounds.map(sound_name));
+        self.sounds.extend(sounds.filter_map(sound_name));
         match event {
             FieldEvent::Nothing => {}
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
@@ -796,7 +797,6 @@ impl Game {
                 if let Some(news) = lap_banner(self.field.lap) {
                     self.next_banners.push(news.to_string());
                 }
-                self.sounds.push("lap");
                 self.reach();
             }
             FieldEvent::ShipLost => {
@@ -955,7 +955,6 @@ impl Game {
             } else {
                 self.show("NEW BEST".to_string());
             }
-            self.sounds.push("best");
             // A clear, a victory or the game over waiting says more.
             if self.jingles.is_empty() {
                 self.jingles.push(JINGLE_BEST);
@@ -1220,7 +1219,6 @@ impl Game {
         self.over_step = self.steps;
         self.banner = None;
         self.drags.clear();
-        self.sounds.push("over");
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);
         self.pass_best();

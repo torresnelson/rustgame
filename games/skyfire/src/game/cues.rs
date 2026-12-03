@@ -1,12 +1,12 @@
 //! What Skyfire's music should play, as pure state: the loop and its
 //! level ([`Game::music`]) and the jingles due ([`Game::take_jingles`]).
-//! `main` passes them to the music engine each frame.
+//! `main` passes them to the music engine each frame
+//! ([`Game::cue_music`]).
 
-// `main` plays these once the music engine is wired in (round two's M4);
-// until then only the tests read them.
-#![allow(dead_code)]
+use sandbox_ui::audio::Music;
 
 use super::{Game, Leg, Phase};
+use crate::music::{DUCK_SECONDS, DUCK_UNDER};
 
 /// The music's loops and jingles, by name (the music module renders
 /// each): the title (ready screen, docks, game over after its jingle),
@@ -21,7 +21,9 @@ pub const JINGLE_CLEAR: &str = "clear";
 pub const JINGLE_OVER: &str = "over";
 pub const JINGLE_BEST: &str = "best";
 pub const JINGLE_VICTORY: &str = "victory";
-/// Every song and jingle the game asks for.
+/// Every song and jingle the game asks for (the music's tests check
+/// that each is there).
+#[cfg(test)]
 pub const MUSIC_NAMES: [&str; 7] = [
     SONG_TITLE,
     SONG_STAGE,
@@ -67,6 +69,23 @@ pub fn stage_level(peak: u32, lap: u32) -> u8 {
 }
 
 impl Game {
+    /// Tells `music` what to do this frame, after the steps: mute it
+    /// with the effects, hold it in a pause, play the loop and level of
+    /// [`Game::music`], the jingles due in order, and duck it if one of
+    /// `sounds` (this frame's effects) is loud.
+    pub fn cue_music(&mut self, music: &mut Music, sounds: &[&str]) {
+        music.muted = !self.sound_on;
+        let cue = self.music();
+        music.set_paused(cue.paused);
+        music.want(cue.song, cue.level);
+        for name in self.take_jingles() {
+            music.jingle(name);
+        }
+        if sounds.iter().any(|name| DUCK_UNDER.contains(name)) {
+            music.duck(DUCK_SECONDS);
+        }
+    }
+
     /// The jingles due since the last call, oldest first.
     pub fn take_jingles(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.jingles)

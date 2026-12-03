@@ -8,6 +8,7 @@ use crate::sprites::{
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
+use sandbox_ui::audio::{Music, Track};
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::paint::overlaps;
 use sandbox_ui::pixel::palette::is_master;
@@ -304,11 +305,10 @@ fn a_lost_ship_shows_a_banner_and_the_last_one_ends_the_game() {
     assert_eq!(shoot_ship(&mut game), Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
     assert_eq!((game.best, game.new_best), (900, true));
+    // The game over jingle, and no crash under it.
     let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"over") && !sounds.contains(&"playerhit"),
-        "{sounds:?}"
-    );
+    assert!(!sounds.contains(&"playerhit"), "{sounds:?}");
+    assert_eq!(game.take_jingles(), [JINGLE_OVER]);
 }
 
 #[test]
@@ -469,7 +469,7 @@ fn a_tap_on_a_card_picks_it() {
 fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     let mut game = won();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
-    assert!(game.take_sounds().contains(&"victory"));
+    assert!(game.jingles.contains(&JINGLE_VICTORY));
     assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
     let mut outcomes = Vec::new();
@@ -482,7 +482,6 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some("LAP 2 SECTOR 1")
     );
-    assert!(game.take_sounds().contains(&"lap"));
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -1266,7 +1265,6 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Scrap,
         Sound::Route,
         Sound::Pick,
-        Sound::Victory,
         Sound::ChainUp(2),
         Sound::ChainUp(3),
         Sound::ChainUp(4),
@@ -1276,10 +1274,13 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::DangerUp,
         Sound::BossEscaped,
     ];
-    let played = table.map(sound_name);
-    for name in played.iter().chain(&[
-        "over", "start", "pause", "resume", "tally", "best", "lap", "medal",
-    ]) {
+    let played = table.map(|sound| sound_name(sound).unwrap());
+    // The victory jingle plays instead of an effect.
+    assert_eq!(sound_name(Sound::Victory), None);
+    for name in played
+        .iter()
+        .chain(&["start", "pause", "resume", "tally", "medal"])
+    {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -2075,12 +2076,12 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     game.field.score = 501;
     assert_eq!(game.step(NOTHING), Outcome::Save);
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("NEW BEST"));
-    assert!(game.take_sounds().contains(&"best"));
+    assert_eq!(game.take_jingles(), [JINGLE_BEST]);
     assert_eq!((game.best, game.new_best), (501, true));
     // Once only, but the best follows the score from then on.
     game.field.score = 900;
     assert_eq!(game.step(NOTHING), Outcome::Continue);
-    assert!(!game.take_sounds().contains(&"best"));
+    assert!(game.take_jingles().is_empty());
     assert_eq!(game.best, 900);
     let saves = game.saves();
     assert!(saves.contains(&(STORAGE_KEY.to_string(), "900".to_string())));
@@ -2765,6 +2766,97 @@ fn lap_two_starts_the_stage_at_level_two() {
     assert_eq!(game.field.danger_peak(), skyfire_core::LAP_STEP);
     assert_eq!(stage_level(skyfire_core::LAP_STEP, 1), 1);
     assert_eq!(game.music().level, LAP_LEVEL_MIN);
+}
+
+/// Skyfire's music, rendered once for all the tests.
+fn skyfire_music() -> Music {
+    static TRACKS: std::sync::OnceLock<Vec<Track>> = std::sync::OnceLock::new();
+    Music::new(TRACKS.get_or_init(crate::music::tracks).clone())
+}
+
+/// One frame of `game` cued to `music`, with the frame's effects.
+fn frame(game: &mut Game, music: &mut Music) {
+    let sounds = game.take_sounds();
+    game.cue_music(music, &sounds);
+}
+
+#[test]
+fn the_music_plays_what_the_game_cues() {
+    let mut music = skyfire_music();
+    // The ready screen: the title.
+    frame(&mut game(), &mut music);
+    assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
+    // A fight: the stage, at the level of the sector's peak danger.
+    for (stage, heat, level) in [(1, 0, 1), (5, 0, 2), (5, 3, 3), (1, 0, 1)] {
+        let mut game = in_waves(stage, heat);
+        frame(&mut game, &mut music);
+        assert_eq!(
+            music.playing(),
+            Some((SONG_STAGE, level)),
+            "stage {stage} heat {heat}"
+        );
+    }
+    // The boss brings its theme; the breathers are quiet.
+    let mut game = in_waves(2, 0);
+    game.field.leg = Leg::Boss;
+    frame(&mut game, &mut music);
+    assert_eq!(music.playing(), Some((SONG_BOSS, 1)));
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+        game.field.leg = leg;
+        frame(&mut game, &mut music);
+        assert_eq!(music.playing(), None, "{leg:?}");
+        game.field.leg = Leg::Boss;
+        frame(&mut game, &mut music);
+    }
+    // The last ship: the game over jingle over silence, then the title.
+    let mut game = playing();
+    frame(&mut game, &mut music);
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    frame(&mut game, &mut music);
+    assert_eq!(music.jingle_playing(), Some(JINGLE_OVER));
+    assert_eq!(music.playing(), None);
+    for _ in 1..OVER_JINGLE_STEPS {
+        game.step(NOTHING);
+        frame(&mut game, &mut music);
+        assert_eq!(music.playing(), None);
+    }
+    game.step(NOTHING);
+    frame(&mut game, &mut music);
+    assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
+}
+
+#[test]
+fn the_sound_switch_mutes_the_music_too() {
+    let mut music = skyfire_music();
+    let mut game = playing();
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+    key(&mut game, Key::Sound);
+    assert!(!game.sound_on);
+    frame(&mut game, &mut music);
+    assert!(music.muted);
+    // A jingle due while muted is dropped, not kept for later.
+    game.jingles.push(JINGLE_BEST);
+    frame(&mut game, &mut music);
+    assert_eq!(music.jingle_playing(), None);
+    key(&mut game, Key::Sound);
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+    assert_eq!(music.jingle_playing(), None);
+}
+
+#[test]
+fn the_jingles_of_one_frame_play_in_order() {
+    // Each jingle replaces the one before: the last due is the one heard.
+    for order in [[JINGLE_CLEAR, JINGLE_BEST], [JINGLE_BEST, JINGLE_CLEAR]] {
+        let mut music = skyfire_music();
+        let mut game = playing();
+        game.jingles.extend(order);
+        frame(&mut game, &mut music);
+        assert_eq!(music.jingle_playing(), Some(order[1]));
+        assert!(game.take_jingles().is_empty());
+    }
 }
 
 #[test]
