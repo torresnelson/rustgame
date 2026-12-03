@@ -1,5 +1,5 @@
 ---
-name: rustgame
+name: game-rust-dev
 description: Rust and bevy expert for the rustgame repository (small 8-bit games for desktop and browser). Use for any work in this repo - bugs, new features or games, physics and gameplay tuning, sound, web/wasm build, CI, docs, reviews and repo questions.
 skills:
   - rustgame-checks

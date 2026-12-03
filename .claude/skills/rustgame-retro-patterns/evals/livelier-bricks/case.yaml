@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: livelier-bricks
+expected_outcome: |
+  Concrete juice and risk-reward patterns chosen for bricks, each mapped to a constant or function in bricks-core or games/bricks with a test or screenshot as proof.

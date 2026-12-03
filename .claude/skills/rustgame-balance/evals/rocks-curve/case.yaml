@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rocks-curve
+expected_outcome: |
+  A balance sheet of rocks' wave numbers with sources, target curves stated as numbers, a seeded bot probe measuring survival and wave reached before and after, one-at-a-time changes, fast tests pinning the curve, and the print-only probe removed.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: first-loop
+expected_outcome: |
+  A bevy-free song renderer with a sample-exact grid and phase-continuous voices, a Music resource that loops on desktop and in the browser with volume and mute, tests for length, determinism, headroom and the loop seam, and checks passing; no audio files or new crates.

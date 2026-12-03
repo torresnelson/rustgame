@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: crates-level
+expected_outcome: |
+  Two new crates levels added to crates/crates-core/src/levels.txt in the existing format, each with a stated purpose, placed by measured difficulty, with a test proving each is solvable at its stated par, and checks passing.
