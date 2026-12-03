@@ -2512,3 +2512,13 @@ fn every_medal_name_and_hint_can_be_written_and_fits() {
         );
     }
 }
+
+#[test]
+fn a_medal_finished_by_the_last_crash_still_counts() {
+    let mut game = playing();
+    game.field.lives = 1;
+    game.field.chain.best = 25;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    assert_ne!(game.progress.medals & medal("CHAIN 25"), 0);
+}

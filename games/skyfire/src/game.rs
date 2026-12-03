@@ -1053,6 +1053,8 @@ impl Game {
         self.banner = None;
         self.drags.clear();
         self.sounds.push("over");
+        // A kill in the crash may still finish a medal.
+        self.award(FieldEvent::GameOver);
         self.pass_best();
         self.reach();
         if self.new_best {
