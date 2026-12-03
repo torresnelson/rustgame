@@ -1626,14 +1626,14 @@ impl Field {
     }
 
     /// Count combat time and easing; a danger past the sector's highest
-    /// sounds.
+    /// sounds, in a fight or out of one (an ease can wear off in the
+    /// salvage or on the route).
     fn ramp_danger(&mut self, from: usize) {
         self.ease = self.ease.saturating_sub(1);
-        if !self.in_combat() {
-            return;
+        if self.in_combat() {
+            self.combat += 1;
+            self.sector_combat += 1;
         }
-        self.combat += 1;
-        self.sector_combat += 1;
         self.raise_peak(from);
     }
 
@@ -2981,9 +2981,15 @@ impl Field {
     }
 
     /// Add `links` to the chain (filling its gauge if `refill`), with a
-    /// sound at a new tier; the multiplier to score with.
+    /// sound at a new tier; the multiplier to score with. Nothing while
+    /// the ship is out of play: a lost ship's chain stays broken.
     fn link(&mut self, links: u32, refill: bool, from: usize) -> u32 {
         let before = self.chain.mul();
+        if !self.ship.in_play() {
+            // Kills by what a lost ship left behind (shots in flight,
+            // burns, missiles) wait out its respawn with no chain.
+            return before;
+        }
         self.chain.add(links, refill);
         let mul = self.chain.mul();
         if mul > before {
@@ -3418,11 +3424,14 @@ impl Field {
         self.hits += 1;
         if self.ship.shield {
             self.drop_tier(from);
-        } else {
-            self.break_chain(from);
         }
         if self.stats.plating {
             self.pulse_at(self.ship.pos(), from);
+        }
+        if !self.ship.shield {
+            // After the plating's kills, which score at the chain as it
+            // was (as a bomb's do): the next ship starts with none.
+            self.break_chain(from);
         }
         let grace = self.stats.grace;
         let ship = &mut self.ship;

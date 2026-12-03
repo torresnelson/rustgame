@@ -41,6 +41,17 @@ pub struct Soak {
     /// Bosses that fell on a step that reported another event (the
     /// game never sees the clear).
     pub hidden_clears: u32,
+    /// The most links a new ship came in with (kills by shots still in
+    /// flight after a loss), and how often it had any.
+    pub links_on_return: u32,
+    pub returns_with_links: u32,
+    /// Tier drops by an empty gauge, and the most in one sector.
+    pub gauge_drops: u32,
+    /// The longest a boss took to fall or escape (sway steps), and the
+    /// escapes from lap 5 on.
+    pub late_escapes: u32,
+    /// Revenge bullets fired.
+    pub revenge_fired: u32,
 }
 
 /// Whether a leg may follow another in one step.
@@ -136,10 +147,23 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     }
     // Within a sector, with no easing on either side, the danger never
     // falls.
-    let same_sector =
-        before.stage == field.stage && before.lap == field.lap && before.node == field.node;
+    // (Round two: a route pick waits for the jump, so the node is not
+    // needed to tell sectors apart.)
+    let same_sector = before.stage == field.stage && before.lap == field.lap;
     if same_sector && before.ease == 0 && field.ease == 0 && d < before.difficulty() {
         return Some(format!("danger fell {} -> {d}", before.difficulty()));
+    }
+    if same_sector && field.danger_peak < before.danger_peak {
+        return Some(format!(
+            "danger peak fell {} -> {}",
+            before.danger_peak, field.danger_peak
+        ));
+    }
+    if field.stage == 2 && field.node == Node::Nest {
+        return Some("sector 2 is a nest".to_string());
+    }
+    if let Some(problem) = round_two(before, field) {
+        return Some(problem);
     }
     if field.combat < before.combat || field.combat > before.combat + 1 {
         return Some(format!("combat time {} -> {}", before.combat, field.combat));
@@ -156,17 +180,51 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     // later in the same step add to what is left), and only a lost ship
     // takes it below the floor of the tier below.
     let lost = field.lives < before.lives || field.ship.respawn > before.ship.respawn;
-    let dropped = field.hits > before.hits
-        || field.bombs < before.bombs
-        || field.sector_bombs > before.sector_bombs
-        || before.chain.gauge <= 1;
+    let bombs = if field.stage == before.stage {
+        field.sector_bombs.saturating_sub(before.sector_bombs)
+    } else {
+        u32::from(field.bombs < before.bombs)
+    };
+    let hits = field.hits - before.hits;
+    let drains = chain_drained(before, field);
+    let emptied = u32::from(drains && before.chain.links > 0 && before.chain.gauge <= 1);
+    let dropped = hits > 0 || bombs > 0 || emptied > 0;
     if chain.links < before.chain.links && !(dropped || lost) {
         return Some(format!("chain shrank {:?} -> {chain:?}", before.chain));
     }
-    if chain.links < before.chain.floor_below() && !lost {
+    // Each drop (an empty gauge, a shield hit, a bomb) costs exactly one
+    // tier; only a lost ship takes more.
+    let mut floor = before.chain;
+    for _ in 0..(bombs + hits + emptied) {
+        floor.links = floor.floor_below();
+    }
+    if chain.links < floor.links && !lost {
         return Some(format!(
-            "chain fell past a tier {:?} -> {chain:?}",
+            "chain fell past {} tiers {:?} -> {chain:?}",
+            bombs + hits + emptied,
             before.chain
+        ));
+    }
+    // A lost ship's chain stays broken until the next ship is in.
+    if field.ship.respawn > 0 && chain.links > 0 {
+        return Some(format!("links while the ship is out {chain:?}"));
+    }
+    // The gauge drains one a step, and only where it may; anything else
+    // is a refill (a kill), a drop's second chance or empty.
+    let mut gauges = vec![before.chain.gauge, CHAIN_STEPS, CHAIN_DROP_GAUGE, 0];
+    if drains {
+        // (A kill, a bomb or an active between steps acts before the
+        // step's drain.)
+        gauges.extend([
+            before.chain.gauge.saturating_sub(1),
+            CHAIN_STEPS - 1,
+            CHAIN_DROP_GAUGE - 1,
+        ]);
+    }
+    if !gauges.contains(&chain.gauge) {
+        return Some(format!(
+            "gauge {} -> {} in {:?} (drains {drains})",
+            before.chain.gauge, chain.gauge, before.leg
         ));
     }
     if field.lives > MAX_LIVES
@@ -239,6 +297,92 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
             return Some("an escape left a tally".to_string());
         }
         _ => {}
+    }
+    None
+}
+
+/// Whether the chain's gauge could drain in the step from `before` to
+/// `field`: in the waves once the sector has met its first enemy (which
+/// may come on screen in this very step), in a boss fight once the boss
+/// is down from its entry.
+fn chain_drained(before: &Field, field: &Field) -> bool {
+    match before.leg {
+        Leg::Waves => before.engaged || (field.engaged && field.stage == before.stage),
+        Leg::Boss => before.boss.is_some_and(|b| !b.entering()),
+        _ => false,
+    }
+}
+
+/// Round two's rules, checked every step: QUICK only above the line,
+/// revenge fire only from its lap and never past its cap, boss hit
+/// points within the gear's half again, the boss clock within the fuse.
+fn round_two(before: &Field, field: &Field) -> Option<String> {
+    let high = before.ship.y.min(field.ship.y) <= QUICK_LINE;
+    for pop in field
+        .pops
+        .iter()
+        .filter(|p| p.quick && p.steps == POP_STEPS)
+    {
+        if !high {
+            return Some(format!(
+                "a quick kill with the ship at y {} -> {}",
+                before.ship.y, field.ship.y
+            ));
+        }
+        if !(before.ship.in_play() || field.ship.in_play()) {
+            return Some(format!("a quick kill with no ship {pop:?}"));
+        }
+    }
+    let revenge = field.bullets.iter().filter(|b| b.revenge).count();
+    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && revenge > 0) {
+        return Some(format!("{revenge} revenge bullets on lap {}", field.lap));
+    }
+    // New revenge bullets came from at least the safe distance (less
+    // what the bullet and the ship can move in the rest of a step).
+    let was = before.bullets.iter().filter(|b| b.revenge).count();
+    let fresh = revenge.saturating_sub(was);
+    let slack = REVENGE_SPEED_MAX + items::DRAG_MAX + 0.5;
+    let near = field
+        .bullets
+        .iter()
+        .filter(|b| b.revenge)
+        .rev()
+        .take(fresh)
+        .map(|b| distance((b.x, b.y), field.ship.pos()))
+        .fold(f32::INFINITY, f32::min);
+    if field.ship.in_play() && near < SAFE_FIRE_DISTANCE - slack {
+        return Some(format!("revenge fired from {near} px"));
+    }
+    if let (None, Some(boss)) = (before.boss, field.boss) {
+        let over = before
+            .power()
+            .saturating_sub(GEAR_FREE)
+            .min(GEAR_HP_OVER_MAX);
+        let mut hp = boss_hp(field.base());
+        if field.is_final() {
+            hp = hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
+        }
+        let want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        if boss.max_hp != want || boss.max_hp > boss_hp(DANGER_MAX) * 3 / 2 * 3 / 2 {
+            return Some(format!("boss hit points {} want {want}", boss.max_hp));
+        }
+    }
+    if let Some(boss) = field.boss
+        && !field.is_final()
+        && boss.sway > field.boss_timeout()
+    {
+        return Some(format!(
+            "boss past its clock {} > {}",
+            boss.sway,
+            field.boss_timeout()
+        ));
+    }
+    let timeout = field.boss_timeout();
+    if !(FUSE_FLOOR..=BOSS_TIMEOUT).contains(&timeout) {
+        return Some(format!("boss clock {timeout}"));
+    }
+    if field.gear() > GEAR_MAX || field.gear() < 0.0 {
+        return Some(format!("gear {}", field.gear()));
     }
     None
 }
@@ -334,7 +478,15 @@ pub fn soak_keys(field: &mut Field, style: Style, rng: &mut fastrand::Rng) -> He
 /// checking every invariant every step. Panics with the seed, step and
 /// what broke.
 pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
-    let mut field = Field::new(seed);
+    // At a heat if `SKYFIRE_QA_HEAT` says (every base higher).
+    let heat = env("SKYFIRE_QA_HEAT", 0).min(u64::from(HEAT_LEVELS)) as u32;
+    let mut field = Field::with(
+        seed,
+        Setup {
+            heat,
+            ..Setup::default()
+        },
+    );
     let mut rng = fastrand::Rng::with_seed(seed ^ 0x50AC_5EED);
     let mut out = Soak::default();
     let mut leg_steps = 0;
@@ -416,6 +568,18 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
                 );
             }
         }
+        if before.ship.respawn == 1 && field.ship.in_play() && field.chain.links > 0 {
+            out.returns_with_links += 1;
+            out.links_on_return = out.links_on_return.max(field.chain.links);
+        }
+        if chain_drained(&before, &field) && before.chain.links > 0 && before.chain.gauge == 1 {
+            out.gauge_drops += 1;
+        }
+        let revenge = |f: &Field| f.bullets.iter().filter(|b| b.revenge).count();
+        out.revenge_fired += revenge(&field).saturating_sub(revenge(&before)) as u32;
+        if event == Event::BossEscaped && field.lap >= FUSE_LAP {
+            out.late_escapes += 1;
+        }
         match event {
             Event::StageClear => out.clears += 1,
             Event::BossEscaped => out.escapes += 1,
@@ -468,14 +632,14 @@ fn qa_soak_hunt() {
     let seeds = env("SKYFIRE_QA_SEEDS", 20);
     let steps = env("SKYFIRE_QA_STEPS", 100_000) as u32;
     println!(
-        "style,seed,steps,laps,run_sector,score,best_chain,clears,escapes,victories,losses,max_danger,max_bullets,max_enemies,longest_leg,danger_ups,hidden_clears"
+        "style,seed,steps,laps,run_sector,score,best_chain,clears,escapes,victories,losses,max_danger,max_bullets,max_enemies,longest_leg,danger_ups,hidden_clears,returns_with_links,links_on_return,gauge_drops,late_escapes,revenge_fired"
     );
     for style in [Style::Hunter, Style::Masher, Style::Idle] {
         for seed in 1..=seeds {
             let keep = env("SKYFIRE_QA_KEEP", 3) as u32;
             let r = soak(seed, style, steps, keep);
             println!(
-                "{style:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{}",
+                "{style:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{},{},{},{},{},{}",
                 r.steps,
                 r.laps,
                 r.run_sector,
@@ -490,7 +654,12 @@ fn qa_soak_hunt() {
                 r.max_enemies,
                 r.longest_leg,
                 r.danger_ups,
-                r.hidden_clears
+                r.hidden_clears,
+                r.returns_with_links,
+                r.links_on_return,
+                r.gauge_drops,
+                r.late_escapes,
+                r.revenge_fired
             );
         }
     }
@@ -555,4 +724,173 @@ fn dying_over_and_over_never_takes_the_danger_below_the_base() {
     hold(&mut field, EASE_STEPS);
     let want = (base as f32 + ramp(field.combat, field.sector_combat)).floor() as u32;
     assert_eq!(field.difficulty(), want.min(DANGER_MAX));
+}
+
+// Round two (skyfire-qa2).
+
+#[test]
+fn the_danger_up_sounds_when_the_ease_ends_not_on_a_later_pickup() {
+    // Sector 2 (base 1) after a boss: a lost ship's ease hid a level of
+    // the ramp and wears off in the salvage, out of combat.
+    let mut field = Field::new(4);
+    field.stage = 2;
+    field.leg = Leg::Salvage;
+    field.combat = 30_000;
+    field.sector_combat = 0;
+    field.ease = 1;
+    field.danger_peak = field.difficulty();
+    let eased = field.difficulty();
+    field.take_sounds();
+    field.step(NOTHING);
+    assert_eq!(field.difficulty(), eased + 1, "the ease wore off");
+    // The meter rose now: it sounds now, and the peak follows.
+    assert!(
+        field.take_sounds().contains(&Sound::DangerUp),
+        "no DANGER UP as the meter rose"
+    );
+    assert_eq!(field.danger_peak(), field.difficulty());
+    // A scrap picked up later does not raise the danger, so it is quiet.
+    field.drops.push(Drop {
+        item: Pickup::Scrap,
+        x: field.ship.x,
+        y: field.ship.y,
+    });
+    field.step(NOTHING);
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::Scrap), "{sounds:?}");
+    assert!(!sounds.contains(&Sound::DangerUp), "{sounds:?}");
+}
+
+#[test]
+fn a_new_ship_never_comes_in_with_links_from_the_last() {
+    // A lost ship's shots still in flight shoot three darts down while
+    // the next ship waits: the chain stays broken, and those kills score
+    // without a multiplier.
+    let mut field = Field::new(4);
+    field.script.clear();
+    field.chain.links = CHAIN_TIERS[1] + 5;
+    field.chain.gauge = CHAIN_STEPS;
+    for x in [60.0, 120.0, 180.0] {
+        field.enemies.push(parked(Kind::Dart, x, 60.0));
+        field
+            .shots
+            .push(Shot::fired(&Stats::default(), (x, 120.0), 0.0));
+    }
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    let mut kills = 0;
+    while field.ship.respawn > 0 {
+        let before = field.enemies.len();
+        field.step(NOTHING);
+        kills += before - field.enemies.len();
+    }
+    assert_eq!(kills, 3, "the shots in flight hit");
+    assert!(field.pops.iter().all(|p| p.mul <= 1), "{:?}", field.pops);
+    assert_eq!(field.chain.links, 0, "the new ship came in with links");
+}
+
+#[test]
+fn reactive_plating_on_a_lost_ship_leaves_the_chain_broken() {
+    let mut field = Field::new(4);
+    field.script.clear();
+    field.take_item(Item::ReactivePlating);
+    field.chain.links = CHAIN_TIERS[2];
+    field.chain.gauge = CHAIN_STEPS;
+    let (x, y) = field.ship.pos();
+    field.enemies.push(parked(Kind::Dart, x + 30.0, y - 20.0));
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    assert!(field.enemies.is_empty(), "the pulse took the dart");
+    assert_eq!(field.chain.links, 0, "{:?}", field.chain);
+}
+
+/// Steps a ship with a plain gun and the most gear (no item that adds
+/// damage) takes to shoot down the boss of `kind` on lap 6 at the top
+/// danger, flying under it with keys, fire held; `None` if it escapes.
+fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
+    let mut field = Field::new(seed);
+    field.lap = FUSE_LAP + 1;
+    field.stage = 6;
+    field.script.clear();
+    for item in [
+        Item::DeflectorRim,
+        Item::PhaseShunt,
+        Item::SalvageRig,
+        Item::ScrapMagnet,
+        Item::Overclock,
+        Item::MicroHull,
+        Item::Afterburner,
+        Item::Decoy,
+    ] {
+        field.take_item(item);
+    }
+    assert!(field.power() >= GEAR_FREE + GEAR_HP_OVER_MAX);
+    assert_eq!(field.stats.damage, HP_UNIT);
+    field.ship.invulnerable = u32::MAX;
+    field.leg = Leg::Boss;
+    field.start_boss();
+    let boss = field.boss.as_mut().unwrap();
+    boss.kind = kind;
+    boss.attack = kind.attacks(field.lap)[0];
+    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 3 / 2);
+    for step in 0..field.boss_timeout() + 400 {
+        let Some(boss) = field.boss else {
+            return Some(step);
+        };
+        if boss.leaving {
+            return None;
+        }
+        let x = boss.x;
+        let ship = field.ship.pos();
+        let held = Held {
+            left: x < ship.0 - 1.0,
+            right: x > ship.0 + 1.0,
+            up: ship.1 > PLAYER_TOP + 30.0,
+            fire: true,
+            ..NOTHING
+        };
+        field.step(held);
+    }
+    None
+}
+
+#[test]
+fn a_geared_plain_gun_still_downs_a_short_fuse_boss_in_time() {
+    // 360 hits at 10 a second is 36 s of the 40 s clock: every boss
+    // kind, at the top danger with half again its hit points, still
+    // falls to the plain gun (with its entry and sway), never escapes.
+    for kind in BossKind::ALL {
+        for seed in 1..=3 {
+            let steps = short_fuse_kill(seed, kind);
+            assert!(steps.is_some(), "{kind:?} seed {seed} escaped");
+            if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
+                println!("{kind:?} seed {seed}: {steps:?} of {FUSE_FLOOR}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_kill_on_the_step_the_gauge_runs_out_lands_on_the_lower_tier() {
+    // The gauge drains at the start of a step and the shots hit after:
+    // a kill on the gauge's last step comes one step late to hold x3.
+    // The chain drops once, the kill adds to the floor and scores at
+    // the lower multiplier, and the gauge is full again.
+    let mut field = chained(CHAIN_TIERS[1] + 3);
+    engage(&mut field);
+    field.chain.gauge = 1;
+    field.ship.y = QUICK_LINE + 50.0;
+    let mut dart = aged(parked(Kind::Dart, 120.0, 60.0));
+    dart.hp = 1;
+    field.enemies.push(dart);
+    field
+        .shots
+        .push(Shot::fired(&Stats::default(), (120.0, 66.0), 0.0));
+    field.take_sounds();
+    let score = field.score;
+    field.step(NOTHING);
+    assert!(field.enemies.is_empty(), "the dart fell this step");
+    assert_eq!(field.chain.links, CHAIN_TIERS[0] + 1);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    assert_eq!(field.score - score, Kind::Dart.points() * 2);
+    let sounds = field.take_sounds();
+    assert_eq!(count(&sounds, Sound::ChainDrop(2)), 1, "{sounds:?}");
 }

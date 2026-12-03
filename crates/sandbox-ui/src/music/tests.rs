@@ -279,3 +279,132 @@ fn a_track_renders_a_song_with_its_bar() {
 fn an_unknown_song_asserts_in_debug() {
     music().want(Some("nope"), 1);
 }
+
+/// A small xorshift (this crate has no random crate in its tests).
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+#[test]
+fn the_music_never_gets_stuck_whatever_the_game_asks() {
+    // A game that asks for anything at any time: songs, levels and
+    // silence, jingles, mute, pause and ducks, over frames of 1/60 s
+    // and now and then a long one (a stalled tab). Every frame: one loop
+    // at most and it is the one wanted, one jingle at most, gains in
+    // range, a jingle ends in its time, a level change lands within a
+    // bar of play, and once nothing holds it the loop is back at full.
+    let bar = 0.5;
+    let jingle = 0.5;
+    for seed in 1..=20u64 {
+        let mut music = music();
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut calm = 0.0f32;
+        let mut jingle_at: Option<(u64, f32)> = None;
+        let mut pending_for = 0.0f32;
+        for frame in 0..20_000 {
+            let mut changed = false;
+            match dice.below(240) {
+                0..=3 => {
+                    let song = [Some("stage"), Some("title"), None][dice.below(3) as usize];
+                    let level = 1 + dice.below(4) as u8;
+                    changed = music.wanted.map(|(t, l)| (music.tracks[t].name, l))
+                        != song.map(|s| (s, level));
+                    music.want(song, level);
+                }
+                4 => music.jingle("clear"),
+                5 => music.muted = !music.muted,
+                6 => music.paused = !music.paused,
+                7 => music.duck(0.4),
+                _ => {}
+            }
+            let seconds = if dice.below(600) == 0 {
+                0.5 + dice.below(5) as f32
+            } else {
+                FRAME
+            };
+            // Held as the frame starts: what it holds counts for the frame.
+            let held_before = music.muted
+                || music.paused
+                || music.duck > 0.0
+                || music.players().iter().any(|p| p.role == Role::Jingle);
+            music.advance(seconds);
+            let at = format!("seed {seed} frame {frame}");
+            let loops: Vec<&Player> = music
+                .players()
+                .iter()
+                .filter(|p| p.role == Role::Loop)
+                .collect();
+            let jingles: Vec<&Player> = music
+                .players()
+                .iter()
+                .filter(|p| p.role == Role::Jingle)
+                .collect();
+            assert!(loops.len() <= 1 && jingles.len() <= 1, "{at}");
+            assert!(music.players().len() <= 6, "{at}: {:?}", music.players());
+            assert_eq!(
+                loops.first().map(|p| (p.track, p.level)),
+                music.wanted,
+                "{at}"
+            );
+            for player in music.players() {
+                let len = music.tracks[player.track].len as f64;
+                assert!((0.0..=1.0).contains(&player.gain), "{at}");
+                assert!(player.stems.iter().all(|g| (0.0..=1.0).contains(g)));
+                assert!(player.position.is_finite() && player.position >= 0.0);
+                if player.role == Role::Loop {
+                    assert!(player.position < len, "{at}");
+                }
+            }
+            // A jingle that may play ends in its time.
+            match (jingles.first(), jingle_at) {
+                (Some(j), Some((id, age))) if j.id == id => {
+                    let free = !music.muted && !music.paused;
+                    let age = age + if free { seconds } else { 0.0 };
+                    assert!(age <= jingle + seconds + 0.01, "{at}: a jingle stuck");
+                    jingle_at = Some((id, age));
+                }
+                (Some(j), _) => jingle_at = Some((j.id, seconds)),
+                (None, _) => jingle_at = None,
+            }
+            // A level change lands within a bar of the loop playing.
+            match loops.first() {
+                Some(l) if l.pending.is_some() && music.running(l) => {
+                    pending_for += seconds;
+                    assert!(
+                        pending_for <= bar + seconds + 0.01,
+                        "{at}: a level never lands"
+                    );
+                }
+                Some(l) if l.pending.is_some() => {}
+                _ => pending_for = 0.0,
+            }
+            // Nothing holds the loop: it comes back to full.
+            let held = music.muted || music.paused || music.duck > 0.0 || !jingles.is_empty();
+            calm = if held || held_before || changed {
+                0.0
+            } else {
+                calm + seconds
+            };
+            if let Some(l) = loops.first()
+                && calm > 0.3
+            {
+                assert_eq!(
+                    l.gain,
+                    1.0,
+                    "{at}: the loop never came back: {:?} muted {} paused {} duck {}",
+                    music.players(),
+                    music.muted,
+                    music.paused,
+                    music.duck
+                );
+            }
+        }
+    }
+}

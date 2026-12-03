@@ -1040,7 +1040,10 @@ impl Game {
         colors: (Rgb, Rgb),
     ) {
         label(canvas, name, (area.x + 6, area.y + 4), WHITE, 1);
-        let bar = Rect::new(area.x + 56, area.y + 3, area.w - 64, 9);
+        // The bar starts at x 56, or after a longer name (CARRIER II).
+        let (name_w, _) = pixelfont::text_size(name, 1);
+        let left = (6 + name_w + 3).max(56);
+        let bar = Rect::new(area.x + left, area.y + 3, area.w - 8 - left, 9);
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
         let cells = (bar.w - 3) / 4;
