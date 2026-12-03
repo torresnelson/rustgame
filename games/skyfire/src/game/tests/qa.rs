@@ -30,6 +30,7 @@ fn boss_falls_as_the_ship_is_lost() -> Game {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game
 }
@@ -161,7 +162,6 @@ fn a_worse_run_never_overwrites_the_best_or_its_splits() {
 }
 
 #[test]
-#[ignore = "bug: the HEAT chip shows only on the ready screen, which a session never returns to after a game over (see plans/claude/skyfire-test-report.md)"]
 fn a_heat_opened_in_a_run_can_be_picked_before_the_next() {
     // A first win opens HEAT 1 in the middle of a run that goes on.
     let mut game = won();
@@ -291,6 +291,12 @@ fn big_hud_values_stay_inside_their_boxes() {
                 let (_, other) = *layout.stat_boxes.iter().find(|(n, _)| *n == other).unwrap();
                 for canvas in [&mut a, &mut b] {
                     canvas.fill_rect(other, sandbox_ui::pixel::palette::BLACK);
+                    canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
+                }
+            }
+            // A chain also shows its gauge along the field's foot.
+            if name == "CHAIN" {
+                for canvas in [&mut a, &mut b] {
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                 }
             }

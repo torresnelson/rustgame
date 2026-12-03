@@ -83,6 +83,31 @@ fn danger_color(d: u32) -> Rgb {
     }
 }
 
+/// The field's chain gauge is this many px tall (the field's bottom
+/// rows, under the ship's lowest reach).
+const FIELD_GAUGE_H: i32 = 2;
+/// A callout starts this far above the ship's centre.
+const CALLOUT_ABOVE: i32 = 20;
+
+/// The game over screen lists this many medals, then how many more.
+const SUMMARY_MEDALS: usize = 3;
+/// The HEAT chip on the game over screen (width, height), and the room
+/// its row takes.
+const SUMMARY_CHIP: (i32, i32) = (96, 18);
+const SUMMARY_CHIP_ROW: i32 = 26;
+
+/// The chain's multiplier in its tier's colour: dim at x1, green x2,
+/// gold x3, and x4 flashing white and red.
+pub fn tier_color(mul: u32, steps: u64) -> Rgb {
+    match mul {
+        0 | 1 => DIM,
+        2 => master::GREEN,
+        3 => GOLD,
+        _ if (steps / TOP_TIER_FLASH).is_multiple_of(2) => WHITE,
+        _ => RED,
+    }
+}
+
 /// A kill's points pop up when worth at least this (or when chained or
 /// quick), rising this many px.
 const POINTS_SHOWN: u32 = 200;
@@ -358,16 +383,16 @@ impl Game {
         }
     }
 
-    /// The CHAIN box: the multiplier, the links and the gauge draining
-    /// under them (gold at the top tier); a one-line strip when short.
+    /// The CHAIN box: the multiplier in its tier's colour, the links and
+    /// the gauge draining under them (gold at the top tier); a strip when
+    /// short, the multiplier big at its left.
     fn draw_chain(&self, canvas: &mut Canvas, rect: Rect) {
         let chain = self.field.chain;
         let mul = chain.mul();
         let top = mul == CHAIN_MAX_MUL;
         let color = match chain.links {
             0 => DIM,
-            _ if top => GOLD,
-            _ => WHITE,
+            _ => tier_color(mul, self.steps),
         };
         let (gauge_color, edge) = if top {
             (master::GOLD, master::CREAM)
@@ -379,12 +404,16 @@ impl Game {
         let (x, y) = center(rect);
         let bar = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            label(canvas, "CHAIN", (rect.x + 5, rect.y + 3), WHITE, 1);
-            label(canvas, &mul_text, (rect.x + 40, rect.y + 3), color, 1);
-            label(canvas, &links, (rect.x + 56, rect.y + 3), DIM, 1);
+            // The multiplier at scale 2, on black over the frame's lines.
+            let (w, h) = pixelfont::text_size(&mul_text, 2);
+            let at = (rect.x + 4, rect.y + (rect.h - h) / 2);
+            canvas.fill_rect(Rect::new(at.0 - 1, at.1, w + 2, h), master::BLACK);
+            label(canvas, &mul_text, at, color, 2);
+            let links_x = at.0 + w + 4;
+            label(canvas, &links, (links_x, rect.y + 4), DIM, 1);
             // A four-digit chain pushes the gauge right, never over it.
-            let left = (56 + pixelfont::text_size(&links, 1).0 + 2).max(76);
-            Rect::new(rect.x + left, rect.y + 5, rect.w - left - 6, 3)
+            let left = links_x - rect.x + pixelfont::text_size(&links, 1).0 + 4;
+            Rect::new(rect.x + left, rect.y + 6, rect.w - left - 6, 3)
         } else {
             draw_box(canvas, rect, Some("CHAIN"));
             centered(canvas, &mul_text, (x - 10, y - 1), color, 2);
@@ -576,6 +605,7 @@ impl Game {
         backdrop::draw(canvas, area, self.travel, warp, self.steps, planet);
         self.draw_station(canvas, layout);
         self.draw_quick_line(canvas, layout);
+        self.draw_field_gauge(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -622,8 +652,9 @@ impl Game {
         }
         self.draw_ship(canvas, layout);
         self.draw_actives(canvas, layout);
-        // Points under the bullets, so a bullet always reads.
+        // Points and callouts under the bullets, so a bullet always reads.
         self.draw_points(canvas, layout);
+        self.draw_callout(canvas, layout);
         let pulse = ((self.steps / 5) % 2) as usize;
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
@@ -907,6 +938,47 @@ impl Game {
         }
     }
 
+    /// The chain's gauge as a thin bar along the field's bottom rows,
+    /// in the tier's colour, while a chain is on: seen without looking
+    /// away from the ship.
+    fn draw_field_gauge(&self, canvas: &mut Canvas, layout: &Layout) {
+        let chain = self.field.chain;
+        if chain.links == 0 || self.phase == Phase::Ready {
+            return;
+        }
+        let area = layout.field_rect();
+        let width = (area.w as u32 * chain.gauge.min(CHAIN_STEPS)).div_ceil(CHAIN_STEPS) as i32;
+        let bar = Rect::new(
+            area.x,
+            area.y + area.h - FIELD_GAUGE_H,
+            width,
+            FIELD_GAUGE_H,
+        );
+        fill(canvas, bar, area, tier_color(chain.mul(), self.steps));
+    }
+
+    /// A change of tier over the ship: a gold `X3` rising, or a red `X2`
+    /// sinking, for `CALLOUT_STEPS`.
+    fn draw_callout(&self, canvas: &mut Canvas, layout: &Layout) {
+        let Some(callout) = self.callout else {
+            return;
+        };
+        let age = self.steps.saturating_sub(callout.step);
+        if age >= CALLOUT_STEPS || self.phase != Phase::Playing && self.phase != Phase::Paused {
+            return;
+        }
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas(self.field.ship.pos());
+        let y = y - CALLOUT_ABOVE;
+        let (color, y) = if callout.up {
+            (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
+        } else {
+            (RED, y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32)
+        };
+        let text = format!("X{}", callout.mul);
+        outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
+    }
+
     /// Small gold ticks on both edges of the field mark `QUICK_LINE`:
     /// above it, kills can be QUICK.
     fn draw_quick_line(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -1108,58 +1180,123 @@ impl Game {
         }
     }
 
-    /// The game over screen: the score and the best, how far the run
-    /// got, its best chain, and how to fly again.
-    fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
-        let middle = area.x + area.w / 2;
-        let field = &self.field;
-        let big = [
+    /// The game over screen's big lines: GAME OVER, the score, and the
+    /// best (or NEW BEST!).
+    pub(crate) fn summary_big(&self) -> [(String, Rgb); 3] {
+        [
             ("GAME OVER".to_string(), GOLD),
-            (format!("SCORE {}", field.score), WHITE),
+            (format!("SCORE {}", self.field.score), WHITE),
             if self.new_best {
                 ("NEW BEST!".to_string(), GREEN)
             } else {
                 (format!("BEST {}", self.best), DIM)
             },
-        ];
-        let small = self.summary_lines();
-        let height = 20 + big.len() as i32 * 24 + small.len() as i32 * 12 + 18;
-        let rect = Rect::new(area.x + 16, area.y + 104 - height / 2, area.w - 32, height);
+        ]
+    }
+
+    /// The game over box on the field `area`: the big lines, the small
+    /// ones, room for the HEAT chip once a heat is open, and the call to
+    /// fly again; centred on the field.
+    pub fn summary_rect(&self, area: Rect) -> Rect {
+        let small = self.summary_lines().len() as i32;
+        let chip = if self.progress.heat >= 1 {
+            SUMMARY_CHIP_ROW
+        } else {
+            0
+        };
+        let height = 20 + 3 * 24 + small * 12 + chip + 18;
+        Rect::new(
+            area.x + 16,
+            area.y + (area.h - height) / 2,
+            area.w - 32,
+            height,
+        )
+    }
+
+    /// The HEAT chip in the game over box, above the call to fly again.
+    pub fn summary_chip(&self, area: Rect) -> Rect {
+        let rect = self.summary_rect(area);
+        let (w, h) = (SUMMARY_CHIP.0, SUMMARY_CHIP.1);
+        Rect::new(
+            rect.x + (rect.w - w) / 2,
+            rect.y + rect.h - 18 - h - 4,
+            w,
+            h,
+        )
+    }
+
+    /// The game over screen: the score against the best, how far the run
+    /// got, every medal it earned, the medal it came nearest to, the HEAT
+    /// to fly at next, and how to fly again.
+    fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
+        let middle = area.x + area.w / 2;
+        let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
         let mut y = rect.y + 22;
-        for (text, color) in &big {
+        for (text, color) in &self.summary_big() {
             centered(canvas, text, (middle, y), *color, 2);
             y += 24;
         }
-        for (text, color) in &small {
+        for (text, color) in &self.summary_lines() {
             centered(canvas, text, (middle, y), *color, 1);
             y += 12;
         }
+        if self.heat_offered() {
+            let chip = self.summary_chip(area);
+            draw_box(canvas, chip, None);
+            let text = format!("< HEAT {} >", self.heat);
+            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            centered(canvas, &text, center(chip), color, 1);
+            if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
+                let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
+                label(canvas, "NEW", at, GREEN, 1);
+            }
+        }
         if (self.steps / 30) % 3 != 2 {
-            centered(canvas, "TAP TO FLY AGAIN", (middle, y + 6), WHITE, 1);
+            let y = rect.y + rect.h - 12;
+            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 1);
         }
     }
 
-    /// The game over screen's small lines: where the run got and its
-    /// best chain.
+    /// The game over screen's small lines: the heat, the gap to the best
+    /// (or the margin of a new one), where the run got and its chain,
+    /// every medal it earned (three, then how many more), and the medal
+    /// it came nearest to with the pilot's number for it.
     pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
         let field = &self.field;
-        let mut lines = vec![
-            (format!("REACHED {}-{}", field.lap, field.stage), WHITE),
-            (format!("BEST CHAIN {}", field.chain.best), WHITE),
-        ];
+        let mut lines = Vec::new();
         if field.heat > 0 {
-            lines.insert(0, (format!("HEAT {}", field.heat), master::SALMON));
+            lines.push((format!("HEAT {}", field.heat), master::SALMON));
         }
-        if let Some((_, medal)) = MEDALS
+        if self.new_best && self.old_best > 0 {
+            let margin = field.score - self.old_best;
+            lines.push((format!("BEST BEATEN BY {margin}"), GREEN));
+        } else if !self.new_best && self.best > 0 {
+            let gap = self.best.saturating_sub(field.score);
+            lines.push((format!("{gap} TO BEAT YOUR BEST"), GOLD));
+        }
+        let reached = format!("REACHED {}-{}", field.lap, field.stage);
+        lines.push((format!("{reached}   CHAIN {}", field.chain.best), WHITE));
+        let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()
-            .find(|(i, _)| self.run_medals & (1 << i) != 0)
-        {
-            lines.push((format!("NEW MEDAL: {}", medal.name), GOLD));
+            .filter(|(i, _)| self.run_medals & (1 << i) != 0)
+            .map(|(_, medal)| medal)
+            .collect();
+        for medal in earned.iter().take(SUMMARY_MEDALS) {
+            lines.push((format!("MEDAL: {}", medal.name), GOLD));
         }
-        if let Some(medal) = self.next_medal() {
+        match earned.len().saturating_sub(SUMMARY_MEDALS) {
+            0 => {}
+            1 => lines.push(("+1 MORE MEDAL".to_string(), GOLD)),
+            more => lines.push((format!("+{more} MORE MEDALS"), GOLD)),
+        }
+        if let Some((medal, number)) = medals::nearest(&self.facts, self.progress.medals) {
             lines.push((format!("NEXT: {}", medal.hint), master::SKY));
+            if let Some((you, of)) = number {
+                let unit = if medal.name == "FAST BOSS" { " S" } else { "" };
+                lines.push((format!("YOU: {you}{unit} OF {of}{unit}"), master::SKY));
+            }
         }
         lines
     }

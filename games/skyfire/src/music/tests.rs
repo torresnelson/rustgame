@@ -1,8 +1,5 @@
 use super::*;
-
-/// The names the game asks for (A's `game::MUSIC_NAMES` in round two; M4
-/// swaps this copy for it).
-const MUSIC_NAMES: [&str; 7] = ["title", "stage", "boss", "clear", "over", "best", "victory"];
+use crate::game::MUSIC_NAMES;
 
 fn rate() -> f32 {
     sfx::SAMPLE_RATE as f32

@@ -304,7 +304,8 @@ pub const FINAL_HP_MUL: (u32, u32) = (3, 2);
 /// `BOSS_TIME_STEPS` (30 s), in hundreds.
 pub const BOSS_TIME_POINTS: u32 = 5_000;
 pub const BOSS_TIME_STEPS: u32 = 1_800;
-/// A boss not downed this many steps (50 s) after it arrives escapes:
+/// A boss not downed this many steps (50 s) after it arrives escapes
+/// (sooner from `FUSE_LAP`, see [`Field::boss_timeout`]):
 /// no points, no time bonus, no scrap, one pod. The hardest boss falls to
 /// the plain gun in 24 s, under half of it.
 pub const BOSS_TIMEOUT: u32 = 3_000;
@@ -320,6 +321,31 @@ pub const BOSS_LEAVE_SPEED: f32 = 1.2;
 pub const NO_MISS_POINTS: u32 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
 pub const NO_BOMB_POINTS: u32 = 500;
+
+/// Lap twists: each lap past the second adds one rule and keeps those
+/// before. From `REVENGE_LAP`, a shot-down air enemy (not a turret, a
+/// freighter, a minion or the boss, nor in a bomb) fires one aimed
+/// bullet as it dies, at the danger's bullet speed (at most
+/// `REVENGE_SPEED_MAX`), unless it dies within `SAFE_FIRE_DISTANCE` of
+/// the ship (point-blank kills stay the brave answer) or `REVENGE_MAX`
+/// such bullets are flying: a wiped vee sends a volley to sidestep,
+/// never a wall. From 64 px at 2.8 px a step it takes 23 steps to
+/// arrive, over `REACTION_STEPS`.
+pub const REVENGE_LAP: u32 = 3;
+pub const REVENGE_SPEED_MAX: f32 = 2.8;
+pub const REVENGE_MAX: usize = 6;
+/// From `TIDE_LAP`, waves are led by elites far more often: promotion's
+/// chance is at least `TIDE_ELITE_CHANCE`, and a sector may bring
+/// `TIDE_ELITES_EXTRA` more elites.
+pub const TIDE_LAP: u32 = 4;
+pub const TIDE_ELITE_CHANCE: f32 = 0.4;
+pub const TIDE_ELITES_EXTRA: usize = 2;
+/// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
+/// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
+/// ship (360 hits) falls to the plain gun in 36 s.
+pub const FUSE_LAP: u32 = 5;
+pub const FUSE_STEP: u32 = 300;
+pub const FUSE_FLOOR: u32 = 2_400;
 
 /// Winning a lap scores this, plus this much per ship left, times the
 /// lap.
@@ -935,6 +961,8 @@ pub struct Bullet {
     /// A mine's steps left (`None` for a bullet, which lasts until it
     /// leaves the field).
     pub ttl: Option<u32>,
+    /// Fired by a dying enemy ([`REVENGE_LAP`]).
+    pub revenge: bool,
 }
 
 /// A falling item.
@@ -1619,13 +1647,27 @@ impl Field {
         }
     }
 
-    /// The most elites a sector may bring.
+    /// The most elites a sector may bring (more in the elite tide).
     fn elites_cap(&self) -> usize {
-        if self.node == Node::Nest {
+        let cap = if self.node == Node::Nest {
             stages::NEST_ELITES_MAX
         } else {
             stages::elites_max(self.base())
+        };
+        if self.lap >= TIDE_LAP {
+            cap + TIDE_ELITES_EXTRA
+        } else {
+            cap
         }
+    }
+
+    /// Steps a boss (not the final) stays before it escapes: shorter
+    /// each lap from `FUSE_LAP`, down to `FUSE_FLOOR`.
+    pub fn boss_timeout(&self) -> u32 {
+        let laps = (self.lap + 1).saturating_sub(FUSE_LAP);
+        BOSS_TIMEOUT
+            .saturating_sub(FUSE_STEP * laps)
+            .max(FUSE_FLOOR.min(BOSS_TIMEOUT))
     }
 
     /// An elite to lead a wave the script left plain: rolled
@@ -1633,7 +1675,10 @@ impl Field {
     /// with the danger over the base, within the sector's elites.
     fn promotion(&self) -> Option<Elite> {
         let over = self.difficulty().saturating_sub(self.base());
-        let chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
+        let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
+        if self.lap >= TIDE_LAP {
+            chance = chance.max(TIDE_ELITE_CHANCE);
+        }
         if chance <= 0.0 || self.sector_elites >= self.elites_cap() {
             return None;
         }
@@ -2391,6 +2436,7 @@ impl Field {
             vx: speed * angle.sin(),
             vy: speed * angle.cos(),
             ttl: None,
+            revenge: false,
         });
     }
 
@@ -2456,6 +2502,7 @@ impl Field {
                             vx: 0.0,
                             vy: SCROLL_SPEED,
                             ttl: Some(MINE_STEPS),
+                            revenge: false,
                         });
                     }
                 }
@@ -2515,7 +2562,7 @@ impl Field {
             self.boss = Some(boss);
             return Event::Nothing;
         }
-        if !self.is_final() && boss.sway >= BOSS_TIMEOUT {
+        if !self.is_final() && boss.sway >= self.boss_timeout() {
             boss.leaving = true;
             self.boss = Some(boss);
             self.sound(Sound::BossEscaped, from);
@@ -2854,6 +2901,7 @@ impl Field {
             quick,
         });
         let at = (enemy.x, enemy.y);
+        self.revenge(&enemy);
         if let Some(item) = enemy.carries {
             self.drops.push(Drop {
                 item,
@@ -2891,6 +2939,34 @@ impl Field {
         };
         self.sound(blast, from);
         true
+    }
+
+    /// From `REVENGE_LAP`, a dying air enemy fires one aimed bullet,
+    /// within the rules of [`REVENGE_LAP`].
+    fn revenge(&mut self, enemy: &Enemy) {
+        let air = !enemy.kind.on_ground() && enemy.kind != Kind::Freighter;
+        let flying = self.bullets.iter().filter(|b| b.revenge).count();
+        let from = (enemy.x, enemy.y);
+        if self.lap < REVENGE_LAP
+            || !air
+            || enemy.minion
+            || flying >= REVENGE_MAX
+            || !self.may_fire(from)
+        {
+            return;
+        }
+        let speed =
+            (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX);
+        let (x, y) = self.aim_point();
+        let angle = (x - from.0).atan2(y - from.1);
+        self.bullets.push(Bullet {
+            x: from.0,
+            y: from.1,
+            vx: speed * angle.sin(),
+            vy: speed * angle.cos(),
+            ttl: None,
+            revenge: true,
+        });
     }
 
     /// Whether shooting `enemy` down now is a quick kill: young, the

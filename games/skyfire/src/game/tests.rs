@@ -8,6 +8,7 @@ use crate::sprites::{
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
+use sandbox_ui::audio::{Music, Track};
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::paint::overlaps;
 use sandbox_ui::pixel::palette::is_master;
@@ -110,6 +111,7 @@ fn shoot_ship(game: &mut Game) -> Outcome {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game.step(NOTHING)
 }
@@ -218,6 +220,7 @@ fn the_bomb_key_and_button_drop_bombs() {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     key(&mut game, Key::Bomb);
     game.step(NOTHING);
@@ -302,11 +305,10 @@ fn a_lost_ship_shows_a_banner_and_the_last_one_ends_the_game() {
     assert_eq!(shoot_ship(&mut game), Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
     assert_eq!((game.best, game.new_best), (900, true));
+    // The game over jingle, and no crash under it.
     let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"over") && !sounds.contains(&"playerhit"),
-        "{sounds:?}"
-    );
+    assert!(!sounds.contains(&"playerhit"), "{sounds:?}");
+    assert_eq!(game.take_jingles(), [JINGLE_OVER]);
 }
 
 #[test]
@@ -467,7 +469,7 @@ fn a_tap_on_a_card_picks_it() {
 fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     let mut game = won();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
-    assert!(game.take_sounds().contains(&"victory"));
+    assert!(game.jingles.contains(&JINGLE_VICTORY));
     assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
     let mut outcomes = Vec::new();
@@ -480,7 +482,6 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some("LAP 2 SECTOR 1")
     );
-    assert!(game.take_sounds().contains(&"lap"));
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -927,6 +928,7 @@ fn busy(game: &mut Game) {
         vx: 0.0,
         vy: 0.0,
         ttl: Some(MINE_STEPS),
+        revenge: false,
     });
     for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
         .into_iter()
@@ -1004,6 +1006,7 @@ fn every_screen_draws_in_both_layouts() {
             vx: 0.0,
             vy: 1.0,
             ttl: None,
+            revenge: false,
         });
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
@@ -1220,6 +1223,7 @@ fn nothing_on_the_field_draws_outside_it() {
             vx: 0.0,
             vy: 0.0,
             ttl: None,
+            revenge: false,
         });
         let mut full = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut full, &layout);
@@ -1261,7 +1265,6 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Scrap,
         Sound::Route,
         Sound::Pick,
-        Sound::Victory,
         Sound::ChainUp(2),
         Sound::ChainUp(3),
         Sound::ChainUp(4),
@@ -1271,10 +1274,13 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::DangerUp,
         Sound::BossEscaped,
     ];
-    let played = table.map(sound_name);
-    for name in played.iter().chain(&[
-        "over", "start", "pause", "resume", "tally", "best", "lap", "medal",
-    ]) {
+    let played = table.map(|sound| sound_name(sound).unwrap());
+    // The victory jingle plays instead of an effect.
+    assert_eq!(sound_name(Sound::Victory), None);
+    for name in played
+        .iter()
+        .chain(&["start", "pause", "resume", "tally", "medal"])
+    {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -1397,6 +1403,7 @@ fn chained() -> Game {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game
 }
@@ -1472,6 +1479,44 @@ fn screenshots() {
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
         shot(&chained(), "chain");
+        let short = over_with(6, 412_300, 498_650);
+        shot(&short, "over-short");
+        let mut beaten = over_with(6, 510_950, 498_650);
+        beaten.facts.best_chain = 41;
+        beaten.field.chain.best = 41;
+        // A chain of 41 earned CHAIN 25 on the way.
+        beaten.progress.medals = 1;
+        shot(&beaten, "over-best");
+        let mut medals = over_with(6, 412_300, 498_650);
+        medals.run_medals = 0b0001_1101;
+        medals.progress.medals = 0b0001_1101;
+        medals.progress.heat = 1;
+        medals.heat_before = 0;
+        medals.field.chain.best = 41;
+        medals.facts = RunFacts {
+            best_chain: 41,
+            run_sector: 6,
+            lap: 1,
+            ..RunFacts::default()
+        };
+        medals.steps += RESTART_STEPS;
+        shot(&medals, "over-medals");
+        for (mul, links) in [(1, 3), (2, 12), (3, 27), (4, 52)] {
+            let mut chain = playing();
+            chain.banner = None;
+            chain.field.chain.links = links;
+            chain.field.chain.gauge = 50;
+            shot(&chain, &format!("chain-x{mul}"));
+        }
+        for (mul, up) in [(3, true), (2, false)] {
+            let mut called = playing();
+            called.banner = None;
+            called.steps = 100;
+            called.field.chain.links = if up { 20 } else { 8 };
+            called.field.chain.gauge = 60;
+            called.callout = Some(Callout { mul, up, step: 90 });
+            shot(&called, if up { "callout-up" } else { "callout-down" });
+        }
         let mut high = playing();
         high.banner = None;
         high.field.ship.y = skyfire_core::QUICK_LINE - 10.0;
@@ -2031,12 +2076,12 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     game.field.score = 501;
     assert_eq!(game.step(NOTHING), Outcome::Save);
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("NEW BEST"));
-    assert!(game.take_sounds().contains(&"best"));
+    assert_eq!(game.take_jingles(), [JINGLE_BEST]);
     assert_eq!((game.best, game.new_best), (501, true));
     // Once only, but the best follows the score from then on.
     game.field.score = 900;
     assert_eq!(game.step(NOTHING), Outcome::Continue);
-    assert!(!game.take_sounds().contains(&"best"));
+    assert!(game.take_jingles().is_empty());
     assert_eq!(game.best, 900);
     let saves = game.saves();
     assert!(saves.contains(&(STORAGE_KEY.to_string(), "900".to_string())));
@@ -2126,8 +2171,13 @@ fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(lines.contains(&"REACHED 1-5".to_string()), "{lines:?}");
-    assert!(lines.contains(&"BEST CHAIN 27".to_string()));
+    assert!(
+        lines.contains(&"REACHED 1-5   CHAIN 27".to_string()),
+        "{lines:?}"
+    );
+    // Five sectors of eight is nearer VICTORY than 27 links are CHAIN 60.
+    assert!(lines.contains(&"NEXT: WIN THE FINAL".to_string()));
+    assert!(lines.contains(&"YOU: 5 OF 8".to_string()));
     for layout in [landscape(), portrait()] {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
@@ -2494,15 +2544,12 @@ fn a_medal_is_announced_once() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(
-        lines.contains(&"NEW MEDAL: CHAIN 25".to_string()),
-        "{lines:?}"
-    );
+    assert!(lines.contains(&"MEDAL: CHAIN 25".to_string()), "{lines:?}");
     assert!(
         lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
         "{lines:?}"
     );
-    assert!(lines.len() <= 5);
+    assert!(lines.contains(&"YOU: 30 OF 60".to_string()), "{lines:?}");
     // A medal earned before is not new.
     let mut again = playing();
     again.progress.medals = medal("CHAIN 25");
@@ -2721,6 +2768,97 @@ fn lap_two_starts_the_stage_at_level_two() {
     assert_eq!(game.music().level, LAP_LEVEL_MIN);
 }
 
+/// Skyfire's music, rendered once for all the tests.
+fn skyfire_music() -> Music {
+    static TRACKS: std::sync::OnceLock<Vec<Track>> = std::sync::OnceLock::new();
+    Music::new(TRACKS.get_or_init(crate::music::tracks).clone())
+}
+
+/// One frame of `game` cued to `music`, with the frame's effects.
+fn frame(game: &mut Game, music: &mut Music) {
+    let sounds = game.take_sounds();
+    game.cue_music(music, &sounds);
+}
+
+#[test]
+fn the_music_plays_what_the_game_cues() {
+    let mut music = skyfire_music();
+    // The ready screen: the title.
+    frame(&mut game(), &mut music);
+    assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
+    // A fight: the stage, at the level of the sector's peak danger.
+    for (stage, heat, level) in [(1, 0, 1), (5, 0, 2), (5, 3, 3), (1, 0, 1)] {
+        let mut game = in_waves(stage, heat);
+        frame(&mut game, &mut music);
+        assert_eq!(
+            music.playing(),
+            Some((SONG_STAGE, level)),
+            "stage {stage} heat {heat}"
+        );
+    }
+    // The boss brings its theme; the breathers are quiet.
+    let mut game = in_waves(2, 0);
+    game.field.leg = Leg::Boss;
+    frame(&mut game, &mut music);
+    assert_eq!(music.playing(), Some((SONG_BOSS, 1)));
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+        game.field.leg = leg;
+        frame(&mut game, &mut music);
+        assert_eq!(music.playing(), None, "{leg:?}");
+        game.field.leg = Leg::Boss;
+        frame(&mut game, &mut music);
+    }
+    // The last ship: the game over jingle over silence, then the title.
+    let mut game = playing();
+    frame(&mut game, &mut music);
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    frame(&mut game, &mut music);
+    assert_eq!(music.jingle_playing(), Some(JINGLE_OVER));
+    assert_eq!(music.playing(), None);
+    for _ in 1..OVER_JINGLE_STEPS {
+        game.step(NOTHING);
+        frame(&mut game, &mut music);
+        assert_eq!(music.playing(), None);
+    }
+    game.step(NOTHING);
+    frame(&mut game, &mut music);
+    assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
+}
+
+#[test]
+fn the_sound_switch_mutes_the_music_too() {
+    let mut music = skyfire_music();
+    let mut game = playing();
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+    key(&mut game, Key::Sound);
+    assert!(!game.sound_on);
+    frame(&mut game, &mut music);
+    assert!(music.muted);
+    // A jingle due while muted is dropped, not kept for later.
+    game.jingles.push(JINGLE_BEST);
+    frame(&mut game, &mut music);
+    assert_eq!(music.jingle_playing(), None);
+    key(&mut game, Key::Sound);
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+    assert_eq!(music.jingle_playing(), None);
+}
+
+#[test]
+fn the_jingles_of_one_frame_play_in_order() {
+    // Each jingle replaces the one before: the last due is the one heard.
+    for order in [[JINGLE_CLEAR, JINGLE_BEST], [JINGLE_BEST, JINGLE_CLEAR]] {
+        let mut music = skyfire_music();
+        let mut game = playing();
+        game.jingles.extend(order);
+        frame(&mut game, &mut music);
+        assert_eq!(music.jingle_playing(), Some(order[1]));
+        assert!(game.take_jingles().is_empty());
+    }
+}
+
 #[test]
 fn every_music_name_is_distinct() {
     for (i, a) in MUSIC_NAMES.iter().enumerate() {
@@ -2790,6 +2928,20 @@ fn lap_two_announces_the_bosses_second_form() {
     );
     assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
     assert_eq!(lap_banner(1), None);
+    let banners: Vec<_> = (1..=8).map(lap_banner).collect();
+    assert_eq!(
+        banners,
+        [
+            None,
+            Some("BOSSES MK II"),
+            Some("REVENGE FIRE"),
+            Some("ELITE TIDE"),
+            Some("SHORT FUSE"),
+            Some("SHORT FUSE"),
+            None,
+            None
+        ]
+    );
     for lap in 2..=8 {
         if let Some(text) = lap_banner(lap) {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
@@ -2828,5 +2980,334 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
             "{kind:?}"
         );
         assert_ne!(first, second, "{kind:?}");
+    }
+}
+
+// The multiplier where the eyes are.
+
+use sandbox_ui::widgets::{DIM, GOLD};
+
+#[test]
+fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
+    for layout in [landscape(), portrait()] {
+        let rect = layout
+            .stat_boxes
+            .iter()
+            .find(|(name, _)| *name == "CHAIN")
+            .unwrap()
+            .1;
+        // A box's title is cut into its top edge, 3 px above it.
+        let reach = Rect::new(rect.x, rect.y - 3, rect.w, rect.h + 3);
+        for (links, steps) in [(9_999, 0), (9_999, TOP_TIER_FLASH), (45, 3), (0, 0)] {
+            let mut game = playing();
+            game.field.chain.links = links;
+            game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+            game.steps = steps;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let mut bare = Canvas::new(layout.size.0, layout.size.1);
+            game.field.chain.links = 0;
+            game.draw(&mut bare, &layout);
+            let field = layout.field_rect();
+            for y in 0..layout.size.1 {
+                for x in 0..layout.size.0 {
+                    if !contains(reach, (x, y)) && !contains(field, (x, y)) {
+                        assert_eq!(canvas.get(x, y), bare.get(x, y), "({x}, {y}) {links}");
+                    }
+                }
+            }
+        }
+    }
+    // Upright, the multiplier is at scale 2 and the strip holds it.
+    let layout = portrait();
+    let strip = layout
+        .stat_boxes
+        .iter()
+        .find(|(n, _)| *n == "CHAIN")
+        .unwrap()
+        .1;
+    assert!(pixelfont::text_size("X4", 2).1 < strip.h);
+    // The tier colours.
+    let colours: Vec<Rgb> = (1..=3).map(|m| draw::tier_color(m, 0)).collect();
+    assert_eq!(colours, [DIM, sandbox_ui::pixel::palette::GREEN, GOLD]);
+    assert_ne!(draw::tier_color(4, 0), draw::tier_color(4, TOP_TIER_FLASH));
+}
+
+#[test]
+fn the_tier_callout_shows_on_a_tier_change_and_fades() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.links = 7;
+    game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+    game.field.ship.y = 250.0;
+    game.field.spawn(Wave::Vee { x: 120.0, arm: 0 }, None);
+    let dart = game.field.enemies[0];
+    game.field.shots.push(skyfire_core::Shot::fired(
+        &skyfire_core::Stats::default(),
+        (dart.x, dart.y + 4.0),
+        0.0,
+    ));
+    game.step(NOTHING);
+    let callout = game.callout.expect("a callout");
+    assert_eq!((callout.mul, callout.up), (2, true));
+    // Drawn over the ship while it lasts, then gone.
+    let layout = landscape();
+    let gold_above = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = layout.to_canvas(game.field.ship.pos());
+        (y - 40..y - 8).any(|py| (x - 12..x + 12).any(|px| canvas.get(px, py) == Some(GOLD)))
+    };
+    assert!(gold_above(&game));
+    for _ in 0..CALLOUT_STEPS {
+        game.step(NOTHING);
+    }
+    assert!(!gold_above(&game));
+    // A drop calls out the lower tier.
+    game.field.chain.links = 25;
+    game.field.chain.gauge = 1;
+    game.field.leg = Leg::Boss;
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    game.field.ship.invulnerable = u32::MAX;
+    game.step(NOTHING);
+    let callout = game.callout.unwrap();
+    assert_eq!((callout.mul, callout.up), (2, false));
+}
+
+#[test]
+fn the_field_gauge_draws_only_inside_the_field() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.banner = None;
+        let mut bare = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut bare, &layout);
+        game.field.chain.links = 25;
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let area = layout.field_rect();
+        let chain = layout
+            .stat_boxes
+            .iter()
+            .find(|(n, _)| *n == "CHAIN")
+            .unwrap()
+            .1;
+        let reach = Rect::new(chain.x, chain.y - 3, chain.w, chain.h + 3);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if !contains(area, (x, y)) && !contains(reach, (x, y)) {
+                    assert_eq!(canvas.get(x, y), bare.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+        // A full gauge spans the field's bottom rows, in the tier colour.
+        let bottom = area.y + area.h - 1;
+        for x in [area.x, area.x + area.w / 2, area.x + area.w - 1] {
+            assert_eq!(canvas.get(x, bottom), Some(GOLD), "x {x}");
+        }
+        // Half a gauge, half the width.
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS / 2;
+        let mut half = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut half, &layout);
+        assert_eq!(half.get(area.x + area.w / 4, bottom), Some(GOLD));
+        assert_ne!(half.get(area.x + area.w * 3 / 4, bottom), Some(GOLD));
+    }
+}
+
+// The game over screen.
+
+/// A game over at sector `stage` with `score`, the best `best` before
+/// the run.
+fn over_with(stage: u32, score: u32, best: u32) -> Game {
+    let mut game = Game::new(false, 1, best);
+    key(&mut game, Key::Start);
+    game.field.leg = Leg::Boss;
+    game.field.stage = stage;
+    game.field.score = score;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    game
+}
+
+fn lines_of(game: &Game) -> Vec<String> {
+    game.summary_lines().into_iter().map(|l| l.0).collect()
+}
+
+#[test]
+fn the_summary_shows_the_gap_to_the_best_or_the_margin_of_a_new_best() {
+    let short = over_with(3, 412_300, 498_650);
+    assert!(lines_of(&short).contains(&"86350 TO BEAT YOUR BEST".to_string()));
+    let beaten = over_with(3, 510_950, 498_650);
+    assert!(beaten.new_best);
+    assert!(lines_of(&beaten).contains(&"BEST BEATEN BY 12300".to_string()));
+    // No best yet: no gap line at all.
+    let first = over_with(3, 1_000, 0);
+    let lines = lines_of(&first);
+    assert!(lines.iter().all(|l| !l.contains("BEST")), "{lines:?}");
+}
+
+#[test]
+fn the_summary_lists_every_medal_the_run_earned() {
+    let mut game = playing();
+    game.field.lives = 1;
+    game.run_medals = 0b0000_0011;
+    shoot_ship(&mut game);
+    let lines = lines_of(&game);
+    for name in ["MEDAL: CHAIN 25", "MEDAL: CHAIN 60"] {
+        assert!(lines.contains(&name.to_string()), "{lines:?}");
+    }
+    // Three at most, then how many more.
+    game.run_medals = 0b0011_1101;
+    let lines = lines_of(&game);
+    let medals: Vec<&String> = lines.iter().filter(|l| l.starts_with("MEDAL:")).collect();
+    assert_eq!(
+        medals,
+        ["MEDAL: CHAIN 25", "MEDAL: CLEAN SECTOR", "MEDAL: FAST BOSS"]
+    );
+    assert!(lines.contains(&"+2 MORE MEDALS".to_string()), "{lines:?}");
+}
+
+#[test]
+fn the_nearest_medal_is_the_closest_not_the_first() {
+    // A chain of 55 and no clear: CHAIN 60, not CLEAN SECTOR (first in
+    // the list) nor VICTORY (one sector of eight).
+    let facts = RunFacts {
+        best_chain: 55,
+        run_sector: 1,
+        lap: 1,
+        ..RunFacts::default()
+    };
+    let have = 1; // CHAIN 25
+    let (medal, number) = medals::nearest(&facts, have).unwrap();
+    assert_eq!((medal.name, number), ("CHAIN 60", Some((55, 60))));
+    // On the screen.
+    let mut game = playing();
+    game.progress.medals = have;
+    game.field.chain.best = 55;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let lines = lines_of(&game);
+    assert!(
+        lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"YOU: 55 OF 60".to_string()), "{lines:?}");
+    // A fast boss nearly made: its seconds against fifteen.
+    let facts = RunFacts {
+        fastest_boss: Some(16 * 60),
+        run_sector: 2,
+        lap: 1,
+        ..RunFacts::default()
+    };
+    let have = !(1 << 3);
+    let (medal, number) = medals::nearest(&facts, have).unwrap();
+    assert_eq!((medal.name, number), ("FAST BOSS", Some((16, 15))));
+    // Ties go in list order; everything earned leaves none.
+    assert_eq!(
+        medals::nearest(&RunFacts::default(), 0).unwrap().0.name,
+        "NEST RAIDER"
+    );
+    assert!(medals::nearest(&facts, u32::MAX).is_none());
+}
+
+#[test]
+fn a_tap_on_the_heat_chip_picks_and_a_tap_elsewhere_flies() {
+    for layout in [landscape(), portrait()] {
+        let mut game = over_with(3, 1_000, 500);
+        game.progress.heat = 2;
+        // Not before taps fly again.
+        assert!(!game.heat_offered());
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        assert!(game.heat_offered());
+        let chip = game.heat_chip_at(&layout);
+        let summary = game.summary_rect(layout.field_rect());
+        assert!(
+            contains(summary, (chip.x, chip.y)),
+            "the chip sits in the box"
+        );
+        press(&mut game, &layout, FINGER, center(chip));
+        assert_eq!((game.phase, game.heat), (Phase::Over, 1));
+        // The run's numbers stay up.
+        assert_eq!(game.field.score, 1_000);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        key(&mut game, Key::Right);
+        assert_eq!(game.heat, 2);
+        key(&mut game, Key::Left);
+        assert_eq!(game.heat, 1);
+        // A tap elsewhere flies again, at the heat picked.
+        let elsewhere = layout.to_canvas((120.0, 20.0));
+        press(&mut game, &layout, FINGER, elsewhere);
+        assert_eq!(game.phase, Phase::Playing);
+        assert_eq!(game.field.heat, 1);
+        assert_eq!(game.progress.pick, 1);
+    }
+    // The run's best stays its heat's; the picked heat's comes in.
+    let mut game = over_with(3, 9_000, 500);
+    game.progress.heat = 1;
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Right);
+    assert!(
+        game.saves()
+            .contains(&(STORAGE_KEY.to_string(), "9000".to_string()))
+    );
+    key(&mut game, Key::Fire);
+    assert_eq!((game.field.heat, game.best), (1, 0));
+    key(&mut game, Key::Left);
+    game.field.lives = 1;
+    game.field.leg = Leg::Boss;
+    shoot_ship(&mut game);
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Fire);
+    assert_eq!((game.field.heat, game.best), (0, 9_000));
+}
+
+#[test]
+fn the_summary_fits_the_field_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let mut game = over_with(8, 123_456_789, 987_654_321);
+        game.field.heat = 3;
+        game.field.lap = 12;
+        game.field.chain.best = 9_999;
+        game.progress.heat = 3;
+        game.heat = 3;
+        game.run_medals = 0b1111_1111;
+        game.heat_before = 1;
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        let lines = lines_of(&game);
+        assert!(lines.len() <= 10, "{lines:?}");
+        let area = layout.field_rect();
+        let rect = game.summary_rect(area);
+        assert!(
+            rect.y >= area.y && rect.y + rect.h <= area.y + area.h,
+            "{rect:?}"
+        );
+        for (text, scale) in lines
+            .iter()
+            .map(|l| (l.as_str(), 1))
+            .chain(game.summary_big().iter().map(|l| (l.0.as_str(), 2)))
+        {
+            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+            let width = pixelfont::text_size(text, scale).0;
+            assert!(width <= rect.w - 8, "{text}: {width} in {}", rect.w);
+        }
+        let chip = game.summary_chip(area);
+        assert!(contains(rect, (chip.x, chip.y)) && contains(rect, (chip.x + chip.w + 24, chip.y)));
+        // NEW beside the chip stays in the box too.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        // The heat chip and the last small line do not overlap.
+        let last_line_y = rect.y + 22 + 3 * 24 + (lines.len() as i32 - 1) * 12;
+        assert!(last_line_y + 4 < chip.y, "{last_line_y} {chip:?}");
     }
 }
