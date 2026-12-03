@@ -959,10 +959,14 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn game_page(template: &str, game: &Game) -> String {
+/// A game's page: its title, the wasm-bindgen output name and the built
+/// wasm's size in bytes. The loading bar counts the download against that
+/// size, because the server's `content-length` is the compressed size.
+fn game_page(template: &str, game: &Game, wasm_bytes: u64) -> String {
     template
         .replace("{{TITLE}}", &escape(game.title))
         .replace("{{NAME}}", OUTPUT_NAME)
+        .replace("{{WASM_BYTES}}", &wasm_bytes.to_string())
 }
 
 /// A game's shelf icon as inline SVG: one path per colour, made of the
@@ -1243,10 +1247,11 @@ fn package_game(
     if let Err(error) = run(&optimise_command(&wasm), root) {
         println!("skipping the wasm-opt size pass ({error})");
     }
-    fs::write(out_dir.join("index.html"), game_page(template, game)).map_err(|e| e.to_string())?;
     let size = fs::metadata(&wasm)
         .map_err(|error| error.to_string())?
         .len();
+    fs::write(out_dir.join("index.html"), game_page(template, game, size))
+        .map_err(|e| e.to_string())?;
     println!("{}: {:.1} MB wasm", game.path, size as f64 / 1e6);
     Ok(())
 }
