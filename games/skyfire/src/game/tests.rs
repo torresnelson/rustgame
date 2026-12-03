@@ -1263,6 +1263,8 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainUp(3),
         Sound::ChainUp(4),
         Sound::ChainBreak,
+        Sound::ChainDrop(1),
+        Sound::ChainDrop(3),
         Sound::DangerUp,
         Sound::BossEscaped,
     ];

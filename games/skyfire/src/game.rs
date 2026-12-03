@@ -140,6 +140,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
         Sound::ChainBreak => "chainbreak",
+        Sound::ChainDrop(_) => "chaindrop",
         Sound::DangerUp => "dangerup",
         Sound::BossEscaped => "escaped",
     }

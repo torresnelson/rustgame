@@ -18,8 +18,9 @@
 //! a dock with no enemies: treasure, a shop, a derelict, repairs), and
 //! the last is the final fight against the route's boss kind, whose fall
 //! wins the run.
-//! Kills build a chain ([`Chain`]) whose multiplier a hit or a bomb
-//! breaks; quick kills score double. A danger level (0 to
+//! Kills build a chain ([`Chain`]) whose gauge drains while the sector
+//! fights; an empty gauge, a shield hit or a bomb drops it a tier, a lost
+//! ship breaks it; quick kills score double. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -423,10 +424,18 @@ pub const MISSILE_HOMING: f32 = 0.08;
 pub const MISSILE_FAN: f32 = 0.25;
 
 /// The kill chain: each kill adds a link and fills the gauge to this
-/// many steps (1.5 s). The gauge drains only while an enemy is on screen
-/// or a boss is in the fight, so the lulls between waves (40 to 90
-/// steps) never break a chain.
-pub const CHAIN_STEPS: u32 = 90;
+/// many steps (1.25 s). The gauge drains whenever the sector fights: in
+/// its waves once its first enemy has come on screen, lulls between
+/// waves included (40 to 90 steps plus each block's spread), and in a
+/// boss fight; so keeping the multiplier means flying up to meet the
+/// next wave. (Probed: 90 left 69 percent of a hunter's kill points at
+/// x2 or more, 75 leaves 57, 60 cut its best chain to 18.)
+pub const CHAIN_STEPS: u32 = 75;
+/// An empty gauge, a shield hit or a bomb drops the chain one tier (to
+/// the floor of the tier below), refilling the gauge to this many steps
+/// (0.75 s) if links remain: a second chance, not a cascade. A lost
+/// ship breaks the whole chain.
+pub const CHAIN_DROP_GAUGE: u32 = 45;
 /// A chain this long scores x2, x3 and x4: growing gaps, so the top tier
 /// is earned (a fight sector has about 60 to 75 kills).
 pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
@@ -435,7 +444,7 @@ pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
 pub const CHAIN_MAX_MUL: u32 = 4;
 /// A boss's fall adds this many links.
 pub const CHAIN_BOSS_LINKS: u32 = 5;
-/// A chain at least this long sounds its break.
+/// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
 /// spawn) is worth `QUICK_MUL` times as much. A shot needs 18 to 37 steps
@@ -939,6 +948,15 @@ impl Chain {
         (1 + tiers).min(CHAIN_MAX_MUL)
     }
 
+    /// The links a drop of one tier leaves: the floor of the tier below
+    /// (x4 to 20, x3 to 8, x2 and x1 to none).
+    pub fn floor_below(&self) -> u32 {
+        match self.mul() {
+            0..=2 => 0,
+            mul => CHAIN_TIERS[mul as usize - 3],
+        }
+    }
+
     /// Add `links`, filling the gauge if `refill`.
     fn add(&mut self, links: u32, refill: bool) {
         self.links += links;
@@ -1149,8 +1167,10 @@ pub enum Sound {
     Victory,
     /// The chain reached a tier: its multiplier (2 to `CHAIN_MAX_MUL`).
     ChainUp(u32),
-    /// A chain of `CHAIN_BREAK_SOUND` or more broke.
+    /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
     ChainBreak,
+    /// The chain dropped a tier: its multiplier now (1 to 3).
+    ChainDrop(u32),
     /// The danger rose past its highest this sector.
     DangerUp,
     /// The boss got away.
@@ -1313,6 +1333,9 @@ pub struct Field {
     /// Hits the ship has taken, shielded or not (for tests and records).
     pub hits: u32,
     pub chain: Chain,
+    /// The sector's first enemy has come on screen: the chain's gauge
+    /// drains in its waves from now on.
+    engaged: bool,
     /// Steps of combat this run (waves, warnings and bosses with the ship
     /// in play), and this sector: they drive the danger's ramp.
     pub combat: u32,
@@ -1405,6 +1428,7 @@ impl Field {
             cooldown: 0,
             hits: 0,
             chain: Chain::default(),
+            engaged: false,
             combat: 0,
             sector_combat: 0,
             ease: 0,
@@ -1906,6 +1930,7 @@ impl Field {
             Vec::new()
         };
         self.sector_combat = 0;
+        self.engaged = false;
         self.sector_elites = 0;
         self.sector_losses = 0;
         self.sector_bombs = 0;
@@ -2538,8 +2563,9 @@ impl Field {
             let event = self.hurt_boss(BOMB_BOSS_DAMAGE, from);
             self.queued = self.queued.max(event);
         }
-        // Its kills score at the chain's multiplier, then it breaks.
-        self.break_chain(from);
+        // Its kills score at the chain's multiplier, then it drops a
+        // tier.
+        self.drop_tier(from);
         true
     }
 
@@ -2795,22 +2821,45 @@ impl Field {
         self.chain.gauge = 0;
     }
 
-    /// Whether the chain's gauge drains now: in a fight with an enemy on
-    /// screen or the boss in it.
-    fn chain_drains(&self) -> bool {
-        !self.safe()
-            && (self.enemies.iter().any(Enemy::on_screen)
-                || self.boss.is_some_and(|b| !b.entering()))
+    /// The chain drops one tier ([`Chain::floor_below`]), its gauge
+    /// refilled to `CHAIN_DROP_GAUGE` if links remain; a multiplier lost
+    /// sounds.
+    fn drop_tier(&mut self, from: usize) {
+        let mul = self.chain.mul();
+        self.chain.links = self.chain.floor_below();
+        self.chain.gauge = if self.chain.links > 0 {
+            CHAIN_DROP_GAUGE
+        } else {
+            0
+        };
+        if mul >= 2 {
+            self.sound(Sound::ChainDrop(self.chain.mul()), from);
+        }
     }
 
-    /// The chain's gauge drains a step; empty, the chain breaks.
+    /// Whether the chain's gauge drains now: in the sector's waves once
+    /// its first enemy has come on screen, and in a boss fight while the
+    /// boss is not coming down; never in the warning, the salvage, the
+    /// route, the jump, a dock or the victory.
+    fn chain_drains(&self) -> bool {
+        match self.leg {
+            Leg::Waves => self.engaged,
+            Leg::Boss => self.boss.is_some_and(|b| !b.entering()),
+            _ => false,
+        }
+    }
+
+    /// The chain's gauge drains a step; empty, the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
+        if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
+            self.engaged = true;
+        }
         if self.chain.links == 0 || !self.chain_drains() {
             return;
         }
         self.chain.gauge = self.chain.gauge.saturating_sub(1);
         if self.chain.gauge == 0 {
-            self.break_chain(from);
+            self.drop_tier(from);
         }
     }
 
@@ -3179,11 +3228,16 @@ impl Field {
         self.sound(Sound::PowerUp, from);
     }
 
-    /// The ship is hit: the shield takes it, or a life is lost. Reactive
-    /// plating sends out a pulse either way.
+    /// The ship is hit: the shield takes it (the chain drops a tier), or
+    /// a life is lost (the chain breaks). Reactive plating sends out a
+    /// pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
-        self.break_chain(from);
+        if self.ship.shield {
+            self.drop_tier(from);
+        } else {
+            self.break_chain(from);
+        }
         if self.stats.plating {
             self.pulse_at(self.ship.pos(), from);
         }

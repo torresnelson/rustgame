@@ -3386,69 +3386,191 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
     assert_eq!(field.chain.best, CHAIN_TIERS[2]);
 }
 
-#[test]
-fn the_gauge_does_not_drain_with_no_enemy_on_screen() {
-    let mut field = empty();
-    kill_dart(&mut field);
-    run(&mut field, NOTHING, 5 * CHAIN_STEPS);
-    assert_eq!((field.chain.links, field.chain.gauge), (1, CHAIN_STEPS));
-    // One waiting above the field does not count either.
-    field.enemies.push(parked(Kind::Turret, 60.0, -30.0));
-    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
-    assert_eq!(field.chain.gauge, CHAIN_STEPS);
-    // One on screen drains it, and empty it breaks.
-    field.enemies[0].y = 40.0;
-    field.enemies[0].origin.1 = 40.0;
-    run(&mut field, NOTHING, CHAIN_STEPS - 1);
-    assert_eq!((field.chain.links, field.chain.gauge), (1, 1));
+/// A field in sector 1's waves with nothing coming in (the script held
+/// back), the ship out of reach, a chain of `links` with a full gauge.
+fn chained(links: u32) -> Field {
+    let mut field = Field::new(4);
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    field.chain.links = links;
+    field.chain.best = links;
+    field.chain.gauge = CHAIN_STEPS;
+    field.take_sounds();
+    field
+}
+
+/// Bring a dart on screen and away again: the sector has met its first
+/// enemy.
+fn engage(field: &mut Field) {
+    field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
     field.step(NOTHING);
-    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
-    assert_eq!(field.chain.best, 1, "the best stays");
-    // Nothing drains on the route or at a dock.
-    let mut field = empty();
-    kill_dart(&mut field);
-    field.leg = Leg::Route(0);
-    field.enemies.push(parked(Kind::Turret, 60.0, 40.0));
-    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
-    assert_eq!(field.chain.links, 1);
+    field.enemies.clear();
+    field.chain.gauge = CHAIN_STEPS;
 }
 
 #[test]
-fn a_hit_a_shield_hit_or_a_bomb_breaks_the_chain() {
-    let long = |field: &mut Field| {
-        field.chain.links = CHAIN_TIERS[1];
-        field.chain.gauge = CHAIN_STEPS;
-        field.take_sounds();
-    };
+fn the_gauge_waits_for_the_sectors_first_enemy() {
+    let mut field = chained(5);
+    // Nothing on screen yet: the gauge holds, however long.
+    hold(&mut field, 5 * CHAIN_STEPS);
+    assert_eq!((field.chain.links, field.chain.gauge), (5, CHAIN_STEPS));
+    // One waiting above the field does not count.
+    field.enemies.push(parked(Kind::Turret, 60.0, -30.0));
+    hold(&mut field, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    // The first on screen starts the drain.
+    field.enemies[0].y = 40.0;
+    field.enemies[0].origin.1 = 40.0;
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10);
+    // The next sector waits again.
+    field.enemies.clear();
+    field.start_stage(2);
+    field.script.clear();
+    field.chain.gauge = CHAIN_STEPS;
+    hold(&mut field, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+}
+
+#[test]
+fn the_gauge_drains_in_a_lull_between_waves() {
+    let mut field = chained(5);
+    engage(&mut field);
+    assert!(field.enemies.is_empty() && field.leg == Leg::Waves);
+    let gauge = field.chain.gauge;
+    hold(&mut field, 20);
+    assert_eq!(field.chain.gauge, gauge - 20, "no enemy on screen");
+    // A boss fight drains too, once the boss has come down.
+    let mut field = boss_at_height(BossKind::Core, 1);
+    field.ship.invulnerable = u32::MAX;
+    field.chain.links = 5;
+    field.chain.gauge = CHAIN_STEPS;
+    run(&mut field, NOTHING, 20);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 20);
+    field.boss.as_mut().unwrap().y = -20.0;
+    field.chain.gauge = CHAIN_STEPS;
+    field.step(NOTHING);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS, "not while it comes down");
+}
+
+#[test]
+fn the_gauge_never_drains_in_the_warning_salvage_route_or_dock() {
+    for leg in [
+        Leg::Warning(WARNING_STEPS * 10),
+        Leg::Salvage,
+        Leg::Route(0),
+        Leg::Clear(CLEAR_STEPS * 10),
+        Leg::Dock(DOCK_STEPS),
+        Leg::Victory(VICTORY_STEPS * 10),
+    ] {
+        let mut field = chained(5);
+        engage(&mut field);
+        field.leg = leg;
+        // Even with an enemy on screen (a straggler).
+        field.enemies.push(aged(parked(Kind::Turret, 60.0, 40.0)));
+        run(&mut field, NOTHING, 2 * CHAIN_STEPS);
+        assert_eq!(field.chain.links, 5, "{leg:?}");
+        assert_eq!(field.chain.gauge, CHAIN_STEPS, "{leg:?}");
+    }
+}
+
+#[test]
+fn an_empty_gauge_drops_one_tier_and_refills_the_drop_gauge() {
+    for (links, left, gauge) in [
+        (CHAIN_TIERS[2] + 5, CHAIN_TIERS[1], CHAIN_DROP_GAUGE),
+        (CHAIN_TIERS[1] + 5, CHAIN_TIERS[0], CHAIN_DROP_GAUGE),
+        (CHAIN_TIERS[0] + 5, 0, 0),
+        (CHAIN_TIERS[0] - 1, 0, 0),
+    ] {
+        let mut field = chained(links);
+        engage(&mut field);
+        field.chain.gauge = 2;
+        hold(&mut field, 1);
+        assert_eq!(field.chain.links, links, "not yet");
+        hold(&mut field, 1);
+        assert_eq!(
+            (field.chain.links, field.chain.gauge),
+            (left, gauge),
+            "{links}"
+        );
+        assert_eq!(field.chain.best, links, "the best stays");
+    }
+    // x4 falls step by step, each drop a second chance.
+    let mut field = chained(CHAIN_TIERS[2]);
+    engage(&mut field);
+    let mut muls = vec![field.chain.mul()];
+    for _ in 0..CHAIN_STEPS + 2 * CHAIN_DROP_GAUGE {
+        hold(&mut field, 1);
+        if field.chain.mul() != *muls.last().unwrap() {
+            muls.push(field.chain.mul());
+        }
+    }
+    assert_eq!(muls, [4, 3, 2, 1]);
+}
+
+#[test]
+fn a_shield_hit_or_a_bomb_drops_one_tier() {
     let mut field = empty();
-    long(&mut field);
+    field.chain.links = CHAIN_TIERS[1] + 3;
+    field.chain.gauge = CHAIN_STEPS;
     field.ship.shield = true;
     shoot_ship(&mut field);
     assert_eq!(field.lives, START_LIVES, "the shield took it");
-    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
-    assert!(field.take_sounds().contains(&Sound::ChainBreak));
+    assert_eq!(
+        (field.chain.links, field.chain.gauge),
+        (CHAIN_TIERS[0], CHAIN_DROP_GAUGE)
+    );
+    // A bomb's kills score at the chain's multiplier, then it drops.
     let mut field = empty();
-    long(&mut field);
-    shoot_ship(&mut field);
-    assert_eq!(field.chain.links, 0);
-    // A bomb's kills score at the chain's multiplier, then it breaks.
-    let mut field = empty();
-    long(&mut field);
+    field.chain.links = CHAIN_TIERS[1];
     field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
     assert!(field.bomb());
     assert_eq!(field.score, 3 * Kind::Dart.points());
-    assert_eq!(field.chain.links, 0);
-    assert!(field.take_sounds().contains(&Sound::ChainBreak));
-    // A short chain breaks quietly; the active never breaks it.
+    assert_eq!(field.chain.links, CHAIN_TIERS[0]);
+    // The active never touches it.
     let mut field = empty();
-    kill_dart(&mut field);
-    field.bomb();
-    assert!(!field.take_sounds().contains(&Sound::ChainBreak));
-    let mut field = empty();
-    long(&mut field);
+    field.chain.links = CHAIN_TIERS[1];
     field.take_item(Item::PulseWave);
     assert!(field.use_active());
     assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+}
+
+#[test]
+fn a_lost_ship_breaks_the_whole_chain() {
+    let mut field = empty();
+    field.chain.links = CHAIN_TIERS[2] + 10;
+    field.chain.gauge = CHAIN_STEPS;
+    field.take_sounds();
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
+    let sounds = field.take_sounds();
+    assert_eq!(count(&sounds, Sound::ChainBreak), 1);
+    assert!(!sounds.iter().any(|s| matches!(s, Sound::ChainDrop(_))));
+}
+
+#[test]
+fn a_tier_drop_sounds_chain_drop_once() {
+    let mut field = chained(CHAIN_TIERS[1] + 3);
+    engage(&mut field);
+    field.take_sounds();
+    field.chain.gauge = 1;
+    hold(&mut field, 1);
+    let sounds = field.take_sounds();
+    assert_eq!(count(&sounds, Sound::ChainDrop(2)), 1);
+    assert_eq!(count(&sounds, Sound::ChainBreak), 0);
+    hold(&mut field, CHAIN_DROP_GAUGE - 1);
+    assert!(field.take_sounds().is_empty());
+    // x2 to nothing sounds the drop to x1; a few links with no
+    // multiplier fade quietly.
+    hold(&mut field, 1);
+    assert_eq!(count(&field.take_sounds(), Sound::ChainDrop(1)), 1);
+    let mut field = chained(3);
+    engage(&mut field);
+    field.chain.gauge = 1;
+    field.take_sounds();
+    hold(&mut field, 1);
+    assert_eq!(field.chain.links, 0);
+    assert!(field.take_sounds().is_empty());
 }
 
 #[test]
