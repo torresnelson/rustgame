@@ -3058,7 +3058,8 @@ fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
         field.leg = leg;
         field.enemies.push(parked(Kind::Turret, 120.0, 40.0));
         field.bullets.push(bullet_at(field.ship.x, field.ship.y));
-        run(&mut field, NOTHING, 200);
+        // Under the victory's length: the next lap fights again.
+        run(&mut field, NOTHING, VICTORY_STEPS - 1);
         (field.hits, field.bullets.len())
     };
     for leg in [
@@ -3073,7 +3074,7 @@ fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
 }
 
 #[test]
-fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
+fn the_final_boss_is_the_routes_kind_and_victory_starts_the_next_lap() {
     let mut field = Field::new(2);
     field.stage = RUN_STAGES - 1;
     field.leave_stage();
@@ -3110,9 +3111,14 @@ fn the_final_boss_is_the_routes_kind_and_victory_ends_the_run() {
     );
     assert!(field.take_sounds().contains(&Sound::Victory));
     assert_eq!(field.leg, Leg::Victory(VICTORY_STEPS));
-    let events = run(&mut field, NOTHING, VICTORY_STEPS + 10);
-    assert!(events.iter().all(|&e| e == Event::Nothing), "no loop");
-    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+    let events = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert_eq!(events.last(), Some(&Event::LapStart));
+    assert!(
+        events[..events.len() - 1]
+            .iter()
+            .all(|&e| e == Event::Nothing)
+    );
+    assert_eq!((field.lap, field.stage, field.leg), (2, 1, Leg::Waves));
 }
 
 /// What `play_run` logs each step: stage, node, score and items held.
@@ -3160,8 +3166,11 @@ fn play_run(seed: u64) -> (RunLog, Field) {
             Leg::Victory(0) => break,
             _ => {}
         }
-        field.step(held);
+        let event = field.step(held);
         log.push((field.stage, field.node, field.score, field.items.len()));
+        if event == Event::Victory {
+            break;
+        }
     }
     (log, field)
 }
@@ -3170,7 +3179,10 @@ fn play_run(seed: u64) -> (RunLog, Field) {
 fn the_same_seed_plays_the_same_run_to_victory_picking_left() {
     let (log, field) = play_run(9);
     assert_eq!(log, play_run(9).0);
-    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Victory(0)));
+    assert_eq!(
+        (field.stage, field.leg),
+        (RUN_STAGES, Leg::Victory(VICTORY_STEPS))
+    );
     assert_eq!(field.hits, 0);
     // It went the left way.
     let nodes: Vec<Node> = log.iter().map(|l| l.1).collect();
@@ -4049,6 +4061,120 @@ fn every_path_still_reaches_the_final_with_docks_locked() {
             field.step(NOTHING);
             assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
         }
+    }
+}
+
+// Laps.
+
+/// A field whose lap 1 final has fallen, `lives` ships left, at the
+/// start of its victory.
+fn won_lap(seed: u64, lives: u32) -> Field {
+    let mut field = Field::new(seed);
+    field.lives = lives;
+    field.stage = RUN_STAGES;
+    field.node = Node::Final;
+    field.leg = Leg::Clear(1);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    field
+}
+
+/// Fly the victory to the next lap.
+fn to_next_lap(field: &mut Field) {
+    let events = run(field, NOTHING, VICTORY_STEPS);
+    assert_eq!(events.last(), Some(&Event::LapStart));
+}
+
+#[test]
+fn winning_the_final_starts_lap_two_with_base_three() {
+    let mut field = won_lap(4, 3);
+    to_next_lap(&mut field);
+    assert_eq!((field.lap, field.stage, field.node), (2, 1, Node::Normal));
+    assert_eq!(field.run_sector(), RUN_STAGES + 1);
+    assert_eq!((field.base(), field.difficulty()), (LAP_STEP, LAP_STEP));
+    assert_eq!(field.leg, Leg::Waves);
+    assert!(!field.script.is_empty());
+    // Its final is the hardest there is.
+    assert_eq!(
+        field.base_for(RUN_STAGES, Node::Final),
+        MAX_DIFFICULTY + LAP_STEP
+    );
+    field.lap = 3;
+    assert_eq!(field.base_for(1, Node::Normal), 2 * LAP_STEP);
+}
+
+#[test]
+fn lap_two_keeps_items_lives_and_score() {
+    let mut field = won_lap(4, 3);
+    field.take_item(Item::SeekerChip);
+    field.scrap = 17;
+    field.bombs = 4;
+    field.chain.links = 33;
+    let kept = (
+        field.score,
+        field.lives,
+        field.scrap,
+        field.bombs,
+        field.items.clone(),
+    );
+    let chain = field.chain.links;
+    to_next_lap(&mut field);
+    assert_eq!(
+        (
+            field.score,
+            field.lives,
+            field.scrap,
+            field.bombs,
+            field.items.clone()
+        ),
+        kept
+    );
+    assert_eq!(field.chain.links, chain);
+}
+
+#[test]
+fn the_route_of_lap_two_differs_and_is_seeded() {
+    let mut differs = 0;
+    for seed in 0..20 {
+        let mut a = won_lap(seed, 3);
+        to_next_lap(&mut a);
+        let mut b = won_lap(seed, 3);
+        to_next_lap(&mut b);
+        assert_eq!(a.route, b.route, "seed {seed}");
+        assert_eq!(a.script, b.script, "seed {seed}");
+        differs += usize::from(a.route != Route::new(seed));
+        assert_ne!(a.script, Field::new(seed).script, "seed {seed}");
+    }
+    assert!(differs >= 18, "{differs}");
+    // The same docks stay locked.
+    let locked = Setup {
+        unlocks: Unlocks {
+            shop: false,
+            derelict: true,
+        },
+        heat: 0,
+    };
+    let mut field = Field::with(5, locked);
+    field.stage = RUN_STAGES;
+    field.node = Node::Final;
+    field.leg = Leg::Clear(1);
+    field.step(NOTHING);
+    to_next_lap(&mut field);
+    assert!(!field.route.picks.iter().flatten().any(|&n| n == Node::Shop));
+}
+
+#[test]
+fn victory_points_scale_with_the_lap() {
+    for lap in [1, 2, 3] {
+        let mut field = Field::new(4);
+        field.lap = lap;
+        field.lives = 2;
+        field.stage = RUN_STAGES;
+        field.node = Node::Final;
+        field.leg = Leg::Clear(1);
+        let score = field.score;
+        assert_eq!(field.step(NOTHING), Event::Victory);
+        let want = (VICTORY_POINTS + 2 * VICTORY_LIFE_POINTS) * lap;
+        assert_eq!(field.score - score, want, "lap {lap}");
     }
 }
 

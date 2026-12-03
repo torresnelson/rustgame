@@ -198,6 +198,14 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (1047.0, 1047.0), 0.2, (0.42, 0.0)),
             ]),
         ),
+        // The next lap: the victory's last bar, an octave up.
+        (
+            "lap",
+            render(&[
+                note(PULSE, (1568.0, 1568.0), 0.08, (0.28, 0.28)),
+                note(PULSE, (2093.0, 2093.0), 0.35, (0.3, 0.0)),
+            ]),
+        ),
         // A tally line counts up: one soft, short triangle tick.
         (
             "tally",

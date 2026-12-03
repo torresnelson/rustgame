@@ -464,27 +464,53 @@ fn a_tap_on_a_card_picks_it() {
 }
 
 #[test]
-fn the_victory_screen_waits_before_a_new_game_and_saves_the_best() {
+fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     let mut game = won();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
     assert!(game.take_sounds().contains(&"victory"));
-    let mut outcome = Outcome::Continue;
-    for _ in 0..VICTORY_STEPS {
-        outcome = game.step(NOTHING);
-    }
-    assert_eq!(game.phase, Phase::Won);
-    assert_eq!(outcome, Outcome::Save);
+    assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
-    assert!(!game.take_sounds().contains(&"over"), "no game over tune");
-    key(&mut game, Key::Pause);
-    key(&mut game, Key::Start);
-    assert_eq!(game.phase, Phase::Won, "too soon");
-    for _ in 0..RESTART_STEPS {
-        game.step(NOTHING);
+    let mut outcomes = Vec::new();
+    for _ in 0..VICTORY_STEPS {
+        outcomes.push(game.step(NOTHING));
     }
-    key(&mut game, Key::Start);
-    assert_eq!(game.phase, Phase::Playing);
-    assert_eq!((game.field.stage, game.field.score), (1, 0));
+    assert_eq!(game.phase, Phase::Playing, "the run goes on");
+    assert_eq!((game.field.lap, game.field.stage), (2, 1));
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("LAP 2 SECTOR 1")
+    );
+    assert!(game.take_sounds().contains(&"lap"));
+    assert_eq!(game.progress.sector, RUN_STAGES + 1);
+    // The second lap's final does not count as another win.
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    assert_eq!(game.progress.wins, 1);
+}
+
+#[test]
+fn the_sector_box_reads_lap_dash_sector() {
+    let mut game = playing();
+    assert_eq!(game.sector_label(), "1");
+    game.field.lap = 2;
+    game.field.stage = 3;
+    assert_eq!(game.sector_label(), "2-3");
+    assert_eq!(game.sector_name(), "LAP 2 SECTOR 3");
+    let layout = portrait();
+    let rect = layout
+        .stat_boxes
+        .iter()
+        .find(|b| b.0 == "SECTOR")
+        .unwrap()
+        .1;
+    assert!(
+        pixelfont::text_size("9-8", 2).0 <= rect.w - 8,
+        "fits the box"
+    );
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
 }
 
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
@@ -1048,7 +1074,7 @@ fn every_screen_draws_in_both_layouts() {
             game.step(NOTHING);
         }
         game.draw(&mut canvas, &layout);
-        assert_eq!(game.phase, Phase::Won);
+        assert_eq!(game.field.lap, 2);
     }
 }
 
@@ -1243,7 +1269,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let played = table.map(sound_name);
     for name in played
         .iter()
-        .chain(&["over", "start", "pause", "resume", "tally"])
+        .chain(&["over", "start", "pause", "resume", "tally", "best", "lap"])
     {
         assert!(names.contains(name), "no sound called {name}");
     }
@@ -1649,10 +1675,10 @@ fn screenshots() {
             victory.step(NOTHING);
         }
         shot(&victory, "victory-banner");
-        for _ in 0..VICTORY_STEPS {
+        for _ in 0..VICTORY_STEPS + 30 {
             victory.step(NOTHING);
         }
-        shot(&victory, "victory");
+        shot(&victory, "lap-2");
         game.field.lives = 1;
         game.field.score = 4_321;
         game.field.ship.invulnerable = 0;

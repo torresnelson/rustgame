@@ -288,10 +288,10 @@ impl Game {
             draw_box(canvas, rect, Some(name));
             let (x, y) = center(rect);
             let value = match name {
-                "SCORE" => self.field.score,
-                "BEST" => self.best,
-                "SECTOR" => self.field.stage,
-                "SCRAP" => self.field.scrap,
+                "SCORE" => self.field.score.to_string(),
+                "BEST" => self.best.to_string(),
+                "SECTOR" => self.sector_label(),
+                "SCRAP" => self.field.scrap.to_string(),
                 _ => {
                     self.draw_lives(canvas, rect);
                     continue;
@@ -299,7 +299,6 @@ impl Game {
             };
             // A score too wide for a narrow box drops to the small font;
             // past the best it turns gold.
-            let value = value.to_string();
             let scale = if pixelfont::text_size(&value, 2).0 > rect.w - 8 {
                 1
             } else {
@@ -1007,7 +1006,7 @@ impl Game {
         let lines: Vec<(&str, Rgb)> = match self.phase {
             Phase::Ready => return self.draw_title(canvas, layout),
             Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over | Phase::Won => return self.draw_summary(canvas, area),
+            Phase::Over => return self.draw_summary(canvas, area),
             Phase::Playing => {
                 let banner = self
                     .banner
@@ -1083,14 +1082,9 @@ impl Game {
     /// got, its best chain, and how to fly again.
     fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
-        let heading = if self.phase == Phase::Won {
-            "VICTORY"
-        } else {
-            "GAME OVER"
-        };
         let field = &self.field;
         let big = [
-            (heading.to_string(), GOLD),
+            ("GAME OVER".to_string(), GOLD),
             (format!("SCORE {}", field.score), WHITE),
             if self.new_best {
                 ("NEW BEST!".to_string(), GREEN)
@@ -1149,7 +1143,7 @@ impl Game {
     /// the middle.
     fn draw_banner(&self, canvas: &mut Canvas, area: Rect, (text, y): (&str, i32), age: u64) {
         let warning = text == "WARNING";
-        let sector = text.starts_with("SECTOR ") && text != "SECTOR CLEAR";
+        let sector = text == self.sector_name();
         let item = Item::ALL
             .into_iter()
             .chain(Item::SERVICES)

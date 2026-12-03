@@ -295,7 +295,8 @@ pub const NO_MISS_POINTS: u32 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
 pub const NO_BOMB_POINTS: u32 = 500;
 
-/// Winning the run scores this, plus this much per ship left.
+/// Winning a lap scores this, plus this much per ship left, times the
+/// lap.
 pub const VICTORY_POINTS: u32 = 20_000;
 pub const VICTORY_LIFE_POINTS: u32 = 5_000;
 
@@ -318,7 +319,10 @@ pub const EXIT_REACH: f32 = 14.0;
 pub const EXIT_ARM: f32 = 8.0;
 /// A shop's shelves: pods this far across.
 pub const SHOP_XS: [f32; 4] = [36.0, 92.0, 148.0, 204.0];
-/// After the final the victory shows this long before the run ends.
+/// Mixed into the run's seed, times the lap, for each lap's course (its
+/// route, scripts, stations and boss kinds) after the first.
+pub const LAP_SALT: u64 = 0x1A95_2D0B_3C4E_5F61;
+/// After the final the victory shows this long before the next lap.
 pub const VICTORY_STEPS: u32 = 180;
 
 /// Items fall this fast and are picked up this close to the ship.
@@ -1100,7 +1104,7 @@ pub enum Leg {
     Clear(u32),
     /// A dock with no enemies, with the steps left.
     Dock(u32),
-    /// The final has fallen, with the steps left before the run ends.
+    /// The final has fallen, with the steps left before the next lap.
     Victory(u32),
 }
 
@@ -1190,8 +1194,10 @@ pub enum Event {
     BossEscaped,
     /// The boss fell ([`Field::tally`] says what it paid).
     StageClear,
-    /// The final fell: the run is won.
+    /// The final fell: the lap is won.
     Victory,
+    /// The next lap begins at its sector 1 ([`Field::lap`]).
+    LapStart,
     /// The ship was lost; the next comes after `RESPAWN_STEPS`.
     ShipLost,
     GameOver,
@@ -1496,7 +1502,7 @@ impl Field {
         if chance <= 0.0 || self.sector_elites >= self.elites_cap() {
             return None;
         }
-        let roll = promote_roll(self.seed, self.next_id);
+        let roll = promote_roll(self.course_seed(), self.next_id);
         if roll >= chance {
             return None;
         }
@@ -1566,7 +1572,7 @@ impl Field {
                 (0..guns.len as usize).map(move |i| (guns.xs[i], y))
             })
             .collect();
-        let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
+        let seed = self.course_seed() ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
         let theme = if self.is_final() {
             Theme::Fortress
         } else {
@@ -1741,7 +1747,8 @@ impl Field {
             }
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
-            Leg::Victory(steps) => self.leg = Leg::Victory(steps.saturating_sub(1)),
+            Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
+            Leg::Victory(_) => return self.next_lap(),
         }
         Event::Nothing
     }
@@ -1755,12 +1762,12 @@ impl Field {
     /// one kind that is neither stage 6's nor the final's, so the final
     /// never meets the same kind twice in a row.
     pub fn boss_kind(&self) -> BossKind {
-        let kind = boss_kind(self.seed, self.stage);
+        let kind = boss_kind(self.course_seed(), self.stage);
         let last = self.route.final_boss;
         if self.stage + 1 != RUN_STAGES || kind != last {
             return kind;
         }
-        let before = boss_kind(self.seed, self.stage - 1);
+        let before = boss_kind(self.course_seed(), self.stage - 1);
         BossKind::ALL
             .into_iter()
             .find(|&k| k != last && k != before)
@@ -1818,13 +1825,34 @@ impl Field {
         };
     }
 
-    /// The final fell: the run is won.
+    /// The seed of this lap's course: the run's on lap 1, salted by the
+    /// lap after.
+    pub fn course_seed(&self) -> u64 {
+        if self.lap <= 1 {
+            self.seed
+        } else {
+            self.seed ^ LAP_SALT.wrapping_mul(u64::from(self.lap))
+        }
+    }
+
+    /// The final fell: the lap is won.
     fn victory(&mut self, from: usize) -> Event {
-        self.score += VICTORY_POINTS + VICTORY_LIFE_POINTS * self.lives;
+        self.score += (VICTORY_POINTS + VICTORY_LIFE_POINTS * self.lives) * self.lap;
         self.bullets.clear();
         self.leg = Leg::Victory(VICTORY_STEPS);
         self.sound(Sound::Victory, from);
         Event::Victory
+    }
+
+    /// The run goes on: the next lap's sector 1, on a route of its own
+    /// (the same docks open), every base `LAP_STEP` higher; the ship keeps
+    /// its items, scrap, ships, bombs and chain.
+    fn next_lap(&mut self) -> Event {
+        self.lap += 1;
+        self.route = Route::with(self.course_seed(), self.unlocks);
+        self.node = Node::Normal;
+        self.start_stage(1);
+        Event::LapStart
     }
 
     /// Start stage `stage` from here, as [`Field::node`] says (the run's
@@ -1838,7 +1866,7 @@ impl Field {
         }
         self.script = if self.node.fights() {
             let nest = self.node == Node::Nest;
-            generate_at(self.base(), &mut plan_rng(self.seed, stage), nest)
+            generate_at(self.base(), &mut plan_rng(self.course_seed(), stage), nest)
         } else {
             Vec::new()
         };

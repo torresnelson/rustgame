@@ -183,8 +183,6 @@ pub enum Phase {
     Playing,
     Paused,
     Over,
-    /// The run is won (the victory screen).
-    Won,
 }
 
 /// Where things go on screen, for one orientation.
@@ -534,7 +532,7 @@ impl Game {
                 if self.splits.len() < done {
                     self.splits.resize(done, self.field.score);
                 }
-                self.show(format!("SECTOR {}", self.field.stage));
+                self.show(self.sector_name());
                 self.reach();
                 match self.field.node {
                     Node::Shop => self.hint(HINT_SHOP, "PODS COST SCRAP"),
@@ -552,18 +550,46 @@ impl Game {
                 self.show("ESCAPED".to_string());
                 self.split();
             }
-            FieldEvent::Victory => self.show("VICTORY".to_string()),
+            FieldEvent::Victory => {
+                // A won lap is kept at once: the best, the splits, a win.
+                self.show("VICTORY".to_string());
+                if self.field.lap == 1 {
+                    self.progress.wins += 1;
+                }
+                self.reach();
+                self.pass_best();
+                self.saving = true;
+            }
+            FieldEvent::LapStart => {
+                self.show(self.sector_name());
+                self.sounds.push("lap");
+                self.reach();
+            }
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
-            FieldEvent::GameOver => return self.finish(Phase::Over),
-        }
-        if self.field.leg == Leg::Victory(0) {
-            return self.finish(Phase::Won);
+            FieldEvent::GameOver => return self.finish(),
         }
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
         }
         self.outcome()
+    }
+
+    /// The sector's banner: `SECTOR 3`, or `LAP 2 SECTOR 3` after the
+    /// first lap.
+    pub fn sector_name(&self) -> String {
+        match self.field.lap {
+            1 => format!("SECTOR {}", self.field.stage),
+            lap => format!("LAP {lap} SECTOR {}", self.field.stage),
+        }
+    }
+
+    /// The sector for the SECTOR box: `3`, or `2-3` after the first lap.
+    pub fn sector_label(&self) -> String {
+        match self.field.lap {
+            1 => self.field.stage.to_string(),
+            lap => format!("{lap}-{}", self.field.stage),
+        }
     }
 
     /// Save if something to keep came up, else go on.
@@ -778,7 +804,7 @@ impl Game {
             Phase::Ready => self.begin(),
             Phase::Paused => self.resume(),
             Phase::Playing => {}
-            Phase::Over | Phase::Won if self.steps >= self.over_step + RESTART_STEPS => {
+            Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
                 self.new_best = false;
                 self.old_best = self.best;
@@ -792,7 +818,7 @@ impl Game {
                 self.next_banner = None;
                 self.begin();
             }
-            Phase::Over | Phase::Won => {}
+            Phase::Over => {}
         }
     }
 
@@ -817,7 +843,7 @@ impl Game {
         match self.phase {
             Phase::Playing => self.pause(),
             Phase::Paused | Phase::Ready => self.go(),
-            Phase::Over | Phase::Won => {}
+            Phase::Over => {}
         }
     }
 
@@ -847,16 +873,13 @@ impl Game {
         Outcome::Quit
     }
 
-    /// The run is over (`Phase::Over`) or won (`Phase::Won`, whose tune
-    /// the field has played).
-    fn finish(&mut self, phase: Phase) -> Outcome {
-        self.phase = phase;
+    /// The run is over: its last ship is down.
+    fn finish(&mut self) -> Outcome {
+        self.phase = Phase::Over;
         self.over_step = self.steps;
         self.banner = None;
         self.drags.clear();
-        if phase == Phase::Over {
-            self.sounds.push("over");
-        }
+        self.sounds.push("over");
         self.pass_best();
         self.reach();
         if self.new_best {
