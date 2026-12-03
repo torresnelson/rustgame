@@ -4230,106 +4230,172 @@ fn greedy_bot_survives_the_first_sectors() {
     }
 }
 
-/// The balance metrics of `plans/claude/skyfire-addictive.md` over seeds
+/// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
 /// 1 to 20, printed (CSV rows, then a summary); slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
 fn probe_metrics() {
-    use bots::{Bot, bot_run, median};
-    let seeds = 1..=20u64;
+    use bots::{Bot, RunStats, bot_run, median};
+    let seeds: Vec<u64> = (1..=20).collect();
+    let bots = [Bot::Greedy, Bot::Safe, Bot::Random];
+    let all: Vec<(Bot, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bots
+            .iter()
+            .flat_map(|&bot| seeds.iter().map(move |&seed| (bot, seed)))
+            .map(|(bot, seed)| scope.spawn(move || (bot, seed, bot_run(seed, bot))))
+            .collect();
+        let done: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        bots.iter()
+            .map(|&bot| {
+                let runs = done
+                    .iter()
+                    .filter(|(b, _, _)| *b == bot)
+                    .map(|(_, seed, run)| (*seed, run.clone()))
+                    .collect();
+                (bot, runs)
+            })
+            .collect()
+    });
     println!(
-        "bot,seed,steps,first_loss,sector,won,score,kills,kill_points,x2_points,best_chain,extra_lives"
+        "bot,seed,steps,first_loss,sector,laps,won,win_score,score,kills,quick,kill_points,x2_points,x3_points,best_chain,drops,breaks,extra_lives (kills to breaks: lap 1)"
     );
-    let mut all = Vec::new();
-    for bot in [Bot::Greedy, Bot::Safe, Bot::Random] {
-        let runs: Vec<_> = seeds.clone().map(|s| (s, bot_run(s, bot))).collect();
-        for (seed, r) in &runs {
+    for (bot, runs) in &all {
+        for (seed, r) in runs {
             println!(
-                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{}",
+                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.steps,
                 r.first_loss.unwrap_or(0),
                 r.sector,
+                r.laps,
                 r.won,
+                r.win_score.unwrap_or(0),
                 r.score,
-                r.kills,
-                r.kill_points,
-                r.kill_points_x2,
-                r.best_chain,
+                r.lap1.kills,
+                r.lap1.quick,
+                r.lap1.points,
+                r.lap1.points_x2,
+                r.lap1.points_x3,
+                r.lap1.best_chain,
+                r.lap1.drops,
+                r.lap1.breaks,
                 r.extra_lives
             );
         }
-        all.push((bot, runs));
     }
+    let per_min = |hits: u32, steps: u32| hits as f32 / (steps.max(1) as f32 / 3600.0);
+    let mut summary = Vec::new();
     for (bot, runs) in &all {
-        let pick = |f: &dyn Fn(&bots::RunStats) -> u32| {
+        let n = runs.len();
+        let pick = |f: &dyn Fn(&RunStats) -> u32| {
             let mut v: Vec<u32> = runs.iter().map(|(_, r)| f(r)).collect();
             median(&mut v)
         };
         let wins = runs.iter().filter(|(_, r)| r.won).count();
+        // Rates up to the lap 1 end (the win or the death), so they
+        // compare with round one's probe; then over the whole run.
         let score_min: f32 = runs
             .iter()
-            .map(|(_, r)| r.score as f32 / (r.steps as f32 / 3600.0))
+            .map(|(_, r)| r.lap1_score as f32 / (r.lap1_steps as f32 / 3600.0))
             .sum::<f32>()
-            / runs.len() as f32;
-        let kp: u32 = runs.iter().map(|(_, r)| r.kill_points).sum();
-        let kp2: u32 = runs.iter().map(|(_, r)| r.kill_points_x2).sum();
+            / n as f32;
+        let mut winners: Vec<u32> = runs.iter().filter_map(|(_, r)| r.win_score).collect();
+        let winners_median = median(&mut winners);
+        let shares = |part: &str, get: &dyn Fn(&RunStats) -> bots::Kills| {
+            let total =
+                |f: &dyn Fn(bots::Kills) -> u32| runs.iter().map(|(_, r)| f(get(r))).sum::<u32>();
+            let kp = total(&|k| k.points).max(1) as f32;
+            let mut best: Vec<u32> = runs.iter().map(|(_, r)| get(r).best_chain).collect();
+            let chain = |links: u32| {
+                runs.iter()
+                    .filter(|(_, r)| get(r).best_chain >= links)
+                    .count()
+            };
+            let mut drops: Vec<u32> = runs.iter().map(|(_, r)| get(r).drops).collect();
+            let mut breaks: Vec<u32> = runs.iter().map(|(_, r)| get(r).breaks).collect();
+            println!(
+                "{bot:?} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
+                total(&|k| k.kills),
+                total(&|k| k.quick) as f32 / total(&|k| k.kills).max(1) as f32,
+                total(&|k| k.points_x2) as f32 / kp,
+                total(&|k| k.points_x3) as f32 / kp,
+                median(&mut best),
+                chain(25),
+                chain(60),
+                median(&mut drops),
+                median(&mut breaks),
+            );
+        };
         println!(
-            "{bot:?}: first loss {} steps, run {} steps, sector {}, wins {wins}/20, score {}, score/min {score_min:.0}, kills {}, best chain {}, x2 share {:.2}, extra lives {}",
+            "{bot:?}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
+            pick(&|r| r.sector),
+            pick(&|r| r.laps),
+            pick(&|r| r.score),
             pick(&|r| r.first_loss.unwrap_or(r.steps)),
             pick(&|r| r.steps),
-            pick(&|r| r.sector),
-            pick(&|r| r.score),
-            pick(&|r| r.kills),
-            pick(&|r| r.best_chain),
-            kp2 as f32 / kp.max(1) as f32,
             pick(&|r| r.extra_lives),
         );
-        if *bot == Bot::Greedy {
-            let mut line = String::from("greedy hits/min by sector:");
-            for sector in 0..RUN_STAGES as usize {
-                let (hits, steps) = runs
-                    .iter()
-                    .filter_map(|(_, r)| r.sector_hits.get(sector))
-                    .fold((0, 0), |(h, s), &(a, b)| (h + a, s + b));
-                let per_min = hits as f32 / (steps.max(1) as f32 / 3600.0);
-                line += &format!(" {}:{per_min:.2}({steps})", sector + 1);
+        shares("lap 1", &|r| r.lap1);
+        shares("whole run", &|r| r.all);
+        summary.push((*bot, score_min, winners_median));
+        // Where runs ended: a lap 1 sector, or "won".
+        let mut ends = [0; RUN_STAGES as usize];
+        for (_, r) in runs.iter().filter(|(_, r)| !r.won) {
+            ends[(r.sector.clamp(1, RUN_STAGES) - 1) as usize] += 1;
+        }
+        println!("{bot:?} run ends by lap 1 sector {ends:?}, won {wins}");
+        let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
+        println!("{bot:?} lap 1 winners alive at lap 3: {lap3} of {wins}");
+        let mut line = format!("{bot:?} hits/min by lap 1 sector:");
+        let hits_in = |range: std::ops::Range<usize>| {
+            runs.iter()
+                .flat_map(|(_, r)| {
+                    r.sector_hits
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| range.contains(i))
+                        .map(|(_, &h)| h)
+                })
+                .fold((0, 0), |(h, s), (a, b)| (h + a, s + b))
+        };
+        let lap = RUN_STAGES as usize;
+        for sector in 0..lap {
+            let (hits, steps) = hits_in(sector..sector + 1);
+            line += &format!(" {}:{:.2}({steps})", sector + 1, per_min(hits, steps));
+        }
+        for (name, range) in [
+            ("lap2", lap..2 * lap),
+            ("lap3", 2 * lap..3 * lap),
+            ("lap4+", 3 * lap..usize::MAX),
+        ] {
+            let (hits, steps) = hits_in(range);
+            line += &format!(" {name}:{:.2}({steps})", per_min(hits, steps));
+        }
+        println!("{line}");
+        let mut line = format!("{bot:?} median power at sector start:");
+        for sector in 0..lap + 4 {
+            let mut v: Vec<u32> = runs
+                .iter()
+                .filter_map(|(_, r)| r.sector_power.get(sector).copied())
+                .collect();
+            if !v.is_empty() {
+                line += &format!(" {}:{}({})", sector + 1, median(&mut v), v.len());
             }
-            println!("{line}");
-            // The danger curve of the longest run.
-            if let Some((seed, run)) = runs.iter().max_by_key(|(_, r)| r.steps) {
-                println!(
-                    "greedy danger (seed {seed}): sector, start, boss, end: {:?}",
-                    run.danger
-                );
-            }
-            // A series of runs racing the best so far: how many are ahead
-            // of its pace at one sector's end or more.
-            let mut best: Option<(u32, Vec<(u32, u32)>)> = None;
-            let mut ahead = 0;
-            for (_, run) in runs {
-                if let Some((_, splits)) = &best {
-                    let passed = run.splits.iter().any(|&(sector, score)| {
-                        splits.iter().any(|&(s, best)| s == sector && score > best)
-                    });
-                    ahead += usize::from(passed);
-                }
-                if best.as_ref().is_none_or(|b| run.score > b.0) {
-                    best = Some((run.score, run.splits.clone()));
-                }
-            }
-            println!(
-                "greedy ahead of the best pace: {ahead} of {}",
-                runs.len() - 1
-            );
-            let mut escapes = 0;
-            for (_, run) in runs {
-                escapes += run.danger.len().saturating_sub(run.splits.len());
-            }
-            println!("greedy fight sectors with no clear (escape or death): {escapes}");
-            let kills: Vec<u32> = runs.iter().map(|(_, r)| r.kills).collect();
-            let sectors: Vec<u32> = runs.iter().map(|(_, r)| r.sector).collect();
-            println!("greedy kills {kills:?} sectors {sectors:?}");
+        }
+        println!("{line}");
+        // The danger curve of the longest run, its first two laps.
+        if *bot == Bot::Greedy
+            && let Some((seed, run)) = runs.iter().max_by_key(|(_, r)| r.steps)
+        {
+            let laps = &run.danger[..run.danger.len().min(16)];
+            println!("greedy danger (seed {seed}): sector, start, boss, end: {laps:?}");
         }
     }
+    let (_, greedy_min, greedy_win) = summary[0];
+    let (_, safe_min, safe_win) = summary[1];
+    println!(
+        "risk pays: score/min greedy/safe {:.2}, winners' median greedy/safe {:.2}",
+        greedy_min / safe_min.max(1.0),
+        greedy_win as f32 / safe_win.max(1) as f32
+    );
 }
