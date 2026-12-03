@@ -31,7 +31,9 @@
 //! route shows, and its fall starts a harder second lap: the run ends on
 //! the last ship. Winning opens HEAT levels (left and right or a tap on
 //! the HEAT chip on the title screen), each starting every sector a
-//! danger level higher, with its own best.
+//! danger level higher, with its own best. Eight medals for feats (long
+//! chains, a clean sector, a fast boss, a hard sector, a nest, the
+//! victory, the second lap) show as pips on the title screen.
 //! Three ships and one more every 80 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!

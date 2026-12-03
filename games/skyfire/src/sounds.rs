@@ -206,6 +206,11 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (2093.0, 2093.0), 0.35, (0.3, 0.0)),
             ]),
         ),
+        // A medal: three soft triangle notes going up.
+        (
+            "medal",
+            tune(Wave::Triangle, &[784.0, 988.0, 1319.0], 0.1, 0.4),
+        ),
         // A tally line counts up: one soft, short triangle tick.
         (
             "tally",

@@ -237,7 +237,10 @@ https://torresnelson.github.io/rustgame/
   harder, until the last ship goes down. Winning opens HEAT 1, which
   starts every sector a danger level higher (win at HEAT 1 for HEAT 2,
   up to HEAT 3), each heat with its own best; pick it on the title
-  screen. Three ships, one more every
+  screen. Eight medals (chains of 25 and 60, a clean sector, a fast
+  boss, a hard sector with no miss, a nest, the victory, a lap 2 sector)
+  show as pips on the title; the game over screen names any new one and
+  the next to go for. Three ships, one more every
   80 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`;
   this round: `plans/claude/skyfire-addictive.md`).

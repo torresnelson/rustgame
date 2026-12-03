@@ -1267,10 +1267,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::BossEscaped,
     ];
     let played = table.map(sound_name);
-    for name in played
-        .iter()
-        .chain(&["over", "start", "pause", "resume", "tally", "best", "lap"])
-    {
+    for name in played.iter().chain(&[
+        "over", "start", "pause", "resume", "tally", "best", "lap", "medal",
+    ]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -1486,6 +1485,7 @@ fn screenshots() {
         let mut hot = game_on_ready();
         hot.progress.heat = 2;
         hot.pick_heat(2);
+        hot.progress.medals = 0b0010_1101;
         shot(&hot, "ready-heat");
         let mut best = playing();
         best.banner = None;
@@ -1693,6 +1693,8 @@ fn screenshots() {
         game.field.bomb_steps = 0;
         game.field.leg = Leg::Boss;
         game.field.chain.best = 64;
+        game.run_medals = 0b10;
+        game.progress.medals = 0b11;
         game.stop = 0;
         shoot_ship(&mut game);
         assert_eq!(game.phase, Phase::Over);
@@ -2370,4 +2372,143 @@ fn each_heat_saves_its_own_best() {
     );
     store.extend(saves);
     assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.h2");
+}
+
+// Medals.
+
+/// The medal bit of `name`.
+fn medal(name: &str) -> u32 {
+    1 << MEDALS.iter().position(|m| m.name == name).unwrap()
+}
+
+/// What a fresh game, set up by `setup` and stepped once, has earned.
+fn earned_after(setup: impl Fn(&mut Game)) -> u32 {
+    let mut game = playing();
+    setup(&mut game);
+    game.step(NOTHING);
+    game.progress.medals
+}
+
+#[test]
+fn chain_medals_come_at_25_and_60_links() {
+    assert_eq!(earned_after(|g| g.field.chain.best = 24), 0);
+    assert_eq!(earned_after(|g| g.field.chain.best = 25), medal("CHAIN 25"));
+    let both = medal("CHAIN 25") | medal("CHAIN 60");
+    assert_eq!(earned_after(|g| g.field.chain.best = 60), both);
+}
+
+#[test]
+fn a_clean_fast_sector_earns_clean_sector_and_fast_boss() {
+    let game = cleared();
+    assert_eq!(
+        game.progress.medals & (medal("CLEAN SECTOR") | medal("FAST BOSS")),
+        medal("CLEAN SECTOR") | medal("FAST BOSS")
+    );
+    assert_eq!(game.progress.medals & medal("HARD WON"), 0, "a patrol");
+    // A bomb dropped, a slow boss: neither.
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.bomb();
+    game.field.bomb_steps = 0;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    boss.sway = medals::FAST_BOSS_STEPS + 60;
+    while game.field.boss.is_some() {
+        let x = game.field.boss.map_or(0.0, |b| b.x);
+        game.step(Held {
+            fire: true,
+            target: Some((x, 280.0)),
+            ..NOTHING
+        });
+    }
+    let won = medal("CLEAN SECTOR") | medal("FAST BOSS");
+    assert_eq!(game.progress.medals & won, 0);
+}
+
+#[test]
+fn hard_won_and_nest_raider_need_their_nodes() {
+    let mut hard = playing();
+    hard.field.node = Node::Hard;
+    assert_ne!(cleared_from(hard).progress.medals & medal("HARD WON"), 0);
+    let mut lost = playing();
+    lost.field.node = Node::Hard;
+    lost.field.sector_losses = 1;
+    assert_eq!(cleared_from(lost).progress.medals & medal("HARD WON"), 0);
+    let mut nest = playing();
+    nest.field.node = Node::Nest;
+    nest.field.sector_losses = 1;
+    assert_ne!(cleared_from(nest).progress.medals & medal("NEST RAIDER"), 0);
+}
+
+#[test]
+fn victory_and_second_lap_medals() {
+    assert_ne!(won().progress.medals & medal("VICTORY"), 0);
+    let mut second = playing();
+    second.field.lap = 2;
+    let game = cleared_from(second);
+    assert_ne!(game.progress.medals & medal("SECOND LAP"), 0);
+    assert_eq!(game.progress.medals & medal("VICTORY"), 0);
+    let mut lap1 = playing();
+    lap1.field.lap = 1;
+    assert_eq!(cleared_from(lap1).progress.medals & medal("SECOND LAP"), 0);
+}
+
+#[test]
+fn a_medal_is_announced_once() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.best = 30;
+    assert_eq!(game.step(NOTHING), Outcome::Save, "kept at once");
+    assert!(game.take_sounds().contains(&"medal"));
+    // Its banner comes on the next step.
+    game.step(NOTHING);
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("MEDAL: CHAIN 25")
+    );
+    for _ in 0..3 * BANNER_STEPS {
+        game.step(NOTHING);
+        assert!(!game.take_sounds().contains(&"medal"));
+    }
+    // The game over screen names it and the next goal.
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(
+        lines.contains(&"NEW MEDAL: CHAIN 25".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
+        "{lines:?}"
+    );
+    assert!(lines.len() <= 5);
+    // A medal earned before is not new.
+    let mut again = playing();
+    again.progress.medals = medal("CHAIN 25");
+    again.field.chain.best = 30;
+    again.step(NOTHING);
+    assert!(!again.take_sounds().contains(&"medal"));
+    assert_eq!(again.run_medals, 0);
+}
+
+#[test]
+fn every_medal_name_and_hint_can_be_written_and_fits() {
+    for medal in &MEDALS {
+        let banner = format!("MEDAL: {}", medal.name);
+        assert!(sandbox_ui::pixel::text::drawable(&banner), "{banner}");
+        assert!(
+            pixelfont::text_size(&banner, 2).0 <= FIELD_W as i32 - 8,
+            "{banner}"
+        );
+        let next = format!("NEXT: {}", medal.hint);
+        assert!(sandbox_ui::pixel::text::drawable(&next), "{next}");
+        assert!(
+            pixelfont::text_size(&next, 1).0 <= FIELD_W as i32 - 48,
+            "{next}"
+        );
+    }
 }

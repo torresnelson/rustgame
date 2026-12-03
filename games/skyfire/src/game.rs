@@ -31,7 +31,10 @@ use skyfire_core::{
 use touch::{Button, button_at};
 
 mod draw;
+mod medals;
 mod progress;
+
+pub use medals::{MEDALS, Medal};
 
 #[cfg(test)]
 use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
@@ -223,7 +226,7 @@ pub struct Layout {
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
 /// field): a tap picks the next heat open.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (64, 128, 112, 24);
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (64, 136, 112, 24);
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
 /// (so no best from before heat is lost), heat 1 adds `.h1` and so on.
@@ -439,6 +442,8 @@ pub struct Game {
     hints: u8,
     /// Something to keep came up: the next outcome is a save.
     saving: bool,
+    /// Medals first earned in this run, a bit each.
+    pub run_medals: u32,
     /// The heat picked for the next run, and each heat's best score and
     /// splits (the picked one's mirror `best` and `best_splits`).
     pub heat: u32,
@@ -487,6 +492,7 @@ impl Game {
             saving: false,
             fullscreen: false,
             full_asked: false,
+            run_medals: 0,
             heat: 0,
             records: vec![(0, Vec::new()); HEAT_LEVELS as usize + 1],
         }
@@ -693,6 +699,7 @@ impl Game {
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
             FieldEvent::GameOver => return self.finish(),
         }
+        self.award(event);
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
@@ -724,6 +731,29 @@ impl Game {
         } else {
             Outcome::Continue
         }
+    }
+
+    /// Medals the field now shows earned for the first time: a banner and
+    /// a jingle each, kept in the progress (and saved).
+    fn award(&mut self, event: FieldEvent) {
+        let new = medals::earned(&self.field, event) & !self.progress.medals;
+        if new == 0 {
+            return;
+        }
+        for (i, medal) in MEDALS.iter().enumerate() {
+            if new & (1 << i) != 0 {
+                self.next_banners.push(format!("MEDAL: {}", medal.name));
+            }
+        }
+        self.sounds.push("medal");
+        self.progress.medals |= new;
+        self.run_medals |= new;
+        self.saving = true;
+    }
+
+    /// The first medal not yet earned: the next goal, if any.
+    pub fn next_medal(&self) -> Option<&'static Medal> {
+        medals::next(self.progress.medals)
     }
 
     /// The furthest sector reached over all runs moves on with this one.
@@ -973,6 +1003,7 @@ impl Game {
         self.progress.runs += 1;
         self.progress.pick = self.heat;
         self.field = Field::with(self.seed, self.setup());
+        self.run_medals = 0;
         self.hints = 0;
         self.saving = true;
         self.phase = Phase::Playing;

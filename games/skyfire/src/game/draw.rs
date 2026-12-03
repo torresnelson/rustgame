@@ -69,6 +69,8 @@ const ROUTE_BANNER_Y: i32 = 36;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 9;
+/// The medal pips on the title are this far apart.
+const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
 const DANGER_CELLS: i32 = 5;
 
@@ -1126,6 +1128,16 @@ impl Game {
         if field.heat > 0 {
             lines.insert(0, (format!("HEAT {}", field.heat), master::SALMON));
         }
+        if let Some((_, medal)) = MEDALS
+            .iter()
+            .enumerate()
+            .find(|(i, _)| self.run_medals & (1 << i) != 0)
+        {
+            lines.push((format!("NEW MEDAL: {}", medal.name), GOLD));
+        }
+        if let Some(medal) = self.next_medal() {
+            lines.push((format!("NEXT: {}", medal.hint), master::SKY));
+        }
         lines
     }
 
@@ -1305,7 +1317,21 @@ impl Game {
             );
         }
         let best = format!("BEST {}", self.best);
-        centered(canvas, &best, (middle, area.y + 122), DIM, 1);
+        centered(canvas, &best, (middle, area.y + 116), DIM, 1);
+        // The medals: a pip each, gold once earned.
+        let pips = MEDALS.len() as i32;
+        let left = middle - (pips * MEDAL_PITCH - 3) / 2;
+        for i in 0..pips {
+            let earned = self.progress.medals & (1 << i) != 0;
+            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 126, 7, 5);
+            let (body, edge) = if earned {
+                (master::GOLD, master::CREAM)
+            } else {
+                (master::DUSK, master::MIDNIGHT)
+            };
+            canvas.fill_rect(pip, body);
+            canvas.fill_rect(Rect::new(pip.x, pip.y, pip.w, 1), edge);
+        }
         if self.heat_offered() {
             // The heat to fly at: a chip to tap, or left and right.
             let chip = heat_chip(layout);
@@ -1315,7 +1341,7 @@ impl Game {
             centered(canvas, &text, center(chip), color, 1);
         }
         let x = middle - 56;
-        let mut y = area.y + 160;
+        let mut y = area.y + 168;
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
