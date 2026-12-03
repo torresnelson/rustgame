@@ -21,8 +21,15 @@
 //! route: pick the next sector from two cards (a fight, a harder one, a
 //! nest of elites, or a dock with no enemies: treasure, a shop that sells
 //! for scrap, a derelict with cursed items, a repair yard), and a
-//! hyperspace jump there. A run is eight sectors; the eighth is the final
-//! against the boss kind the route shows, and its fall wins the run.
+//! hyperspace jump there (the shop opens from the second run, the
+//! derelict once a run reaches sector 5). Kills build a chain whose
+//! multiplier (x2 to x4) a hit or a bomb breaks, quick kills score
+//! double, and a DANGER level rises with each sector and with time in
+//! combat. A fallen boss pays a tally (a time bonus, no miss, no bomb, the
+//! pace against the best run); a boss not beaten in 50 s escapes. A lap
+//! is eight sectors; the eighth is the final against the boss kind the
+//! route shows, and its fall starts a harder second lap: the run ends on
+//! the last ship.
 //! Three ships and one more every 80 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
@@ -30,7 +37,9 @@
 //! drops a bomb, L or E fires the charged active; enter (or space)
 //! starts, p pauses and goes on (and starts
 //! from the ready screen), m turns the sound on or off, esc quits on the
-//! desktop (keeping a new best) and pauses in the browser. On the route
+//! desktop (keeping a new best) and pauses in the browser, f turns full
+//! screen on and off where the page offers it (so does the FULL button on
+//! the ready and pause screens). On the route
 //! screen left and right (arrows, A, D) pick a card and fire or enter
 //! takes it; a tap on a card takes it. At a dock, fly into a pod to take
 //! it, or into the exit beacon to leave. On a touch
@@ -42,8 +51,9 @@
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
-//! The best score is kept in the browser's local storage, or in the
-//! user's data folder on desktop. Sound effects are made in code
+//! The best score, the best run's splits and the progress (runs, wins,
+//! the furthest sector) are kept in the browser's local storage, or in
+//! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`).
 
 mod backdrop;

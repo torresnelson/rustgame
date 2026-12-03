@@ -1,5 +1,9 @@
-//! Skyfire screens with no engine code: ready, playing, paused, over and
-//! won. The passives the fighter holds show in a CARGO box beside the
+//! Skyfire screens with no engine code: ready, playing, paused and over
+//! (a run goes on lap after lap until its last ship).
+//! The HUD shows the CHAIN and DANGER meters; kills pop their points up,
+//! a fallen boss's tally counts up under SECTOR CLEAR with the pace
+//! against the best run, and NEW BEST shows when the score passes it.
+//! Big events freeze the field for a few steps and shake it. The passives the fighter holds show in a CARGO box beside the
 //! field (or in a row at the foot of the field when upright) and in full
 //! on the pause screen; the active and its charge show on the ACTIVE
 //! button, and scrap in a SCRAP box (upright: in the field's status row).
@@ -8,7 +12,9 @@
 //! and right (or a tap on a card) pick, fire takes the one picked. Docks
 //! show their exit beacon and how long they stay open, and a shop's
 //! prices (red when the scrap held is short); the final's fall brings the
-//! victory screen.
+//! victory and the next lap. The best, the best run's splits and the
+//! progress over runs come and go as text ([`Game::load`],
+//! [`Game::saves`]).
 //! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, drags and
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).

@@ -215,11 +215,29 @@ https://torresnelson.github.io/rustgame/
   a hard fight with a third pod, a nest of elites with rare pods, or a
   dock with no enemies: treasure, a shop that sells for scrap, a derelict
   whose cursed items cost you something, a repair yard) and jump there.
-  A run is eight sectors, harder each time up to a cap; the eighth is the
-  final, a tougher boss of the kind the route shows, and its fall wins
-  the run (20 000 points plus 5 000 a ship left). Three ships, one more every 25 000 points, with
-  sound. All its art is drawn in code in a limited
-  NES-like palette (plan of the look: `plans/claude/skyfire-look.md`).
+  The shop opens from your second run and the derelict once you reach
+  sector 5 (or from the sixth run). Kills build a CHAIN: each refills a
+  gauge that drains only while enemies are on screen, and 8, 20 and 40
+  links score x2, x3 and x4 until a hit or a bomb breaks it; an enemy
+  shot down within 3/4 s of arriving scores double (QUICK), and points
+  pop up where you earned them. A DANGER level (0 to 10) shows how hard
+  it is now: each sector starts a level higher (a hard node or a nest
+  one more), the longer you fight the more it climbs (faster enemies,
+  more of them, quicker volleys, more elites), it eases a little for a
+  few seconds after a lost ship, and a boss nearly down rages one level
+  harder. A boss pays a SECTOR CLEAR tally: a time bonus for a fast kill,
+  NO MISS and NO BOMB bonuses (double for no miss on a hard node or a
+  nest) and your pace against your best run; a boss not beaten in 50 s
+  escapes with its points. Passing your best mid-run brings NEW BEST and
+  a gold score. Ship losses, bosses and elites freeze the action for a
+  heartbeat and jolt the screen. A lap is eight sectors; the eighth is
+  the final, a tougher boss of the kind the route shows, and its fall
+  wins the lap (20 000 points plus 5 000 a ship left, times the lap) and
+  the run flies on into lap 2, on a new route three danger levels
+  harder, until the last ship goes down. Three ships, one more every
+  80 000 points, with sound. All its art is drawn in code in a limited
+  NES-like palette (plan of the look: `plans/claude/skyfire-look.md`;
+  this round: `plans/claude/skyfire-addictive.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other
@@ -511,8 +529,10 @@ Dive also keep S as a second mute key.
   left click and drag works the same. On the route screen left and right
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
-  scrap), or into the exit beacon to leave. Upright is the natural way to
-  hold it.
+  scrap), or into the exit beacon to leave. After a game over one tap or
+  key flies again. Where the page offers full screen, F or the FULL
+  button (on the ready and pause screens) turns it on and off. Upright is
+  the natural way to hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,
   HARD or 2 PLAYERS, and enter, space or p starts (a tap on a mode starts
   it). Alone, the arrows or WASD turn and space or either shift boosts;
