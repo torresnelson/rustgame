@@ -4178,6 +4178,41 @@ fn victory_points_scale_with_the_lap() {
     }
 }
 
+#[test]
+fn heat_raises_every_sector_base() {
+    for heat in 0..=HEAT_LEVELS {
+        let setup = Setup {
+            unlocks: Unlocks::ALL,
+            heat,
+        };
+        let field = Field::with(6, setup);
+        assert_eq!(
+            (field.base(), field.difficulty()),
+            (HEAT_STEP * heat, HEAT_STEP * heat)
+        );
+        for stage in 1..=RUN_STAGES {
+            let plain = Field::new(6).base_for(stage, Node::Normal);
+            assert_eq!(
+                field.base_for(stage, Node::Normal),
+                plain + HEAT_STEP * heat
+            );
+        }
+    }
+    // The top heat's lap 1 starts where lap 2 starts.
+    let mut lap2 = Field::new(6);
+    lap2.lap = 2;
+    let hot = Field::with(
+        6,
+        Setup {
+            unlocks: Unlocks::ALL,
+            heat: HEAT_LEVELS,
+        },
+    );
+    assert_eq!(hot.base(), lap2.base_for(1, Node::Normal));
+    // The script follows the base.
+    assert_ne!(hot.script, Field::new(6).script);
+}
+
 // Bots and balance probes.
 
 mod bots;

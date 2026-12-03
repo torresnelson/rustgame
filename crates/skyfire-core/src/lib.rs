@@ -151,6 +151,10 @@ pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
 /// Each lap after the first starts this many levels higher.
 pub const LAP_STEP: u32 = 3;
+/// Heat levels, earned by winning: each starts every sector this many
+/// levels higher, so the top one starts lap 1 where lap 2 starts.
+pub const HEAT_LEVELS: u32 = 3;
+pub const HEAT_STEP: u32 = 1;
 /// A boss under this fraction of its hit points rages: its volleys come
 /// `RAGE_BONUS` levels harder.
 pub const RAGE_HP: (u32, u32) = (1, 3);
@@ -1430,7 +1434,7 @@ impl Field {
     pub fn base_for(&self, stage: u32, node: Node) -> u32 {
         let harder = u32::from(matches!(node, Node::Hard | Node::Nest));
         let lap = LAP_STEP * self.lap.saturating_sub(1);
-        (difficulty(stage) + harder + lap + self.heat).min(DANGER_MAX)
+        (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
     }
 
     /// This sector's base danger: its script, its boss's hit points and

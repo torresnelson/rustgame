@@ -234,7 +234,10 @@ https://torresnelson.github.io/rustgame/
   the final, a tougher boss of the kind the route shows, and its fall
   wins the lap (20 000 points plus 5 000 a ship left, times the lap) and
   the run flies on into lap 2, on a new route three danger levels
-  harder, until the last ship goes down. Three ships, one more every
+  harder, until the last ship goes down. Winning opens HEAT 1, which
+  starts every sector a danger level higher (win at HEAT 1 for HEAT 2,
+  up to HEAT 3), each heat with its own best; pick it on the title
+  screen. Three ships, one more every
   80 000 points, with sound. All its art is drawn in code in a limited
   NES-like palette (plan of the look: `plans/claude/skyfire-look.md`;
   this round: `plans/claude/skyfire-addictive.md`).
@@ -529,7 +532,9 @@ Dive also keep S as a second mute key.
   left click and drag works the same. On the route screen left and right
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
-  scrap), or into the exit beacon to leave. After a game over one tap or
+  scrap), or into the exit beacon to leave. Once a heat is open, left and
+  right (or a tap on the HEAT chip) pick it on the title screen. After a
+  game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
   button (on the ready and pause screens) turns it on and off. Upright is
   the natural way to hold it.

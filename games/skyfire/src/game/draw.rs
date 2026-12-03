@@ -1119,10 +1119,14 @@ impl Game {
     /// best chain.
     pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
         let field = &self.field;
-        vec![
+        let mut lines = vec![
             (format!("REACHED {}-{}", field.lap, field.stage), WHITE),
             (format!("BEST CHAIN {}", field.chain.best), WHITE),
-        ]
+        ];
+        if field.heat > 0 {
+            lines.insert(0, (format!("HEAT {}", field.heat), master::SALMON));
+        }
+        lines
     }
 
     /// The pause screen's list of the items held, icon and name.
@@ -1302,8 +1306,16 @@ impl Game {
         }
         let best = format!("BEST {}", self.best);
         centered(canvas, &best, (middle, area.y + 122), DIM, 1);
+        if self.heat_offered() {
+            // The heat to fly at: a chip to tap, or left and right.
+            let chip = heat_chip(layout);
+            draw_box(canvas, chip, None);
+            let text = format!("< HEAT {} >", self.heat);
+            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            centered(canvas, &text, center(chip), color, 1);
+        }
         let x = middle - 56;
-        let mut y = area.y + 150;
+        let mut y = area.y + 160;
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);

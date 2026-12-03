@@ -29,7 +29,9 @@
 //! pace against the best run); a boss not beaten in 50 s escapes. A lap
 //! is eight sectors; the eighth is the final against the boss kind the
 //! route shows, and its fall starts a harder second lap: the run ends on
-//! the last ship.
+//! the last ship. Winning opens HEAT levels (left and right or a tap on
+//! the HEAT chip on the title screen), each starting every sector a
+//! danger level higher, with its own best.
 //! Three ships and one more every 80 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!

@@ -24,8 +24,9 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, Node, PLAYER_TOP,
-    SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme, WIDTH as FIELD_W,
+    BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
+    PLAYER_TOP, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
+    WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
@@ -220,6 +221,25 @@ pub struct Layout {
     pub full: Rect,
 }
 
+/// The HEAT chip on the ready screen (left, top, width, height on the
+/// field): a tap picks the next heat open.
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (64, 128, 112, 24);
+
+/// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
+/// (so no best from before heat is lost), heat 1 adds `.h1` and so on.
+pub fn heat_key(key: &str, heat: u32) -> String {
+    match heat {
+        0 => key.to_string(),
+        heat => format!("{key}.h{heat}"),
+    }
+}
+
+/// The HEAT chip in canvas pixels, for a layout.
+pub fn heat_chip(layout: &Layout) -> Rect {
+    let (x, y, w, h) = HEAT_CHIP;
+    Rect::new(layout.field.0 + x, layout.field.1 + y, w, h)
+}
+
 /// Where the FULL button sits on the field (left, top, width, height):
 /// its lower right corner, clear of the title and the waiting fighter.
 pub const FULL_BUTTON: (i32, i32, i32, i32) = (180, 268, 56, 44);
@@ -387,8 +407,8 @@ pub struct Game {
     pub steps: u64,
     /// A message over the field until the given step.
     pub banner: Option<(String, u64)>,
-    /// A message waiting for the banner to end.
-    pub next_banner: Option<String>,
+    /// Messages waiting for the banner to end, first first.
+    pub next_banners: Vec<String>,
     pub sound_on: bool,
     /// Seeds the next game's field.
     seed: u64,
@@ -419,6 +439,10 @@ pub struct Game {
     hints: u8,
     /// Something to keep came up: the next outcome is a save.
     saving: bool,
+    /// The heat picked for the next run, and each heat's best score and
+    /// splits (the picked one's mirror `best` and `best_splits`).
+    pub heat: u32,
+    records: Vec<(u32, Vec<u32>)>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -442,7 +466,7 @@ impl Game {
             rival: Vec::new(),
             steps: 0,
             banner: None,
-            next_banner: None,
+            next_banners: Vec::new(),
             sound_on: true,
             seed,
             sounds: Vec::new(),
@@ -463,7 +487,45 @@ impl Game {
             saving: false,
             fullscreen: false,
             full_asked: false,
+            heat: 0,
+            records: vec![(0, Vec::new()); HEAT_LEVELS as usize + 1],
         }
+    }
+
+    /// Whether the HEAT chip is offered: a heat has been opened, on the
+    /// ready screen.
+    pub fn heat_offered(&self) -> bool {
+        self.progress.heat >= 1 && self.phase == Phase::Ready
+    }
+
+    /// Pick heat `heat` (within those open) for the next run: its own
+    /// best and pace.
+    pub fn pick_heat(&mut self, heat: u32) {
+        let heat = heat.min(self.progress.heat);
+        self.records[self.heat as usize] = (self.best, self.best_splits.clone());
+        self.heat = heat;
+        (self.best, self.best_splits) = self.records[heat as usize].clone();
+        self.old_best = self.best;
+        self.rival = self.best_splits.clone();
+        self.progress.pick = heat;
+        // The waiting field shows the heat's danger.
+        self.field = Field::with(self.seed, self.setup());
+    }
+
+    /// How the next run starts: the docks the progress opens, the heat
+    /// picked.
+    fn setup(&self) -> Setup {
+        Setup {
+            unlocks: self.progress.unlocks(),
+            heat: self.heat,
+        }
+    }
+
+    /// The next heat open, round to 0 after the highest.
+    fn next_heat(&mut self, step: i32) {
+        let count = self.progress.heat as i32 + 1;
+        let heat = (self.heat as i32 + step).rem_euclid(count) as u32;
+        self.pick_heat(heat);
     }
 
     /// Whether the FULL button shows: full screen is offered and the
@@ -521,7 +583,8 @@ impl Game {
             return Outcome::Continue;
         }
         let shown = self.banner.as_ref().is_some_and(|b| self.steps < b.1);
-        if !shown && let Some(text) = self.next_banner.take() {
+        if !shown && !self.next_banners.is_empty() {
+            let text = self.next_banners.remove(0);
             self.show(text);
         }
         if std::mem::take(&mut self.bomb_queued) {
@@ -611,6 +674,12 @@ impl Game {
                 self.show("VICTORY".to_string());
                 if self.field.lap == 1 {
                     self.progress.wins += 1;
+                    // A win at a heat opens the next.
+                    let next = (self.heat + 1).min(HEAT_LEVELS);
+                    if next > self.progress.heat {
+                        self.progress.heat = next;
+                        self.next_banners.push(format!("HEAT {next} OPEN"));
+                    }
                 }
                 self.reach();
                 self.pass_best();
@@ -667,7 +736,7 @@ impl Game {
     fn hint(&mut self, which: u8, text: &str) {
         if self.progress.hints() && self.hints & which == 0 {
             self.hints |= which;
-            self.next_banner = Some(text.to_string());
+            self.next_banners.push(text.to_string());
         }
     }
 
@@ -700,7 +769,7 @@ impl Game {
                 .as_ref()
                 .is_some_and(|b| b.1 == self.steps + BANNER_STEPS);
             if fresh {
-                self.next_banner = Some("NEW BEST".to_string());
+                self.next_banners.push("NEW BEST".to_string());
             } else {
                 self.show("NEW BEST".to_string());
             }
@@ -714,8 +783,11 @@ impl Game {
     /// best run's splits.
     pub fn saves(&self) -> Vec<(String, String)> {
         vec![
-            (STORAGE_KEY.to_string(), self.best.to_string()),
-            (SPLITS_KEY.to_string(), splits_text(&self.best_splits)),
+            (heat_key(STORAGE_KEY, self.heat), self.best.to_string()),
+            (
+                heat_key(SPLITS_KEY, self.heat),
+                splits_text(&self.best_splits),
+            ),
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
         ]
     }
@@ -723,17 +795,23 @@ impl Game {
     /// Read what [`Game::saves`] wrote, through `load` (a storage key to
     /// its text, if any).
     pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
-        self.best = load(STORAGE_KEY)
-            .and_then(|t| t.trim().parse().ok())
-            .unwrap_or(0);
-        self.old_best = self.best;
-        self.best_splits = load(SPLITS_KEY)
-            .map(|t| parse_splits(&t))
-            .unwrap_or_default();
-        self.rival = self.best_splits.clone();
         self.progress = load(PROGRESS_KEY)
             .map(|t| Progress::parse(&t))
             .unwrap_or_default();
+        self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
+        for (heat, record) in self.records.iter_mut().enumerate() {
+            let heat = heat as u32;
+            let best = load(&heat_key(STORAGE_KEY, heat))
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(0);
+            let splits = load(&heat_key(SPLITS_KEY, heat))
+                .map(|t| parse_splits(&t))
+                .unwrap_or_default();
+            *record = (best, splits);
+        }
+        (self.best, self.best_splits) = self.records[0].clone();
+        self.heat = 0;
+        self.pick_heat(self.progress.pick);
     }
 
     /// Steps since the last tally came, while it shows (not once the
@@ -815,6 +893,8 @@ impl Game {
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
             Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
             Event::Key(Key::Right) if self.on_route() => self.route_cursor = 1,
+            Event::Key(Key::Left) if self.heat_offered() => self.next_heat(-1),
+            Event::Key(Key::Right) if self.heat_offered() => self.next_heat(1),
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
             Event::Key(Key::Active) => self.active_queued = self.phase == Phase::Playing,
             Event::Key(_) => {}
@@ -825,6 +905,10 @@ impl Game {
                 self.drags.retain(|d| d.id != id);
                 if self.full_shown() && full_hit(layout.full, pos) {
                     self.full_asked = true;
+                    return self.outcome();
+                }
+                if self.heat_offered() && full_hit(heat_chip(layout), pos) {
+                    self.next_heat(1);
                     return self.outcome();
                 }
                 match button_at(&layout.buttons, pos) {
@@ -876,7 +960,7 @@ impl Game {
                 self.stop = 0;
                 self.shake = Shake::default();
                 self.tally = None;
-                self.next_banner = None;
+                self.next_banners.clear();
                 self.begin();
             }
             Phase::Over => {}
@@ -887,11 +971,8 @@ impl Game {
     /// progress opens.
     fn begin(&mut self) {
         self.progress.runs += 1;
-        let setup = Setup {
-            unlocks: self.progress.unlocks(),
-            heat: 0,
-        };
-        self.field = Field::with(self.seed, setup);
+        self.progress.pick = self.heat;
+        self.field = Field::with(self.seed, self.setup());
         self.hints = 0;
         self.saving = true;
         self.phase = Phase::Playing;

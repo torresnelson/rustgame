@@ -1483,6 +1483,10 @@ fn screenshots() {
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");
+        let mut hot = game_on_ready();
+        hot.progress.heat = 2;
+        hot.pick_heat(2);
+        shot(&hot, "ready-heat");
         let mut best = playing();
         best.banner = None;
         best.field.score = 12_400;
@@ -2203,7 +2207,7 @@ fn the_first_run_sees_the_route_hint_once() {
     game.field.node = Node::Treasure;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
-    assert_eq!(game.next_banner.as_deref(), Some("FLY INTO A POD"));
+    assert_eq!(game.next_banners, ["FLY INTO A POD"]);
 }
 
 // Focus and full screen.
@@ -2288,4 +2292,82 @@ fn the_full_button_shows_only_on_ready_and_pause_when_available() {
         paused.fullscreen = true;
         assert_ne!(draw(&paused), hidden);
     }
+}
+
+// Heat.
+
+#[test]
+fn heat_is_offered_only_once_unlocked() {
+    let layout = landscape();
+    let chip = center(heat_chip(&layout));
+    // A new pilot sees nothing to choose: the tap starts at heat 0.
+    let mut game = game_on_ready();
+    assert!(!game.heat_offered());
+    key(&mut game, Key::Right);
+    assert_eq!(game.heat, 0);
+    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.phase, game.field.heat), (Phase::Playing, 0));
+    // A win opens heat 1, once.
+    let won = won();
+    assert_eq!(won.progress.heat, 1);
+    assert!(won.next_banners.contains(&"HEAT 1 OPEN".to_string()));
+    // Then the chip and the keys pick it, and the run starts at it.
+    let mut game = game_on_ready();
+    game.progress.heat = 2;
+    assert!(game.heat_offered());
+    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.phase, game.heat), (Phase::Ready, 1));
+    key(&mut game, Key::Right);
+    key(&mut game, Key::Right);
+    assert_eq!(game.heat, 0, "round after the highest open");
+    key(&mut game, Key::Left);
+    assert_eq!(game.heat, 2);
+    key(&mut game, Key::Start);
+    assert_eq!(
+        (game.field.heat, game.field.base()),
+        (2, 2 * skyfire_core::HEAT_STEP)
+    );
+    assert_eq!(game.progress.pick, 2, "remembered");
+    for layout in [landscape(), portrait()] {
+        let mut ready = Game::new(false, 1, 0);
+        ready.progress.heat = 1;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        ready.draw(&mut canvas, &layout);
+        let chip = heat_chip(&layout);
+        let field = layout.field_rect();
+        assert!(chip.x >= field.x && chip.x + chip.w <= field.x + field.w);
+        assert!(!overlaps(chip, layout.full));
+    }
+}
+
+#[test]
+fn each_heat_saves_its_own_best() {
+    let mut store: Vec<(String, String)> = vec![
+        (STORAGE_KEY.to_string(), "1000".to_string()),
+        (heat_key(STORAGE_KEY, 1), "300".to_string()),
+        (heat_key(SPLITS_KEY, 1), "100,200".to_string()),
+        (PROGRESS_KEY.to_string(), "runs=4;heat=1;pick=1".to_string()),
+    ];
+    let mut game = Game::new(false, 1, 0);
+    let saved = store.clone();
+    game.load(|key| saved.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert_eq!(
+        (game.heat, game.best, game.rival.clone()),
+        (1, 300, vec![100, 200])
+    );
+    game.pick_heat(0);
+    assert_eq!(game.best, 1000);
+    game.pick_heat(1);
+    key(&mut game, Key::Start);
+    game.field.leg = Leg::Boss;
+    game.field.score = 500;
+    game.step(NOTHING);
+    let saves = game.saves();
+    assert!(saves.contains(&("skyfire.best.h1".to_string(), "500".to_string())));
+    assert!(
+        !saves.iter().any(|(k, _)| k == STORAGE_KEY),
+        "heat 0 untouched"
+    );
+    store.extend(saves);
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.h2");
 }
