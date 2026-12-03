@@ -4216,6 +4216,7 @@ fn heat_raises_every_sector_base() {
 // Bots and balance probes.
 
 mod bots;
+mod qa;
 
 #[test]
 fn greedy_bot_survives_the_first_sectors() {

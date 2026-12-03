@@ -679,7 +679,7 @@ impl Game {
                 // A won lap is kept at once: the best, the splits, a win.
                 self.show("VICTORY".to_string());
                 if self.field.lap == 1 {
-                    self.progress.wins += 1;
+                    self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
                     if next > self.progress.heat {
@@ -989,6 +989,7 @@ impl Game {
                 self.route_cursor = 0;
                 self.stop = 0;
                 self.shake = Shake::default();
+                self.danger_flash = 0;
                 self.tally = None;
                 self.next_banners.clear();
                 self.begin();
@@ -1000,7 +1001,8 @@ impl Game {
     /// A run starts: counted (and saved), with the docks and heat the
     /// progress opens.
     fn begin(&mut self) {
-        self.progress.runs += 1;
+        // Saturating: a save edited by hand may hold any number.
+        self.progress.runs = self.progress.runs.saturating_add(1);
         self.progress.pick = self.heat;
         self.field = Field::with(self.seed, self.setup());
         self.run_medals = 0;
