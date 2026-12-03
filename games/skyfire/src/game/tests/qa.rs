@@ -35,7 +35,6 @@ fn boss_falls_as_the_ship_is_lost() -> Game {
 }
 
 #[test]
-#[ignore = "bug: Field::step reports one event a step, and ShipLost outranks StageClear, so the game drops the clear (see plans/claude/skyfire-test-report.md)"]
 fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     let mut game = boss_falls_as_the_ship_is_lost();
     let lives = game.field.lives;
@@ -51,6 +50,29 @@ fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     assert!(game.tally.is_some(), "no tally shown");
     assert_eq!(game.splits.len(), 3, "no split for sector 3");
     assert!(game.wreck.is_some(), "no wreck");
+    // SECTOR CLEAR follows SHIP DOWN.
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("SHIP DOWN")
+    );
+    assert_eq!(
+        game.next_banners.first().map(String::as_str),
+        Some("SECTOR CLEAR")
+    );
+}
+
+#[test]
+fn a_boss_falling_as_the_last_ship_is_lost_still_awards_its_medals() {
+    let mut game = boss_falls_as_the_ship_is_lost();
+    game.field.lives = 1;
+    game.step(NOTHING);
+    assert_eq!(game.phase, Phase::Over);
+    // Down at once: FAST BOSS, kept with the run and its split.
+    let fast = 1 << MEDALS.iter().position(|m| m.name == "FAST BOSS").unwrap();
+    assert_ne!(game.run_medals & fast, 0, "no FAST BOSS");
+    assert_ne!(game.progress.medals & fast, 0);
+    assert_eq!(game.splits.len(), 3, "no split for sector 3");
+    assert!(game.tally.is_some());
 }
 
 #[test]

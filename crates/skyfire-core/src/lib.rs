@@ -6,7 +6,8 @@
 //! a boss at the end of every stage.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
 //! extra gun) that always drops a pickup or scrap. Bosses come in kinds
-//! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks;
+//! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
+//! (three in its second form, from lap 2);
 //! the first is always the core, then [`boss_kind`] picks by the seed.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
 //! item ([`items`]) changes its gun for the rest of the run, or becomes
@@ -18,8 +19,9 @@
 //! a dock with no enemies: treasure, a shop, a derelict, repairs), and
 //! the last is the final fight against the route's boss kind, whose fall
 //! wins the run.
-//! Kills build a chain ([`Chain`]) whose multiplier a hit or a bomb
-//! breaks; quick kills score double. A danger level (0 to
+//! Kills build a chain ([`Chain`]) whose gauge drains while the sector
+//! fights; an empty gauge, a shield hit or a bomb drops it a tier, a lost
+//! ship breaks it; quick kills score double. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -149,6 +151,23 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
+/// Gear draws danger: the ship's power ([`Field::power`]: spread level,
+/// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
+/// levels each to the live danger, at most `GEAR_MAX`. A full spread
+/// gun, or a spread of two and one item, costs nothing; each item more
+/// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
+/// of 2: this pair keeps a hunting pilot under the most pressure in
+/// mid-lap). The meter shows it, so it is no hidden rank.
+pub const GEAR_FREE: u32 = 3;
+pub const GEAR_STEP: f32 = 0.75;
+pub const GEAR_MAX: f32 = 2.0;
+/// A boss of a strong ship has this many tenths more hit points per
+/// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
+/// (half again at most). The hardest boss so made (240 hits times 1.5)
+/// falls to the plain gun (10 hits a second) in 36 s, under
+/// `BOSS_TIMEOUT`.
+pub const GEAR_HP_DIV: u32 = 10;
+pub const GEAR_HP_OVER_MAX: u32 = 5;
 /// Each lap after the first starts this many levels higher.
 pub const LAP_STEP: u32 = 3;
 /// Heat levels, earned by winning: each starts every sector this many
@@ -268,6 +287,9 @@ pub const SPAWN_COUNT: usize = 2;
 pub const SPAWN_GAP: u32 = 240;
 pub const SPAWN_DX: f32 = 20.0;
 pub const MINIONS_MAX: usize = 6;
+/// From this lap every boss comes in its second form: a third attack,
+/// ` II` on its name, new colours.
+pub const SECOND_FORM_LAP: u32 = 2;
 /// Salts the seed for the choice of boss kinds.
 pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more per level of its
@@ -423,10 +445,18 @@ pub const MISSILE_HOMING: f32 = 0.08;
 pub const MISSILE_FAN: f32 = 0.25;
 
 /// The kill chain: each kill adds a link and fills the gauge to this
-/// many steps (1.5 s). The gauge drains only while an enemy is on screen
-/// or a boss is in the fight, so the lulls between waves (40 to 90
-/// steps) never break a chain.
-pub const CHAIN_STEPS: u32 = 90;
+/// many steps (1.25 s). The gauge drains whenever the sector fights: in
+/// its waves once its first enemy has come on screen, lulls between
+/// waves included (40 to 90 steps plus each block's spread), and in a
+/// boss fight; so keeping the multiplier means flying up to meet the
+/// next wave. (Probed: 90 left 69 percent of a hunter's kill points at
+/// x2 or more, 75 leaves 57, 60 cut its best chain to 18.)
+pub const CHAIN_STEPS: u32 = 75;
+/// An empty gauge, a shield hit or a bomb drops the chain one tier (to
+/// the floor of the tier below), refilling the gauge to this many steps
+/// (0.75 s) if links remain: a second chance, not a cascade. A lost
+/// ship breaks the whole chain.
+pub const CHAIN_DROP_GAUGE: u32 = 45;
 /// A chain this long scores x2, x3 and x4: growing gaps, so the top tier
 /// is earned (a fight sector has about 60 to 75 kills).
 pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
@@ -435,15 +465,20 @@ pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
 pub const CHAIN_MAX_MUL: u32 = 4;
 /// A boss's fall adds this many links.
 pub const CHAIN_BOSS_LINKS: u32 = 5;
-/// A chain at least this long sounds its break.
+/// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
-/// spawn) is worth `QUICK_MUL` times as much. A shot needs 18 to 37 steps
-/// to climb from the ship's zone, so a quick kill needs the ship in line,
-/// high and early. There is no distance term: nothing fires from closer
-/// than `SAFE_FIRE_DISTANCE`, so close kills are no risk.
+/// spawn), while the ship flies at or above `QUICK_LINE`, is worth
+/// `QUICK_MUL` times as much. Only a group's leader can be quick (not
+/// the ones that follow it in single file, see [`Enemy::follower`]):
+/// a quick kill means meeting a wave high and early, not holding fire
+/// in a column's path.
 pub const QUICK_AGE: u32 = 45;
 pub const QUICK_MUL: u32 = 2;
+/// The ship's centre must be this high (field y, at most) for a quick
+/// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
+/// top danger is still 30 to 40 steps away, over `REACTION_STEPS`.
+pub const QUICK_LINE: f32 = 200.0;
 
 /// The stage's base danger from its number alone: 0 on stage 1, up to
 /// `MAX_DIFFICULTY`.
@@ -730,6 +765,10 @@ pub struct Enemy {
     vx: f32,
     /// Launched by a boss: it drops nothing, not even scrap.
     minion: bool,
+    /// Comes in after its group's leader, in single file (a column's,
+    /// a sweep's, a layer line's or a hunter pack's later ones): never
+    /// quick.
+    pub follower: bool,
     /// Launched by an overloaded final: it scores nothing.
     worthless: bool,
     fire_timer: u32,
@@ -757,6 +796,7 @@ impl Enemy {
             ward: 0,
             vx: 0.0,
             minion: false,
+            follower: false,
             worthless: false,
             fire_timer: 0,
             flash: 0,
@@ -939,6 +979,15 @@ impl Chain {
         (1 + tiers).min(CHAIN_MAX_MUL)
     }
 
+    /// The links a drop of one tier leaves: the floor of the tier below
+    /// (x4 to 20, x3 to 8, x2 and x1 to none).
+    pub fn floor_below(&self) -> u32 {
+        match self.mul() {
+            0..=2 => 0,
+            mul => CHAIN_TIERS[mul as usize - 3],
+        }
+    }
+
     /// Add `links`, filling the gauge if `refill`.
     fn add(&mut self, links: u32, refill: bool) {
         self.links += links;
@@ -972,7 +1021,8 @@ impl Ship {
     }
 }
 
-/// A boss's attacks, two per kind, taken in turn.
+/// A boss's attacks, two per kind (three in its second form, from lap
+/// 2), taken in turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attack {
     /// Fans of bullets with even gaps.
@@ -1010,21 +1060,35 @@ impl BossKind {
         }
     }
 
-    /// Its name over the health bar.
-    pub fn label(self) -> &'static str {
-        match self {
-            BossKind::Core => "CORE",
-            BossKind::Carrier => "CARRIER",
-            BossKind::Lancer => "LANCER",
+    /// Its name over the health bar on lap `lap`: ` II` for its second
+    /// form, from lap 2.
+    pub fn label(self, lap: u32) -> &'static str {
+        match (self, lap >= SECOND_FORM_LAP) {
+            (BossKind::Core, false) => "CORE",
+            (BossKind::Carrier, false) => "CARRIER",
+            (BossKind::Lancer, false) => "LANCER",
+            (BossKind::Core, true) => "CORE II",
+            (BossKind::Carrier, true) => "CARRIER II",
+            (BossKind::Lancer, true) => "LANCER II",
         }
     }
 
-    /// Its two attacks, the first first.
-    pub fn attacks(self) -> [Attack; 2] {
-        match self {
-            BossKind::Core => [Attack::Fan, Attack::Stream],
-            BossKind::Carrier => [Attack::Ring, Attack::Spawn],
-            BossKind::Lancer => [Attack::Sweep, Attack::Stream],
+    /// Its attacks on lap `lap`, the first first: two on lap 1, and a
+    /// third borrowed from its kin in its second form (no new bullet
+    /// patterns, only new company).
+    pub fn attacks(self, lap: u32) -> &'static [Attack] {
+        const CORE: [Attack; 3] = [Attack::Fan, Attack::Stream, Attack::Ring];
+        const CARRIER: [Attack; 3] = [Attack::Ring, Attack::Spawn, Attack::Sweep];
+        const LANCER: [Attack; 3] = [Attack::Sweep, Attack::Stream, Attack::Fan];
+        let all: &'static [Attack; 3] = match self {
+            BossKind::Core => &CORE,
+            BossKind::Carrier => &CARRIER,
+            BossKind::Lancer => &LANCER,
+        };
+        if lap >= SECOND_FORM_LAP {
+            all
+        } else {
+            &all[..2]
         }
     }
 }
@@ -1032,6 +1096,8 @@ impl BossKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boss {
     pub kind: BossKind,
+    /// The lap it was met on: from `SECOND_FORM_LAP`, its second form.
+    pub lap: u32,
     pub x: f32,
     pub y: f32,
     pub hp: u32,
@@ -1055,14 +1121,21 @@ pub struct Boss {
 impl Boss {
     /// A boss of `kind` for difficulty `d`, coming down from above.
     pub fn new(d: u32, kind: BossKind) -> Self {
+        Self::on_lap(d, kind, 1)
+    }
+
+    /// A boss of `kind` for difficulty `d` met on lap `lap` (its second
+    /// form from `SECOND_FORM_LAP`).
+    pub fn on_lap(d: u32, kind: BossKind, lap: u32) -> Self {
         let hp = boss_hp(d);
         Self {
             kind,
+            lap,
             x: WIDTH / 2.0,
             y: -kind.size().1,
             hp,
             max_hp: hp,
-            attack: kind.attacks()[0],
+            attack: kind.attacks(lap)[0],
             sway: 0,
             attack_left: ATTACK_STEPS,
             volley_timer: 30,
@@ -1078,6 +1151,11 @@ impl Boss {
     pub fn rect(&self) -> FRect {
         let (w, h) = self.kind.size();
         FRect::centred((self.x, self.y), w, h)
+    }
+
+    /// Its name over the health bar.
+    pub fn label(&self) -> &'static str {
+        self.kind.label(self.lap)
     }
 
     /// Still coming down (or escaping): it cannot be hit and does not
@@ -1149,8 +1227,10 @@ pub enum Sound {
     Victory,
     /// The chain reached a tier: its multiplier (2 to `CHAIN_MAX_MUL`).
     ChainUp(u32),
-    /// A chain of `CHAIN_BREAK_SOUND` or more broke.
+    /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
     ChainBreak,
+    /// The chain dropped a tier: its multiplier now (1 to 3).
+    ChainDrop(u32),
     /// The danger rose past its highest this sector.
     DangerUp,
     /// The boss got away.
@@ -1260,6 +1340,10 @@ pub struct Field {
     /// The run's route, and what this sector holds.
     pub route: Route,
     pub node: Node,
+    /// The route card picked for the next sector: it becomes `node` when
+    /// that sector starts, so the danger moves with the jump, not the
+    /// pick.
+    pub next_node: Option<Node>,
     /// The dock's exit beacon takes the ship (it has been away from it).
     exit_armed: bool,
     pub stats: Stats,
@@ -1309,6 +1393,9 @@ pub struct Field {
     /// Hits the ship has taken, shielded or not (for tests and records).
     pub hits: u32,
     pub chain: Chain,
+    /// The sector's first enemy has come on screen: the chain's gauge
+    /// drains in its waves from now on.
+    engaged: bool,
     /// Steps of combat this run (waves, warnings and bosses with the ship
     /// in play), and this sector: they drive the danger's ramp.
     pub combat: u32,
@@ -1329,6 +1416,8 @@ pub struct Field {
     pub sector_bombs: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
+    /// The boss fell in this step (whatever event the step reports).
+    cleared: bool,
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
@@ -1371,6 +1460,7 @@ impl Field {
             items: Vec::new(),
             route: Route::with(seed, setup.unlocks),
             node: Node::Normal,
+            next_node: None,
             exit_armed: false,
             stats: Stats::default(),
             active: None,
@@ -1398,6 +1488,7 @@ impl Field {
             cooldown: 0,
             hits: 0,
             chain: Chain::default(),
+            engaged: false,
             combat: 0,
             sector_combat: 0,
             ease: 0,
@@ -1409,11 +1500,19 @@ impl Field {
             sector_losses: 0,
             sector_bombs: 0,
             tally: None,
+            cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
         };
         field.start_stage(1);
         field
+    }
+
+    /// Whether the boss fell in the last step (or by a bomb or an active
+    /// just before it), even when the step reports a lost ship, which
+    /// outranks [`Event::StageClear`].
+    pub fn cleared(&self) -> bool {
+        self.cleared
     }
 
     /// The sounds since the last call, oldest first.
@@ -1443,11 +1542,28 @@ impl Field {
         self.base_for(self.stage, self.node)
     }
 
-    /// The danger before rounding: the base, the ramp of combat time,
-    /// less the easing after a lost ship.
+    /// The ship's power: its spread level, the passives it holds (not
+    /// curses) and one for an active.
+    pub fn power(&self) -> u32 {
+        let passives = self
+            .items
+            .iter()
+            .filter(|i| i.info().slot == Slot::Passive)
+            .count() as u32;
+        self.ship.level + passives + u32::from(self.active.is_some())
+    }
+
+    /// The levels the ship's power adds to the danger: `GEAR_STEP` a
+    /// power past `GEAR_FREE`, at most `GEAR_MAX`.
+    pub fn gear(&self) -> f32 {
+        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(GEAR_MAX)
+    }
+
+    /// The danger before rounding: the base, the ramp of combat time and
+    /// the ship's gear, less the easing after a lost ship.
     pub fn danger_raw(&self) -> f32 {
         let ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
-        self.base() as f32 + ramp(self.combat, self.sector_combat) - ease
+        self.base() as f32 + ramp(self.combat, self.sector_combat) + self.gear() - ease
     }
 
     /// The danger now, which every live curve reads: whole levels of
@@ -1468,6 +1584,13 @@ impl Field {
         raw - raw.floor()
     }
 
+    /// The highest danger this sector so far: it starts at each
+    /// sector's first danger and never falls within the sector, even
+    /// when a lost ship eases the live danger.
+    pub fn danger_peak(&self) -> u32 {
+        self.danger_peak
+    }
+
     /// Whether combat time counts now: a fight's waves, warning or boss
     /// with the ship in play.
     pub fn in_combat(&self) -> bool {
@@ -1483,6 +1606,12 @@ impl Field {
         }
         self.combat += 1;
         self.sector_combat += 1;
+        self.raise_peak(from);
+    }
+
+    /// A danger past the sector's highest becomes the highest, and
+    /// sounds.
+    fn raise_peak(&mut self, from: usize) {
         let d = self.difficulty();
         if d > self.danger_peak {
             self.danger_peak = d;
@@ -1599,6 +1728,8 @@ impl Field {
     /// One 1/60 s step.
     pub fn step(&mut self, held: Held) -> Event {
         let from = self.sounds.len();
+        // A fall between steps (a bomb, an active) counts for this one.
+        self.cleared = self.queued == Event::StageClear;
         // Enemies in the air and bullets run at this rate (slow while
         // dilated); ground guns and the boss act on every other step.
         let rate = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
@@ -1781,24 +1912,28 @@ impl Field {
     }
 
     /// Bring the stage's boss in now, its hit points from the sector's
-    /// base (the final's is tougher).
+    /// base (the final's is tougher), and more for a strong ship
+    /// (`GEAR_HP_DIV`).
     pub fn start_boss(&mut self) {
-        let boss = if self.is_final() {
+        let mut boss = if self.is_final() {
             // The route's kind, tougher.
-            let mut boss = Boss::new(self.base(), self.route.final_boss);
+            let mut boss = Boss::on_lap(self.base(), self.route.final_boss, self.lap);
             boss.hp = boss.hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
-            boss.max_hp = boss.hp;
             boss
         } else {
-            Boss::new(self.base(), self.boss_kind())
+            Boss::on_lap(self.base(), self.boss_kind(), self.lap)
         };
+        let over = self.power().saturating_sub(GEAR_FREE).min(GEAR_HP_OVER_MAX);
+        boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        boss.max_hp = boss.hp;
         self.boss = Some(boss);
         self.leg = Leg::Boss;
     }
 
     /// Pick route card `index` (0 left, 1 right) for the next sector: only
     /// on the route once the cards have shown `ROUTE_WAIT` steps. The jump
-    /// follows.
+    /// follows; the pick ([`Field::next_node`]) holds until the next
+    /// sector starts.
     pub fn choose(&mut self, index: usize) -> bool {
         let Leg::Route(shown) = self.leg else {
             return false;
@@ -1810,7 +1945,7 @@ impl Field {
             return false;
         }
         let from = self.sounds.len();
-        self.node = pair[index];
+        self.next_node = Some(pair[index]);
         self.leg = Leg::Clear(CLEAR_STEPS);
         self.sound(Sound::Pick, from);
         true
@@ -1861,22 +1996,28 @@ impl Field {
         Event::LapStart
     }
 
-    /// Start stage `stage` from here, as [`Field::node`] says (the run's
+    /// Start stage `stage` from here, as [`Field::next_node`] (the card
+    /// picked) or else [`Field::node`] says (the run's
     /// last is always the final): its waves (from the seed, the stage and
     /// its base danger alone), or a dock with no script; its station and
     /// clock. The in-sector ramp starts afresh.
     pub fn start_stage(&mut self, stage: u32) {
         self.stage = stage;
+        if let Some(node) = self.next_node.take() {
+            self.node = node;
+        }
         if self.is_final() {
             self.node = Node::Final;
         }
         self.script = if self.node.fights() {
             let nest = self.node == Node::Nest;
-            generate_at(self.base(), &mut plan_rng(self.course_seed(), stage), nest)
+            let rng = &mut plan_rng(self.course_seed(), stage);
+            stages::generate_lap(self.base(), rng, nest, self.lap)
         } else {
             Vec::new()
         };
         self.sector_combat = 0;
+        self.engaged = false;
         self.sector_elites = 0;
         self.sector_losses = 0;
         self.sector_bombs = 0;
@@ -2052,9 +2193,14 @@ impl Field {
                 last.promote(elite);
             }
         }
-        for (_, enemy) in &mut group {
+        let single_file = matches!(
+            wave,
+            Wave::Column { .. } | Wave::Sweep { .. } | Wave::Layers { .. } | Wave::Hunters { .. }
+        );
+        for (delay, enemy) in &mut group {
             enemy.id = self.next_id;
             self.next_id += 1;
+            enemy.follower = single_file && *delay > 0;
         }
         for (delay, enemy) in group {
             if delay == 0 {
@@ -2379,8 +2525,9 @@ impl Field {
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
         boss.attack_left = boss.attack_left.saturating_sub(1);
         if boss.attack_left == 0 {
-            let [first, second] = boss.kind.attacks();
-            boss.attack = if boss.attack == first { second } else { first };
+            let attacks = boss.kind.attacks(boss.lap);
+            let now = attacks.iter().position(|&a| a == boss.attack);
+            boss.attack = attacks[now.map_or(0, |i| (i + 1) % attacks.len())];
             boss.attack_left = ATTACK_STEPS;
             boss.volley_timer = 30;
             boss.stream_left = 0;
@@ -2509,8 +2656,9 @@ impl Field {
             let event = self.hurt_boss(BOMB_BOSS_DAMAGE, from);
             self.queued = self.queued.max(event);
         }
-        // Its kills score at the chain's multiplier, then it breaks.
-        self.break_chain(from);
+        // Its kills score at the chain's multiplier, then it drops a
+        // tier.
+        self.drop_tier(from);
         true
     }
 
@@ -2689,7 +2837,7 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        let quick = !enemy.minion && enemy.age < QUICK_AGE;
+        let quick = self.quick(&enemy);
         let points = if enemy.worthless {
             0
         } else {
@@ -2745,6 +2893,17 @@ impl Field {
         true
     }
 
+    /// Whether shooting `enemy` down now is a quick kill: young, the
+    /// ship in play at or above `QUICK_LINE`, not a minion nor a
+    /// follower.
+    fn quick(&self, enemy: &Enemy) -> bool {
+        !enemy.minion
+            && !enemy.follower
+            && enemy.age < QUICK_AGE
+            && self.ship.in_play()
+            && self.ship.y <= QUICK_LINE
+    }
+
     /// Add `links` to the chain (filling its gauge if `refill`), with a
     /// sound at a new tier; the multiplier to score with.
     fn link(&mut self, links: u32, refill: bool, from: usize) -> u32 {
@@ -2766,22 +2925,45 @@ impl Field {
         self.chain.gauge = 0;
     }
 
-    /// Whether the chain's gauge drains now: in a fight with an enemy on
-    /// screen or the boss in it.
-    fn chain_drains(&self) -> bool {
-        !self.safe()
-            && (self.enemies.iter().any(Enemy::on_screen)
-                || self.boss.is_some_and(|b| !b.entering()))
+    /// The chain drops one tier ([`Chain::floor_below`]), its gauge
+    /// refilled to `CHAIN_DROP_GAUGE` if links remain; a multiplier lost
+    /// sounds.
+    fn drop_tier(&mut self, from: usize) {
+        let mul = self.chain.mul();
+        self.chain.links = self.chain.floor_below();
+        self.chain.gauge = if self.chain.links > 0 {
+            CHAIN_DROP_GAUGE
+        } else {
+            0
+        };
+        if mul >= 2 {
+            self.sound(Sound::ChainDrop(self.chain.mul()), from);
+        }
     }
 
-    /// The chain's gauge drains a step; empty, the chain breaks.
+    /// Whether the chain's gauge drains now: in the sector's waves once
+    /// its first enemy has come on screen, and in a boss fight while the
+    /// boss is not coming down; never in the warning, the salvage, the
+    /// route, the jump, a dock or the victory.
+    fn chain_drains(&self) -> bool {
+        match self.leg {
+            Leg::Waves => self.engaged,
+            Leg::Boss => self.boss.is_some_and(|b| !b.entering()),
+            _ => false,
+        }
+    }
+
+    /// The chain's gauge drains a step; empty, the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
+        if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
+            self.engaged = true;
+        }
         if self.chain.links == 0 || !self.chain_drains() {
             return;
         }
         self.chain.gauge = self.chain.gauge.saturating_sub(1);
         if self.chain.gauge == 0 {
-            self.break_chain(from);
+            self.drop_tier(from);
         }
     }
 
@@ -2798,6 +2980,7 @@ impl Field {
         }
         let boss = *boss;
         self.boss = None;
+        self.cleared = true;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
         let points = boss_points(self.base()) * mul;
         let tally = self.tally_for(&boss, points);
@@ -2966,6 +3149,8 @@ impl Field {
         }
         self.taken = Some(item);
         self.sound(Sound::Item, from);
+        // More power can raise the danger: it sounds.
+        self.raise_peak(from);
     }
 
     /// An arcing hit on `target` jumps to the nearest other enemy within
@@ -3147,13 +3332,19 @@ impl Field {
             self.score += ITEM_POINTS;
         }
         self.sound(Sound::PowerUp, from);
+        self.raise_peak(from);
     }
 
-    /// The ship is hit: the shield takes it, or a life is lost. Reactive
-    /// plating sends out a pulse either way.
+    /// The ship is hit: the shield takes it (the chain drops a tier), or
+    /// a life is lost (the chain breaks). Reactive plating sends out a
+    /// pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
-        self.break_chain(from);
+        if self.ship.shield {
+            self.drop_tier(from);
+        } else {
+            self.break_chain(from);
+        }
         if self.stats.plating {
             self.pulse_at(self.ship.pos(), from);
         }

@@ -187,63 +187,43 @@ https://torresnelson.github.io/rustgame/
   at 10 000 and every 30 000 points, with 8-bit sound. Three-colour
   sprites with beating wings over a falling starfield.
 - **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
-  fighter over a parallax starfield and the metal space stations that
-  scroll by below (a grey outpost, a copper refinery, a dark violet
-  fortress, each sector its own), and shoot down the enemy waves:
-  arrowhead drones in lines and V shapes, spinning discs from the sides,
-  hovering armoured gunships, gun emplacements in the station hulls
-  that aim at you, mine layers and hunter drones that steer at you; some
-  waves are led by an armoured, shielded or extra-gun elite. Gold enemies
-  drop a wider spread
-  shot (three levels, one lost with each ship), a shield that takes one
-  hit, or a bomb that clears the bullets and hurts everything on screen.
-  Each sector ends with a boss that burns as its health bar falls: a
-  station core (fans and streams), a carrier (rings and launched darts)
-  or a lancer (sweeping lines), never the same twice in a row; it leaves
-  two item pods, and the one you fly
-  into changes your gun for the rest of the run (more damage, a faster
-  gun, heavy slugs, piercing needles, shots that shatter or seek, and
-  they combine: shards of a seeking shot seek too; wing guns, escort
-  drones, arcing or burning hits, a faster ship or a smaller core). Or it
-  is an active, held one at a time, that kills charge and a full charge
-  fires: a pulse that wipes nearby bullets, a time dilator, a lance beam,
-  a decoy the guns aim at, a fan of seeking missiles. Kills sometimes drop
-  scrap, counted apart from the score, and a cargo freighter in some
-  sectors drops scrap and one more item pod. Items held show in a
-  CARGO box (a row at the foot of the field when upright) and on the pause
-  screen. Then the route: pick the next sector from two cards (a patrol,
-  a hard fight with a third pod, a nest of elites with rare pods, or a
-  dock with no enemies: treasure, a shop that sells for scrap, a derelict
-  whose cursed items cost you something, a repair yard) and jump there.
-  The shop opens from your second run and the derelict once you reach
-  sector 5 (or from the sixth run). Kills build a CHAIN: each refills a
-  gauge that drains only while enemies are on screen, and 8, 20 and 40
-  links score x2, x3 and x4 until a hit or a bomb breaks it; an enemy
-  shot down within 3/4 s of arriving scores double (QUICK), and points
-  pop up where you earned them. A DANGER level (0 to 10) shows how hard
-  it is now: each sector starts a level higher (a hard node or a nest
-  one more), the longer you fight the more it climbs (faster enemies,
-  more of them, quicker volleys, more elites), it eases a little for a
-  few seconds after a lost ship, and a boss nearly down rages one level
-  harder. A boss pays a SECTOR CLEAR tally: a time bonus for a fast kill,
-  NO MISS and NO BOMB bonuses (double for no miss on a hard node or a
-  nest) and your pace against your best run; a boss not beaten in 50 s
-  escapes with its points. Passing your best mid-run brings NEW BEST and
-  a gold score. Ship losses, bosses and elites freeze the action for a
-  heartbeat and jolt the screen. A lap is eight sectors; the eighth is
-  the final, a tougher boss of the kind the route shows, and its fall
-  wins the lap (20 000 points plus 5 000 a ship left, times the lap) and
-  the run flies on into lap 2, on a new route three danger levels
-  harder, until the last ship goes down. Winning opens HEAT 1, which
-  starts every sector a danger level higher (win at HEAT 1 for HEAT 2,
-  up to HEAT 3), each heat with its own best; pick it on the title
-  screen. Eight medals (chains of 25 and 60, a clean sector, a fast
-  boss, a hard sector with no miss, a nest, the victory, a lap 2 sector)
-  show as pips on the title; the game over screen names any new one and
-  the next to go for. Three ships, one more every
-  80 000 points, with sound. All its art is drawn in code in a limited
-  NES-like palette (plan of the look: `plans/claude/skyfire-look.md`;
-  this round: `plans/claude/skyfire-addictive.md`).
+  fighter over a parallax starfield and the metal stations that scroll
+  by below (an outpost, a refinery, a fortress), and shoot down drones
+  in lines and V shapes, sweeping discs, hovering gunships, hull guns,
+  mine layers and hunter drones; some waves are led by an armoured,
+  shielded or extra-gun elite. Gold enemies drop a wider spread shot
+  (one level lost with each ship), a shield or a bomb. Each sector ends
+  with a boss (a core, a carrier or a lancer) that leaves item pods: a
+  passive changes your gun for the run (damage, rate, piercing,
+  shattering or seeking shots, wing guns, drones, and they combine), an
+  active charges with kills and fires a pulse, a time dilator, a lance,
+  a decoy or missiles. Kills drop scrap; a freighter carries more. Then
+  pick the next sector from two route cards (a patrol, a hard fight, a
+  nest of elites, or a dock: treasure, a shop, a cursed derelict, a
+  repair yard); the first pick is always a patrol or a hard fight, the
+  shop opens from your second run, the derelict from sector 5. Kills
+  build a CHAIN whose gauge drains whenever the sector fights, so you
+  fly up to meet each wave: 8, 20 and 40 links score x2, x3 and x4, an
+  empty gauge, a shield hit or a bomb drops one tier, a lost ship
+  breaks it. A kill within 3/4 s of an enemy arriving scores double
+  (QUICK) when it leads its group and your ship flies above the gold
+  ticks on the field's edges (its flame turns gold). The DANGER meter
+  (0 to 10) rises with each sector, with time in combat and with your
+  gear (each item past a full spread gun adds 3/4 of a level, at most
+  2; bosses of a strong ship are tougher), eases for a moment after a
+  lost ship, and a boss nearly down rages one level harder. A boss pays
+  a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, your pace against
+  your best run), or escapes after 50 s. The eighth sector is the final,
+  whose fall wins the lap; the run flies on, three danger levels harder
+  a lap, and from lap 2 every boss returns in its second form (CORE II,
+  CARRIER II, LANCER II: new colours, a third attack) among new mixed
+  squadrons. Winning opens HEAT 1 to 3, each a level harder with its own
+  best. Eight medals (chains, a clean sector, a fast boss, a hard
+  sector, a nest, the victory, lap 2) show on the title; the game over
+  screen names the next. Three ships, one more every 80 000 points,
+  with sound; all art drawn in code in an NES-like palette (plans:
+  `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
+  `plans/claude/skyfire-round2.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other

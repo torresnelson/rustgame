@@ -1,0 +1,77 @@
+Make Skyfire's chain and danger worth fighting
+
+- Workstream A of `skyfire-round2.md` (`game-rust-dev`), answering the
+  critic's changes 1 to 4 (`reviews/skyfire.md`) and QA's open bugs
+  (`skyfire-test-report.md`). The user's goals: "one more go" play and
+  difficulty that rises per sector and over time.
+- A0: the bot probe plays on past the lap 1 win, counts QUICK kills,
+  x2 and x3 shares, tier drops and breaks, the ship's power per sector,
+  run ends by sector and hits per minute by lap; it runs on threads and
+  takes `SKYFIRE_PROBE_SEEDS`.
+- A1 (QA O1): a boss that falls on the step a ship is lost keeps its
+  SECTOR CLEAR, tally, split, wreck and medals (`Field::cleared`).
+- A2 (QA O3): a route pick waits in `next_node` until the jump lands,
+  so the DANGER meter never moves during the jump.
+- A3: `Game::music()` (`MusicCue { song, level, paused }`) and
+  `Game::take_jingles()` say what the music should play, for the
+  `game-music` workstream to wire in; the stage's level follows the
+  sector's peak danger (`Field::danger_peak`).
+- A4: the CHAIN gauge drains whenever the sector fights (lulls
+  included, once its first enemy is on screen); an empty gauge, a
+  shield hit or a bomb drops one tier with a 45-step second chance; a
+  lost ship breaks it; `CHAIN_STEPS` 90 -> 75; a soft `chaindrop`.
+- A5: QUICK needs the ship above `QUICK_LINE` (y 200) and a group's
+  leader; gold ticks mark the line and the flame turns gold above it.
+- A6: the first route pick is always a patrol and a hard fight; every
+  later pick is unchanged (200 seeds against round one's generator).
+- A7: gear draws danger: `Field::power` past 3 adds 0.75 levels each to
+  the live danger (at most 2) and 10 percent boss hit points each (at
+  most half again); taking such an item sounds DANGER UP.
+- A8 (no death spiral) was tried and dropped: it did not move the
+  sector 2 wall and made lap 1 easier.
+- A9: from lap 2 every boss is in its second form (a third attack,
+  `CORE II` and so on, warm MK II armour, a `BOSSES MK II` banner) and
+  three lap blocks (pincer, escort, mine curtain) join the scripts;
+  lap 1 scripts are pinned by a hash over 200 seeds.
+- Every new rule has a failing-first test; the oracle dodges a fully
+  geared ship, each third attack and each lap block at danger 10 with 0
+  hits and at most 48 bullets. QA's O1 and O3 tests run again.
+
+## Results (bot probe, seeds 1 to 20, lap 1)
+
+| Metric | Target | Before | After |
+|---|---|---|---|
+| Kill points at x2 or more, greedy / safe | 40 to 60 / at most 25 | 95 / 61 | 58 / 39 |
+| QUICK share of kills, greedy / safe | 15 to 35 / at most 5 | 79 / 63 | 26 / 0 |
+| Best chain, greedy, median | 25 to 60 | 84 | 34 |
+| Run ends in sector 2, greedy | at most 5 | 8 | 6 (15 of 80) |
+| Lap 1 wins, greedy | 5 to 8 | 9 | 9 |
+| Risk pays (score per minute) | at least 2.0 | 2.40 | 1.61 |
+
+The full table, the step-by-step tuning and what the misses say are in
+`skyfire-round2.md` under `## Measurements`.
+
+## Deferred
+
+- On the stacked branch `skyfire-round2-late`, for a follow-up PR (the
+  plan's cut order, this PR being past about 2 500 lines): A10 (lap 3
+  to 5 twists: revenge fire, elite tide, short fuse), A11 (the
+  multiplier big on the HUD, a field gauge, tier callouts) and A13 (the
+  game over screen with the gap to the best, every medal, the nearest
+  medal and the HEAT pick, QA O2).
+- A12 (a sky that warms with danger): needs two new master colours in
+  `sandbox_ui`, which this round leaves to the music work.
+- The late game: lap 1 winners still reach lap 3 and the hour cap; a
+  growing extra-ship schedule is the next lever.
+- From the plan: a daily or fixed seed, and the rest of its section 9.
+
+## Stats
+
+- 13 commits on `skyfire-round2` (12 items and this record), about
+  1 950 lines added in 13 files, most of them tests.
+- `checks.sh`: fmt, clippy native and wasm32, tests (1892 passed, 0
+  failed), docs and the wasm32 build all pass.
+
+(this patch was generated in some part by
+[`claude-code`][claude-code-gh])
+[claude-code-gh]: https://github.com/anthropics/claude-code

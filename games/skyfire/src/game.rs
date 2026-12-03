@@ -30,9 +30,17 @@ use skyfire_core::{
 };
 use touch::{Button, button_at};
 
+mod cues;
 mod draw;
 mod medals;
 mod progress;
+
+// `main` and the music module use these once the music is wired in.
+#[allow(unused_imports)]
+pub use cues::{
+    JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, LAP_LEVEL_MIN, MUSIC_LEVELS,
+    MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_level,
+};
 
 pub use medals::{MEDALS, Medal};
 
@@ -132,10 +140,22 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
         Sound::ChainBreak => "chainbreak",
+        Sound::ChainDrop(_) => "chaindrop",
         Sound::DangerUp => "dangerup",
         Sound::BossEscaped => "escaped",
     }
 }
+
+/// What is new on lap `lap`, said on a banner after its first sector's.
+pub fn lap_banner(lap: u32) -> Option<&'static str> {
+    match lap {
+        skyfire_core::SECOND_FORM_LAP => Some("BOSSES MK II"),
+        _ => None,
+    }
+}
+
+/// The QUICK line's ticks on the field's edges (width, height).
+pub const QUICK_TICK: (i32, i32) = (2, 1);
 
 /// The route cards on the field, left then right (field pixels: left,
 /// top, width, height).
@@ -389,6 +409,8 @@ pub struct Wreck {
     pub step: u64,
     pub theme: Theme,
     pub kind: BossKind,
+    /// The lap it fell on (its colours).
+    pub lap: u32,
 }
 
 pub struct Game {
@@ -417,11 +439,13 @@ pub struct Game {
     seed: u64,
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
+    /// Jingles to play, oldest first ([`Game::take_jingles`]).
+    jingles: Vec<&'static str>,
     /// A bomb press waiting for the next step.
     bomb_queued: bool,
     /// An active press waiting for the next step.
     active_queued: bool,
-    over_step: u64,
+    pub(crate) over_step: u64,
     drags: Vec<Drag>,
     /// How far the fighter has flown, in steps of normal flight (the
     /// stars drift by it; a jump between sectors adds a lot).
@@ -475,6 +499,7 @@ impl Game {
             sound_on: true,
             seed,
             sounds: Vec::new(),
+            jingles: Vec::new(),
             bomb_queued: false,
             active_queued: false,
             over_step: 0,
@@ -599,7 +624,7 @@ impl Game {
         if std::mem::take(&mut self.active_queued) {
             self.field.use_active();
         }
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind));
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
         let theme = self.field.theme();
         let x = self.field.ship.x;
         let event = self.field.step(self.held(keys));
@@ -612,13 +637,17 @@ impl Game {
             0
         };
         self.travel += 1.0 + backdrop::warp(&self.field);
-        if let (FieldEvent::StageClear, Some((x, y, kind))) = (event, boss) {
+        // A boss can fall on the step a ship is lost, which the step
+        // reports instead: the clear still counts.
+        let cleared = self.field.cleared();
+        if let (true, Some((x, y, kind, lap))) = (cleared, boss) {
             self.wreck = Some(Wreck {
                 x,
                 y,
                 step: self.steps,
                 theme,
                 kind,
+                lap,
             });
         }
         if !self.field.ship.in_play() {
@@ -668,8 +697,8 @@ impl Game {
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => {
                 self.show("SECTOR CLEAR".to_string());
-                let pace = self.split();
-                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+                self.cleared();
+                self.clear_jingle();
             }
             FieldEvent::BossEscaped => {
                 self.show("ESCAPED".to_string());
@@ -678,6 +707,7 @@ impl Game {
             FieldEvent::Victory => {
                 // A won lap is kept at once: the best, the splits, a win.
                 self.show("VICTORY".to_string());
+                self.jingles.push(JINGLE_VICTORY);
                 if self.field.lap == 1 {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
@@ -693,11 +723,29 @@ impl Game {
             }
             FieldEvent::LapStart => {
                 self.show(self.sector_name());
+                if let Some(news) = lap_banner(self.field.lap) {
+                    self.next_banners.push(news.to_string());
+                }
                 self.sounds.push("lap");
                 self.reach();
             }
-            FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
-            FieldEvent::GameOver => return self.finish(),
+            FieldEvent::ShipLost => {
+                self.show("SHIP DOWN".to_string());
+                if cleared {
+                    self.next_banners.push("SECTOR CLEAR".to_string());
+                    self.cleared();
+                    self.clear_jingle();
+                    self.award(FieldEvent::StageClear);
+                }
+            }
+            FieldEvent::GameOver => {
+                if cleared {
+                    // Its tally, split and medals are kept with the run.
+                    self.cleared();
+                    self.award(FieldEvent::StageClear);
+                }
+                return self.finish();
+            }
         }
         self.award(event);
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
@@ -721,6 +769,20 @@ impl Game {
         match self.field.lap {
             1 => self.field.stage.to_string(),
             lap => format!("{lap}-{}", self.field.stage),
+        }
+    }
+
+    /// A boss fell: the sector's split and its tally (counting up).
+    fn cleared(&mut self) {
+        let pace = self.split();
+        self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+    }
+
+    /// The clear jingle when a boss falls, but not the final's (the
+    /// victory jingle follows it).
+    fn clear_jingle(&mut self) {
+        if !self.field.is_final() {
+            self.jingles.push(JINGLE_CLEAR);
         }
     }
 
@@ -804,6 +866,10 @@ impl Game {
                 self.show("NEW BEST".to_string());
             }
             self.sounds.push("best");
+            // A clear, a victory or the game over waiting says more.
+            if self.jingles.is_empty() {
+                self.jingles.push(JINGLE_BEST);
+            }
             return true;
         }
         false
@@ -1058,6 +1124,10 @@ impl Game {
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);
         self.pass_best();
+        // The game over jingle, whatever came before it this step.
+        self.jingles
+            .retain(|&j| j != JINGLE_BEST && j != JINGLE_CLEAR);
+        self.jingles.push(JINGLE_OVER);
         self.reach();
         if self.new_best {
             // The run's splits, to the end, are the pace to beat.

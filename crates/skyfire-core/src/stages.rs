@@ -330,6 +330,44 @@ pub const BLOCKS: [Block; 16] = [
     ),
 ];
 
+/// Blocks only laps 2 and later bring, mixing the enemies a pilot
+/// knows: a pincer of crossing sweeps over a dart column, a gunship with
+/// a hunter escort, a curtain of mines from both sides.
+pub const LAP_BLOCKS: [Block; 3] = [
+    block(
+        "pincer",
+        160,
+        3,
+        3,
+        &[
+            part(0, sweep(true, 60.0, 5)),
+            part(40, sweep(false, 80.0, 5)),
+            part(80, column(120.0, 4)),
+        ],
+    ),
+    block(
+        "escort",
+        180,
+        3,
+        3,
+        &[
+            part(0, gunship(120.0)),
+            part(40, hunters(60.0, 2)),
+            part(70, hunters(180.0, 2)),
+        ],
+    ),
+    block(
+        "mine curtain",
+        180,
+        3,
+        4,
+        &[
+            part(0, layers(true, 40.0, 2)),
+            part(90, layers(false, 70.0, 2)),
+        ],
+    ),
+];
+
 /// A block placed in a script: from step `at`, mirrored left to right or
 /// not, then shifted `shift` px across.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -417,6 +455,23 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
 
 /// [`plan`] for a stage at base danger `d`.
 pub fn plan_at(d: u32, rng: &mut Rng) -> Vec<Placed> {
+    plan_from(d, rng, &BLOCKS, &[])
+}
+
+/// [`plan_at`] on lap `lap`: from lap 2 the `LAP_BLOCKS` join the
+/// choices (lap 1 plans exactly as [`plan_at`]).
+pub fn plan_lap(d: u32, rng: &mut Rng, lap: u32) -> Vec<Placed> {
+    let extra: &'static [Block] = if lap >= 2 { &LAP_BLOCKS } else { &[] };
+    plan_from(d, rng, &BLOCKS, extra)
+}
+
+/// [`plan_at`] choosing from `blocks` and then `extra`.
+fn plan_from(
+    d: u32,
+    rng: &mut Rng,
+    blocks: &'static [Block],
+    extra: &'static [Block],
+) -> Vec<Placed> {
     let budget = budget(d);
     let pace = (LAST_CUE - FIRST_CUE) / budget;
     let mut placed: Vec<Placed> = Vec::new();
@@ -424,8 +479,9 @@ pub fn plan_at(d: u32, rng: &mut Rng) -> Vec<Placed> {
     let mut last_guns: Option<u32> = None;
     let mut freighter = false;
     loop {
-        let choices: Vec<&'static Block> = BLOCKS
+        let choices: Vec<&'static Block> = blocks
             .iter()
+            .chain(extra)
             .filter(|b| b.from <= d && spent + b.cost <= budget && at + b.last() <= LAST_CUE)
             .filter(|b| !b.has_turrets() || last_guns.is_none_or(|t| at >= t + TURRET_SPACING))
             .filter(|b| !(freighter && b.has_freighter()))
@@ -488,6 +544,12 @@ pub fn generate_for(stage: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
 /// [`generate_for`] for a stage at base danger `d` (its number, node,
 /// lap and heat together).
 pub fn generate_at(d: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
+    generate_lap(d, rng, nest, 1)
+}
+
+/// [`generate_at`] on lap `lap`: from lap 2 its plan may hold
+/// `LAP_BLOCKS` ([`plan_lap`]); lap 1 is exactly [`generate_at`].
+pub fn generate_lap(d: u32, rng: &mut Rng, nest: bool, lap: u32) -> Vec<Cue> {
     let (chance, most) = if nest {
         (nest_elite_chance(d), NEST_ELITES_MAX)
     } else {
@@ -495,7 +557,7 @@ pub fn generate_at(d: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
     };
     let mut cues = Vec::new();
     let mut elites = 0;
-    for placed in plan_at(d, rng) {
+    for placed in plan_lap(d, rng, lap) {
         let start = cues.len();
         cues.extend(placed.cues());
         // One roll per block, so the elites do not shift the blocks.

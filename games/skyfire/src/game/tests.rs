@@ -433,7 +433,7 @@ fn left_right_and_fire_pick_a_route_after_the_wait() {
     assert_eq!(game.route_cursor, 1);
     key(&mut game, Key::Start);
     assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
-    assert_eq!(game.field.node, pair[1]);
+    assert_eq!(game.field.next_node, Some(pair[1]));
     game.step(NOTHING);
     assert!(game.take_sounds().contains(&"pick"));
     // Off the route, left and right do nothing (they are held to move).
@@ -457,7 +457,7 @@ fn a_tap_on_a_card_picks_it() {
         assert!(game.held(NOTHING).fire, "a drag");
         game.handle(Event::Release { id: FINGER }, &layout);
         press(&mut game, &layout, FINGER, center(route_cards(&layout)[1]));
-        assert_eq!(game.field.node, pair[1]);
+        assert_eq!(game.field.next_node, Some(pair[1]));
         assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
         assert_eq!(game.held(NOTHING), NOTHING, "the tap does not fly");
     }
@@ -704,6 +704,7 @@ fn every_sprite_has_three_colours_and_clear() {
     let palettes = [
         palette::SHIP,
         palette::FLAME,
+        palette::FLAME_QUICK,
         palette::DART,
         palette::SWEEPER,
         palette::GUNSHIP,
@@ -753,9 +754,11 @@ fn every_sprite_has_three_colours_and_clear() {
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
         let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
+        let mk2 = BossKind::ALL.map(palette::boss_mk2);
         [tiles.hull, tiles.glow, palette::planet(t)]
             .into_iter()
             .chain(bosses)
+            .chain(mk2)
     });
     for colors in palettes.into_iter().chain(icons).chain(nodes).chain(themed) {
         for color in colors {
@@ -1263,6 +1266,8 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainUp(3),
         Sound::ChainUp(4),
         Sound::ChainBreak,
+        Sound::ChainDrop(1),
+        Sound::ChainDrop(3),
         Sound::DangerUp,
         Sound::BossEscaped,
     ];
@@ -1467,6 +1472,10 @@ fn screenshots() {
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
         shot(&chained(), "chain");
+        let mut high = playing();
+        high.banner = None;
+        high.field.ship.y = skyfire_core::QUICK_LINE - 10.0;
+        shot(&high, "quick");
         shot(&dangerous(0), "danger");
         shot(&dangerous(DANGER_FLASH - 1), "danger-up");
         let mut tallied = cleared();
@@ -1522,6 +1531,7 @@ fn screenshots() {
             step: 1_000 - 30,
             theme: Theme::Fortress,
             kind: BossKind::Carrier,
+            lap: 1,
         });
         shot(&blasts, "blasts");
         key(&mut game, Key::Pause);
@@ -1613,8 +1623,15 @@ fn screenshots() {
             boss.y = skyfire_core::BOSS_Y;
             boss.hp = boss.max_hp / 2;
             bosses.field.boss = Some(boss);
-            let name = kind.label().to_lowercase();
+            let name = kind.label(1).to_lowercase();
             shot(&bosses, &format!("boss-{name}"));
+            // Its second form, from lap 2.
+            bosses.field.lap = 2;
+            let mut second = boss;
+            second.lap = 2;
+            second.hp = boss.max_hp / 4;
+            bosses.field.boss = Some(second);
+            shot(&bosses, &format!("boss-{name}-mk2"));
         }
         let mut elites = Game::new(false, 1, 0);
         key(&mut elites, Key::Start);
@@ -2524,3 +2541,292 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 }
 
 mod qa;
+
+// Music cues.
+
+/// A game in play in sector `stage`'s waves (heat `heat`), the script
+/// held back so nothing comes in.
+fn in_waves(stage: u32, heat: u32) -> Game {
+    let mut game = playing();
+    game.field.heat = heat;
+    game.field.start_stage(stage);
+    game.field.script.clear();
+    game.field.ship.invulnerable = 0;
+    game
+}
+
+/// A game whose boss (sector 3) falls on the next step or two.
+fn boss_about_to_fall() -> Game {
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    let mut shot = skyfire_core::Shot::fired(
+        &skyfire_core::Stats::default(),
+        (120.0, skyfire_core::BOSS_Y + 30.0),
+        0.0,
+    );
+    shot.w = skyfire_core::WIDTH;
+    game.field.shots.push(shot);
+    game
+}
+
+#[test]
+fn the_title_plays_on_the_ready_screen_and_after_game_over() {
+    let title = MusicCue {
+        song: Some(SONG_TITLE),
+        level: 1,
+        paused: false,
+    };
+    let game = game();
+    assert_eq!(game.music(), title);
+    let mut game = playing();
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    // Silence under the game over jingle, then the title again.
+    for _ in 1..OVER_JINGLE_STEPS {
+        assert_eq!(game.music().song, None);
+        game.step(NOTHING);
+    }
+    game.step(NOTHING);
+    assert_eq!(game.music(), title);
+    // Docks play the title too.
+    let game = docked(Node::Shop);
+    assert_eq!(game.music().song, Some(SONG_TITLE));
+}
+
+#[test]
+fn a_fight_plays_the_stage_at_the_level_of_the_sectors_peak_danger() {
+    for (stage, heat, level) in [(1, 0, 1), (4, 0, 1), (5, 0, 2), (7, 0, 2), (5, 3, 3)] {
+        let game = in_waves(stage, heat);
+        let peak = game.field.danger_peak();
+        let cue = game.music();
+        assert_eq!(cue.song, Some(SONG_STAGE), "stage {stage}");
+        assert_eq!(cue.level, level, "stage {stage} heat {heat} peak {peak}");
+        assert_eq!(cue.level, stage_level(peak, 1));
+    }
+    // The table's edges.
+    let levels: Vec<u8> = (0..=10).map(|d| stage_level(d, 1)).collect();
+    assert_eq!(levels, [1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3]);
+}
+
+#[test]
+fn the_stage_never_drops_a_level_within_a_sector() {
+    // Sector 4 (base 3) with its surge full: the danger reaches 4.
+    let mut game = in_waves(4, 0);
+    assert_eq!(game.music().level, 1);
+    game.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+    game.step(NOTHING);
+    assert_eq!(game.field.difficulty(), 4);
+    assert_eq!(game.music().level, 2);
+    // A lost ship eases the danger back to 3; the music holds.
+    game.stop = 0;
+    shoot_ship(&mut game);
+    assert_eq!(game.field.difficulty(), 3);
+    assert_eq!(game.music().level, 2);
+    // The next sector starts afresh from its own peak.
+    let next = in_waves(2, 0);
+    assert_eq!(next.music().level, 1);
+}
+
+#[test]
+fn the_warning_silences_the_stage_and_the_boss_brings_its_theme() {
+    let mut game = in_waves(2, 0);
+    assert_eq!(game.music().song, Some(SONG_STAGE));
+    game.field.clock = skyfire_core::STAGE_STEPS;
+    game.step(NOTHING);
+    assert!(matches!(game.field.leg, Leg::Warning(_)));
+    assert_eq!(game.music().song, None);
+    while matches!(game.field.leg, Leg::Warning(_)) {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.leg, Leg::Boss);
+    assert_eq!(
+        game.music(),
+        MusicCue {
+            song: Some(SONG_BOSS),
+            level: 1,
+            paused: false
+        }
+    );
+    // The breathers are quiet.
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+        game.field.leg = leg;
+        assert_eq!(game.music().song, None, "{leg:?}");
+    }
+}
+
+#[test]
+fn each_jingle_is_queued_once() {
+    // A boss falls.
+    let mut game = boss_about_to_fall();
+    for _ in 0..30 {
+        game.step(NOTHING);
+    }
+    assert!(game.field.boss.is_none());
+    assert_eq!(game.take_jingles(), [JINGLE_CLEAR]);
+    // The score passes the best.
+    let mut game = playing();
+    game.field.score = game.best + 100;
+    game.step(NOTHING);
+    game.field.score += 100;
+    game.step(NOTHING);
+    assert_eq!(game.take_jingles(), [JINGLE_BEST]);
+    // A final falls: the victory (not the clear, and not the best its
+    // points pass).
+    let mut game = won();
+    for _ in 0..VICTORY_STEPS + 10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.take_jingles(), [JINGLE_VICTORY]);
+    // The last ship is lost, with a new best: only the game over.
+    let mut game = playing();
+    game.field.lives = 1;
+    game.field.score = game.best + 100;
+    shoot_ship(&mut game);
+    for _ in 0..OVER_JINGLE_STEPS {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.take_jingles(), [JINGLE_OVER]);
+    assert!(game.take_jingles().is_empty());
+}
+
+#[test]
+fn pause_holds_the_music() {
+    let mut game = in_waves(5, 0);
+    let playing = game.music();
+    key(&mut game, Key::Pause);
+    assert_eq!(game.phase, Phase::Paused);
+    assert_eq!(
+        game.music(),
+        MusicCue {
+            paused: true,
+            ..playing
+        }
+    );
+    key(&mut game, Key::Pause);
+    assert_eq!(game.music(), playing);
+}
+
+#[test]
+fn lap_two_starts_the_stage_at_level_two() {
+    let mut game = playing();
+    game.field.lap = 2;
+    game.field.start_stage(1);
+    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_STEP);
+    assert_eq!(stage_level(skyfire_core::LAP_STEP, 1), 1);
+    assert_eq!(game.music().level, LAP_LEVEL_MIN);
+}
+
+#[test]
+fn every_music_name_is_distinct() {
+    for (i, a) in MUSIC_NAMES.iter().enumerate() {
+        assert!(!MUSIC_NAMES[i + 1..].contains(a), "{a}");
+    }
+}
+
+/// The colours drawn in the flame's rows under a ship at field `y`.
+fn flame_colours(y: f32) -> Vec<Rgb> {
+    let layout = landscape();
+    let mut game = playing();
+    game.banner = None;
+    game.field.ship.y = y;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (x, y) = layout.to_canvas(game.field.ship.pos());
+    let mut colours = Vec::new();
+    for py in y + 8..y + 12 {
+        for px in x - 8..x + 8 {
+            colours.extend(canvas.get(px, py));
+        }
+    }
+    colours
+}
+
+#[test]
+fn the_flame_turns_gold_above_the_quick_line() {
+    let line = skyfire_core::QUICK_LINE;
+    let low = flame_colours(line + 1.0);
+    let high = flame_colours(line);
+    assert!(low.contains(&palette::FLAME[0]));
+    assert!(!high.contains(&palette::FLAME[0]));
+    assert!(high.contains(&palette::FLAME_QUICK[1]));
+}
+
+#[test]
+fn the_quick_line_ticks_sit_on_the_field_edges() {
+    for layout in [landscape(), portrait()] {
+        let game = playing();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let area = layout.field_rect();
+        let (_, y) = layout.to_canvas((0.0, skyfire_core::QUICK_LINE));
+        for x in [area.x, area.x + area.w - 1] {
+            assert_eq!(canvas.get(x, y), Some(sandbox_ui::pixel::palette::GOLD));
+        }
+        // Not on the title.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game_on_ready().draw(&mut canvas, &layout);
+        assert_ne!(
+            canvas.get(area.x, y),
+            Some(sandbox_ui::pixel::palette::GOLD)
+        );
+    }
+}
+
+#[test]
+fn lap_two_announces_the_bosses_second_form() {
+    let mut game = won();
+    for _ in 0..VICTORY_STEPS + 2 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.lap, 2);
+    assert_eq!(
+        game.banner.as_ref().map(|b| b.0.as_str()),
+        Some("LAP 2 SECTOR 1")
+    );
+    assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
+    assert_eq!(lap_banner(1), None);
+    for lap in 2..=8 {
+        if let Some(text) = lap_banner(lap) {
+            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+            assert!(pixelfont::text_size(text, 2).0 <= skyfire_core::WIDTH as i32 - 16);
+        }
+    }
+}
+
+#[test]
+fn a_second_form_boss_wears_its_mk_two_colours() {
+    for kind in BossKind::ALL {
+        let draw = |lap: u32| {
+            let layout = landscape();
+            let mut game = playing();
+            game.banner = None;
+            game.field.lap = lap;
+            let mut boss = Boss::on_lap(0, kind, lap);
+            boss.y = skyfire_core::BOSS_Y;
+            game.field.boss = Some(boss);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let rect = boss.rect();
+            let (x, y) = layout.to_canvas((rect.x, rect.y));
+            let mut colours = Vec::new();
+            for py in y..y + rect.h as i32 {
+                for px in x..x + rect.w as i32 {
+                    colours.extend(canvas.get(px, py));
+                }
+            }
+            colours
+        };
+        let (first, second) = (draw(1), draw(2));
+        assert!(second.contains(&palette::boss_mk2(kind)[1]), "{kind:?}");
+        assert!(
+            first.contains(&palette::boss(kind, Theme::Outpost)[1]),
+            "{kind:?}"
+        );
+        assert_ne!(first, second, "{kind:?}");
+    }
+}

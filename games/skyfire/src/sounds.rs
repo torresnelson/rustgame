@@ -183,6 +183,15 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "chainbreak",
             render(&[note(THIN, (880.0, 220.0), 0.15, (0.15, 0.0))]),
         ),
+        // The chain drops a tier: two soft falling notes, quieter than a
+        // break, so a drop is heard but never nags.
+        (
+            "chaindrop",
+            render(&[
+                note(THIN, (660.0, 660.0), 0.05, (0.15, 0.12)),
+                note(THIN, (494.0, 440.0), 0.05, (0.12, 0.0)),
+            ]),
+        ),
         // The boss gets away: the warning siren falling.
         (
             "escaped",

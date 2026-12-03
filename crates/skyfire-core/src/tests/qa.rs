@@ -152,14 +152,22 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     if chain.gauge > CHAIN_STEPS || chain.best < chain.links || chain.best < before.chain.best {
         return Some(format!("chain {chain:?} after {:?}", before.chain));
     }
-    // A chain only shrinks by breaking: a hit, a bomb or an empty gauge
-    // (kills later in the same step start the next one).
-    let broke = field.hits > before.hits
+    // A chain only shrinks by a hit, a bomb or an empty gauge (kills
+    // later in the same step add to what is left), and only a lost ship
+    // takes it below the floor of the tier below.
+    let lost = field.lives < before.lives || field.ship.respawn > before.ship.respawn;
+    let dropped = field.hits > before.hits
         || field.bombs < before.bombs
         || field.sector_bombs > before.sector_bombs
         || before.chain.gauge <= 1;
-    if chain.links < before.chain.links && !broke {
+    if chain.links < before.chain.links && !(dropped || lost) {
         return Some(format!("chain shrank {:?} -> {chain:?}", before.chain));
+    }
+    if chain.links < before.chain.floor_below() && !lost {
+        return Some(format!(
+            "chain fell past a tier {:?} -> {chain:?}",
+            before.chain
+        ));
     }
     if field.lives > MAX_LIVES
         || field.bombs > field.stats.bombs_max.max(MAX_BOMBS)
@@ -489,7 +497,6 @@ fn qa_soak_hunt() {
 }
 
 #[test]
-#[ignore = "bug: choose() sets the next node at once while the stage is still the old one, so the DANGER shown during the jump uses the old stage with the new node (see plans/claude/skyfire-test-report.md)"]
 fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
     // Sector 6 was a nest (base 6); the pilot picks the plain fight on
     // the left or the hard one on the right for sector 7.

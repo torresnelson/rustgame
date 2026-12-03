@@ -38,24 +38,77 @@ pub struct RunStats {
     pub first_loss: Option<u32>,
     /// The sector reached, counted over laps (lap 2 sector 1 is 9).
     pub sector: u32,
+    /// The lap 1 final fell.
     pub won: bool,
+    /// The score when the lap 1 final fell.
+    pub win_score: Option<u32>,
+    /// The lap the run ended in.
+    pub laps: u32,
     pub score: u32,
-    pub kills: u32,
-    /// Points from kills, and from kills at x2 or more.
-    pub kill_points: u32,
-    pub kill_points_x2: u32,
-    pub best_chain: u32,
-    /// Per sector of lap 1 (index 0 is sector 1): hits taken and combat
-    /// steps.
+    /// Kills and the chain over the whole run, and in lap 1 alone.
+    pub all: Kills,
+    pub lap1: Kills,
+    /// Steps and score at the lap 1 end (its win, or the run's end).
+    pub lap1_steps: u32,
+    pub lap1_score: u32,
+    /// Per run sector (index 0 is sector 1, lap 2 sector 1 is index 8):
+    /// hits taken and combat steps.
     pub sector_hits: Vec<(u32, u32)>,
-    /// Ships lost per sector of lap 1.
+    /// Ships lost per run sector.
     pub sector_losses: Vec<u32>,
+    /// The ship's power as each run sector started.
+    pub sector_power: Vec<u32>,
     /// The score at each fight sector's end: (run sector, score).
     pub splits: Vec<(u32, u32)>,
     pub extra_lives: u32,
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
     pub danger: Vec<(u32, u32, u32, u32)>,
+}
+
+/// Kills and the chain over part of a run.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Kills {
+    pub kills: u32,
+    /// Kills that were quick.
+    pub quick: u32,
+    /// Points from kills, and from kills at x2 or more and x3 or more.
+    pub points: u32,
+    pub points_x2: u32,
+    pub points_x3: u32,
+    pub best_chain: u32,
+    /// The chain fell a tier but kept links, or broke to nothing.
+    pub drops: u32,
+    pub breaks: u32,
+}
+
+impl Kills {
+    /// Count this step's new kills and chain changes.
+    fn count(&mut self, field: &Field, links: u32) {
+        for pop in field
+            .pops
+            .iter()
+            .filter(|p| p.steps == POP_STEPS && p.points > 0)
+        {
+            self.kills += 1;
+            self.quick += u32::from(pop.quick);
+            self.points += pop.points;
+            if pop.mul >= 2 {
+                self.points_x2 += pop.points;
+            }
+            if pop.mul >= 3 {
+                self.points_x3 += pop.points;
+            }
+        }
+        if field.chain.links < links {
+            if field.chain.links == 0 {
+                self.breaks += 1;
+            } else {
+                self.drops += 1;
+            }
+        }
+        self.best_chain = self.best_chain.max(field.chain.links);
+    }
 }
 
 /// Steps holding `way` before the ship is hit (`horizon` if never).
@@ -144,11 +197,11 @@ pub fn fighting(field: &Field) -> bool {
 
 /// The run's sector number over laps.
 fn run_sector(field: &Field) -> u32 {
-    field.stage
+    field.run_sector()
 }
 
-/// Play one run with `bot` from `seed` until game over, the lap 1
-/// victory or `RUN_CAP`.
+/// Play one run with `bot` from `seed`, lap after lap, until game over
+/// or `RUN_CAP`.
 pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
     bot_run_to(seed, bot, u32::MAX)
 }
@@ -197,13 +250,15 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
         };
         let hits = field.hits;
         let leg = field.leg;
+        let links = field.chain.links;
+        let lap = field.lap;
         let event = field.step(held);
         match (leg, field.leg) {
-            (Leg::Clear(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
+            (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
                 let d = field.difficulty();
                 stats.danger.push((run_sector(&field), d, d, d));
             }
-            (Leg::Clear(_), Leg::Waves) => {
+            (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) => {
                 let d = field.difficulty();
                 stats.danger.push((run_sector(&field), d, d, d));
             }
@@ -225,29 +280,21 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
         stats.steps = step + 1;
         // Kills: this step's new blasts of enemies (a boss's last twice
         // as long), with their points and multipliers.
-        for pop in field
-            .pops
-            .iter()
-            .filter(|p| p.steps == POP_STEPS && p.points > 0)
-        {
-            stats.kills += 1;
-            stats.kill_points += pop.points;
-            if pop.mul >= 2 {
-                stats.kill_points_x2 += pop.points;
-            }
+        stats.all.count(&field, links);
+        if lap == 1 {
+            stats.lap1.count(&field, links);
+            stats.lap1_steps = step + 1;
+            stats.lap1_score = field.score;
         }
-        stats.best_chain = field.chain.best;
-        if sector <= RUN_STAGES {
-            let index = sector as usize - 1;
-            if stats.sector_hits.len() <= index {
-                stats.sector_hits.resize(index + 1, (0, 0));
-                stats.sector_losses.resize(index + 1, 0);
-            }
-            stats.sector_losses[index] +=
-                u32::from(matches!(event, Event::ShipLost | Event::GameOver));
-            stats.sector_hits[index].0 += field.hits - hits;
-            stats.sector_hits[index].1 += u32::from(fight);
+        let index = sector as usize - 1;
+        if stats.sector_hits.len() <= index {
+            stats.sector_hits.resize(index + 1, (0, 0));
+            stats.sector_losses.resize(index + 1, 0);
+            stats.sector_power.resize(index + 1, field.power());
         }
+        stats.sector_losses[index] += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        stats.sector_hits[index].0 += field.hits - hits;
+        stats.sector_hits[index].1 += u32::from(fight);
         // Ships granted by the score (one a step, the cap aside).
         stats.extra_lives += u32::from(event == Event::ExtraLife);
         match event {
@@ -256,14 +303,15 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
             }
             _ => {}
         }
+        if event == Event::Victory && field.lap == 1 {
+            stats.won = true;
+            stats.win_score = Some(field.score);
+        }
         if event == Event::GameOver || run_sector(&field) > last {
             break;
         }
-        if event == Event::Victory {
-            stats.won = true;
-            break;
-        }
     }
+    stats.laps = field.lap;
     stats.sector = run_sector(&field);
     stats.score = field.score;
     stats
