@@ -23,7 +23,7 @@
 //! for scrap, a derelict with cursed items, a repair yard), and a
 //! hyperspace jump there. A run is eight sectors; the eighth is the final
 //! against the boss kind the route shows, and its fall wins the run.
-//! Three ships and one more every 25 000 points. The art
+//! Three ships and one more every 80 000 points. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K

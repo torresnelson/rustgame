@@ -333,8 +333,10 @@ pub const PICKUP_DISTANCE: f32 = 12.0;
 pub const ITEM_POINTS: u32 = 500;
 pub const START_LIVES: u32 = 3;
 pub const MAX_LIVES: u32 = 9;
-/// Every this many points gives a ship.
-pub const EXTRA_LIFE_EVERY: u32 = 25_000;
+/// Every this many points gives a ship: a winning run earns about six,
+/// as it did before the chain and the tallies raised the scores (25 000
+/// then; the probe's greedy winners got 5 to 8 ships, now 4 to 9).
+pub const EXTRA_LIFE_EVERY: u32 = 80_000;
 pub const START_BOMBS: u32 = 3;
 pub const MAX_BOMBS: u32 = 5;
 /// A bomb's damage to every enemy on screen, and to a boss.

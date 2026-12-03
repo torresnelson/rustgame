@@ -157,7 +157,6 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
     let mut stats = RunStats::default();
     let mut way = (0, 0);
-    let mut lives = field.lives;
     for step in 0..RUN_CAP {
         let sector = run_sector(&field);
         let fight = fighting(&field);
@@ -244,10 +243,8 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
             stats.sector_hits[index].0 += field.hits - hits;
             stats.sector_hits[index].1 += u32::from(fight);
         }
-        if field.lives > lives {
-            stats.extra_lives += field.lives - lives;
-        }
-        lives = field.lives;
+        // Ships granted by the score (one a step, the cap aside).
+        stats.extra_lives += u32::from(event == Event::ExtraLife);
         match event {
             Event::ShipLost | Event::GameOver => {
                 stats.first_loss.get_or_insert(step + 1);
