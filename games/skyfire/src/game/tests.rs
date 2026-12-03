@@ -1232,6 +1232,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainUp(3),
         Sound::ChainUp(4),
         Sound::ChainBreak,
+        Sound::DangerUp,
     ];
     let played = table.map(sound_name);
     for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
@@ -1361,6 +1362,21 @@ fn chained() -> Game {
     game
 }
 
+/// A game late in a hard run: danger 7 and rising (the meter flashing
+/// for `flash` steps more), on the route to a nest.
+fn dangerous(flash: u32) -> Game {
+    let mut game = playing();
+    game.banner = None;
+    game.field.stage = 6;
+    game.field.combat = 30_000;
+    game.field.sector_combat = 3_500;
+    // The rise to 7 sounds on the first step.
+    game.step(NOTHING);
+    game.take_sounds();
+    game.danger_flash = flash;
+    game
+}
+
 #[test]
 fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
@@ -1392,6 +1408,8 @@ fn screenshots() {
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
         shot(&chained(), "chain");
+        shot(&dangerous(0), "danger");
+        shot(&dangerous(DANGER_FLASH - 1), "danger-up");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1791,4 +1809,41 @@ fn the_shake_moves_the_field_but_not_the_hud_and_decays() {
         game.step(NOTHING);
     }
     assert_eq!(game.shake.reach(), 0);
+}
+
+#[test]
+fn a_danger_rise_flashes_the_meter_white_then_red() {
+    let layout = landscape();
+    let mut game = dangerous(0);
+    assert_eq!(game.field.difficulty(), 7);
+    let rect = layout
+        .stat_boxes
+        .iter()
+        .find(|b| b.0 == "DANGER")
+        .unwrap()
+        .1;
+    let colors = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = center(rect);
+        (x - 8..x + 8)
+            .flat_map(|x| (y - 12..y + 4).map(move |y| (x, y)))
+            .filter_map(|(x, y)| canvas.get(x, y))
+            .collect::<Vec<_>>()
+    };
+    let calm = colors(&game);
+    assert!(
+        calm.contains(&sandbox_ui::pixel::palette::RED),
+        "level 7 reads red"
+    );
+    game.juice(&[Sound::DangerUp]);
+    assert!(colors(&game).contains(&master_white()), "white first");
+    for _ in 0..DANGER_WHITE {
+        game.step(NOTHING);
+    }
+    assert!(!colors(&game).contains(&master_white()), "then red");
+    for _ in 0..DANGER_FLASH {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.danger_flash, 0);
 }

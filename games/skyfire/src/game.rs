@@ -54,6 +54,10 @@ pub const SHAKE_SHIP: (u32, u32) = (2, 12);
 pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
+/// When the danger rises its meter flashes white this many steps, then
+/// red until `DANGER_FLASH` is over.
+pub const DANGER_WHITE: u32 = 4;
+pub const DANGER_FLASH: u32 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -97,6 +101,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
         Sound::ChainBreak => "chainbreak",
+        Sound::DangerUp => "dangerup",
     }
 }
 
@@ -154,7 +159,7 @@ pub struct Layout {
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
     /// SCORE, BEST (if shown), SECTOR, LIVES, SCRAP (if shown) and the
-    /// CHAIN meter (a strip when upright, under the boxes).
+    /// CHAIN and DANGER meters (strips when upright, under the boxes).
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
@@ -202,6 +207,7 @@ pub fn landscape() -> Layout {
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
             ("CHAIN", Rect::new(4, 168, 70, 40)),
+            ("DANGER", Rect::new(78, 168, 70, 40)),
         ],
         buttons: vec![
             Button::new("pause", "PAUSE", Rect::new(460, 64, 96, 44)),
@@ -236,6 +242,7 @@ pub fn portrait() -> Layout {
             ("LIVES", Rect::new(128, 3, 36, 40)),
             // A strip of meters between the boxes and the field.
             ("CHAIN", Rect::new(4, 43, 124, 13)),
+            ("DANGER", Rect::new(128, 43, 124, 13)),
         ],
         buttons: vec![
             Button::new("pause", "II", Rect::new(212, 3, 40, 40)),
@@ -330,6 +337,8 @@ pub struct Game {
     /// Steps the field stays frozen (hit-stop).
     pub stop: u32,
     pub shake: Shake,
+    /// Steps the DANGER meter still flashes after a rise.
+    pub danger_flash: u32,
 }
 
 impl Game {
@@ -355,6 +364,7 @@ impl Game {
             route_cursor: 0,
             stop: 0,
             shake: Shake::default(),
+            danger_flash: 0,
         }
     }
 
@@ -385,6 +395,7 @@ impl Game {
             return Outcome::Continue;
         }
         self.shake.left = self.shake.left.saturating_sub(1);
+        self.danger_flash = self.danger_flash.saturating_sub(1);
         if self.stop > 0 {
             // Hit-stop: the whole field waits, bullets included.
             self.stop -= 1;
@@ -463,6 +474,10 @@ impl Game {
                 Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
                 Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
                 Sound::Bomb => (0, SHAKE_BOMB),
+                Sound::DangerUp => {
+                    self.danger_flash = DANGER_FLASH;
+                    continue;
+                }
                 _ => continue,
             };
             self.stop = self.stop.max(stop).min(HITSTOP_MAX);

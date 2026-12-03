@@ -66,6 +66,18 @@ const BUILD_ROWS: usize = 8;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 36;
+/// The DANGER meter's cells towards the next level.
+const DANGER_CELLS: i32 = 5;
+
+/// The colour of danger level `d`: green, gold from 4, red from 7.
+fn danger_color(d: u32) -> Rgb {
+    match d {
+        0..=3 => master::GREEN,
+        4..=6 => master::GOLD,
+        _ => master::RED,
+    }
+}
+
 /// A kill's points pop up when worth at least this (or when chained or
 /// quick), rising this many px.
 const POINTS_SHOWN: u32 = 200;
@@ -266,6 +278,10 @@ impl Game {
                 self.draw_chain(canvas, rect);
                 continue;
             }
+            if name == "DANGER" {
+                self.draw_danger(canvas, rect);
+                continue;
+            }
             draw_box(canvas, rect, Some(name));
             let (x, y) = center(rect);
             let value = match name {
@@ -362,6 +378,40 @@ impl Game {
         if chain.links > 0 && full > 0 {
             canvas.fill_rect(Rect::new(bar.x, bar.y, full, bar.h), gauge_color);
             canvas.fill_rect(Rect::new(bar.x, bar.y, full, 1), edge);
+        }
+    }
+
+    /// The DANGER box: the level, flashing white then red as it rises,
+    /// and five cells filling towards the next (green to 3, gold to 6,
+    /// red above); a one-line strip when short.
+    fn draw_danger(&self, canvas: &mut Canvas, rect: Rect) {
+        let d = self.field.difficulty();
+        let flash = self.danger_flash;
+        let color = match flash {
+            f if f > DANGER_FLASH - DANGER_WHITE => WHITE,
+            f if f > 0 => RED,
+            _ => danger_color(d),
+        };
+        let level = d.to_string();
+        let (x, y) = center(rect);
+        let cells = if rect.h < 30 {
+            draw_box(canvas, rect, None);
+            label(canvas, "DANGER", (rect.x + 5, rect.y + 3), WHITE, 1);
+            label(canvas, &level, (rect.x + 46, rect.y + 3), color, 1);
+            (rect.x + 64, rect.y + 4, 5)
+        } else {
+            draw_box(canvas, rect, Some("DANGER"));
+            centered(canvas, &level, (x, y - 4), color, 2);
+            (x - 22, rect.y + rect.h - 11, 5)
+        };
+        let lit = (self.field.danger_fraction() * DANGER_CELLS as f32).floor() as i32;
+        let (left, top, h) = cells;
+        for i in 0..DANGER_CELLS {
+            let cell = Rect::new(left + i * 9, top, 8, h);
+            let on = i < lit;
+            canvas.fill_rect(cell, if on { danger_color(d) } else { master::DUSK });
+            let edge = if on { master::WHITE } else { master::MIDNIGHT };
+            canvas.fill_rect(Rect::new(cell.x, cell.y, cell.w, 1), edge);
         }
     }
 
@@ -1101,8 +1151,14 @@ impl Game {
             };
             centered(canvas, name, (x, rect.y + 64), bright, scale);
             centered(canvas, node_hint(node), (x, rect.y + 84), plain, 1);
+            if node.fights() {
+                let d = field.base_for(field.stage + 1, node);
+                let danger = format!("DANGER {d}");
+                let color = if open { danger_color(d) } else { DIM };
+                centered(canvas, &danger, (x, rect.y + 100), color, 1);
+            }
             let sector = format!("SECTOR {}", field.stage + 1);
-            centered(canvas, &sector, (x, rect.y + 112), DIM, 1);
+            centered(canvas, &sector, (x, rect.y + 116), DIM, 1);
         }
         // The run so far: sectors done in gold, the next blinking, the
         // final in its own colour.

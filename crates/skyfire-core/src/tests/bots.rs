@@ -48,7 +48,12 @@ pub struct RunStats {
     /// Per sector of lap 1 (index 0 is sector 1): hits taken and combat
     /// steps.
     pub sector_hits: Vec<(u32, u32)>,
+    /// Ships lost per sector of lap 1.
+    pub sector_losses: Vec<u32>,
     pub extra_lives: u32,
+    /// Danger at the start, the boss and the end of each fight sector:
+    /// (run sector, start, boss, end).
+    pub danger: Vec<(u32, u32, u32, u32)>,
 }
 
 /// Steps holding `way` before the ship is hit (`horizon` if never).
@@ -143,6 +148,11 @@ fn run_sector(field: &Field) -> u32 {
 /// Play one run with `bot` from `seed` until game over, the lap 1
 /// victory or `RUN_CAP`.
 pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
+    bot_run_to(seed, bot, u32::MAX)
+}
+
+/// [`bot_run`], stopping as sector `last + 1` starts.
+pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
     let mut field = Field::new(seed);
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
     let mut stats = RunStats::default();
@@ -185,7 +195,29 @@ pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
             }
         };
         let hits = field.hits;
+        let leg = field.leg;
         let event = field.step(held);
+        match (leg, field.leg) {
+            (Leg::Clear(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
+                let d = field.difficulty();
+                stats.danger.push((run_sector(&field), d, d, d));
+            }
+            (Leg::Clear(_), Leg::Waves) => {
+                let d = field.difficulty();
+                stats.danger.push((run_sector(&field), d, d, d));
+            }
+            (Leg::Warning(_), Leg::Boss) => {
+                if let Some(last) = stats.danger.last_mut() {
+                    last.2 = field.difficulty();
+                }
+            }
+            _ => {}
+        }
+        if event == Event::StageClear
+            && let Some(last) = stats.danger.last_mut()
+        {
+            last.3 = field.difficulty();
+        }
         stats.steps = step + 1;
         // Kills: this step's new blasts of enemies (a boss's last twice
         // as long), with their points and multipliers.
@@ -205,7 +237,10 @@ pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
             let index = sector as usize - 1;
             if stats.sector_hits.len() <= index {
                 stats.sector_hits.resize(index + 1, (0, 0));
+                stats.sector_losses.resize(index + 1, 0);
             }
+            stats.sector_losses[index] +=
+                u32::from(matches!(event, Event::ShipLost | Event::GameOver));
             stats.sector_hits[index].0 += field.hits - hits;
             stats.sector_hits[index].1 += u32::from(fight);
         }
@@ -219,7 +254,7 @@ pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
             }
             _ => {}
         }
-        if event == Event::GameOver {
+        if event == Event::GameOver || run_sector(&field) > last {
             break;
         }
         if event == Event::Victory {

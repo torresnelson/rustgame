@@ -11,7 +11,7 @@
 //! planned one difficulty up); docks have none.
 
 use crate::Pickup::{self, Bomb, Shield, Spread};
-use crate::{Elite, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty};
+use crate::{Elite, LEVELS, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty, level};
 use fastrand::Rng;
 
 /// A group of enemies that comes in together.
@@ -172,9 +172,8 @@ pub const X_MIN: f32 = 8.0;
 pub const X_MAX: f32 = WIDTH - 8.0;
 /// Sweeps fly no lower than this, so their dip stays above the ship.
 pub const SWEEP_Y_MAX: f32 = PLAYER_TOP - SWEEP_DIP - 6.0;
-/// A stage's budget on the first stage, and its growth per difficulty.
-pub const BUDGET_START: u32 = 18;
-pub const BUDGET_STEP: u32 = 3;
+/// A stage's budget by its base danger: three more each level.
+pub const BUDGETS: [u32; LEVELS] = [18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48];
 /// Turret blocks start at least this many steps apart, so each has its
 /// own stretch of station hull.
 pub const TURRET_SPACING: u32 = 160;
@@ -183,15 +182,16 @@ pub const TURRET_SPACING: u32 = 160;
 pub const DROPS: [Pickup; 5] = [Spread, Shield, Spread, Bomb, Spread];
 /// Salts the plan generator, apart from the fight's and the loot's.
 pub const PLAN_SALT: u64 = 0x5EC7_0125_C819_7A11;
-/// A block is led by an elite with this chance, this much more per
-/// difficulty, up to the cap; from difficulty `ELITE_FROM`, gunners from
-/// `GUNNER_FROM`, and at most `ELITES_MAX` a stage.
-pub const ELITE_START: f32 = 0.10;
-pub const ELITE_STEP: f32 = 0.05;
-pub const ELITE_MAX: f32 = 0.35;
+/// A block is led by an elite with this chance by base danger (none on
+/// the first, `ELITE_FROM`), gunners from `GUNNER_FROM`, and at most
+/// `ELITES` a stage.
+pub const ELITE_CHANCES: [f32; LEVELS] =
+    [0.0, 0.15, 0.2, 0.25, 0.3, 0.35, 0.35, 0.4, 0.45, 0.5, 0.5];
+pub const ELITE_MAX: f32 = ELITE_CHANCES[LEVELS - 1];
 pub const ELITE_FROM: u32 = 1;
 pub const GUNNER_FROM: u32 = 2;
-pub const ELITES_MAX: usize = 3;
+pub const ELITES: [usize; LEVELS] = [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4];
+pub const ELITES_MAX: usize = ELITES[LEVELS - 1];
 /// A nest's elites: the chance times this, up to this cap, and at most
 /// this many a stage.
 pub const NEST_ELITE_MUL: f32 = 2.5;
@@ -390,9 +390,14 @@ impl Placed {
     }
 }
 
-/// The stage's budget at difficulty `d`.
+/// The stage's budget at base danger `d`.
 pub fn budget(d: u32) -> u32 {
-    BUDGET_START + BUDGET_STEP * d
+    BUDGETS[level(d)]
+}
+
+/// The most elites a stage at base danger `d` brings.
+pub fn elites_max(d: u32) -> usize {
+    ELITES[level(d)]
 }
 
 /// The plan generator of stage `stage` of the run seeded `seed`: it
@@ -407,7 +412,11 @@ pub fn plan_rng(seed: u64, stage: u32) -> Rng {
 /// is not a turret block too close to the last one, and it is not a
 /// second freighter.
 pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
-    let d = difficulty(stage);
+    plan_at(difficulty(stage), rng)
+}
+
+/// [`plan`] for a stage at base danger `d`.
+pub fn plan_at(d: u32, rng: &mut Rng) -> Vec<Placed> {
     let budget = budget(d);
     let pace = (LAST_CUE - FIRST_CUE) / budget;
     let mut placed: Vec<Placed> = Vec::new();
@@ -450,12 +459,9 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
     placed
 }
 
-/// The chance that a block at difficulty `d` is led by an elite.
+/// The chance that a block at base danger `d` is led by an elite.
 pub fn elite_chance(d: u32) -> f32 {
-    if d < ELITE_FROM {
-        return 0.0;
-    }
-    (ELITE_START + ELITE_STEP * d as f32).min(ELITE_MAX)
+    ELITE_CHANCES[level(d)]
 }
 
 /// The chance in a nest: `elite_chance` times `NEST_ELITE_MUL`, up to
@@ -476,15 +482,20 @@ pub fn generate(stage: u32, rng: &mut Rng) -> Vec<Cue> {
 /// `nest_elite_chance`, up to `NEST_ELITES_MAX`. The draws are the same,
 /// so the blocks are too.
 pub fn generate_for(stage: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
-    let d = difficulty(stage);
+    generate_at(difficulty(stage), rng, nest)
+}
+
+/// [`generate_for`] for a stage at base danger `d` (its number, node,
+/// lap and heat together).
+pub fn generate_at(d: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
     let (chance, most) = if nest {
         (nest_elite_chance(d), NEST_ELITES_MAX)
     } else {
-        (elite_chance(d), ELITES_MAX)
+        (elite_chance(d), elites_max(d))
     };
     let mut cues = Vec::new();
     let mut elites = 0;
-    for placed in plan(stage, rng) {
+    for placed in plan_at(d, rng) {
         let start = cues.len();
         cues.extend(placed.cues());
         // One roll per block, so the elites do not shift the blocks.
