@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: title-theme
+expected_outcome: |
+  A cue sheet in the game's design doc and an original title loop as song data with four voices in the classic roles, a tempo derived from 60 Hz frames, a whole number of rows that loops cleanly, and no reproduced existing melody.

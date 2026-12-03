@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: audit-snake
+expected_outcome: |
+  A design audit of snake in plans/claude/snake-design.md with quoted constants and sources, the family feature table checked by grep, a scored rubric with evidence, and at most ten ranked improvements each with change, why, proof and size; no game code changed before approval.

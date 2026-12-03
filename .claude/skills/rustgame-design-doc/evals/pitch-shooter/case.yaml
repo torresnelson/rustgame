@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: pitch-shooter
+expected_outcome: |
+  Three to five concepts with a recommendation; after choosing, a design doc in plans/claude/<name>.md with a ticked originality checklist, pitch sheet, numbers table, unknowns with probes and production order, and no recreation of a specific commercial game.
