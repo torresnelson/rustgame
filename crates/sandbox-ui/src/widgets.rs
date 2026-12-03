@@ -4,7 +4,9 @@
 //! tanks, burrow, rally, kick, hoops, pitch): NES-style boxes and
 //! buttons, bevelled tiles, discs and capsules, and checked text.
 //! Tetris keeps its own copies in `games/tetris/src/draw.rs`. Sprites,
-//! effects and title logos are in [`pixel`](crate::pixel).
+//! effects and title logos are in [`pixel`](crate::pixel). Every game with
+//! sound has the same touch mute button ([`sound_button`],
+//! [`draw_sound_button`]).
 
 use pixelfont::Rect;
 use touch::Button;
@@ -124,6 +126,95 @@ fn checked(canvas: &Canvas, text: &str, area: Rect) {
     );
 }
 
+/// The action of the shared sound (mute) button.
+pub const SOUND: &str = "sound";
+/// The smallest side a sound button may have and still take a thumb.
+pub const SOUND_MIN: i32 = 40;
+
+/// A speaker with two sound waves: the sound is on.
+#[rustfmt::skip]
+const SPEAKER_ON: [&str; 9] = [
+    ".....#....#.",
+    "....##.....#",
+    "...###.#...#",
+    "######..#..#",
+    "######..#..#",
+    "######..#..#",
+    "...###.#...#",
+    "....##.....#",
+    ".....#....#.",
+];
+
+/// The speaker alone; [`MUTE_CROSS`] goes where the waves were.
+#[rustfmt::skip]
+const SPEAKER_OFF: [&str; 9] = [
+    ".....#......",
+    "....##......",
+    "...###......",
+    "######......",
+    "######......",
+    "######......",
+    "...###......",
+    "....##......",
+    ".....#......",
+];
+
+/// The cross drawn over the waves while muted.
+#[rustfmt::skip]
+const MUTE_CROSS: [&str; 9] = [
+    "............",
+    "............",
+    ".......#...#",
+    "........#.#.",
+    ".........#..",
+    "........#.#.",
+    ".......#...#",
+    "............",
+    "............",
+];
+
+/// The sound button on `rect`: tapping it does what the mute key does.
+pub fn sound_button(rect: Rect) -> Button {
+    Button::new(SOUND, "", rect)
+}
+
+/// A `size` square sound button left of `rect` (usually the pause
+/// button), its top aligned with it and `gap` pixels between them.
+pub fn sound_left_of(rect: Rect, size: i32, gap: i32) -> Rect {
+    Rect::new(rect.x - gap - size, rect.y, size, size)
+}
+
+/// Draw a sound button: a boxed white speaker with waves while the sound
+/// is on, a dim speaker with a red cross while it is off.
+pub fn draw_sound_button(canvas: &mut Canvas, button: &Button, sound_on: bool) {
+    let rect = button.rect;
+    draw_box(canvas, rect, None);
+    let (width, height) = (SPEAKER_ON[0].len() as i32, SPEAKER_ON.len() as i32);
+    let scale = ((rect.w - 8) / width)
+        .min((rect.h - 8) / height)
+        .clamp(1, 2);
+    let (x, y) = center(rect);
+    let origin = (x - width * scale / 2, y - height * scale / 2);
+    if sound_on {
+        draw_rows(canvas, &SPEAKER_ON, origin, scale, WHITE);
+    } else {
+        draw_rows(canvas, &SPEAKER_OFF, origin, scale, DIM);
+        draw_rows(canvas, &MUTE_CROSS, origin, scale, RED);
+    }
+}
+
+/// Fill a `scale` square for every `#` in `rows`, top-left at `origin`.
+fn draw_rows(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), scale: i32, color: Rgb) {
+    for (row, line) in rows.iter().enumerate() {
+        for (column, c) in line.chars().enumerate() {
+            if c == '#' {
+                let at = (x + column as i32 * scale, y + row as i32 * scale);
+                canvas.fill_rect(Rect::new(at.0, at.1, scale, scale), color);
+            }
+        }
+    }
+}
+
 /// A filled circle centred on `(x, y)`, one pixel row at a time.
 pub fn fill_disc(canvas: &mut Canvas, (cx, cy): (f32, f32), radius: f32, color: Rgb) {
     let top = (cy - radius).floor() as i32;
@@ -214,5 +305,63 @@ mod tests {
         assert_eq!(canvas.get(0, 5), Some(shade((100, 100, 100), 0.5)));
         assert_eq!(canvas.get(9, 5), Some(shade((100, 100, 100), -0.55)));
         assert_eq!(canvas.get(5, 5), Some((100, 100, 100)));
+    }
+    #[test]
+    fn sound_button_shows_on_and_off() {
+        let button = sound_button(Rect::new(4, 4, 44, 44));
+        assert_eq!(button.action, SOUND);
+        assert!(button.contains((25, 25)));
+        let count = |canvas: &Canvas, color| {
+            (0..52)
+                .flat_map(|y| (0..52).map(move |x| (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == Some(color))
+                .count()
+        };
+        let mut on = Canvas::new(52, 52);
+        draw_sound_button(&mut on, &button, true);
+        let mut off = Canvas::new(52, 52);
+        draw_sound_button(&mut off, &button, false);
+        assert_eq!(on.get(4, 4), Some(WHITE), "framed like every button");
+        assert_eq!(count(&on, RED), 0);
+        assert!(count(&off, RED) > 0, "a red cross while muted");
+        assert!(count(&off, DIM) > 0, "a dim speaker while muted");
+        assert_ne!(on, off);
+        // The glyph stays inside the inner frame.
+        let inner = Rect::new(8, 8, 36, 36);
+        for canvas in [&on, &off] {
+            for y in 0..52 {
+                for x in 0..52 {
+                    let c = canvas.get(x, y).unwrap();
+                    if c == RED || c == DIM {
+                        assert!(contains(inner, (x, y)), "{x},{y}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn small_sound_buttons_draw_the_glyph_smaller() {
+        let mut canvas = Canvas::new(SOUND_MIN, SOUND_MIN);
+        let button = sound_button(Rect::new(0, 0, SOUND_MIN, SOUND_MIN));
+        draw_sound_button(&mut canvas, &button, false);
+        assert!((0..SOUND_MIN).any(|x| canvas.get(x, SOUND_MIN / 2) == Some(RED)));
+        let mut tiny = Canvas::new(22, 18);
+        draw_sound_button(&mut tiny, &sound_button(Rect::new(0, 0, 22, 18)), true);
+    }
+
+    #[test]
+    fn sound_left_of_sits_beside_without_touching() {
+        let pause = Rect::new(300, 8, 52, 44);
+        let sound = sound_left_of(pause, 44, 4);
+        assert_eq!(sound, Rect::new(252, 8, 44, 44));
+        assert_eq!(sound.x + sound.w + 4, pause.x);
+    }
+
+    #[test]
+    fn speaker_glyphs_line_up() {
+        for rows in [SPEAKER_ON, SPEAKER_OFF, MUTE_CROSS] {
+            assert!(rows.iter().all(|r| r.len() == SPEAKER_ON[0].len()));
+        }
     }
 }
