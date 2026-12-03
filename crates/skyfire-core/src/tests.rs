@@ -2844,10 +2844,30 @@ fn a_choice_waits_for_route_wait() {
     assert!(!field.choose(2), "two cards only");
     let pair = field.route.choices(2).unwrap();
     assert!(field.choose(1));
-    assert_eq!(field.node, pair[1]);
+    assert_eq!(field.next_node, Some(pair[1]));
     assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
     assert_eq!(field.take_sounds(), [Sound::Pick]);
     assert!(!field.choose(0), "once");
+}
+
+#[test]
+fn the_picked_node_applies_when_the_next_sector_starts() {
+    for index in [0, 1] {
+        let mut field = Field::new(5);
+        field.leave_stage();
+        open_route(&mut field);
+        let pair = field.route.choices(2).unwrap();
+        let before = (field.node, field.base());
+        assert!(field.choose(index));
+        // Through the jump the sector is still the one just cleared.
+        while matches!(field.leg, Leg::Clear(_)) {
+            assert_eq!((field.node, field.base()), before);
+            field.step(NOTHING);
+        }
+        assert_eq!((field.stage, field.node), (2, pair[index]));
+        assert_eq!(field.next_node, None);
+        assert_eq!(field.base(), field.base_for(2, pair[index]));
+    }
 }
 
 #[test]

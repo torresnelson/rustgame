@@ -489,7 +489,6 @@ fn qa_soak_hunt() {
 }
 
 #[test]
-#[ignore = "bug: choose() sets the next node at once while the stage is still the old one, so the DANGER shown during the jump uses the old stage with the new node (see plans/claude/skyfire-test-report.md)"]
 fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
     // Sector 6 was a nest (base 6); the pilot picks the plain fight on
     // the left or the hard one on the right for sector 7.

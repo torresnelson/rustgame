@@ -433,7 +433,7 @@ fn left_right_and_fire_pick_a_route_after_the_wait() {
     assert_eq!(game.route_cursor, 1);
     key(&mut game, Key::Start);
     assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
-    assert_eq!(game.field.node, pair[1]);
+    assert_eq!(game.field.next_node, Some(pair[1]));
     game.step(NOTHING);
     assert!(game.take_sounds().contains(&"pick"));
     // Off the route, left and right do nothing (they are held to move).
@@ -457,7 +457,7 @@ fn a_tap_on_a_card_picks_it() {
         assert!(game.held(NOTHING).fire, "a drag");
         game.handle(Event::Release { id: FINGER }, &layout);
         press(&mut game, &layout, FINGER, center(route_cards(&layout)[1]));
-        assert_eq!(game.field.node, pair[1]);
+        assert_eq!(game.field.next_node, Some(pair[1]));
         assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
         assert_eq!(game.held(NOTHING), NOTHING, "the tap does not fly");
     }

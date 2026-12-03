@@ -1260,6 +1260,10 @@ pub struct Field {
     /// The run's route, and what this sector holds.
     pub route: Route,
     pub node: Node,
+    /// The route card picked for the next sector: it becomes `node` when
+    /// that sector starts, so the danger moves with the jump, not the
+    /// pick.
+    pub next_node: Option<Node>,
     /// The dock's exit beacon takes the ship (it has been away from it).
     exit_armed: bool,
     pub stats: Stats,
@@ -1373,6 +1377,7 @@ impl Field {
             items: Vec::new(),
             route: Route::with(seed, setup.unlocks),
             node: Node::Normal,
+            next_node: None,
             exit_armed: false,
             stats: Stats::default(),
             active: None,
@@ -1810,7 +1815,8 @@ impl Field {
 
     /// Pick route card `index` (0 left, 1 right) for the next sector: only
     /// on the route once the cards have shown `ROUTE_WAIT` steps. The jump
-    /// follows.
+    /// follows; the pick ([`Field::next_node`]) holds until the next
+    /// sector starts.
     pub fn choose(&mut self, index: usize) -> bool {
         let Leg::Route(shown) = self.leg else {
             return false;
@@ -1822,7 +1828,7 @@ impl Field {
             return false;
         }
         let from = self.sounds.len();
-        self.node = pair[index];
+        self.next_node = Some(pair[index]);
         self.leg = Leg::Clear(CLEAR_STEPS);
         self.sound(Sound::Pick, from);
         true
@@ -1873,12 +1879,16 @@ impl Field {
         Event::LapStart
     }
 
-    /// Start stage `stage` from here, as [`Field::node`] says (the run's
+    /// Start stage `stage` from here, as [`Field::next_node`] (the card
+    /// picked) or else [`Field::node`] says (the run's
     /// last is always the final): its waves (from the seed, the stage and
     /// its base danger alone), or a dock with no script; its station and
     /// clock. The in-sector ramp starts afresh.
     pub fn start_stage(&mut self, stage: u32) {
         self.stage = stage;
+        if let Some(node) = self.next_node.take() {
+            self.node = node;
+        }
         if self.is_final() {
             self.node = Node::Final;
         }
