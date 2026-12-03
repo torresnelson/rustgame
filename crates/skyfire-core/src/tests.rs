@@ -44,6 +44,7 @@ fn bullet_at(x: f32, y: f32) -> Bullet {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     }
 }
 
@@ -623,6 +624,7 @@ fn a_fast_bullet_cannot_pass_a_ship_dragged_into_it() {
                     vx: -ux * BULLET_SPEED_MAX,
                     vy: -uy * BULLET_SPEED_MAX,
                     ttl: None,
+                    revenge: false,
                 });
                 let target = Some((field.ship.x + sx * 200.0, field.ship.y + sy * 200.0));
                 run(&mut field, Held { target, ..NOTHING }, 8);
@@ -1179,6 +1181,50 @@ fn dodge(field: &mut Field, steps: u32) -> u32 {
     field.hits - hits
 }
 
+/// [`dodge`], firing all the while (so enemies die, and on later laps
+/// fire back as they go): every `REPLAN` steps hold the way, with fire,
+/// that stays clear for `HORIZON` steps, nearest `HOME` first.
+fn dodge_firing(field: &mut Field, steps: u32) -> u32 {
+    let with_fire = |way| Held {
+        fire: true,
+        ..keys(way)
+    };
+    let clear = |field: &Field, way| {
+        let mut field = field.clone();
+        let hits = field.hits;
+        for step in 0..HORIZON {
+            field.step(with_fire(way));
+            if field.hits != hits {
+                return step;
+            }
+        }
+        HORIZON
+    };
+    let hits = field.hits;
+    let mut done = 0;
+    while done < steps {
+        let ends = |(x, y): (i8, i8)| {
+            let far = SHIP_SPEED * HORIZON as f32;
+            let end = (
+                (field.ship.x + x as f32 * far).clamp(SHIP_LEFT, SHIP_RIGHT),
+                (field.ship.y + y as f32 * far).clamp(PLAYER_TOP, SHIP_BOTTOM),
+            );
+            distance(end, HOME)
+        };
+        let mut ways = WAYS;
+        ways.sort_by(|a, b| ends(*a).total_cmp(&ends(*b)));
+        let way = ways
+            .into_iter()
+            .find(|&w| clear(field, w) == HORIZON)
+            .unwrap_or_else(|| ways.into_iter().max_by_key(|&w| clear(field, w)).unwrap());
+        for _ in 0..REPLAN {
+            field.step(with_fire(way));
+        }
+        done += REPLAN;
+    }
+    field.hits - hits
+}
+
 /// A stage's waves, then its boss (never falling) through both attacks
 /// twice, for the autopilot: the hits taken in each, and the most bullets
 /// on the field at once.
@@ -1241,6 +1287,16 @@ fn every_seed_can_be_dodged() {
         for stage in 5..=7 {
             let (waves, boss, most) = dodge_at_max(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage} at max");
+            assert!(
+                most <= BULLETS_READABLE,
+                "seed {seed} stage {stage}: {most}"
+            );
+        }
+        // Lap 5 with every twist on (lap 3's dodge above already meets
+        // lap 2's bosses and blocks).
+        for stage in [3, 6] {
+            let (hits, most) = dodge_twists(seed, stage);
+            assert_eq!(hits, 0, "seed {seed} stage {stage} lap 5");
             assert!(
                 most <= BULLETS_READABLE,
                 "seed {seed} stage {stage}: {most}"
@@ -4251,6 +4307,196 @@ fn taking_an_item_that_raises_the_danger_sounds_danger_up() {
     // One that does not raise it is quiet.
     field.take_item(Item::GlassReactor);
     assert_eq!(count(&field.take_sounds(), Sound::DangerUp), 0);
+}
+
+// Lap twists.
+
+/// A dart shot down at `(x, y)` on lap `lap`, the ship where it starts:
+/// the revenge bullets that brings.
+fn revenge_from(lap: u32, at: (f32, f32)) -> usize {
+    let mut field = empty();
+    field.lap = lap;
+    field.enemies.push(parked(Kind::Dart, at.0, at.1));
+    assert!(field.damage(0, u32::MAX, 0));
+    field.bullets.iter().filter(|b| b.revenge).count()
+}
+
+#[test]
+fn revenge_fire_starts_on_lap_three() {
+    let far = (SHIP_START.0, 60.0);
+    assert_eq!(revenge_from(1, far), 0);
+    assert_eq!(revenge_from(2, far), 0);
+    assert_eq!(revenge_from(REVENGE_LAP, far), 1);
+    assert_eq!(revenge_from(REVENGE_LAP + 3, far), 1);
+    // Aimed at the ship, at the danger's bullet speed.
+    let mut field = empty();
+    field.lap = REVENGE_LAP;
+    field
+        .enemies
+        .push(parked(Kind::Sweeper, SHIP_START.0, 60.0));
+    field.damage(0, u32::MAX, 0);
+    let bullet = field.bullets[0];
+    assert!(bullet.vx.abs() < 0.01 && bullet.vy > 0.0);
+    let speed = bullet.vx.hypot(bullet.vy);
+    assert!((speed - bullet_speed(field.difficulty())).abs() < 0.01);
+    // Never from ground guns, freighters or minions, nor in a bomb.
+    for kind in [Kind::Turret, Kind::Freighter] {
+        let mut field = empty();
+        field.lap = REVENGE_LAP;
+        field.enemies.push(parked(kind, 60.0, 60.0));
+        field.damage(0, u32::MAX, 0);
+        assert!(field.bullets.is_empty(), "{kind:?}");
+    }
+    let mut field = boss_at_height(BossKind::Carrier, 2);
+    field.lap = REVENGE_LAP;
+    field.launch(&field.boss.unwrap());
+    let minion = field.enemies.iter().position(|e| e.minion).unwrap();
+    field.damage(minion, u32::MAX, 0);
+    assert!(field.bullets.iter().all(|b| !b.revenge));
+    let mut field = empty();
+    field.lap = REVENGE_LAP;
+    field.enemies.push(parked(Kind::Dart, 60.0, 60.0));
+    assert!(field.bomb());
+    assert!(field.bullets.is_empty());
+}
+
+#[test]
+fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
+    let ship = SHIP_START;
+    let near = (ship.0, ship.1 - SAFE_FIRE_DISTANCE + 1.0);
+    let edge = (ship.0, ship.1 - SAFE_FIRE_DISTANCE);
+    assert_eq!(revenge_from(REVENGE_LAP, near), 0);
+    assert_eq!(revenge_from(REVENGE_LAP, edge), 1);
+    // A wiped line of ten sends at most six.
+    let mut field = empty();
+    field.lap = REVENGE_LAP;
+    for i in 0..10 {
+        field
+            .enemies
+            .push(parked(Kind::Dart, 20.0 + 20.0 * i as f32, 40.0));
+    }
+    while !field.enemies.is_empty() {
+        field.damage(0, u32::MAX, 0);
+    }
+    assert_eq!(field.bullets.len(), REVENGE_MAX);
+    // Other bullets do not count against it.
+    let mut field = empty();
+    field.lap = REVENGE_LAP;
+    for _ in 0..REVENGE_MAX {
+        field.bullets.push(bullet_at(10.0, 10.0));
+    }
+    field.enemies.push(parked(Kind::Dart, 120.0, 40.0));
+    field.damage(0, u32::MAX, 0);
+    assert_eq!(field.bullets.iter().filter(|b| b.revenge).count(), 1);
+}
+
+#[test]
+fn elite_tide_raises_promotion_from_lap_four() {
+    // Plain waves at the sector's base danger (no ramp): no promotion
+    // before the tide, about `TIDE_ELITE_CHANCE` of them in it.
+    let led = |lap: u32| {
+        let (mut led, mut waves) = (0, 0);
+        for seed in 0..200 {
+            let mut field = Field::new(seed);
+            field.lap = lap;
+            field.heat = 0;
+            field.start_stage(2);
+            field.combat = 0;
+            field.sector_combat = 0;
+            assert_eq!(field.difficulty(), field.base());
+            led += usize::from(field.promotion().is_some());
+            waves += 1;
+        }
+        led as f32 / waves as f32
+    };
+    assert_eq!(led(TIDE_LAP - 1), 0.0);
+    let tide = led(TIDE_LAP);
+    assert!((0.3..=0.5).contains(&tide), "{tide}");
+    // The tide's cap is higher.
+    let mut field = Field::new(3);
+    field.lap = TIDE_LAP;
+    field.start_stage(3);
+    let plain = stages::elites_max(field.base());
+    assert_eq!(field.elites_cap(), plain + TIDE_ELITES_EXTRA);
+    field.lap = TIDE_LAP - 1;
+    assert_eq!(field.elites_cap(), stages::elites_max(field.base()));
+}
+
+#[test]
+fn the_boss_clock_shortens_from_lap_five_to_its_floor() {
+    let timeout = |lap: u32| {
+        let mut field = Field::new(1);
+        field.lap = lap;
+        field.boss_timeout()
+    };
+    for lap in 1..FUSE_LAP {
+        assert_eq!(timeout(lap), BOSS_TIMEOUT);
+    }
+    assert_eq!(timeout(FUSE_LAP), BOSS_TIMEOUT - FUSE_STEP);
+    assert_eq!(timeout(FUSE_LAP + 1), FUSE_FLOOR);
+    assert_eq!(timeout(FUSE_LAP + 9), FUSE_FLOOR);
+    // The toughest boss still falls to the plain gun in time.
+    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
+    assert!(worst * FIRE_COOLDOWN < FUSE_FLOOR, "{worst} hits");
+    // In play: a lap 5 boss escapes at the shorter clock.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.lap = FUSE_LAP;
+    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - FUSE_STEP - 1;
+    field.step(NOTHING);
+    assert!(!field.boss.unwrap().leaving);
+    field.step(NOTHING);
+    assert!(field.boss.unwrap().leaving);
+}
+
+/// A field on lap `FUSE_LAP` (every twist on) at sector `stage`, whose
+/// base is `DANGER_MAX`, the surge full.
+fn every_twist(seed: u64, stage: u32) -> Field {
+    let mut field = Field::new(seed);
+    field.lap = FUSE_LAP;
+    field.start_stage(stage);
+    assert_eq!(field.base(), DANGER_MAX);
+    field.sector_combat = SURGE_STEPS as u32;
+    field
+}
+
+/// [`dodge_at_max`] with every twist on and the gun firing: the hits
+/// in the waves and the boss's turns, and the most bullets at once.
+fn dodge_twists(seed: u64, stage: u32) -> (u32, usize) {
+    let mut field = every_twist(seed, stage);
+    let (mut hits, mut most) = (0, 0);
+    while field.leg == Leg::Waves {
+        hits += dodge_firing(&mut field, REPLAN);
+        most = most.max(field.bullets.len());
+    }
+    field.start_boss();
+    field.boss.as_mut().unwrap().hp = u32::MAX;
+    for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
+        hits += dodge_firing(&mut field, REPLAN);
+        most = most.max(field.bullets.len());
+    }
+    (hits, most)
+}
+
+#[test]
+fn every_lap_twist_is_dodgeable_at_danger_max() {
+    let mut revenge = 0;
+    for seed in [1, 2] {
+        // Sector 3 is base 10 on lap 5; its waves bring revenge fire and
+        // the tide's elites, its boss the short fuse.
+        let (hits, most) = dodge_twists(seed, 3);
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+        // Revenge bullets did fly (counted as they appear).
+        let mut field = every_twist(seed, 3);
+        let mut flying = 0;
+        for _ in 0..900 {
+            dodge_firing(&mut field, 1);
+            let now = field.bullets.iter().filter(|b| b.revenge).count();
+            revenge += now.saturating_sub(flying);
+            flying = now;
+        }
+    }
+    assert!(revenge >= 10, "{revenge}");
 }
 
 // The danger.

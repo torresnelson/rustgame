@@ -110,6 +110,7 @@ fn shoot_ship(game: &mut Game) -> Outcome {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game.step(NOTHING)
 }
@@ -218,6 +219,7 @@ fn the_bomb_key_and_button_drop_bombs() {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     key(&mut game, Key::Bomb);
     game.step(NOTHING);
@@ -927,6 +929,7 @@ fn busy(game: &mut Game) {
         vx: 0.0,
         vy: 0.0,
         ttl: Some(MINE_STEPS),
+        revenge: false,
     });
     for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
         .into_iter()
@@ -1004,6 +1007,7 @@ fn every_screen_draws_in_both_layouts() {
             vx: 0.0,
             vy: 1.0,
             ttl: None,
+            revenge: false,
         });
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
@@ -1220,6 +1224,7 @@ fn nothing_on_the_field_draws_outside_it() {
             vx: 0.0,
             vy: 0.0,
             ttl: None,
+            revenge: false,
         });
         let mut full = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut full, &layout);
@@ -1397,6 +1402,7 @@ fn chained() -> Game {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game
 }
@@ -2790,6 +2796,20 @@ fn lap_two_announces_the_bosses_second_form() {
     );
     assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
     assert_eq!(lap_banner(1), None);
+    let banners: Vec<_> = (1..=8).map(lap_banner).collect();
+    assert_eq!(
+        banners,
+        [
+            None,
+            Some("BOSSES MK II"),
+            Some("REVENGE FIRE"),
+            Some("ELITE TIDE"),
+            Some("SHORT FUSE"),
+            Some("SHORT FUSE"),
+            None,
+            None
+        ]
+    );
     for lap in 2..=8 {
         if let Some(text) = lap_banner(lap) {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");

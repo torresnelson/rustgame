@@ -30,6 +30,7 @@ fn boss_falls_as_the_ship_is_lost() -> Game {
         vx: 0.0,
         vy: 0.0,
         ttl: None,
+        revenge: false,
     });
     game
 }

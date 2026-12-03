@@ -146,10 +146,18 @@ pub fn sound_name(sound: Sound) -> &'static str {
     }
 }
 
-/// What is new on lap `lap`, said on a banner after its first sector's.
+/// What is new on lap `lap`, said on a banner after its first sector's:
+/// the bosses' second form, then one twist a lap (the short fuse on each
+/// lap it shortens the boss clock).
 pub fn lap_banner(lap: u32) -> Option<&'static str> {
+    use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, TIDE_LAP};
+    let shortening =
+        skyfire_core::BOSS_TIMEOUT.saturating_sub(skyfire_core::FUSE_FLOOR) / FUSE_STEP;
     match lap {
-        skyfire_core::SECOND_FORM_LAP => Some("BOSSES MK II"),
+        SECOND_FORM_LAP => Some("BOSSES MK II"),
+        REVENGE_LAP => Some("REVENGE FIRE"),
+        TIDE_LAP => Some("ELITE TIDE"),
+        lap if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => Some("SHORT FUSE"),
         _ => None,
     }
 }
