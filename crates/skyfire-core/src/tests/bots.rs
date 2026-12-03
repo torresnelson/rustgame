@@ -1,0 +1,246 @@
+//! Bots that play whole runs, for the balance probes and the tests that
+//! need a player: `Greedy` hunts (sits under the lowest enemy, high up),
+//! `Safe` hugs the bottom centre, `Random` holds a random way for a
+//! while. All fire all the time, take the left route card and the first
+//! pod they can afford; `Greedy` and `Safe` look a short horizon ahead
+//! (about a human's reaction), drop a bomb when no way is clear and fire
+//! the active once it is charged.
+
+use super::*;
+
+/// How a bot steers in a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bot {
+    Greedy,
+    Safe,
+    Random,
+}
+
+/// The greedy and safe bots look this many steps ahead (about a
+/// human's reaction) ...
+pub const SHORT_HORIZON: u32 = 12;
+/// ... the random bot holds a way this long.
+pub const RANDOM_HOLD: u32 = 15;
+/// The greedy bot keeps this high.
+pub const HUNT_Y: f32 = PLAYER_TOP + 40.0;
+/// At each replan the greedy and safe bots miss what is coming with
+/// this chance and head for their goal unchecked: a human's lapses, so
+/// that their runs end (a bot that always looks never gets hit).
+pub const LAPSE: f32 = 0.2;
+/// A run stops here if it has not ended (an hour).
+pub const RUN_CAP: u32 = 216_000;
+
+/// What a run brought.
+#[derive(Clone, Debug, Default)]
+pub struct RunStats {
+    pub steps: u32,
+    /// Steps to the first ship lost.
+    pub first_loss: Option<u32>,
+    /// The sector reached, counted over laps (lap 2 sector 1 is 9).
+    pub sector: u32,
+    pub won: bool,
+    pub score: u32,
+    pub kills: u32,
+    /// Points from kills, and from kills at x2 or more.
+    pub kill_points: u32,
+    pub kill_points_x2: u32,
+    pub best_chain: u32,
+    /// Per sector of lap 1 (index 0 is sector 1): hits taken and combat
+    /// steps.
+    pub sector_hits: Vec<(u32, u32)>,
+    pub extra_lives: u32,
+}
+
+/// Steps holding `way` before the ship is hit (`horizon` if never).
+pub fn clear_for(field: &Field, way: (i8, i8), horizon: u32) -> u32 {
+    let mut field = field.clone();
+    let hits = field.hits;
+    for step in 0..horizon {
+        field.step(keys(way));
+        if field.hits != hits {
+            return step;
+        }
+    }
+    horizon
+}
+
+/// Where the greedy bot wants to be: under the lowest enemy above the
+/// ship (or the boss), high up.
+fn hunt_point(field: &Field) -> (f32, f32) {
+    let ship = field.ship.pos();
+    let lowest = field
+        .enemies
+        .iter()
+        .filter(|e| e.on_screen() && e.y < ship.1)
+        .max_by(|a, b| a.y.total_cmp(&b.y))
+        .map(|e| e.x);
+    let x = lowest.or(field.boss.map(|b| b.x)).unwrap_or(WIDTH / 2.0);
+    (x, HUNT_Y)
+}
+
+/// The way to hold for the next `REPLAN` steps, and whether none was
+/// clear (time for a bomb).
+fn steer(field: &Field, goal: (f32, f32), lapse: bool) -> ((i8, i8), bool) {
+    let ends = |(x, y): (i8, i8)| {
+        let far = SHIP_SPEED * SHORT_HORIZON as f32;
+        let end = (
+            (field.ship.x + x as f32 * far).clamp(SHIP_LEFT, SHIP_RIGHT),
+            (field.ship.y + y as f32 * far).clamp(PLAYER_TOP, SHIP_BOTTOM),
+        );
+        distance(end, goal)
+    };
+    let mut ways = WAYS;
+    ways.sort_by(|a, b| ends(*a).total_cmp(&ends(*b)));
+    if lapse {
+        return (ways[0], false);
+    }
+    if let Some(way) = ways
+        .into_iter()
+        .find(|&w| clear_for(field, w, SHORT_HORIZON) == SHORT_HORIZON)
+    {
+        return (way, false);
+    }
+    let best = ways
+        .into_iter()
+        .max_by_key(|&w| clear_for(field, w, SHORT_HORIZON))
+        .unwrap();
+    (best, true)
+}
+
+/// Out of a fight: take the route's left card, fly to the first pod the
+/// scrap pays for, or to a dock's exit.
+fn errand(field: &mut Field) -> Held {
+    match field.leg {
+        Leg::Route(_) => {
+            field.choose(0);
+            NOTHING
+        }
+        Leg::Salvage | Leg::Dock(_) => {
+            let scrap = field.scrap;
+            let pod = field
+                .pedestals
+                .iter()
+                .find(|p| p.stopped() && p.price <= scrap)
+                .map(|p| (p.x, p.y));
+            let dock = matches!(field.leg, Leg::Dock(_));
+            let target = pod.or(dock.then_some(EXIT));
+            Held { target, ..NOTHING }
+        }
+        _ => NOTHING,
+    }
+}
+
+/// Whether the field is in a fight now (combat time counts).
+pub fn fighting(field: &Field) -> bool {
+    matches!(field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss) && field.ship.in_play()
+}
+
+/// The run's sector number over laps.
+fn run_sector(field: &Field) -> u32 {
+    field.stage
+}
+
+/// Play one run with `bot` from `seed` until game over, the lap 1
+/// victory or `RUN_CAP`.
+pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
+    let mut field = Field::new(seed);
+    let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
+    let mut stats = RunStats::default();
+    let mut way = (0, 0);
+    let mut lives = field.lives;
+    for step in 0..RUN_CAP {
+        let sector = run_sector(&field);
+        let fight = fighting(&field);
+        let held = if matches!(field.leg, Leg::Route(_) | Leg::Salvage | Leg::Dock(_)) {
+            errand(&mut field)
+        } else {
+            match bot {
+                Bot::Random => {
+                    if step.is_multiple_of(RANDOM_HOLD) {
+                        way = WAYS[rng.usize(..WAYS.len())];
+                    }
+                }
+                Bot::Greedy | Bot::Safe => {
+                    if step.is_multiple_of(REPLAN) && field.ship.in_play() {
+                        let goal = if bot == Bot::Greedy {
+                            hunt_point(&field)
+                        } else {
+                            HOME
+                        };
+                        let lapse = rng.f32() < LAPSE;
+                        let (best, cornered) = steer(&field, goal, lapse);
+                        way = best;
+                        if cornered {
+                            field.bomb();
+                        }
+                    }
+                    if field.full_charge().is_some_and(|f| field.charge >= f) {
+                        field.use_active();
+                    }
+                }
+            }
+            Held {
+                fire: true,
+                ..keys(way)
+            }
+        };
+        let before: Vec<(u32, u32)> = field
+            .enemies
+            .iter()
+            .map(|e| (e.id, e.kind.points()))
+            .collect();
+        let hits = field.hits;
+        let score = field.score;
+        let event = field.step(held);
+        stats.steps = step + 1;
+        // Kills: enemies gone from the list that did not fly off.
+        let killed: Vec<u32> = before
+            .iter()
+            .filter(|(id, _)| field.enemies.iter().all(|e| e.id != *id))
+            .map(|&(_, points)| points)
+            .collect();
+        let kill_gain: u32 = killed.iter().sum();
+        if !killed.is_empty() && field.score > score {
+            stats.kills += killed.len() as u32;
+            let gained = (field.score - score).min(kill_gain * 8);
+            stats.kill_points += gained;
+            if gained >= 2 * kill_gain {
+                stats.kill_points_x2 += gained;
+            }
+        }
+        if sector <= RUN_STAGES {
+            let index = sector as usize - 1;
+            if stats.sector_hits.len() <= index {
+                stats.sector_hits.resize(index + 1, (0, 0));
+            }
+            stats.sector_hits[index].0 += field.hits - hits;
+            stats.sector_hits[index].1 += u32::from(fight);
+        }
+        if field.lives > lives {
+            stats.extra_lives += field.lives - lives;
+        }
+        lives = field.lives;
+        match event {
+            Event::ShipLost | Event::GameOver => {
+                stats.first_loss.get_or_insert(step + 1);
+            }
+            _ => {}
+        }
+        if event == Event::GameOver {
+            break;
+        }
+        if event == Event::Victory {
+            stats.won = true;
+            break;
+        }
+    }
+    stats.sector = run_sector(&field);
+    stats.score = field.score;
+    stats
+}
+
+/// The median of `values` (0 for none).
+pub fn median(values: &mut [u32]) -> u32 {
+    values.sort_unstable();
+    values.get(values.len() / 2).copied().unwrap_or(0)
+}

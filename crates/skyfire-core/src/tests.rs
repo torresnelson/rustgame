@@ -3244,3 +3244,80 @@ fn hot_core_bullets_stay_under_the_contact_limit() {
     let b = field.bullets[0];
     assert!(b.vx.hypot(b.vy) <= fastest + 1e-4);
 }
+
+// Bots and balance probes.
+
+mod bots;
+
+/// The balance metrics of `plans/claude/skyfire-addictive.md` over seeds
+/// 1 to 20, printed (CSV rows, then a summary); slow, so run by hand:
+/// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
+#[test]
+#[ignore = "a print-only balance probe, run by hand"]
+fn probe_metrics() {
+    use bots::{Bot, bot_run, median};
+    let seeds = 1..=20u64;
+    println!(
+        "bot,seed,steps,first_loss,sector,won,score,kills,kill_points,x2_points,best_chain,extra_lives"
+    );
+    let mut all = Vec::new();
+    for bot in [Bot::Greedy, Bot::Safe, Bot::Random] {
+        let runs: Vec<_> = seeds.clone().map(|s| (s, bot_run(s, bot))).collect();
+        for (seed, r) in &runs {
+            println!(
+                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{}",
+                r.steps,
+                r.first_loss.unwrap_or(0),
+                r.sector,
+                r.won,
+                r.score,
+                r.kills,
+                r.kill_points,
+                r.kill_points_x2,
+                r.best_chain,
+                r.extra_lives
+            );
+        }
+        all.push((bot, runs));
+    }
+    for (bot, runs) in &all {
+        let pick = |f: &dyn Fn(&bots::RunStats) -> u32| {
+            let mut v: Vec<u32> = runs.iter().map(|(_, r)| f(r)).collect();
+            median(&mut v)
+        };
+        let wins = runs.iter().filter(|(_, r)| r.won).count();
+        let score_min: f32 = runs
+            .iter()
+            .map(|(_, r)| r.score as f32 / (r.steps as f32 / 3600.0))
+            .sum::<f32>()
+            / runs.len() as f32;
+        let kp: u32 = runs.iter().map(|(_, r)| r.kill_points).sum();
+        let kp2: u32 = runs.iter().map(|(_, r)| r.kill_points_x2).sum();
+        println!(
+            "{bot:?}: first loss {} steps, run {} steps, sector {}, wins {wins}/20, score {}, score/min {score_min:.0}, kills {}, best chain {}, x2 share {:.2}, extra lives {}",
+            pick(&|r| r.first_loss.unwrap_or(r.steps)),
+            pick(&|r| r.steps),
+            pick(&|r| r.sector),
+            pick(&|r| r.score),
+            pick(&|r| r.kills),
+            pick(&|r| r.best_chain),
+            kp2 as f32 / kp.max(1) as f32,
+            pick(&|r| r.extra_lives),
+        );
+        if *bot == Bot::Greedy {
+            let mut line = String::from("greedy hits/min by sector:");
+            for sector in 0..RUN_STAGES as usize {
+                let (hits, steps) = runs
+                    .iter()
+                    .filter_map(|(_, r)| r.sector_hits.get(sector))
+                    .fold((0, 0), |(h, s), &(a, b)| (h + a, s + b));
+                let per_min = hits as f32 / (steps.max(1) as f32 / 3600.0);
+                line += &format!(" {}:{per_min:.2}({steps})", sector + 1);
+            }
+            println!("{line}");
+            let kills: Vec<u32> = runs.iter().map(|(_, r)| r.kills).collect();
+            let sectors: Vec<u32> = runs.iter().map(|(_, r)| r.sector).collect();
+            println!("greedy kills {kills:?} sectors {sectors:?}");
+        }
+    }
+}
