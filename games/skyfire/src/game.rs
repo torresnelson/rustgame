@@ -91,6 +91,14 @@ pub const SHAKE_ELITE: (u32, u32) = (1, 6);
 pub const TALLY_STEPS: u64 = 150;
 pub const TALLY_TICK: u64 = 4;
 pub const TALLY_SHOW: u64 = 220;
+/// A change of the chain's tier calls out over the ship for this many
+/// steps: a gold `X3` rising `CALLOUT_RISE` px, or a red `X2` sinking
+/// `CALLOUT_SINK` px.
+pub const CALLOUT_STEPS: u64 = 40;
+pub const CALLOUT_RISE: i32 = 10;
+pub const CALLOUT_SINK: i32 = 6;
+/// The x4 multiplier flashes white and red, this many steps each.
+pub const TOP_TIER_FLASH: u64 = 8;
 /// When the danger rises its meter flashes white this many steps, then
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
@@ -350,18 +358,21 @@ pub fn portrait() -> Layout {
         field: (8, 60),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 3, 70, 40)),
-            ("SECTOR", Rect::new(78, 3, 46, 40)),
-            ("LIVES", Rect::new(128, 3, 36, 40)),
-            // A strip of meters between the boxes and the field.
-            ("CHAIN", Rect::new(4, 43, 124, 13)),
-            ("DANGER", Rect::new(128, 43, 124, 13)),
+            ("SCORE", Rect::new(4, 3, 70, 36)),
+            ("SECTOR", Rect::new(78, 3, 46, 36)),
+            ("LIVES", Rect::new(128, 3, 36, 36)),
+            // A strip of meters between the boxes and the field, tall
+            // enough for the multiplier at scale 2.
+            ("CHAIN", Rect::new(4, 40, 124, 15)),
+            ("DANGER", Rect::new(128, 40, 124, 15)),
         ],
         buttons: vec![
-            Button::new("pause", "II", Rect::new(212, 3, 40, 40)),
+            // Touch targets keep `SOUND_MIN` (40): from the top edge, so
+            // they end with the boxes.
+            Button::new("pause", "II", Rect::new(212, 0, 40, 40)),
             Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
             Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
-            sound_button(Rect::new(168, 3, 40, 40)),
+            sound_button(Rect::new(168, 0, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),
@@ -406,6 +417,15 @@ impl Shake {
     pub fn reach(&self) -> u32 {
         (self.px * self.left).div_ceil(self.steps.max(1))
     }
+}
+
+/// The chain's tier changed: the new multiplier, up or down, and the
+/// step it changed ([`Game::steps`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Callout {
+    pub mul: u32,
+    pub up: bool,
+    pub step: u64,
 }
 
 /// A boss going up in explosions, from where it fell.
@@ -468,6 +488,8 @@ pub struct Game {
     pub shake: Shake,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
+    /// The last change of the chain's tier, called out over the ship.
+    pub callout: Option<Callout>,
     /// What the pilot has done over all runs.
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
@@ -519,6 +541,7 @@ impl Game {
             stop: 0,
             shake: Shake::default(),
             danger_flash: 0,
+            callout: None,
             tally: None,
             progress: Progress::default(),
             hints: 0,
@@ -939,6 +962,12 @@ impl Game {
                     self.danger_flash = DANGER_FLASH;
                     continue;
                 }
+                Sound::ChainUp(mul) | Sound::ChainDrop(mul) => {
+                    let up = matches!(sound, Sound::ChainUp(_));
+                    let step = self.steps;
+                    self.callout = Some(Callout { mul, up, step });
+                    continue;
+                }
                 _ => continue,
             };
             self.stop = self.stop.max(stop).min(HITSTOP_MAX);
@@ -1064,6 +1093,7 @@ impl Game {
                 self.stop = 0;
                 self.shake = Shake::default();
                 self.danger_flash = 0;
+                self.callout = None;
                 self.tally = None;
                 self.next_banners.clear();
                 self.begin();

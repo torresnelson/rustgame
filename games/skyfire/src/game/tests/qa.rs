@@ -295,6 +295,12 @@ fn big_hud_values_stay_inside_their_boxes() {
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                 }
             }
+            // A chain also shows its gauge along the field's foot.
+            if name == "CHAIN" {
+                for canvas in [&mut a, &mut b] {
+                    canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
+                }
+            }
             let n = changed_outside(&a, &b, rect);
             assert_eq!(n, 0, "{name} spills out of its box in {:?}", layout.size);
         }

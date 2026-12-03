@@ -83,6 +83,24 @@ fn danger_color(d: u32) -> Rgb {
     }
 }
 
+/// The field's chain gauge is this many px tall (the field's bottom
+/// rows, under the ship's lowest reach).
+const FIELD_GAUGE_H: i32 = 2;
+/// A callout starts this far above the ship's centre.
+const CALLOUT_ABOVE: i32 = 20;
+
+/// The chain's multiplier in its tier's colour: dim at x1, green x2,
+/// gold x3, and x4 flashing white and red.
+pub fn tier_color(mul: u32, steps: u64) -> Rgb {
+    match mul {
+        0 | 1 => DIM,
+        2 => master::GREEN,
+        3 => GOLD,
+        _ if (steps / TOP_TIER_FLASH).is_multiple_of(2) => WHITE,
+        _ => RED,
+    }
+}
+
 /// A kill's points pop up when worth at least this (or when chained or
 /// quick), rising this many px.
 const POINTS_SHOWN: u32 = 200;
@@ -358,16 +376,16 @@ impl Game {
         }
     }
 
-    /// The CHAIN box: the multiplier, the links and the gauge draining
-    /// under them (gold at the top tier); a one-line strip when short.
+    /// The CHAIN box: the multiplier in its tier's colour, the links and
+    /// the gauge draining under them (gold at the top tier); a strip when
+    /// short, the multiplier big at its left.
     fn draw_chain(&self, canvas: &mut Canvas, rect: Rect) {
         let chain = self.field.chain;
         let mul = chain.mul();
         let top = mul == CHAIN_MAX_MUL;
         let color = match chain.links {
             0 => DIM,
-            _ if top => GOLD,
-            _ => WHITE,
+            _ => tier_color(mul, self.steps),
         };
         let (gauge_color, edge) = if top {
             (master::GOLD, master::CREAM)
@@ -379,12 +397,16 @@ impl Game {
         let (x, y) = center(rect);
         let bar = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            label(canvas, "CHAIN", (rect.x + 5, rect.y + 3), WHITE, 1);
-            label(canvas, &mul_text, (rect.x + 40, rect.y + 3), color, 1);
-            label(canvas, &links, (rect.x + 56, rect.y + 3), DIM, 1);
+            // The multiplier at scale 2, on black over the frame's lines.
+            let (w, h) = pixelfont::text_size(&mul_text, 2);
+            let at = (rect.x + 4, rect.y + (rect.h - h) / 2);
+            canvas.fill_rect(Rect::new(at.0 - 1, at.1, w + 2, h), master::BLACK);
+            label(canvas, &mul_text, at, color, 2);
+            let links_x = at.0 + w + 4;
+            label(canvas, &links, (links_x, rect.y + 4), DIM, 1);
             // A four-digit chain pushes the gauge right, never over it.
-            let left = (56 + pixelfont::text_size(&links, 1).0 + 2).max(76);
-            Rect::new(rect.x + left, rect.y + 5, rect.w - left - 6, 3)
+            let left = links_x - rect.x + pixelfont::text_size(&links, 1).0 + 4;
+            Rect::new(rect.x + left, rect.y + 6, rect.w - left - 6, 3)
         } else {
             draw_box(canvas, rect, Some("CHAIN"));
             centered(canvas, &mul_text, (x - 10, y - 1), color, 2);
@@ -576,6 +598,7 @@ impl Game {
         backdrop::draw(canvas, area, self.travel, warp, self.steps, planet);
         self.draw_station(canvas, layout);
         self.draw_quick_line(canvas, layout);
+        self.draw_field_gauge(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -622,8 +645,9 @@ impl Game {
         }
         self.draw_ship(canvas, layout);
         self.draw_actives(canvas, layout);
-        // Points under the bullets, so a bullet always reads.
+        // Points and callouts under the bullets, so a bullet always reads.
         self.draw_points(canvas, layout);
+        self.draw_callout(canvas, layout);
         let pulse = ((self.steps / 5) % 2) as usize;
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
@@ -905,6 +929,47 @@ impl Game {
                 centered(canvas, text, (middle, below), GOLD, 1);
             }
         }
+    }
+
+    /// The chain's gauge as a thin bar along the field's bottom rows,
+    /// in the tier's colour, while a chain is on: seen without looking
+    /// away from the ship.
+    fn draw_field_gauge(&self, canvas: &mut Canvas, layout: &Layout) {
+        let chain = self.field.chain;
+        if chain.links == 0 || self.phase == Phase::Ready {
+            return;
+        }
+        let area = layout.field_rect();
+        let width = (area.w as u32 * chain.gauge.min(CHAIN_STEPS)).div_ceil(CHAIN_STEPS) as i32;
+        let bar = Rect::new(
+            area.x,
+            area.y + area.h - FIELD_GAUGE_H,
+            width,
+            FIELD_GAUGE_H,
+        );
+        fill(canvas, bar, area, tier_color(chain.mul(), self.steps));
+    }
+
+    /// A change of tier over the ship: a gold `X3` rising, or a red `X2`
+    /// sinking, for `CALLOUT_STEPS`.
+    fn draw_callout(&self, canvas: &mut Canvas, layout: &Layout) {
+        let Some(callout) = self.callout else {
+            return;
+        };
+        let age = self.steps.saturating_sub(callout.step);
+        if age >= CALLOUT_STEPS || self.phase != Phase::Playing && self.phase != Phase::Paused {
+            return;
+        }
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas(self.field.ship.pos());
+        let y = y - CALLOUT_ABOVE;
+        let (color, y) = if callout.up {
+            (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
+        } else {
+            (RED, y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32)
+        };
+        let text = format!("X{}", callout.mul);
+        outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
     }
 
     /// Small gold ticks on both edges of the field mark `QUICK_LINE`:

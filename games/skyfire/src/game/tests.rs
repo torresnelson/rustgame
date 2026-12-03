@@ -1478,6 +1478,22 @@ fn screenshots() {
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
         shot(&chained(), "chain");
+        for (mul, links) in [(1, 3), (2, 12), (3, 27), (4, 52)] {
+            let mut chain = playing();
+            chain.banner = None;
+            chain.field.chain.links = links;
+            chain.field.chain.gauge = 50;
+            shot(&chain, &format!("chain-x{mul}"));
+        }
+        for (mul, up) in [(3, true), (2, false)] {
+            let mut called = playing();
+            called.banner = None;
+            called.steps = 100;
+            called.field.chain.links = if up { 20 } else { 8 };
+            called.field.chain.gauge = 60;
+            called.callout = Some(Callout { mul, up, step: 90 });
+            shot(&called, if up { "callout-up" } else { "callout-down" });
+        }
         let mut high = playing();
         high.banner = None;
         high.field.ship.y = skyfire_core::QUICK_LINE - 10.0;
@@ -2848,5 +2864,137 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
             "{kind:?}"
         );
         assert_ne!(first, second, "{kind:?}");
+    }
+}
+
+// The multiplier where the eyes are.
+
+use sandbox_ui::widgets::{DIM, GOLD};
+
+#[test]
+fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
+    for layout in [landscape(), portrait()] {
+        let rect = layout
+            .stat_boxes
+            .iter()
+            .find(|(name, _)| *name == "CHAIN")
+            .unwrap()
+            .1;
+        // A box's title is cut into its top edge, 3 px above it.
+        let reach = Rect::new(rect.x, rect.y - 3, rect.w, rect.h + 3);
+        for (links, steps) in [(9_999, 0), (9_999, TOP_TIER_FLASH), (45, 3), (0, 0)] {
+            let mut game = playing();
+            game.field.chain.links = links;
+            game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+            game.steps = steps;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let mut bare = Canvas::new(layout.size.0, layout.size.1);
+            game.field.chain.links = 0;
+            game.draw(&mut bare, &layout);
+            let field = layout.field_rect();
+            for y in 0..layout.size.1 {
+                for x in 0..layout.size.0 {
+                    if !contains(reach, (x, y)) && !contains(field, (x, y)) {
+                        assert_eq!(canvas.get(x, y), bare.get(x, y), "({x}, {y}) {links}");
+                    }
+                }
+            }
+        }
+    }
+    // Upright, the multiplier is at scale 2 and the strip holds it.
+    let layout = portrait();
+    let strip = layout
+        .stat_boxes
+        .iter()
+        .find(|(n, _)| *n == "CHAIN")
+        .unwrap()
+        .1;
+    assert!(pixelfont::text_size("X4", 2).1 < strip.h);
+    // The tier colours.
+    let colours: Vec<Rgb> = (1..=3).map(|m| draw::tier_color(m, 0)).collect();
+    assert_eq!(colours, [DIM, sandbox_ui::pixel::palette::GREEN, GOLD]);
+    assert_ne!(draw::tier_color(4, 0), draw::tier_color(4, TOP_TIER_FLASH));
+}
+
+#[test]
+fn the_tier_callout_shows_on_a_tier_change_and_fades() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.links = 7;
+    game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+    game.field.ship.y = 250.0;
+    game.field.spawn(Wave::Vee { x: 120.0, arm: 0 }, None);
+    let dart = game.field.enemies[0];
+    game.field.shots.push(skyfire_core::Shot::fired(
+        &skyfire_core::Stats::default(),
+        (dart.x, dart.y + 4.0),
+        0.0,
+    ));
+    game.step(NOTHING);
+    let callout = game.callout.expect("a callout");
+    assert_eq!((callout.mul, callout.up), (2, true));
+    // Drawn over the ship while it lasts, then gone.
+    let layout = landscape();
+    let gold_above = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (x, y) = layout.to_canvas(game.field.ship.pos());
+        (y - 40..y - 8).any(|py| (x - 12..x + 12).any(|px| canvas.get(px, py) == Some(GOLD)))
+    };
+    assert!(gold_above(&game));
+    for _ in 0..CALLOUT_STEPS {
+        game.step(NOTHING);
+    }
+    assert!(!gold_above(&game));
+    // A drop calls out the lower tier.
+    game.field.chain.links = 25;
+    game.field.chain.gauge = 1;
+    game.field.leg = Leg::Boss;
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    game.field.ship.invulnerable = u32::MAX;
+    game.step(NOTHING);
+    let callout = game.callout.unwrap();
+    assert_eq!((callout.mul, callout.up), (2, false));
+}
+
+#[test]
+fn the_field_gauge_draws_only_inside_the_field() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.banner = None;
+        let mut bare = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut bare, &layout);
+        game.field.chain.links = 25;
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let area = layout.field_rect();
+        let chain = layout
+            .stat_boxes
+            .iter()
+            .find(|(n, _)| *n == "CHAIN")
+            .unwrap()
+            .1;
+        let reach = Rect::new(chain.x, chain.y - 3, chain.w, chain.h + 3);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if !contains(area, (x, y)) && !contains(reach, (x, y)) {
+                    assert_eq!(canvas.get(x, y), bare.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+        // A full gauge spans the field's bottom rows, in the tier colour.
+        let bottom = area.y + area.h - 1;
+        for x in [area.x, area.x + area.w / 2, area.x + area.w - 1] {
+            assert_eq!(canvas.get(x, bottom), Some(GOLD), "x {x}");
+        }
+        // Half a gauge, half the width.
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS / 2;
+        let mut half = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut half, &layout);
+        assert_eq!(half.get(area.x + area.w / 4, bottom), Some(GOLD));
+        assert_ne!(half.get(area.x + area.w * 3 / 4, bottom), Some(GOLD));
     }
 }
