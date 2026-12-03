@@ -38,6 +38,22 @@ pub const RESTART_STEPS: u64 = 45;
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
 pub const BANK_SPEED: f32 = 0.5;
+/// Hit-stop: the whole field freezes this many steps when the ship is
+/// lost (100 ms, felt but short), a boss falls (the biggest event) or an
+/// elite dies (a small crunch). Ordinary kills never freeze.
+pub const HITSTOP_SHIP: u32 = 6;
+pub const HITSTOP_BOSS: u32 = 8;
+pub const HITSTOP_ELITE: u32 = 3;
+/// Two at once freeze for the larger, never the sum, and never longer
+/// than this.
+pub const HITSTOP_MAX: u32 = 8;
+/// Screen shake, as (px, steps): the field's drawing jolts this far,
+/// decaying to nothing over the steps. Bombs shake but never freeze (the
+/// player is acting).
+pub const SHAKE_SHIP: (u32, u32) = (2, 12);
+pub const SHAKE_BOSS: (u32, u32) = (3, 16);
+pub const SHAKE_BOMB: (u32, u32) = (2, 10);
+pub const SHAKE_ELITE: (u32, u32) = (1, 6);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -62,6 +78,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Shot => "shot",
         Sound::Hit => "hit",
         Sound::Explosion => "explosion",
+        Sound::EliteDown => "elitedown",
         Sound::PowerUp => "powerup",
         Sound::ShieldHit => "shield",
         Sound::Bomb => "bomb",
@@ -146,6 +163,14 @@ pub struct Layout {
 impl Layout {
     pub fn field_rect(&self) -> Rect {
         Rect::new(self.field.0, self.field.1, FIELD_W as i32, FIELD_H as i32)
+    }
+
+    /// The same layout with the field drawn `(dx, dy)` off (a shake).
+    pub fn shifted(&self, dx: i32, dy: i32) -> Layout {
+        Layout {
+            field: (self.field.0 + dx, self.field.1 + dy),
+            ..self.clone()
+        }
     }
 
     /// A field point in canvas pixels.
@@ -241,6 +266,22 @@ impl Drag {
     }
 }
 
+/// A screen shake: `px` at its start, decaying over `steps`, with
+/// `left` to go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shake {
+    pub px: u32,
+    pub steps: u32,
+    pub left: u32,
+}
+
+impl Shake {
+    /// How far the field is jolted now (0 once over).
+    pub fn reach(&self) -> u32 {
+        (self.px * self.left).div_ceil(self.steps.max(1))
+    }
+}
+
 /// A boss going up in explosions, from where it fell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wreck {
@@ -281,6 +322,9 @@ pub struct Game {
     pub wreck: Option<Wreck>,
     /// The route card picked so far (0 left, 1 right).
     pub route_cursor: usize,
+    /// Steps the field stays frozen (hit-stop).
+    pub stop: u32,
+    pub shake: Shake,
 }
 
 impl Game {
@@ -304,6 +348,8 @@ impl Game {
             bank: 0,
             wreck: None,
             route_cursor: 0,
+            stop: 0,
+            shake: Shake::default(),
         }
     }
 
@@ -331,6 +377,12 @@ impl Game {
                 self.travel += 1.0;
             }
             self.bank = 0;
+            return Outcome::Continue;
+        }
+        self.shake.left = self.shake.left.saturating_sub(1);
+        if self.stop > 0 {
+            // Hit-stop: the whole field waits, bullets included.
+            self.stop -= 1;
             return Outcome::Continue;
         }
         if std::mem::take(&mut self.bomb_queued) {
@@ -370,6 +422,7 @@ impl Game {
         }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
+        self.juice(&sounds);
         // The game over tune stands in for the last ship's crash.
         let sounds = sounds
             .into_iter()
@@ -395,6 +448,27 @@ impl Game {
             return self.finish(Phase::Won);
         }
         Outcome::Continue
+    }
+
+    /// Freeze and shake for the big events among this step's sounds.
+    fn juice(&mut self, sounds: &[Sound]) {
+        for &sound in sounds {
+            let (stop, shake) = match sound {
+                Sound::PlayerHit => (HITSTOP_SHIP, SHAKE_SHIP),
+                Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
+                Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
+                Sound::Bomb => (0, SHAKE_BOMB),
+                _ => continue,
+            };
+            self.stop = self.stop.max(stop).min(HITSTOP_MAX);
+            if shake.0 >= self.shake.reach() {
+                self.shake = Shake {
+                    px: shake.0,
+                    steps: shake.1,
+                    left: shake.1,
+                };
+            }
+        }
     }
 
     /// Picking the next sector on the route.
@@ -493,6 +567,8 @@ impl Game {
                 self.new_best = false;
                 self.wreck = None;
                 self.route_cursor = 0;
+                self.stop = 0;
+                self.shake = Shake::default();
                 self.begin();
             }
             Phase::Over | Phase::Won => {}

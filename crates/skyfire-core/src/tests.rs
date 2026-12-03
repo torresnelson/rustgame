@@ -2334,6 +2334,20 @@ fn elites_are_seeded_capped_and_always_drop() {
 }
 
 #[test]
+fn an_elite_kill_sounds_elite_down_once() {
+    let mut field = empty();
+    let mut elite = tagged(Kind::Dart, 1, 100.0, 60.0);
+    elite.promote(Elite::Armoured);
+    field.enemies.push(elite);
+    field.enemies.push(tagged(Kind::Dart, 2, 160.0, 60.0));
+    let from = field.sounds.len();
+    assert!(field.damage(0, u32::MAX, from));
+    assert_eq!(field.take_sounds(), [Sound::EliteDown]);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.take_sounds(), [Sound::Explosion], "a plain kill");
+}
+
+#[test]
 fn a_shielded_elite_absorbs_its_ward_first() {
     let mut field = empty();
     let mut turret = parked(Kind::Turret, 100.0, 60.0);

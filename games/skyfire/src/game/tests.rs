@@ -198,7 +198,7 @@ fn the_next_ship_is_flown_from_where_it_comes_in() {
         game.step(NOTHING);
     }
     shoot_ship(&mut game);
-    for _ in 0..RESPAWN_STEPS + 5 {
+    for _ in 0..HITSTOP_SHIP + RESPAWN_STEPS + 5 {
         game.step(NOTHING);
     }
     assert_eq!(
@@ -294,7 +294,7 @@ fn a_lost_ship_shows_a_banner_and_the_last_one_ends_the_game() {
         Some("SHIP DOWN")
     );
     assert!(game.take_sounds().contains(&"playerhit"));
-    for _ in 0..RESPAWN_STEPS + skyfire_core::INVULNERABLE_STEPS {
+    for _ in 0..HITSTOP_SHIP + RESPAWN_STEPS + skyfire_core::INVULNERABLE_STEPS {
         game.step(NOTHING);
     }
     game.field.lives = 1;
@@ -986,6 +986,7 @@ fn every_screen_draws_in_both_layouts() {
         // Every stage's ground, the warning banner and the boss bar.
         for stage in 1..=4 {
             game.field.leg = Leg::Clear(1);
+            game.stop = 0;
             game.step(NOTHING);
             assert_eq!(game.field.stage, stage + 1);
             for _ in 0..30 {
@@ -1206,6 +1207,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Shot,
         Sound::Hit,
         Sound::Explosion,
+        Sound::EliteDown,
         Sound::PowerUp,
         Sound::ShieldHit,
         Sound::Bomb,
@@ -1650,4 +1652,98 @@ fn a_shop_price_is_red_while_the_scrap_is_short() {
         assert!(red_under_pod(0) > 0, "short of scrap: red");
         assert_eq!(red_under_pod(99), 0, "paid for: gold");
     }
+}
+
+// Juice.
+
+/// A dart coming down at `x`, an elite if `elite` says so.
+fn incoming(game: &mut Game, x: f32, elite: Option<Elite>) {
+    game.field
+        .spawn_led(Wave::Column { x, count: 1 }, None, elite);
+}
+
+#[test]
+fn a_lost_ship_freezes_the_field_for_hitstop_steps() {
+    let mut game = playing();
+    game.field.lives = 3;
+    shoot_ship(&mut game);
+    assert_eq!(game.stop, HITSTOP_SHIP);
+    let scroll = game.field.scroll;
+    for _ in 0..HITSTOP_SHIP {
+        game.step(NOTHING);
+        assert_eq!(game.field.scroll, scroll, "frozen");
+    }
+    game.step(NOTHING);
+    assert!(game.field.scroll > scroll, "moving again");
+    assert!(game.shake.reach() > 0 || game.shake.left == 0);
+}
+
+#[test]
+fn two_big_events_freeze_for_the_larger_not_the_sum() {
+    let mut game = playing();
+    game.juice(&[Sound::EliteDown, Sound::PlayerHit, Sound::BossDown]);
+    assert_eq!(game.stop, HITSTOP_BOSS.max(HITSTOP_SHIP));
+    assert!(game.stop <= HITSTOP_MAX);
+    assert_eq!(game.shake.px, SHAKE_BOSS.0);
+    // A bomb shakes but never freezes.
+    let mut game = playing();
+    game.juice(&[Sound::Bomb]);
+    assert_eq!((game.stop, game.shake.px), (0, SHAKE_BOMB.0));
+}
+
+#[test]
+fn ordinary_kills_never_freeze() {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    incoming(&mut game, SHIP_START.0, None);
+    for _ in 0..60 {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+        assert_eq!(game.stop, 0);
+    }
+    assert!(game.field.enemies.is_empty(), "it was shot down");
+    // An elite kill does freeze, briefly.
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    incoming(&mut game, SHIP_START.0, Some(Elite::Shielded));
+    let mut stopped = 0;
+    for _ in 0..120 {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+        stopped = stopped.max(game.stop);
+    }
+    assert_eq!(stopped, HITSTOP_ELITE);
+}
+
+#[test]
+fn the_shake_moves_the_field_but_not_the_hud_and_decays() {
+    let layout = landscape();
+    let mut game = playing();
+    let draw = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        canvas
+    };
+    let calm = draw(&game);
+    game.juice(&[Sound::BossDown]);
+    let shaken = (0..4).any(|_| {
+        game.steps += 1;
+        draw(&game) != calm
+    });
+    assert!(shaken, "the field moved");
+    let field = layout.field_rect();
+    let canvas = draw(&game);
+    for y in 0..layout.size.1 {
+        for x in 0..field.x - 4 {
+            assert_eq!(canvas.get(x, y), calm.get(x, y), "HUD at {x},{y}");
+        }
+    }
+    for _ in 0..SHAKE_BOSS.1 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.shake.reach(), 0);
 }

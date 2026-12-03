@@ -41,6 +41,15 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "explosion",
             render(&[note(Wave::Noise, (1800.0, 250.0), 0.18, (0.35, 0.0))]),
         ),
+        // An elite goes down: a heavier burst than an explosion, then a
+        // low square falling away under it.
+        (
+            "elitedown",
+            render(&[
+                note(Wave::Noise, (2200.0, 150.0), 0.12, (0.4, 0.25)),
+                note(SQUARE, (320.0, 70.0), 0.12, (0.25, 0.0)),
+            ]),
+        ),
         // A quick run up for an item.
         (
             "powerup",

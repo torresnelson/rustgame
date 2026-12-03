@@ -967,6 +967,8 @@ pub enum Sound {
     Hit,
     /// An enemy blew up.
     Explosion,
+    /// An elite blew up (in place of `Explosion`).
+    EliteDown,
     PowerUp,
     /// The shield took a hit.
     ShieldHit,
@@ -2315,7 +2317,12 @@ impl Field {
                 }
             }
         }
-        self.sound(Sound::Explosion, from);
+        let blast = if enemy.elite.is_some() {
+            Sound::EliteDown
+        } else {
+            Sound::Explosion
+        };
+        self.sound(blast, from);
         true
     }
 

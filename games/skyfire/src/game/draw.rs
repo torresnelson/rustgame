@@ -27,7 +27,8 @@ use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, ring};
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label, title,
+    BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
+    title,
 };
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
@@ -412,6 +413,18 @@ impl Game {
             _ => calm,
         };
         fill(canvas, area, area, sky);
+        // A shake draws the field (not its status lines) a little off,
+        // past its edge by at most the shake; the frame is drawn again.
+        let (dx, dy) = self.shake_offset();
+        let still = layout;
+        let shaken;
+        let layout = if (dx, dy) == (0, 0) {
+            layout
+        } else {
+            shaken = layout.shifted(dx, dy);
+            &shaken
+        };
+        let area = layout.field_rect();
         let warp = backdrop::warp(field);
         let planet = palette::planet(field.theme());
         backdrop::draw(canvas, area, self.travel, warp, self.steps, planet);
@@ -487,7 +500,32 @@ impl Game {
             ring(canvas, at, radius, 3, master::GOLD, area);
             ring(canvas, at, radius - 3, 1, master::WHITE, area);
         }
-        self.draw_status(canvas, layout);
+        if (dx, dy) != (0, 0) {
+            let inner = Rect::new(frame.x + 1, frame.y + 1, frame.w - 2, frame.h - 2);
+            for band in 0..3 {
+                let edge = Rect::new(
+                    inner.x + band,
+                    inner.y + band,
+                    inner.w - 2 * band,
+                    inner.h - 2 * band,
+                );
+                let color = if band == 1 { BOX_BLUE } else { master::BLACK };
+                canvas.outline(edge, color, 1);
+            }
+        }
+        self.draw_status(canvas, still);
+    }
+
+    /// Where the shake puts the field now: a steady jolt for each step,
+    /// within the shake's reach.
+    fn shake_offset(&self) -> (i32, i32) {
+        let reach = self.shake.reach() as i32;
+        if reach == 0 {
+            return (0, 0);
+        }
+        let jolt =
+            |salt| (hash(self.steps as i64, 0, salt) * (2 * reach + 1) as f32) as i32 - reach;
+        (jolt(11), jolt(12))
     }
 
     /// The station scrolling down, tile by tile; the one left behind drops
