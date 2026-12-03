@@ -314,8 +314,13 @@ fn a_low_score_keeps_the_best() {
     let mut game = playing();
     game.field.lives = 1;
     game.field.score = 499;
-    assert_eq!(shoot_ship(&mut game), Outcome::Continue);
+    // The run's end is saved (the progress), the best stays.
+    assert_eq!(shoot_ship(&mut game), Outcome::Save);
     assert_eq!((game.best, game.new_best), (500, false));
+    assert!(
+        game.saves()
+            .contains(&(STORAGE_KEY.to_string(), "500".to_string()))
+    );
 }
 
 #[test]
@@ -2075,4 +2080,99 @@ fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
     }
+}
+
+// Progress and first-time hints.
+
+#[test]
+fn progress_round_trips_and_tolerates_old_saves() {
+    let progress = Progress {
+        runs: 12,
+        wins: 1,
+        sector: 9,
+        heat: 1,
+        medals: 37,
+        pick: 1,
+    };
+    assert_eq!(Progress::parse(&progress.to_text()), progress);
+    assert_eq!(Progress::parse(""), Progress::default());
+    let odd = Progress::parse("runs=3;wins=x;junk;sector=;medals=5;more=9");
+    assert_eq!((odd.runs, odd.wins, odd.sector, odd.medals), (3, 0, 0, 5));
+    // An old save has only the best: it loads as a first run.
+    let mut game = Game::new(false, 1, 0);
+    game.load(|key| (key == STORAGE_KEY).then(|| "4200".to_string()));
+    assert_eq!((game.best, game.progress), (4200, Progress::default()));
+}
+
+#[test]
+fn runs_are_counted_and_open_the_shop_then_the_derelict() {
+    let mut game = Game::new(false, 1, 0);
+    assert_eq!(
+        key(&mut game, Key::Start),
+        Outcome::Save,
+        "a run start is kept"
+    );
+    assert_eq!(game.progress.runs, 1);
+    assert_eq!(
+        game.field.unlocks,
+        skyfire_core::Unlocks {
+            shop: false,
+            derelict: false
+        }
+    );
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = SHOP_FROM_RUN - 1;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.shop && !game.field.unlocks.derelict);
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = 3;
+    game.progress.sector = DERELICT_FROM_SECTOR;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.derelict);
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = DERELICT_FROM_RUN - 1;
+    key(&mut game, Key::Start);
+    assert!(game.field.unlocks.derelict, "nobody is locked out for ever");
+    // The furthest sector moves on as the run does.
+    let mut game = on_route();
+    game.progress.sector = 1;
+    game.field.choose(0);
+    jump(&mut game);
+    assert_eq!(game.progress.sector, 2);
+}
+
+#[test]
+fn the_first_run_sees_the_route_hint_once() {
+    let mut first = Game::new(false, 1, 0);
+    key(&mut first, Key::Start);
+    first.field.leg = Leg::Boss;
+    let hints = |game: &mut Game| {
+        game.banner = None;
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            game.field.leg = Leg::Route(0);
+            for _ in 0..ROUTE_WAIT + BANNER_STEPS as u32 + 2 {
+                game.step(NOTHING);
+                if let Some((text, _)) = &game.banner
+                    && !seen.contains(text)
+                {
+                    seen.push(text.clone());
+                }
+            }
+        }
+        seen
+    };
+    assert_eq!(hints(&mut first), ["PICK NEXT SECTOR"]);
+    // Not past the first runs.
+    let mut later = Game::new(false, 1, 0);
+    later.progress.runs = HINT_RUNS;
+    key(&mut later, Key::Start);
+    assert!(hints(&mut later).is_empty());
+    // A dock's hint follows its sector banner.
+    let mut game = Game::new(false, 1, 0);
+    key(&mut game, Key::Start);
+    game.field.node = Node::Treasure;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    assert_eq!(game.next_banner.as_deref(), Some("FLY INTO A POD"));
 }

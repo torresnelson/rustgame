@@ -35,7 +35,7 @@ pub mod stages;
 pub mod station;
 
 pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Slot, Stats, scrap_roll};
-pub use route::{Node, RUN_STAGES, Route};
+pub use route::{Node, RUN_STAGES, Route, Unlocks};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
 
@@ -1197,6 +1197,14 @@ pub enum Event {
     GameOver,
 }
 
+/// How a run starts: the docks open and the heat (levels added to every
+/// sector's base).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Setup {
+    pub unlocks: Unlocks,
+    pub heat: u32,
+}
+
 /// What is held during a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -1298,6 +1306,8 @@ pub struct Field {
     /// The run's lap (1 first) and heat: each raises every base.
     pub lap: u32,
     pub heat: u32,
+    /// The docks open in this run.
+    pub unlocks: Unlocks,
     /// The highest danger this sector so far (a rise past it sounds).
     danger_peak: u32,
     /// Elites that came in this sector, scripted or promoted.
@@ -1313,7 +1323,13 @@ pub struct Field {
 }
 
 impl Field {
+    /// A run with everything open, at heat 0.
     pub fn new(seed: u64) -> Self {
+        Self::with(seed, Setup::default())
+    }
+
+    /// A run set up as `setup` says.
+    pub fn with(seed: u64, setup: Setup) -> Self {
         let mut field = Self {
             rng: Rng::with_seed(seed),
             stage: 1,
@@ -1341,7 +1357,7 @@ impl Field {
             boss: None,
             pedestals: Vec::new(),
             items: Vec::new(),
-            route: Route::new(seed),
+            route: Route::with(seed, setup.unlocks),
             node: Node::Normal,
             exit_armed: false,
             stats: Stats::default(),
@@ -1374,7 +1390,8 @@ impl Field {
             sector_combat: 0,
             ease: 0,
             lap: 1,
-            heat: 0,
+            heat: setup.heat,
+            unlocks: setup.unlocks,
             danger_peak: 0,
             sector_elites: 0,
             sector_losses: 0,

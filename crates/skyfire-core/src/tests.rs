@@ -3966,6 +3966,92 @@ fn the_final_overloads_instead_of_escaping() {
     assert_eq!(field.score, score);
 }
 
+// Unlocks.
+
+#[test]
+fn a_locked_shop_never_appears_on_200_seeds() {
+    let locked = Unlocks {
+        shop: false,
+        derelict: false,
+    };
+    for seed in 0..200 {
+        let route = Route::with(seed, locked);
+        for pair in route.picks {
+            assert!(!pair.contains(&Node::Shop), "seed {seed}: {pair:?}");
+            assert!(!pair.contains(&Node::Derelict), "seed {seed}: {pair:?}");
+            assert_ne!(pair[0], pair[1], "seed {seed}: never the same twice");
+        }
+        // The same fights and the same final as with everything open.
+        let open = Route::new(seed);
+        assert_eq!(route.final_boss, open.final_boss);
+        for (a, b) in route
+            .picks
+            .iter()
+            .flatten()
+            .zip(open.picks.iter().flatten())
+        {
+            assert_eq!(a.fights(), b.fights());
+            if a.fights() {
+                assert_eq!(a, b);
+            }
+        }
+        // The shop alone open keeps the derelict out, and the reverse.
+        let shop_only = Route::with(
+            seed,
+            Unlocks {
+                shop: true,
+                derelict: false,
+            },
+        );
+        assert!(
+            !shop_only
+                .picks
+                .iter()
+                .flatten()
+                .any(|&n| n == Node::Derelict)
+        );
+        assert!(shop_only.picks.iter().flatten().any(|&n| n == Node::Shop));
+    }
+}
+
+#[test]
+fn unlocking_everything_gives_todays_route() {
+    for seed in 0..50 {
+        assert_eq!(Route::with(seed, Unlocks::ALL), Route::new(seed));
+    }
+    let field = Field::with(3, Setup::default());
+    assert_eq!(field.route, Route::new(3));
+    assert_eq!(field.script, Field::new(3).script);
+}
+
+#[test]
+fn every_path_still_reaches_the_final_with_docks_locked() {
+    let setup = Setup {
+        unlocks: Unlocks {
+            shop: false,
+            derelict: false,
+        },
+        heat: 0,
+    };
+    for seed in 0..4 {
+        for path in 0..1u32 << route::PICKS {
+            let mut field = Field::with(seed, setup);
+            for depth in 0..route::PICKS {
+                field.leave_stage();
+                field.leg = Leg::Route(ROUTE_WAIT);
+                assert!(field.choose((path >> depth & 1) as usize));
+                field.leg = Leg::Clear(1);
+                assert_eq!(field.step(NOTHING), Event::StageStart);
+                assert!(!matches!(field.node, Node::Shop | Node::Derelict));
+            }
+            field.leave_stage();
+            field.leg = Leg::Clear(1);
+            field.step(NOTHING);
+            assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+        }
+    }
+}
+
 // Bots and balance probes.
 
 mod bots;

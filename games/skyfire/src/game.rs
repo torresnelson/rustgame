@@ -18,15 +18,25 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, PLAYER_TOP, SHIP_BOTTOM,
-    SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Tally, Theme, WIDTH as FIELD_W,
+    BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, Node, PLAYER_TOP,
+    SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme, WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
 mod draw;
+mod progress;
+
+#[cfg(test)]
+use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
+pub use progress::{PROGRESS_KEY, Progress};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
+
+/// First-time hints, a bit each: the route, a dock, a shop.
+const HINT_ROUTE: u8 = 1;
+const HINT_DOCK: u8 = 2;
+const HINT_SHOP: u8 = 4;
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
@@ -376,6 +386,12 @@ pub struct Game {
     pub shake: Shake,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
+    /// What the pilot has done over all runs.
+    pub progress: Progress,
+    /// First-time hints shown this run, a bit each.
+    hints: u8,
+    /// Something to keep came up: the next outcome is a save.
+    saving: bool,
     /// The last sector tally, the step it came and the pace then (the
     /// score less the best run's at that sector).
     pub tally: Option<(Tally, u64, Option<i64>)>,
@@ -411,6 +427,9 @@ impl Game {
             shake: Shake::default(),
             danger_flash: 0,
             tally: None,
+            progress: Progress::default(),
+            hints: 0,
+            saving: false,
         }
     }
 
@@ -508,7 +527,7 @@ impl Game {
                     self.show(item.info().name.to_string());
                 }
             }
-            FieldEvent::RouteOpen => {}
+            FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
             FieldEvent::StageStart => {
                 // A dock has no clear: its split is the score as it ends.
                 let done = self.field.run_sector() as usize - 1;
@@ -516,6 +535,12 @@ impl Game {
                     self.splits.resize(done, self.field.score);
                 }
                 self.show(format!("SECTOR {}", self.field.stage));
+                self.reach();
+                match self.field.node {
+                    Node::Shop => self.hint(HINT_SHOP, "PODS COST SCRAP"),
+                    node if !node.fights() => self.hint(HINT_DOCK, "FLY INTO A POD"),
+                    _ => {}
+                }
             }
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => {
@@ -538,7 +563,30 @@ impl Game {
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
         }
-        Outcome::Continue
+        self.outcome()
+    }
+
+    /// Save if something to keep came up, else go on.
+    fn outcome(&mut self) -> Outcome {
+        if std::mem::take(&mut self.saving) {
+            Outcome::Save
+        } else {
+            Outcome::Continue
+        }
+    }
+
+    /// The furthest sector reached over all runs moves on with this one.
+    fn reach(&mut self) {
+        self.progress.sector = self.progress.sector.max(self.field.run_sector());
+    }
+
+    /// A first-time hint (bit `which`), in the first runs only, after the
+    /// banner up now.
+    fn hint(&mut self, which: u8, text: &str) {
+        if self.progress.hints() && self.hints & which == 0 {
+            self.hints |= which;
+            self.next_banner = Some(text.to_string());
+        }
     }
 
     /// Record this sector's split (the score now); the pace against the
@@ -586,6 +634,7 @@ impl Game {
         vec![
             (STORAGE_KEY.to_string(), self.best.to_string()),
             (SPLITS_KEY.to_string(), splits_text(&self.best_splits)),
+            (PROGRESS_KEY.to_string(), self.progress.to_text()),
         ]
     }
 
@@ -600,6 +649,9 @@ impl Game {
             .map(|t| parse_splits(&t))
             .unwrap_or_default();
         self.rival = self.best_splits.clone();
+        self.progress = load(PROGRESS_KEY)
+            .map(|t| Progress::parse(&t))
+            .unwrap_or_default();
     }
 
     /// Steps since the last tally came, while it shows (not once the
@@ -717,7 +769,7 @@ impl Game {
             }
             Event::Release { id } => self.drags.retain(|d| d.id != id),
         }
-        Outcome::Continue
+        self.outcome()
     }
 
     /// Start, go on or play again, whichever fits the screen.
@@ -728,7 +780,6 @@ impl Game {
             Phase::Playing => {}
             Phase::Over | Phase::Won if self.steps >= self.over_step + RESTART_STEPS => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                self.field = Field::new(self.seed);
                 self.new_best = false;
                 self.old_best = self.best;
                 self.rival = self.best_splits.clone();
@@ -745,7 +796,17 @@ impl Game {
         }
     }
 
+    /// A run starts: counted (and saved), with the docks and heat the
+    /// progress opens.
     fn begin(&mut self) {
+        self.progress.runs += 1;
+        let setup = Setup {
+            unlocks: self.progress.unlocks(),
+            heat: 0,
+        };
+        self.field = Field::with(self.seed, setup);
+        self.hints = 0;
+        self.saving = true;
         self.phase = Phase::Playing;
         self.show("SECTOR 1".to_string());
         self.sounds.push("start");
@@ -797,12 +858,12 @@ impl Game {
             self.sounds.push("over");
         }
         self.pass_best();
+        self.reach();
         if self.new_best {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
-            return Outcome::Save;
         }
-        Outcome::Continue
+        Outcome::Save
     }
 }
 
