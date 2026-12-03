@@ -9,8 +9,8 @@ use pinball_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, fill_capsule, fill_disc,
-    label, title,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    fill_capsule, fill_disc, label, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -100,7 +100,7 @@ pub struct Layout {
     pub title_pos: Option<(i32, i32)>,
     /// SCORE, BEST (if shown), BALL and BONUS.
     pub stat_boxes: Vec<(&'static str, Rect)>,
-    /// LAUNCH (hold) and PAUSE.
+    /// LAUNCH (hold), PAUSE and the sound button.
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
@@ -134,7 +134,8 @@ pub fn landscape() -> Layout {
         ],
         buttons: vec![
             Button::new("launch", "LAUNCH", Rect::new(348, 440, 136, 44)),
-            Button::new("pause", "PAUSE", Rect::new(492, 440, 136, 44)),
+            Button::new("pause", "PAUSE", Rect::new(492, 440, 88, 44)),
+            sound_button(Rect::new(584, 440, 44, 44)),
         ],
         help: &[
             "LEFT, RIGHT: FLIPPERS",
@@ -156,12 +157,13 @@ pub fn portrait() -> Layout {
         table: (8, 64),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 116, 44)),
-            ("BALL", Rect::new(124, 8, 60, 44)),
-            ("BONUS", Rect::new(188, 8, 64, 44)),
+            ("SCORE", Rect::new(4, 8, 100, 44)),
+            ("BALL", Rect::new(108, 8, 52, 44)),
+            ("BONUS", Rect::new(164, 8, 52, 44)),
         ],
         buttons: vec![
-            Button::new("pause", "II", Rect::new(256, 8, 56, 44)),
+            sound_button(Rect::new(220, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(268, 8, 44, 44)),
             Button::new("launch", "HOLD TO LAUNCH", Rect::new(8, 556, 300, 56)),
         ],
         help: &[],
@@ -264,12 +266,7 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("lane"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Plunger) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Left) => self.flip(Role::Left),
             Event::Key(Key::Right) => self.flip(Role::Right),
@@ -283,6 +280,10 @@ impl Game {
                 };
                 if button == Some("pause") {
                     self.toggle_pause();
+                    return Outcome::Continue;
+                }
+                if button == Some(SOUND) {
+                    self.toggle_sound();
                     return Outcome::Continue;
                 }
                 if self.phase != Phase::Playing {
@@ -302,6 +303,14 @@ impl Game {
             Event::Release { id } => self.presses.retain(|p| p.id != id),
         }
         Outcome::Continue
+    }
+
+    /// S or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("lane");
+        }
     }
 
     /// A flipper button went down: it shifts the lit lanes.

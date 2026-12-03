@@ -20,8 +20,8 @@ use sandbox_ui::pixel::{
     Burst, Dither, Look, Sprite, banner, dither, fill, frame, gradient, hash, logo, outlined, ring,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD as GOLD_TEXT, GREEN, WHITE, center, centered, draw_box, draw_button, fill_disc,
-    label, title,
+    DIM, GOLD as GOLD_TEXT, GREEN, WHITE, center, centered, draw_box, draw_button,
+    draw_sound_button, fill_disc, label, title,
 };
 use sandbox_ui::{BLACK, Canvas, Rgb};
 
@@ -79,6 +79,10 @@ impl Game {
             label(canvas, line, (x, y + i as i32 * 12), DIM, 1);
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let lit = self.phase == Phase::Paused;
             let text = if lit { ">" } else { button.label };
             draw_button(

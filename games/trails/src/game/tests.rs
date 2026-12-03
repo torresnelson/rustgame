@@ -5,6 +5,7 @@ use crate::fingers::{HOLD_STEPS, screen_way};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 use trails_core::{Direction, Round};
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -167,7 +168,7 @@ fn pause_and_resume_with_their_sounds() {
     assert_eq!(game.take_sounds(), ["resume"]);
     // The pause buttons too, in both layouts, and a tap goes on.
     for layout in [landscape(), portrait()] {
-        for button in &layout.buttons {
+        for button in layout.buttons.iter().filter(|b| b.action == "pause") {
             let mut game = playing(3);
             let rect = button.rect;
             let pos = (rect.x + rect.w / 2, rect.y + rect.h / 2);
@@ -329,6 +330,57 @@ fn the_sound_key_mutes_and_unmutes_with_a_blip() {
     key(&mut game, Key::Sound);
     assert!(game.sound_on);
     assert_eq!(game.take_sounds(), ["resume"]);
+}
+
+#[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let at = center(sound.unwrap().rect);
+        // On the ready screen the tap mutes without starting a match.
+        let mut game = game();
+        game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: at,
+            },
+            &layout,
+        );
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play, with two players, it steers and boosts no rider.
+        let mut game = playing(3);
+        game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: at,
+            },
+            &layout,
+        );
+        assert!(!game.sound_on);
+        assert_eq!(game.fingers, Fingers::default());
+        game.handle(Event::Release { id: FINGER }, &layout);
+        game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: at,
+            },
+            &layout,
+        );
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["resume"], "the same blip as the key");
+        assert_eq!(game.phase, Phase::Playing);
+        // Paused, it does not go on.
+        key(&mut game, Key::Pause);
+        game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: at,
+            },
+            &layout,
+        );
+        assert_eq!(game.phase, Phase::Paused);
+    }
 }
 
 // Touch: pure mapping first, then fingers in play.
@@ -588,11 +640,16 @@ fn layouts_fit_the_canvas_without_overlaps() {
                     assert!(inside(strip, layout.size));
                     assert!(!overlaps(strip, frame));
                     let local = Rect::new(0, 0, strip.w, strip.h);
-                    for part in [layout.scores[0], layout.meters[0], STRIP_PAUSE] {
+                    let parts = [layout.scores[1], layout.meters[0], STRIP_PAUSE];
+                    for part in parts.into_iter().chain([layout.scores[0], STRIP_SOUND]) {
                         assert!(inside(part, (local.w, local.h)));
                     }
-                    assert!(!overlaps(layout.scores[0], STRIP_PAUSE));
-                    assert!(!overlaps(layout.meters[0], STRIP_PAUSE));
+                    for piece in [STRIP_PAUSE, STRIP_SOUND] {
+                        assert!(!overlaps(layout.scores[0], piece));
+                        assert!(!overlaps(layout.meters[0], piece));
+                    }
+                    assert!(!overlaps(layout.scores[1], STRIP_PAUSE));
+                    assert!(!overlaps(STRIP_SOUND, STRIP_PAUSE));
                 }
                 // A half turn leaves the pause button where it was.
                 let p = STRIP_PAUSE;
@@ -615,6 +672,12 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let menu = layout.menu_rect();
         assert!(menu.y + menu.h <= layout.board.y + layout.board.h);
+        let sound: Vec<Rect> = (layout.buttons.iter())
+            .filter(|b| b.action == SOUND)
+            .map(|b| b.rect)
+            .collect();
+        assert_eq!(sound.len(), 1, "one sound button");
+        assert!(sound[0].w >= SOUND_MIN && sound[0].h >= SOUND_MIN);
     }
     // The board is the grid, turned in portrait.
     assert_eq!(landscape().board.w, COLUMNS * landscape().cell);
@@ -647,6 +710,9 @@ fn every_screen(mut each: impl FnMut(&Game, &str)) {
         }
         key(&mut game, Key::Down);
         each(&game, "playing");
+        key(&mut game, Key::Sound);
+        each(&game, "muted");
+        key(&mut game, Key::Sound);
         key(&mut game, Key::Pause);
         each(&game, "paused");
         key(&mut game, Key::Pause);

@@ -24,7 +24,8 @@ use sandbox_ui::pixel::{
     Dither, Look, Sprite, banner, dither, fill, frame, hash, logo, outlined, ring,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, centered, draw_box, draw_button, fill_disc, label, shade, title,
+    DIM, GOLD, GREEN, WHITE, centered, draw_box, draw_button, draw_sound_button, fill_disc, label,
+    shade, title,
 };
 use sandbox_ui::{BLACK, Rgb};
 
@@ -88,6 +89,7 @@ impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
         canvas.fill(BLACK);
         self.draw_hud(canvas, layout);
+        draw_sound_button(canvas, &layout.sound, self.sound_on);
         let lit = self.phase == Phase::Paused;
         let button = &layout.pause;
         draw_button(

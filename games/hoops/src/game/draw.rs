@@ -19,7 +19,8 @@ use sandbox_ui::pixel::{
     Dither, Look, Sprite, banner, dither, fill, frame, hash, logo, outlined, ring,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, WHITE, centered, draw_box, draw_button, fill_disc, label, shade, title,
+    DIM, GOLD, GREEN, RED, WHITE, centered, draw_box, draw_button, draw_sound_button, fill_disc,
+    label, shade, title,
 };
 use sandbox_ui::{BLACK, Rgb};
 use std::f32::consts::TAU;
@@ -108,6 +109,7 @@ impl Game {
         draw_box(canvas, layout.run, Some("RUN"));
         let (x, y) = center(layout.run);
         centered(canvas, &format!("+{}", self.run), (x, y + 2), GOLD, 2);
+        draw_sound_button(canvas, &layout.sound, self.sound_on);
         let lit = self.phase == Phase::Paused;
         let button = &layout.pause;
         draw_button(

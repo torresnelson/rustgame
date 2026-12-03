@@ -7,7 +7,9 @@
 //! launch; enter starts, p pauses, s turns the sound on or off, esc quits
 //! on the desktop (keeping a new best) and pauses in the browser. On a
 //! touch screen hold the left or right half of the screen for that flipper
-//! and hold the LAUNCH button to pull the plunger. A window (or phone)
+//! and hold the LAUNCH button to pull the plunger; the speaker button
+//! beside pause turns the sound on or off (m is a flipper key here, so the
+//! mute key stays s). A window (or phone)
 //! taller than wide gets the portrait layout; `--portrait` opens one. The
 //! game runs at 60 steps per second whatever the screen's frame rate. The
 //! best score is kept in the browser's local storage, or in the user's data

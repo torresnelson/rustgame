@@ -6,6 +6,7 @@ use pinball_core::Ball;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const NOTHING: Held = Held {
@@ -379,6 +380,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
         assert!(actions.contains(&"launch") && actions.contains(&"pause"));
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
     }
 }
 
@@ -472,6 +476,31 @@ fn starting_flipping_and_losing_make_their_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it works no flipper and shifts no lanes.
+        let mut game = playing();
+        game.take_sounds();
+        let lanes = game.field.lanes;
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.presses.is_empty());
+        assert_eq!(game.held(NOTHING), NOTHING);
+        assert_eq!(game.field.lanes, lanes);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["lane"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -527,6 +556,9 @@ fn screenshots() {
         game.field.bumper_flash = [4, 0, 0];
         game.field.sling_flash = [0, 4];
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         game.banner = Some(("BONUS X3".to_string(), game.steps + 60));
         shot(&game, "banner");
         game.banner = None;

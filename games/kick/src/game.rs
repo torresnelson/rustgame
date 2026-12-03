@@ -19,7 +19,7 @@ use kick_core::{
     stick_tilt,
 };
 use pixelfont::Rect;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{center, sound_button};
 use sandbox_ui::{Canvas, PointerId};
 use touch::Button;
 
@@ -145,6 +145,8 @@ pub struct Layout {
     /// The score boxes: the human's side, the clock, the computer's.
     pub hud: [Rect; 3],
     pub pause: Button,
+    /// The speaker button: sound off and on.
+    pub sound: Button,
     /// Where the thumbstick hint is drawn (a thumb may land anywhere in
     /// the left half).
     pub stick: Rect,
@@ -206,6 +208,7 @@ pub fn landscape() -> Layout {
             Rect::new(504, 8, 132, 38),
         ],
         pause: Button::new("pause", "II", Rect::new(452, 2, 44, 44)),
+        sound: sound_button(Rect::new(402, 2, 44, 44)),
         stick: Rect::new(4, 52, 132, 304),
         pass: Rect::new(504, 52, 132, 148),
         shoot: Rect::new(504, 208, 132, 148),
@@ -220,11 +223,12 @@ pub fn portrait() -> Layout {
         view: Rect::new(8, 52, 360, 380),
         portrait: true,
         hud: [
-            Rect::new(8, 8, 100, 38),
-            Rect::new(114, 8, 100, 38),
-            Rect::new(220, 8, 100, 38),
+            Rect::new(8, 8, 84, 38),
+            Rect::new(96, 8, 92, 38),
+            Rect::new(192, 8, 82, 38),
         ],
         pause: Button::new("pause", "II", Rect::new(326, 4, 44, 44)),
+        sound: sound_button(Rect::new(278, 4, 44, 44)),
         stick: Rect::new(8, 440, 176, 196),
         pass: Rect::new(192, 440, 176, 94),
         shoot: Rect::new(192, 542, 176, 94),
@@ -481,12 +485,7 @@ impl Game {
         match event {
             Event::Key(Key::Escape) if !self.web => return Outcome::Quit,
             Event::Key(Key::Escape) => self.pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(key) => return self.key(key),
             Event::Press { id, pos } => self.press(id, pos, layout),
             Event::Move { id, pos } => {
@@ -511,9 +510,21 @@ impl Game {
         Outcome::Continue
     }
 
+    /// M or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
+    }
+
     fn press(&mut self, id: PointerId, pos: (i32, i32), layout: &Layout) {
         if layout.pause.contains(pos) {
             self.toggle_pause();
+            return;
+        }
+        if layout.sound.contains(pos) {
+            self.toggle_sound();
             return;
         }
         match self.phase {

@@ -94,6 +94,10 @@ impl Game {
             label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let label = match (button.action, self.phase) {
                 ("pause", Phase::Paused) if button.label == "II" => ">",
                 ("pause", Phase::Paused) => "GO ON",

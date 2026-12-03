@@ -19,7 +19,9 @@ use rally_core::{
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette::{self as master, solid};
 use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, frame, hash, logo, outlined};
-use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, center, centered, draw_box, label, title};
+use sandbox_ui::widgets::{
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_sound_button, label, title,
+};
 use sandbox_ui::{Canvas, Rgb};
 
 /// A banner's band grows to the field's width over this many steps.
@@ -77,6 +79,10 @@ impl Game {
             label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let rect = button.rect;
             let braking = button.action == "brake" && self.held.brake;
             draw_box(canvas, rect, None);

@@ -11,7 +11,7 @@ use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -276,6 +276,7 @@ fn finger(id: u64, start: (i32, i32), pos: (i32, i32)) -> Finger {
 fn zones_and_steering_columns_map_as_drawn() {
     for layout in [landscape(), portrait()] {
         assert_eq!(zone_at(&layout, button(&layout, "pause")), Zone::Pause);
+        assert_eq!(zone_at(&layout, button(&layout, SOUND)), Zone::Sound);
         for b in layout.buttons.iter().filter(|b| b.action == "brake") {
             assert_eq!(zone_at(&layout, center(b.rect)), Zone::Brake);
         }
@@ -413,6 +414,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         assert!(layout.field_w >= FIELD_W as i32);
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         // BRAKE is at the bottom, thumb sized.
         for b in layout.buttons.iter().filter(|b| b.action == "brake") {
             assert!(b.rect.y + b.rect.h >= layout.size.1 - 8, "{b:?}");
@@ -550,6 +554,29 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
             samples.len() < sfx::SAMPLE_RATE as usize,
             "{name} is too long"
         );
+    }
+}
+
+#[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a race.
+        let mut ready = game();
+        press(&mut ready, &layout, FINGER, button(&layout, SOUND));
+        assert!(!ready.sound_on);
+        assert_eq!(ready.phase, Phase::Ready);
+        // In play it neither drives nor steers.
+        let mut play = playing();
+        play.take_sounds();
+        press(&mut play, &layout, FINGER, button(&layout, SOUND));
+        assert!(!play.sound_on);
+        assert!(play.fingers.is_empty());
+        assert_eq!(touch_controls(&layout, &play.fingers), NOTHING);
+        play.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut play, &layout, FINGER, button(&layout, SOUND));
+        assert!(play.sound_on);
+        assert_eq!(play.take_sounds(), ["fuel"], "the same chime as the key");
+        assert_eq!(play.phase, Phase::Playing);
     }
 }
 
@@ -718,6 +745,9 @@ fn screenshots() {
         };
         drive(&mut game, 90);
         shot(&game, "start");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         drive(&mut game, 900);
         shot(&game, "country");
         // A staged scene: traffic of every kind, a blinker, a can, oil

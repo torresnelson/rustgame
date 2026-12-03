@@ -25,7 +25,8 @@
 //! goes on, q goes back to the ready screen from a pause, m turns the
 //! sound on or off, esc quits on the desktop and pauses in the browser.
 //! On a touch screen a virtual thumbstick appears where the thumb lands,
-//! and the A and B buttons sit under the other thumb. A window (or
+//! the A and B buttons sit under the other thumb, and the speaker button
+//! (beside SUB) turns the sound on or off on every screen. A window (or
 //! phone) taller than wide gets the portrait layout; `--portrait` opens
 //! one. The game runs at 60 steps per second whatever the screen's frame
 //! rate. The season and league in progress, your teams, the innings and

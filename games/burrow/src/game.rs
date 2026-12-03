@@ -7,6 +7,7 @@ use burrow_core::thumbs::Thumbs;
 use burrow_core::{CELL, COLS, Dir, Event as WorldEvent, Input, ROWS, Sound, World};
 use pixelfont::Rect;
 use sandbox_ui::PointerId;
+use sandbox_ui::widgets::{SOUND, sound_button};
 use touch::{Button, button_at};
 
 /// Where the best score is saved.
@@ -169,9 +170,12 @@ pub fn landscape() -> Layout {
             ("CRYSTALS", Rect::new(4, 96, 116, 40)),
             ("BEST", Rect::new(520, 8, 116, 40)),
             ("LEVEL", Rect::new(520, 52, 64, 40)),
-            ("CHARGE", Rect::new(520, 100, 116, 40)),
+            ("CHARGE", Rect::new(520, 100, 64, 40)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(588, 52, 48, 44))],
+        buttons: vec![
+            Button::new("pause", "II", Rect::new(588, 52, 48, 44)),
+            sound_button(Rect::new(588, 100, 48, 44)),
+        ],
         help: &["ARROWS: DIG", "SPACE: FIRE", "P: PAUSE", "M: SOUND"],
         help_pos: (8, 144),
         pads: [
@@ -189,14 +193,17 @@ pub fn portrait() -> Layout {
         field: (8, 88),
         logo_pos: (200, 52),
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 4, 124, 40)),
-            ("BEST", Rect::new(132, 4, 124, 40)),
-            ("LEVEL", Rect::new(260, 4, 80, 40)),
+            ("SCORE", Rect::new(4, 4, 108, 40)),
+            ("BEST", Rect::new(116, 4, 108, 40)),
+            ("LEVEL", Rect::new(228, 4, 64, 40)),
             ("LIVES", Rect::new(4, 324, 124, 40)),
             ("CRYSTALS", Rect::new(132, 324, 124, 40)),
             ("CHARGE", Rect::new(260, 324, 136, 40)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(344, 4, 52, 44))],
+        buttons: vec![
+            sound_button(Rect::new(296, 4, 48, 44)),
+            Button::new("pause", "II", Rect::new(348, 4, 48, 44)),
+        ],
         help: &[],
         help_pos: (0, 0),
         pads: [
@@ -297,21 +304,27 @@ impl Game {
         Outcome::Continue
     }
 
+    /// M or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("crystal");
+        }
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("crystal"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start) => self.go(),
             Event::Press { id, pos } => {
-                if button_at(&layout.buttons, pos) == Some("pause") {
+                let button = button_at(&layout.buttons, pos);
+                if button == Some("pause") {
                     self.toggle_pause();
+                } else if button == Some(SOUND) {
+                    self.toggle_sound();
                 } else if self.phase != Phase::Playing {
                     // The tap that starts holds nothing.
                     self.go();

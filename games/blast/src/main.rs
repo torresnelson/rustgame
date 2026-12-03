@@ -18,7 +18,8 @@
 //! owns a half (left and right held sideways, bottom and top held
 //! upright, with player 2's controls turned to face them) holding their
 //! own stick and BOMB button. Each finger keeps the control it landed
-//! on, so all four thumbs work at once. A window (or phone) taller than
+//! on, so all four thumbs work at once. The speaker button by the pause
+//! button turns the sound off and on, as m does. A window (or phone) taller than
 //! wide gets the portrait layout; `--portrait` opens one. The game runs
 //! at 60 steps per second whatever the screen's frame rate. The best
 //! score alone is kept in the browser's local storage, or in the user's

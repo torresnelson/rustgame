@@ -6,9 +6,10 @@
 //! Space, up or W jump (hold for a higher jump, up to a cap), down or S
 //! duck (in the air, a dive); enter starts, p pauses (and starts from the
 //! ready screen), m turns the sound on or off, esc quits on the desktop
-//! (keeping a new best) and pauses in the browser. On a touch screen a
-//! press anywhere but DUCK and pause jumps, higher the longer it is held;
-//! DUCK ducks while held; a swipe down turns a press into a duck and a
+//! (keeping a new best) and pauses in the browser. On a touch screen the
+//! speaker button beside pause turns the sound off and on, and a press
+//! anywhere but DUCK, pause and the speaker jumps, higher the longer it
+//! is held; DUCK ducks while held; a swipe down turns a press into a duck and a
 //! swipe up turns a duck into a jump. The mouse works the same way. A
 //! window (or phone) taller than wide gets the portrait layout, JUMP and
 //! DUCK under the field; `--portrait` opens one. The game runs at 60

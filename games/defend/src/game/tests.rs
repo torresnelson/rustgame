@@ -8,6 +8,7 @@ use defend_core::{
 };
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const STILL: Steer = Steer {
     left: false,
@@ -334,6 +335,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let pause = layout.buttons.iter().find(|b| b.action == "pause").unwrap();
         assert!(pause.rect.w >= 44 && pause.rect.h >= 44, "thumb sized");
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
         // The whole field shows, at its own aspect.
         let field = layout.field_rect();
         assert_eq!((field.w, field.h), (320, 240));
@@ -494,6 +497,27 @@ fn losing_a_dome_or_tower_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it fires nothing.
+        let mut game = playing();
+        game.take_sounds();
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["resume"], "the same chime as the key");
+        assert!(game.field.interceptors.is_empty());
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -545,6 +569,9 @@ fn screenshots() {
         }
         game.crosshair = Vec2::new(200.0, 120.0);
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);

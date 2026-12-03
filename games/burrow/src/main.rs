@@ -15,7 +15,8 @@
 //! the browser. On a touch screen a virtual thumbstick appears where a
 //! thumb lands in the left half (4 ways, with a dead zone) and a thumb
 //! held in the right half fires, both at once; each finger keeps the
-//! control it landed on. A window (or phone) taller than wide gets the
+//! control it landed on; the speaker button by the pause button turns
+//! the sound on or off. A window (or phone) taller than wide gets the
 //! portrait layout, the field on top and room for the thumbs under it;
 //! `--portrait` opens one. The game runs at 60 steps per second whatever
 //! the screen's frame rate. The best score is kept in the browser's local

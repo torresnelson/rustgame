@@ -4,8 +4,8 @@
 //! Click or tap a cell to press it. Arrows (or WASD) move a cursor and
 //! space or enter press under it; once solved, a tap or enter deals a new
 //! grid. RESET (or r) starts the same grid over, NEW (or n) deals another,
-//! m turns the sound on or off (s is taken by WASD), esc quits on the
-//! desktop. A window (or phone) taller than wide gets the portrait layout;
+//! m or the speaker button turns the sound on or off (s is taken by
+//! WASD), esc quits on the desktop. A window (or phone) taller than wide gets the portrait layout;
 //! `--portrait` opens one. The best (fewest moves) is kept in the browser's
 //! local storage, or in the user's data folder on desktop. Sound effects
 //! are made in code (`sounds`).

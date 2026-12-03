@@ -11,8 +11,9 @@
 //! and boosts with right shift or enter. P pauses and goes on, m turns
 //! the sound off and on, esc quits on the desktop (keeping a new best
 //! streak) and in the browser pauses (and from the pause or match over
-//! screen goes back to the menu). On a touch screen a swipe turns your
-//! rider towards it and a finger held still boosts; with two players each
+//! screen goes back to the menu). On a touch screen the speaker button
+//! beside pause (player one's, upright) turns the sound off and on, a
+//! swipe turns your rider towards it and a finger held still boosts; with two players each
 //! finger steers the rider of the half of the screen it landed in, both
 //! at once. A window (or phone) taller than wide gets the portrait
 //! layout, the board turned with player one at the bottom and player two

@@ -6,6 +6,7 @@ use lander_core::{FUEL, LANDED_STEPS, START_CRAFT};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -282,12 +283,15 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        for action in ["left", "right", "thrust", "pause"] {
+        for action in ["left", "right", "thrust", "pause", SOUND] {
             assert!(actions.contains(&action), "no {action} button");
         }
         // Thumb-sized controls.
         for button in &layout.buttons {
-            if button.action != "pause" {
+            if button.action == SOUND {
+                let rect = button.rect;
+                assert!(rect.w >= SOUND_MIN && rect.h >= SOUND_MIN, "{rect:?}");
+            } else if button.action != "pause" {
                 assert!(button.rect.w >= 60 && button.rect.h >= 120, "{button:?}");
             }
         }
@@ -436,6 +440,28 @@ fn starting_burning_and_running_low_make_their_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In flight it holds no control.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.presses.is_empty());
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["level"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -480,6 +506,10 @@ fn screenshots() {
             });
         }
         shot(&game, "playing");
+        let mut muted = Game::new(false, 1, 1_234);
+        key(&mut muted, Key::Start);
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         // Tilted, burning, over a pad: legs ready.
         over_pad(&mut game);
         game.mission.craft.pos.y -= 30.0;

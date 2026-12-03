@@ -7,10 +7,11 @@
 //!
 //! Left/A and right/D move the cannon; space or up fires (hold for steady
 //! fire, at most two shots in the air), as does a left click on the field;
-//! enter starts, p pauses, s turns the sound on or off, esc quits on the
-//! desktop (keeping a new best) and pauses in the browser. On a touch
-//! screen hold the `<` and `>` buttons to move and FIRE to shoot, with as
-//! many fingers as needed at once. A window (or phone) taller than wide
+//! enter starts, p pauses, m (or s) turns the sound on or off, esc quits
+//! on the desktop (keeping a new best) and pauses in the browser. On a
+//! touch screen hold the `<` and `>` buttons to move and FIRE to shoot,
+//! with as many fingers as needed at once; the speaker button beside pause
+//! turns the sound off and on. A window (or phone) taller than wide
 //! gets the portrait layout, with the buttons under the field; `--portrait`
 //! opens one. The game runs at 60 steps per second whatever the screen's
 //! frame rate. The best score is kept in the browser's local storage, or in
@@ -68,7 +69,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
     match code {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
-        KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -192,6 +193,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::ArrowUp), Some(Key::Fire));
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);

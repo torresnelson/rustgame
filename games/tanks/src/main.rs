@@ -12,7 +12,8 @@
 //! or F to fire, player two the arrows with enter or right ctrl. P pauses
 //! and goes on, q goes back to the ready screen from a pause, m turns the
 //! sound on or off, esc quits on the desktop (keeping a new best) and
-//! pauses in the browser. On a touch screen each player has a virtual
+//! pauses in the browser. On a touch screen the speaker button beside
+//! pause turns the sound off and on, and each player has a virtual
 //! thumbstick, which appears where the thumb lands (the tank turns
 //! towards it and drives while it is pushed), and a FIRE pad: alone the
 //! left half is the stick and the right half fires; with two, each

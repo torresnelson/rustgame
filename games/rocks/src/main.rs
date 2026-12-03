@@ -4,10 +4,11 @@
 //! ships a game and an extra one every 10 000 points.
 //!
 //! Left/right (or A/D) turn, up (or W) thrusts, hold space to fire; enter
-//! (or space) starts, p pauses, s turns the sound on or off, esc quits on
-//! the desktop (keeping a new best) and pauses in the browser. A left click
-//! on the field fires too. On a touch screen hold the on-screen buttons:
-//! turn left and right under one thumb, THRUST and FIRE under the other,
+//! (or space) starts, p pauses, m (or s) turns the sound on or off, esc
+//! quits on the desktop (keeping a new best) and pauses in the browser. A
+//! left click on the field fires too. The speaker button beside pause
+//! turns the sound off and on by touch. On a touch screen hold the
+//! on-screen buttons: turn left and right under one thumb, THRUST and FIRE under the other,
 //! several at once; a thumb sliding from one button to the next works the
 //! new one, and a touch on the field fires. A window (or phone) taller than
 //! wide gets the portrait layout, with the buttons under the field;
@@ -50,7 +51,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::Space => Some(Key::Fire),
         KeyCode::KeyP => Some(Key::Pause),
-        KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -186,6 +187,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::Space), Some(Key::Fire));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);

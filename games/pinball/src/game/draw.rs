@@ -67,6 +67,10 @@ impl Game {
             label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let ready = button.action == "launch" && self.field.ball_ready();
             let blink = ready && (self.steps / 20).is_multiple_of(2);
             let text = match (button.label, self.phase) {

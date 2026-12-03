@@ -36,8 +36,9 @@
 //! it, or into the exit beacon to leave. On a touch
 //! screen drag anywhere to fly: the ship follows the finger's motion and
 //! keeps its distance from it, so the finger never covers it, and fires
-//! while the finger is down; the BOMB button drops a bomb and the ACTIVE
-//! button fires the active. A left click and drag works the same. A
+//! while the finger is down; the BOMB button drops a bomb, the ACTIVE
+//! button fires the active and the speaker button beside pause turns the
+//! sound off and on. A left click and drag works the same. A
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.

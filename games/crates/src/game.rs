@@ -7,7 +7,7 @@ use crates_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::PointerId;
-use sandbox_ui::widgets::contains;
+use sandbox_ui::widgets::{contains, sound_button};
 use touch::{Button, SWIPE_DISTANCE, Swipe, button_at, button_row, repeats, swipe};
 
 /// Where the fewest moves per level are saved ([`crates_core::best_text`]).
@@ -82,8 +82,8 @@ pub struct Layout {
     pub dpad: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
-    /// Centre of "SOUND OFF" while muted.
-    pub sound_pos: (i32, i32),
+    /// The speaker: sound off and on, as M does, on every screen.
+    pub sound: Button,
     /// The level select: boxes fill this area, `level_columns` a row.
     pub levels_area: Rect,
     pub level_columns: i32,
@@ -106,9 +106,9 @@ pub fn landscape() -> Layout {
             Button::new("levels", "LEVELS", Rect::new(362, 282, 110, 32)),
         ],
         dpad: Vec::new(),
-        help: &["U: UNDO  R: RESTART", "M: SOUND ON/OFF"],
-        help_pos: (362, 322),
-        sound_pos: (417, 349),
+        help: &["U: UNDO", "R: RESTART", "M: SOUND"],
+        help_pos: (362, 318),
+        sound: sound_button(Rect::new(432, 316, 44, 40)),
         levels_area: Rect::new(20, 64, 440, 236),
         level_columns: 5,
         levels_title_y: 30,
@@ -146,7 +146,7 @@ pub fn portrait() -> Layout {
         ],
         help: &[],
         help_pos: (0, 0),
-        sound_pos: (310, 612),
+        sound: sound_button(Rect::new(312, 4, 44, 40)),
         levels_area: Rect::new(20, 110, 320, 430),
         level_columns: 3,
         levels_title_y: 50,
@@ -331,11 +331,12 @@ impl Game {
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
-        if event == Event::Key(Key::Sound) {
-            self.sound_on = !self.sound_on;
-            if self.sound_on {
-                self.sounds.push("goal"); // a chime to show it is on
-            }
+        let speaker = match event {
+            Event::Press { id, pos } => id != PointerId::MouseRight && layout.sound.contains(pos),
+            _ => false,
+        };
+        if event == Event::Key(Key::Sound) || speaker {
+            self.toggle_sound();
             return Outcome::Continue;
         }
         if self.intro {
@@ -344,6 +345,14 @@ impl Game {
         match self.screen {
             Screen::Play => self.play(event, layout),
             Screen::Levels { selected } => self.select(event, layout, selected),
+        }
+    }
+
+    /// M or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("goal");
         }
     }
 

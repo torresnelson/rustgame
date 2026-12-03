@@ -20,7 +20,7 @@ use pitch_core::season::{SERIES_NAME, Season, Stage};
 use pitch_core::teams::TEAMS;
 use pitch_core::{Ballgame, Call, Event as GameEvent, INNING_CHOICES, INNINGS, Input, Sound, V2};
 use pixelfont::Rect;
-use sandbox_ui::widgets::contains;
+use sandbox_ui::widgets::{contains, sound_button};
 use sandbox_ui::{Canvas, PointerId};
 use touch::{Button, button_at};
 
@@ -261,6 +261,8 @@ pub struct Layout {
     pub pause: Button,
     /// The bullpen and bench during a game.
     pub sub: Button,
+    /// Sound on or off, on every screen.
+    pub sound: Button,
     /// Where the thumbstick hint is drawn (a thumb may land anywhere
     /// outside the buttons).
     pub stick: Rect,
@@ -317,7 +319,8 @@ pub fn landscape() -> Layout {
         count: Rect::new(500, 6, 136, 44),
         status: Rect::new(144, 290, 352, 42),
         pause: Button::new("pause", "II", Rect::new(4, 6, 44, 44)),
-        sub: Button::new("sub", "SUB", Rect::new(4, 288, 136, 44)),
+        sub: Button::new("sub", "SUB", Rect::new(4, 288, 88, 44)),
+        sound: sound_button(Rect::new(96, 288, 44, 44)),
         stick: Rect::new(4, 58, 136, 226),
         a: Rect::new(500, 198, 136, 134),
         b: Rect::new(500, 58, 136, 134),
@@ -333,10 +336,11 @@ pub fn portrait() -> Layout {
         view: Rect::new(12, 104, VIEW.0, VIEW.1),
         line: Rect::new(4, 4, 368, 46),
         inning: Rect::new(4, 54, 96, 44),
-        count: Rect::new(104, 54, 172, 44),
+        count: Rect::new(104, 54, 124, 44),
         status: Rect::new(12, 340, 352, 38),
         pause: Button::new("pause", "II", Rect::new(328, 54, 44, 44)),
         sub: Button::new("sub", "SUB", Rect::new(280, 54, 44, 44)),
+        sound: sound_button(Rect::new(232, 54, 44, 44)),
         stick: Rect::new(4, 384, 200, 252),
         a: Rect::new(210, 512, 162, 124),
         b: Rect::new(210, 384, 162, 124),
@@ -649,12 +653,7 @@ impl Game {
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(key) if self.phase.menu() => return self.menu_key(key),
             Event::Key(Key::Escape) if !self.web => return Outcome::Quit,
             Event::Key(Key::Escape) => self.pause(),
@@ -696,7 +695,19 @@ impl Game {
         Outcome::Continue
     }
 
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
+    }
+
     fn tap(&mut self, id: PointerId, pos: (i32, i32), layout: &Layout) -> Outcome {
+        if layout.sound.contains(pos) {
+            self.toggle_sound();
+            return Outcome::Continue;
+        }
         if layout.pause.contains(pos) {
             if self.phase == Phase::Subs {
                 self.close_subs();

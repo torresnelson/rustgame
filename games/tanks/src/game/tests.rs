@@ -5,7 +5,7 @@ use crate::palette;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 use tanks_core::{
     END_STEPS, MAX_SHELLS, Phase as BattlePhase, READY_STEPS, RELOAD, STICK_RADIUS, Shell,
     TANK_RADIUS, Tank, WINS_TO_MATCH,
@@ -454,6 +454,29 @@ fn rounds_show_banners_and_play_their_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        assert_eq!(layout.sound.action, SOUND);
+        let at = center(layout.sound.rect);
+        // On the ready screen the tap mutes without starting a match.
+        let mut game = game();
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play, with two players, it neither steers nor fires.
+        let mut game = playing(true);
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert!(game.touches.is_empty() && game.fire == [false; 2]);
+        game.handle(Event::Release { id: ONE }, &layout);
+        press(&mut game, &layout, ONE, at);
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing(false);
@@ -511,7 +534,7 @@ fn overlaps(a: Rect, b: Rect) -> bool {
 #[test]
 fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
-        let mut rects = vec![layout.pause.rect, layout.field_rect()];
+        let mut rects = vec![layout.pause.rect, layout.sound.rect, layout.field_rect()];
         rects.extend(layout.boxes);
         rects.extend(layout.info);
         rects.extend(layout.sticks);
@@ -523,6 +546,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         assert!(layout.pause.rect.h >= 44);
+        let sound = layout.sound.rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let reach = 2 * STICK_RADIUS as i32;
         for p in 0..2 {
             assert!(layout.sticks[p].w >= reach && layout.sticks[p].h >= reach);
@@ -727,6 +752,9 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
+        let mut muted = playing(false);
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         for _ in 0..12 {
             game.step(NO_KEYS);
         }

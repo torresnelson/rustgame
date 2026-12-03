@@ -5,6 +5,7 @@ use crate::palette;
 use crate::sprites::{BOMB, CANNON, FLYER};
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::widgets::SOUND_MIN;
 use swarm_core::{
     BOMB_H, BOMB_W, CANNON_W, CREATURE_H, CREATURE_W, FLYER_H, FLYER_W, Flyer, MARGIN, Missile,
     START_LIVES,
@@ -278,18 +279,27 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        for action in ["left", "right", "fire", "pause"] {
+        for action in ["left", "right", "fire", "pause", SOUND] {
             assert!(actions.contains(&action), "no {action} button");
         }
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         // Thumb buttons big enough to find without looking.
-        for button in layout.buttons.iter().filter(|b| b.action != "pause") {
+        let thumbs = || {
+            layout
+                .buttons
+                .iter()
+                .filter(|b| !["pause", SOUND].contains(&b.action))
+        };
+        for button in thumbs() {
             assert!(button.rect.w >= 64 && button.rect.h >= 100, "{button:?}");
         }
     }
     // Upright, the thumb buttons sit under the field.
     let layout = portrait();
     let field = layout.field_rect();
-    for button in layout.buttons.iter().filter(|b| b.action != "pause") {
+    for button in (layout.buttons.iter()).filter(|b| !["pause", SOUND].contains(&b.action)) {
         assert!(button.rect.y > field.y + field.h);
     }
 }
@@ -436,6 +446,38 @@ fn the_march_beat_sounds_and_speeds_up() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it neither fires nor holds a control, by finger or click.
+        let mut game = playing();
+        game.take_sounds();
+        press(
+            &mut game,
+            &layout,
+            PointerId::MouseLeft,
+            button(&layout, SOUND),
+        );
+        assert!(!game.sound_on);
+        assert!(game.presses.is_empty() && !game.fire_queued);
+        game.handle(
+            Event::Release {
+                id: PointerId::MouseLeft,
+            },
+            &layout,
+        );
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["chime"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -500,6 +542,9 @@ fn screenshots() {
             points: None,
         });
         shot(&game, "playing");
+        let mut muted = playing();
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);

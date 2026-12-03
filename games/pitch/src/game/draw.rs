@@ -25,8 +25,8 @@ use sandbox_ui::pixel::{
     Burst, Dither, Look, Sprite, banner, dither, fill, frame, hash, logo, outlined, ring,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, fill_capsule, fill_disc,
-    label, shade, title,
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    fill_capsule, fill_disc, label, shade, title,
 };
 use sandbox_ui::{BLACK, Rgb};
 
@@ -116,6 +116,7 @@ impl Game {
             ),
             if lit { GOLD } else { WHITE },
         );
+        draw_sound_button(canvas, &layout.sound, self.sound_on);
         let subs = matches!(self.phase, Phase::Playing | Phase::Subs);
         draw_button(
             canvas,

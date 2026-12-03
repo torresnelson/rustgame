@@ -6,6 +6,7 @@ use crate::sprites::{BULLET, SHIP};
 use dive_core::{BULLET_H, BULLET_W, Bullet, Pop, SIZE, START_LIVES, Shot};
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const NOTHING: Held = Held {
@@ -321,6 +322,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
         for button in &layout.buttons {
             assert!(!overlaps(button.rect, layout.steer), "{button:?} steers");
         }
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
         // The steering area covers the ship's line across the field.
         let field = layout.field_rect();
         let (_, ship) = layout.to_canvas((0.0, SHIP_Y));
@@ -467,6 +470,28 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it steers nothing.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.steering.is_empty());
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["chime"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -532,6 +557,9 @@ fn screenshots() {
             points: None,
         });
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);

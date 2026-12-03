@@ -275,6 +275,13 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
 
 ## Controls
 
+Every game with sound has a speaker button on screen (next to the pause
+button, or in a corner of the HUD) that turns the sound off and on, the
+same as the mute key; it shows a red cross while the sound is off. M is
+the mute key in every game except Pinball and Four in a Row, where M
+already does something else and S mutes. Lander, Flap, Rocks, Swarm and
+Dive also keep S as a second mute key.
+
 - Game of Life: tap a pattern to preview it and START to load it (a mouse
   click loads it straight away). On the board the buttons run/pause, step,
   change speed, reset, clear and go back; tap cells while paused. Keys:
@@ -322,8 +329,8 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   plunger. In the browser the sound starts with the first tap or key
   press, as browsers require.
 - Rocks: left/right or A/D turn, up or W thrusts, hold space to fire (a
-  left click on the field fires too); enter or space starts, p pauses, s
-  turns the sound off and on, esc quits on the desktop (keeping a new
+  left click on the field fires too); enter or space starts, p pauses, m
+  (or s) turns the sound off and on, esc quits on the desktop (keeping a new
   best) and pauses in the browser. On a phone hold the big buttons: `<`
   and `>` under the left thumb, THRUST and FIRE under the right, any of
   them at once; a thumb can slide from one button to the next, and a touch
@@ -345,7 +352,7 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   SOUND buttons.
 - Swarm: left/A and right/D move the cannon, space or up fires (hold for
   steady fire, two shots in the air at most), as does a left click on the
-  field; enter starts, p pauses, s turns the sound off and on, esc quits
+  field; enter starts, p pauses, m (or s) turns the sound off and on, esc quits
   on the desktop (keeping a new best) and pauses in the browser. On a
   phone hold `<` or `>` to move and FIRE to shoot, both at once; held
   sideways the move buttons sit left of the field and FIRE right of it,
@@ -367,7 +374,7 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   on, esc quits on the desktop (keeping a new best) and pauses in the
   browser. Each tower's interceptors left show as pips under it.
 - Lander: left/A and right/D turn the craft, up/W/space fires the engine;
-  enter starts, p pauses, s turns the sound off and on, esc quits on the
+  enter starts, p pauses, m (or s) turns the sound off and on, esc quits on the
   desktop (keeping a new best) and pauses in the browser. On a phone hold
   the `<` and `>` buttons to turn and THRUST to fire, several fingers at
   once (upright, the buttons sit under the field). The readouts (speeds,
@@ -377,8 +384,8 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   nearest one); arrows or WASD move a cursor and space or enter press
   under it. RESET (or r) starts the same grid over, NEW (or n) deals
   another, and once solved a tap or enter deals a new one. m turns the
-  sound off and on, esc quits on the desktop. Upright, RESET and NEW sit
-  under the grid.
+  sound off and on, esc quits on the desktop. Upright, RESET, NEW and the
+  speaker button sit under the grid.
 - Runner: space, up or W jump (hold for a higher jump, up to a cap), down
   or S duck (in the air, a dive); enter starts, p pauses (and starts from
   the ready screen), m turns the sound off and on, esc quits on the
@@ -407,7 +414,7 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
 - Flap: space, up, W or a mouse click flaps; on a phone a tap anywhere
   flaps. The bat bobs until the first flap; enter, or p on the ready
   screen, starts without one. P or the pause button pauses and goes on,
-  s turns the sound off and on, esc quits on the desktop (keeping a new
+  m (or s) turns the sound off and on, esc quits on the desktop (keeping a new
   best) and pauses in the browser. Upright is the natural way to hold it.
 - Arena: WASD walk, the arrow keys aim and fire (8 directions, auto-fire
   while held), and the left mouse button held aims at the cursor and
@@ -416,8 +423,9 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   (keeping a new best) and pauses in the browser. On a phone two virtual
   thumbsticks appear where the thumbs land: a thumb in the left half
   walks, one in the right half aims and fires, both at once, and each
-  keeps its stick wherever it slides. Sideways is the natural way to hold
-  it; upright, the arena sits on top with room for the thumbs under it.
+  keeps its stick wherever it slides; the speaker button mutes. Sideways
+  is the natural way to hold it; upright, the arena sits on top with room
+  for the thumbs under it.
 - Blast: on the ready screen 1 or 2 start one or two players (up and
   down pick, enter, space or p start the one picked). Alone, arrows or
   WASD walk and space or Z drops a lantern; two players, player 1 WASD
@@ -485,7 +493,7 @@ table. Pitch's upgrade (team builder, ratings, league) is planned in
   buttons sit under the other thumb.
 - Dive: left/A and right/D move the ship, space or up fires (hold to fire
   again whenever a shot lands, two on screen at most); enter starts, p
-  pauses, goes on and starts from the ready screen, s turns the sound off
+  pauses, goes on and starts from the ready screen, m (or s) turns the sound off
   and on, esc quits on the desktop (keeping a new best) and pauses in the
   browser. On a phone press low on the field and drag: the ship flies to
   your finger's column and fires while you touch (a mouse does the same).

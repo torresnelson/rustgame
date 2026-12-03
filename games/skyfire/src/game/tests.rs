@@ -12,7 +12,7 @@ use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::paint::overlaps;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::{Sprite, color_of};
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
     BOSS_H, BOSS_W, Boss, Bullet, CLEAR_STEPS, Drop, Elite, Guns, ITEM_SIZE, Item, Kind, Leg,
@@ -501,9 +501,11 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        assert_eq!(actions, ["pause", "active", "bomb"]);
+        assert_eq!(actions, ["pause", "active", "bomb", SOUND]);
+        let sound = layout.buttons[3].rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         // Active and bomb buttons big enough to find without looking.
-        for button in &layout.buttons[1..] {
+        for button in &layout.buttons[1..3] {
             let rect = button.rect;
             assert!(rect.w >= 112 && rect.h >= 56, "{rect:?}");
         }
@@ -524,8 +526,29 @@ fn layouts_fit_the_canvas_without_overlaps() {
     // Upright, ACTIVE and BOMB sit under the field.
     let layout = portrait();
     let field = layout.field_rect();
-    for button in &layout.buttons[1..] {
+    for button in &layout.buttons[1..3] {
         assert!(button.rect.y > field.y + field.h);
+    }
+}
+
+#[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it neither flies the ship nor fires.
+        let mut game = playing();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.drags.is_empty());
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
     }
 }
 
@@ -1318,6 +1341,11 @@ fn screenshots() {
             });
         }
         shot(&game, "playing");
+        // Muted, with a six-digit score in the narrow upright box.
+        let mut muted = playing();
+        muted.field.score = 123_456;
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);

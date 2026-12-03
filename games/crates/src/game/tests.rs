@@ -6,7 +6,7 @@ use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -308,6 +308,36 @@ fn moves_make_their_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let at = center(layout.sound.rect);
+        // Over the title card it mutes and leaves the card up.
+        let mut card = Game::new(false, None);
+        assert!(card.intro);
+        press(&mut card, at, &layout);
+        assert!(!card.sound_on);
+        assert!(card.intro);
+        // In play it moves nobody.
+        let mut game = game();
+        let before = game.puzzle.clone();
+        press(&mut game, at, &layout);
+        assert!(!game.sound_on);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, at, &layout);
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["goal"], "the same chime as the key");
+        assert_eq!(game.puzzle, before);
+        assert!(game.presses.is_empty());
+        // On the level select it picks no level.
+        key(&mut game, Key::Levels);
+        let screen = game.screen;
+        press(&mut game, at, &layout);
+        assert!(!game.sound_on);
+        assert_eq!(game.screen, screen);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = game();
@@ -339,6 +369,14 @@ fn layouts_fit_the_canvas_without_overlaps() {
         rects.extend(layout.dpad.iter().map(|b| b.rect));
         rects.extend(layout.stat_boxes);
         rects.push(layout.board_area);
+        rects.push(layout.sound.rect);
+        for (i, line) in layout.help.iter().enumerate() {
+            let (w, h) = pixelfont::text_size(line, 1);
+            let (x, y) = layout.help_pos;
+            rects.push(Rect::new(x, y + i as i32 * 12, w, h));
+        }
+        let sound = layout.sound.rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         for (i, a) in rects.iter().enumerate() {
             assert!(inside(*a, layout.size), "{a:?}");
             for b in &rects[i + 1..] {
@@ -557,7 +595,6 @@ fn every_text_is_in_the_font() {
         "N OR ENTER: NEXT LEVEL",
         "ARROWS + ENTER OR CLICK",
         "LOCKED",
-        "SOUND OFF",
     ] {
         assert!(drawable(text), "{text}");
     }
@@ -586,6 +623,9 @@ fn screenshots() {
         key(&mut game, Key::Enter);
         key(&mut game, Key::Right);
         shot(&game, "playing");
+        let mut muted = started(false, None);
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         key(&mut game, Key::Right);
         shot(&game, "pushed");
         key(&mut game, Key::Right);

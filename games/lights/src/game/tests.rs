@@ -2,6 +2,7 @@
 
 use super::*;
 use lights_core::{Board, DARK, press};
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 
@@ -213,6 +214,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
                 assert!(!overlaps(*a, *b), "{a:?} and {b:?}");
             }
         }
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let last = layout.cell_rect(SIZE - 1, SIZE - 1);
         assert!(last.x + last.w + GAP <= layout.board.x + layout.board.w);
         assert!(layout.cell() >= 48, "cells big enough for a finger");
@@ -263,6 +267,28 @@ fn a_press_clicks_and_the_last_one_chimes_instead() {
     key(&mut game, Key::Reset);
     key(&mut game, Key::New);
     assert_eq!(game.take_sounds(), ["deal", "deal"]);
+}
+
+#[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let mut game = game();
+        game.take_sounds();
+        let board = game.puzzle.clone();
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.take_sounds().is_empty());
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["deal"], "the same chime as the key");
+        assert_eq!(game.puzzle, board, "no move, no new grid");
+        // Once solved, the tap mutes without dealing.
+        let mut game = with_board(one_move());
+        tap_cell(&mut game, &layout, 2, 2);
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Solved);
+    }
 }
 
 #[test]

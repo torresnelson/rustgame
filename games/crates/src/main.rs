@@ -9,7 +9,9 @@
 //! on the desktop and opens the level select in the browser. On a touch
 //! screen swipe anywhere to move (keep dragging to keep walking, one cell
 //! per swipe length) and use the UNDO, RESTART and LEVELS buttons; held
-//! upright, a d-pad under the board walks too and repeats while held. A
+//! upright, a d-pad under the board walks too and repeats while held.
+//! The speaker button in a corner (top right upright, bottom right on
+//! wide screens) turns the sound off and on on every screen. A
 //! window (or phone) taller than wide gets the portrait layout;
 //! `--portrait` opens one. The fewest moves per level are kept in the
 //! browser's local storage, or in the user's data folder on desktop. Sound

@@ -9,7 +9,8 @@ use lander_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_button, label, title,
+    DIM, GOLD, GREEN, RED, SOUND, WHITE, center, centered, draw_box, draw_button,
+    draw_sound_button, label, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -94,7 +95,7 @@ pub struct Layout {
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// HSPD, VSPD, TILT, FUEL and ALT, green when safe.
     pub readouts: Vec<(&'static str, Rect)>,
-    /// Turn left, turn right, thrust (all held) and pause.
+    /// Turn left, turn right, thrust (all held), pause and sound.
     pub buttons: Vec<Button>,
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
@@ -138,7 +139,8 @@ pub fn landscape() -> Layout {
         buttons: vec![
             Button::new("left", "<", Rect::new(4, 220, 62, 132)),
             Button::new("right", ">", Rect::new(70, 220, 62, 132)),
-            Button::new("pause", "PAUSE", Rect::new(508, 8, 128, 40)),
+            Button::new("pause", "PAUSE", Rect::new(508, 8, 80, 40)),
+            sound_button(Rect::new(592, 8, 44, 40)),
             Button::new("thrust", "THRUST", Rect::new(508, 220, 128, 132)),
         ],
         help: &[
@@ -147,7 +149,7 @@ pub fn landscape() -> Layout {
             "UP, W, SPACE:",
             "THRUST",
             "P: PAUSE",
-            "S: SOUND ON/OFF",
+            "M, S: SOUND ON/OFF",
             "",
             "LAND SLOW AND",
             "UPRIGHT ON A PAD.",
@@ -166,13 +168,14 @@ pub fn portrait() -> Layout {
         field: (8, 68),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 132, 44)),
-            ("LEVEL", Rect::new(140, 8, 72, 44)),
-            ("CRAFT", Rect::new(216, 8, 72, 44)),
+            ("SCORE", Rect::new(4, 8, 124, 44)),
+            ("LEVEL", Rect::new(132, 8, 68, 44)),
+            ("CRAFT", Rect::new(204, 8, 72, 44)),
         ],
         readouts: readouts(8, 354),
         buttons: vec![
-            Button::new("pause", "II", Rect::new(292, 8, 80, 44)),
+            sound_button(Rect::new(280, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(328, 8, 44, 44)),
             Button::new("left", "<", Rect::new(4, 408, 88, 208)),
             Button::new("right", ">", Rect::new(96, 408, 88, 208)),
             Button::new("thrust", "THRUST", Rect::new(188, 408, 184, 208)),
@@ -280,12 +283,7 @@ impl Game {
                 }
             }
             Event::Key(Key::Pause) => self.pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("level"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Thrust) if self.phase != Phase::Playing => self.go(),
             Event::Key(_) => {}
             Event::Press { id, pos } => {
@@ -293,6 +291,10 @@ impl Game {
                 let button = button_at(&layout.buttons, pos);
                 if button == Some("pause") {
                     self.pause();
+                    return Outcome::Continue;
+                }
+                if button == Some(SOUND) {
+                    self.toggle_sound();
                     return Outcome::Continue;
                 }
                 if self.phase != Phase::Playing {
@@ -310,6 +312,14 @@ impl Game {
             Event::Release { id } => self.presses.retain(|p| p.id != id),
         }
         Outcome::Continue
+    }
+
+    /// M, S or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("level");
+        }
     }
 
     /// Start, go on or play again, whichever fits the screen.

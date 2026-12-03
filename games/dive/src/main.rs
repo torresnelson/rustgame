@@ -10,7 +10,8 @@
 //!
 //! Left/A and right/D move the ship; space or up fires (hold to fire again
 //! whenever a shot lands, at most two on screen). Enter starts; p pauses,
-//! goes on and starts from the ready screen; s turns the sound on or off;
+//! goes on and starts from the ready screen; m (or s) turns the sound on
+//! or off, as does the speaker button by the pause button on a touch screen;
 //! esc quits on the desktop (keeping a new best) and pauses in the
 //! browser. On a touch screen press low on the field (or on the pad under
 //! it, held upright) and drag: the ship flies to your finger's column and
@@ -72,7 +73,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
     match code {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
-        KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -204,6 +205,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);
     }

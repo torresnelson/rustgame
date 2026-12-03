@@ -6,8 +6,8 @@
 //! row reached, each slot filled and the time left; three hoppers a game.
 //!
 //! Arrows or WASD hop (one hop per press); enter or space starts, p pauses,
-//! goes on and starts from the ready screen, m turns the sound on or off, esc
-//! quits on the desktop (keeping a new best) and pauses in the browser. On
+//! goes on and starts from the ready screen, m or the speaker button turns
+//! the sound on or off, esc quits on the desktop (keeping a new best) and pauses in the browser. On
 //! a touch screen swipe to hop that way, or tap beside the hopper (above,
 //! below, left or right of it) to hop towards the tap; the mouse taps the
 //! same way. Big hop buttons sit beside the field when the screen is wide

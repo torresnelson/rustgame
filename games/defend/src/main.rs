@@ -12,7 +12,8 @@
 //! tower, and space fires from the nearest. Enter or space starts, p
 //! pauses and goes on (and starts from the ready screen), m turns the
 //! sound on or off, esc quits on the desktop (keeping a new best) and
-//! pauses in the browser. A window (or phone) taller than wide gets the
+//! pauses in the browser; on a touch screen the speaker button by the
+//! pause button turns the sound on or off too. A window (or phone) taller than wide gets the
 //! portrait layout; `--portrait` opens one. The game runs at 60 steps per
 //! second whatever the screen's frame rate. The best score is kept in the
 //! browser's local storage, or in the user's data folder on desktop. Sound
