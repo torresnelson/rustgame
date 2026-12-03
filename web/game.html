@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Page for one game; `cargo xtask build-web` fills in the TITLE placeholder
-     and the NAME one (the wasm-bindgen output name). -->
+<!-- Page for one game; `cargo xtask build-web` fills in the TITLE placeholder,
+     the NAME one (the wasm-bindgen output name) and WASM_BYTES (the size of
+     the built wasm, for the loading bar). -->
 <!-- No page zoom: pinches and double taps are game input (drags, taps,
      multi-touch painting). The games scale themselves to the screen. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#000000">
 <title>{{TITLE}}</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+  /* `dvh` follows a phone's collapsing toolbar; `100%` is the fallback. */
+  html, body { margin: 0; height: 100%; height: 100dvh; background: #000; overflow: hidden;
                overscroll-behavior: none; touch-action: none;
                user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   canvas#bevy { display: block; width: 100%; height: 100%; touch-action: none;
@@ -40,21 +42,114 @@
                   border: 2px solid #fcfcfc; outline: 2px solid #0058f8; outline-offset: -6px; }
   #loading .fill { height: 100%; width: 0%; transition: width 0.2s steps(4);
                    background: repeating-linear-gradient(90deg, #f8b800 0 10px, transparent 10px 12px); }
+  /* No known size (a compressed download from an unknown build): a sweep. */
+  #loading .bar.busy .fill { width: 30%; animation: sweep 1.4s steps(7) infinite alternate; }
+  @keyframes sweep { from { transform: translateX(0); } to { transform: translateX(233%); } }
   #loading .hint { color: #8c8ca0; font-size: 12px; max-width: 360px; }
-  @media (prefers-reduced-motion: reduce) { #loading .blocks i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    #loading .blocks i, #loading .bar.busy .fill { animation: none; }
+  }
 </style>
 </head>
 <body>
 <div id="loading" role="status" aria-live="polite">
   <h1>{{TITLE}}</h1>
   <div class="blocks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  <div class="bar" aria-hidden="true"><div class="fill" id="loading-fill"></div></div>
+  <div class="bar" id="loading-bar" aria-hidden="true"><div class="fill" id="loading-fill"></div></div>
   <div id="loading-status">Loading</div>
   <div class="hint" id="loading-hint">The first visit downloads the game, so it takes a few seconds.</div>
   <noscript><div class="hint">This game needs JavaScript.</div></noscript>
 </div>
 <canvas id="bevy" tabindex="0"></canvas>
 <script>
+  // Keep gestures on the game: no double-tap or pinch zoom (Firefox for Android).
+  (() => {
+    let lastTouchEnd = 0;
+    const options = { passive: false };
+    document.addEventListener('touchend', event => {
+      const now = Date.now();
+      if (now - lastTouchEnd < 400) event.preventDefault();
+      lastTouchEnd = now;
+    }, options);
+    document.addEventListener('touchmove', event => {
+      if (event.touches.length > 1) event.preventDefault();
+    }, options);
+    document.addEventListener('dblclick', event => event.preventDefault(), options);
+    for (const name of ['gesturestart', 'gesturechange']) {
+      document.addEventListener(name, event => event.preventDefault(), options);
+    }
+  })();
+
+  // The screen wake lock, held while the page is visible after the first
+  // tap or key press, so a phone does not dim during play (or on the menus).
+  // The browser drops it when the page is hidden, so it is asked for again.
+  let wakeLock = null;
+  let wakeWanted = false;
+  let wakeAsking = false;
+  const holdWake = () => {
+    if (!wakeWanted || wakeLock || wakeAsking || document.hidden || !navigator.wakeLock) return;
+    wakeAsking = true;
+    navigator.wakeLock.request('screen').then(sentinel => {
+      wakeLock = sentinel;
+      sentinel.addEventListener('release', () => { wakeLock = null; });
+    }).catch(() => {}).finally(() => { wakeAsking = false; });
+  };
+
+  // Sound: browsers only allow it after a tap or key press (iOS only inside
+  // the handler), so the context games play into (sandbox_ui::audio) is made,
+  // or woken up, here. iOS may leave it `interrupted` after a call or another
+  // app; a tap wakes it then too.
+  (() => {
+    const start = () => {
+      wakeWanted = true;
+      holdWake();
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      if (!window.gameAudio) window.gameAudio = new Context();
+      const state = window.gameAudio.state;
+      if (state !== 'running' && state !== 'closed') window.gameAudio.resume().catch(() => {});
+    };
+    for (const name of ['pointerdown', 'touchend', 'keydown']) {
+      document.addEventListener(name, start, { capture: true });
+    }
+
+    // A hidden page is silent: suspend the context and resume it on return
+    // only if it was playing before (sandbox_ui::audio drops sounds queued
+    // meanwhile, so nothing bursts out). The game pauses itself
+    // (sandbox_ui::focus).
+    let wasRunning = false;
+    document.addEventListener('visibilitychange', () => {
+      const audio = window.gameAudio;
+      if (document.hidden) {
+        wasRunning = Boolean(audio) && audio.state === 'running';
+        if (wasRunning) audio.suspend().catch(() => {});
+      } else {
+        if (wasRunning && audio) audio.resume().catch(() => {});
+        wasRunning = false;
+        holdWake();
+      }
+    });
+  })();
+
+  // Fullscreen for the game (sandbox_ui::web::toggle_fullscreen). Android
+  // and desktop browsers and the iPad have it; the iPhone does not, so
+  // `available()` is false there and the game shows no button.
+  window.gameFullscreen = {
+    available: () => Boolean(document.fullscreenEnabled),
+    active: () => Boolean(document.fullscreenElement),
+    toggle() {
+      try {
+        const done = document.fullscreenElement
+          ? document.exitFullscreen()
+          : document.fullscreenEnabled
+            && document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        Promise.resolve(done).catch(() => {});
+      } catch {
+        // Refused (no recent tap): nothing to do.
+      }
+    },
+  };
+
   // `?debug` in the URL: show the game's log, page errors and the browser's
   // WebGL2 details on screen, for phones without developer tools.
   if (new URLSearchParams(location.search).has('debug')) {
@@ -85,45 +180,55 @@
                          gl.getParameter(gl.RENDERER),
                          `max texture ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}`].join(' | ')
                       : 'unavailable']);
+    const canvas = document.getElementById('bevy');
     setTimeout(() => {
-      const canvas = document.getElementById('bevy');
       const box = canvas.getBoundingClientRect();
       add('canvas', [`css ${box.width}x${box.height}`, `backing ${canvas.width}x${canvas.height}`]);
     }, 6000);
+
+    // Page state as it changes: bevy pauses on these (sandbox_ui::focus).
+    const since = () => `${(performance.now() / 1000).toFixed(1)} s`;
+    add('focus', [`canvas ${document.activeElement === canvas ? 'focused' : 'unfocused'} at load`]);
+    canvas.addEventListener('focus', () => add('focus', ['canvas focused', since()]));
+    canvas.addEventListener('blur', () => add('focus', ['canvas unfocused', since()]));
+    document.addEventListener('visibilitychange', () =>
+      add('page', [document.hidden ? 'hidden' : 'visible', since()]));
+
+    // Frame times from the browser's own frame loop, once a second, in a
+    // line pinned to the top: frames, mean and worst interval, page state.
+    const line = document.createElement('div');
+    line.id = 'debug-frames';
+    line.style.cssText = 'position:fixed;left:0;right:0;top:0;margin:0;padding:2px 6px;'
+      + 'z-index:20;background:rgba(0,0,0,0.85);color:#7cfc7c;font:10px/1.3 monospace;'
+      + 'pointer-events:none;';
+    document.body.append(line);
+    let frames = [];
+    let last = performance.now();
+    let shown = last;
+    const tick = now => {
+      frames.push(now - last);
+      last = now;
+      if (now - shown >= 1000) {
+        const mean = frames.reduce((sum, ms) => sum + ms, 0) / frames.length;
+        const worst = Math.max(...frames);
+        line.textContent = [
+          `${Math.round(frames.length * 1000 / (now - shown))} fps`,
+          `mean ${mean.toFixed(1)} ms`, `worst ${worst.toFixed(1)} ms`,
+          `hidden ${document.hidden ? 'yes' : 'no'}`,
+          `audio ${window.gameAudio ? window.gameAudio.state : 'locked'}`,
+          `wake ${wakeLock ? 'on' : 'off'}`,
+          `fullscreen ${window.gameFullscreen.active() ? 'on' : 'off'}`,
+        ].join(' | ');
+        // A long gap means the tab was hidden (no frames at all) or stalled.
+        if (worst > 1000) add('frames', [`gap of ${(worst / 1000).toFixed(1)} s`]);
+        frames = [];
+        shown = now;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
-  // Keep gestures on the game: no double-tap or pinch zoom (Firefox for Android).
-  (() => {
-    let lastTouchEnd = 0;
-    const options = { passive: false };
-    document.addEventListener('touchend', event => {
-      const now = Date.now();
-      if (now - lastTouchEnd < 400) event.preventDefault();
-      lastTouchEnd = now;
-    }, options);
-    document.addEventListener('touchmove', event => {
-      if (event.touches.length > 1) event.preventDefault();
-    }, options);
-    document.addEventListener('dblclick', event => event.preventDefault(), options);
-    for (const name of ['gesturestart', 'gesturechange']) {
-      document.addEventListener(name, event => event.preventDefault(), options);
-    }
-  })();
-
-  // Sound: browsers only allow it after a tap or key press (iOS only inside
-  // the handler), so the context games play into (sandbox_ui::audio) is made,
-  // or woken up, here.
-  (() => {
-    const start = () => {
-      const Context = window.AudioContext || window.webkitAudioContext;
-      if (!Context) return;
-      if (!window.gameAudio) window.gameAudio = new Context();
-      if (window.gameAudio.state === 'suspended') window.gameAudio.resume();
-    };
-    for (const name of ['pointerdown', 'touchend', 'keydown']) {
-      document.addEventListener(name, start, { capture: true });
-    }
-  })();
 
   // Called by the game (sandbox-ui) on its first frame.
   window.hide_loading = () => {
@@ -137,8 +242,20 @@
 <script type="module">
   import init from './{{NAME}}.js';
 
+  const bar = document.getElementById('loading-bar');
   const fill = document.getElementById('loading-fill');
   const label = document.getElementById('loading-status');
+  // The built wasm's size in bytes, written by `cargo xtask build-web`.
+  const WASM_BYTES = Number('{{WASM_BYTES}}') || 0;
+
+  // The size the stream will count: the build's own, else the header, which
+  // is the compressed size when the server compresses (GitHub Pages
+  // gzips), so it is used only without a `content-encoding`.
+  function expectedBytes(headers) {
+    if (WASM_BYTES > 0) return WASM_BYTES;
+    if (headers.get('content-encoding')) return 0;
+    return Number(headers.get('content-length')) || 0;
+  }
 
   // Download the game with a real progress bar. The bytes are counted as
   // they pass through to the browser, which compiles the game while it
@@ -146,8 +263,8 @@
   async function download(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    // Servers that compress report the compressed size, so cap the bar at 90%.
-    const total = Number(response.headers.get('content-length')) || 0;
+    const total = expectedBytes(response.headers);
+    if (!total) bar.classList.add('busy');
     if (!response.body || !total) return response;
     let received = 0;
     const counted = response.body.pipeThrough(new TransformStream({

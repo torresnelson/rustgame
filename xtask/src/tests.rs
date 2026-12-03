@@ -30,7 +30,7 @@ fn the_size_profile_exists() {
 
 #[test]
 fn game_page_fills_title_and_module_name() {
-    let html = game_page(&template("game.html"), game("gameoflife"));
+    let html = game_page(&template("game.html"), game("gameoflife"), 5_270_535);
     assert!(html.contains("<title>Game of Life</title>"));
     assert!(html.contains(&format!("import init from './{OUTPUT_NAME}.js';")));
     assert!(html.contains(&format!("'./{OUTPUT_NAME}_bg.wasm'")));
@@ -53,6 +53,26 @@ fn game_page_has_the_canvas_loading_screen_and_phone_settings() {
     // sandbox_ui::audio plays into the context made on the first gesture.
     assert!(html.contains("window.gameAudio = new Context()"));
     assert!(html.contains("'Content-Type': 'application/wasm'"));
+    // sandbox_ui::web's fullscreen bridge and the page state the games rely
+    // on: audio suspended while hidden, a wake lock asked for again.
+    assert!(html.contains("window.gameFullscreen = {"));
+    for method in ["available:", "active:", "toggle()"] {
+        assert!(html.contains(method), "{method}");
+    }
+    assert!(html.contains("audio.suspend()"));
+    assert!(html.contains("navigator.wakeLock.request('screen')"));
+    assert!(html.contains("height: 100dvh"));
+}
+
+#[test]
+fn every_game_page_gets_the_real_wasm_size() {
+    let template = template("game.html");
+    assert!(template.contains("Number('{{WASM_BYTES}}')"));
+    for game in &GAMES {
+        let html = game_page(&template, game, 1_588_411);
+        assert!(!html.contains("{{"), "{}", game.path);
+        assert!(html.contains("Number('1588411')"), "{}", game.path);
+    }
 }
 
 fn game(path: &str) -> &'static Game {

@@ -132,9 +132,16 @@ mod platform {
         source.start()
     }
 
+    /// The page is in a background tab or app (its context is suspended).
+    fn page_hidden() -> bool {
+        web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| document.hidden())
+    }
+
     pub fn play(mut audio: ResMut<Audio>) {
         let queue = audio.take_queue();
-        if queue.is_empty() {
+        if queue.is_empty() || page_hidden() {
             return;
         }
         BUFFERS.with_borrow_mut(|state| {

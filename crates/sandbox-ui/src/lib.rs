@@ -3,16 +3,18 @@
 //! Games draw each frame on a CPU [`Canvas`] (like the pygame versions), which
 //! [`SandboxPlugin`] shows scaled with hard pixel edges and letterboxed to the
 //! window. It also provides [`Pointers`] (mouse and multi-touch in canvas
-//! pixels), the window [`Orientation`], small text saves ([`storage`]), the
-//! shared 8-bit [`widgets`], the [`pixel`]-art toolkit (sprites, palette,
-//! effects, headless screenshots), sound effects ([`audio`], added by the games
-//! that have sound) and removes the web page's loading screen on the first
-//! frame.
+//! pixels), the window [`Orientation`], page and window [`Focus`] (hidden or
+//! unfocused, to pause), small text saves ([`storage`]), the shared 8-bit
+//! [`widgets`], the [`pixel`]-art toolkit (sprites, palette, effects, headless
+//! screenshots), sound effects ([`audio`], added by the games that have
+//! sound), the browser page bridge ([`web`]: fullscreen, loading screen) and
+//! removes the web page's loading screen on the first frame.
 
 pub mod audio;
 pub mod canvas;
 pub mod clock;
 pub mod display;
+pub mod focus;
 pub mod orientation;
 pub mod pixel;
 pub mod pointer;
@@ -24,6 +26,7 @@ pub mod widgets;
 
 pub use canvas::{BLACK, Canvas, Rgb};
 pub use display::PixelCanvas;
+pub use focus::Focus;
 pub use orientation::Orientation;
 pub use pixelfont::Rect;
 pub use pointer::{Pointer, PointerId, Pointers, hover_moved};
@@ -64,7 +67,7 @@ pub fn game_app(title: &str, width: u32, height: u32) -> App {
     app
 }
 
-/// Canvas display, pointers, orientation and the loading-screen hook.
+/// Canvas display, pointers, orientation, focus and the loading-screen hook.
 pub struct SandboxPlugin {
     pub canvas_size: (i32, i32),
     pub scanlines: bool,
@@ -77,7 +80,12 @@ impl Plugin for SandboxPlugin {
             canvas: Canvas::new(width, height),
             scanlines: self.scanlines,
         })
-        .add_plugins((display::plugin, pointer::plugin, orientation::plugin))
+        .add_plugins((
+            display::plugin,
+            pointer::plugin,
+            orientation::plugin,
+            focus::plugin,
+        ))
         .add_systems(Last, hide_loading_once);
     }
 }

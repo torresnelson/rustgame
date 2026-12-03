@@ -581,8 +581,9 @@ crates/skyfire-core  scrolling shooter rules: waves, items, bosses, routes, stat
 crates/trails-core   light-trail duel rules: turns, trails, crashes, boost, rounds, computer rider
 crates/burrow-core   digging rules: boulders, beetles, tunnel pathing, seeded levels, thumbstick
 crates/sfx           8-bit sound effects synthesised in code
-crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation,
-                     saves, 8-bit widgets, pixel-art toolkit, sound playback
+crates/sandbox-ui    shared bevy layer: pixel canvas, pointers, orientation, focus,
+                     saves, 8-bit widgets, pixel-art toolkit, sound playback,
+                     page bridge (fullscreen, loading screen)
 games/*              one bevy app per game
 web/                 page templates (landing page, game page with loading screen),
                      landing screenshots (shots/, refreshed by shots.sh)

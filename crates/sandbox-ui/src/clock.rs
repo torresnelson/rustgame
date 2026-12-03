@@ -21,6 +21,17 @@ pub fn steps_due(carry: &mut f32, delta: f32) -> u32 {
     steps as u32
 }
 
+/// [`steps_due`], but none (and the carry dropped) while `paused`, for
+/// example while the page is hidden ([`crate::focus::Focus::hidden`]), so
+/// the game neither runs in slow motion nor jumps ahead when it returns.
+pub fn steps_due_unless(carry: &mut f32, delta: f32, paused: bool) -> u32 {
+    if paused {
+        *carry = 0.0;
+        return 0;
+    }
+    steps_due(carry, delta)
+}
+
 /// Milliseconds since the Unix epoch.
 pub fn unix_millis() -> u64 {
     #[cfg(target_arch = "wasm32")]
@@ -85,6 +96,22 @@ mod tests {
         // A stalled tab catches up a little, not the whole gap.
         assert_eq!(steps_due(&mut carry, 3.0), MAX_STEPS_PER_FRAME);
         assert_eq!(carry, 0.0);
+    }
+
+    #[test]
+    fn paused_steps_nothing_and_drops_the_carry() {
+        let mut carry = 0.9;
+        assert_eq!(steps_due_unless(&mut carry, 1.0, true), 0);
+        assert_eq!(carry, 0.0);
+        // Not paused, it is `steps_due` exactly, frame by frame.
+        let (mut a, mut b) = (0.0, 0.0);
+        for delta in [0.004, 0.017, 0.03, 0.5, 0.001, 0.0167] {
+            assert_eq!(
+                steps_due_unless(&mut a, delta, false),
+                steps_due(&mut b, delta)
+            );
+            assert_eq!(a, b);
+        }
     }
 
     #[test]
