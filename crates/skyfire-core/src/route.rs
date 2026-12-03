@@ -100,6 +100,17 @@ pub struct Route {
     pub final_boss: BossKind,
 }
 
+/// The first pick of a run teaches before it tests: a patrol and a hard
+/// fight, never a nest (the hard one on the side the draw `pair` put
+/// its first node).
+fn first_fights(pair: [Node; 2]) -> [Node; 2] {
+    if pair[0] == Node::Hard {
+        [Node::Hard, Node::Normal]
+    } else {
+        [Node::Normal, Node::Hard]
+    }
+}
+
 /// Two different nodes from `from`.
 fn two(rng: &mut Rng, from: &[Node]) -> [Node; 2] {
     let a = rng.usize(..from.len());
@@ -108,9 +119,10 @@ fn two(rng: &mut Rng, from: &[Node]) -> [Node; 2] {
 }
 
 impl Route {
-    /// The route for a run: by depth, two different fights (depths 0, 2,
-    /// 4), a fight and a dock (1, 3), or two supply docks before the final
-    /// (5); at least one shop; a derelict only from depth 3 and at most
+    /// The route for a run: by depth, a patrol and a hard fight (depth 0,
+    /// sector 2: no nest yet), two different fights (depths 2 and 4), a
+    /// fight and a dock (1, 3), or two supply docks before the final (5);
+    /// at least one shop; a derelict only from depth 3 and at most
     /// once. Left and right are shuffled. The final's boss kind is drawn
     /// last, so it shifts none of the picks.
     pub fn new(seed: u64) -> Self {
@@ -119,7 +131,9 @@ impl Route {
         let mut derelict = false;
         for (depth, pair) in picks.iter_mut().enumerate() {
             *pair = match depth {
-                0 | 2 | 4 => two(&mut rng, &FIGHTS),
+                // The same draws as any fight pair, so no later pick moves.
+                0 => first_fights(two(&mut rng, &FIGHTS)),
+                2 | 4 => two(&mut rng, &FIGHTS),
                 5 => two(&mut rng, &SUPPLIES),
                 _ => {
                     let fight = FIGHTS[rng.usize(..FIGHTS.len())];

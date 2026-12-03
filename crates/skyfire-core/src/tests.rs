@@ -2796,6 +2796,80 @@ fn every_pair_has_a_fight_where_required_and_a_shop_appears() {
     }
 }
 
+/// The route generator before sector 2 lost its nests (round one's
+/// `Route::new`), to show that no later pick moved.
+fn route_before_round_two(seed: u64) -> Route {
+    use Node::*;
+    let fights = [Normal, Hard, Nest];
+    let docks = [Treasure, Shop, Repair, Derelict];
+    let supplies = [Shop, Repair, Treasure];
+    let two = |rng: &mut fastrand::Rng, from: &[Node]| {
+        let a = rng.usize(..from.len());
+        let b = (a + 1 + rng.usize(..from.len() - 1)) % from.len();
+        [from[a], from[b]]
+    };
+    let mut rng = fastrand::Rng::with_seed(seed ^ route::ROUTE_SALT);
+    let mut picks = [[Normal; 2]; route::PICKS];
+    let mut derelict = false;
+    for (depth, pair) in picks.iter_mut().enumerate() {
+        *pair = match depth {
+            0 | 2 | 4 => two(&mut rng, &fights),
+            5 => two(&mut rng, &supplies),
+            _ => {
+                let fight = fights[rng.usize(..fights.len())];
+                let open = if depth >= 3 && !derelict { 4 } else { 3 };
+                let dock = docks[rng.usize(..open)];
+                derelict |= dock == Derelict;
+                [fight, dock]
+            }
+        };
+    }
+    if !picks.iter().flatten().any(|&n| n == Shop) {
+        let depth = [1, 3, 5][rng.usize(..3)];
+        let slot = if depth == 5 { 0 } else { 1 };
+        picks[depth][slot] = Shop;
+    }
+    for pair in &mut picks {
+        if rng.bool() {
+            pair.swap(0, 1);
+        }
+    }
+    let final_boss = BossKind::ALL[rng.usize(..BossKind::ALL.len())];
+    Route { picks, final_boss }
+}
+
+#[test]
+fn sector_two_is_never_a_nest() {
+    let mut hard_left = 0;
+    for seed in 0..200 {
+        let pair = Route::new(seed).choices(2).unwrap();
+        assert!(
+            pair.contains(&Node::Normal) && pair.contains(&Node::Hard),
+            "seed {seed}: {pair:?}"
+        );
+        hard_left += usize::from(pair[0] == Node::Hard);
+    }
+    // Either side.
+    assert!((60..=140).contains(&hard_left), "{hard_left}");
+}
+
+#[test]
+fn routes_past_sector_two_are_unchanged_on_200_seeds() {
+    let mut changed = 0;
+    for seed in 0..200 {
+        let (new, old) = (Route::new(seed), route_before_round_two(seed));
+        assert_eq!(new.picks[1..], old.picks[1..], "seed {seed}");
+        assert_eq!(new.final_boss, old.final_boss, "seed {seed}");
+        // Sector 2 keeps its side for a patrol or a hard fight drawn.
+        let kept = old.picks[0].iter().all(|n| *n != Node::Nest);
+        if kept {
+            assert_eq!(new.picks[0], old.picks[0], "seed {seed}");
+        }
+        changed += usize::from(!kept);
+    }
+    assert!(changed > 0, "some seeds had a nest at sector 2");
+}
+
 #[test]
 fn every_path_reaches_the_final() {
     for seed in 0..4 {
