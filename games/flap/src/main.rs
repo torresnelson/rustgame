@@ -7,8 +7,8 @@
 //! Space, up, W, or any mouse click flaps; on a touch screen a tap
 //! anywhere flaps (with as many fingers as you like). The bat bobs on the
 //! ready screen until the first flap; enter, or p on the ready screen,
-//! starts without one. P or the pause button pauses and goes on, s turns
-//! the sound on or off, esc quits on the desktop (keeping a new best) and
+//! starts without one. P or the pause button pauses and goes on, m (or s)
+//! or the speaker button turns the sound on or off, esc quits on the desktop (keeping a new best) and
 //! pauses in the browser. A window (or phone) taller than wide gets the
 //! portrait layout, the natural one for this game; `--portrait` opens it.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
@@ -48,7 +48,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
     match code {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
-        KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -173,7 +173,8 @@ mod tests {
         }
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
-        assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound), "the old key");
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);
     }

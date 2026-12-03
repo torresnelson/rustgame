@@ -6,6 +6,7 @@ use arena_core::{Bullet, Spark, Warning};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const LEFT_THUMB: PointerId = PointerId::Touch(1);
 const RIGHT_THUMB: PointerId = PointerId::Touch(2);
@@ -339,6 +340,28 @@ fn the_sound_key_turns_sound_off_and_on() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, LEFT_THUMB, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it holds no stick.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, LEFT_THUMB, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.touches.is_empty());
+        game.handle(Event::Release { id: LEFT_THUMB }, &layout);
+        press(&mut game, &layout, LEFT_THUMB, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn every_sound_the_game_plays_exists_and_is_audible() {
     let sounds = crate::sounds::sounds();
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
@@ -405,6 +428,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let pause = layout.buttons.iter().find(|b| b.action == "pause");
         assert!(pause.unwrap().rect.h >= 44);
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let mut names: Vec<&str> = layout.stat_boxes.iter().map(|&(n, _)| n).collect();
         names.sort_unstable();
         for name in ["LIVES", "MULTI", "SCORE", "WAVE"] {
@@ -597,6 +623,9 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
+        let mut muted = playing();
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         // Every kind, warnings at the gates, pickups and shots.
         let mut busy = playing();
         busy.steps = 1_000;

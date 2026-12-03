@@ -8,6 +8,7 @@ use hoops_core::{
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const ONE: PointerId = PointerId::Touch(1);
 const TWO: PointerId = PointerId::Touch(2);
@@ -451,6 +452,29 @@ fn the_sound_key_turns_sound_off_and_on() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let at = center(layout.sound.rect);
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it works no stick or pad.
+        let mut game = playing();
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert!(game.touches.is_empty());
+        assert!(!game.pass && !game.shoot);
+        game.handle(Event::Release { id: ONE }, &layout);
+        press(&mut game, &layout, ONE, at);
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn every_sound_the_game_plays_exists_and_is_audible() {
     let sounds = crate::sounds::sounds();
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
@@ -504,6 +528,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
         let mut rects = vec![
             layout.pause.rect,
+            layout.sound.rect,
             layout.field_rect(),
             layout.clock,
             layout.shot,
@@ -519,6 +544,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         assert!(layout.pause.rect.h >= 44);
+        let sound = layout.sound.rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let reach = 2 * STICK_RADIUS as i32;
         assert!(layout.stick.w >= reach && layout.stick.h >= reach);
         assert!(center(layout.stick).0 < layout.size.0 / 2);
@@ -679,6 +706,9 @@ fn screenshots() {
             });
         }
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         // A drive and a dunk.
         let rim = hoop_at(1);
         alone_with_ball(&mut game, Vec3::new(rim.x - 60.0, rim.z + 20.0, 0.0));

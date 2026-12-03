@@ -9,6 +9,7 @@ use rally_core::{
     WIDTH as FIELD_W,
 };
 use sandbox_ui::PointerId;
+use sandbox_ui::widgets::{SOUND, sound_button};
 use touch::{Button, button_at};
 
 mod draw;
@@ -98,6 +99,8 @@ pub enum Zone {
     Drive,
     Brake,
     Pause,
+    /// The sound button: mutes or unmutes, drives nothing.
+    Sound,
 }
 
 /// Where things go on screen, for one orientation.
@@ -153,7 +156,8 @@ pub fn landscape() -> Layout {
             ("FUEL", Rect::new(4, 184, 140, 40)),
         ],
         buttons: vec![
-            Button::new("pause", "PAUSE", Rect::new(464, 48, 140, 40)),
+            Button::new("pause", "PAUSE", Rect::new(464, 48, 92, 40)),
+            sound_button(Rect::new(560, 48, 44, 40)),
             Button::new("brake", "BRAKE", Rect::new(4, 232, 140, 96)),
             Button::new("brake", "BRAKE", Rect::new(464, 232, 140, 96)),
         ],
@@ -186,12 +190,13 @@ pub fn portrait() -> Layout {
             ("LIVES", Rect::new(160, 6, 40, 44)),
         ],
         gauges: vec![
-            ("SPEED", Rect::new(4, 392, 122, 40)),
-            ("FUEL", Rect::new(130, 392, 122, 40)),
+            ("SPEED", Rect::new(4, 392, 100, 40)),
+            ("FUEL", Rect::new(108, 392, 100, 40)),
         ],
         buttons: vec![
             Button::new("pause", "II", Rect::new(204, 6, 48, 44)),
             Button::new("brake", "BRAKE", Rect::new(4, 440, 248, 56)),
+            sound_button(Rect::new(212, 392, 40, 40)),
         ],
         steer: (104, 152),
         help: &[],
@@ -204,6 +209,7 @@ pub fn zone_at(layout: &Layout, pos: (i32, i32)) -> Zone {
     match button_at(&layout.buttons, pos) {
         Some("pause") => Zone::Pause,
         Some("brake") => Zone::Brake,
+        Some(SOUND) => Zone::Sound,
         _ => Zone::Drive,
     }
 }
@@ -241,7 +247,7 @@ pub fn touch_controls(layout: &Layout, fingers: &[Finger]) -> Controls {
                 steer += steer_at(layout, finger.pos.0);
             }
             Zone::Brake => controls.brake = true,
-            Zone::Pause => {}
+            Zone::Pause | Zone::Sound => {}
         }
     }
     controls.left = steer < 0;
@@ -366,12 +372,7 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("fuel"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Gas) if self.phase != Phase::Playing => self.go(),
             Event::Key(_) => {}
             Event::Press { id, pos } => {
@@ -381,6 +382,7 @@ impl Game {
                 self.fingers.retain(|f| f.id != id);
                 match zone_at(layout, pos) {
                     Zone::Pause => self.toggle_pause(),
+                    Zone::Sound => self.toggle_sound(),
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => self.fingers.push(Finger {
                         id,
@@ -397,6 +399,14 @@ impl Game {
             Event::Release { id } => self.fingers.retain(|f| f.id != id),
         }
         Outcome::Continue
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("fuel");
+        }
     }
 
     /// Start, go on or play again, whichever fits the screen.

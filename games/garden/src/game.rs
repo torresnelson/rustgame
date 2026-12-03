@@ -9,6 +9,7 @@ use garden_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::PointerId;
+use sandbox_ui::widgets::{SOUND, sound_button};
 use touch::{Button, button_at};
 
 mod draw;
@@ -138,7 +139,10 @@ pub fn landscape() -> Layout {
             ("WAVE", Rect::new(4, 116, 64, 44)),
             ("LIVES", Rect::new(72, 116, 76, 44)),
         ],
-        buttons: vec![Button::new("pause", "PAUSE", Rect::new(460, 64, 136, 44))],
+        buttons: vec![
+            Button::new("pause", "PAUSE", Rect::new(460, 64, 88, 44)),
+            sound_button(Rect::new(552, 64, 44, 44)),
+        ],
         help: &[
             "ARROWS, WASD: MOVE",
             "SPACE: FIRE (HOLD)",
@@ -162,11 +166,14 @@ pub fn portrait() -> Layout {
         field: (8, 60),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 6, 110, 44)),
-            ("WAVE", Rect::new(118, 6, 60, 44)),
-            ("LIVES", Rect::new(182, 6, 66, 44)),
+            ("SCORE", Rect::new(4, 6, 94, 44)),
+            ("WAVE", Rect::new(102, 6, 48, 44)),
+            ("LIVES", Rect::new(154, 6, 50, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(252, 6, 48, 44))],
+        buttons: vec![
+            sound_button(Rect::new(208, 6, 44, 44)),
+            Button::new("pause", "II", Rect::new(256, 6, 44, 44)),
+        ],
         help: &["DRAG TO MOVE, HOLD TO FIRE"],
         help_pos: (152, 433),
     }
@@ -321,12 +328,7 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("chime");
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Fire) => self.fire_queued = true,
             Event::Key(Key::Start) => {}
@@ -353,9 +355,10 @@ impl Game {
             return;
         }
         self.release(id);
-        if button_at(&layout.buttons, pos) == Some("pause") {
-            self.toggle_pause();
-            return;
+        match button_at(&layout.buttons, pos) {
+            Some("pause") => return self.toggle_pause(),
+            Some(SOUND) => return self.toggle_sound(),
+            _ => {}
         }
         if self.phase != Phase::Playing {
             self.go();
@@ -386,6 +389,14 @@ impl Game {
             if let Some(next) = self.drags.first_mut() {
                 next.rebase(shooter);
             }
+        }
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("chime");
         }
     }
 

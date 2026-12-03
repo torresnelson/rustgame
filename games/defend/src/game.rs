@@ -11,7 +11,8 @@ use defend_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, label,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    label, sound_button,
 };
 use sandbox_ui::{Canvas, Rgb};
 use touch::{Button, button_at};
@@ -150,7 +151,10 @@ pub fn landscape() -> Layout {
             ("WAVE", Rect::new(4, 60, 128, 44)),
             ("BEST", Rect::new(468, 8, 128, 44)),
         ],
-        buttons: vec![Button::new("pause", "PAUSE", Rect::new(468, 60, 128, 44))],
+        buttons: vec![
+            Button::new("pause", "PAUSE", Rect::new(468, 60, 80, 44)),
+            sound_button(Rect::new(552, 60, 44, 44)),
+        ],
         help: &[
             "TAP OR CLICK: FIRE",
             "ARROWS: AIM",
@@ -170,11 +174,14 @@ pub fn portrait() -> Layout {
         size: (336, 340),
         field: (8, 64),
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 112, 44)),
-            ("WAVE", Rect::new(120, 8, 64, 44)),
-            ("BEST", Rect::new(188, 8, 88, 44)),
+            ("SCORE", Rect::new(4, 8, 96, 44)),
+            ("WAVE", Rect::new(104, 8, 44, 44)),
+            ("BEST", Rect::new(152, 8, 84, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(280, 8, 52, 44))],
+        buttons: vec![
+            sound_button(Rect::new(240, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(288, 8, 44, 44)),
+        ],
         help: &["TAP WHERE A BLAST SHOULD BURST"],
         help_pos: (8, 318),
     }
@@ -248,23 +255,29 @@ impl Game {
         Outcome::Continue
     }
 
+    /// M or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("resume");
+        }
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("resume"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start) => self.go(),
             Event::Key(Key::Fire) => self.fire(None),
             Event::Key(Key::FireFrom(tower)) => self.fire(Some(tower)),
             Event::Press { pos } => {
-                if button_at(&layout.buttons, pos) == Some("pause") {
+                let button = button_at(&layout.buttons, pos);
+                if button == Some("pause") {
                     self.toggle_pause();
+                } else if button == Some(SOUND) {
+                    self.toggle_sound();
                 } else if self.phase != Phase::Playing {
                     self.go();
                 } else if let Some(point) = layout.to_field(pos) {

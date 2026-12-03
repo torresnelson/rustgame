@@ -10,8 +10,8 @@ use arena_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_button, fill_disc, label, shade,
-    title,
+    DIM, GOLD, GREEN, RED, SOUND, WHITE, center, centered, draw_box, draw_button,
+    draw_sound_button, fill_disc, label, shade, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -185,9 +185,12 @@ pub fn landscape() -> Layout {
             ("LIVES", Rect::new(4, 76, 132, 44)),
             ("BEST", Rect::new(504, 24, 132, 44)),
             ("WAVE", Rect::new(504, 76, 80, 44)),
-            ("MULTI", Rect::new(504, 128, 132, 44)),
+            ("MULTI", Rect::new(504, 128, 80, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(588, 76, 48, 44))],
+        buttons: vec![
+            Button::new("pause", "II", Rect::new(588, 76, 48, 44)),
+            sound_button(Rect::new(588, 128, 48, 44)),
+        ],
         help: &[
             "WASD: MOVE",
             "ARROWS: FIRE",
@@ -210,12 +213,15 @@ pub fn portrait() -> Layout {
         size: (376, 640),
         field: (20, 72),
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 116, 44)),
-            ("WAVE", Rect::new(124, 8, 64, 44)),
-            ("LIVES", Rect::new(192, 8, 60, 44)),
-            ("MULTI", Rect::new(256, 8, 60, 44)),
+            ("SCORE", Rect::new(4, 8, 100, 44)),
+            ("WAVE", Rect::new(108, 8, 52, 44)),
+            ("LIVES", Rect::new(164, 8, 56, 44)),
+            ("MULTI", Rect::new(224, 8, 52, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(320, 8, 52, 44))],
+        buttons: vec![
+            sound_button(Rect::new(280, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(328, 8, 44, 44)),
+        ],
         help: &[],
         help_pos: (0, 0),
         pads: [
@@ -345,16 +351,14 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start) => self.go(),
             Event::Press { id, pos } => {
-                if button_at(&layout.buttons, pos) == Some("pause") {
+                let button = button_at(&layout.buttons, pos);
+                if button == Some("pause") {
                     self.toggle_pause();
+                } else if button == Some(SOUND) {
+                    self.toggle_sound();
                 } else if self.phase != Phase::Playing {
                     // The tap that starts holds nothing.
                     self.go();
@@ -389,6 +393,14 @@ impl Game {
             }
         }
         Outcome::Continue
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
     }
 
     /// Enter, space or a tap: start, go on from a pause, or play again.

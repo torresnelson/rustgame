@@ -10,7 +10,7 @@ use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const THUMB: [PointerId; 4] = [
     PointerId::Touch(1),
@@ -485,6 +485,37 @@ fn events_show_banners() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        let at = center(layout.hud(game.mode()).sound.rect);
+        press(&mut game, &layout, THUMB[0], at);
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        for mode in [Mode::Solo, Mode::Versus] {
+            // In play it works no stick and drops no lantern.
+            let mut game = playing(mode);
+            let at = center(layout.hud(mode).sound.rect);
+            assert_eq!(control_at(&layout, mode, at), None);
+            press(&mut game, &layout, THUMB[0], at);
+            assert!(!game.sound_on);
+            assert!(game.touches.is_empty());
+            assert_eq!(game.bomb_pressed, [false; 2]);
+            game.handle(Event::Release { id: THUMB[0] }, &layout);
+            press(&mut game, &layout, THUMB[0], at);
+            assert!(game.sound_on);
+            assert_eq!(game.take_sounds(), ["pickup"], "the same chime as M");
+            assert_eq!(game.phase, Phase::Playing);
+            // Paused, the tap does not go on.
+            down(&mut game, Key::P);
+            press(&mut game, &layout, THUMB[0], at);
+            assert_eq!((game.phase, game.sound_on), (Phase::Paused, false));
+        }
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing(Mode::Solo);
@@ -562,7 +593,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
         let field = layout.field_rect();
         for mode in [Mode::Solo, Mode::Versus] {
             let hud = layout.hud(mode);
-            let mut rects = vec![field, hud.pause.rect];
+            let mut rects = vec![field, hud.pause.rect, hud.sound.rect];
             rects.extend(hud.boxes.iter().map(|&(_, r)| r));
             rects.extend(&hud.bombs);
             rects.extend(&hud.pads);
@@ -573,6 +604,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
                 }
             }
             assert!(hud.pause.rect.h >= 34, "a thumb-sized pause button");
+            let sound = hud.sound.rect;
+            assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
             let thumbs = if mode == Mode::Solo { 1 } else { 2 };
             assert_eq!(hud.bombs.len(), thumbs);
             for bomb in &hud.bombs {
@@ -835,6 +868,9 @@ fn screenshots() {
         shot(&busy_game, "busy");
         down(&mut busy_game, Key::P);
         shot(&busy_game, "paused");
+        let mut muted = playing(Mode::Solo);
+        down(&mut muted, Key::M);
+        shot(&muted, "muted");
         let mut over = playing(Mode::Solo);
         lose_last_life(&mut over, 4_321);
         run(&mut over, &layout, RESTART_STEPS as u32);
@@ -859,6 +895,9 @@ fn screenshots() {
         run(&mut versus, &layout, 300);
         assert_eq!(versus.phase, Phase::Playing);
         shot(&versus, "versus");
+        down(&mut versus, Key::M);
+        shot(&versus, "versus-muted");
+        down(&mut versus, Key::M);
         versus.blast.stage = Stage::MatchOver { winner: 1 };
         versus.phase = Phase::Over;
         versus.over_step = 0;

@@ -24,7 +24,8 @@ use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette::{self as master, flash, solid};
 use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, dither, frame, hash, logo, ring};
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_button, fill_disc, label, title,
+    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    fill_disc, label, title,
 };
 use sandbox_ui::{BLACK, Canvas, Rgb};
 
@@ -219,6 +220,7 @@ impl Game {
             &Button::new(pause.action, text, pause.rect),
             if paused { GOLD } else { WHITE },
         );
+        draw_sound_button(canvas, &hud.sound, self.sound_on);
         for (p, &rect) in hud.bombs.iter().enumerate() {
             if hud.turned[p] {
                 turned(canvas, rect, |c, r| self.draw_bomb_button(c, r, p));

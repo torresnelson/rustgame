@@ -15,6 +15,7 @@
 
 use crate::backdrop;
 use pixelfont::Rect;
+use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, PLAYER_TOP, SHIP_BOTTOM,
@@ -172,9 +173,10 @@ pub fn landscape() -> Layout {
             ("SCRAP", Rect::new(102, 116, 46, 44)),
         ],
         buttons: vec![
-            Button::new("pause", "PAUSE", Rect::new(412, 64, 144, 44)),
+            Button::new("pause", "PAUSE", Rect::new(460, 64, 96, 44)),
             Button::new("active", "ACTIVE", Rect::new(412, 120, 144, 100)),
             Button::new("bomb", "BOMB", Rect::new(412, 228, 144, 100)),
+            sound_button(Rect::new(412, 64, 44, 44)),
         ],
         help: &[
             "ARROWS, WASD: MOVE",
@@ -201,14 +203,15 @@ pub fn portrait() -> Layout {
         field: (8, 60),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 6, 100, 44)),
-            ("SECTOR", Rect::new(108, 6, 48, 44)),
-            ("LIVES", Rect::new(160, 6, 40, 44)),
+            ("SCORE", Rect::new(4, 6, 70, 44)),
+            ("SECTOR", Rect::new(78, 6, 46, 44)),
+            ("LIVES", Rect::new(128, 6, 36, 44)),
         ],
         buttons: vec![
-            Button::new("pause", "II", Rect::new(204, 6, 48, 44)),
+            Button::new("pause", "II", Rect::new(212, 6, 40, 44)),
             Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
             Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
+            sound_button(Rect::new(168, 6, 40, 44)),
         ],
         help: &[],
         help_pos: (0, 0),
@@ -420,17 +423,20 @@ impl Game {
         self.banner = Some((text, self.steps + BANNER_STEPS));
     }
 
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
             Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
@@ -445,6 +451,7 @@ impl Game {
                 self.drags.retain(|d| d.id != id);
                 match button_at(&layout.buttons, pos) {
                     Some("pause") => self.toggle_pause(),
+                    Some(SOUND) => self.toggle_sound(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
                     _ if self.phase != Phase::Playing => self.go(),

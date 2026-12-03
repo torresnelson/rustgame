@@ -8,7 +8,8 @@ use hopper_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, label, title,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    label, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, SWIPE_DISTANCE, Swipe, button_at, swipe};
@@ -131,7 +132,8 @@ pub fn landscape() -> Layout {
         buttons: vec![
             Button::new("left", "<", Rect::new(8, 212, 82, 140)),
             Button::new("right", ">", Rect::new(96, 212, 82, 140)),
-            Button::new("pause", "PAUSE", Rect::new(462, 8, 170, 40)),
+            Button::new("pause", "PAUSE", Rect::new(462, 8, 126, 40)),
+            sound_button(Rect::new(592, 8, 40, 40)),
             Button::new("up", "UP", Rect::new(462, 212, 170, 68)),
             Button::new("down", "DOWN", Rect::new(462, 284, 170, 68)),
         ],
@@ -157,13 +159,14 @@ pub fn portrait() -> Layout {
         field: (50, 68),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 116, 44)),
-            ("LEVEL", Rect::new(124, 8, 72, 44)),
-            ("LIVES", Rect::new(200, 8, 72, 44)),
+            ("SCORE", Rect::new(4, 8, 100, 44)),
+            ("LEVEL", Rect::new(108, 8, 56, 44)),
+            ("LIVES", Rect::new(168, 8, 92, 44)),
         ],
         timer: Rect::new(50, 340, 260, 10),
         buttons: vec![
-            Button::new("pause", "II", Rect::new(276, 8, 80, 44)),
+            sound_button(Rect::new(264, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(312, 8, 44, 44)),
             Button::new("up", "UP", Rect::new(125, 362, 110, 84)),
             Button::new("left", "<", Rect::new(8, 452, 150, 84)),
             Button::new("right", ">", Rect::new(202, 452, 150, 84)),
@@ -286,12 +289,7 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start) => self.go(),
             Event::Key(Key::Up) => self.hop(Dir::Up),
             Event::Key(Key::Down) => self.hop(Dir::Down),
@@ -304,6 +302,7 @@ impl Game {
                 self.presses.retain(|p| p.id != id);
                 match button_at(&layout.buttons, pos) {
                     Some("pause") => self.toggle_pause(),
+                    Some(SOUND) => self.toggle_sound(),
                     Some(action) => {
                         if let Some(dir) = hop_dir(action) {
                             self.hop(dir);
@@ -337,6 +336,14 @@ impl Game {
             }
         }
         Outcome::Continue
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
     }
 
     /// A tap hops towards it: up, down, left or right of the hopper,

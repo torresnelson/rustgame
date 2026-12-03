@@ -6,7 +6,7 @@
 use blast_core::{Blast, Cell, Dir, Event as BlastEvent, Input, Mode, Sound, TILE, stick};
 use pixelfont::Rect;
 use sandbox_ui::PointerId;
-use sandbox_ui::widgets::contains;
+use sandbox_ui::widgets::{contains, sound_button};
 use touch::Button;
 
 /// Where the best score (alone) is saved.
@@ -117,6 +117,8 @@ pub struct Hud {
     /// ROUND in versus.
     pub boxes: Vec<(&'static str, Rect)>,
     pub pause: Button,
+    /// The speaker: sound off and on, as M does.
+    pub sound: Button,
     /// Each player's BOMB button.
     pub bombs: Vec<Rect>,
     /// Where the MOVE hint is drawn (alone; a stick appears wherever a
@@ -192,7 +194,7 @@ impl Layout {
 
 /// Wide screens: the grid in the middle, panels either side.
 pub fn landscape() -> Layout {
-    let pause = |rect| Button::new("pause", "PAUSE", rect);
+    let pause = |rect| Button::new("pause", "II", rect);
     Layout {
         size: (432, 240),
         field: (96, 24),
@@ -203,9 +205,10 @@ pub fn landscape() -> Layout {
                 ("BEST", Rect::new(4, 64, 88, 34)),
                 ("MINER", Rect::new(4, 104, 88, 40)),
                 ("LEVEL", Rect::new(340, 24, 88, 34)),
-                ("FOES", Rect::new(340, 104, 88, 40)),
+                ("FOES", Rect::new(340, 108, 88, 36)),
             ],
-            pause: pause(Rect::new(340, 64, 88, 34)),
+            pause: pause(Rect::new(340, 62, 42, 40)),
+            sound: sound_button(Rect::new(386, 62, 42, 40)),
             bombs: vec![Rect::new(340, 152, 88, 84)],
             pads: vec![Rect::new(4, 152, 88, 84)],
             turned: [false; 2],
@@ -217,7 +220,8 @@ pub fn landscape() -> Layout {
                 ("ROUND", Rect::new(4, 110, 88, 34)),
                 ("P2", Rect::new(340, 24, 88, 80)),
             ],
-            pause: pause(Rect::new(340, 110, 88, 34)),
+            pause: pause(Rect::new(340, 108, 42, 40)),
+            sound: sound_button(Rect::new(386, 108, 42, 40)),
             bombs: vec![Rect::new(4, 152, 88, 84), Rect::new(340, 152, 88, 84)],
             pads: Vec::new(),
             turned: [false; 2],
@@ -239,10 +243,11 @@ pub fn portrait() -> Layout {
                 ("SCORE", Rect::new(4, 8, 80, 34)),
                 ("BEST", Rect::new(88, 8, 80, 34)),
                 ("LEVEL", Rect::new(172, 8, 80, 34)),
-                ("MINER", Rect::new(4, 52, 124, 40)),
-                ("FOES", Rect::new(132, 52, 60, 40)),
+                ("MINER", Rect::new(4, 52, 100, 40)),
+                ("FOES", Rect::new(108, 52, 52, 40)),
             ],
-            pause: Button::new("pause", "II", Rect::new(196, 52, 56, 40)),
+            sound: sound_button(Rect::new(164, 52, 42, 40)),
+            pause: Button::new("pause", "II", Rect::new(210, 52, 42, 40)),
             bombs: vec![Rect::new(132, 340, 120, 112)],
             pads: vec![Rect::new(4, 340, 120, 112)],
             turned: [false; 2],
@@ -253,21 +258,22 @@ pub fn portrait() -> Layout {
                 ("P2", Rect::new(108, 4, 144, 72)),
                 ("P1", Rect::new(4, 380, 144, 72)),
             ],
-            pause: Button::new("pause", "II", Rect::new(196, 82, 56, 34)),
+            sound: sound_button(Rect::new(160, 80, 44, 40)),
+            pause: Button::new("pause", "II", Rect::new(208, 80, 44, 40)),
             bombs: vec![Rect::new(152, 340, 100, 112), Rect::new(4, 4, 100, 112)],
             pads: Vec::new(),
             turned: [false, true],
-            time_pos: (150, 99),
+            time_pos: (130, 99),
         },
     }
 }
 
-/// The control a finger landing at `pos` works, if any (the pause button
-/// is not one). Alone: the left half is the stick, the right half drops
+/// The control a finger landing at `pos` works, if any (the pause and
+/// sound buttons are not ones). Alone: the left half is the stick, the right half drops
 /// bombs. Versus: the half's owner's BOMB button, or else their stick.
 pub fn control_at(layout: &Layout, mode: Mode, pos: (i32, i32)) -> Option<Control> {
     let hud = layout.hud(mode);
-    if hud.pause.contains(pos) {
+    if hud.pause.contains(pos) || hud.sound.contains(pos) {
         return None;
     }
     match mode {
@@ -467,12 +473,7 @@ impl Game {
             Event::KeyUp(key) => self.held.retain(|&k| k != key),
             Event::KeyDown(Key::Escape) if !self.web => return self.quit(),
             Event::KeyDown(Key::Escape) => self.pause(),
-            Event::KeyDown(Key::M) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("pickup"); // a chime to show it is on
-                }
-            }
+            Event::KeyDown(Key::M) => self.toggle_sound(),
             Event::KeyDown(Key::P) => self.toggle_pause(),
             Event::KeyDown(key) => return self.key(key),
             Event::Press { id, pos } => return self.press(id, pos, layout),
@@ -524,6 +525,10 @@ impl Game {
         if id == PointerId::MouseRight {
             return Outcome::Continue;
         }
+        if layout.hud(self.mode()).sound.contains(pos) {
+            self.toggle_sound();
+            return Outcome::Continue;
+        }
         match self.phase {
             Phase::Ready => {
                 let [solo, versus] = layout.options();
@@ -561,6 +566,14 @@ impl Game {
             Phase::Over => self.after_over(),
         }
         Outcome::Continue
+    }
+
+    /// M or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("pickup");
+        }
     }
 
     /// Start a new game in `mode`, with the start sound.

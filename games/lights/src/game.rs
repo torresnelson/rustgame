@@ -6,7 +6,8 @@ use pixelfont::Rect;
 use sandbox_ui::pixel::palette::{BLACK, GOLD as AMBER, SAND};
 use sandbox_ui::pixel::{Dither, Sprite, dither, fill, logo, outlined, sphere};
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box, draw_button, label,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, contains, draw_box, draw_button,
+    draw_sound_button, label, sound_button,
 };
 use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -114,7 +115,8 @@ pub fn landscape() -> Layout {
         ],
         buttons: vec![
             Button::new("reset", "RESET", Rect::new(358, 256, 112, 36)),
-            Button::new("new", "NEW", Rect::new(358, 300, 112, 40)),
+            Button::new("new", "NEW", Rect::new(358, 300, 64, 40)),
+            sound_button(Rect::new(426, 300, 44, 40)),
         ],
         help: &["TAP: TOGGLE", "ARROWS+SPACE", "TURN ALL OFF"],
         help_pos: (362, 206),
@@ -133,8 +135,9 @@ pub fn portrait() -> Layout {
             Rect::new(244, 56, 104, 44),
         ],
         buttons: vec![
-            Button::new("reset", "RESET", Rect::new(24, 472, 148, 52)),
-            Button::new("new", "NEW", Rect::new(188, 472, 148, 52)),
+            Button::new("reset", "RESET", Rect::new(24, 472, 124, 52)),
+            Button::new("new", "NEW", Rect::new(156, 472, 124, 52)),
+            sound_button(Rect::new(288, 472, 48, 52)),
         ],
         help: &[
             "TAP A LIGHT TO TOGGLE IT",
@@ -227,10 +230,7 @@ impl Game {
                 Outcome::Continue
             }
             Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("deal"); // a chime to show it is on
-                }
+                self.toggle_sound();
                 Outcome::Continue
             }
             Event::Key(Key::Escape) if !self.web => Outcome::Quit,
@@ -243,6 +243,7 @@ impl Game {
                 match button_at(&layout.buttons, pos) {
                     Some("new") => self.new_game(),
                     Some("reset") => self.reset(),
+                    Some(SOUND) => self.toggle_sound(),
                     _ => {
                         let Some((row, column)) = layout.cell_at(pos) else {
                             return Outcome::Continue;
@@ -258,6 +259,14 @@ impl Game {
                 }
                 Outcome::Continue
             }
+        }
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("deal");
         }
     }
 
@@ -341,7 +350,11 @@ impl Game {
             label(canvas, "SOUND OFF", layout.sound_pos, DIM, 1);
         }
         for button in &layout.buttons {
-            draw_button(canvas, button, WHITE);
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+            } else {
+                draw_button(canvas, button, WHITE);
+            }
         }
         self.draw_board(canvas, layout);
         self.draw_message(canvas, layout);

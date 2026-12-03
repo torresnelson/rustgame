@@ -79,6 +79,10 @@ impl Game {
             label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let color = if self.lit(button.action) { GOLD } else { WHITE };
             draw_button(canvas, button, color);
         }

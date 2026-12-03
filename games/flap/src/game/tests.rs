@@ -6,6 +6,7 @@ use flap_core::{DOWN_STEPS, FLAP_SPEED, FLYER_RADIUS, START_GAP, START_Y};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 fn game() -> Game {
     Game::new(false, 11, 5)
@@ -310,6 +311,29 @@ fn the_sound_key_turns_sound_off_and_on() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In flight it does not flap.
+        let mut game = flying();
+        game.take_sounds();
+        game.run.flyer.vy = 0.0;
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.run.flyer.vy, 0.0, "no flap");
+        assert!(game.take_sounds().is_empty());
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["point"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn every_sound_the_game_plays_exists_and_is_audible() {
     let sounds = crate::sounds::sounds();
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
@@ -353,7 +377,15 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        assert_eq!(actions, ["pause"], "everything else is the flap button");
+        let mut sorted = actions.clone();
+        sorted.sort_unstable();
+        assert_eq!(
+            sorted,
+            ["pause", SOUND],
+            "everything else is the flap button"
+        );
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
         let names: Vec<&str> = layout.stat_boxes.iter().map(|s| s.0).collect();
         assert_eq!(names, ["SCORE", "BEST"]);
     }
@@ -442,6 +474,9 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         game.banner = Some(("NEW BEST".to_string(), game.steps + 30));
         shot(&game, "banner");
         game.banner = None;

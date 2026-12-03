@@ -14,8 +14,8 @@ use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette::{self as master, solid};
 use sandbox_ui::pixel::{Burst, Dither, Sprite, banner, dither, fill, frame, hash, logo, outlined};
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, fill_disc, label, shade,
-    title,
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, draw_sound_button, fill_disc,
+    label, shade, title,
 };
 use sandbox_ui::{BLACK, Rgb};
 use std::f32::consts::FRAC_PI_4;
@@ -71,6 +71,7 @@ impl Game {
             ),
             if lit { GOLD } else { WHITE },
         );
+        draw_sound_button(canvas, &layout.sound, self.sound_on);
         self.draw_pads(canvas, layout, turned);
         if layout.portrait && !self.duo && self.phase != Phase::Ready {
             // Alone upright, the top is free for the name.

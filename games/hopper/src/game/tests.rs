@@ -6,7 +6,7 @@ use hopper_core::{GOAL_ROW, Hopper, START_LIVES, START_ROW, START_X};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::RED;
+use sandbox_ui::widgets::{RED, SOUND_MIN};
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -371,9 +371,11 @@ fn layouts_fit_the_canvas_without_overlaps() {
         for action in ["up", "down", "left", "right", "pause"] {
             assert!(actions.contains(&action), "no {action} button");
         }
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
         // Thumb-sized hop buttons.
         for button in &layout.buttons {
-            if button.action != "pause" {
+            if button.action != "pause" && button.action != SOUND {
                 assert!(button.rect.w >= 80 && button.rect.h >= 68, "{button:?}");
             }
         }
@@ -515,6 +517,29 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it does not hop.
+        let mut game = playing();
+        let hopper = game.field.hopper;
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.take_sounds().is_empty(), "no hop sound");
+        tap(&mut game, &layout, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        game.step();
+        assert_eq!(game.field.hopper, hopper, "no hop");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -553,6 +578,9 @@ fn screenshots() {
         game.field.slots[1] = true;
         game.field.slots[3] = true;
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         key(&mut game, Key::Up);
         game.step();
         shot(&game, "hop");

@@ -8,7 +8,8 @@ use flap_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, label, title,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    label, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, Rgb};
 use touch::{Button, button_at};
@@ -114,14 +115,17 @@ pub fn landscape() -> Layout {
             ("SCORE", Rect::new(16, 80, 164, 44)),
             ("BEST", Rect::new(16, 140, 164, 44)),
         ],
-        buttons: vec![Button::new("pause", "PAUSE", Rect::new(460, 20, 164, 44))],
+        buttons: vec![
+            Button::new("pause", "PAUSE", Rect::new(460, 20, 116, 44)),
+            sound_button(Rect::new(580, 20, 44, 44)),
+        ],
         help: &[
             "SPACE, UP, W,",
             "CLICK OR TAP:",
             "FLAP",
             "",
             "P: PAUSE",
-            "S: SOUND ON/OFF",
+            "M: SOUND ON/OFF",
             "",
             "FLY BETWEEN THE",
             "COLUMNS. DO NOT",
@@ -141,10 +145,13 @@ pub fn portrait() -> Layout {
         field: (8, 68),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 120, 44)),
-            ("BEST", Rect::new(128, 8, 72, 44)),
+            ("SCORE", Rect::new(4, 8, 84, 44)),
+            ("BEST", Rect::new(92, 8, 64, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(204, 8, 48, 44))],
+        buttons: vec![
+            sound_button(Rect::new(160, 8, 44, 44)),
+            Button::new("pause", "II", Rect::new(208, 8, 44, 44)),
+        ],
         help: &[],
         help_pos: (0, 0),
     }
@@ -249,23 +256,29 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("point"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start) => self.go(),
             Event::Key(Key::Flap) => self.flap(),
             Event::Press { pos } => {
-                if button_at(&layout.buttons, pos) == Some("pause") {
+                let button = button_at(&layout.buttons, pos);
+                if button == Some("pause") {
                     self.toggle_pause();
+                } else if button == Some(SOUND) {
+                    self.toggle_sound();
                 } else {
                     self.flap();
                 }
             }
         }
         Outcome::Continue
+    }
+
+    /// M, S or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("point");
+        }
     }
 
     /// Space, a click or a tap: flap, starting from the ready screen; go

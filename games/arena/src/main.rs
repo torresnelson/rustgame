@@ -11,7 +11,8 @@
 //! a new best) and pauses in the browser. On a touch screen two virtual
 //! thumbsticks appear where the thumbs land: one in the left half walks,
 //! one in the right half aims and fires, both at once; each finger keeps
-//! the half it landed in. A window (or phone) taller than wide gets the
+//! the half it landed in; the speaker button by the pause button turns
+//! the sound off and on. A window (or phone) taller than wide gets the
 //! portrait layout, with the arena on top and room for the thumbs under
 //! it; `--portrait` opens one. The game runs at 60 steps per second
 //! whatever the screen's frame rate. The best score is kept in the

@@ -16,7 +16,10 @@ use sandbox_ui::pixel::banner::{opening, plate};
 use sandbox_ui::pixel::blast::{Burst, FIRE};
 use sandbox_ui::pixel::palette::{self as master, solid};
 use sandbox_ui::pixel::{Dither, Look, Palette, Sprite, dither, fill, frame, hash, logo};
-use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, centered, draw_box, draw_button, label, title};
+use sandbox_ui::widgets::{
+    DIM, GOLD, GREEN, WHITE, centered, draw_box, draw_button, draw_sound_button, label,
+    sound_button, title,
+};
 use sandbox_ui::{BLACK, Rgb};
 use trails_core::{BOOST_FULL, BOOST_MIN, CELL, Cell, Direction, PLAYERS, Rider, WIN_ROUNDS};
 
@@ -276,7 +279,11 @@ impl Game {
                 self.draw_meter(canvas, layout.meters[player], player, true);
             }
             for button in &layout.buttons {
-                draw_button(canvas, &self.pause_button(button), WHITE);
+                if button.action == SOUND {
+                    draw_sound_button(canvas, button, self.sound_on);
+                } else {
+                    draw_button(canvas, &self.pause_button(button), WHITE);
+                }
             }
             return;
         };
@@ -311,6 +318,9 @@ impl Game {
         self.draw_meter(canvas, bar, player, false);
         let pause = Button::new("pause", "II", STRIP_PAUSE);
         draw_button(canvas, &self.pause_button(&pause), WHITE);
+        if player == 0 {
+            draw_sound_button(canvas, &sound_button(STRIP_SOUND), self.sound_on);
+        }
         let under = |r: Rect| r.x + r.w / 2;
         let y = meter.y + meter.h + 14;
         if self.duel.is_human(player) {

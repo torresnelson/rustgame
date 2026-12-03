@@ -8,7 +8,7 @@ use pitch_core::{Phase as GamePhase, pitch::BAT_HOME};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 
 mod menus;
 
@@ -314,6 +314,36 @@ fn half_innings_show_banners_and_play_their_sound() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let at = center(layout.sound.rect);
+        // On the ready screen the tap mutes without starting a game.
+        let mut ready = game();
+        press(&mut ready, &layout, ONE, at);
+        assert!(!ready.sound_on);
+        assert_eq!(ready.phase, Phase::Ready);
+        // In play it presses no button and holds no stick.
+        let mut play = playing();
+        press(&mut play, &layout, ONE, at);
+        assert!(!play.sound_on);
+        assert!(play.touches.is_empty());
+        assert_eq!(play.press, (false, false));
+        play.handle(Event::Release { id: ONE }, &layout);
+        press(&mut play, &layout, ONE, at);
+        assert!(play.sound_on);
+        assert_eq!(play.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(play.phase, Phase::Playing);
+        // On a menu screen too.
+        let mut teams = game();
+        key(&mut teams, Key::Teams);
+        assert_eq!(teams.phase, Phase::Teams);
+        press(&mut teams, &layout, ONE, at);
+        assert!(!teams.sound_on);
+        assert_eq!(teams.phase, Phase::Teams);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -375,6 +405,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
             layout.status,
             layout.pause.rect,
             layout.sub.rect,
+            layout.sound.rect,
             layout.stick,
             layout.a,
             layout.b,
@@ -387,6 +418,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         assert_eq!((layout.view.w, layout.view.h), VIEW);
         assert!(layout.pause.rect.h >= 44 && layout.sub.rect.h >= 44);
+        let sound = &layout.sound;
+        assert_eq!(sound.action, SOUND);
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
         let reach = 2 * STICK_RADIUS as i32;
         assert!(layout.stick.w >= reach && layout.stick.h >= reach);
         for pad in [layout.a, layout.b] {
@@ -570,6 +604,9 @@ fn screenshots() {
         key(&mut game, Key::Enter);
         game.step(NO_KEYS);
         shot(&game, "batting");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         let plan = game.ballgame.cpu.pitch.unwrap();
         for _ in 0..plan.wait + 14 {
             game.step(NO_KEYS);

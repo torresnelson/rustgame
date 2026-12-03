@@ -10,7 +10,8 @@ use dive_core::{
 };
 use pixelfont::Rect;
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, contains, draw_box, draw_button, label,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, contains, draw_box, draw_button,
+    draw_sound_button, label, sound_button,
 };
 use sandbox_ui::{Canvas, PointerId, Rgb};
 use touch::{Button, button_at};
@@ -150,13 +151,16 @@ pub fn landscape() -> Layout {
             ("STAGE", Rect::new(8, 119, 86, 44)),
             ("LIVES", Rect::new(102, 119, 86, 44)),
         ],
-        buttons: vec![Button::new("pause", "PAUSE", Rect::new(532, 371, 180, 44))],
+        buttons: vec![
+            Button::new("pause", "PAUSE", Rect::new(532, 371, 132, 44)),
+            sound_button(Rect::new(668, 371, 44, 44)),
+        ],
         help: &[
             "LEFT, RIGHT OR A, D:",
             "  MOVE",
             "SPACE OR UP: FIRE",
             "P: PAUSE",
-            "S: SOUND ON/OFF",
+            "M OR S: SOUND ON/OFF",
             "ENTER: START",
             "",
             "TOUCH: DRAG LOW ON",
@@ -180,9 +184,12 @@ pub fn portrait() -> Layout {
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 6, 110, 44)),
             ("STAGE", Rect::new(118, 6, 60, 44)),
-            ("LIVES", Rect::new(182, 6, 60, 44)),
+            ("LIVES", Rect::new(182, 6, 54, 44)),
         ],
-        buttons: vec![Button::new("pause", "II", Rect::new(246, 6, 86, 44))],
+        buttons: vec![
+            sound_button(Rect::new(240, 6, 44, 44)),
+            Button::new("pause", "II", Rect::new(288, 6, 44, 44)),
+        ],
         help: &[],
         help_pos: (0, 0),
     }
@@ -300,24 +307,30 @@ impl Game {
         }
     }
 
+    /// M, S or the speaker button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("chime");
+        }
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("chime");
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Fire) => self.fire_queued = true,
             Event::Key(_) => {}
             Event::Press { id, pos } => {
                 self.steering.retain(|s| s.id != id);
-                if button_at(&layout.buttons, pos) == Some("pause") {
+                let button = button_at(&layout.buttons, pos);
+                if button == Some("pause") {
                     self.toggle_pause();
+                } else if button == Some(SOUND) {
+                    self.toggle_sound();
                 } else if self.phase != Phase::Playing {
                     self.go();
                 } else if contains(layout.steer, pos) {

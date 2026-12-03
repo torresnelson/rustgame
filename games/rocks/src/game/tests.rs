@@ -5,6 +5,7 @@ use crate::palette;
 use rocks_core::{RESPAWN_STEPS, SHIP_NOSE, Shot, Spark, WAVE_DELAY};
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -325,6 +326,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
         assert!(actions.contains(&"pause"));
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         for action in CONTROLS {
             let button = layout.buttons.iter().find(|b| b.action == action);
             let rect = button.expect(action).rect;
@@ -525,6 +529,28 @@ fn firing_thrusting_and_losing_make_their_sounds() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it neither fires nor holds a control.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.presses.is_empty());
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -583,6 +609,9 @@ fn screenshots() {
             ship.shield = 0;
         }
         shot(&game, "playing");
+        let mut muted = playing();
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         game.banner = Some(("WAVE 2".to_string(), game.steps + BANNER_STEPS - 20));
         shot(&game, "banner");
         game.banner = None;

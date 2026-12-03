@@ -6,6 +6,7 @@ use runner_core::{BLOCKS, DOWN_STEPS, Obstacle};
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
+use sandbox_ui::widgets::SOUND_MIN;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -349,12 +350,15 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        for action in ["jump", "duck", "pause"] {
+        for action in ["jump", "duck", "pause", SOUND] {
             assert!(actions.contains(&action), "no {action} button");
         }
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         // Thumb-sized controls.
         for button in &layout.buttons {
-            if button.action != "pause" {
+            if !["pause", SOUND].contains(&button.action) {
                 assert!(button.rect.w >= 60 && button.rect.h >= 120, "{button:?}");
             }
         }
@@ -492,6 +496,29 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a run.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it neither jumps nor holds a control.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.presses.is_empty());
+        assert!(game.take_sounds().is_empty(), "no jump sound");
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["gem"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -532,6 +559,9 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
+        let mut muted = playing();
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         // A staged scene: a block, a gap, a flyer and gems ahead.
         let mut scene = playing();
         let x = scene.run.runner.x;

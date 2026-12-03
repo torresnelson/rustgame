@@ -6,6 +6,7 @@
 
 use crate::fingers::{Fingers, board_way, owner};
 use pixelfont::Rect;
+use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{Canvas, PointerId};
 use touch::{Button, Swipe, button_at};
 use trails_core::{COLUMNS, Duel, Level, ROWS, Sound, Status};
@@ -143,6 +144,10 @@ const STRIP_H: i32 = 112;
 const STRIP_SCORE: Rect = Rect::new(16, 8, 136, 44);
 const STRIP_METER: Rect = Rect::new(208, 8, 136, 44);
 const STRIP_PAUSE: Rect = Rect::new(160, 34, 40, 44);
+/// Player one's strip only (never turned) has the sound button, beside
+/// pause, its score box narrower to make room.
+const STRIP_SOUND: Rect = Rect::new(116, 34, 40, 44);
+const STRIP_SCORE_ONE: Rect = Rect::new(16, 8, 96, 44);
 
 pub fn landscape() -> Layout {
     let cell = 10;
@@ -154,7 +159,10 @@ pub fn landscape() -> Layout {
         scores: [Rect::new(40, 4, 130, 40), Rect::new(310, 4, 130, 40)],
         meters: [Rect::new(10, 52, 18, 300), Rect::new(452, 52, 18, 300)],
         strips: None,
-        buttons: vec![Button::new("pause", "PAUSE", Rect::new(190, 8, 100, 36))],
+        buttons: vec![
+            Button::new("pause", "PAUSE", Rect::new(180, 6, 72, 40)),
+            sound_button(Rect::new(256, 6, 44, 40)),
+        ],
     }
 }
 
@@ -163,21 +171,19 @@ pub fn portrait() -> Layout {
     let size = (360, 640);
     let bottom = Rect::new(0, size.1 - STRIP_H, size.0, STRIP_H);
     let top = Rect::new(0, 0, size.0, STRIP_H);
-    let pause = |strip: Rect| {
-        let r = STRIP_PAUSE;
-        Rect::new(strip.x + r.x, strip.y + r.y, r.w, r.h)
-    };
+    let place = |strip: Rect, r: Rect| Rect::new(strip.x + r.x, strip.y + r.y, r.w, r.h);
     Layout {
         size,
         cell,
         board: Rect::new(30, 120, ROWS * cell, COLUMNS * cell),
         portrait: true,
-        scores: [STRIP_SCORE; 2],
+        scores: [STRIP_SCORE_ONE, STRIP_SCORE],
         meters: [STRIP_METER; 2],
         strips: Some([bottom, top]),
         buttons: vec![
-            Button::new("pause", "II", pause(bottom)),
-            Button::new("pause", "II", pause(top)),
+            Button::new("pause", "II", place(bottom, STRIP_PAUSE)),
+            Button::new("pause", "II", place(top, STRIP_PAUSE)),
+            sound_button(place(bottom, STRIP_SOUND)),
         ],
     }
 }
@@ -381,12 +387,7 @@ impl Game {
                 Phase::Ready => {}
             },
             Key::Pause => self.toggle_pause(),
-            Key::Sound => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("resume"); // a blip to show it is on
-                }
-            }
+            Key::Sound => self.toggle_sound(),
             Key::Start | Key::Space => self.go(),
             _ if self.phase == Phase::Ready => match arrows(key) {
                 Some(Swipe::Up) => self.pick((self.menu + MODES.len() - 1) % MODES.len()),
@@ -409,6 +410,10 @@ impl Game {
     /// A finger or mouse button went down.
     fn press(&mut self, id: PointerId, pos: (i32, i32), layout: &Layout) {
         let button = button_at(&layout.buttons, pos);
+        if button == Some(SOUND) {
+            self.toggle_sound();
+            return;
+        }
         match self.phase {
             Phase::Ready => {
                 if let Some(index) = (0..MODES.len()).find(|&i| contains(layout.mode_rect(i), pos))
@@ -435,6 +440,14 @@ impl Game {
                     self.go();
                 }
             }
+        }
+    }
+
+    /// M or the sound button: sound off, or back on with a blip.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("resume");
         }
     }
 

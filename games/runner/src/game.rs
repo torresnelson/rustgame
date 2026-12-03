@@ -9,7 +9,8 @@ use runner_core::{
     PX_PER_METRE, Run, STAND_H, Sound, State, WIDTH as FIELD_W,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_button, label, title,
+    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
+    label, sound_button, title,
 };
 use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
 use touch::{Button, SWIPE_DISTANCE, button_at};
@@ -136,7 +137,8 @@ pub fn landscape() -> Layout {
         readouts: readouts(140, 228, 112, 124),
         buttons: vec![
             Button::new("duck", "DUCK", Rect::new(4, 220, 128, 132)),
-            Button::new("pause", "PAUSE", Rect::new(508, 8, 128, 40)),
+            sound_button(Rect::new(508, 8, 44, 40)),
+            Button::new("pause", "PAUSE", Rect::new(556, 8, 80, 40)),
             Button::new("jump", "JUMP", Rect::new(508, 220, 128, 132)),
         ],
         help: &[
@@ -163,11 +165,12 @@ pub fn portrait() -> Layout {
         field: (8, 68),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 140, 44)),
-            ("BEST", Rect::new(148, 8, 140, 44)),
+            ("SCORE", Rect::new(4, 8, 116, 44)),
+            ("BEST", Rect::new(124, 8, 116, 44)),
         ],
         readouts: readouts(8, 284, 116, 122),
         buttons: vec![
+            sound_button(Rect::new(244, 8, 44, 44)),
             Button::new("pause", "II", Rect::new(292, 8, 80, 44)),
             Button::new("jump", "JUMP", Rect::new(4, 336, 368, 136)),
             Button::new("duck", "DUCK", Rect::new(4, 480, 368, 136)),
@@ -280,12 +283,7 @@ impl Game {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("gem"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(Key::Start | Key::Jump) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Jump) => self.run.press_jump(),
             Event::Key(_) => {}
@@ -294,6 +292,10 @@ impl Game {
                 let button = button_at(&layout.buttons, pos);
                 if button == Some("pause") {
                     self.toggle_pause();
+                    return Outcome::Continue;
+                }
+                if button == Some(SOUND) {
+                    self.toggle_sound();
                     return Outcome::Continue;
                 }
                 if self.phase != Phase::Playing {
@@ -316,6 +318,14 @@ impl Game {
             Event::Release { id } => self.presses.retain(|p| p.id != id),
         }
         Outcome::Continue
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("gem");
+        }
     }
 
     /// A held press that moved [`SWIPE_DISTANCE`] down turns into a duck;

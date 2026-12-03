@@ -9,7 +9,7 @@ use kick_core::{
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const ONE: PointerId = PointerId::Touch(1);
 const TWO: PointerId = PointerId::Touch(2);
@@ -402,6 +402,29 @@ fn the_camera_follows_the_ball_and_the_view_stays_on_the_pitch() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let at = center(layout.sound.rect);
+        // On the ready screen the tap mutes without starting a match.
+        let mut game = game();
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it works no stick or pad.
+        let mut game = playing();
+        press(&mut game, &layout, ONE, at);
+        assert!(!game.sound_on);
+        assert!(game.touches.is_empty());
+        assert!(!game.pass && !game.shoot_tap);
+        game.handle(Event::Release { id: ONE }, &layout);
+        press(&mut game, &layout, ONE, at);
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -464,6 +487,7 @@ fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
         let mut rects = vec![
             layout.pause.rect,
+            layout.sound.rect,
             layout.view,
             layout.stick,
             layout.pass,
@@ -477,6 +501,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
             }
         }
         assert!(layout.pause.rect.h >= 44);
+        let sound = layout.sound.rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let reach = 2 * STICK_RADIUS as i32;
         assert!(layout.stick.w >= reach && layout.stick.h >= reach);
         assert!(center(layout.stick).0 < layout.size.0 / 2);
@@ -663,6 +689,9 @@ fn screenshots() {
             game.step(keys);
         }
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         // A charged shot with thumbs on the pads.
         let mut charge = playing();
         let s = center(layout.stick);

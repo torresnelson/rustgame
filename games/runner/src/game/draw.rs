@@ -69,6 +69,10 @@ impl Game {
         }
         let held = self.controls(Controls::default());
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             let on = match button.action {
                 "jump" => held.jump,
                 "duck" => held.duck,

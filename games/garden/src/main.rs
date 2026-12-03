@@ -16,7 +16,8 @@
 //! Arrows or WASD move the bot inside the patch, space fires (hold it for
 //! auto-fire); the mouse moves the bot towards the cursor within the patch
 //! and its left button fires. Enter (or space) starts, p pauses and goes on
-//! (and starts from the ready screen), m turns the sound on or off, esc
+//! (and starts from the ready screen), m or the speaker button turns the
+//! sound on or off, esc
 //! quits on the desktop (keeping a new best) and pauses in the browser. On
 //! a touch screen drag anywhere: the bot moves by the finger's motion (it
 //! does not jump to the finger) and fires while a finger is down; a second

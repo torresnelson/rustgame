@@ -4,10 +4,11 @@
 //! rougher ground; three craft a game.
 //!
 //! Left/A and right/D turn the craft, up/W/space fires the engine; enter
-//! starts, p pauses, s turns the sound on or off, esc quits on the desktop
-//! (keeping a new best) and pauses in the browser. On a touch screen hold
-//! the `<` and `>` buttons to turn and THRUST to fire, with as many fingers
-//! as needed at once; the mouse works the same buttons. A window (or phone)
+//! starts, p pauses, m (or s) turns the sound on or off, esc quits on the
+//! desktop (keeping a new best) and pauses in the browser. On a touch
+//! screen hold the `<` and `>` buttons to turn and THRUST to fire, with as
+//! many fingers as needed at once, and tap the speaker button beside pause
+//! to mute; the mouse works the same buttons. A window (or phone)
 //! taller than wide gets the portrait layout, buttons under the field;
 //! `--portrait` opens one. The readouts under the field (speeds, tilt,
 //! fuel, altitude) turn green when safe. The game runs at 60 steps per
@@ -57,7 +58,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
     match code {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
-        KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -198,6 +199,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);
     }

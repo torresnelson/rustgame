@@ -17,7 +17,9 @@ use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{
     Burst, Dither, Look, Sprite, banner, dither, fill, frame, hash, logo, outlined,
 };
-use sandbox_ui::widgets::{DIM, GOLD, GREEN, WHITE, center, centered, draw_box, label};
+use sandbox_ui::widgets::{
+    DIM, GOLD, GREEN, WHITE, center, centered, draw_box, draw_sound_button, label,
+};
 use sandbox_ui::{Canvas, Rgb};
 
 /// A banner's band grows to the field's width over this many steps.
@@ -96,6 +98,10 @@ impl Game {
             }
         }
         for button in &layout.buttons {
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+                continue;
+            }
             draw_box(canvas, button.rect, None);
             let text = match (self.phase, button.label) {
                 (Phase::Paused, "II") => ">",

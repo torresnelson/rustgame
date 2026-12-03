@@ -26,7 +26,9 @@ use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, ring};
-use sandbox_ui::widgets::{DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, label, title};
+use sandbox_ui::widgets::{
+    DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label, title,
+};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, BossKind, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
@@ -266,7 +268,14 @@ impl Game {
                     continue;
                 }
             };
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
+            // A score too wide for a narrow box drops to the small font.
+            let value = value.to_string();
+            let scale = if pixelfont::text_size(&value, 2).0 > rect.w - 8 {
+                1
+            } else {
+                2
+            };
+            centered(canvas, &value, (x, y + 2), WHITE, scale);
         }
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
@@ -278,7 +287,11 @@ impl Game {
             }
         }
         for button in &layout.buttons {
-            self.draw_button(canvas, button);
+            if button.action == SOUND {
+                draw_sound_button(canvas, button, self.sound_on);
+            } else {
+                self.draw_button(canvas, button);
+            }
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);

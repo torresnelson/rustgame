@@ -12,8 +12,8 @@
 //! Keys: the arrows or WASD run, X or K (or space) shoots, jumps and
 //! blocks (hold, let go at the top), Z or J passes or steals, shift, C or
 //! L is turbo. Enter or space starts and goes on, P pauses and goes on, q
-//! goes back to the ready screen from a pause, m turns the sound on or
-//! off, esc quits on the desktop (keeping a new best) and pauses in the
+//! goes back to the ready screen from a pause, m or the speaker button
+//! turns the sound on or off, esc quits on the desktop (keeping a new best) and pauses in the
 //! browser. On a touch screen the left half is a virtual stick that
 //! appears where the thumb lands, the right half has the PASS, SHOOT and
 //! TURBO pads; several fingers at once, each keeping the job it landed

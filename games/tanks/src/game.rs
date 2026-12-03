@@ -8,7 +8,7 @@
 //! it lands on their FIRE pad, and keeps that job wherever it slides.
 
 use pixelfont::Rect;
-use sandbox_ui::widgets::contains;
+use sandbox_ui::widgets::{contains, sound_button};
 use sandbox_ui::{Canvas, PointerId};
 use tanks_core::cpu::{Cpu, Level};
 use tanks_core::{
@@ -140,6 +140,8 @@ pub struct Layout {
     /// The ROUND box, and the box naming the level or TWO PLAYERS.
     pub info: [Rect; 2],
     pub pause: Button,
+    /// The speaker button beside pause (see `sandbox_ui::widgets`).
+    pub sound: Button,
     /// Where each player's thumbstick hint is drawn (a thumb may land
     /// anywhere in that player's part of the screen).
     pub sticks: [Rect; 2],
@@ -226,8 +228,9 @@ pub fn landscape() -> Layout {
         field: (141, 54),
         portrait: false,
         boxes: [Rect::new(4, 8, 132, 44), Rect::new(504, 8, 132, 44)],
-        info: [Rect::new(184, 8, 104, 40), Rect::new(352, 8, 104, 40)],
-        pause: Button::new("pause", "II", Rect::new(298, 6, 44, 44)),
+        info: [Rect::new(160, 8, 104, 40), Rect::new(376, 8, 104, 40)],
+        pause: Button::new("pause", "II", Rect::new(272, 6, 44, 44)),
+        sound: sound_button(Rect::new(324, 6, 44, 44)),
         sticks: [Rect::new(4, 60, 132, 150), Rect::new(504, 60, 132, 150)],
         fires: [Rect::new(4, 218, 132, 114), Rect::new(504, 218, 132, 114)],
         solo_fire: Rect::new(504, 218, 132, 114),
@@ -241,9 +244,10 @@ pub fn portrait() -> Layout {
         size: (376, 640),
         field: (9, 205),
         portrait: true,
-        boxes: [Rect::new(9, 443, 116, 44), Rect::new(251, 153, 116, 44)],
+        boxes: [Rect::new(9, 443, 105, 44), Rect::new(251, 153, 116, 44)],
         info: [Rect::new(251, 443, 116, 44), Rect::new(9, 153, 116, 44)],
         pause: Button::new("pause", "II", Rect::new(166, 443, 44, 44)),
+        sound: sound_button(Rect::new(118, 443, 44, 44)),
         sticks: [Rect::new(9, 495, 220, 141), Rect::new(147, 4, 220, 141)],
         fires: [Rect::new(237, 495, 130, 141), Rect::new(9, 4, 130, 141)],
         solo_fire: Rect::new(237, 495, 130, 141),
@@ -454,12 +458,7 @@ impl Game {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
-            Event::Key(Key::Sound) => {
-                self.sound_on = !self.sound_on;
-                if self.sound_on {
-                    self.sounds.push("start"); // a chime to show it is on
-                }
-            }
+            Event::Key(Key::Sound) => self.toggle_sound(),
             Event::Key(key) => return self.key(key),
             Event::Press { id, pos } => return self.press(id, pos, layout),
             Event::Move { id, pos } => {
@@ -470,6 +469,14 @@ impl Game {
             Event::Release { id } => self.touches.retain(|t| t.id != id),
         }
         Outcome::Continue
+    }
+
+    /// M or the sound button: sound off, or back on with a chime.
+    fn toggle_sound(&mut self) {
+        self.sound_on = !self.sound_on;
+        if self.sound_on {
+            self.sounds.push("start");
+        }
     }
 
     fn key(&mut self, key: Key) -> Outcome {
@@ -494,6 +501,10 @@ impl Game {
     fn press(&mut self, id: PointerId, pos: (i32, i32), layout: &Layout) -> Outcome {
         if layout.pause.contains(pos) {
             self.toggle_pause();
+            return Outcome::Continue;
+        }
+        if layout.sound.contains(pos) {
+            self.toggle_sound();
             return Outcome::Continue;
         }
         match self.phase {

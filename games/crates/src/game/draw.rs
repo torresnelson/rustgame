@@ -18,7 +18,7 @@ use sandbox_ui::pixel::paint::clip;
 use sandbox_ui::pixel::palette::{self as master, solid};
 use sandbox_ui::pixel::{Dither, Look, Palette, Sprite, dither, fill, frame, hash, logo};
 use sandbox_ui::widgets::{
-    DIM, GOLD, GREY, RED, WHITE, center, centered, draw_box, draw_button, label,
+    DIM, GOLD, GREY, WHITE, center, centered, draw_box, draw_button, draw_sound_button, label,
 };
 use sandbox_ui::{BLACK, Canvas};
 
@@ -94,9 +94,7 @@ impl Game {
             Screen::Play => self.draw_play(canvas, layout),
             Screen::Levels { selected } => self.draw_levels(canvas, layout, selected),
         }
-        if !self.sound_on {
-            centered(canvas, "SOUND OFF", layout.sound_pos, RED, 1);
-        }
+        draw_sound_button(canvas, &layout.sound, self.sound_on);
     }
 
     fn draw_play(&self, canvas: &mut Canvas, layout: &Layout) {

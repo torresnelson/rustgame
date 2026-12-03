@@ -10,7 +10,7 @@ use garden_core::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::sprite::Sprite;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const FINGER: PointerId = PointerId::Touch(1);
 const SECOND: PointerId = PointerId::Touch(2);
@@ -322,6 +322,29 @@ fn the_sound_key_turns_sound_off_and_on() {
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
 }
 
+#[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it neither drags the bot nor fires.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.drags.is_empty());
+        assert!(!game.fire_queued);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["chime"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
 fn inside(rect: Rect, size: (i32, i32)) -> bool {
     rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= size.0 && rect.y + rect.h <= size.1
 }
@@ -348,6 +371,8 @@ fn layouts_fit_the_canvas_without_overlaps() {
             button_at(&layout.buttons, button(&layout, "pause")),
             Some("pause")
         );
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
+        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
     }
     // Upright is taller than wide, sideways wider than tall.
     assert!(portrait().size.1 > portrait().size.0);
@@ -704,6 +729,9 @@ fn screenshots() {
         shot(&game, "banner");
         busy(&mut game);
         shot(&game, "playing");
+        key(&mut game, Key::Sound);
+        shot(&game, "muted");
+        key(&mut game, Key::Sound);
         key(&mut game, Key::Pause);
         shot(&game, "paused");
         key(&mut game, Key::Pause);

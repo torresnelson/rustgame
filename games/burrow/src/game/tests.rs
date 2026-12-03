@@ -9,7 +9,7 @@ use burrow_core::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Sprite;
 use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::widgets::center;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const LEFT_THUMB: PointerId = PointerId::Touch(1);
 const RIGHT_THUMB: PointerId = PointerId::Touch(2);
@@ -289,6 +289,28 @@ fn a_cleared_level_shows_banners_and_the_next_level() {
 }
 
 #[test]
+fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        // On the ready screen the tap mutes without starting a game.
+        let mut game = game();
+        press(&mut game, &layout, RIGHT_THUMB, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert_eq!(game.phase, Phase::Ready);
+        // In play it holds no stick and fires nothing.
+        let mut game = playing();
+        game.take_sounds();
+        press(&mut game, &layout, RIGHT_THUMB, button(&layout, SOUND));
+        assert!(!game.sound_on);
+        assert!(game.thumbs.stick().is_none() && !game.thumbs.fire());
+        game.handle(Event::Release { id: RIGHT_THUMB }, &layout);
+        press(&mut game, &layout, RIGHT_THUMB, button(&layout, SOUND));
+        assert!(game.sound_on);
+        assert_eq!(game.take_sounds(), ["crystal"], "the same chime as the key");
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
 fn the_sound_key_turns_sound_off_and_on() {
     let layout = landscape();
     let mut game = playing();
@@ -378,6 +400,9 @@ fn layouts_fit_the_canvas_without_overlaps() {
         }
         let pause = layout.buttons.iter().find(|b| b.action == "pause");
         assert!(pause.unwrap().rect.h >= 44);
+        let sound = layout.buttons.iter().find(|b| b.action == SOUND);
+        let sound = sound.unwrap().rect;
+        assert!(sound.w >= SOUND_MIN && sound.h >= SOUND_MIN, "{sound:?}");
         let mut names: Vec<&str> = layout.stat_boxes.iter().map(|&(n, _)| n).collect();
         names.sort_unstable();
         assert_eq!(
@@ -621,6 +646,9 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
+        let mut muted = playing();
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
         let mut busy_game = playing();
         busy_game.steps = 1_000;
         busy(&mut busy_game);

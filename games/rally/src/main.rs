@@ -12,7 +12,8 @@
 //! (keeping a new best) and pauses in the browser. On a touch screen a
 //! finger down accelerates and steers by where it is: left of the middle
 //! steers left, right of it right, the middle straight (a left and a
-//! right finger cancel out); a finger that lands on BRAKE brakes. Each
+//! right finger cancel out); a finger that lands on BRAKE brakes, and a
+//! tap on the speaker button turns the sound on or off. Each
 //! finger keeps the role of the place it landed. The mouse works the
 //! same way. A window (or phone) taller than wide gets the portrait
 //! layout, the natural one; `--portrait` opens it. The game runs at 60

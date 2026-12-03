@@ -11,7 +11,7 @@
 //! The arrows or WASD run; Z or J (and enter) pass or tackle; X or K
 //! (and space) shoot, held to charge. Enter or space start and go on, p
 //! pauses and goes on, q goes back to the ready screen from a pause, m
-//! turns the sound on or off, esc quits on the desktop and pauses in the
+//! or the speaker button turns the sound on or off, esc quits on the desktop and pauses in the
 //! browser. On a touch screen the left half is a virtual thumbstick that
 //! appears where the thumb lands, and the right half has the PASS and
 //! SHOOT pads (a finger works the nearer one, and keeps it as it
