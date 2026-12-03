@@ -704,6 +704,7 @@ fn every_sprite_has_three_colours_and_clear() {
     let palettes = [
         palette::SHIP,
         palette::FLAME,
+        palette::FLAME_QUICK,
         palette::DART,
         palette::SWEEPER,
         palette::GUNSHIP,
@@ -1469,6 +1470,10 @@ fn screenshots() {
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
         shot(&chained(), "chain");
+        let mut high = playing();
+        high.banner = None;
+        high.field.ship.y = skyfire_core::QUICK_LINE - 10.0;
+        shot(&high, "quick");
         shot(&dangerous(0), "danger");
         shot(&dangerous(DANGER_FLASH - 1), "danger-up");
         let mut tallied = cleared();
@@ -2710,5 +2715,54 @@ fn lap_two_starts_the_stage_at_level_two() {
 fn every_music_name_is_distinct() {
     for (i, a) in MUSIC_NAMES.iter().enumerate() {
         assert!(!MUSIC_NAMES[i + 1..].contains(a), "{a}");
+    }
+}
+
+/// The colours drawn in the flame's rows under a ship at field `y`.
+fn flame_colours(y: f32) -> Vec<Rgb> {
+    let layout = landscape();
+    let mut game = playing();
+    game.banner = None;
+    game.field.ship.y = y;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (x, y) = layout.to_canvas(game.field.ship.pos());
+    let mut colours = Vec::new();
+    for py in y + 8..y + 12 {
+        for px in x - 8..x + 8 {
+            colours.extend(canvas.get(px, py));
+        }
+    }
+    colours
+}
+
+#[test]
+fn the_flame_turns_gold_above_the_quick_line() {
+    let line = skyfire_core::QUICK_LINE;
+    let low = flame_colours(line + 1.0);
+    let high = flame_colours(line);
+    assert!(low.contains(&palette::FLAME[0]));
+    assert!(!high.contains(&palette::FLAME[0]));
+    assert!(high.contains(&palette::FLAME_QUICK[1]));
+}
+
+#[test]
+fn the_quick_line_ticks_sit_on_the_field_edges() {
+    for layout in [landscape(), portrait()] {
+        let game = playing();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let area = layout.field_rect();
+        let (_, y) = layout.to_canvas((0.0, skyfire_core::QUICK_LINE));
+        for x in [area.x, area.x + area.w - 1] {
+            assert_eq!(canvas.get(x, y), Some(sandbox_ui::pixel::palette::GOLD));
+        }
+        // Not on the title.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game_on_ready().draw(&mut canvas, &layout);
+        assert_ne!(
+            canvas.get(area.x, y),
+            Some(sandbox_ui::pixel::palette::GOLD)
+        );
     }
 }

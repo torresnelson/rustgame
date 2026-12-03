@@ -33,8 +33,8 @@ use sandbox_ui::widgets::{
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item,
-    Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, ROUTE_WAIT,
-    RUN_STAGES, TILE, Tile,
+    Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE,
+    ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -575,6 +575,7 @@ impl Game {
         let planet = palette::planet(field.theme());
         backdrop::draw(canvas, area, self.travel, warp, self.steps, planet);
         self.draw_station(canvas, layout);
+        self.draw_quick_line(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -906,6 +907,20 @@ impl Game {
         }
     }
 
+    /// Small gold ticks on both edges of the field mark `QUICK_LINE`:
+    /// above it, kills can be QUICK.
+    fn draw_quick_line(&self, canvas: &mut Canvas, layout: &Layout) {
+        if self.phase == Phase::Ready {
+            return;
+        }
+        let area = layout.field_rect();
+        let (_, y) = layout.to_canvas((0.0, QUICK_LINE));
+        for x in [area.x, area.x + area.w - QUICK_TICK.0] {
+            let tick = Rect::new(x, y, QUICK_TICK.0, QUICK_TICK.1);
+            fill(canvas, tick, area, master::GOLD);
+        }
+    }
+
     fn draw_ship(&self, canvas: &mut Canvas, layout: &Layout) {
         let ship = &self.field.ship;
         let blinking = ship.invulnerable > 0 && (self.steps / 4).is_multiple_of(2);
@@ -924,8 +939,14 @@ impl Game {
         let shadow = [master::BLACK; 3];
         Sprite::new(rows).draw(canvas, (x - 8 + SHADOW.0, y - 8 + SHADOW.1), &shadow, area);
         Sprite::new(rows).draw(canvas, (x - 8, y - 8), &palette::SHIP, area);
+        // The flame burns gold while the ship is high enough for QUICK.
         let flame = ((self.steps / 3) % 2) as usize;
-        Sprite::new(&FLAME[flame]).draw(canvas, (x - 8 + self.bank, y + 8), &palette::FLAME, area);
+        let colors = if ship.y <= QUICK_LINE {
+            &palette::FLAME_QUICK
+        } else {
+            &palette::FLAME
+        };
+        Sprite::new(&FLAME[flame]).draw(canvas, (x - 8 + self.bank, y + 8), colors, area);
         if ship.shield && (self.steps / 6) % 4 != 3 {
             let color = if (self.steps / 6).is_multiple_of(2) {
                 palette::SHIELD[1]

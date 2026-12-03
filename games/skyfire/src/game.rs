@@ -146,6 +146,9 @@ pub fn sound_name(sound: Sound) -> &'static str {
     }
 }
 
+/// The QUICK line's ticks on the field's edges (width, height).
+pub const QUICK_TICK: (i32, i32) = (2, 1);
+
 /// The route cards on the field, left then right (field pixels: left,
 /// top, width, height).
 pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(16, 92, 100, 132), (124, 92, 100, 132)];

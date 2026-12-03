@@ -3645,6 +3645,7 @@ fn minion_kills_never_refill_the_gauge() {
 #[test]
 fn a_kill_younger_than_quick_age_scores_double() {
     let mut field = empty();
+    field.ship.y = QUICK_LINE;
     let mut young = parked(Kind::Gunship, 60.0, 40.0);
     young.age = QUICK_AGE - 1;
     field.enemies.push(young);
@@ -3657,6 +3658,7 @@ fn a_kill_younger_than_quick_age_scores_double() {
 #[test]
 fn a_kill_at_quick_age_scores_once() {
     let mut field = empty();
+    field.ship.y = QUICK_LINE;
     let mut old = parked(Kind::Gunship, 60.0, 40.0);
     old.age = QUICK_AGE;
     field.enemies.push(old);
@@ -3680,12 +3682,96 @@ fn a_kill_inside_the_safe_distance_has_no_bonus_unless_quick() {
 #[test]
 fn minions_are_never_quick() {
     let mut field = boss_at_height(BossKind::Carrier, 2);
+    field.ship.y = QUICK_LINE;
     field.launch(&field.boss.unwrap());
     let index = field.enemies.iter().position(|e| e.minion).unwrap();
     assert!(field.enemies[index].age < QUICK_AGE);
     let score = field.score;
     assert!(field.damage(index, u32::MAX, 0));
     assert_eq!(field.score - score, Kind::Dart.points());
+}
+
+/// Shoot down enemy `index` at once; whether it was quick.
+fn quick_kill(field: &mut Field, index: usize) -> bool {
+    assert!(field.damage(index, u32::MAX, 0));
+    field.pops.last().unwrap().quick
+}
+
+#[test]
+fn a_quick_kill_needs_the_ship_above_the_quick_line() {
+    for (y, quick) in [
+        (PLAYER_TOP, true),
+        (QUICK_LINE, true),
+        (QUICK_LINE + 1.0, false),
+        (SHIP_BOTTOM, false),
+    ] {
+        let mut field = empty();
+        field.ship.y = y;
+        field.enemies.push(parked(Kind::Gunship, 60.0, 40.0));
+        assert_eq!(quick_kill(&mut field, 0), quick, "ship at {y}");
+    }
+    // Not while the next ship waits to come in.
+    let mut field = empty();
+    field.ship.y = QUICK_LINE;
+    field.ship.respawn = 10;
+    field.enemies.push(parked(Kind::Gunship, 60.0, 40.0));
+    assert!(!quick_kill(&mut field, 0));
+}
+
+#[test]
+fn followers_in_a_column_are_never_quick_the_leader_can_be() {
+    for wave in [
+        Wave::Column { x: 60.0, count: 4 },
+        Wave::Sweep {
+            left: true,
+            y: 60.0,
+            count: 4,
+        },
+        Wave::Hunters { x: 60.0, count: 3 },
+        Wave::Layers {
+            left: false,
+            y: 40.0,
+            count: 2,
+        },
+    ] {
+        let mut field = empty();
+        field.ship.y = QUICK_LINE;
+        field.spawn(wave, None);
+        assert_eq!(field.enemies.len(), 1, "{wave:?}: the leader comes first");
+        assert!(!field.enemies[0].follower);
+        assert!(
+            !field.pending.is_empty() && field.pending.iter().all(|(_, e)| e.follower),
+            "{wave:?}"
+        );
+        // The rest arrive and are shot down young: none is quick.
+        let mut leader = field.enemies.remove(0);
+        while !field.pending.is_empty() {
+            field.step(NOTHING);
+        }
+        while !field.enemies.is_empty() {
+            assert!(field.enemies[0].age < QUICK_AGE);
+            assert!(!quick_kill(&mut field, 0), "{wave:?}");
+        }
+        leader.age = 0;
+        field.enemies.push(leader);
+        assert!(quick_kill(&mut field, 0), "{wave:?}: the leader can be");
+    }
+}
+
+#[test]
+fn every_dart_of_a_vee_can_be_quick() {
+    let mut field = empty();
+    field.ship.y = QUICK_LINE;
+    field.spawn(Wave::Vee { x: 120.0, arm: 2 }, None);
+    assert_eq!(field.enemies.len(), 5);
+    assert!(field.pending.is_empty());
+    while !field.enemies.is_empty() {
+        assert!(quick_kill(&mut field, 0));
+    }
+    // A battery of turrets arrives together: each can be quick too.
+    let guns = Guns::new(&[60.0, 180.0]);
+    field.spawn(Wave::Turrets(guns), None);
+    assert!(field.enemies.iter().all(|e| !e.follower));
 }
 
 // The danger.

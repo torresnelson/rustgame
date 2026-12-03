@@ -447,12 +447,17 @@ pub const CHAIN_BOSS_LINKS: u32 = 5;
 /// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
-/// spawn) is worth `QUICK_MUL` times as much. A shot needs 18 to 37 steps
-/// to climb from the ship's zone, so a quick kill needs the ship in line,
-/// high and early. There is no distance term: nothing fires from closer
-/// than `SAFE_FIRE_DISTANCE`, so close kills are no risk.
+/// spawn), while the ship flies at or above `QUICK_LINE`, is worth
+/// `QUICK_MUL` times as much. Only a group's leader can be quick (not
+/// the ones that follow it in single file, see [`Enemy::follower`]):
+/// a quick kill means meeting a wave high and early, not holding fire
+/// in a column's path.
 pub const QUICK_AGE: u32 = 45;
 pub const QUICK_MUL: u32 = 2;
+/// The ship's centre must be this high (field y, at most) for a quick
+/// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
+/// top danger is still 30 to 40 steps away, over `REACTION_STEPS`.
+pub const QUICK_LINE: f32 = 200.0;
 
 /// The stage's base danger from its number alone: 0 on stage 1, up to
 /// `MAX_DIFFICULTY`.
@@ -739,6 +744,10 @@ pub struct Enemy {
     vx: f32,
     /// Launched by a boss: it drops nothing, not even scrap.
     minion: bool,
+    /// Comes in after its group's leader, in single file (a column's,
+    /// a sweep's, a layer line's or a hunter pack's later ones): never
+    /// quick.
+    pub follower: bool,
     /// Launched by an overloaded final: it scores nothing.
     worthless: bool,
     fire_timer: u32,
@@ -766,6 +775,7 @@ impl Enemy {
             ward: 0,
             vx: 0.0,
             minion: false,
+            follower: false,
             worthless: false,
             fire_timer: 0,
             flash: 0,
@@ -2106,9 +2116,14 @@ impl Field {
                 last.promote(elite);
             }
         }
-        for (_, enemy) in &mut group {
+        let single_file = matches!(
+            wave,
+            Wave::Column { .. } | Wave::Sweep { .. } | Wave::Layers { .. } | Wave::Hunters { .. }
+        );
+        for (delay, enemy) in &mut group {
             enemy.id = self.next_id;
             self.next_id += 1;
+            enemy.follower = single_file && *delay > 0;
         }
         for (delay, enemy) in group {
             if delay == 0 {
@@ -2744,7 +2759,7 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        let quick = !enemy.minion && enemy.age < QUICK_AGE;
+        let quick = self.quick(&enemy);
         let points = if enemy.worthless {
             0
         } else {
@@ -2798,6 +2813,17 @@ impl Field {
         };
         self.sound(blast, from);
         true
+    }
+
+    /// Whether shooting `enemy` down now is a quick kill: young, the
+    /// ship in play at or above `QUICK_LINE`, not a minion nor a
+    /// follower.
+    fn quick(&self, enemy: &Enemy) -> bool {
+        !enemy.minion
+            && !enemy.follower
+            && enemy.age < QUICK_AGE
+            && self.ship.in_play()
+            && self.ship.y <= QUICK_LINE
     }
 
     /// Add `links` to the chain (filling its gauge if `refill`), with a
