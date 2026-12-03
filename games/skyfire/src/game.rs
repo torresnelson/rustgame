@@ -19,7 +19,7 @@ use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Leg, PLAYER_TOP, SHIP_BOTTOM,
-    SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Theme, WIDTH as FIELD_W,
+    SHIP_LEFT, SHIP_RIGHT, SHIP_START, Sound, Tally, Theme, WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
@@ -54,6 +54,11 @@ pub const SHAKE_SHIP: (u32, u32) = (2, 12);
 pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
+/// The sector tally counts up over this many steps, ticking every
+/// `TALLY_TICK`, and shows until `TALLY_SHOW`.
+pub const TALLY_STEPS: u64 = 150;
+pub const TALLY_TICK: u64 = 4;
+pub const TALLY_SHOW: u64 = 220;
 /// When the danger rises its meter flashes white this many steps, then
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
@@ -102,6 +107,7 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ChainUp(_) => "chain4",
         Sound::ChainBreak => "chainbreak",
         Sound::DangerUp => "dangerup",
+        Sound::BossEscaped => "escaped",
     }
 }
 
@@ -339,6 +345,8 @@ pub struct Game {
     pub shake: Shake,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
+    /// The last sector tally and the step it came.
+    pub tally: Option<(Tally, u64)>,
 }
 
 impl Game {
@@ -365,6 +373,7 @@ impl Game {
             stop: 0,
             shake: Shake::default(),
             danger_flash: 0,
+            tally: None,
         }
     }
 
@@ -436,6 +445,12 @@ impl Game {
                 drag.ship = SHIP_START;
             }
         }
+        if let Some(age) = self.tally_age()
+            && age < TALLY_STEPS
+            && age.is_multiple_of(TALLY_TICK)
+        {
+            self.sounds.push("tally");
+        }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
         self.juice(&sounds);
@@ -455,7 +470,11 @@ impl Game {
             FieldEvent::RouteOpen => {}
             FieldEvent::StageStart => self.show(format!("SECTOR {}", self.field.stage)),
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
-            FieldEvent::StageClear => self.show("SECTOR CLEAR".to_string()),
+            FieldEvent::StageClear => {
+                self.show("SECTOR CLEAR".to_string());
+                self.tally = self.field.tally.map(|t| (t, self.steps));
+            }
+            FieldEvent::BossEscaped => self.show("ESCAPED".to_string()),
             FieldEvent::Victory => self.show("VICTORY".to_string()),
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
             FieldEvent::GameOver => return self.finish(Phase::Over),
@@ -464,6 +483,15 @@ impl Game {
             return self.finish(Phase::Won);
         }
         Outcome::Continue
+    }
+
+    /// Steps since the last tally came, while it shows (not once the
+    /// route or the next sector is up).
+    pub fn tally_age(&self) -> Option<u64> {
+        let (_, step) = self.tally?;
+        let age = self.steps - step;
+        let shown = !matches!(self.field.leg, Leg::Route(_) | Leg::Waves | Leg::Dock(_));
+        (shown && age < TALLY_SHOW).then_some(age)
     }
 
     /// Freeze and shake for the big events among this step's sounds.
@@ -589,6 +617,7 @@ impl Game {
                 self.route_cursor = 0;
                 self.stop = 0;
                 self.shake = Shake::default();
+                self.tally = None;
                 self.begin();
             }
             Phase::Over | Phase::Won => {}

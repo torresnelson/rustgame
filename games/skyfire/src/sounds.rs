@@ -183,6 +183,16 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "chainbreak",
             render(&[note(THIN, (880.0, 220.0), 0.15, (0.15, 0.0))]),
         ),
+        // The boss gets away: the warning siren falling.
+        (
+            "escaped",
+            tune(SQUARE, &[880.0, 660.0, 784.0, 587.0, 523.0], 0.09, 0.22),
+        ),
+        // A tally line counts up: one soft, short triangle tick.
+        (
+            "tally",
+            render(&[note(Wave::Triangle, (1047.0, 1319.0), 0.03, (0.25, 0.0))]),
+        ),
         // The danger rises: two low, quiet square notes going up a
         // fourth.
         ("dangerup", tune(SQUARE, &[196.0, 262.0], 0.1, 0.18)),

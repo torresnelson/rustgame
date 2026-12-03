@@ -826,7 +826,9 @@ fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
         }
     }
     assert_eq!(events.last(), Some(&Event::StageClear));
-    assert_eq!(field.score - score, boss_points(0));
+    let tally = field.tally.expect("a tally");
+    assert_eq!(tally.boss, boss_points(0));
+    assert_eq!(field.score - score, boss_points(0) + tally.bonus());
     assert!(field.bullets.is_empty());
     assert!(field.take_sounds().contains(&Sound::BossDown));
     // It leaves two pods to choose from, and the stage waits for a pick.
@@ -3463,8 +3465,10 @@ fn boss_points_take_the_chain_multiplier() {
     field.chain.gauge = CHAIN_STEPS;
     let score = field.score;
     kill_boss(&mut field);
-    // The fall's links reach x3 first.
-    assert_eq!(field.score - score, 3 * boss_points(0));
+    // The fall's links reach x3 first; the bonuses are not multiplied.
+    let tally = field.tally.unwrap();
+    assert_eq!(tally.boss, 3 * boss_points(0));
+    assert_eq!(field.score - score, 3 * boss_points(0) + tally.bonus());
     assert_eq!(field.chain.links, CHAIN_TIERS[1]);
     let pop = field.pops.iter().find(|p| p.points > 0).unwrap();
     assert_eq!((pop.points, pop.mul), (3 * boss_points(0), 3));
@@ -3789,6 +3793,177 @@ fn time_promotes_plain_waves_to_elites_within_the_cap() {
     late.combat = 1_000_000;
     late.start_stage(1);
     assert_eq!(late.script, plain.script);
+}
+
+// The sector tally and the boss timeout.
+
+/// A boss at its height that has stayed `sway` steps, one hit from
+/// falling, the ship under it and unhittable.
+fn boss_after(node: Node, stage: u32, sway: u32) -> Field {
+    let mut field = Field::new(7);
+    field.stage = stage;
+    field.node = node;
+    field.leg = Leg::Boss;
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    field.start_boss();
+    let boss = field.boss.as_mut().unwrap();
+    boss.y = BOSS_Y;
+    boss.sway = sway;
+    field
+}
+
+/// Shoot the boss down with one shot; what it paid.
+fn down(field: &mut Field) -> Tally {
+    let boss = field.boss.as_mut().unwrap();
+    boss.hp = 1;
+    // A shot as wide as the field, so the sway cannot dodge it.
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, boss.y + 20.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
+    let score = field.score;
+    while field.boss.is_some() {
+        field.step(NOTHING);
+    }
+    let tally = field.tally.unwrap();
+    assert_eq!(field.score - score, tally.boss + tally.bonus());
+    tally
+}
+
+#[test]
+fn a_boss_downed_fast_pays_the_time_bonus_falling_to_zero() {
+    let at = |sway| down(&mut boss_after(Node::Normal, 1, sway)).boss_time;
+    // The shot takes a step or two to land, and the bonus rounds down
+    // to hundreds.
+    assert_eq!(at(0), BOSS_TIME_POINTS - 100);
+    assert_eq!(at(BOSS_TIME_STEPS / 2), BOSS_TIME_POINTS / 2 - 100);
+    let late = at(BOSS_TIME_STEPS - 30);
+    assert!(
+        late < BOSS_TIME_POINTS / 10 && late.is_multiple_of(100),
+        "{late}"
+    );
+    assert_eq!(at(BOSS_TIME_STEPS), 0);
+    assert_eq!(at(BOSS_TIMEOUT - 20), 0);
+}
+
+#[test]
+fn no_miss_and_no_bomb_pay_once_per_sector() {
+    let tally = down(&mut boss_after(Node::Normal, 4, 0));
+    assert_eq!(
+        (tally.sector, tally.no_miss, tally.no_bomb),
+        (4, 4 * NO_MISS_POINTS, 4 * NO_BOMB_POINTS)
+    );
+    let mut field = boss_after(Node::Normal, 4, 0);
+    field.bomb();
+    run(&mut field, NOTHING, BOMB_STEPS);
+    let tally = down(&mut field);
+    assert_eq!((tally.no_miss, tally.no_bomb), (4 * NO_MISS_POINTS, 0));
+    // The next sector counts afresh.
+    field.leave_stage();
+    field.node = Node::Normal;
+    field.start_stage(5);
+    assert_eq!((field.sector_losses, field.sector_bombs), (0, 0));
+    // Lap 2 sector 3 counts as sector 11.
+    let mut field = boss_after(Node::Normal, 3, 0);
+    field.lap = 2;
+    assert_eq!(down(&mut field).no_bomb, 11 * NO_BOMB_POINTS);
+}
+
+#[test]
+fn a_lost_ship_voids_no_miss_a_shield_hit_does_not() {
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.ship.invulnerable = 0;
+    field.ship.shield = true;
+    shoot_ship(&mut field);
+    assert_eq!(field.lives, START_LIVES);
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!(down(&mut field).no_miss, 2 * NO_MISS_POINTS);
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.ship.invulnerable = 0;
+    shoot_ship(&mut field);
+    run(&mut field, NOTHING, RESPAWN_STEPS);
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!(down(&mut field).no_miss, 0);
+}
+
+#[test]
+fn hard_and_nest_pay_double_for_no_miss() {
+    for (node, mul) in [
+        (Node::Normal, 1),
+        (Node::Hard, NO_MISS_HARD_MUL),
+        (Node::Nest, NO_MISS_HARD_MUL),
+    ] {
+        let tally = down(&mut boss_after(node, 3, 0));
+        assert_eq!(tally.no_miss, 3 * NO_MISS_POINTS * mul, "{node:?}");
+        assert_eq!(tally.no_bomb, 3 * NO_BOMB_POINTS, "{node:?}");
+    }
+}
+
+#[test]
+fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
+    let mut field = boss_after(Node::Hard, 2, BOSS_TIMEOUT - 1);
+    field.take_sounds();
+    field.step(NOTHING);
+    assert!(!field.boss.unwrap().leaving, "one step to go");
+    let score = field.score;
+    let mut events = Vec::new();
+    let mut fired = 0;
+    for _ in 0..300 {
+        let before = field.bullets.len();
+        events.push(field.step(FIRE));
+        fired += field.bullets.len().saturating_sub(before);
+        if field.boss.is_none() {
+            break;
+        }
+        let boss = field.boss.unwrap();
+        assert!(boss.leaving && boss.entering(), "out of reach");
+    }
+    assert!(field.take_sounds().contains(&Sound::BossEscaped));
+    assert_eq!(events.last(), Some(&Event::BossEscaped));
+    assert_eq!(fired, 0, "it fires nothing on its way");
+    assert_eq!(field.score, score, "no points");
+    assert!(field.drops.is_empty(), "no scrap");
+    assert_eq!(field.tally, None);
+    assert_eq!(field.leg, Leg::Salvage);
+    assert_eq!(field.pedestals.len(), 1, "one pod, even on a hard node");
+}
+
+#[test]
+fn the_final_overloads_instead_of_escaping() {
+    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD - 1);
+    assert!(!field.overloaded());
+    field.chain.links = 5;
+    field.chain.gauge = CHAIN_STEPS;
+    run(&mut field, NOTHING, 2);
+    assert!(field.overloaded());
+    assert!(!field.boss.unwrap().leaving, "it never escapes");
+    assert!(
+        field.difficulty() < DANGER_MAX,
+        "the live level is not raised"
+    );
+    // Its hits no longer feed the chain.
+    let x = field.boss.unwrap().x;
+    field.ship.x = x;
+    let gauge = field.chain.gauge;
+    run(&mut field, FIRE, 30);
+    assert!(field.chain.gauge < gauge, "draining");
+    // Its fans come at `DANGER_MAX`.
+    let mut most = 0;
+    field.boss.as_mut().unwrap().attack = Attack::Fan;
+    for _ in 0..200 {
+        let before = field.bullets.len();
+        field.step(NOTHING);
+        most = most.max(field.bullets.len().saturating_sub(before));
+    }
+    assert_eq!(most as u32, fan_count(DANGER_MAX));
+    // A carrier final's minions are worth nothing.
+    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD + 5);
+    field.boss.as_mut().unwrap().kind = BossKind::Carrier;
+    field.launch(&field.boss.unwrap());
+    let score = field.score;
+    let index = field.enemies.iter().position(|e| e.minion).unwrap();
+    assert!(field.damage(index, u32::MAX, 0));
+    assert_eq!(field.score, score);
 }
 
 // Bots and balance probes.

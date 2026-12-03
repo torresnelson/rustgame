@@ -273,6 +273,28 @@ pub const BOSS_POINTS_STEP: u32 = 1000;
 /// The final boss is the route's kind ([`Route::final_boss`]), with this
 /// fraction of the hit points of a boss at its base danger.
 pub const FINAL_HP_MUL: (u32, u32) = (3, 2);
+/// A boss downed fast pays up to this, at the moment it stops coming
+/// down (about one boss's own value), falling to nothing over
+/// `BOSS_TIME_STEPS` (30 s), in hundreds.
+pub const BOSS_TIME_POINTS: u32 = 5_000;
+pub const BOSS_TIME_STEPS: u32 = 1_800;
+/// A boss not downed this many steps (50 s) after it arrives escapes:
+/// no points, no time bonus, no scrap, one pod. The hardest boss falls to
+/// the plain gun in 24 s, under half of it.
+pub const BOSS_TIMEOUT: u32 = 3_000;
+/// The final cannot escape: after this many steps it overloads, its
+/// attacks at `DANGER_MAX`, its hits no longer feeding the chain and its
+/// minions worth nothing, so stalling it pays nothing.
+pub const FINAL_OVERLOAD: u32 = 3_600;
+/// An escaping boss climbs away this fast.
+pub const BOSS_LEAVE_SPEED: f32 = 1.2;
+/// A sector cleared with no ship lost pays this much per sector number
+/// over the run (lap 2 sector 3 is 11), twice on a hard node or a nest;
+/// with no bomb dropped, this much.
+pub const NO_MISS_POINTS: u32 = 1_000;
+pub const NO_MISS_HARD_MUL: u32 = 2;
+pub const NO_BOMB_POINTS: u32 = 500;
+
 /// Winning the run scores this, plus this much per ship left.
 pub const VICTORY_POINTS: u32 = 20_000;
 pub const VICTORY_LIFE_POINTS: u32 = 5_000;
@@ -698,6 +720,8 @@ pub struct Enemy {
     vx: f32,
     /// Launched by a boss: it drops nothing, not even scrap.
     minion: bool,
+    /// Launched by an overloaded final: it scores nothing.
+    worthless: bool,
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
@@ -723,6 +747,7 @@ impl Enemy {
             ward: 0,
             vx: 0.0,
             minion: false,
+            worthless: false,
             fire_timer: 0,
             flash: 0,
             burn: 0,
@@ -1013,6 +1038,8 @@ pub struct Boss {
     pub flash: u32,
     /// Steps it still burns.
     pub burn: u32,
+    /// Escaping: it climbs away, firing nothing, out of reach.
+    pub leaving: bool,
 }
 
 impl Boss {
@@ -1034,6 +1061,7 @@ impl Boss {
             stream_timer: 0,
             flash: 0,
             burn: 0,
+            leaving: false,
         }
     }
 
@@ -1042,9 +1070,10 @@ impl Boss {
         FRect::centred((self.x, self.y), w, h)
     }
 
-    /// Still coming down: it cannot be hit and does not fire.
+    /// Still coming down (or escaping): it cannot be hit and does not
+    /// fire.
     pub fn entering(&self) -> bool {
-        self.y < BOSS_Y
+        self.y < BOSS_Y || self.leaving
     }
 
     /// Where its bullets come from.
@@ -1114,6 +1143,33 @@ pub enum Sound {
     ChainBreak,
     /// The danger rose past its highest this sector.
     DangerUp,
+    /// The boss got away.
+    BossEscaped,
+}
+
+/// What a sector's fallen boss paid on top of its own points, credited at
+/// once (the count-up is only drawing).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// The run's sector number (lap 2 sector 3 is 11).
+    pub sector: u32,
+    /// The boss's own points, times the chain.
+    pub boss: u32,
+    /// The time bonus, NO MISS and NO BOMB (0 for none).
+    pub boss_time: u32,
+    pub no_miss: u32,
+    pub no_bomb: u32,
+    /// The chain when the boss fell.
+    pub chain: u32,
+    /// Steps from the boss's arrival to its fall.
+    pub steps: u32,
+}
+
+impl Tally {
+    /// The bonuses: everything but the boss's own points.
+    pub fn bonus(&self) -> u32 {
+        self.boss_time + self.no_miss + self.no_bomb
+    }
 }
 
 /// What a step brought, the most important first: a step that brings two
@@ -1130,7 +1186,9 @@ pub enum Event {
     /// holds [`Field::node`]).
     StageStart,
     BossWarning,
-    /// The boss fell.
+    /// The boss got away ([`BOSS_TIMEOUT`]).
+    BossEscaped,
+    /// The boss fell ([`Field::tally`] says what it paid).
     StageClear,
     /// The final fell: the run is won.
     Victory,
@@ -1244,6 +1302,11 @@ pub struct Field {
     danger_peak: u32,
     /// Elites that came in this sector, scripted or promoted.
     sector_elites: usize,
+    /// Ships lost and bombs dropped this sector.
+    pub sector_losses: u32,
+    pub sector_bombs: u32,
+    /// What the last fallen boss paid.
+    pub tally: Option<Tally>,
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
@@ -1314,6 +1377,9 @@ impl Field {
             heat: 0,
             danger_peak: 0,
             sector_elites: 0,
+            sector_losses: 0,
+            sector_bombs: 0,
+            tally: None,
             queued: Event::Nothing,
             sounds: Vec::new(),
         };
@@ -1426,6 +1492,16 @@ impl Field {
         Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind])
     }
 
+    /// The run's sector number: lap 2 sector 3 is 11.
+    pub fn run_sector(&self) -> u32 {
+        RUN_STAGES * self.lap.saturating_sub(1) + self.stage
+    }
+
+    /// The final has stalled past `FINAL_OVERLOAD`.
+    pub fn overloaded(&self) -> bool {
+        self.is_final() && self.boss.is_some_and(|b| b.sway >= FINAL_OVERLOAD)
+    }
+
     /// The run's last sector.
     pub fn is_final(&self) -> bool {
         self.stage >= RUN_STAGES
@@ -1511,7 +1587,7 @@ impl Field {
         self.drones_fire(held.fire);
         self.enemies_fire(beat);
         if beat {
-            self.boss_act();
+            event = event.max(self.boss_act(from));
         }
         self.follow_drones();
         self.magnet();
@@ -1751,6 +1827,8 @@ impl Field {
         };
         self.sector_combat = 0;
         self.sector_elites = 0;
+        self.sector_losses = 0;
+        self.sector_bombs = 0;
         self.danger_peak = self.difficulty();
         self.clock = 0;
         self.next_cue = 0;
@@ -2213,18 +2291,38 @@ impl Field {
         }
     }
 
-    /// Move the boss and fire its attack, a level harder once it rages.
-    fn boss_act(&mut self) {
+    /// Move the boss and fire its attack, a level harder once it rages
+    /// (at `DANGER_MAX` once the final overloads); a boss past its
+    /// timeout escapes.
+    fn boss_act(&mut self, from: usize) -> Event {
         let Some(mut boss) = self.boss else {
-            return;
+            return Event::Nothing;
         };
+        if boss.leaving {
+            boss.y -= BOSS_LEAVE_SPEED;
+            self.boss = Some(boss);
+            if boss.y < -boss.kind.size().1 {
+                return self.escaped(from);
+            }
+            return Event::Nothing;
+        }
         let rage = u64::from(boss.hp) * u64::from(RAGE_HP.1)
             < u64::from(boss.max_hp) * u64::from(RAGE_HP.0);
-        let d = (self.difficulty() + if rage { RAGE_BONUS } else { 0 }).min(DANGER_MAX);
+        let d = if self.overloaded() {
+            DANGER_MAX
+        } else {
+            (self.difficulty() + if rage { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
+        };
         if boss.entering() {
             boss.y = (boss.y + BOSS_ENTER_SPEED).min(BOSS_Y);
             self.boss = Some(boss);
-            return;
+            return Event::Nothing;
+        }
+        if !self.is_final() && boss.sway >= BOSS_TIMEOUT {
+            boss.leaving = true;
+            self.boss = Some(boss);
+            self.sound(Sound::BossEscaped, from);
+            return Event::Nothing;
         }
         boss.sway += 1;
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
@@ -2301,6 +2399,20 @@ impl Field {
             }
         }
         self.boss = Some(boss);
+        Event::Nothing
+    }
+
+    /// The boss got away: it pays nothing and drops no scrap, and leaves
+    /// one pod (or the route, when none is left).
+    fn escaped(&mut self, _from: usize) -> Event {
+        self.boss = None;
+        self.tally = None;
+        if self.offer_pods(1) {
+            self.leg = Leg::Salvage;
+        } else {
+            self.leave_stage();
+        }
+        Event::BossEscaped
     }
 
     /// The carrier launches up to `SPAWN_COUNT` darts from its sides, as
@@ -2312,9 +2424,11 @@ impl Field {
         };
         let room = MINIONS_MAX.saturating_sub(self.enemies.len());
         let (_, y) = boss.muzzle();
+        let worthless = self.overloaded();
         for side in [-1.0, 1.0].into_iter().take(SPAWN_COUNT.min(room)) {
             let mut dart = Enemy::new(Kind::Dart, (boss.x + side * SPAWN_DX, y), path);
             dart.minion = true;
+            dart.worthless = worthless;
             dart.id = self.next_id;
             self.next_id += 1;
             self.enemies.push(dart);
@@ -2329,6 +2443,7 @@ impl Field {
         }
         let from = self.sounds.len();
         self.bombs -= 1;
+        self.sector_bombs += 1;
         self.bomb_steps = BOMB_STEPS;
         self.bullets.clear();
         self.sound(Sound::Bomb, from);
@@ -2524,7 +2639,11 @@ impl Field {
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
         let quick = !enemy.minion && enemy.age < QUICK_AGE;
-        let points = enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 };
+        let points = if enemy.worthless {
+            0
+        } else {
+            enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 }
+        };
         self.score += points;
         self.pops.push(Pop {
             x: enemy.x,
@@ -2617,7 +2736,7 @@ impl Field {
 
     /// Hit the boss for `amount`; when it falls the stage is clear.
     fn hurt_boss(&mut self, amount: u32, from: usize) -> Event {
-        let Some(boss) = &mut self.boss else {
+        let Some(boss) = self.boss.as_mut().filter(|b| !b.leaving) else {
             return Event::Nothing;
         };
         boss.hp = boss.hp.saturating_sub(amount);
@@ -2630,7 +2749,9 @@ impl Field {
         self.boss = None;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
         let points = boss_points(self.base()) * mul;
-        self.score += points;
+        let tally = self.tally_for(&boss, points);
+        self.score += points + tally.bonus();
+        self.tally = Some(tally);
         self.bullets.clear();
         for (i, (dx, dy)) in [
             (0.0, 0.0),
@@ -2679,11 +2800,40 @@ impl Field {
         Event::StageClear
     }
 
+    /// What the fall of `boss`, worth `points`, pays on top: the time
+    /// bonus, NO MISS (no ship lost this sector; double on a hard node or
+    /// a nest) and NO BOMB, by the run's sector number.
+    fn tally_for(&self, boss: &Boss, points: u32) -> Tally {
+        let sector = self.run_sector();
+        let left = BOSS_TIME_STEPS.saturating_sub(boss.sway);
+        let boss_time = BOSS_TIME_POINTS * left / BOSS_TIME_STEPS / 100 * 100;
+        let hard = matches!(self.node, Node::Hard | Node::Nest);
+        let no_miss = NO_MISS_POINTS * sector * if hard { NO_MISS_HARD_MUL } else { 1 };
+        Tally {
+            sector,
+            boss: points,
+            boss_time,
+            no_miss: if self.sector_losses == 0 { no_miss } else { 0 },
+            no_bomb: if self.sector_bombs == 0 {
+                NO_BOMB_POINTS * sector
+            } else {
+                0
+            },
+            chain: self.chain.links,
+            steps: boss.sway,
+        }
+    }
+
     /// Leave pods from the boss pool where the boss fell, one set to take
-    /// one from: two, three on a hard node, the rare ones first in a nest.
-    /// False when the pool is used up.
+    /// one from: two, three on a hard node. False when the pool is used
+    /// up.
     fn offer_items(&mut self) -> bool {
-        let count = if self.node == Node::Hard { 3 } else { 2 };
+        self.offer_pods(if self.node == Node::Hard { 3 } else { 2 })
+    }
+
+    /// Leave `count` pods from the boss pool (the rare ones first in a
+    /// nest), one set to take one from; false when the pool is used up.
+    fn offer_pods(&mut self, count: u32) -> bool {
         let mut offers = Vec::new();
         for _ in 0..count {
             let (loot, seen) = (&mut self.loot, &mut self.seen);
@@ -2829,8 +2979,9 @@ impl Field {
                     boss.burn = BURN_STEPS;
                 }
                 fragments.extend(shot.fragments(BOSS_ID));
-                // Hitting the boss keeps the chain alive.
-                if self.chain.links > 0 {
+                // Hitting the boss keeps the chain alive (not once the
+                // final overloads).
+                if self.chain.links > 0 && !self.overloaded() {
                     self.chain.gauge = CHAIN_STEPS;
                 }
                 event = event.max(self.hurt_boss(shot.damage, from));
@@ -2965,6 +3116,7 @@ impl Field {
         }
         self.lives = self.lives.saturating_sub(1);
         self.ease = EASE_STEPS;
+        self.sector_losses += 1;
         ship.level = ship.level.saturating_sub(1);
         ship.respawn = RESPAWN_STEPS;
         self.pops.push(Pop {

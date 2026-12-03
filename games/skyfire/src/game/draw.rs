@@ -28,7 +28,7 @@ use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, outlined, ring};
 use sandbox_ui::widgets::{
     BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
-    title,
+    label_right, title,
 };
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
@@ -66,6 +66,9 @@ const BUILD_ROWS: usize = 8;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 36;
+/// The tally box's top on the field, and its line pitch.
+const TALLY_Y: i32 = 126;
+const TALLY_PITCH: i32 = 9;
 /// The DANGER meter's cells towards the next level.
 const DANGER_CELLS: i32 = 5;
 
@@ -1024,6 +1027,7 @@ impl Game {
                     };
                     self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
+                self.draw_tally(canvas, area);
                 return;
             }
         };
@@ -1036,6 +1040,39 @@ impl Game {
         }
         if self.phase == Phase::Paused {
             self.draw_build(canvas, area);
+        }
+    }
+
+    /// The sector tally under the SECTOR CLEAR banner: each bonus earned,
+    /// counting up.
+    fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
+        let (Some((tally, _)), Some(age)) = (self.tally, self.tally_age()) else {
+            return;
+        };
+        let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
+        let mut lines: Vec<(&str, String, Rgb)> = Vec::new();
+        for (name, value) in [
+            ("BOSS TIME", tally.boss_time),
+            ("NO MISS", tally.no_miss),
+            ("NO BOMB", tally.no_bomb),
+        ] {
+            if value > 0 {
+                lines.push((name, part(value).to_string(), GOLD));
+            }
+        }
+        if tally.chain > 0 {
+            lines.push(("CHAIN", tally.chain.to_string(), WHITE));
+        }
+        if lines.is_empty() {
+            return;
+        }
+        let height = 10 + lines.len() as i32 * TALLY_PITCH;
+        let rect = Rect::new(area.x + 28, area.y + TALLY_Y, area.w - 56, height);
+        draw_box(canvas, rect, None);
+        for (i, (name, value, color)) in lines.iter().enumerate() {
+            let y = rect.y + 6 + i as i32 * TALLY_PITCH;
+            label(canvas, name, (rect.x + 8, y), WHITE, 1);
+            label_right(canvas, value, (rect.x + rect.w - 8, y), *color, 1);
         }
     }
 

@@ -1233,9 +1233,13 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainUp(4),
         Sound::ChainBreak,
         Sound::DangerUp,
+        Sound::BossEscaped,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
+    for name in played
+        .iter()
+        .chain(&["over", "start", "pause", "resume", "tally"])
+    {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -1362,6 +1366,44 @@ fn chained() -> Game {
     game
 }
 
+/// A game whose sector 3 boss has just fallen fast, with a chain on.
+fn cleared() -> Game {
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.chain.links = 26;
+    game.field.chain.gauge = 60;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    game.field.ship.x = boss.x;
+    while game.field.boss.is_some() {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    game
+}
+
+/// A game whose boss is getting away.
+fn escaping() -> Game {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.sway = skyfire_core::BOSS_TIMEOUT;
+    while game.field.boss.is_some() {
+        game.step(NOTHING);
+    }
+    for _ in 0..20 {
+        game.step(NOTHING);
+    }
+    game
+}
+
 /// A game late in a hard run: danger 7 and rising (the meter flashing
 /// for `flash` steps more), on the route to a nest.
 fn dangerous(flash: u32) -> Game {
@@ -1410,6 +1452,16 @@ fn screenshots() {
         shot(&chained(), "chain");
         shot(&dangerous(0), "danger");
         shot(&dangerous(DANGER_FLASH - 1), "danger-up");
+        let mut tallied = cleared();
+        for _ in 0..TALLY_STEPS / 2 {
+            tallied.step(NOTHING);
+        }
+        shot(&tallied, "tally");
+        for _ in 0..TALLY_STEPS {
+            tallied.step(NOTHING);
+        }
+        shot(&tallied, "tally-done");
+        shot(&escaping(), "escaped");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1846,4 +1898,33 @@ fn a_danger_rise_flashes_the_meter_white_then_red() {
         game.step(NOTHING);
     }
     assert_eq!(game.danger_flash, 0);
+}
+
+#[test]
+fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
+    let mut game = cleared();
+    let (tally, _) = game.tally.expect("a tally");
+    assert!(tally.boss_time > 0 && tally.no_miss > 0 && tally.no_bomb > 0);
+    assert_eq!(tally.chain, 26 + skyfire_core::CHAIN_BOSS_LINKS);
+    game.take_sounds();
+    let mut ticks = 0;
+    for _ in 0..TALLY_SHOW {
+        game.step(NOTHING);
+        ticks += game.take_sounds().iter().filter(|&&s| s == "tally").count();
+    }
+    // A tick every few steps of the count, none in the boss's hit-stop.
+    let most = TALLY_STEPS / TALLY_TICK;
+    assert!((most - 4..=most).contains(&(ticks as u64)), "{ticks}");
+    assert_eq!(game.tally_age(), None, "gone");
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        cleared().draw(&mut canvas, &layout);
+    }
+}
+
+#[test]
+fn an_escaping_boss_shows_escaped() {
+    let game = escaping();
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));
+    assert_eq!(game.field.leg, Leg::Salvage);
 }
