@@ -1254,6 +1254,48 @@ fn every_wave_and_boss_attack_can_be_dodged_at_danger_max() {
 }
 
 #[test]
+fn a_fully_geared_ship_can_dodge_everything_at_danger_max() {
+    // Power 10 at base 10: the danger at its cap, the boss at half
+    // again its hit points.
+    for seed in [1, 2] {
+        let mut field = Field::new(seed);
+        field.lap = 3;
+        field.ship.level = MAX_LEVEL;
+        for item in [
+            Item::FusionCell,
+            Item::CoolantLoop,
+            Item::HeavySlugs,
+            Item::NeedleRounds,
+            Item::ArcEmitter,
+            Item::ThermiteTips,
+        ] {
+            field.take_item(item);
+        }
+        field.take_item(Item::Lance);
+        assert_eq!(field.power(), 10);
+        field.start_stage(6);
+        assert_eq!(field.base(), DANGER_MAX);
+        field.sector_combat = SURGE_STEPS as u32;
+        let (mut hits, mut most) = (0, 0);
+        while field.leg == Leg::Waves {
+            hits += dodge(&mut field, REPLAN);
+            most = most.max(field.bullets.len());
+        }
+        field.start_boss();
+        let boss = field.boss.unwrap();
+        assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 3 / 2);
+        field.boss.as_mut().unwrap().hp = u32::MAX;
+        for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
+            hits += dodge(&mut field, REPLAN);
+            most = most.max(field.bullets.len());
+        }
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+    }
+}
+
+#[test]
 fn a_ship_that_never_moves_does_not_last_at_the_hardest() {
     // So the autopilot's clean runs above are real dodging.
     let mut field = Field::new(8);
@@ -3848,6 +3890,145 @@ fn every_dart_of_a_vee_can_be_quick() {
     assert!(field.enemies.iter().all(|e| !e.follower));
 }
 
+// Gear.
+
+#[test]
+fn power_counts_spread_items_and_the_active_not_curses() {
+    let mut field = empty();
+    assert_eq!(field.power(), 0);
+    field.ship.level = 2;
+    assert_eq!(field.power(), 2);
+    field.take_item(Item::FusionCell);
+    field.take_item(Item::WingPods);
+    assert_eq!(field.power(), 4);
+    field.take_item(Item::GlassReactor);
+    field.take_item(Item::ShieldRefit);
+    assert_eq!(field.power(), 4, "curses and services do not count");
+    field.take_item(Item::Lance);
+    assert_eq!(field.power(), 5);
+    field.take_item(Item::Decoy);
+    assert_eq!(field.power(), 5, "one active at a time");
+}
+
+#[test]
+fn gear_raises_the_live_danger_not_the_base() {
+    let mut field = held_in_waves();
+    field.start_stage(4);
+    field.script.clear();
+    let (base, d) = (field.base(), field.difficulty());
+    assert_eq!(field.gear(), 0.0);
+    // A full spread gun is free; two items more are one level.
+    field.ship.level = MAX_LEVEL;
+    assert_eq!(field.difficulty(), d);
+    field.take_item(Item::FusionCell);
+    assert_eq!(field.gear(), GEAR_STEP);
+    field.take_item(Item::CoolantLoop);
+    assert_eq!(field.gear(), 2.0 * GEAR_STEP);
+    assert_eq!(field.difficulty(), d + 1);
+    assert_eq!(field.base(), base, "the base keeps");
+    // So does the script of a sector started with that gear.
+    let script = |level: u32, items: &[Item]| {
+        let mut field = Field::new(4);
+        field.ship.level = level;
+        for &item in items {
+            field.take_item(item);
+        }
+        field.start_stage(4);
+        field.script
+    };
+    let geared = [Item::FusionCell, Item::CoolantLoop, Item::HeavySlugs];
+    assert_eq!(script(MAX_LEVEL, &geared), script(0, &[]));
+}
+
+#[test]
+fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
+    let mut field = held_in_waves();
+    field.ship.level = MAX_LEVEL;
+    for item in [
+        Item::FusionCell,
+        Item::CoolantLoop,
+        Item::HeavySlugs,
+        Item::NeedleRounds,
+        Item::WingPods,
+        Item::EscortDrone,
+        Item::Afterburner,
+        Item::ArcEmitter,
+    ] {
+        field.take_item(item);
+    }
+    field.take_item(Item::Lance);
+    assert_eq!(field.power(), 12);
+    assert_eq!(field.gear(), GEAR_MAX);
+    assert_eq!(field.difficulty(), field.base() + GEAR_MAX as u32);
+    field.lap = 5;
+    field.sector_combat = SURGE_STEPS as u32;
+    field.combat = 1_000_000;
+    assert_eq!(field.base(), DANGER_MAX);
+    assert_eq!(field.difficulty(), DANGER_MAX);
+}
+
+#[test]
+fn a_lost_ship_lowers_the_gear_with_its_spread_level() {
+    let mut field = held_in_waves();
+    field.ship.invulnerable = 0;
+    field.ship.level = MAX_LEVEL;
+    field.take_item(Item::FusionCell);
+    field.take_item(Item::CoolantLoop);
+    assert_eq!(field.gear(), 2.0 * GEAR_STEP);
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    assert_eq!(field.power(), 4);
+    assert_eq!(field.gear(), GEAR_STEP);
+}
+
+#[test]
+fn a_boss_of_a_strong_ship_has_more_hit_points_up_to_half_again() {
+    let hp = |level: u32, items: &[Item]| {
+        let mut field = Field::new(3);
+        field.stage = 3;
+        field.ship.level = level;
+        for &item in items {
+            field.take_item(item);
+        }
+        field.start_boss();
+        field.boss.unwrap().max_hp
+    };
+    let plain = hp(0, &[]);
+    assert_eq!(plain, boss_hp(difficulty(3)));
+    assert_eq!(hp(MAX_LEVEL, &[]), plain, "free");
+    assert_eq!(hp(MAX_LEVEL, &[Item::FusionCell]), plain * 11 / 10);
+    let many = [
+        Item::FusionCell,
+        Item::CoolantLoop,
+        Item::HeavySlugs,
+        Item::NeedleRounds,
+        Item::WingPods,
+        Item::EscortDrone,
+        Item::Afterburner,
+    ];
+    assert_eq!(hp(MAX_LEVEL, &many), plain * 3 / 2);
+    // The hardest so made still falls to the plain gun inside the
+    // timeout: 10 hits a second.
+    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
+    assert!(worst * 60 / 10 < BOSS_TIMEOUT, "{worst} hits");
+}
+
+#[test]
+fn taking_an_item_that_raises_the_danger_sounds_danger_up() {
+    // After a boss, at the pods: the second item over the free power
+    // takes the danger up a level.
+    let mut field = salvage(3);
+    field.ship.level = MAX_LEVEL;
+    field.take_item(Item::FusionCell);
+    field.take_sounds();
+    let d = field.difficulty();
+    field.take_item(Item::CoolantLoop);
+    assert_eq!(field.difficulty(), d + 1);
+    assert_eq!(count(&field.take_sounds(), Sound::DangerUp), 1);
+    // One that does not raise it is quiet.
+    field.take_item(Item::GlassReactor);
+    assert_eq!(count(&field.take_sounds(), Sound::DangerUp), 0);
+}
+
 // The danger.
 
 #[test]
@@ -4560,13 +4741,18 @@ fn greedy_bot_survives_the_first_sectors() {
 }
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
-/// 1 to 20, printed (CSV rows, then a summary); slow, so run by hand:
+/// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), printed (CSV rows, then a
+/// summary); slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
 fn probe_metrics() {
     use bots::{Bot, RunStats, bot_run, median};
-    let seeds: Vec<u64> = (1..=20).collect();
+    let count = std::env::var("SKYFIRE_PROBE_SEEDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(20u64);
+    let seeds: Vec<u64> = (1..=count).collect();
     let bots = [Bot::Greedy, Bot::Safe, Bot::Random];
     let all: Vec<(Bot, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = bots

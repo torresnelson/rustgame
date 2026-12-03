@@ -150,6 +150,23 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
+/// Gear draws danger: the ship's power ([`Field::power`]: spread level,
+/// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
+/// levels each to the live danger, at most `GEAR_MAX`. A full spread
+/// gun, or a spread of two and one item, costs nothing; each item more
+/// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
+/// of 2: this pair keeps a hunting pilot under the most pressure in
+/// mid-lap). The meter shows it, so it is no hidden rank.
+pub const GEAR_FREE: u32 = 3;
+pub const GEAR_STEP: f32 = 0.75;
+pub const GEAR_MAX: f32 = 2.0;
+/// A boss of a strong ship has this many tenths more hit points per
+/// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
+/// (half again at most). The hardest boss so made (240 hits times 1.5)
+/// falls to the plain gun (10 hits a second) in 36 s, under
+/// `BOSS_TIMEOUT`.
+pub const GEAR_HP_DIV: u32 = 10;
+pub const GEAR_HP_OVER_MAX: u32 = 5;
 /// Each lap after the first starts this many levels higher.
 pub const LAP_STEP: u32 = 3;
 /// Heat levels, earned by winning: each starts every sector this many
@@ -1492,11 +1509,28 @@ impl Field {
         self.base_for(self.stage, self.node)
     }
 
-    /// The danger before rounding: the base, the ramp of combat time,
-    /// less the easing after a lost ship.
+    /// The ship's power: its spread level, the passives it holds (not
+    /// curses) and one for an active.
+    pub fn power(&self) -> u32 {
+        let passives = self
+            .items
+            .iter()
+            .filter(|i| i.info().slot == Slot::Passive)
+            .count() as u32;
+        self.ship.level + passives + u32::from(self.active.is_some())
+    }
+
+    /// The levels the ship's power adds to the danger: `GEAR_STEP` a
+    /// power past `GEAR_FREE`, at most `GEAR_MAX`.
+    pub fn gear(&self) -> f32 {
+        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(GEAR_MAX)
+    }
+
+    /// The danger before rounding: the base, the ramp of combat time and
+    /// the ship's gear, less the easing after a lost ship.
     pub fn danger_raw(&self) -> f32 {
         let ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
-        self.base() as f32 + ramp(self.combat, self.sector_combat) - ease
+        self.base() as f32 + ramp(self.combat, self.sector_combat) + self.gear() - ease
     }
 
     /// The danger now, which every live curve reads: whole levels of
@@ -1539,6 +1573,12 @@ impl Field {
         }
         self.combat += 1;
         self.sector_combat += 1;
+        self.raise_peak(from);
+    }
+
+    /// A danger past the sector's highest becomes the highest, and
+    /// sounds.
+    fn raise_peak(&mut self, from: usize) {
         let d = self.difficulty();
         if d > self.danger_peak {
             self.danger_peak = d;
@@ -1839,17 +1879,20 @@ impl Field {
     }
 
     /// Bring the stage's boss in now, its hit points from the sector's
-    /// base (the final's is tougher).
+    /// base (the final's is tougher), and more for a strong ship
+    /// (`GEAR_HP_DIV`).
     pub fn start_boss(&mut self) {
-        let boss = if self.is_final() {
+        let mut boss = if self.is_final() {
             // The route's kind, tougher.
             let mut boss = Boss::new(self.base(), self.route.final_boss);
             boss.hp = boss.hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
-            boss.max_hp = boss.hp;
             boss
         } else {
             Boss::new(self.base(), self.boss_kind())
         };
+        let over = self.power().saturating_sub(GEAR_FREE).min(GEAR_HP_OVER_MAX);
+        boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        boss.max_hp = boss.hp;
         self.boss = Some(boss);
         self.leg = Leg::Boss;
     }
@@ -3071,6 +3114,8 @@ impl Field {
         }
         self.taken = Some(item);
         self.sound(Sound::Item, from);
+        // More power can raise the danger: it sounds.
+        self.raise_peak(from);
     }
 
     /// An arcing hit on `target` jumps to the nearest other enemy within
@@ -3252,6 +3297,7 @@ impl Field {
             self.score += ITEM_POINTS;
         }
         self.sound(Sound::PowerUp, from);
+        self.raise_peak(from);
     }
 
     /// The ship is hit: the shield takes it (the chain drops a tier), or

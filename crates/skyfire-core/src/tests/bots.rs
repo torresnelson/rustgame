@@ -111,17 +111,6 @@ impl Kills {
     }
 }
 
-/// The ship's power: its spread level, the passives held (not curses)
-/// and one for an active.
-pub fn power(field: &Field) -> u32 {
-    let passives = field
-        .items
-        .iter()
-        .filter(|i| i.info().slot == Slot::Passive)
-        .count() as u32;
-    field.ship.level + passives + u32::from(field.active.is_some())
-}
-
 /// Steps holding `way` before the ship is hit (`horizon` if never).
 pub fn clear_for(field: &Field, way: (i8, i8), horizon: u32) -> u32 {
     let mut field = field.clone();
@@ -301,7 +290,7 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
         if stats.sector_hits.len() <= index {
             stats.sector_hits.resize(index + 1, (0, 0));
             stats.sector_losses.resize(index + 1, 0);
-            stats.sector_power.resize(index + 1, power(&field));
+            stats.sector_power.resize(index + 1, field.power());
         }
         stats.sector_losses[index] += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
         stats.sector_hits[index].0 += field.hits - hits;
