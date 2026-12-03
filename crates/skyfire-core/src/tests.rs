@@ -30,6 +30,13 @@ fn parked(kind: Kind, x: f32, y: f32) -> Enemy {
     Enemy::new(kind, (x, y), Path::Line { vx: 0.0, vy: 0.0 })
 }
 
+/// `enemy` as if it had flown `QUICK_AGE` steps: no quick kill.
+fn aged(mut enemy: Enemy) -> Enemy {
+    enemy.time = QUICK_AGE as f32;
+    enemy.age = QUICK_AGE;
+    enemy
+}
+
 fn bullet_at(x: f32, y: f32) -> Bullet {
     Bullet {
         x,
@@ -245,8 +252,8 @@ fn a_bomb_clears_bullets_and_hurts_everything_on_the_field() {
         .bullets
         .extend([bullet_at(50.0, 50.0), bullet_at(200.0, 100.0)]);
     field.enemies.extend([
-        parked(Kind::Dart, 40.0, 40.0),
-        parked(Kind::Turret, 120.0, 60.0),
+        aged(parked(Kind::Dart, 40.0, 40.0)),
+        aged(parked(Kind::Turret, 120.0, 60.0)),
         parked(Kind::Gunship, 200.0, 60.0),
         // Not yet on the field: untouched.
         parked(Kind::Dart, 120.0, -30.0),
@@ -301,7 +308,7 @@ fn bomb_items_add_bombs_up_to_the_cap() {
 #[test]
 fn a_marked_enemy_drops_its_item_and_the_ship_picks_it_up() {
     let mut field = empty();
-    let mut dart = parked(Kind::Dart, SHIP_START.0, 100.0);
+    let mut dart = aged(parked(Kind::Dart, SHIP_START.0, 100.0));
     dart.carries = Some(Pickup::Spread);
     field.enemies.push(dart);
     for _ in 0..30 {
@@ -3257,6 +3264,222 @@ fn hot_core_bullets_stay_under_the_contact_limit() {
     field.shoot((120.0, 40.0), 0.7);
     let b = field.bullets[0];
     assert!(b.vx.hypot(b.vy) <= fastest + 1e-4);
+}
+
+// The kill chain and quick kills.
+
+/// Shoot down an old dart (no quick bonus) parked high up; the points.
+fn kill_dart(field: &mut Field) -> u32 {
+    let score = field.score;
+    field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
+    let last = field.enemies.len() - 1;
+    assert!(field.damage(last, u32::MAX, 0));
+    field.score - score
+}
+
+#[test]
+fn kills_within_the_gauge_build_a_chain_and_multiply() {
+    let mut field = empty();
+    field.take_sounds();
+    for links in 1..CHAIN_TIERS[0] {
+        assert_eq!(kill_dart(&mut field), Kind::Dart.points(), "link {links}");
+        run(&mut field, NOTHING, CHAIN_STEPS / 2);
+    }
+    assert!(
+        !field
+            .take_sounds()
+            .iter()
+            .any(|s| matches!(s, Sound::ChainUp(_)))
+    );
+    // The eighth link reaches x2, and scores at it.
+    assert_eq!(kill_dart(&mut field), 2 * Kind::Dart.points());
+    assert_eq!(field.chain.links, CHAIN_TIERS[0]);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    assert_eq!(count(&field.take_sounds(), Sound::ChainUp(2)), 1);
+    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 4)] {
+        field.chain.links = links - 1;
+        assert_eq!(kill_dart(&mut field), mul * Kind::Dart.points());
+        assert!(field.take_sounds().contains(&Sound::ChainUp(mul)));
+    }
+    assert_eq!(field.chain.best, CHAIN_TIERS[2]);
+}
+
+#[test]
+fn the_gauge_does_not_drain_with_no_enemy_on_screen() {
+    let mut field = empty();
+    kill_dart(&mut field);
+    run(&mut field, NOTHING, 5 * CHAIN_STEPS);
+    assert_eq!((field.chain.links, field.chain.gauge), (1, CHAIN_STEPS));
+    // One waiting above the field does not count either.
+    field.enemies.push(parked(Kind::Turret, 60.0, -30.0));
+    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS);
+    // One on screen drains it, and empty it breaks.
+    field.enemies[0].y = 40.0;
+    field.enemies[0].origin.1 = 40.0;
+    run(&mut field, NOTHING, CHAIN_STEPS - 1);
+    assert_eq!((field.chain.links, field.chain.gauge), (1, 1));
+    field.step(NOTHING);
+    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
+    assert_eq!(field.chain.best, 1, "the best stays");
+    // Nothing drains on the route or at a dock.
+    let mut field = empty();
+    kill_dart(&mut field);
+    field.leg = Leg::Route(0);
+    field.enemies.push(parked(Kind::Turret, 60.0, 40.0));
+    run(&mut field, NOTHING, 2 * CHAIN_STEPS);
+    assert_eq!(field.chain.links, 1);
+}
+
+#[test]
+fn a_hit_a_shield_hit_or_a_bomb_breaks_the_chain() {
+    let long = |field: &mut Field| {
+        field.chain.links = CHAIN_TIERS[1];
+        field.chain.gauge = CHAIN_STEPS;
+        field.take_sounds();
+    };
+    let mut field = empty();
+    long(&mut field);
+    field.ship.shield = true;
+    shoot_ship(&mut field);
+    assert_eq!(field.lives, START_LIVES, "the shield took it");
+    assert_eq!((field.chain.links, field.chain.gauge), (0, 0));
+    assert!(field.take_sounds().contains(&Sound::ChainBreak));
+    let mut field = empty();
+    long(&mut field);
+    shoot_ship(&mut field);
+    assert_eq!(field.chain.links, 0);
+    // A bomb's kills score at the chain's multiplier, then it breaks.
+    let mut field = empty();
+    long(&mut field);
+    field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
+    assert!(field.bomb());
+    assert_eq!(field.score, 3 * Kind::Dart.points());
+    assert_eq!(field.chain.links, 0);
+    assert!(field.take_sounds().contains(&Sound::ChainBreak));
+    // A short chain breaks quietly; the active never breaks it.
+    let mut field = empty();
+    kill_dart(&mut field);
+    field.bomb();
+    assert!(!field.take_sounds().contains(&Sound::ChainBreak));
+    let mut field = empty();
+    long(&mut field);
+    field.take_item(Item::PulseWave);
+    assert!(field.use_active());
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+}
+
+#[test]
+fn hitting_the_boss_keeps_the_gauge_full() {
+    let mut field = boss_at_height(BossKind::Core, 1);
+    field.ship.invulnerable = u32::MAX;
+    field.chain.links = 3;
+    field.chain.gauge = CHAIN_STEPS;
+    let x = field.boss.unwrap().x;
+    field.ship.x = x;
+    let mut lowest = CHAIN_STEPS;
+    for _ in 0..3 * CHAIN_STEPS {
+        let x = field.boss.unwrap().x;
+        field.step(Held {
+            target: Some((x, SHIP_START.1)),
+            ..FIRE
+        });
+        lowest = lowest.min(field.chain.gauge);
+    }
+    assert_eq!(field.chain.links, 3, "still chained");
+    assert!(lowest > CHAIN_STEPS / 2, "{lowest}");
+    // Without hits it drains while the boss is in the fight.
+    field.shots.clear();
+    field.chain.gauge = CHAIN_STEPS;
+    run(&mut field, NOTHING, CHAIN_STEPS);
+    assert_eq!(field.chain.links, 0);
+}
+
+#[test]
+fn the_multiplier_caps_at_x4() {
+    let chain = |links| Chain {
+        links,
+        ..Chain::default()
+    };
+    assert_eq!(chain(0).mul(), 1);
+    assert_eq!(chain(CHAIN_TIERS[0] - 1).mul(), 1);
+    assert_eq!(chain(CHAIN_TIERS[0]).mul(), 2);
+    assert_eq!(chain(CHAIN_TIERS[2]).mul(), CHAIN_MAX_MUL);
+    assert_eq!(chain(u32::MAX).mul(), CHAIN_MAX_MUL);
+}
+
+#[test]
+fn boss_points_take_the_chain_multiplier() {
+    let mut field = empty();
+    field.chain.links = CHAIN_TIERS[1] - CHAIN_BOSS_LINKS;
+    field.chain.gauge = CHAIN_STEPS;
+    let score = field.score;
+    kill_boss(&mut field);
+    // The fall's links reach x3 first.
+    assert_eq!(field.score - score, 3 * boss_points(0));
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+    let pop = field.pops.iter().find(|p| p.points > 0).unwrap();
+    assert_eq!((pop.points, pop.mul), (3 * boss_points(0), 3));
+}
+
+#[test]
+fn minion_kills_never_refill_the_gauge() {
+    let mut field = empty();
+    field.chain.links = 2;
+    field.chain.gauge = 10;
+    let mut minion = parked(Kind::Dart, 60.0, 40.0);
+    minion.minion = true;
+    field.enemies.push(minion);
+    let score = field.score;
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score - score, Kind::Dart.points(), "never quick");
+    assert_eq!((field.chain.links, field.chain.gauge), (3, 10));
+}
+
+#[test]
+fn a_kill_younger_than_quick_age_scores_double() {
+    let mut field = empty();
+    let mut young = parked(Kind::Gunship, 60.0, 40.0);
+    young.age = QUICK_AGE - 1;
+    field.enemies.push(young);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score, QUICK_MUL * Kind::Gunship.points());
+    let pop = field.pops.last().unwrap();
+    assert!(pop.quick && pop.points == field.score);
+}
+
+#[test]
+fn a_kill_at_quick_age_scores_once() {
+    let mut field = empty();
+    let mut old = parked(Kind::Gunship, 60.0, 40.0);
+    old.age = QUICK_AGE;
+    field.enemies.push(old);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.score, Kind::Gunship.points());
+    assert!(!field.pops.last().unwrap().quick);
+}
+
+#[test]
+fn a_kill_inside_the_safe_distance_has_no_bonus_unless_quick() {
+    let mut field = empty();
+    let ship = field.ship.pos();
+    field
+        .enemies
+        .push(aged(parked(Kind::Dart, ship.0, ship.1 - 40.0)));
+    run(&mut field, FIRE, 10);
+    assert!(field.enemies.is_empty());
+    assert_eq!(field.score, Kind::Dart.points());
+}
+
+#[test]
+fn minions_are_never_quick() {
+    let mut field = boss_at_height(BossKind::Carrier, 2);
+    field.launch(&field.boss.unwrap());
+    let index = field.enemies.iter().position(|e| e.minion).unwrap();
+    assert!(field.enemies[index].age < QUICK_AGE);
+    let score = field.score;
+    assert!(field.damage(index, u32::MAX, 0));
+    assert_eq!(field.score - score, Kind::Dart.points());
 }
 
 // Bots and balance probes.

@@ -93,6 +93,10 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Route => "route",
         Sound::Pick => "pick",
         Sound::Victory => "victory",
+        Sound::ChainUp(2) => "chain2",
+        Sound::ChainUp(3) => "chain3",
+        Sound::ChainUp(_) => "chain4",
+        Sound::ChainBreak => "chainbreak",
     }
 }
 
@@ -149,7 +153,8 @@ pub struct Layout {
     /// Top-left of the field.
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
-    /// SCORE, BEST (if shown), SECTOR, LIVES and SCRAP (if shown).
+    /// SCORE, BEST (if shown), SECTOR, LIVES, SCRAP (if shown) and the
+    /// CHAIN meter (a strip when upright, under the boxes).
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
@@ -196,6 +201,7 @@ pub fn landscape() -> Layout {
             ("SECTOR", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
+            ("CHAIN", Rect::new(4, 168, 70, 40)),
         ],
         buttons: vec![
             Button::new("pause", "PAUSE", Rect::new(460, 64, 96, 44)),
@@ -208,15 +214,12 @@ pub fn landscape() -> Layout {
             "SPACE, J: FIRE",
             "B, K: BOMB",
             "L, E: ACTIVE",
-            "P: PAUSE",
-            "M: SOUND ON/OFF",
-            "ENTER: START",
-            "",
+            "P: PAUSE  M: SOUND",
             "TOUCH: DRAG TO FLY,",
             "FIRES WHILE HELD",
         ],
-        help_pos: (8, 176),
-        cargo: Some(Rect::new(4, 168, 144, 160)),
+        help_pos: (8, 218),
+        cargo: Some(Rect::new(4, 212, 144, 116)),
     }
 }
 
@@ -228,15 +231,17 @@ pub fn portrait() -> Layout {
         field: (8, 60),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 6, 70, 44)),
-            ("SECTOR", Rect::new(78, 6, 46, 44)),
-            ("LIVES", Rect::new(128, 6, 36, 44)),
+            ("SCORE", Rect::new(4, 3, 70, 40)),
+            ("SECTOR", Rect::new(78, 3, 46, 40)),
+            ("LIVES", Rect::new(128, 3, 36, 40)),
+            // A strip of meters between the boxes and the field.
+            ("CHAIN", Rect::new(4, 43, 124, 13)),
         ],
         buttons: vec![
-            Button::new("pause", "II", Rect::new(212, 6, 40, 44)),
+            Button::new("pause", "II", Rect::new(212, 3, 40, 40)),
             Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
             Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
-            sound_button(Rect::new(168, 6, 40, 44)),
+            sound_button(Rect::new(168, 3, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),

@@ -345,6 +345,29 @@ pub const MISSILES: u32 = 6;
 pub const MISSILE_HOMING: f32 = 0.08;
 pub const MISSILE_FAN: f32 = 0.25;
 
+/// The kill chain: each kill adds a link and fills the gauge to this
+/// many steps (1.5 s). The gauge drains only while an enemy is on screen
+/// or a boss is in the fight, so the lulls between waves (40 to 90
+/// steps) never break a chain.
+pub const CHAIN_STEPS: u32 = 90;
+/// A chain this long scores x2, x3 and x4: growing gaps, so the top tier
+/// is earned (a fight sector has about 60 to 75 kills).
+pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
+/// The multiplier's cap keeps the score curve mostly linear and survival
+/// first.
+pub const CHAIN_MAX_MUL: u32 = 4;
+/// A boss's fall adds this many links.
+pub const CHAIN_BOSS_LINKS: u32 = 5;
+/// A chain at least this long sounds its break.
+pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
+/// Quick kill: an enemy shot down younger than this (0.75 s from its
+/// spawn) is worth `QUICK_MUL` times as much. A shot needs 18 to 37 steps
+/// to climb from the ship's zone, so a quick kill needs the ship in line,
+/// high and early. There is no distance term: nothing fires from closer
+/// than `SAFE_FIRE_DISTANCE`, so close kills are no risk.
+pub const QUICK_AGE: u32 = 45;
+pub const QUICK_MUL: u32 = 2;
+
 /// The stage's difficulty: 0 on stage 1, up to `MAX_DIFFICULTY`.
 pub fn difficulty(stage: u32) -> u32 {
     stage.saturating_sub(1).min(MAX_DIFFICULTY)
@@ -788,14 +811,48 @@ pub struct Drop {
     pub y: f32,
 }
 
-/// A burst where something blew up, shown for `POP_STEPS`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A burst where something blew up, shown for `POP_STEPS`, with the
+/// points it scored.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pop {
     pub x: f32,
     pub y: f32,
     pub steps: u32,
     /// A gunship, a boss or the ship.
     pub big: bool,
+    /// The points scored (0 for none), at the chain's multiplier `mul`
+    /// (0 for none), and whether the kill was quick.
+    pub points: u32,
+    pub mul: u32,
+    pub quick: bool,
+}
+
+/// The kill chain ([`CHAIN_STEPS`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chain {
+    /// Kills in a row.
+    pub links: u32,
+    /// Steps left before it breaks.
+    pub gauge: u32,
+    /// The run's longest chain.
+    pub best: u32,
+}
+
+impl Chain {
+    /// The multiplier on kill points: x1, then one more at each tier.
+    pub fn mul(&self) -> u32 {
+        let tiers = CHAIN_TIERS.iter().filter(|&&t| self.links >= t).count() as u32;
+        (1 + tiers).min(CHAIN_MAX_MUL)
+    }
+
+    /// Add `links`, filling the gauge if `refill`.
+    fn add(&mut self, links: u32, refill: bool) {
+        self.links += links;
+        self.best = self.best.max(self.links);
+        if refill {
+            self.gauge = CHAIN_STEPS;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -992,6 +1049,10 @@ pub enum Sound {
     Pick,
     /// The run is won.
     Victory,
+    /// The chain reached a tier: its multiplier (2 to `CHAIN_MAX_MUL`).
+    ChainUp(u32),
+    /// A chain of `CHAIN_BREAK_SOUND` or more broke.
+    ChainBreak,
 }
 
 /// What a step brought, the most important first: a step that brings two
@@ -1108,6 +1169,7 @@ pub struct Field {
     cooldown: u32,
     /// Hits the ship has taken, shielded or not (for tests and records).
     pub hits: u32,
+    pub chain: Chain,
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
@@ -1170,6 +1232,7 @@ impl Field {
             origin: 0,
             cooldown: 0,
             hits: 0,
+            chain: Chain::default(),
             queued: Event::Nothing,
             sounds: Vec::new(),
         };
@@ -1269,6 +1332,7 @@ impl Field {
         let rate = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
         self.scroll += SCROLL_SPEED;
         self.tick();
+        self.drain_chain(from);
         let beat = rate == 1.0 || self.dilate.is_multiple_of(2);
         let mut event = std::mem::replace(&mut self.queued, Event::Nothing);
         event = event.max(self.advance_stage(from));
@@ -2104,6 +2168,8 @@ impl Field {
             let event = self.hurt_boss(BOMB_BOSS_DAMAGE, from);
             self.queued = self.queued.max(event);
         }
+        // Its kills score at the chain's multiplier, then it breaks.
+        self.break_chain(from);
         true
     }
 
@@ -2279,12 +2345,20 @@ impl Field {
             return false;
         }
         let enemy = self.enemies.remove(index);
-        self.score += enemy.kind.points();
+        // A boss's minions add links but never fill the gauge, so a
+        // carrier's launches cannot be farmed; they are never quick.
+        let mul = self.link(1, !enemy.minion, from);
+        let quick = !enemy.minion && enemy.age < QUICK_AGE;
+        let points = enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 };
+        self.score += points;
         self.pops.push(Pop {
             x: enemy.x,
             y: enemy.y,
             steps: POP_STEPS,
             big: matches!(enemy.kind, Kind::Gunship | Kind::Freighter),
+            points,
+            mul,
+            quick,
         });
         let at = (enemy.x, enemy.y);
         if let Some(item) = enemy.carries {
@@ -2326,6 +2400,46 @@ impl Field {
         true
     }
 
+    /// Add `links` to the chain (filling its gauge if `refill`), with a
+    /// sound at a new tier; the multiplier to score with.
+    fn link(&mut self, links: u32, refill: bool, from: usize) -> u32 {
+        let before = self.chain.mul();
+        self.chain.add(links, refill);
+        let mul = self.chain.mul();
+        if mul > before {
+            self.sound(Sound::ChainUp(mul), from);
+        }
+        mul
+    }
+
+    /// The chain breaks: no links, an empty gauge.
+    fn break_chain(&mut self, from: usize) {
+        if self.chain.links >= CHAIN_BREAK_SOUND {
+            self.sound(Sound::ChainBreak, from);
+        }
+        self.chain.links = 0;
+        self.chain.gauge = 0;
+    }
+
+    /// Whether the chain's gauge drains now: in a fight with an enemy on
+    /// screen or the boss in it.
+    fn chain_drains(&self) -> bool {
+        !self.safe()
+            && (self.enemies.iter().any(Enemy::on_screen)
+                || self.boss.is_some_and(|b| !b.entering()))
+    }
+
+    /// The chain's gauge drains a step; empty, the chain breaks.
+    fn drain_chain(&mut self, from: usize) {
+        if self.chain.links == 0 || !self.chain_drains() {
+            return;
+        }
+        self.chain.gauge = self.chain.gauge.saturating_sub(1);
+        if self.chain.gauge == 0 {
+            self.break_chain(from);
+        }
+    }
+
     /// Hit the boss for `amount`; when it falls the stage is clear.
     fn hurt_boss(&mut self, amount: u32, from: usize) -> Event {
         let Some(boss) = &mut self.boss else {
@@ -2339,20 +2453,30 @@ impl Field {
         }
         let boss = *boss;
         self.boss = None;
-        self.score += boss_points(self.difficulty());
+        let mul = self.link(CHAIN_BOSS_LINKS, true, from);
+        let points = boss_points(self.difficulty()) * mul;
+        self.score += points;
         self.bullets.clear();
-        for (dx, dy) in [
+        for (i, (dx, dy)) in [
             (0.0, 0.0),
             (-20.0, -6.0),
             (20.0, 4.0),
             (-8.0, 10.0),
             (12.0, -10.0),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // The first carries the boss's points.
+            let first = i == 0;
             self.pops.push(Pop {
                 x: boss.x + dx,
                 y: boss.y + dy,
                 steps: POP_STEPS * 2,
                 big: true,
+                points: if first { points } else { 0 },
+                mul: if first { mul } else { 0 },
+                quick: false,
             });
         }
         if let Some(full) = self.full_charge()
@@ -2530,6 +2654,10 @@ impl Field {
                     boss.burn = BURN_STEPS;
                 }
                 fragments.extend(shot.fragments(BOSS_ID));
+                // Hitting the boss keeps the chain alive.
+                if self.chain.links > 0 {
+                    self.chain.gauge = CHAIN_STEPS;
+                }
                 event = event.max(self.hurt_boss(shot.damage, from));
                 continue;
             }
@@ -2648,6 +2776,7 @@ impl Field {
     /// plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
+        self.break_chain(from);
         if self.stats.plating {
             self.pulse_at(self.ship.pos(), from);
         }
@@ -2667,6 +2796,7 @@ impl Field {
             y: ship.y,
             steps: POP_STEPS * 2,
             big: true,
+            ..Pop::default()
         });
         self.bullets.clear();
         self.sound(Sound::PlayerHit, from);

@@ -184,30 +184,23 @@ pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
                 ..keys(way)
             }
         };
-        let before: Vec<(u32, u32)> = field
-            .enemies
-            .iter()
-            .map(|e| (e.id, e.kind.points()))
-            .collect();
         let hits = field.hits;
-        let score = field.score;
         let event = field.step(held);
         stats.steps = step + 1;
-        // Kills: enemies gone from the list that did not fly off.
-        let killed: Vec<u32> = before
+        // Kills: this step's new blasts of enemies (a boss's last twice
+        // as long), with their points and multipliers.
+        for pop in field
+            .pops
             .iter()
-            .filter(|(id, _)| field.enemies.iter().all(|e| e.id != *id))
-            .map(|&(_, points)| points)
-            .collect();
-        let kill_gain: u32 = killed.iter().sum();
-        if !killed.is_empty() && field.score > score {
-            stats.kills += killed.len() as u32;
-            let gained = (field.score - score).min(kill_gain * 8);
-            stats.kill_points += gained;
-            if gained >= 2 * kill_gain {
-                stats.kill_points_x2 += gained;
+            .filter(|p| p.steps == POP_STEPS && p.points > 0)
+        {
+            stats.kills += 1;
+            stats.kill_points += pop.points;
+            if pop.mul >= 2 {
+                stats.kill_points_x2 += pop.points;
             }
         }
+        stats.best_chain = field.chain.best;
         if sector <= RUN_STAGES {
             let index = sector as usize - 1;
             if stats.sector_hits.len() <= index {

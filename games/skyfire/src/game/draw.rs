@@ -25,15 +25,16 @@ use crate::sprites::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, ring};
+use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, outlined, ring};
 use sandbox_ui::widgets::{
     BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
     title,
 };
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, BossKind, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
-    POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
+    BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item,
+    Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, ROUTE_WAIT,
+    RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -65,6 +66,10 @@ const BUILD_ROWS: usize = 8;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 36;
+/// A kill's points pop up when worth at least this (or when chained or
+/// quick), rising this many px.
+const POINTS_SHOWN: u32 = 200;
+const POINTS_RISE: u32 = 8;
 
 /// An item's letter and its colour.
 #[cfg(test)]
@@ -257,6 +262,10 @@ impl Game {
             logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
         }
         for &(name, rect) in &layout.stat_boxes {
+            if name == "CHAIN" {
+                self.draw_chain(canvas, rect);
+                continue;
+            }
             draw_box(canvas, rect, Some(name));
             let (x, y) = center(rect);
             let value = match name {
@@ -314,6 +323,75 @@ impl Game {
                 rect.y + 12 + row * ICON_PITCH,
             );
             draw_icon(canvas, item, at, rect);
+        }
+    }
+
+    /// The CHAIN box: the multiplier, the links and the gauge draining
+    /// under them (gold at the top tier); a one-line strip when short.
+    fn draw_chain(&self, canvas: &mut Canvas, rect: Rect) {
+        let chain = self.field.chain;
+        let mul = chain.mul();
+        let top = mul == CHAIN_MAX_MUL;
+        let color = match chain.links {
+            0 => DIM,
+            _ if top => GOLD,
+            _ => WHITE,
+        };
+        let (gauge_color, edge) = if top {
+            (master::GOLD, master::CREAM)
+        } else {
+            (master::SKY, master::WHITE)
+        };
+        let mul_text = format!("X{mul}");
+        let links = chain.links.to_string();
+        let (x, y) = center(rect);
+        let bar = if rect.h < 30 {
+            draw_box(canvas, rect, None);
+            label(canvas, "CHAIN", (rect.x + 5, rect.y + 3), WHITE, 1);
+            label(canvas, &mul_text, (rect.x + 40, rect.y + 3), color, 1);
+            label(canvas, &links, (rect.x + 56, rect.y + 3), DIM, 1);
+            Rect::new(rect.x + 76, rect.y + 5, rect.w - 82, 3)
+        } else {
+            draw_box(canvas, rect, Some("CHAIN"));
+            centered(canvas, &mul_text, (x - 10, y - 1), color, 2);
+            label(canvas, &links, (x + 10, y - 2), DIM, 1);
+            Rect::new(rect.x + 6, rect.y + rect.h - 10, rect.w - 12, 3)
+        };
+        canvas.fill_rect(bar, master::DUSK);
+        let full = (bar.w as u32 * chain.gauge).div_ceil(CHAIN_STEPS) as i32;
+        if chain.links > 0 && full > 0 {
+            canvas.fill_rect(Rect::new(bar.x, bar.y, full, bar.h), gauge_color);
+            canvas.fill_rect(Rect::new(bar.x, bar.y, full, 1), edge);
+        }
+    }
+
+    /// The points a kill scored, rising over the blast: white, gold at x2
+    /// or more, with QUICK over a quick kill. Small ordinary kills show
+    /// none.
+    fn draw_points(&self, canvas: &mut Canvas, layout: &Layout) {
+        let area = layout.field_rect();
+        for pop in &self.field.pops {
+            let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
+            if pop.points == 0 || !shown {
+                continue;
+            }
+            let (x, y) = layout.to_canvas((pop.x, pop.y));
+            let age = POP_STEPS - pop.steps.min(POP_STEPS);
+            let y = y - 12 - (POINTS_RISE * age / POP_STEPS) as i32;
+            let color = if pop.mul >= 2 { GOLD } else { WHITE };
+            let text = pop.points.to_string();
+            outlined(canvas, &text, (x, y), color, master::BLACK, 1, area);
+            if pop.quick {
+                outlined(
+                    canvas,
+                    "QUICK",
+                    (x, y - 9),
+                    master::LIME,
+                    master::BLACK,
+                    1,
+                    area,
+                );
+            }
         }
     }
 
@@ -475,6 +553,8 @@ impl Game {
         }
         self.draw_ship(canvas, layout);
         self.draw_actives(canvas, layout);
+        // Points under the bullets, so a bullet always reads.
+        self.draw_points(canvas, layout);
         let pulse = ((self.steps / 5) % 2) as usize;
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));

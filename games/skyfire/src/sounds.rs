@@ -172,6 +172,17 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (1047.0, 1047.0), 0.35, (0.35, 0.0)),
             ]),
         ),
+        // The chain reaches x2, x3, x4: three quick blips going up, each
+        // tier higher than the last.
+        ("chain2", tune(PULSE, &[660.0, 831.0, 988.0], 0.03, 0.25)),
+        ("chain3", tune(PULSE, &[880.0, 1109.0, 1319.0], 0.03, 0.25)),
+        ("chain4", tune(PULSE, &[1175.0, 1480.0, 1760.0], 0.03, 0.27)),
+        // A long chain breaks: a soft, thin slide down, to inform without
+        // nagging.
+        (
+            "chainbreak",
+            render(&[note(THIN, (880.0, 220.0), 0.15, (0.15, 0.0))]),
+        ),
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),

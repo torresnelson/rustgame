@@ -909,6 +909,9 @@ fn busy(game: &mut Game) {
         y: 30.0,
         steps: 5,
         big: true,
+        points: 1200,
+        mul: 3,
+        quick: true,
     });
     field.ship.shield = true;
     field.ship.level = 2;
@@ -1173,6 +1176,9 @@ fn nothing_on_the_field_draws_outside_it() {
             y: FIELD_H - 2.0,
             steps: 5,
             big: true,
+            points: 600,
+            mul: 2,
+            quick: true,
         });
         game.field.bullets.push(Bullet {
             x: 0.5,
@@ -1222,6 +1228,10 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Route,
         Sound::Pick,
         Sound::Victory,
+        Sound::ChainUp(2),
+        Sound::ChainUp(3),
+        Sound::ChainUp(4),
+        Sound::ChainBreak,
     ];
     let played = table.map(sound_name);
     for name in played.iter().chain(&["over", "start", "pause", "resume"]) {
@@ -1318,6 +1328,39 @@ fn every_item_has_its_own_letter_and_colour() {
 /// Screenshots of every screen in both layouts, written only when
 /// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
 /// `shots.sh`).
+/// A game in play on a x3 chain with points popping up, and a bullet
+/// over a gold number.
+fn chained() -> Game {
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.links = 27;
+    game.field.chain.gauge = 60;
+    game.field.score = 48_250;
+    for (x, points, mul, quick) in [
+        (50.0, 300, 3, false),
+        (120.0, 1_800, 3, true),
+        (190.0, 200, 1, false),
+    ] {
+        game.field.pops.push(Pop {
+            x,
+            y: 120.0,
+            steps: 12,
+            points,
+            mul,
+            quick,
+            ..Pop::default()
+        });
+    }
+    game.field.bullets.push(Bullet {
+        x: 52.0,
+        y: 106.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+    });
+    game
+}
+
 #[test]
 fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
@@ -1348,6 +1391,7 @@ fn screenshots() {
         muted.field.score = 123_456;
         key(&mut muted, Key::Sound);
         shot(&muted, "muted");
+        shot(&chained(), "chain");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1365,6 +1409,7 @@ fn screenshots() {
                     y: if big { 150.0 } else { 100.0 },
                     steps,
                     big,
+                    ..Pop::default()
                 });
             }
         }
