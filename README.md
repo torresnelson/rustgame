@@ -203,9 +203,10 @@ https://torresnelson.github.io/rustgame/
   repair yard); the first pick is always a patrol or a hard fight, the
   shop opens from your second run, the derelict from sector 5. Kills
   build a CHAIN whose gauge drains whenever the sector fights, so you
-  fly up to meet each wave: 8, 20 and 40 links score x2, x3 and x4, an
-  empty gauge, a shield hit or a bomb drops one tier, a lost ship
-  breaks it. A kill within 3/4 s of an enemy arriving scores double
+  fly up to meet each wave: 8, 20 and 40 links score x2, x3 and x4
+  (shown big in the tier's colour, called out over the ship, and as a
+  thin gauge along the field's foot), an empty gauge, a shield hit or a
+  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores double
   (QUICK) when it leads its group and your ship flies above the gold
   ticks on the field's edges (its flame turns gold). The DANGER meter
   (0 to 10) rises with each sector, with time in combat and with your
@@ -217,10 +218,13 @@ https://torresnelson.github.io/rustgame/
   whose fall wins the lap; the run flies on, three danger levels harder
   a lap, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, a third attack) among new mixed
-  squadrons. Winning opens HEAT 1 to 3, each a level harder with its own
-  best. Eight medals (chains, a clean sector, a fast boss, a hard
-  sector, a nest, the victory, lap 2) show on the title; the game over
-  screen names the next. Three ships, one more every 80 000 points,
+  squadrons; lap 3 adds REVENGE FIRE (shot-down fliers fire back unless
+  you kill them up close), lap 4 an ELITE TIDE, laps 5 and 6 a SHORT
+  FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
+  with its own best. Eight medals (chains, a clean sector, a fast boss,
+  a hard sector, a nest, the victory, lap 2) show on the title; the
+  game over screen shows how far you were from your best, every medal
+  the run earned and the one you came nearest to, with your number. Three ships, one more every 80 000 points,
   with sound; all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`).
@@ -516,7 +520,8 @@ Dive also keep S as a second mute key.
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
   scrap), or into the exit beacon to leave. Once a heat is open, left and
-  right (or a tap on the HEAT chip) pick it on the title screen. After a
+  right (or a tap on the HEAT chip) pick it on the title screen or the
+  game over screen. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
   button (on the ready and pause screens) turns it on and off. A game in

@@ -51,14 +51,22 @@ Make Skyfire's chain and danger worth fighting
 The full table, the step-by-step tuning and what the misses say are in
 `skyfire-round2.md` under `## Measurements`.
 
-## Deferred
+## Follow-up (`skyfire-round2-late`, stacked on `skyfire-round2`)
 
-- On the stacked branch `skyfire-round2-late`, for a follow-up PR (the
-  plan's cut order, this PR being past about 2 500 lines): A10 (lap 3
-  to 5 twists: revenge fire, elite tide, short fuse), A11 (the
-  multiplier big on the HUD, a field gauge, tier callouts) and A13 (the
-  game over screen with the gap to the best, every medal, the nearest
-  medal and the HEAT pick, QA O2).
+Split off by the plan's cut order (A10 first, then the presentation
+items) so each PR stays under about 2 500 lines:
+
+- A10: REVENGE FIRE from lap 3, ELITE TIDE from lap 4, SHORT FUSE from
+  lap 5 (each named on a banner); a firing oracle proves a lap 5 sector
+  and boss dodgeable at danger 10 with every twist on. Lap 3 hits per
+  minute rise from 0.15 to 0.57 (hunter, 80 seeds), above lap 2.
+- A11: the multiplier at scale 2 in its tier's colour (upright strip at
+  y 40; top buttons keep `SOUND_MIN`), a field gauge, tier callouts.
+- A13: the game over box with the gap or margin to the best, every
+  medal, the nearest medal with the pilot's number, and the HEAT chip
+  (QA O2: QA's test runs again).
+
+## Deferred
 - A12 (a sky that warms with danger): needs two new master colours in
   `sandbox_ui`, which this round leaves to the music work.
 - The late game: lap 1 winners still reach lap 3 and the hour cap; a
@@ -71,6 +79,8 @@ The full table, the step-by-step tuning and what the misses say are in
   1 950 lines added in 13 files, most of them tests.
 - `checks.sh`: fmt, clippy native and wasm32, tests (1892 passed, 0
   failed), docs and the wasm32 build all pass.
+- With the follow-up: 4 more commits, about 1 100 lines; `checks.sh`
+  all pass, 1906 tests passed, 0 failed.
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])
