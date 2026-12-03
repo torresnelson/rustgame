@@ -7,8 +7,13 @@
 //! sound after a tap or key press (iOS only inside its handler), so the web
 //! page makes an `AudioContext` there (`window.gameAudio`, see
 //! `web/game.html`) and the sounds are played into it with Web Audio.
+//!
+//! Music (loops in layers and jingles) is [`Music`], from [`crate::music`];
+//! [`plugin`] runs it too.
 
 use bevy::prelude::*;
+
+pub use crate::music::{DUCK_GAIN, Music, Track, music_plugin};
 
 /// The page's `AudioContext`, made on the first tap or key press.
 pub const WEB_AUDIO_CONTEXT: &str = "gameAudio";
@@ -45,9 +50,11 @@ impl Audio {
     }
 }
 
-/// Plays queued sounds; the game inserts its [`Audio`].
+/// Plays queued sounds and the music; the game inserts its [`Audio`]
+/// (and its [`Music`], if it has any).
 pub fn plugin(app: &mut App) {
     app.add_systems(Last, platform::play);
+    music_plugin(app);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

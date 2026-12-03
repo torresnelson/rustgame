@@ -2,7 +2,10 @@
 //! files. A sound is a list of [`Note`]s played one after another, each a
 //! square, triangle or noise wave sweeping between two pitches and two
 //! volumes, as on the NES. [`render`] turns them into mono samples and
-//! [`wav_bytes`] into a WAV file.
+//! [`wav_bytes`] into a WAV file. [`music`] renders songs: several voices
+//! on a tracker grid, mixed into stems.
+
+pub mod music;
 
 /// Samples per second of every rendered sound.
 pub const SAMPLE_RATE: u32 = 22_050;

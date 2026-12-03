@@ -7,7 +7,7 @@
 //! unfocused, to pause), small text saves ([`storage`]), the shared 8-bit
 //! [`widgets`], the [`pixel`]-art toolkit (sprites, palette, effects, headless
 //! screenshots), sound effects ([`audio`], added by the games that have
-//! sound), the browser page bridge ([`web`]: fullscreen, loading screen) and
+//! sound) and looping music in layers ([`music`]), the browser page bridge ([`web`]: fullscreen, loading screen) and
 //! removes the web page's loading screen on the first frame.
 
 pub mod audio;
@@ -15,6 +15,7 @@ pub mod canvas;
 pub mod clock;
 pub mod display;
 pub mod focus;
+pub mod music;
 pub mod orientation;
 pub mod pixel;
 pub mod pointer;

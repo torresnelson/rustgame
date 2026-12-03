@@ -64,6 +64,10 @@
 
 mod backdrop;
 mod game;
+// The soundtrack, rendered and tested here; the game plays it once the
+// round-two music hooks (`Game::music`, `Game::take_jingles`) are in.
+#[allow(dead_code)]
+mod music;
 mod palette;
 mod sounds;
 mod sprites;

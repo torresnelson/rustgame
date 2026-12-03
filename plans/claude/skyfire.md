@@ -116,3 +116,53 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
 Root `Cargo.toml` workspace dependency, xtask `GAMES` (Arcade, after
 Swarm) and module doc, README (list, controls, layout, run list, new games
 paragraph), the `pages.yml` comment, the widgets module doc.
+
+## Music
+
+Original chip music, rendered at start-up by `sfx::music` from the song
+data in `games/skyfire/src/music.rs` (no audio files) and played by
+`sandbox_ui::music`. The fiction: one small fighter alone in deep space
+over enemy stations; the music drives and stays hopeful under pressure,
+never comic. Four voices at most (25 percent pulse lead, 50 percent pulse
+harmony, triangle bass, noise drums), a peak of 0.35 at any level, under
+the effects (0.1 to 0.45), and the lead kept mostly below 600 Hz, under
+the frequent `shot` tick.
+
+The motif: a rising fifth from the tonic, one step back down, then a climb
+by step to the octave (E, B, A, B, D, E), the top note held. The title
+states it slowly; the stage drives it in eighth notes; the boss stabs it
+and bends the top onto the flat second (F); the victory plays it in E
+major and climbs on to a high E; the game over turns it around, falling
+from E5 to a low E that fades.
+
+| Cue | Kind | Tempo | Key | Length | Voices |
+|---|---|---|---|---|---|
+| `title` | loop | 8 frames a row, 112.5 BPM | E dorian (the C sharp over A major) | 8 bars, 376 320 samples, 17.1 s | lead with vibrato, plucked arpeggio chords on each beat, triangle roots and fifths, hats in the last two bars only |
+| `stage` | loop, 3 stems | 6 frames, 150 BPM | E minor, lifting to G major in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
+| `boss` | loop | 5 frames, 180 BPM | E phrygian | 8 bars, 235 200 samples, 10.7 s | 12.5 percent stabs, 50 percent minor and major arpeggios in eighths, triangle octave eighths with a falling triangle kick on beats 1 and 3, hats and snares in sixteenths, a crash on the downbeat and a snare fill at the end |
+| `clear` | jingle | 6 frames | G major | 20 rows, 2.0 s | D G B arpeggio up twice, high D, down to G; G major chord; bass G D G fading |
+| `over` | jingle | 8 frames | E minor | 22 rows, 2.9 s (under the game's 3 s) | the falling motif, the last E fading; triangle E C B down to a low E fading |
+| `best` | jingle | 6 frames | G major | 12 rows, 1.2 s | G4 to G6 in six steps, a thin 12.5 percent sparkle trilling on G5, bass G D G |
+| `victory` | jingle | 6 frames | E major | 30 rows, 3.0 s | the motif in E major then G sharp, F sharp, G sharp, B, high E; triangle walking up E to E; an E major chord and one crash at the top |
+
+Stage chords, a bar each: A Em Em C D, A' Em Em C B, B G D C D, A'' Em
+Em C B (the last bar varies the lead and turns back to the top).
+
+| Stem | Voices | Content |
+|---|---|---|
+| 0 calm core | lead, triangle, noise | the melody, root and fifth per bar, eighth hats with an open hat at the bar end |
+| 1 harmony | 50 percent pulse | off-beat arpeggio chords (0-3-7, 0-4-7); in the B part the lead's echo three rows late, softer |
+| 2 hot core | the same lead, triangle, noise | the melody, the bass in eighths with the octave on the off-beats, kick, snare on two and four, sixteenth hats, fills at bars 8 and 16 |
+
+| Level | Danger | Stems | Voices |
+|---|---|---|---|
+| 1 | 0 to 3 | calm core | 3 |
+| 2 | 4 to 6, and lap 2 on | calm core, harmony | 4 |
+| 3 | 7 to 10 | hot core, harmony | 4 |
+
+Both cores carry the same lead, so the cross-fade at a bar line sounds
+like the band playing harder, not a new tune. Levels change on bar
+lines; a jingle holds the loop and hands it back; the effects
+`playerhit`, `bossdown`, `bomb` and `elitedown` duck the music to half
+for 0.4 s; the M key and the speaker button mute music and effects
+together.
