@@ -30,10 +30,14 @@ use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_a
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
+/// Where the best run's score at each sector's end is saved, comma
+/// separated in run-sector order: the pace to beat.
+pub const SPLITS_KEY: &str = "skyfire.splits";
 /// Banners ("SECTOR 2", "WARNING") show this many steps.
 pub const BANNER_STEPS: u64 = 120;
-/// The game over screen ignores taps this many steps.
-pub const RESTART_STEPS: u64 = 45;
+/// The game over screen ignores taps this many steps: half a second (a
+/// held key or finger never restarts, a new press is needed).
+pub const RESTART_STEPS: u64 = 30;
 /// A fallen boss goes up in explosions for this many steps.
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
@@ -143,8 +147,24 @@ pub enum Event {
 pub enum Outcome {
     Continue,
     Quit,
-    /// A new best score: save `Game::best`.
+    /// Something to keep: write [`Game::saves`].
     Save,
+}
+
+/// Splits as text: numbers joined by commas.
+pub fn splits_text(splits: &[u32]) -> String {
+    let parts: Vec<String> = splits.iter().map(u32::to_string).collect();
+    parts.join(",")
+}
+
+/// Splits from text; anything unreadable gives none.
+pub fn parse_splits(text: &str) -> Vec<u32> {
+    let parts: Result<Vec<u32>, _> = text
+        .split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| p.trim().parse())
+        .collect();
+    parts.unwrap_or_default()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,12 +335,23 @@ pub struct Game {
     pub web: bool,
     pub phase: Phase,
     pub field: Field,
+    /// The best score, live once this run has passed it.
     pub best: u32,
+    /// This run has beaten the best it started with.
     pub new_best: bool,
+    /// The best score when this run started.
+    pub old_best: u32,
+    /// This run's score at the end of each sector (run order), the best
+    /// run's (to save), and the one this run races (its pace).
+    pub splits: Vec<u32>,
+    pub best_splits: Vec<u32>,
+    pub rival: Vec<u32>,
     /// Steps since the start, for banners and blinking.
     pub steps: u64,
     /// A message over the field until the given step.
     pub banner: Option<(String, u64)>,
+    /// A message waiting for the banner to end.
+    pub next_banner: Option<String>,
     pub sound_on: bool,
     /// Seeds the next game's field.
     seed: u64,
@@ -345,8 +376,9 @@ pub struct Game {
     pub shake: Shake,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
-    /// The last sector tally and the step it came.
-    pub tally: Option<(Tally, u64)>,
+    /// The last sector tally, the step it came and the pace then (the
+    /// score less the best run's at that sector).
+    pub tally: Option<(Tally, u64, Option<i64>)>,
 }
 
 impl Game {
@@ -357,8 +389,13 @@ impl Game {
             field: Field::new(seed),
             best,
             new_best: false,
+            old_best: best,
+            splits: Vec::new(),
+            best_splits: Vec::new(),
+            rival: Vec::new(),
             steps: 0,
             banner: None,
+            next_banner: None,
             sound_on: true,
             seed,
             sounds: Vec::new(),
@@ -409,6 +446,10 @@ impl Game {
             // Hit-stop: the whole field waits, bullets included.
             self.stop -= 1;
             return Outcome::Continue;
+        }
+        let shown = self.banner.as_ref().is_some_and(|b| self.steps < b.1);
+        if !shown && let Some(text) = self.next_banner.take() {
+            self.show(text);
         }
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -468,13 +509,24 @@ impl Game {
                 }
             }
             FieldEvent::RouteOpen => {}
-            FieldEvent::StageStart => self.show(format!("SECTOR {}", self.field.stage)),
+            FieldEvent::StageStart => {
+                // A dock has no clear: its split is the score as it ends.
+                let done = self.field.run_sector() as usize - 1;
+                if self.splits.len() < done {
+                    self.splits.resize(done, self.field.score);
+                }
+                self.show(format!("SECTOR {}", self.field.stage));
+            }
             FieldEvent::BossWarning => self.show("WARNING".to_string()),
             FieldEvent::StageClear => {
                 self.show("SECTOR CLEAR".to_string());
-                self.tally = self.field.tally.map(|t| (t, self.steps));
+                let pace = self.split();
+                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
             }
-            FieldEvent::BossEscaped => self.show("ESCAPED".to_string()),
+            FieldEvent::BossEscaped => {
+                self.show("ESCAPED".to_string());
+                self.split();
+            }
             FieldEvent::Victory => self.show("VICTORY".to_string()),
             FieldEvent::ShipLost => self.show("SHIP DOWN".to_string()),
             FieldEvent::GameOver => return self.finish(Phase::Over),
@@ -482,13 +534,78 @@ impl Game {
         if self.field.leg == Leg::Victory(0) {
             return self.finish(Phase::Won);
         }
+        let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
+        if self.pass_best() || (ended && self.new_best) {
+            return Outcome::Save;
+        }
         Outcome::Continue
+    }
+
+    /// Record this sector's split (the score now); the pace against the
+    /// best run's, if it got this far.
+    fn split(&mut self) -> Option<i64> {
+        let sector = self.field.run_sector() as usize;
+        let score = self.field.score;
+        self.splits.resize(sector - 1, score);
+        self.splits.push(score);
+        let rival = *self.rival.get(sector - 1)?;
+        Some(i64::from(score) - i64::from(rival))
+    }
+
+    /// Keep the best live once the score passes it; the moment it first
+    /// passes a best of the last runs, NEW BEST with a jingle. True when
+    /// that moment came (time to save).
+    fn pass_best(&mut self) -> bool {
+        if self.field.score <= self.best {
+            return false;
+        }
+        self.best = self.field.score;
+        self.best_splits = self.splits.clone();
+        let first = !self.new_best;
+        self.new_best = true;
+        if first && self.old_best > 0 {
+            // After a banner this step brought (SECTOR CLEAR, VICTORY).
+            let fresh = self
+                .banner
+                .as_ref()
+                .is_some_and(|b| b.1 == self.steps + BANNER_STEPS);
+            if fresh {
+                self.next_banner = Some("NEW BEST".to_string());
+            } else {
+                self.show("NEW BEST".to_string());
+            }
+            self.sounds.push("best");
+            return true;
+        }
+        false
+    }
+
+    /// What to keep, as storage keys and texts: the best score and the
+    /// best run's splits.
+    pub fn saves(&self) -> Vec<(String, String)> {
+        vec![
+            (STORAGE_KEY.to_string(), self.best.to_string()),
+            (SPLITS_KEY.to_string(), splits_text(&self.best_splits)),
+        ]
+    }
+
+    /// Read what [`Game::saves`] wrote, through `load` (a storage key to
+    /// its text, if any).
+    pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
+        self.best = load(STORAGE_KEY)
+            .and_then(|t| t.trim().parse().ok())
+            .unwrap_or(0);
+        self.old_best = self.best;
+        self.best_splits = load(SPLITS_KEY)
+            .map(|t| parse_splits(&t))
+            .unwrap_or_default();
+        self.rival = self.best_splits.clone();
     }
 
     /// Steps since the last tally came, while it shows (not once the
     /// route or the next sector is up).
     pub fn tally_age(&self) -> Option<u64> {
-        let (_, step) = self.tally?;
+        let (_, step, _) = self.tally?;
         let age = self.steps - step;
         let shown = !matches!(self.field.leg, Leg::Route(_) | Leg::Waves | Leg::Dock(_));
         (shown && age < TALLY_SHOW).then_some(age)
@@ -613,11 +730,15 @@ impl Game {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
                 self.field = Field::new(self.seed);
                 self.new_best = false;
+                self.old_best = self.best;
+                self.rival = self.best_splits.clone();
+                self.splits.clear();
                 self.wreck = None;
                 self.route_cursor = 0;
                 self.stop = 0;
                 self.shake = Shake::default();
                 self.tally = None;
+                self.next_banner = None;
                 self.begin();
             }
             Phase::Over | Phase::Won => {}
@@ -661,10 +782,7 @@ impl Game {
     /// Esc on the desktop: keep a new best from the game in progress
     /// (`main` saves it when [`Game::new_best`] is set), then quit.
     fn quit(&mut self) -> Outcome {
-        if self.field.score > self.best {
-            self.best = self.field.score;
-            self.new_best = true;
-        }
+        self.pass_best();
         Outcome::Quit
     }
 
@@ -678,9 +796,10 @@ impl Game {
         if phase == Phase::Over {
             self.sounds.push("over");
         }
-        if self.field.score > self.best {
-            self.best = self.field.score;
-            self.new_best = true;
+        self.pass_best();
+        if self.new_best {
+            // The run's splits, to the end, are the pace to beat.
+            self.best_splits = self.splits.clone();
             return Outcome::Save;
         }
         Outcome::Continue

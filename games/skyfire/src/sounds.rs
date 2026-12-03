@@ -188,6 +188,16 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "escaped",
             tune(SQUARE, &[880.0, 660.0, 784.0, 587.0, 523.0], 0.09, 0.22),
         ),
+        // A new best in the run: a bright triangle arpeggio going up.
+        (
+            "best",
+            render(&[
+                note(Wave::Triangle, (523.0, 523.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (659.0, 659.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (784.0, 784.0), 0.07, (0.4, 0.4)),
+                note(Wave::Triangle, (1047.0, 1047.0), 0.2, (0.42, 0.0)),
+            ]),
+        ),
         // A tally line counts up: one soft, short triangle tick.
         (
             "tally",

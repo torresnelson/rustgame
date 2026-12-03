@@ -54,7 +54,7 @@ mod sprites;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
+use game::{Event, Game, Key, Layout, Outcome};
 use sandbox_ui::audio::Audio;
 use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
@@ -120,9 +120,10 @@ fn held_keys(keys: &ButtonInput<KeyCode>) -> Held {
 fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
-    let best = sandbox_ui::storage::load_best(STORAGE_KEY);
+    let mut game = Game::new(web, sandbox_ui::clock::seed(), 0);
+    game.load(sandbox_ui::storage::load_text);
     let skyfire = Skyfire {
-        game: Game::new(web, sandbox_ui::clock::seed(), best),
+        game,
         landscape: game::landscape(),
         portrait: game::portrait(),
         carry: 0.0,
@@ -203,11 +204,11 @@ fn play(
             Outcome::Quit => {
                 // A new best from the game in progress.
                 if game.new_best {
-                    save_best(game.best);
+                    save(game);
                 }
                 exit.write(AppExit::Success);
             }
-            Outcome::Save => save_best(game.best),
+            Outcome::Save => save(game),
         }
     }
 
@@ -217,9 +218,12 @@ fn play(
     game.draw(&mut pixel.canvas, layout);
 }
 
-fn save_best(best: u32) {
-    if let Err(error) = sandbox_ui::storage::save_best(STORAGE_KEY, best) {
-        warn!("could not save the best score: {error}");
+/// Keep the best score, the best run's splits and the progress.
+fn save(game: &Game) {
+    for (key, text) in game.saves() {
+        if let Err(error) = sandbox_ui::storage::save_text(&key, &text) {
+            warn!("could not save {key}: {error}");
+        }
     }
 }
 

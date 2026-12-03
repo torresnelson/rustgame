@@ -297,14 +297,21 @@ impl Game {
                     continue;
                 }
             };
-            // A score too wide for a narrow box drops to the small font.
+            // A score too wide for a narrow box drops to the small font;
+            // past the best it turns gold.
             let value = value.to_string();
             let scale = if pixelfont::text_size(&value, 2).0 > rect.w - 8 {
                 1
             } else {
                 2
             };
-            centered(canvas, &value, (x, y + 2), WHITE, scale);
+            let passed = self.new_best && self.old_best > 0;
+            let color = if passed && matches!(name, "SCORE" | "BEST") {
+                GOLD
+            } else {
+                WHITE
+            };
+            centered(canvas, &value, (x, y + 2), color, scale);
         }
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
@@ -997,23 +1004,10 @@ impl Game {
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let middle = area.x + area.w / 2;
-        let score = format!("SCORE {}", self.field.score);
         let lines: Vec<(&str, Rgb)> = match self.phase {
             Phase::Ready => return self.draw_title(canvas, layout),
             Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over | Phase::Won => {
-                let heading = if self.phase == Phase::Won {
-                    "VICTORY"
-                } else {
-                    "GAME OVER"
-                };
-                let mut lines = vec![(heading, GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                lines.push(("TAP TO PLAY", DIM));
-                lines
-            }
+            Phase::Over | Phase::Won => return self.draw_summary(canvas, area),
             Phase::Playing => {
                 let banner = self
                     .banner
@@ -1046,7 +1040,7 @@ impl Game {
     /// The sector tally under the SECTOR CLEAR banner: each bonus earned,
     /// counting up.
     fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
-        let (Some((tally, _)), Some(age)) = (self.tally, self.tally_age()) else {
+        let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
             return;
         };
         let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
@@ -1063,6 +1057,15 @@ impl Game {
         if tally.chain > 0 {
             lines.push(("CHAIN", tally.chain.to_string(), WHITE));
         }
+        // How this run stands against the best run at this sector.
+        if let Some(pace) = pace {
+            let (text, color) = if pace >= 0 {
+                (format!("+{pace}"), GREEN)
+            } else {
+                (pace.to_string(), RED)
+            };
+            lines.push(("PACE", text, color));
+        }
         if lines.is_empty() {
             return;
         }
@@ -1074,6 +1077,53 @@ impl Game {
             label(canvas, name, (rect.x + 8, y), WHITE, 1);
             label_right(canvas, value, (rect.x + rect.w - 8, y), *color, 1);
         }
+    }
+
+    /// The game over screen: the score and the best, how far the run
+    /// got, its best chain, and how to fly again.
+    fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
+        let middle = area.x + area.w / 2;
+        let heading = if self.phase == Phase::Won {
+            "VICTORY"
+        } else {
+            "GAME OVER"
+        };
+        let field = &self.field;
+        let big = [
+            (heading.to_string(), GOLD),
+            (format!("SCORE {}", field.score), WHITE),
+            if self.new_best {
+                ("NEW BEST!".to_string(), GREEN)
+            } else {
+                (format!("BEST {}", self.best), DIM)
+            },
+        ];
+        let small = self.summary_lines();
+        let height = 20 + big.len() as i32 * 24 + small.len() as i32 * 12 + 18;
+        let rect = Rect::new(area.x + 16, area.y + 104 - height / 2, area.w - 32, height);
+        draw_box(canvas, rect, None);
+        let mut y = rect.y + 22;
+        for (text, color) in &big {
+            centered(canvas, text, (middle, y), *color, 2);
+            y += 24;
+        }
+        for (text, color) in &small {
+            centered(canvas, text, (middle, y), *color, 1);
+            y += 12;
+        }
+        if (self.steps / 30) % 3 != 2 {
+            centered(canvas, "TAP TO FLY AGAIN", (middle, y + 6), WHITE, 1);
+        }
+    }
+
+    /// The game over screen's small lines: where the run got and its
+    /// best chain.
+    pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
+        let field = &self.field;
+        vec![
+            (format!("REACHED {}-{}", field.lap, field.stage), WHITE),
+            (format!("BEST CHAIN {}", field.chain.best), WHITE),
+        ]
     }
 
     /// The pause screen's list of the items held, icon and name.

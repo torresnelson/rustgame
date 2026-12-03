@@ -1369,22 +1369,9 @@ fn chained() -> Game {
 /// A game whose sector 3 boss has just fallen fast, with a chain on.
 fn cleared() -> Game {
     let mut game = playing();
-    game.field.stage = 3;
-    game.field.ship.invulnerable = u32::MAX;
     game.field.chain.links = 26;
     game.field.chain.gauge = 60;
-    game.field.start_boss();
-    let boss = game.field.boss.as_mut().unwrap();
-    boss.y = skyfire_core::BOSS_Y;
-    boss.hp = 1;
-    game.field.ship.x = boss.x;
-    while game.field.boss.is_some() {
-        game.step(Held {
-            fire: true,
-            ..NOTHING
-        });
-    }
-    game
+    cleared_from(game)
 }
 
 /// A game whose boss is getting away.
@@ -1462,6 +1449,14 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        let mut best = playing();
+        best.banner = None;
+        best.field.score = 12_400;
+        best.step(NOTHING);
+        for _ in 0..12 {
+            best.step(NOTHING);
+        }
+        shot(&best, "new-best");
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1658,7 +1653,11 @@ fn screenshots() {
         game.field.ship.invulnerable = 0;
         game.field.ship.shield = false;
         game.field.bomb_steps = 0;
+        game.field.leg = Leg::Boss;
+        game.field.chain.best = 64;
+        game.stop = 0;
         shoot_ship(&mut game);
+        assert_eq!(game.phase, Phase::Over);
         shot(&game, "over");
         actives_shots(&shot);
     }
@@ -1903,7 +1902,7 @@ fn a_danger_rise_flashes_the_meter_white_then_red() {
 #[test]
 fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
     let mut game = cleared();
-    let (tally, _) = game.tally.expect("a tally");
+    let (tally, _, _) = game.tally.expect("a tally");
     assert!(tally.boss_time > 0 && tally.no_miss > 0 && tally.no_bomb > 0);
     assert_eq!(tally.chain, 26 + skyfire_core::CHAIN_BOSS_LINKS);
     game.take_sounds();
@@ -1927,4 +1926,153 @@ fn an_escaping_boss_shows_escaped() {
     let game = escaping();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));
     assert_eq!(game.field.leg, Leg::Salvage);
+}
+
+// Best pace, NEW BEST and the restart.
+
+/// A game whose last ship has just gone down.
+fn over() -> Game {
+    let mut game = playing();
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    game
+}
+
+#[test]
+fn restarting_takes_at_most_31_steps_and_one_press() {
+    let mut game = over();
+    let mut steps = 0;
+    while game.phase != Phase::Playing {
+        key(&mut game, Key::Fire);
+        game.step(NOTHING);
+        steps += 1;
+        assert!(steps <= 31, "still over after {steps} steps");
+    }
+    assert!(steps >= RESTART_STEPS, "not before the wait: {steps}");
+    assert_eq!(game.field.score, 0);
+}
+
+#[test]
+fn a_held_fire_key_does_not_restart() {
+    let mut game = over();
+    for _ in 0..10 * RESTART_STEPS {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    assert_eq!(game.phase, Phase::Over, "only a new press restarts");
+}
+
+#[test]
+fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
+    let mut game = playing();
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.score = 400;
+    assert_eq!(game.step(NOTHING), Outcome::Continue);
+    game.field.score = 501;
+    assert_eq!(game.step(NOTHING), Outcome::Save);
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("NEW BEST"));
+    assert!(game.take_sounds().contains(&"best"));
+    assert_eq!((game.best, game.new_best), (501, true));
+    // Once only, but the best follows the score from then on.
+    game.field.score = 900;
+    assert_eq!(game.step(NOTHING), Outcome::Continue);
+    assert!(!game.take_sounds().contains(&"best"));
+    assert_eq!(game.best, 900);
+    let saves = game.saves();
+    assert!(saves.contains(&(STORAGE_KEY.to_string(), "900".to_string())));
+    // A first run ever (best 0) has nothing to celebrate mid-run.
+    let mut first = Game::new(false, 1, 0);
+    key(&mut first, Key::Start);
+    first.field.leg = Leg::Boss;
+    first.field.score = 100;
+    assert_eq!(first.step(NOTHING), Outcome::Continue);
+    assert!(first.banner.as_ref().is_none_or(|b| b.0 != "NEW BEST"));
+}
+
+#[test]
+fn pace_compares_with_the_best_runs_splits() {
+    let mut game = cleared_with_rival(&[1_000, 2_000, 3_000]);
+    let (_, _, pace) = game.tally.unwrap();
+    assert_eq!(pace, Some(i64::from(game.field.score) - 3_000));
+    assert_eq!(game.splits.len(), 3);
+    assert_eq!(game.splits[2], game.field.score);
+    // The best run never got here: no pace.
+    game = cleared_with_rival(&[1_000]);
+    assert_eq!(game.tally.unwrap().2, None);
+    // A dock's split is the score as it ends.
+    let mut game = docked(Node::Repair);
+    game.field.score = 777;
+    game.field.leg = Leg::Dock(1);
+    while game.field.stage == 2 {
+        if matches!(game.field.leg, Leg::Route(s) if s >= ROUTE_WAIT) {
+            game.field.choose(0);
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.splits, [0, 777]);
+}
+
+/// [`cleared`] after a best run with these splits.
+fn cleared_with_rival(rival: &[u32]) -> Game {
+    let mut game = playing();
+    game.rival = rival.to_vec();
+    let mut done = cleared_from(game);
+    done.take_sounds();
+    done
+}
+
+/// A game whose sector 3 boss has just fallen.
+fn cleared_from(mut game: Game) -> Game {
+    game.field.stage = 3;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = 1;
+    game.field.ship.x = boss.x;
+    while game.field.boss.is_some() {
+        game.step(Held {
+            fire: true,
+            ..NOTHING
+        });
+    }
+    game
+}
+
+#[test]
+fn splits_round_trip_through_text() {
+    let splits = [0, 1_500, 30_250, 4_000_000];
+    assert_eq!(parse_splits(&splits_text(&splits)), splits);
+    assert_eq!(splits_text(&[]), "");
+    assert!(parse_splits("").is_empty());
+    assert!(parse_splits("12,x,3").is_empty(), "a bad save gives none");
+    // Saved and loaded with the best.
+    let mut game = over();
+    game.best_splits = vec![10, 20];
+    let saves = game.saves();
+    let mut loaded = Game::new(false, 2, 0);
+    loaded.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert_eq!(
+        (loaded.best, loaded.rival.clone()),
+        (game.best, vec![10, 20])
+    );
+}
+
+#[test]
+fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
+    let mut game = playing();
+    game.field.stage = 5;
+    game.field.chain.best = 27;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"REACHED 1-5".to_string()), "{lines:?}");
+    assert!(lines.contains(&"BEST CHAIN 27".to_string()));
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+    }
 }
