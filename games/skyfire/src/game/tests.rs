@@ -3541,10 +3541,14 @@ fn the_boss_tempo_never_falls_within_a_fight() {
     assert_eq!(rose, 1);
 }
 
-/// Skyfire's tracks, rendered once for all the tests.
+/// Skyfire's tracks, rendered once for all the tests, the progressive
+/// ones to the end (so every cue is heard from the first frame).
 fn skyfire_tracks() -> &'static [Track] {
     static TRACKS: std::sync::OnceLock<Vec<Track>> = std::sync::OnceLock::new();
-    TRACKS.get_or_init(crate::music::tracks)
+    TRACKS.get_or_init(|| {
+        let tracks = crate::music::tracks().into_iter();
+        tracks.map(Track::render_now).collect()
+    })
 }
 
 /// Skyfire's music.

@@ -13,8 +13,8 @@
 //! starts at zero by itself, so its first downbeat keeps its attack); one
 //! that resumes mid-song ramps its gains up from zero.
 use std::num::NonZero;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use bevy::audio::{
     AddAudioSource, AudioPlayer, ChannelCount, Decodable, PlaybackSettings, SampleRate, Source,
@@ -24,29 +24,53 @@ use bevy::prelude::*;
 use super::{Music, TEMPO_FADE_SECONDS};
 
 /// A variant's stems and its samples per bar, shared with the audio
-/// thread without copying.
+/// thread without copying. A variant still rendering ([`Track::later`])
+/// is filled once, when it is done; sources made before see it then.
+///
+/// [`Track::later`]: super::Track::later
 #[derive(Clone, Debug)]
 pub(super) struct Tune {
-    stems: Arc<[Arc<[f32]>]>,
+    stems: OnceLock<Box<[Arc<[f32]>]>>,
+    /// The number of stems, known before they are rendered.
+    count: usize,
     bar: usize,
 }
 
 impl Tune {
     /// Takes `stems` (freeing each as it is moved).
     pub(super) fn new(stems: Vec<Vec<f32>>, bar: usize) -> Self {
+        let tune = Self::pending(stems.len(), bar);
+        tune.fill(stems);
+        tune
+    }
+
+    /// A variant of `count` stems still rendering.
+    pub(super) fn pending(count: usize, bar: usize) -> Self {
         Self {
-            stems: stems.into_iter().map(Arc::from).collect(),
+            stems: OnceLock::new(),
+            count,
             bar,
         }
     }
 
+    /// Hands over the rendered `stems` (once; later calls do nothing).
+    pub(super) fn fill(&self, stems: Vec<Vec<f32>>) {
+        let _ = self.stems.set(stems.into_iter().map(Arc::from).collect());
+    }
+
+    /// The stems, none until rendered.
+    fn stems(&self) -> &[Arc<[f32]>] {
+        self.stems.get().map_or(&[], |stems| stems)
+    }
+
+    /// Samples, 0 until rendered.
     fn len(&self) -> usize {
-        self.stems.first().map_or(0, |s| s.len())
+        self.stems().first().map_or(0, |s| s.len())
     }
 
     /// The stems at `position` mixed with `gains`.
     fn mix(&self, position: usize, gains: &[f32]) -> f32 {
-        self.stems
+        self.stems()
             .iter()
             .zip(gains)
             .map(|(stem, gain)| stem.get(position).map_or(0.0, |s| s * gain))
@@ -153,7 +177,7 @@ impl Decodable for MusicSource {
     type Decoder = MusicDecoder;
 
     fn decoder(&self) -> MusicDecoder {
-        let stems = self.tunes.first().map_or(0, |t| t.stems.len());
+        let stems = self.tunes.first().map_or(0, |t| t.count);
         let targets: Vec<f32> = (self.control.gains.iter())
             .map(|g| f32::from_bits(g.load(Ordering::Relaxed)))
             .chain(std::iter::repeat(0.0))
@@ -218,7 +242,9 @@ impl MusicDecoder {
         }
         let control = &self.source.control;
         let wanted = usize::from(control.tempo.load(Ordering::Relaxed));
-        if wanted == self.variant || wanted >= tunes.len() {
+        // The state never asks for a variant still rendering; if it did,
+        // the source would stay where it is.
+        if wanted == self.variant || tunes.get(wanted).is_none_or(|t| t.len() == 0) {
             return;
         }
         self.fade = Some(Fade {
@@ -330,14 +356,28 @@ pub fn play(
             .into_iter()
             .enumerate()
             .map(|(track, variants)| {
-                let bars = music.bars(track);
+                let (bars, count) = (music.bars(track), music.stem_count(track));
                 variants
                     .into_iter()
                     .zip(bars)
-                    .map(|(stems, bar)| Tune::new(stems, bar))
+                    .map(|(stems, bar)| {
+                        // No stems: still rendering (a track of no stems
+                        // has nothing to wait for).
+                        if stems.is_empty() && count > 0 {
+                            Tune::pending(count, bar)
+                        } else {
+                            Tune::new(stems, bar)
+                        }
+                    })
                     .collect()
             })
             .collect();
+    }
+    // Variants rendered since: every source of their track sees them.
+    for (track, variant, stems) in music.take_finished() {
+        if let Some(tune) = tracks.get(track).and_then(|t| t.get(variant)) {
+            tune.fill(stems);
+        }
     }
     // Each source's place is the truth for its player: the state moves
     // there rather than by the clock (a source not started yet is timed

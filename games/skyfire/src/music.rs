@@ -1,34 +1,49 @@
-//! The Skyfire soundtrack, written for this game and rendered at start-up
-//! by `sfx::music` (no audio files): minimal, deep and in suspense, and
-//! faster as the danger rises. The loops are mostly bass: a sub (a 50
-//! percent square through a low-pass that tracks its pitch, so it is deep
-//! on headphones and still heard on a phone) that is also the heartbeat
-//! kick (a note that falls two octaves and holds as the pedal), the same
-//! line an octave up on a 25 percent pulse (what a phone plays), a thin
-//! tension voice under the `shot` tick, and sparse noise. They use only
-//! generic suspense devices: a pedal on the root, the flat second, the
-//! tritone, a chromatic climb, a heartbeat kick and rests.
+//! The Skyfire soundtrack, "Acid Drive", written for this game and
+//! rendered by `sfx::music` (no audio files): chip techno in E phrygian
+//! that drives harder as the danger rises. Five voices, as a C64 or a
+//! Mega Drive tracker would share them:
 //!
-//! The stage (E phrygian) and stage B (F sharp phrygian) come in one
-//! arrangement per tempo step ([`TEMPO_FRAMES`]): each step is faster and
-//! adds a little (pulse, stalk, hunt, run, overdrive). The boss sits a
-//! tritone away, in B flat phrygian: the fight at steps 3 and 4 and the
-//! final (rage, the fuse's last seconds, an overload) at step 5. The
-//! title is the stage's pedal at 75 BPM with a ping every two bars. Every
-//! loop is 8 bars, and in every voice row 0 of every bar strikes a note
-//! or rests, so every bar line is silence for a few samples and the
-//! engine can switch tempo there without a click. The jingles (a rising
-//! fifth, a step down, a climb by step to the octave: E, B, A, B, D, E)
-//! are kept from round three. The cue sheet is in `plans/claude/skyfire.md`
-//! under `## Music`; the targets and their measurements in
-//! `plans/claude/skyfire-music-v2.md` and the tests.
+//! 1. kick and bass in one square voice (they take turns, which is the
+//!    techno pump without a compressor), the kick struck on E4 (the click
+//!    a phone hears) and falling onto E1;
+//! 2. the acid line: a saw through a resonant low-pass whose cutoff falls
+//!    after every strike, with accents and 303-style glides;
+//! 3. the hook: stabs of Skyfire's cell (E, B, D: root, fifth, minor
+//!    seventh) and the jingles' motif (E B A B D E), with a dotted-eighth
+//!    echo;
+//! 4. the kit: hats, claps and snare rolls on noise;
+//! 5. effects on noise: crashes on the drop, risers through the build,
+//!    solar wind.
 //!
-//! Four voices at most sound at once, two at the calmest step. The music
-//! peaks at `PEAK`, under the effects (0.1 to 0.45).
+//! Each tempo step ([`TEMPO_FRAMES`], 120 to 163.6 BPM, the boss's final
+//! 180) is a 16-bar loop of its own: groove A (bar 1 is the drop), the
+//! hook and the motif (bars 5 to 8), groove B with the filter rising
+//! (9 to 12), a two-bar breakdown where the motif sounds slow over a low
+//! pedal (13, 14) and a two-bar build (15, 16). The danger also sets the
+//! desk ([`Mix`]): the filter opens, the resonance and echo grow, the
+//! pump deepens and the kit fills in. The boss sits a tritone away, in
+//! B flat, with the motif inverted, the kick struck on B flat and a held
+//! bass on a 50 percent square (heavier and deeper); the title
+//! is 8 bars of the same voices, calmer than any step. The kick and bass
+//! voice is silent on every bar line but one (into the breakdown's second
+//! bar), so the engine switches steps on bar lines without a click. The
+//! jingles (`jingles`) are kept from round three. The cue sheet is in
+//! `plans/claude/skyfire.md` under `## Music`; the plan and targets in
+//! `plans/claude/skyfire-music-v3.md` and the tests.
+//!
+//! Every variant is scaled to peak near `PEAK`, under the effects (0.1 to
+//! 0.45). The title and the jingles render at start-up; the stage and
+//! boss variants render progressively, a slice a frame ([`tracks`]).
 
 use sandbox_ui::audio::Track;
 use sfx::Wave;
-use sfx::music::{Instrument, Row, Song, Vibrato, Voice, parse};
+use sfx::music::{
+    Echo, Filter, Instrument, Mix, Pass, Pump, Row, Song, Vibrato, Voice, VoiceMix, parse,
+};
+
+mod jingles;
+
+pub use jingles::{best, clear, over, victory};
 
 /// The loudest the music gets in any variant, before ducking (the tests
 /// hold every variant to it).
@@ -40,131 +55,42 @@ pub const DUCK_UNDER: [&str; 4] = ["playerhit", "bossdown", "bomb", "elitedown"]
 pub const DUCK_SECONDS: f32 = 0.4;
 
 /// Frames (1/60 s) per beat at each tempo step, the labels the cues and
-/// the engine share: 100, 112.5, 128.6, 150, 163.6 and 180 BPM. A bar is
-/// 1 470 samples per frame a beat, so every bar and loop is exact.
-pub const TEMPO_FRAMES: [u32; 6] = [36, 32, 28, 24, 22, 20];
-/// The title's frames per beat: 75 BPM.
-pub const TITLE_FRAMES: u32 = 48;
-/// The steps each loop is rendered at: the stage from the calmest to the
-/// overdrive, stage B from lap 2's floor, the boss's fight (150 and
-/// 163.6 BPM) and final (180).
+/// the engine share: 120, 128.6, 138.5, 150, 163.6 and 180 BPM (cruise,
+/// lock-on, pursuit, burn, overdrive, final). A bar is 1 470 samples per
+/// frame a beat, so every bar and loop is exact.
+pub const TEMPO_FRAMES: [u32; 6] = [30, 28, 26, 24, 22, 20];
+/// The title's frames per beat: 120 BPM.
+pub const TITLE_FRAMES: u32 = 30;
+/// The steps the stage is rendered at, from the calmest to the
+/// overdrive.
 pub const STAGE_STEPS: [u8; 5] = [0, 1, 2, 3, 4];
-pub const STAGE_B_STEPS: [u8; 3] = [2, 3, 4];
+/// The boss's steps: the fight (150 BPM), the fight at the sky's top mood
+/// (163.6) and the final (180).
 pub const BOSS_STEPS: [u8; 3] = [3, 4, 5];
 
-/// Rows per bar: four beats of four rows.
+/// Rows per bar: four beats of four rows (a row is a 16th).
 const BAR: usize = 16;
-/// Bars in every loop.
-const LOOP_BARS: usize = 8;
-/// The noise seed of every song.
-const SEED: u16 = 0x5EED;
+/// Bars in every stage and boss loop.
+const LOOP_BARS: usize = 16;
+/// Bars in the title.
+const TITLE_BARS: usize = 8;
+/// The noise seed of every loop.
+const SEED: u16 = 0xAC1D;
 
-// The jingles' harmony gain (unchanged from round three).
-const HARMONY_GAIN: f32 = 0.08;
+/// Each stage step's level: every voice's gain times it, measured so the
+/// step peaks between 0.28 and `PEAK` and the steps climb in loudness
+/// (the tests hold both).
+const STAGE_LEVEL: [f32; 5] = [0.5415, 0.5755, 0.5769, 0.582, 0.5785];
+/// The boss's levels by step (3, 4, 5).
+const BOSS_LEVEL: [f32; 3] = [0.5317, 0.5194, 0.5393];
+/// The title's level.
+const TITLE_LEVEL: f32 = 0.7674;
 
 // ---------------------------------------------------------------------
-// Instruments of the loops.
+// Envelopes, one volume (or cutoff) per frame.
 
-/// The sub's low-pass, in multiples of the pitch, by stage step: the
-/// bass opens up a little as the danger rises (4 is round and deep,
-/// higher is brighter and carries further on small speakers).
-const SUB_SOFT: [f32; 5] = [8.0, 8.0, 8.0, 9.0, 12.0];
-/// The boss's sub: brighter, a fifth higher than the stage's.
-const BOSS_SOFT: f32 = 16.0;
-/// The title's sub: bright enough for a phone, since only the pings
-/// sound above it.
-const TITLE_SOFT: f32 = 14.0;
-
-const SQUARE: Wave = Wave::Square { duty: 0.5 };
-
-/// The sub: a held, deep note that swells in over a few frames.
-fn sub(soft: f32) -> Instrument {
-    Instrument {
-        soft,
-        envelope: &[0.55, 0.7, 0.82, 0.9, 0.95, 0.92, 0.9],
-        ..Instrument::new(SQUARE)
-    }
-}
-
-/// The heartbeat: the sub struck two octaves up, falling two semitones a
-/// frame and holding on the root (12 frames), so the kick becomes the
-/// pedal. Write it on the note two octaves above the pedal (`E3` for an
-/// E1 pedal).
-fn heart(soft: f32) -> Instrument {
-    Instrument {
-        soft,
-        slide: -2.0,
-        slide_floor: Some(-24),
-        envelope: &[
-            1.0, 1.0, 1.0, 1.0, 0.98, 0.96, 0.94, 0.92, 0.9, 0.88, 0.86, 0.85,
-        ],
-        ..Instrument::new(SQUARE)
-    }
-}
-
-/// The boss's kick: the heartbeat falling faster (three semitones a
-/// frame, 8 frames), so at 150 to 180 BPM most of each beat is the
-/// pedal, not the fall.
-fn kick(soft: f32) -> Instrument {
-    Instrument {
-        slide: -3.0,
-        ..heart(soft)
-    }
-}
-
-/// The far heartbeat of the title: the same fall, half as loud.
-fn far_heart(soft: f32) -> Instrument {
-    Instrument {
-        envelope: &[0.5, 0.5, 0.5, 0.5, 0.49, 0.48, 0.47, 0.46, 0.45],
-        ..heart(soft)
-    }
-}
-
-/// A plucked sub note for the ostinato: it sets off and settles.
-fn pluck(soft: f32) -> Instrument {
-    Instrument {
-        soft,
-        envelope: &[0.95, 0.92, 0.88, 0.85, 0.82, 0.8, 0.78],
-        ..Instrument::new(SQUARE)
-    }
-}
-
-/// The presence: the bass an octave up on a 25 percent pulse, whose
-/// harmonics carry the line on a phone speaker.
-const PRESENCE: Instrument = Instrument {
-    envelope: &[0.6, 0.8, 1.0, 0.95, 0.9, 0.86, 0.82, 0.8],
-    ..Instrument::new(Wave::Square { duty: 0.25 })
-};
-
-/// A long tension note: a 25 percent pulse that settles, with a slow,
-/// shallow vibrato once it has rung a while.
-const TOLL: Instrument = Instrument {
-    envelope: &[
-        0.9, 0.85, 0.8, 0.76, 0.72, 0.69, 0.66, 0.64, 0.62, 0.6, 0.58, 0.56,
-    ],
-    vibrato: Vibrato {
-        delay: 30,
-        depth: 0.12,
-        period: 14,
-    },
-    ..Instrument::new(Wave::Square { duty: 0.25 })
-};
-
-/// A ping: a thin 12.5 percent pulse that falls to 0.3 in 9 frames and
-/// rings there.
-const PING: Instrument = Instrument {
-    envelope: &[1.0, 0.85, 0.72, 0.6, 0.5, 0.42, 0.36, 0.32, 0.3],
-    ..Instrument::new(Wave::Square { duty: 0.125 })
-};
-
-/// A stab: the ping, shorter.
-const STAB: Instrument = Instrument {
-    envelope: &[1.0, 0.8, 0.62, 0.48, 0.38, 0.32, 0.3],
-    ..Instrument::new(Wave::Square { duty: 0.125 })
-};
-
-/// `N` volumes rising evenly from `from` to `to`, one per frame.
-const fn swell<const N: usize>(from: f32, to: f32) -> [f32; N] {
+/// `N` values from `from` to `to`, evenly.
+const fn ramp<const N: usize>(from: f32, to: f32) -> [f32; N] {
     let mut out = [0.0; N];
     let mut i = 0;
     while i < N {
@@ -174,591 +100,985 @@ const fn swell<const N: usize>(from: f32, to: f32) -> [f32; N] {
     out
 }
 
-/// The rumble's swell: 60 frames from far to near.
-const RUMBLE_SWELL: [f32; 60] = swell(0.1, 1.0);
+/// `N` values from `from`, each `ratio` times the last, ending on 0.
+const fn decay<const N: usize>(from: f32, ratio: f32) -> [f32; N] {
+    let mut out = [0.0; N];
+    let mut level = from;
+    let mut i = 0;
+    while i < N {
+        out[i] = level;
+        level *= ratio;
+        i += 1;
+    }
+    out[N - 1] = 0.0;
+    out
+}
+
+/// `a` times `k`.
+const fn scaled<const N: usize>(mut a: [f32; N], k: f32) -> [f32; N] {
+    let mut i = 0;
+    while i < N {
+        a[i] *= k;
+        i += 1;
+    }
+    a
+}
+
+static KICK_ENV: [f32; 14] = [
+    1.0, 1.0, 0.97, 0.94, 0.9, 0.85, 0.78, 0.7, 0.6, 0.48, 0.36, 0.24, 0.12, 0.0,
+];
+static KICK_LIGHT_ENV: [f32; 14] = scaled(KICK_ENV, 0.62);
+/// The boss's kick: a longer body, struck a little softer so that the
+/// held bass weighs more under the same peak.
+static BOSS_KICK_ENV: [f32; 16] = [
+    0.85, 0.85, 0.85, 0.84, 0.82, 0.8, 0.77, 0.73, 0.68, 0.62, 0.54, 0.44, 0.33, 0.22, 0.11, 0.0,
+];
+static BASS_ENV: [f32; 9] = [0.8, 0.78, 0.72, 0.66, 0.6, 0.54, 0.48, 0.42, 0.36];
+static BASS_ACC_ENV: [f32; 8] = [1.0, 0.95, 0.86, 0.76, 0.66, 0.56, 0.48, 0.4];
+static PEDAL_ENV: [f32; 60] = ramp(0.28, 0.32);
+/// The boss's bass holds (an organ, not a pluck): the weight.
+static BOSS_BASS_ENV: [f32; 7] = [0.9, 0.9, 0.88, 0.86, 0.84, 0.82, 0.8];
+static BOSS_BASS_ACC_ENV: [f32; 6] = [0.9, 0.9, 0.88, 0.86, 0.85, 0.85];
+static BOSS_PEDAL_ENV: [f32; 30] = ramp(0.5, 0.85);
+static ACID_CUT: [f32; 8] = [1500.0, 1150.0, 900.0, 720.0, 600.0, 520.0, 470.0, 440.0];
+static ACID_ACC_CUT: [f32; 9] = [
+    3000.0, 2300.0, 1700.0, 1300.0, 1000.0, 800.0, 650.0, 560.0, 500.0,
+];
+static ACID_ENV: [f32; 7] = [0.7, 0.68, 0.64, 0.6, 0.56, 0.53, 0.5];
+static ACID_ACC_ENV: [f32; 7] = [1.0, 0.95, 0.88, 0.8, 0.72, 0.65, 0.6];
+static LEAD_ENV: [f32; 9] = [0.85, 0.8, 0.74, 0.68, 0.64, 0.6, 0.58, 0.56, 0.55];
+static STAB_ENV: [f32; 8] = [0.9, 0.7, 0.5, 0.35, 0.22, 0.12, 0.05, 0.0];
+static HAT_ENV: [f32; 4] = [0.55, 0.25, 0.08, 0.0];
+static OPEN_ENV: [f32; 9] = [0.6, 0.5, 0.4, 0.3, 0.22, 0.15, 0.09, 0.04, 0.0];
+static CLAP_ENV: [f32; 9] = [0.95, 0.25, 0.9, 0.55, 0.35, 0.2, 0.1, 0.04, 0.0];
+static SNARE_ENV: [f32; 6] = [0.8, 0.6, 0.4, 0.22, 0.1, 0.0];
+static RISER_ENV: [f32; 200] = ramp(0.03, 0.6);
+static CRASH_ENV: [f32; 40] = decay(0.9, 0.93);
+static WIND_ENV: [f32; 90] = ramp(0.25, 0.65);
+static WIND_CUT: [f32; 240] = ramp(350.0, 2600.0);
 
 // ---------------------------------------------------------------------
-// Instruments of the jingles (round three).
+// Instruments.
 
-/// The lead: a 25 percent pulse that settles from its attack and takes a
-/// light vibrato on long notes.
-const LEAD: Instrument = Instrument {
-    envelope: &[1.0, 0.95, 0.9, 0.86, 0.82, 0.79, 0.76, 0.74, 0.72, 0.7],
-    vibrato: Vibrato {
-        delay: 16,
-        depth: 0.18,
-        period: 10,
-    },
-    ..Instrument::new(Wave::Square { duty: 0.25 })
-};
-/// A long note that fades away (the end of the game over).
-const LEAD_FADE: Instrument = Instrument {
-    envelope: &[
-        0.9, 0.85, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6, 0.56, 0.52, 0.48, 0.44, 0.4, 0.36, 0.32, 0.28,
-        0.24, 0.2, 0.16, 0.12, 0.08, 0.04, 0.0,
-    ],
-    vibrato: Vibrato {
-        delay: 10,
-        depth: 0.25,
-        period: 12,
-    },
-    ..Instrument::new(Wave::Square { duty: 0.25 })
-};
-/// The sparkle on a new best: a thin pulse trilling up an octave.
-const SPARKLE: Instrument = Instrument {
-    arpeggio: &[0, 7, 12],
-    envelope: &[0.8, 0.7, 0.6, 0.55, 0.5],
-    ..Instrument::new(Wave::Square { duty: 0.125 })
-};
-/// Plucked arpeggio chords on a 50 percent pulse, one note per frame.
-const fn chord(arpeggio: &'static [i8]) -> Instrument {
+const SQ50: Wave = Wave::Square { duty: 0.5 };
+const SQ25: Wave = Wave::Square { duty: 0.25 };
+
+/// The kick: struck high (the click a phone hears) and falling `fall`
+/// semitones a frame onto `floor` semitones below, where it is the bass.
+const fn kick(envelope: &'static [f32], fall: f32, floor: i8, soft: f32) -> Instrument {
     Instrument {
-        arpeggio,
-        envelope: &[0.7, 0.62, 0.55, 0.5, 0.46, 0.43, 0.4],
-        ..Instrument::new(Wave::Square { duty: 0.5 })
+        slide: -fall,
+        slide_floor: Some(floor),
+        soft,
+        envelope,
+        ..Instrument::new(SQ50)
     }
 }
-/// The jingles' harmony: `E4:0` is an E minor chord, `G4:1` a G major
-/// one.
-const HARMONY: [Instrument; 2] = [chord(&[0, 3, 7]), chord(&[0, 4, 7])];
-/// The jingles' bass: a triangle, on or off like the chip's.
-const BASS: Instrument = Instrument::new(Wave::Triangle);
-/// A triangle note fading out (the end of a jingle).
-const BASS_FADE: Instrument = Instrument {
-    envelope: &[
-        1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25,
-        0.2, 0.15, 0.1, 0.05, 0.0,
-    ],
-    ..Instrument::new(Wave::Triangle)
+
+/// Struck on E4 and falling onto E1.
+const KICK: Instrument = kick(&KICK_ENV, 6.0, -36, 5.0);
+/// The title's far kick.
+const KICK_LIGHT: Instrument = kick(&KICK_LIGHT_ENV, 5.0, -36, 4.0);
+/// Struck on B flat 3 and falling onto E1: the tritone in the kick.
+const BOSS_KICK: Instrument = kick(&BOSS_KICK_ENV, 5.0, -30, 6.0);
+
+/// A bass note: a 25 percent pulse through a low-pass at `soft` times its
+/// pitch (its harmonics are the saturation a phone hears).
+const fn bass(envelope: &'static [f32], soft: f32) -> Instrument {
+    Instrument {
+        soft,
+        envelope,
+        ..Instrument::new(SQ25)
+    }
+}
+
+const BASS: Instrument = bass(&BASS_ENV, 10.0);
+const BASS_ACC: Instrument = bass(&BASS_ACC_ENV, 14.0);
+/// The breakdown's pedal: swelling in over a second.
+const PEDAL: Instrument = bass(&PEDAL_ENV, 8.0);
+/// The boss's bass, held.
+/// On a 50 percent square: odd harmonics only, so more of its energy
+/// is deep, and a held square carries the most energy for its peak.
+const BOSS_BASS: Instrument = Instrument {
+    wave: SQ50,
+    ..bass(&BOSS_BASS_ENV, 18.0)
+};
+const BOSS_BASS_ACC: Instrument = Instrument {
+    wave: SQ50,
+    ..bass(&BOSS_BASS_ACC_ENV, 20.0)
+};
+/// The boss's break: a loud pedal, and the same gliding (a tie, 24
+/// frames) to its next note.
+const BOSS_PEDAL: Instrument = bass(&BOSS_PEDAL_ENV, 10.0);
+const BOSS_PEDAL_GLIDE: Instrument = Instrument {
+    glide: 24,
+    ..BOSS_PEDAL
 };
 
-/// Noise drums: (token, note clocking the noise, instrument).
-const KIT: [(&str, &str, Instrument); 4] = [
-    // A closed hi-hat: short and high.
-    (
-        "h",
-        "C9",
-        Instrument {
-            envelope: &[0.6, 0.3, 0.1, 0.0],
-            ..Instrument::new(Wave::Noise)
-        },
-    ),
-    // A snare: lower and longer.
-    (
-        "s",
-        "E7",
-        Instrument {
-            envelope: &[1.0, 0.85, 0.7, 0.55, 0.42, 0.3, 0.2, 0.12, 0.05, 0.0],
-            ..Instrument::new(Wave::Noise)
-        },
-    ),
-    // A rumble: noise clocked low (each value held about 170 samples, a
-    // random low square that phones still hear), swelling in.
-    (
-        "r",
-        "C3",
-        Instrument {
-            envelope: &RUMBLE_SWELL,
-            ..Instrument::new(Wave::Noise)
-        },
-    ),
-    // A crash: long and bright (the victory's top).
-    (
-        "c",
-        "G8",
-        Instrument {
-            envelope: &[
-                1.0, 0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.55, 0.5, 0.45, 0.41, 0.37, 0.33, 0.3,
-                0.27, 0.24, 0.21, 0.18, 0.16, 0.14, 0.12, 0.1, 0.08, 0.06, 0.05, 0.04, 0.03, 0.02,
-                0.01, 0.0,
-            ],
-            ..Instrument::new(Wave::Noise)
-        },
-    ),
+/// The acid line: a saw through a resonant low-pass whose cutoff falls
+/// after every strike, tracking the pitch by half; [normal, accent, glide,
+/// glide accent]. An accent is louder and opens the filter further.
+const fn acid_kit(resonance: f32) -> [Instrument; 4] {
+    let normal = Instrument {
+        filter: Some(Filter {
+            pass: Pass::Low,
+            cutoff: &ACID_CUT,
+            track: 0.5,
+            resonance,
+        }),
+        envelope: &ACID_ENV,
+        ..Instrument::new(Wave::Saw)
+    };
+    let accent = Instrument {
+        filter: Some(Filter {
+            pass: Pass::Low,
+            cutoff: &ACID_ACC_CUT,
+            track: 0.5,
+            resonance,
+        }),
+        envelope: &ACID_ACC_ENV,
+        ..normal
+    };
+    [
+        normal,
+        accent,
+        Instrument { glide: 3, ..normal },
+        Instrument { glide: 3, ..accent },
+    ]
+}
+
+/// The motif's voice: a 25 percent pulse with a late, light vibrato.
+const LEAD: Instrument = Instrument {
+    envelope: &LEAD_ENV,
+    vibrato: Vibrato {
+        delay: 14,
+        depth: 0.12,
+        period: 7,
+    },
+    ..Instrument::new(SQ25)
+};
+
+/// A stab: one chord as a one-frame arpeggio, plucked.
+const fn stab(arpeggio: &'static [i8]) -> Instrument {
+    Instrument {
+        envelope: &STAB_ENV,
+        arpeggio,
+        ..Instrument::new(SQ25)
+    }
+}
+
+/// The cell as a chord under its top note: E5 sounds E5, B4 and D5.
+const STAB: Instrument = stab(&[0, -5, -2]);
+/// The inverted cell under its top note: B flat 4 sounds B flat 4, E flat
+/// 5 and C5.
+const BOSS_STAB: Instrument = stab(&[0, 5, 2]);
+/// The tritone: B flat 4 and E4.
+const TRITONE_STAB: Instrument = stab(&[0, -6]);
+
+const fn noise(envelope: &'static [f32]) -> Instrument {
+    Instrument {
+        envelope,
+        ..Instrument::new(Wave::Noise)
+    }
+}
+
+/// Noise clocked low and rising: the build's sweep up.
+const RISER: Instrument = Instrument {
+    slide: 0.16,
+    slide_floor: Some(60),
+    ..noise(&RISER_ENV)
+};
+/// Noise through a ringing band-pass that climbs: solar wind.
+const WIND: Instrument = Instrument {
+    filter: Some(Filter {
+        pass: Pass::Band,
+        cutoff: &WIND_CUT,
+        track: 0.0,
+        resonance: 0.85,
+    }),
+    ..noise(&WIND_ENV)
+};
+
+/// The noise instruments of the kit and effects voices: (letter, note
+/// clocking the noise, instrument).
+const KIT: [(&str, &str, Instrument); 8] = [
+    // Closed hat.
+    ("h", "C9", noise(&HAT_ENV)),
+    // Open hat.
+    ("o", "C9", noise(&OPEN_ENV)),
+    // Clap: a double hit.
+    ("c", "A7", noise(&CLAP_ENV)),
+    // Snare, for rolls.
+    ("s", "E7", noise(&SNARE_ENV)),
+    ("r", "C4", RISER),
+    // Crash, on the drop.
+    ("x", "G8", noise(&CRASH_ENV)),
+    ("w", "C8", WIND),
+    // A brighter closed hat, the last 16th of a bar.
+    ("q", "G9", noise(&HAT_ENV)),
 ];
 
 // ---------------------------------------------------------------------
-// Helpers.
+// Writing helpers.
 
-/// Rows of text, checked to be `bars` bars long.
-fn bars(bars: usize, text: &str) -> Vec<Row> {
-    let rows = parse(text);
-    assert_eq!(rows.len(), bars * BAR, "{text}");
-    rows
+/// Rows from bars of text, each checked to be one bar.
+fn rows(bars: &[String]) -> Vec<Row> {
+    for bar in bars {
+        let count = bar.split_whitespace().count();
+        assert_eq!(count, BAR, "not a bar: {bar}");
+    }
+    parse(&bars.join(" "))
 }
 
-/// Drum rows: `h`, `s`, `r`, `c` from [`KIT`], `.` and `-`.
-fn drums(text: &str) -> Vec<Row> {
-    let notes: Vec<String> = text
-        .split_whitespace()
-        .filter(|token| *token != "|")
-        .map(
-            |token| match KIT.iter().position(|(name, ..)| *name == token) {
-                Some(index) => format!("{}:{index}", KIT[index].1),
-                None => token.to_owned(),
-            },
-        )
-        .collect();
-    parse(&notes.join(" "))
+/// `bar`, `n` times.
+fn n(n: usize, bar: &str) -> Vec<String> {
+    vec![bar.to_owned(); n]
 }
 
-/// The kit's instruments, in [`KIT`] order.
+/// Bars one after another.
+fn cat(parts: Vec<Vec<String>>) -> Vec<String> {
+    parts.concat()
+}
+
+/// Bars from string slices.
+fn bars(text: &[&str]) -> Vec<String> {
+    text.iter().map(|&b| b.to_owned()).collect()
+}
+
+/// A bar of rests.
+fn rest() -> String {
+    n(BAR, "-").join(" ")
+}
+
+/// A bar moved `octaves` up (or down): every note's octave changed.
+fn up(bar: &str, octaves: i32) -> String {
+    bar.split_whitespace()
+        .map(|token| {
+            let (name, instrument) = match token.split_once(':') {
+                Some((name, i)) => (name, format!(":{i}")),
+                None => (token, String::new()),
+            };
+            let digits = name.find(|c: char| c.is_ascii_digit());
+            match digits {
+                Some(at) if name.starts_with(|c: char| c.is_ascii_uppercase()) => {
+                    let octave: i32 = name[at..].parse().expect("an octave");
+                    format!("{}{}{instrument}", &name[..at], octave + octaves)
+                }
+                _ => token.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Drum letters from [`KIT`] to notes.
+fn drums(bars: &[String]) -> Vec<String> {
+    bars.iter()
+        .map(|bar| {
+            bar.split_whitespace()
+                .map(|t| match KIT.iter().position(|(name, ..)| *name == t) {
+                    Some(i) => format!("{}:{i}", KIT[i].1),
+                    None => t.to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
 fn kit() -> Vec<Instrument> {
-    KIT.iter().map(|(.., instrument)| *instrument).collect()
+    KIT.iter().map(|(.., i)| *i).collect()
 }
 
-fn voice(instruments: &[Instrument], rows: Vec<Row>, gain: f32) -> Voice {
+fn voice(instruments: &[Instrument], bars: &[String], gain: f32) -> Voice {
     Voice {
         instruments: instruments.to_vec(),
-        rows,
+        rows: rows(bars),
         gain,
         stem: 0,
     }
 }
 
-/// A jingle at `frames_per_row` (a uniform groove).
-fn song(frames_per_row: u32, rows: usize, voices: Vec<Voice>) -> Song {
-    for (i, voice) in voices.iter().enumerate() {
-        assert_eq!(voice.rows.len(), rows, "voice {i} fills the song");
+/// A loop of `bars` bars of `voices` at `frames_per_beat`, every gain
+/// times `level`.
+fn looped(bars: usize, frames_per_beat: u32, voices: Vec<Voice>, level: f32) -> Song {
+    let len = bars * BAR;
+    for (i, v) in voices.iter().enumerate() {
+        assert_eq!(v.rows.len(), len, "voice {i} fills the loop");
     }
     Song {
-        groove: vec![frames_per_row],
+        groove: vec![1],
         rows_per_beat: 4,
-        rows,
+        rows: len,
         voices,
         seed: SEED,
     }
+    .at_tempo(frames_per_beat)
+    .scaled(level)
 }
 
-/// An 8-bar loop of `voices` (each given as 8 bars of text) at
-/// `frames_per_beat`.
-fn looped(frames_per_beat: u32, voices: Vec<Voice>) -> Song {
-    song(1, LOOP_BARS * BAR, voices).at_tempo(frames_per_beat)
+fn desk(echo: Option<Echo>, pump: f32, sweep: Vec<(usize, f32)>) -> VoiceMix {
+    VoiceMix { echo, pump, sweep }
 }
 
-/// The same bar of text, `n` times.
-fn times(n: usize, bar: &str) -> String {
-    format!("{bar} ").repeat(n)
+/// A dotted-eighth echo.
+fn echo(feedback: f32, mix: f32) -> Option<Echo> {
+    Some(Echo {
+        beats: 0.75,
+        feedback,
+        mix,
+    })
 }
 
-// ---------------------------------------------------------------------
-// The loops.
-
-/// A stage step's voice gains: (sub, presence, tension, noise).
-const STAGE_GAINS: [(f32, f32, f32, f32); 5] = [
-    (0.125, 0.0, 0.07, 0.0),
-    (0.135, 0.04, 0.07, 0.04),
-    (0.148, 0.04, 0.07, 0.06),
-    (0.16, 0.04, 0.07, 0.06),
-    (0.17, 0.05, 0.07, 0.06),
-];
-
-/// The stage (A): E phrygian over an E1 pedal, F the flat second, B flat
-/// the tritone, one arrangement per step at [`TEMPO_FRAMES`]`[step]`:
-///
-/// - 0, pulse (100 BPM): a lub-dub heartbeat that becomes the pedal, and
-///   one long note every two bars (F, E, the tritone B flat, F). Two
-///   voices, rests most of the bar.
-/// - 1, stalk (112.5): the heartbeat on beats 1 and 3, the pedal doubled
-///   an octave up, the half step E F every bar answered by B flat, a hat
-///   on beat 4.
-/// - 2, hunt (128.6): an ostinato on the root and the flat second (E, F,
-///   E; E, F, G) with the kick on 1 and 3, a tension note climbing by
-///   half steps bar by bar (E, F, F sharp, G) and starting again, hats
-///   off the beat, a snare on 4.
-/// - 3, run (150): the kick on every beat with the ostinato between,
-///   tritone stabs on a 3+3+2 accent, hats off the beat, snares on 2 and
-///   4, a rumble swelling through bar 8 that stops a beat before the
-///   seam.
-/// - 4, overdrive (163.6): the run, louder and brighter, the presence in
-///   steady eighths.
-///
-/// # Panics
-///
-/// For a step over 4.
-pub fn stage(step: u8) -> Song {
-    let (sub_gain, presence_gain, tension_gain, noise_gain) = STAGE_GAINS[usize::from(step)];
-    let soft = SUB_SOFT[usize::from(step)];
-    let frames = TEMPO_FRAMES[usize::from(step)];
-    let floor = [heart(soft), pluck(soft)];
-    match step {
-        0 => {
-            let sub = format!(
-                "{}{}",
-                times(7, "E3 . . E3 . . . . . . . . . . . ."),
-                "E3 . . E3 . . . . . . . . E3 . . ."
-            );
-            let tension = "- . . . . . . . . . . . . . . . | - . . . F4 . . . . . . . . . . .
-                 - . . . . . . . . . . . . . . . | - . . . . . . . E4 . . . . . . .
-                 - . . . . . . . . . . . . . . . | - . . . Bb3 . . . . . . . . . . .
-                 - . . . . . . . . . . . . . . . | - . . . . . . . F4 . . . . . . .";
-            looped(
-                frames,
-                vec![
-                    voice(&floor, bars(8, &sub), sub_gain),
-                    voice(&[TOLL], bars(8, tension), tension_gain),
-                ],
-            )
-        }
-        1 => {
-            let sub = times(8, "E3 . . . . . . . E3 . . . . . . .");
-            let presence = times(8, "E2 . . . . . . . E2 . . . . . . .");
-            let tension = "- . . . . . E4 . F4 . . . . . . . | - . . . . . E4 . F4 . . . . . - .
-                 - . . . . . E4 . F4 . . . . . . . | - . . . . . F4 . E4 . . . . . - .
-                 - . . . . . E4 . F4 . . . . . . . | - . . . . . F4 . Bb3 . . . . . . .
-                 - . . . . . E4 . F4 . . . . . . . | - . . . . . Bb3 . . . . . . . - .";
-            let noise = format!(
-                "{}{}",
-                times(7, "- . . . . . . . . . . . h - . ."),
-                "- . . . . . . . . . . . h - h -"
-            );
-            looped(
-                frames,
-                vec![
-                    voice(&floor, bars(8, &sub), sub_gain),
-                    voice(&[PRESENCE], bars(8, &presence), presence_gain),
-                    voice(&[TOLL], bars(8, tension), tension_gain),
-                    voice(&kit(), drums(&noise), noise_gain),
-                ],
-            )
-        }
-        2 => {
-            let cell = "E3 . . . F1:1 . E1:1 . E3 . . . F1:1 . G1:1 .";
-            let turn = "E3 . . . F1:1 . E1:1 . E3 . . . G1:1 . F1:1 .";
-            let sub = format!("{}{turn} {}{turn}", times(3, cell), times(3, cell));
-            let up = "E2 . . . F2 . . . E2 . . . . . G2 .";
-            let down = "E2 . . . F2 . . . E2 . . . . . F2 .";
-            let presence = format!("{}{down} {}{down}", times(3, up), times(3, up));
-            let climb = "- . . . E4 . . . . . . . . . . . | - . . . F4 . . . . . . . . . . .
-                 - . . . F#4 . . . . . . . . . . . | - . . . G4 . . . . . . . . . . .";
-            let tension = format!("{climb} {climb}");
-            let groove = "- . h - . . h - . . h - s . . -";
-            let noise = format!("{}{}", times(7, groove), "- . h - . . h - s . h - s . s -");
-            looped(
-                frames,
-                vec![
-                    voice(&floor, bars(8, &sub), sub_gain),
-                    voice(&[PRESENCE], bars(8, &presence), presence_gain),
-                    voice(&[TOLL], bars(8, &tension), tension_gain),
-                    voice(&kit(), drums(&noise), noise_gain),
-                ],
-            )
-        }
-        3 | 4 => {
-            let cell = "E3 . F1:1 . E3 . E1:1 . E3 . F1:1 . E3 . G1:1 .";
-            let turn = "E3 . F1:1 . E3 . E1:1 . E3 . G1:1 . E3 . F1:1 .";
-            let sub = format!("{}{turn} {}{turn}", times(3, cell), times(3, cell));
-            let presence = if step == 3 {
-                times(8, "E2 . . E2 . . E2 . . . F2 . . . G2 .")
-            } else {
-                times(8, "E2 . E2 . E2 . F2 . E2 . E2 . F2 . G2 .")
-            };
-            let stabs = "E4 . . . . . Bb3 . . . . . E4 . . . | Bb3 . . . . . E4 . . . . . Bb3 . . .
-                 E4 . . . . . Bb3 . . . . . E4 . . . | E4 . . . . . Bb3 . . . . . Bb3 . E4 .";
-            let tension = format!("{stabs} {stabs}");
-            let noise = format!(
-                "{}{}",
-                times(7, "- . h - s - h - - . h - s - h -"),
-                "r . . . . . . . . . . . - . . ."
-            );
-            looped(
-                frames,
-                vec![
-                    voice(&floor, bars(8, &sub), sub_gain),
-                    voice(&[PRESENCE], bars(8, &presence), presence_gain),
-                    voice(&[STAB], bars(8, &tension), tension_gain),
-                    voice(&kit(), drums(&noise), noise_gain),
-                ],
-            )
-        }
-        _ => panic!("no stage step {step}"),
-    }
-}
-
-/// Stage B's voice gains at steps 2, 3 and 4: (sub, presence, tension,
-/// noise).
-const STAGE_B_GAINS: [(f32, f32, f32, f32); 3] = [
-    (0.148, 0.04, 0.07, 0.06),
-    (0.16, 0.04, 0.07, 0.06),
-    (0.17, 0.05, 0.07, 0.06),
-];
-
-/// Stage B (lap 2, then every other sector): F sharp phrygian over an
-/// F sharp 1 pedal, G the flat second, C the tritone, the ostinato
-/// grouped 3+3+2 instead of 2+2, so the second lap sounds like the screw
-/// turned rather than a replay. Steps 2 (hunt), 3 (run) and 4 (the run
-/// at 163.6, louder, the presence busier).
-///
-/// # Panics
-///
-/// For a step under 2 or over 4.
-pub fn stage_b(step: u8) -> Song {
-    assert!((2..=4).contains(&step), "no stage B step {step}");
-    let (sub_gain, presence_gain, tension_gain, noise_gain) = STAGE_B_GAINS[usize::from(step - 2)];
-    let soft = SUB_SOFT[usize::from(step)];
-    let frames = TEMPO_FRAMES[usize::from(step)];
-    let floor = [heart(soft), pluck(soft)];
-    if step == 2 {
-        let cell = "F#3 . . . F#1:1 . G1:1 . . . F#1:1 . F#3 . . .";
-        let turn = "F#3 . . . F#1:1 . G1:1 . . . A1:1 . F#3 . . .";
-        let sub = format!("{}{turn} {}{turn}", times(3, cell), times(3, cell));
-        let presence = times(8, "F#2 . . . . . G2 . . . . . F#2 . . .");
-        let tension = "- . . . . . C#4 . . . . . . . . . | - . . . . . . . . . . . . . . .
-             - . . . . . C4 . . . . . . . . . | - . . . . . . . A3 . . . . . . .
-             - . . . . . C#4 . . . . . . . . . | - . . . . . . . . . . . . . . .
-             - . . . . . C4 . . . . . . . . . | - . . . . . . . C#4 . . . . . . .";
-        let noise = format!(
-            "{}{}",
-            times(7, "- . . h - . . . . h - . s - . ."),
-            "- . . h - . . . . h - . s - s -"
-        );
-        return looped(
-            frames,
-            vec![
-                voice(&floor, bars(8, &sub), sub_gain),
-                voice(&[PRESENCE], bars(8, &presence), presence_gain),
-                voice(&[TOLL], bars(8, tension), tension_gain),
-                voice(&kit(), drums(&noise), noise_gain),
-            ],
-        );
-    }
-    let cell = "F#3 . . F#1:1 . . F#3 . . A1:1 . . F#3 . G1:1 .";
-    let turn = "F#3 . . F#1:1 . . F#3 . . G1:1 . . F#3 . A1:1 .";
-    let sub = format!("{}{turn} {}{turn}", times(3, cell), times(3, cell));
-    let presence = if step == 3 {
-        times(8, "F#2 . . F#2 . . G2 . . F#2 . . F#2 . . .")
-    } else {
-        times(8, "F#2 . F#2 F#2 . . G2 . F#2 F#2 . . F#2 . A2 .")
-    };
-    let tension = "F#4 . . C4 . . . . . . F#4 . . . . . | - . . C4 . . . . . . A3 . . . . .
-         F#4 . . C4 . . . . . . F#4 . . . . . | - . . C4 . . . . . . F#5 . . . . .
-         F#4 . . C4 . . . . . . F#4 . . . . . | - . . C4 . . . . . . A3 . . . . .
-         F#4 . . C4 . . . . . . A3 . . . . . | - . . C4 . . . . . . C#4 . . . - .";
-    let noise = format!(
-        "{}{}",
-        times(7, "- . . h s . . h - . h - s . h -"),
-        "r . . . . . . . . . . . - . . ."
-    );
-    looped(
+/// The pump: voices dip at every kick (voice 0, instrument 0).
+const fn kick_pump(frames: u32) -> Option<Pump> {
+    Some(Pump {
+        voice: 0,
+        instrument: 0,
         frames,
-        vec![
-            voice(&floor, bars(8, &sub), sub_gain),
-            voice(&[PRESENCE], bars(8, &presence), presence_gain),
-            voice(&[STAB], bars(8, tension), tension_gain),
-            voice(&kit(), drums(&noise), noise_gain),
-        ],
-    )
+    })
 }
 
-/// The boss's voice gains: (sub, presence, stab, noise).
-const BOSS_GAINS: (f32, f32, f32, f32) = (0.15, 0.05, 0.08, 0.06);
-/// The final's: the sub up, the busier hats down.
-const FINAL_GAINS: (f32, f32, f32, f32) = (0.17, 0.05, 0.065, 0.045);
-
-/// The boss fight: B flat phrygian, a tritone from the stage's E, over a
-/// B flat 1 kick on every beat; a presence pulse in sixteenths grouped
-/// in threes, stabs on B flat, C flat and E (the tritone) on a 3+3+2
-/// accent, hats in eighths, a snare on 4. At 150 BPM; the cues also ask
-/// for it at 163.6 (`fight().at_tempo(TEMPO_FRAMES[4])`).
-pub fn fight() -> Song {
-    let (sub_gain, presence_gain, stab_gain, noise_gain) = BOSS_GAINS;
-    let floor = [kick(BOSS_SOFT), pluck(BOSS_SOFT)];
-    let cell = "Bb3 . . . Bb3 . B1:1 . Bb3 . . . Bb3 . F2:1 .";
-    let turn = "Bb3 . . . Bb3 . B1:1 . Bb3 . F2:1 . Bb3 . B1:1 .";
-    let sub = format!("{}{turn} {}{turn}", times(3, cell), times(3, cell));
-    let presence = times(8, "Bb2 . . Bb2 . . Bb2 . . Bb2 . . Bb2 . B2 .");
-    let stabs = "Bb3 . . . . . B3 . . . . . E4 . . . | Bb3 . . . . . E4 . . . . . B3 . . .
-         Bb3 . . . . . B3 . . . . . E4 . . . | E4 . . . . . B3 . . . . . Bb3 . . .";
-    let tension = format!("{stabs} {stabs}");
-    let noise = times(8, "- . h - h - h - h - h - s - h -");
-    looped(
-        TEMPO_FRAMES[3],
-        vec![
-            voice(&floor, bars(8, &sub), sub_gain),
-            voice(&[PRESENCE], bars(8, &presence), presence_gain),
-            voice(&[STAB], bars(8, &tension), stab_gain),
-            voice(&kit(), drums(&noise), noise_gain),
-        ],
-    )
-}
-
-/// The boss's final (the rage, the short fuse's last seconds, a final's
-/// overload) at 180 BPM: the same floor, pushed; a held stab that climbs
-/// a half step a bar (B flat, C flat, C, C sharp) twice, the second time
-/// landing on the tritone E; hats in sixteenths with gaps; a snare roll
-/// and a rumble in bar 8.
-pub fn final_() -> Song {
-    let (sub_gain, presence_gain, stab_gain, noise_gain) = FINAL_GAINS;
-    let floor = [kick(BOSS_SOFT), pluck(BOSS_SOFT)];
-    let sub = times(8, "Bb3 . B1:1 . Bb3 . . . Bb3 . B1:1 . Bb3 . Bb1:1 .");
-    let presence = times(8, "Bb2 . Bb2 . B2 . . . Bb2 . Bb2 . B2 . . .");
-    let tension = "Bb3 . . . . . . . . . Bb3 . . . . . | B3 . . . . . . . . . B3 . . . . .
-         C4 . . . . . . . . . C4 . . . . . | C#4 . . . . . . . . . C#4 . . . . .
-         Bb3 . . . . . . . . . Bb3 . . . . . | B3 . . . . . . . . . B3 . . . . .
-         C4 . . . . . . . . . C4 . . . . . | E4 . . . . . . . . . E4 . . . - .";
-    let hats = "h h - h s - h h h - h h s - h -";
-    let noise = format!("{}{}", times(7, hats), "s . s . s s s s r . . . . . . .");
-    looped(
-        TEMPO_FRAMES[5],
-        vec![
-            voice(&floor, bars(8, &sub), sub_gain),
-            voice(&[PRESENCE], bars(8, &presence), presence_gain),
-            voice(&[TOLL], bars(8, tension), stab_gain),
-            voice(&kit(), drums(&noise), noise_gain),
-        ],
-    )
-}
-
-/// The boss at a step: the fight at 3 and 4 (150 and 163.6 BPM), the
-/// final at 5 (180).
-///
-/// # Panics
-///
-/// For a step under 3 or over 5.
-pub fn boss(step: u8) -> Song {
-    match step {
-        3 => fight(),
-        4 => fight().at_tempo(TEMPO_FRAMES[4]),
-        5 => final_(),
-        _ => panic!("no boss step {step}"),
-    }
-}
-
-/// The title's voice gains: (sub, presence, ping, noise).
-const TITLE_GAINS: (f32, f32, f32, f32) = (0.15, 0.04, 0.09, 0.03);
-
-/// The title (ready screen, docks, after the game over): E phrygian at
-/// 75 BPM, calm, alive and dark. The E1 pedal struck each bar (B1 for
-/// half of bar 6), a ping every two bars (B, E, F, E), the presence only
-/// in bars 5 to 8, a far heartbeat in bars 7 and 8 leading back in, a
-/// rumble swelling in bar 8. Three voices at most at once.
-pub fn title() -> Song {
-    let (sub_gain, presence_gain, ping_gain, noise_gain) = TITLE_GAINS;
-    let floor = [sub(TITLE_SOFT), far_heart(TITLE_SOFT)];
-    let sub = format!(
-        "{}{}{}",
-        times(5, "E1 . . . . . . . . . . . . . . ."),
-        "E1 . . . . . . . B1 . . . . . . . ",
-        times(2, "E3:1 . . E3:1 . . . . . . . . . . . .")
-    );
-    let presence = format!(
-        "{}{}",
-        times(4, "- . . . . . . . . . . . . . . ."),
-        times(4, "E2 . . . . . . . . . . . . . . .")
-    );
-    let ping = "- . . . . . . . B3 . . . . . . . | - . . . . . . . . . . . . . . .
-         - . . . E4 . . . . . . . . . . . | - . . . . . . . . . . . . . . .
-         - . . . . . . . F4 . . . . . . . | - . . . . . . . . . . . . . . .
-         - . . . E4 . . . . . . . . - . . | - . . . . . . . . . . . . . . .";
-    let noise = format!(
-        "{}{}",
-        times(7, "- . . . . . . . . . . . . . . ."),
-        "r . . . . . . . . . . . - . . ."
-    );
-    looped(
-        TITLE_FRAMES,
-        vec![
-            voice(&floor, bars(8, &sub), sub_gain),
-            voice(&[PRESENCE], bars(8, &presence), presence_gain),
-            voice(&[PING], bars(8, ping), ping_gain),
-            voice(&kit(), drums(&noise), noise_gain),
-        ],
-    )
-}
-
-/// Each loop's variants by tempo step, the label the cues ask for: what
-/// `Track::tempos` renders.
-pub fn stage_tempos() -> Vec<(u8, Song)> {
-    STAGE_STEPS.iter().map(|&s| (s, stage(s))).collect()
-}
-
-pub fn stage_b_tempos() -> Vec<(u8, Song)> {
-    STAGE_B_STEPS.iter().map(|&s| (s, stage_b(s))).collect()
-}
-
-pub fn boss_tempos() -> Vec<(u8, Song)> {
-    BOSS_STEPS.iter().map(|&s| (s, boss(s))).collect()
+/// The acid line's filter over a 16-bar loop from `base` (times its
+/// cutoffs): steady through groove A, rising through groove B, shut in
+/// the breakdown, flung open through the build; the drop snaps back.
+fn stage_sweep(base: f32) -> Vec<(usize, f32)> {
+    vec![
+        (0, base),
+        (8 * BAR, base),
+        (12 * BAR - 1, base * 1.8),
+        (12 * BAR, base * 0.25),
+        (14 * BAR, base * 0.7),
+        (16 * BAR - 1, base * 2.0),
+    ]
 }
 
 // ---------------------------------------------------------------------
-// The jingles (round three, unchanged).
+// The stage.
 
-/// A boss falls: a rising G major arpeggio landing on the tonic, 2.0 s.
-pub fn clear() -> Song {
-    let lead = parse("D5 G5 B5 . D5 G5 B5 . D6 . . . G5 . . . . . . -");
-    let harmony = parse("- - - - - - - - - - - - G4:1 . . . . . . -");
-    let bass = parse("G2 . . . . . . . D3 . . . G2:1 . . . . . . -");
-    song(
-        6,
-        20,
-        vec![
-            voice(&[LEAD], lead, 0.12),
-            voice(&HARMONY, harmony, HARMONY_GAIN),
-            voice(&[BASS, BASS_FADE], bass, 0.12),
+/// The desk by stage step (the plan's table): the acid's sweep base,
+/// resonance and pump; the hook's echo feedback and mix, and pump.
+struct Desk {
+    sweep: f32,
+    resonance: f32,
+    acid_pump: f32,
+    feedback: f32,
+    mix: f32,
+    hook_pump: f32,
+}
+
+/// The stage's voice gains by step: kick and bass, acid, hook, kit,
+/// effects. The hook and the kit are a little louder at the calm steps,
+/// where they carry the phone band.
+const STAGE_GAINS: [[f32; 5]; 5] = [
+    [0.34, 0.16, 0.15, 0.18, 0.08],
+    [0.34, 0.22, 0.09, 0.12, 0.1],
+    [0.34, 0.22, 0.07, 0.12, 0.1],
+    [0.34, 0.22, 0.07, 0.12, 0.1],
+    [0.34, 0.22, 0.07, 0.12, 0.1],
+];
+
+const STAGE_DESK: [Desk; 5] = [
+    Desk {
+        sweep: 0.65,
+        resonance: 0.80,
+        acid_pump: 0.20,
+        feedback: 0.35,
+        mix: 0.35,
+        hook_pump: 0.35,
+    },
+    Desk {
+        sweep: 0.85,
+        resonance: 0.83,
+        acid_pump: 0.25,
+        feedback: 0.40,
+        mix: 0.40,
+        hook_pump: 0.40,
+    },
+    Desk {
+        sweep: 1.10,
+        resonance: 0.85,
+        acid_pump: 0.30,
+        feedback: 0.50,
+        mix: 0.40,
+        hook_pump: 0.40,
+    },
+    Desk {
+        sweep: 1.50,
+        resonance: 0.87,
+        acid_pump: 0.35,
+        feedback: 0.55,
+        mix: 0.45,
+        hook_pump: 0.45,
+    },
+    Desk {
+        sweep: 1.90,
+        resonance: 0.90,
+        acid_pump: 0.40,
+        feedback: 0.60,
+        mix: 0.45,
+        hook_pump: 0.50,
+    },
+];
+
+/// Kick and bass in one voice: [kick, bass, accent, pedal, light kick]. Four on the
+/// floor with the bass off the beat (two a beat from step 1, "drive"),
+/// a turn up to B and D in bar 4, accents on the 3 + 3 + 2 in groove B,
+/// the pedal swelling through the breakdown, the build's kicks doubling
+/// to a half beat of air.
+fn stage_kick_bass(step: usize) -> Vec<String> {
+    let (groove, turn, b) = if step == 0 {
+        (
+            "E4 . E1:1 . E4 . E1:1 . E4 . E1:1 . E4 . E1:1 .",
+            "E4 . E1:1 . E4 . E1:1 . E4 . E1:1 . E4 . B1:1 D2:1",
+            "E4 . E1:1 B1:2 E4 . E2:2 . E4 . E1:1 D2:2 E4 . E2:2 .",
+        )
+    } else {
+        (
+            "E4 . E1:1 E2:2 E4 . E1:1 E2:2 E4 . E1:1 E2:2 E4 . E1:1 E2:2",
+            "E4 . E1:1 E2:2 E4 . E1:1 E2:2 E4 . E1:1 E2:2 E4 . B1:1 D2:2",
+            "E4 . E1:1 B1:2 E4 . E2:2 E1:1 E4 . E1:1 D2:2 E4 . E2:2 E1:1",
+        )
+    };
+    let build = if step >= 4 {
+        "E4:4 . E4:4 . E4:4 . E4:4 . E4:4 E4:4 E4:4 E4:4 E4:4 E4:4 - -"
+    } else {
+        "E4:4 . E4:4 . E4:4 . E4:4 . E4:4 . E4:4 . E4:4 . - -"
+    };
+    let a = cat(vec![n(3, groove), n(1, turn)]);
+    cat(vec![
+        a.clone(),
+        a,
+        n(3, b),
+        n(1, turn),
+        bars(&[
+            "E1:3 . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . -",
+            "E4 . . . E4 . . . E4 . . . E4 . . .",
+            build,
+        ]),
+    ])
+}
+
+/// The acid line: groove A (half the notes at step 0), groove B in 16ths
+/// with accents and glides (thinner at steps 0 and 1, more accents and
+/// glides from step 3, an octave up at step 4), long glides with the
+/// filter shut in the breakdown, 16ths jumping up an octave in the build.
+fn stage_acid(step: usize) -> Vec<String> {
+    let a = "- E2 E2 E3:1 - B2 D3:2 E2 - E2 B2:1 - D3 E3:2 - B2";
+    let a2 = "- E2 E2 E3:1 - B2 D3:2 E2 - E2 B2:1 - D3 E3:2 F3:3 E3:2";
+    let half = "- E2 - E3:1 - B2 - E2 - E2 - - D3 E3:2 - -";
+    let groove_a = if step == 0 {
+        cat(vec![n(3, half), n(1, a2)])
+    } else {
+        cat(vec![n(3, a), n(1, a2)])
+    };
+    let (b, b2) = match step {
+        0 | 1 => (
+            "E2:1 - D3 E3:1 - D3:2 E2:1 - B2 E2:1 - D3:2 E3:1 - B2 -",
+            "E2:1 - D3 E3:1 - D3:2 E2:1 - B2 E2:1 - D3:2 F3:1 E3:2 D3 -",
+        ),
+        2 => (
+            "E2:1 B2 D3 E3:1 B2 D3:2 E2:1 B2 D3 E2:1 B2 D3:2 E3:1 B2 D3 G3:3",
+            "E2:1 B2 D3 E3:1 B2 D3:2 E2:1 B2 D3 E2:1 B2 D3:2 F3:1 E3:2 D3 B2",
+        ),
+        _ => (
+            "E2:1 B2 D3:2 E3:1 B2:3 D3:2 E2:1 B2 D3:2 E2:1 B2:3 D3:2 E3:1 B2:2 D3 G3:3",
+            "E2:1 B2 D3:2 E3:1 B2:3 D3:2 E2:1 B2 D3:2 E2:1 B2:3 D3:2 F3:1 E3:2 D3:3 B2",
+        ),
+    };
+    let octave = if step >= 4 { 1 } else { 0 };
+    cat(vec![
+        groove_a.clone(),
+        groove_a,
+        n(3, &up(b, octave)),
+        n(1, &up(b2, octave)),
+        bars(&[
+            "E2 . . . . . B2:2 . . . . . D3:2 . . .",
+            ". . . . B2:2 . . . . . E2:2 . . . . -",
+            "E2 E2 E2:1 E2 E2 E2 E2:1 E2 E2 E2 E2:1 E2 E2 E2 E2:1 E2",
+            "E2:1 E3 E2:1 E3 E2:1 E3 E2:1 E3 E3:1 E3 B3:1 D4:3 E4:3 . - -",
+        ]),
+    ])
+}
+
+/// The motif, E B A B D E, as the stage answers its stabs (two bars).
+const MOTIF: [&str; 2] = [
+    "E5:1 . . B4:1 . . A4:1 . B4:1 . . . D5:1 . . .",
+    "E5:1 . . . . . . . . . . . - - - -",
+];
+/// The motif at half speed (two bars, the breakdown's).
+const MOTIF_SLOW: [&str; 2] = [
+    "E5:1 . . . . . B4:1 . . . . . A4:1 . . .",
+    "B4:1 . . . . . D5:1 . . . E5:1 . . . . -",
+];
+
+/// The hook: [stab, lead]. The cell barked 3 + 3 + 2 (bars 5 and 6),
+/// the motif answering (7, 8), off-beat stabs that the echo turns into a
+/// run of 16ths (9 to 12), the motif slow over the pedal (13, 14).
+fn stage_hook() -> Vec<String> {
+    cat(vec![
+        n(4, &rest()),
+        n(2, "E5 - - B4 - - D5 - E5 - - B4 - - D5 -"),
+        bars(&MOTIF),
+        n(3, "- - E5 - - - B4 - - - D5 - - - - -"),
+        n(1, "- - E5 - - - B4 - - - D5 - E5 - D5 -"),
+        bars(&MOTIF_SLOW),
+        n(2, &rest()),
+    ])
+}
+
+/// The kit by step: an open hat off the beat (step 0, the clap on 2 and
+/// 4 from bar 5), closed hats skipping the kick and the clap (step 1),
+/// 16th hats (step 2 on), busiest in groove B; out in the breakdown; a
+/// snare roll doubling through the build (claps on the beat at step 4).
+fn stage_kit(step: usize) -> Vec<String> {
+    let (a, a2, b) = match step {
+        0 => (
+            "- - o - - - o - - - o - - - o -",
+            "- - o - c - o - - - o - c - o -",
+            "- h o - c - o h - h o - c - o h",
+        ),
+        1 => (
+            "- h o - c - o h - h o - c - o h",
+            "- h o - c - o h - h o - c - o h",
+            "- h o h c h o h - h o h c h o q",
+        ),
+        _ => (
+            "- h o h c h o h - h o h c h o q",
+            "- h o h c h o h - h o h c h o q",
+            "q h o h c h o h q h o h c h o h",
+        ),
+    };
+    let roll = if step >= 4 {
+        "c . s . c . s . c . s s c s s s"
+    } else {
+        "s . . . s . . . s . s . s . s ."
+    };
+    cat(vec![
+        n(4, a),
+        n(4, a2),
+        n(4, b),
+        n(2, &rest()),
+        bars(&[roll, "s s s s s s s s s s s s s s - -"]),
+    ])
+}
+
+/// The effects: a crash on the drop from step 2, the riser through the
+/// breakdown's second bar and the build, cut with the air.
+fn stage_effects(step: usize) -> Vec<String> {
+    let top = if step >= 2 {
+        "x . . . . . . . . . . . . . . -".to_owned()
+    } else {
+        rest()
+    };
+    cat(vec![
+        vec![top],
+        n(12, &rest()),
+        bars(&[
+            "r . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . - -",
+        ]),
+    ])
+}
+
+/// The stage at `step` (0 to 4): its song and its desk.
+///
+/// # Panics
+///
+/// If `step` is over 4.
+pub fn stage(step: u8) -> (Song, Mix) {
+    let s = usize::from(step);
+    let d = &STAGE_DESK[s];
+    let g = STAGE_GAINS[s];
+    let voices = vec![
+        voice(
+            &[KICK, BASS, BASS_ACC, PEDAL, KICK_LIGHT],
+            &stage_kick_bass(s),
+            g[0],
+        ),
+        voice(&acid_kit(d.resonance), &stage_acid(s), g[1]),
+        voice(&[STAB, LEAD], &stage_hook(), g[2]),
+        voice(&kit(), &drums(&stage_kit(s)), g[3]),
+        voice(&kit(), &drums(&stage_effects(s)), g[4]),
+    ];
+    let mix = Mix {
+        voices: vec![
+            VoiceMix::default(),
+            desk(None, d.acid_pump, stage_sweep(d.sweep)),
+            desk(echo(d.feedback, d.mix), d.hook_pump, vec![]),
         ],
+        pump: kick_pump(14),
+    };
+    (
+        looped(LOOP_BARS, TEMPO_FRAMES[s], voices, STAGE_LEVEL[s]),
+        mix,
     )
 }
 
-/// The last ship is lost: the motif falling slowly in E minor down to a
-/// low E that fades away, 2.9 s (under the game's 3 s for it).
-pub fn over() -> Song {
-    let lead = parse("E5 . . . B4 . . . C5 . B4 . A4 . G4 . F#4 . E4:1 . . -");
-    let bass = parse("E3 . . . . . . . C3 . . . . . B2 . . . E2:1 . . -");
-    song(
-        8,
-        22,
+// ---------------------------------------------------------------------
+// The boss.
+
+/// The boss's kick and bass: [kick, bass, accent, pedal, pedal glide].
+/// The kick struck on B flat and falling onto E1, the bass on both
+/// off-16ths alternating E1 and B flat 1; at the fight's break (bar 13)
+/// the kick goes out and a B flat 1 pedal glides onto E1.
+fn boss_kick_bass(step: usize) -> Vec<String> {
+    let groove = "Bb3 . E1:1 Bb1:2 Bb3 . E1:1 Bb1:2 Bb3 . E1:1 Bb1:2 Bb3 . E1:1 Bb1:2";
+    let turn = "Bb3 . E1:1 Bb1:2 Bb3 . E1:1 Bb1:2 Bb3 . E1:1 Bb1:2 Bb3 . D2:1 E2:2";
+    let four = cat(vec![n(3, groove), n(1, turn)]);
+    let end = if step >= 5 {
+        // No break: the kick stays, the bass thins out for a bar.
+        let thin = "Bb3 . E1:1 - Bb3 . E1:1 - Bb3 . E1:1 - Bb3 . E1:1 -";
+        cat(vec![n(1, thin), n(2, groove), n(1, turn)])
+    } else {
+        bars(&[
+            "Bb1:3 . . . . . . . E1:4 . . . . . . -",
+            "Bb3 . . . Bb3 . . . Bb3 . Bb3 . Bb3 Bb3 Bb3 Bb3",
+            groove,
+            turn,
+        ])
+    };
+    cat(vec![four.clone(), four.clone(), four, end])
+}
+
+/// The boss's acid: the cell turned upside down (B flat, E flat, C) in
+/// 16ths, three notes against four beats, the tritone on the last
+/// accent; drive B with glides and the filter wide open; an octave up in
+/// the final.
+fn boss_acid(step: usize) -> Vec<String> {
+    let a = "Bb2:1 Eb2 C2 Bb2:1 Eb2 C2:2 Bb2:1 Eb2 C2:1 Bb2 Eb2:2 C2:1 Bb2 Eb2 E2:1 Bb2:2";
+    let a2 = "Bb2:1 Eb2 C2 Bb2:1 Eb2 C2:2 Bb2:1 Eb2 C2:1 Bb2 Eb2:2 C2:1 Db3:1 C3:3 Bb2:3 E2:1";
+    let b = "Bb2:1 Eb3 C3:2 Bb2:1 Eb3 C3:2 Bb2:1 Eb3 C3:2 Bb2:1 Eb3 C3:2 Bb2:1 Bb3:3 E3:2 C3";
+    let octave = if step >= 5 { 1 } else { 0 };
+    let drive_a = cat(vec![n(3, &up(a, octave)), n(1, &up(a2, octave))]);
+    let drive_b = cat(vec![n(3, &up(b, octave)), n(1, &up(a2, octave))]);
+    let end = if step >= 5 {
+        drive_b.clone()
+    } else {
+        cat(vec![
+            bars(&[
+                "Bb2:1 Bb2 Bb2 Bb2 Bb2:1 Bb2 Bb2 Bb2 E2:3 E2 E2 E2 E2:1 E2 E2 -",
+                "Bb2 Bb2 Bb2:1 Bb2 Bb2 Bb2 Bb2:1 Bb2 Bb2:1 Bb3 Bb2:1 Bb3 Bb2:1 Bb3 E3:3 Bb3:3",
+            ]),
+            drive_a[..2].to_vec(),
+        ])
+    };
+    cat(vec![drive_a.clone(), drive_a, drive_b, end])
+}
+
+/// The motif inverted, Bb Eb F Eb C Bb (two bars).
+const INVERTED: [&str; 2] = [
+    "Bb4:1 . . Eb4:1 . . F4:1 . Eb4:1 . . . C4:1 . . .",
+    "Bb3:1 . . . . . . . . . . . - - - -",
+];
+/// The same in a quicker rhythm, for the climaxes.
+const INVERTED_QUICK: [&str; 2] = [
+    "Bb4:1 . Eb4:1 . F4:1 . Eb4:1 . C4:1 . Bb3:1 . . . . .",
+    "Bb4 - - Eb4 - - Bb4 - Bb4 - - Eb4 - - Bb4 -",
+];
+
+/// The boss's hook: [stab, lead, tritone stab]. The inverted cell stabs
+/// over drive A, the inverted motif with the echo (bars 5 to 8), the
+/// stabs off the beat in drive B, the tritone barked at the break, the
+/// motif again quicker into the drop.
+fn boss_hook(step: usize) -> Vec<String> {
+    let stabs = "Bb4 - - Bb4 - - Bb4 - - - - - - - - -";
+    let off = "- - Bb4 - - - Eb4 - - - Bb4 - - - - -";
+    let tritone = "Bb4:2 - - Bb4:2 - - Bb4:2 - Bb4:2 - - Bb4:2 - - Bb4:2 -";
+    let end = if step >= 5 {
+        cat(vec![n(2, off), bars(&INVERTED_QUICK)])
+    } else {
+        cat(vec![
+            vec![tritone.to_owned()],
+            vec![rest()],
+            bars(&INVERTED_QUICK),
+        ])
+    };
+    cat(vec![
+        vec![rest()],
+        n(3, stabs),
+        bars(&INVERTED),
+        bars(&INVERTED),
+        n(4, off),
+        end,
+    ])
+}
+
+/// The boss's kit: 16th hats and claps on 2 and 4 (on every beat in
+/// drive B at step 4 and throughout the final), open hats at the break,
+/// a roll into the drop.
+fn boss_kit(step: usize) -> Vec<String> {
+    let drive = if step >= 5 {
+        "c h o h c h o h c h o h c h o q"
+    } else {
+        "h h o h c h o h h h o h c h o q"
+    };
+    let drive_b = if step >= 4 {
+        "c h o h c h o h c h o h c h o q"
+    } else {
+        "q h o h c h o h q h o h c h o h"
+    };
+    let end = if step >= 5 {
+        cat(vec![n(2, "c - - - c - - - c - - - c h c q"), n(2, drive_b)])
+    } else {
+        cat(vec![
+            bars(&[
+                "h h o h - h o h h h o h - h o h",
+                "s . s . s . s . s s s s s s s s",
+            ]),
+            n(2, drive),
+        ])
+    };
+    cat(vec![n(8, drive), n(4, drive_b), end])
+}
+
+/// The boss's effects: the crash on the drop, wind under the motif, a
+/// riser through the break and the build, a crash on the second drop
+/// (bar 15); in the final, a riser into every fourth bar line.
+fn boss_effects(step: usize) -> Vec<String> {
+    let crash = "x . . . . . . . . . . . . . . -";
+    let riser = "r . . . . . . . . . . . . . . -";
+    if step >= 5 {
+        let four = cat(vec![n(3, &rest()), vec![riser.to_owned()]]);
+        let mut all = cat(vec![four.clone(), four.clone(), four.clone(), four]);
+        all[0] = crash.to_owned();
+        for bar in [4, 8, 12] {
+            all[bar] = crash.to_owned();
+        }
+        return all;
+    }
+    cat(vec![
+        vec![crash.to_owned()],
+        n(3, &rest()),
+        bars(&[
+            "w . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . -",
+        ]),
+        n(6, &rest()),
+        bars(&[
+            "r . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . - -",
+            crash,
+        ]),
+        vec![rest()],
+    ])
+}
+
+/// The boss's voice gains by step (3, 4, 5): kick and bass, acid, hook,
+/// kit, effects. The bass leads (the weight), the kit carries the phone
+/// band; each sums to under 1 with the hook's echo.
+const BOSS_GAINS: [[f32; 5]; 3] = [
+    [0.33, 0.13, 0.13, 0.22, 0.04],
+    [0.34, 0.12, 0.13, 0.22, 0.04],
+    [0.37, 0.12, 0.11, 0.16, 0.04],
+];
+
+/// The boss's desk by step (3, 4, 5).
+const BOSS_DESK: [Desk; 3] = [
+    Desk {
+        sweep: 2.4,
+        resonance: 0.88,
+        acid_pump: 0.25,
+        feedback: 0.55,
+        mix: 0.50,
+        hook_pump: 0.50,
+    },
+    Desk {
+        sweep: 2.8,
+        resonance: 0.90,
+        acid_pump: 0.25,
+        feedback: 0.55,
+        mix: 0.50,
+        hook_pump: 0.50,
+    },
+    Desk {
+        sweep: 3.4,
+        resonance: 0.92,
+        acid_pump: 0.25,
+        feedback: 0.55,
+        mix: 0.50,
+        hook_pump: 0.50,
+    },
+];
+
+/// The boss at `step` (3, 4 or 5): its song and its desk.
+///
+/// # Panics
+///
+/// If `step` is not 3, 4 or 5.
+pub fn boss(step: u8) -> (Song, Mix) {
+    let s = usize::from(step);
+    assert!((3..=5).contains(&s), "no boss step {step}");
+    let d = &BOSS_DESK[s - 3];
+    let g = BOSS_GAINS[s - 3];
+    let voices = vec![
+        voice(
+            &[
+                BOSS_KICK,
+                BOSS_BASS,
+                BOSS_BASS_ACC,
+                BOSS_PEDAL,
+                BOSS_PEDAL_GLIDE,
+            ],
+            &boss_kick_bass(s),
+            g[0],
+        ),
+        voice(&acid_kit(d.resonance), &boss_acid(s), g[1]),
+        voice(&[BOSS_STAB, LEAD, TRITONE_STAB], &boss_hook(s), g[2]),
+        voice(&kit(), &drums(&boss_kit(s)), g[3]),
+        voice(&kit(), &drums(&boss_effects(s)), g[4]),
+    ];
+    let sweep = if s >= 5 {
         vec![
-            voice(&[LEAD, LEAD_FADE], lead, 0.12),
-            voice(&[BASS, BASS_FADE], bass, 0.12),
+            (0, d.sweep),
+            (12 * BAR - 1, d.sweep * 1.2),
+            (12 * BAR, d.sweep * 0.3),
+            (14 * BAR - 1, d.sweep),
+            (16 * BAR - 1, 5.0),
+        ]
+    } else {
+        vec![
+            (0, d.sweep),
+            (8 * BAR, d.sweep),
+            (12 * BAR - 1, d.sweep * 1.4),
+            (12 * BAR, d.sweep * 0.8),
+            (14 * BAR - 1, d.sweep * 1.8),
+            (14 * BAR, d.sweep),
+        ]
+    };
+    let mix = Mix {
+        voices: vec![
+            VoiceMix::default(),
+            desk(None, d.acid_pump, sweep),
+            desk(echo(d.feedback, d.mix), d.hook_pump, vec![]),
         ],
+        pump: kick_pump(if s >= 5 { 12 } else { 14 }),
+    };
+    (
+        looped(LOOP_BARS, TEMPO_FRAMES[s], voices, BOSS_LEVEL[s - 3]),
+        mix,
     )
 }
 
-/// A new best: a bright two-octave G major arpeggio up with a thin
-/// sparkle on top, 1.2 s.
-pub fn best() -> Song {
-    let lead = parse("G4 B4 D5 G5 B5 D6 G6 . . . . -");
-    let sparkle = parse("- - - - - - G5 . . . . -");
-    let bass = parse("G2 . . . D3 . . . G3:1 . . -");
-    song(
-        6,
-        12,
-        vec![
-            voice(&[LEAD], lead, 0.11),
-            voice(&[SPARKLE], sparkle, 0.06),
-            voice(&[BASS, BASS_FADE], bass, 0.12),
+// ---------------------------------------------------------------------
+// The title.
+
+/// The title: 8 bars at 120 BPM, the stage's voices calmer. A sparse
+/// acid line under a nearly shut filter, the cell barked with a long
+/// echo and solar wind (bars 1, 2); the motif whole at half speed with
+/// an open hat (3 to 6); a far kick and closed hats (7); the bass pulse,
+/// four kicks, a snare pickup and a riser (8) lifting back into bar 1.
+pub fn title() -> (Song, Mix) {
+    let kick_bass = cat(vec![
+        n(6, &rest()),
+        bars(&[
+            "E4 . . . - - - - E4 . . . - - - -",
+            "E4:0 . E1:1 . E4 . E1:1 . E4 . E1:1 . E4 . E1:2 -",
+        ]),
+    ]);
+    let line = "- E2 - D3:2 - - B2:1 - - E2 - - D3 - B2 -";
+    let acid = cat(vec![
+        n(6, line),
+        bars(&[
+            "- E2 - D3:2 - - B2:1 - - E2 - D3:2 E3:1 - B2 -",
+            "E2 E2 E2:1 E2 E2 E2 E2:1 E2 E2:1 E2 E2:1 E2 E2:1 E3 E2:1 -",
+        ]),
+    ]);
+    let hook = cat(vec![
+        n(2, "E5 - - B4 - - D5 - - - - - - - - -"),
+        bars(&[
+            "E5:1 . . . . . B4:1 . . . . . A4:1 . . .",
+            "B4:1 . . . . . . . D5:1 . . . . . . .",
+            "E5:1 . . . . . . . . . . . . . . .",
+            ". . . . . . . . - - B4 - - D5 - -",
+            "E5 - - B4 - - D5 - E5 - - B4 - - D5 -",
+        ]),
+        vec![rest()],
+    ]);
+    let kit_bars = cat(vec![
+        n(2, &rest()),
+        n(4, "- - o - - - o - - - o - - - o -"),
+        bars(&[
+            "h h h h h h h h h h h h h h h h",
+            "- - o - - - o - - - o - s s s s",
+        ]),
+    ]);
+    let effects = cat(vec![
+        bars(&[
+            "w . . . . . . . . . . . . . . .",
+            ". . . . . . . . . . . . . . . -",
+        ]),
+        n(5, &rest()),
+        vec!["r . . . . . . . . . . . . . . -".to_owned()],
+    ]);
+    let voices = vec![
+        voice(&[KICK_LIGHT, BASS, BASS_ACC], &kick_bass, 0.18),
+        voice(&acid_kit(0.80), &acid, 0.16),
+        voice(&[STAB, LEAD], &hook, 0.2),
+        voice(&kit(), &drums(&kit_bars), 0.2),
+        voice(&kit(), &drums(&effects), 0.08),
+    ];
+    let mix = Mix {
+        voices: vec![
+            VoiceMix::default(),
+            desk(
+                None,
+                0.0,
+                vec![
+                    (0, 0.6),
+                    (2 * BAR, 0.6),
+                    (6 * BAR, 0.8),
+                    (7 * BAR, 1.0),
+                    (8 * BAR - 1, 1.3),
+                ],
+            ),
+            desk(echo(0.45, 0.45), 0.0, vec![]),
         ],
-    )
+        pump: None,
+    };
+    (looped(TITLE_BARS, TITLE_FRAMES, voices, TITLE_LEVEL), mix)
 }
 
-/// A final falls: the motif turned major as a fanfare in E, the triangle
-/// walking up under it, one crash at the top, 3.0 s.
-pub fn victory() -> Song {
-    let lead = parse("E4 . B4 . . . A4 . B4 . D#5 . E5 . . . G#5 . F#5 . G#5 . B5 . E6 . . . . -");
-    let harmony = parse("- - - - - - - - - - - - - - - - - - - - - - - - E4:1 . . . . -");
-    let bass = parse("E2 . . . F#2 . . . G#2 . . . A2 . . . B2 . . . C#3 . . . D#3 . E3:1 . . -");
-    let crash = drums("- - - - - - - - - - - - - - - - - - - - - - - - c . . . . -");
-    song(
-        6,
-        30,
-        vec![
-            voice(&[LEAD], lead, 0.11),
-            voice(&HARMONY, harmony, HARMONY_GAIN),
-            voice(&[BASS, BASS_FADE], bass, 0.11),
-            voice(&kit(), crash, 0.06),
-        ],
-    )
+// ---------------------------------------------------------------------
+// The tracks.
+
+/// Each loop's variants by tempo step, the label the cues ask for.
+pub fn stage_tempos() -> Vec<(u8, Song, Mix)> {
+    STAGE_STEPS
+        .iter()
+        .map(|&s| {
+            let (song, mix) = stage(s);
+            (s, song, mix)
+        })
+        .collect()
 }
 
-/// Every song and jingle, rendered: the loops as tempo families (one
-/// variant per step label, switched on bar lines by `Music::set_tempo`),
-/// the title and the jingles at one tempo.
+pub fn boss_tempos() -> Vec<(u8, Song, Mix)> {
+    BOSS_STEPS
+        .iter()
+        .map(|&s| {
+            let (song, mix) = boss(s);
+            (s, song, mix)
+        })
+        .collect()
+}
+
+/// Every song and jingle: the loops as tempo families (one variant per
+/// step label, switched on bar lines by `Music::set_tempo`), the title
+/// and the jingles at one tempo.
+///
+/// The title and the jingles render now, at start-up (the title plays at
+/// once); the stage and the boss render later, a slice a frame from
+/// `sandbox_ui`'s music plugin, in this order (stage step 0 first, as
+/// the first waves want it; the boss long before the first boss).
 pub fn tracks() -> Vec<Track> {
+    let (title, title_mix) = title();
     vec![
-        Track::new("title", &title(), vec![0b1], true),
-        Track::tempos("stage", &stage_tempos(), vec![0b1], true),
-        Track::tempos("stage2", &stage_b_tempos(), vec![0b1], true),
-        Track::tempos("boss", &boss_tempos(), vec![0b1], true),
+        Track::mixed("title", &[(0, title, title_mix)], vec![0b1], true),
+        Track::later("stage", stage_tempos(), vec![0b1], true),
+        Track::later("boss", boss_tempos(), vec![0b1], true),
         Track::new("clear", &clear(), vec![0b1], false),
         Track::new("over", &over(), vec![0b1], false),
         Track::new("best", &best(), vec![0b1], false),
