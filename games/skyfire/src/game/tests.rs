@@ -2960,7 +2960,7 @@ fn the_quick_line_ticks_sit_on_the_field_edges() {
 }
 
 #[test]
-fn lap_two_announces_the_bosses_second_form() {
+fn lap_two_shows_both_banners() {
     let mut game = won();
     for _ in 0..VICTORY_STEPS + 2 {
         game.step(NOTHING);
@@ -2970,24 +2970,44 @@ fn lap_two_announces_the_bosses_second_form() {
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some("LAP 2 SECTOR 1")
     );
-    assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
-    assert_eq!(lap_banner(1), None);
-    let banners: Vec<_> = (1..=8).map(lap_banner).collect();
+    // The bosses' second form, then revenge fire, in turn (after the
+    // victory's news).
+    assert!(
+        game.next_banners
+            .ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+        "{:?}",
+        game.next_banners
+    );
+    let mut shown = Vec::new();
+    for _ in 0..(game.next_banners.len() as u64 + 2) * BANNER_STEPS {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+        if let Some((text, _)) = &game.banner
+            && shown.last() != Some(text)
+        {
+            shown.push(text.clone());
+        }
+    }
+    assert!(
+        shown.ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+        "{shown:?}"
+    );
+    let banners: Vec<_> = (1..=7).map(lap_banners).collect();
+    let none: &[&str] = &[];
     assert_eq!(
         banners,
         [
-            None,
-            Some("BOSSES MK II"),
-            Some("REVENGE FIRE"),
-            Some("ELITE TIDE"),
-            Some("SHORT FUSE"),
-            Some("SHORT FUSE"),
-            None,
-            None
+            none,
+            &["BOSSES MK II", "REVENGE FIRE"],
+            &["ELITE TIDE"],
+            &["SHORT FUSE"],
+            &["SHORT FUSE"],
+            none,
+            none
         ]
     );
     for lap in 2..=8 {
-        if let Some(text) = lap_banner(lap) {
+        for text in lap_banners(lap) {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
             assert!(pixelfont::text_size(text, 2).0 <= skyfire_core::WIDTH as i32 - 16);
         }

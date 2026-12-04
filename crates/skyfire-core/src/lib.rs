@@ -326,8 +326,9 @@ pub const NO_MISS_POINTS: u32 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
 pub const NO_BOMB_POINTS: u32 = 500;
 
-/// Lap twists: each lap past the second adds one rule and keeps those
-/// before. From `REVENGE_LAP`, a shot-down air enemy (not a turret, a
+/// Lap twists: each lap from the second adds one rule and keeps those
+/// before. From `REVENGE_LAP` (with the bosses' second form), a
+/// shot-down air enemy (not a turret, a
 /// freighter, a minion or the boss, nor in a bomb) fires one aimed
 /// bullet as it dies, at the danger's bullet speed (at most
 /// `REVENGE_SPEED_MAX`), unless it dies within `SAFE_FIRE_DISTANCE` of
@@ -335,19 +336,19 @@ pub const NO_BOMB_POINTS: u32 = 500;
 /// such bullets are flying: a wiped vee sends a volley to sidestep,
 /// never a wall. From 64 px at 2.8 px a step it takes 23 steps to
 /// arrive, over `REACTION_STEPS`.
-pub const REVENGE_LAP: u32 = 3;
+pub const REVENGE_LAP: u32 = 2;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
 /// From `TIDE_LAP`, waves are led by elites far more often: promotion's
 /// chance is at least `TIDE_ELITE_CHANCE`, and a sector may bring
 /// `TIDE_ELITES_EXTRA` more elites.
-pub const TIDE_LAP: u32 = 4;
+pub const TIDE_LAP: u32 = 3;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
 /// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
 /// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
 /// ship (360 hits) falls to the plain gun in 36 s.
-pub const FUSE_LAP: u32 = 5;
+pub const FUSE_LAP: u32 = 4;
 pub const FUSE_STEP: u32 = 300;
 pub const FUSE_FLOOR: u32 = 2_400;
 

@@ -219,8 +219,8 @@ https://torresnelson.github.io/rustgame/
   whose fall wins the lap; the run flies on, lap 2 opening as hot as
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, a third attack) among new mixed
-  squadrons; lap 3 adds REVENGE FIRE (shot-down fliers fire back unless
-  you kill them up close), lap 4 an ELITE TIDE, laps 5 and 6 a SHORT
+  squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
+  kill them up close); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
   FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title; the

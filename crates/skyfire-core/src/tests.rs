@@ -1292,16 +1292,22 @@ fn every_seed_can_be_dodged() {
                 "seed {seed} stage {stage}: {most}"
             );
         }
-        // Lap 5 with every twist on (lap 3's dodge above already meets
-        // lap 2's bosses and blocks).
-        for stage in [3, 6] {
-            let (hits, most) = dodge_twists(seed, stage);
-            assert_eq!(hits, 0, "seed {seed} stage {stage} lap 5");
-            assert!(
-                most <= BULLETS_READABLE,
-                "seed {seed} stage {stage}: {most}"
-            );
+        // Laps 4 and 5 with every twist on, firing (lap 3's dodge above
+        // already meets lap 2's bosses and blocks).
+        for lap in [FUSE_LAP, FUSE_LAP + 1] {
+            for stage in [3, 6] {
+                let (hits, most) = dodge_twists(seed, lap, stage);
+                assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
+                assert!(
+                    most <= BULLETS_READABLE,
+                    "seed {seed} stage {stage} lap {lap}: {most}"
+                );
+            }
         }
+        // Lap 2 at the top, firing: revenge fire on every air enemy.
+        let (hits, most) = dodge_lap_two_firing(seed);
+        assert_eq!(hits, 0, "seed {seed} lap 2");
+        assert!(most <= BULLETS_READABLE, "seed {seed} lap 2: {most}");
     }
 }
 
@@ -2822,6 +2828,7 @@ fn lap_two_at_max(seed: u64) -> Field {
 
 #[test]
 fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
+    // (Firing, with revenge fire: `lap_two_revenge_fire_can_be_dodged`.)
     for seed in [1, 2] {
         // Each boss's third attack, through two of its turns.
         for kind in BossKind::ALL {
@@ -2865,6 +2872,48 @@ fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
             }
         }
     }
+}
+
+/// Lap 2 sector 7 at the top danger (heat 1), its waves then its boss,
+/// dodged with the gun firing so revenge fire flies: the hits, the most
+/// bullets at once and the revenge bullets fired.
+fn dodge_lap_two_firing(seed: u64) -> (u32, usize) {
+    let (hits, most, _) = lap_two_firing(seed);
+    (hits, most)
+}
+
+fn lap_two_firing(seed: u64) -> (u32, usize, usize) {
+    let mut field = lap_two_at_max(seed);
+    assert!(field.lap >= REVENGE_LAP);
+    let (mut hits, mut most, mut revenge) = (0, 0, 0);
+    let mut play = |field: &mut Field| {
+        let flying = field.bullets.iter().filter(|b| b.revenge).count();
+        hits += dodge_firing(field, 1);
+        let now = field.bullets.iter().filter(|b| b.revenge).count();
+        revenge += now.saturating_sub(flying);
+        most = most.max(field.bullets.len());
+    };
+    while field.leg == Leg::Waves {
+        play(&mut field);
+    }
+    field.start_boss();
+    field.boss.as_mut().unwrap().hp = u32::MAX;
+    for _ in 0..150 + 3 * ATTACK_STEPS {
+        play(&mut field);
+    }
+    (hits, most, revenge)
+}
+
+#[test]
+fn lap_two_revenge_fire_can_be_dodged() {
+    let mut revenge = 0;
+    for seed in [1, 2] {
+        let (hits, most, fired) = lap_two_firing(seed);
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+        revenge += fired;
+    }
+    assert!(revenge >= 10, "{revenge} revenge bullets");
 }
 
 #[test]
@@ -4384,10 +4433,12 @@ fn revenge_from(lap: u32, at: (f32, f32)) -> usize {
 }
 
 #[test]
-fn revenge_fire_starts_on_lap_three() {
+fn revenge_fire_starts_on_lap_two() {
+    // With the MK II bosses.
+    assert_eq!(REVENGE_LAP, SECOND_FORM_LAP);
     let far = (SHIP_START.0, 60.0);
     assert_eq!(revenge_from(1, far), 0);
-    assert_eq!(revenge_from(2, far), 0);
+    assert_eq!(revenge_from(2, far), 1);
     assert_eq!(revenge_from(REVENGE_LAP, far), 1);
     assert_eq!(revenge_from(REVENGE_LAP + 3, far), 1);
     // Aimed at the ship, at the danger's bullet speed.
@@ -4453,7 +4504,7 @@ fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
 }
 
 #[test]
-fn elite_tide_raises_promotion_from_lap_four() {
+fn the_tide_on_lap_three() {
     // Plain waves at the sector's base danger (no ramp): no promotion
     // before the tide, about `TIDE_ELITE_CHANCE` of them in it.
     let led = |lap: u32| {
@@ -4471,6 +4522,7 @@ fn elite_tide_raises_promotion_from_lap_four() {
         }
         led as f32 / waves as f32
     };
+    assert_eq!(TIDE_LAP, 3);
     assert_eq!(led(TIDE_LAP - 1), 0.0);
     let tide = led(TIDE_LAP);
     assert!((0.3..=0.5).contains(&tide), "{tide}");
@@ -4485,15 +4537,17 @@ fn elite_tide_raises_promotion_from_lap_four() {
 }
 
 #[test]
-fn the_boss_clock_shortens_from_lap_five_to_its_floor() {
+fn the_fuse_on_lap_four() {
     let timeout = |lap: u32| {
         let mut field = Field::new(1);
         field.lap = lap;
         field.boss_timeout()
     };
-    for lap in 1..FUSE_LAP {
+    for lap in 1..=3 {
         assert_eq!(timeout(lap), BOSS_TIMEOUT);
     }
+    assert_eq!(timeout(4), BOSS_TIMEOUT - FUSE_STEP);
+    assert_eq!(timeout(5), FUSE_FLOOR);
     assert_eq!(timeout(FUSE_LAP), BOSS_TIMEOUT - FUSE_STEP);
     assert_eq!(timeout(FUSE_LAP + 1), FUSE_FLOOR);
     assert_eq!(timeout(FUSE_LAP + 9), FUSE_FLOOR);
@@ -4510,11 +4564,12 @@ fn the_boss_clock_shortens_from_lap_five_to_its_floor() {
     assert!(field.boss.unwrap().leaving);
 }
 
-/// A field on lap `FUSE_LAP` (every twist on) at sector `stage`, whose
-/// base is `DANGER_MAX`, the surge full.
-fn every_twist(seed: u64, stage: u32) -> Field {
+/// A field on lap `lap`, at least `FUSE_LAP` (every twist on), at sector
+/// `stage`, whose base is `DANGER_MAX`, the surge full.
+fn every_twist(seed: u64, lap: u32, stage: u32) -> Field {
+    assert!(lap >= FUSE_LAP);
     let mut field = Field::new(seed);
-    field.lap = FUSE_LAP;
+    field.lap = lap;
     field.start_stage(stage);
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
@@ -4523,8 +4578,8 @@ fn every_twist(seed: u64, stage: u32) -> Field {
 
 /// [`dodge_at_max`] with every twist on and the gun firing: the hits
 /// in the waves and the boss's turns, and the most bullets at once.
-fn dodge_twists(seed: u64, stage: u32) -> (u32, usize) {
-    let mut field = every_twist(seed, stage);
+fn dodge_twists(seed: u64, lap: u32, stage: u32) -> (u32, usize) {
+    let mut field = every_twist(seed, lap, stage);
     let (mut hits, mut most) = (0, 0);
     while field.leg == Leg::Waves {
         hits += dodge_firing(&mut field, REPLAN);
@@ -4542,14 +4597,19 @@ fn dodge_twists(seed: u64, stage: u32) -> (u32, usize) {
 #[test]
 fn every_lap_twist_is_dodgeable_at_danger_max() {
     let mut revenge = 0;
-    for seed in [1, 2] {
-        // Sector 3 is base 10 on lap 5; its waves bring revenge fire and
-        // the tide's elites, its boss the short fuse.
-        let (hits, most) = dodge_twists(seed, 3);
-        assert_eq!(hits, 0, "seed {seed}");
-        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+    for (seed, lap) in [
+        (1, FUSE_LAP),
+        (2, FUSE_LAP),
+        (1, FUSE_LAP + 1),
+        (2, FUSE_LAP + 1),
+    ] {
+        // Sector 3 is base 10 from lap 4; its waves bring revenge fire
+        // and the tide's elites, its boss the short fuse.
+        let (hits, most) = dodge_twists(seed, lap, 3);
+        assert_eq!(hits, 0, "seed {seed} lap {lap}");
+        assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
         // Revenge bullets did fly (counted as they appear).
-        let mut field = every_twist(seed, 3);
+        let mut field = every_twist(seed, lap, 3);
         let mut flying = 0;
         for _ in 0..900 {
             dodge_firing(&mut field, 1);
@@ -4558,7 +4618,7 @@ fn every_lap_twist_is_dodgeable_at_danger_max() {
             flying = now;
         }
     }
-    assert!(revenge >= 10, "{revenge}");
+    assert!(revenge >= 20, "{revenge}");
 }
 
 // The danger.
