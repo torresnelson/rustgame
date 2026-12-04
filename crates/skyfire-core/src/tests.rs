@@ -2404,6 +2404,141 @@ fn spare_parts_give_bombs_and_a_shield_once() {
     assert_eq!(field.stats, Stats::default());
 }
 
+/// Start the next stage on `field` with no shield (the rim's turn).
+fn next_stage_bare(field: &mut Field) {
+    field.ship.shield = false;
+    field.leg = Leg::Clear(1);
+    field.step(NOTHING);
+}
+
+/// What the field's enemies, in and waiting, carry.
+fn carried(field: &Field) -> Vec<Pickup> {
+    let waiting = field.pending.iter().map(|(_, e)| e);
+    field
+        .enemies
+        .iter()
+        .chain(waiting)
+        .filter_map(|e| e.carries)
+        .collect()
+}
+
+/// A shield drop falls on the ship with none held: whether the ship has
+/// a shield after.
+fn shield_drop_taken(field: &mut Field) -> bool {
+    field.ship.shield = false;
+    field.leg = Leg::Boss;
+    field.drops.push(Drop {
+        item: Pickup::Shield,
+        x: field.ship.x,
+        y: field.ship.y,
+    });
+    field.step(NOTHING);
+    field.ship.shield
+}
+
+#[test]
+fn shield_supply_is_unrationed_on_laps_one_and_two_then_falls_to_a_floor() {
+    assert_eq!(SHIELD_LAP, 3);
+    assert_eq!(shield_supply(1), None);
+    assert_eq!(shield_supply(SHIELD_LAP - 1), None);
+    assert_eq!(shield_supply(SHIELD_LAP), Some(SHIELD_SUPPLY));
+    let mut before = SHIELD_SUPPLY;
+    for lap in SHIELD_LAP + 1..=20 {
+        let supply = shield_supply(lap).expect("rationed from lap 3");
+        let want = SHIELD_SUPPLY
+            .saturating_sub(SHIELD_SUPPLY_STEP * (lap - SHIELD_LAP))
+            .max(SHIELD_SUPPLY_MIN);
+        assert_eq!(supply, want, "lap {lap}");
+        assert!(supply <= before && supply >= SHIELD_SUPPLY_MIN);
+        before = supply;
+    }
+    assert!(
+        shield_supply(u32::MAX).is_some_and(|s| s >= 1),
+        "a late lap still has a shield"
+    );
+    assert_eq!(
+        shield_supply(20),
+        Some(SHIELD_SUPPLY_MIN),
+        "the floor holds"
+    );
+    assert!(shield_supply(SHIELD_LAP + 1) < shield_supply(SHIELD_LAP));
+}
+
+#[test]
+fn laps_one_and_two_give_every_free_shield() {
+    for lap in [1, 2] {
+        let mut field = Field::new(2);
+        field.lap = lap;
+        field.take_item(Item::DeflectorRim);
+        for stage in 2..RUN_STAGES {
+            next_stage_bare(&mut field);
+            assert_eq!(field.stage, stage);
+            assert!(field.ship.shield, "lap {lap} stage {stage}: the rim's");
+        }
+        for _ in 0..20 {
+            assert!(shield_drop_taken(&mut field), "lap {lap}: a drop");
+        }
+        assert_eq!(field.free_shields_left(), None);
+        // A wave's shield drop stays a shield.
+        field.spawn(Wave::Column { x: 60.0, count: 2 }, Some(Pickup::Shield));
+        assert_eq!(carried(&field), [Pickup::Shield], "lap {lap}");
+    }
+}
+
+#[test]
+fn from_lap_three_free_shields_run_out() {
+    let mut field = Field::new(2);
+    field.lap = SHIELD_LAP;
+    field.take_item(Item::DeflectorRim);
+    let supply = SHIELD_SUPPLY;
+    for given in 0..supply {
+        assert_eq!(field.free_shields_left(), Some(supply - given));
+        next_stage_bare(&mut field);
+        assert!(field.ship.shield, "the rim's shield {given}");
+    }
+    assert_eq!(field.free_shields_left(), Some(0));
+    next_stage_bare(&mut field);
+    assert!(!field.ship.shield, "the rim has nothing left this lap");
+    assert!(!shield_drop_taken(&mut field), "nor a drop");
+    // A wave's shield drop comes as scrap instead, and says so.
+    field.spawn(Wave::Column { x: 60.0, count: 2 }, Some(Pickup::Shield));
+    assert_eq!(carried(&field), [Pickup::Scrap]);
+    // A shield bought at a dock is not rationed.
+    field.ship.shield = false;
+    field.take_item(Item::ShieldRefit);
+    assert!(field.ship.shield);
+    assert_eq!(field.free_shields_left(), Some(0));
+    // A drop taken with a shield held uses none of the supply.
+    let mut field = Field::new(2);
+    field.lap = SHIELD_LAP;
+    field.leg = Leg::Boss;
+    field.ship.shield = true;
+    field.drops.push(Drop {
+        item: Pickup::Shield,
+        x: field.ship.x,
+        y: field.ship.y,
+    });
+    field.step(NOTHING);
+    assert_eq!(field.free_shields_left(), Some(supply));
+}
+
+#[test]
+fn each_late_lap_brings_its_own_smaller_supply_down_to_the_floor() {
+    let mut field = Field::new(2);
+    field.lap = SHIELD_LAP;
+    for lap in SHIELD_LAP..SHIELD_LAP + 6 {
+        assert_eq!(field.lap, lap);
+        let supply = shield_supply(lap).unwrap();
+        assert!(supply >= SHIELD_SUPPLY_MIN);
+        let mut given = 0;
+        for _ in 0..RUN_STAGES {
+            given += u32::from(shield_drop_taken(&mut field));
+        }
+        assert_eq!(given, supply, "lap {lap}");
+        field.next_lap();
+    }
+}
+
 #[test]
 fn ship_items_change_its_speed_and_core() {
     let mut field = empty();
@@ -6182,6 +6317,45 @@ fn probe_metrics() {
             }
         }
         println!("{bot:?} ships earned/lost by lap 1..5, 6+: {ships:?}");
+        // Laps 3 to 8: hits a minute; shields taken (drops, pods and
+        // docks, sector starts) and hits they took, a run that reached
+        // the lap.
+        let mut line =
+            format!("{bot:?} late laps, hits/min and shields drops+pods+starts/absorbed:");
+        for late in 3..=8 {
+            let (hits, steps) = hits_in((late - 1) * lap..late * lap);
+            let mut sum = bots::Shields::default();
+            for (_, r) in runs {
+                if let Some(s) = r.lap_shields.get(late - 1) {
+                    sum.drops += s.drops;
+                    sum.pods += s.pods;
+                    sum.starts += s.starts;
+                    sum.absorbed += s.absorbed;
+                }
+            }
+            line += &format!(
+                " {late}:{:.2}({steps}) {}+{}+{}/{}",
+                per_min(hits, steps),
+                sum.drops,
+                sum.pods,
+                sum.starts,
+                sum.absorbed
+            );
+        }
+        let mut sum = bots::Shields::default();
+        for (_, r) in runs {
+            for s in r.lap_shields.iter().take(2) {
+                sum.drops += s.drops;
+                sum.pods += s.pods;
+                sum.starts += s.starts;
+                sum.absorbed += s.absorbed;
+            }
+        }
+        line += &format!(
+            "; laps 1-2 {}+{}+{}/{}",
+            sum.drops, sum.pods, sum.starts, sum.absorbed
+        );
+        println!("{line}");
         let mut scores: Vec<u32> = runs
             .iter()
             .filter_map(|(_, r)| r.lap_scores.get(1).copied())

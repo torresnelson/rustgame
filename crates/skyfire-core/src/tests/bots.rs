@@ -75,6 +75,18 @@ pub struct RunStats {
     pub longest_salvage: u32,
     /// Lap 1's score by source.
     pub sources: Sources,
+    /// Per lap (index 0 is lap 1): shields taken from drops in a fight,
+    /// from pods and docks, at a sector's start; hits a shield took.
+    pub lap_shields: Vec<Shields>,
+}
+
+/// Where a lap's shields came from, and the hits they took.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Shields {
+    pub drops: u32,
+    pub pods: u32,
+    pub starts: u32,
+    pub absorbed: u32,
 }
 
 /// Where lap 1's score came from.
@@ -249,6 +261,7 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
         lap_starts: vec![0],
         lap_scores: vec![0],
         lap_ships: vec![(0, 0)],
+        lap_shields: vec![Shields::default()],
         ..RunStats::default()
     };
     let mut way = (0, 0);
@@ -295,7 +308,19 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
         let lap = field.lap;
         let score = field.score;
         let lives = field.lives;
+        let shield = field.ship.shield;
         let event = field.step(held);
+        let shields = &mut stats.lap_shields[lap as usize - 1];
+        if !shield && field.ship.shield {
+            match leg {
+                Leg::Salvage | Leg::Dock(_) => shields.pods += 1,
+                Leg::Waves | Leg::Warning(_) | Leg::Boss if leg == field.leg => shields.drops += 1,
+                _ => shields.starts += 1,
+            }
+        }
+        if shield && !field.ship.shield && field.hits > hits {
+            shields.absorbed += 1;
+        }
         match (leg, field.leg) {
             (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
                 let d = field.difficulty();
@@ -351,6 +376,7 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
             stats.lap_starts.push(step + 1);
             stats.lap_scores.push(field.score);
             stats.lap_ships.push((0, 0));
+            stats.lap_shields.push(Shields::default());
         }
         salvage = if field.leg == Leg::Salvage {
             salvage + 1

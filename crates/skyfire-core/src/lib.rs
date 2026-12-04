@@ -406,6 +406,16 @@ pub const TIDE_ELITES_EXTRA_MAX: usize = 6;
 pub const FUSE_LAP: u32 = 4;
 pub const FUSE_STEP: u32 = 300;
 pub const FUSE_FLOOR: u32 = 2_400;
+/// Late laps end runs: from `SHIELD_LAP` free shields (a sector's
+/// shield drop, the deflector rim's fresh one) are scarce, at most
+/// `SHIELD_SUPPLY` a lap, `SHIELD_SUPPLY_STEP` fewer each lap after,
+/// never fewer than `SHIELD_SUPPLY_MIN` ([`shield_supply`]). Once a
+/// lap's are gone, its shield drops come as scrap. A shield bought at a
+/// repair dock, or spare parts', is not rationed.
+pub const SHIELD_LAP: u32 = 3;
+pub const SHIELD_SUPPLY: u32 = 4;
+pub const SHIELD_SUPPLY_STEP: u32 = 1;
+pub const SHIELD_SUPPLY_MIN: u32 = 1;
 
 /// Winning a lap scores this, plus this much per ship left, times the
 /// lap.
@@ -622,6 +632,15 @@ pub fn tide_elite_chance(lap: u32) -> f32 {
     }
     let laps = (lap - TIDE_LAP) as f32;
     (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * laps).min(TIDE_ELITE_CHANCE_MAX)
+}
+
+/// The free shields lap `lap` gives: none rationed (`None`) before
+/// `SHIELD_LAP`, then `SHIELD_SUPPLY` less `SHIELD_SUPPLY_STEP` a lap
+/// past it, at least `SHIELD_SUPPLY_MIN`.
+pub fn shield_supply(lap: u32) -> Option<u32> {
+    let laps = lap.checked_sub(SHIELD_LAP)?;
+    let fewer = SHIELD_SUPPLY_STEP.saturating_mul(laps);
+    Some(SHIELD_SUPPLY.saturating_sub(fewer).max(SHIELD_SUPPLY_MIN))
 }
 
 /// The fastest revenge bullet of lap `lap`: `REVENGE_SPEED_MAX`, plus
@@ -1601,6 +1620,9 @@ pub struct Field {
     /// The run's lap (1 first) and heat: each raises every base.
     pub lap: u32,
     pub heat: u32,
+    /// Free shields taken this lap (only counted against a late lap's
+    /// [`shield_supply`]).
+    pub free_shields: u32,
     /// The docks open in this run.
     pub unlocks: Unlocks,
     /// The highest danger this sector so far (a rise past it sounds).
@@ -1691,6 +1713,7 @@ impl Field {
             ease: 0,
             lap: 1,
             heat: setup.heat,
+            free_shields: 0,
             unlocks: setup.unlocks,
             danger_peak: 0,
             sector_elites: 0,
@@ -2134,6 +2157,22 @@ impl Field {
         Event::Nothing
     }
 
+    /// The free shields left this lap: `None` while not rationed.
+    pub fn free_shields_left(&self) -> Option<u32> {
+        shield_supply(self.lap).map(|supply| supply.saturating_sub(self.free_shields))
+    }
+
+    /// A free shield (a drop's, the rim's): on, if the ship has none, a
+    /// curse allows it and the lap has one left.
+    fn free_shield(&mut self) -> bool {
+        if self.ship.shield || self.stats.no_shield || self.free_shields_left() == Some(0) {
+            return false;
+        }
+        self.free_shields += 1;
+        self.ship.shield = true;
+        true
+    }
+
     /// The shield on, unless a curse forbids it.
     fn shield_on(&mut self) {
         self.ship.shield = !self.stats.no_shield;
@@ -2239,6 +2278,7 @@ impl Field {
     /// its items, scrap, ships, bombs and chain.
     fn next_lap(&mut self) -> Event {
         self.lap += 1;
+        self.free_shields = 0;
         self.route = Route::with(self.course_seed(), self.unlocks);
         self.node = Node::Normal;
         self.start_stage(1);
@@ -2275,7 +2315,7 @@ impl Field {
         self.next_cue = 0;
         self.pedestals.clear();
         if self.stats.mantle {
-            self.shield_on();
+            self.free_shield();
         }
         self.exit_armed = false;
         self.closing_set = 0;
@@ -2346,9 +2386,15 @@ impl Field {
         self.spawn_led(wave, drop, None);
     }
 
-    /// Bring in a wave; its last enemy carries `drop` and is an `elite`
+    /// Bring in a wave; its last enemy carries `drop` (scrap for a
+    /// shield once a late lap's free shields are gone) and is an `elite`
     /// if there is one.
     pub fn spawn_led(&mut self, wave: Wave, drop: Option<Pickup>, elite: Option<Elite>) {
+        // A late lap with no free shield left drops scrap instead.
+        let drop = match drop {
+            Some(Pickup::Shield) if self.free_shields_left() == Some(0) => Some(Pickup::Scrap),
+            drop => drop,
+        };
         let d = self.difficulty();
         let speed = enemy_speed(d);
         let extra = extra_enemies(d) + late_extra(self.lap);
@@ -3623,16 +3669,12 @@ impl Field {
             self.sound(Sound::Scrap, from);
             return;
         }
-        let ship = &mut self.ship;
         let raised = match item {
-            Pickup::Spread if ship.level < MAX_LEVEL => {
-                ship.level += 1;
+            Pickup::Spread if self.ship.level < MAX_LEVEL => {
+                self.ship.level += 1;
                 true
             }
-            Pickup::Shield if !ship.shield && !self.stats.no_shield => {
-                ship.shield = true;
-                true
-            }
+            Pickup::Shield => self.free_shield(),
             Pickup::Bomb if self.bombs < self.stats.bombs_max => {
                 self.bombs += 1;
                 true
