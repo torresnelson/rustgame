@@ -25,7 +25,7 @@ fn notes_last_as_long_as_asked_one_after_another() {
 
 #[test]
 fn samples_stay_within_the_volume() {
-    for wave in [SQUARE, Wave::Triangle, Wave::Noise] {
+    for wave in [SQUARE, Wave::Triangle, Wave::Noise, Wave::Saw] {
         let samples = render(&[Note::new(wave, (300.0, 900.0), 0.2, (0.6, 0.2))]);
         assert!(samples.iter().all(|s| s.abs() <= 0.6 + 1e-6), "{wave:?}");
         assert!(samples.iter().any(|s| s.abs() > 0.5), "{wave:?} is audible");
@@ -38,6 +38,17 @@ fn a_square_wave_has_the_asked_pitch() {
     let samples = render(&[Note::new(SQUARE, (441.0, 441.0), 0.5, (0.5, 0.5))]);
     let count = crossings(&samples) as i32;
     assert!((count - 441).abs() <= 3, "{count} crossings");
+}
+
+#[test]
+fn a_saw_wave_has_the_asked_pitch_and_no_offset() {
+    // A ramp crosses zero twice a cycle too: once rising through the
+    // middle, once falling at the wrap.
+    let samples = render(&[Note::new(Wave::Saw, (441.0, 441.0), 0.5, (0.5, 0.5))]);
+    let count = crossings(&samples) as i32;
+    assert!((count - 441).abs() <= 3, "{count} crossings");
+    let mean = samples.iter().sum::<f32>() / samples.len() as f32;
+    assert!(mean.abs() < 0.01, "mean {mean}");
 }
 
 #[test]
