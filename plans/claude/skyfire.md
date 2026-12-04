@@ -163,96 +163,96 @@ paragraph), the `pages.yml` comment, the widgets module doc.
 
 ## Music
 
-Original chip music, rendered at start-up by `sfx::music` from the song
-data in `games/skyfire/src/music.rs` (no audio files) and played by
+Music v2 (`plans/claude/skyfire-music-v2.md`): minimal, deep and in
+suspense, faster as the danger rises. Original chip music, rendered at
+start-up by `sfx::music` from the song data in
+`games/skyfire/src/music.rs` (no audio files) and played by
 `sandbox_ui::music`. The fiction: one small fighter alone in deep space
-over enemy stations; the music drives and stays hopeful under pressure,
-never comic. Four voices at most (pulse lead, 50 percent pulse harmony,
-triangle bass, noise drums), a peak of 0.35 at any level, under the
-effects (0.1 to 0.45), and the leads kept mostly below 600 Hz, under the
-frequent `shot` tick.
+over enemy stations; the loops are the dark around it and the pulse of
+the pilot, mostly bass, with long silences in the upper voices. Only
+generic suspense devices: a pedal on the root, the flat second, the
+tritone, a chromatic climb, a heartbeat kick, rests.
 
-The motif: a rising fifth from the tonic, one step back down, then a climb
-by step to the octave (E, B, A, B, D, E), the top note held. The title
-states it slowly; stage A drives it in eighth notes; stage B pushes it off
-the beat (three rows, three, two) a whole step up; the boss stabs it,
-bends the top onto the flat second (F) and climbs; the victory plays it
-in E major and climbs on to a high E; the game over turns it around,
-falling from E5 to a low E that fades.
+Four voices at most, two at the calmest step: a sub (50 percent square
+through a one-pole low-pass at 8 to 16 times its pitch, `soft`), which is
+also the heartbeat kick (`heart`: struck two octaves up, falling two
+semitones a frame and holding on the pedal, `slide_floor`); the presence
+(the bass an octave up on a 25 percent pulse, what a phone plays); a
+tension voice (a 25 percent `TOLL` for long notes, 12.5 percent `PING`
+and `STAB` for short ones) between 220 and 600 Hz, under the `shot`
+tick; noise (hats, snare, a rumble clocked at C3 that swells). Every loop
+is 8 bars, and in every voice row 0 of every bar strikes or rests, so
+every bar line is a few samples of silence where the engine can switch
+tempo cleanly.
 
-| Cue | Kind | Tempo | Key | Length | Voices |
-|---|---|---|---|---|---|
-| `title` | loop | 8 frames a row, 112.5 BPM | E dorian (the C sharp over A major) | 8 bars, 376 320 samples, 17.1 s | lead with vibrato, plucked arpeggio chords on each beat, triangle roots and fifths, hats in the last two bars only |
-| `stage` (A) | loop, 3 stems | 6 frames, 150 BPM | E minor, lifting to G major in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
-| `stage2` (B) | loop, 3 stems | 6 frames, 150 BPM | F sharp minor, A major's colour in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
-| `boss` | loop, 2 stems | 5 frames, 180 BPM | E phrygian | 16 bars (A B), 470 400 samples, 21.3 s | stems below |
-| `clear` | jingle | 6 frames | G major | 20 rows, 2.0 s | D G B arpeggio up twice, high D, down to G; G major chord; bass G D G fading |
-| `over` | jingle | 8 frames | E minor | 22 rows, 2.9 s (under the game's 3 s) | the falling motif, the last E fading; triangle E C B down to a low E fading |
-| `best` | jingle | 6 frames | G major | 12 rows, 1.2 s | G4 to G6 in six steps, a thin 12.5 percent sparkle trilling on G5, bass G D G |
-| `victory` | jingle | 6 frames | E major | 30 rows, 3.0 s | the motif in E major then G sharp, F sharp, G sharp, B, high E; triangle walking up E to E; an E major chord and one crash at the top |
+### Tempo steps
 
-### Stage A and stage B
+BPM is 3 600 over the frames a beat (`TEMPO_FRAMES`); a bar is 1 470
+samples per frame a beat, so every bar and loop is exact.
 
-Stage A chords, a bar each: A Em Em C D, A' Em Em C B, B G D C D, A''
-Em Em C B (the last bar varies the lead and turns back to the top).
-Stage B: A F#m F#m D E, A' F#m F#m Bm C#, B A E D E, A'' F#m F#m D C#
-(the C sharp major bar leads back to F sharp minor).
+| Step | Frames a beat | Groove | BPM | 8-bar loop | Stage A | Stage B | Boss |
+|---|---|---|---|---|---|---|---|
+| 0 | 36 | 9 9 9 9 | 100.0 | 19.2 s | pulse | | |
+| 1 | 32 | 8 8 8 8 | 112.5 | 17.1 s | stalk | | |
+| 2 | 28 | 7 7 7 7 | 128.6 | 14.9 s | hunt | hunt B | |
+| 3 | 24 | 6 6 6 6 | 150.0 | 12.8 s | run | run B | fight |
+| 4 | 22 | 5 6 5 6 | 163.6 | 11.7 s | overdrive | overdrive B | fight |
+| 5 | 20 | 5 5 5 5 | 180.0 | 10.7 s | | | final |
+| title | 48 | 12 12 12 12 | 75.0 | 25.6 s | | | |
 
-| Stem | Stage A | Stage B |
+The cues (`game::cues`, workstream R) pick the step from the live danger
+by the sky's mood (DANGER 0 to 2, 3 to 5, 6 to 8, 9 to 10; the
+overdrive at DANGER 10 from lap 3), rise at once and fall after a 1.5 s
+hold; the engine (workstream F) lands the change on the next bar line,
+at the same bar.
+
+### Cues
+
+| Cue | Key | Arrangement |
 |---|---|---|
-| 0 calm core | the lead, triangle root and fifth per bar, soft eighth hats | the same kind of lead (the motif off the beat), a dotted triangle bass (three beats and a half, three, two), soft hats in threes |
-| 1 harmony | held arpeggio chords struck off the beat (0-3-7, 0-4-7, 50 percent pulse at a steady 0.7); in the B part the lead's echo three rows late, softer | in the A parts a counter-melody of long notes on a 50 percent pulse with slow vibrato, moving against the lead; in the B part held chords struck three, three and two rows apart |
-| 2 hot core | the same lead, the bass in octaves on every beat (eighths), kick, snare on two and four, sixteenth hats, fills at bars 8 and 16 | the same lead, a galloping octave bass (root, octave, root on every beat, the fifth on the fourth), a kit that pushes the kick off the beat with an open hat on the and of one, fills at bars 8 and 16 |
+| `title` (ready screen, docks, after the game over) | E phrygian | the E1 pedal struck each bar (B1 for half of bar 6), a ping every two bars (B3, E4, F4, E4), the presence in bars 5 to 8, a far heartbeat (half as loud) in bars 7 and 8, a rumble swelling through bar 8; three voices at most |
+| `stage` step 0, pulse | E phrygian | a lub-dub heartbeat (rows 0 and 3) that becomes the E1 pedal; one long note every two bars: F4, E4, the tritone B flat 3, F4; two voices |
+| step 1, stalk | | the heartbeat on beats 1 and 3, the pedal doubled an octave up each half bar, the half step E4 F4 every bar, answered by B flat 3 in the second half; a hat on beat 4 |
+| step 2, hunt | | an ostinato on the root and the flat second (E, F, E; E, F, G) with the kick on 1 and 3, the presence in quarters, a tension note climbing a half step a bar (E4, F4, F sharp 4, G4) and starting again; hats off the beat, a snare on 4 |
+| step 3, run | | the kick on every beat with the ostinato between, the presence on a 3+3+2 feel, tritone stabs (E4, B flat 3) on a 3+3+2 accent of eighths, hats off the beat, snares on 2 and 4, a rumble through bar 8 that stops a beat before the seam |
+| step 4, overdrive | | the run at 163.6 BPM, the sub louder and brighter, the presence in steady eighths |
+| `stage2` steps 2 to 4 (lap 2, then every other sector) | F sharp phrygian | the ostinato grouped 3+3+2 (kicks on rows 0, 6, 12) instead of 2+2; hunt B: a long C sharp or C (the tritone) every other bar; run B: stabs on rows 0, 3 and 10 (F sharp 4, C4, then A3, F sharp 5 or C sharp 4); overdrive B: the run B faster, the presence busier |
+| `boss` steps 3 and 4, fight | B flat phrygian (a tritone from the stage's E) | a fast-falling kick (`kick`) on every beat onto B flat 1 with the flat second (B1) and the fifth (F2) between, a presence pulse in sixteenths grouped in threes, stabs on B flat 3, C flat 4 and E4 (the tritone) on a 3+3+2 accent, hats in eighths, a snare on 4; step 4 is the same rows at 22 frames |
+| `boss` step 5, final (rage, the fuse's last 10 s, an overload) | | the same floor, a held note that climbs a half step a bar (B flat, B, C, C sharp) twice, the second time landing on the tritone E4; hats in sixteenths with gaps; a snare roll and a rumble in bar 8 |
+| `clear`, `over`, `best`, `victory` | as round three | the jingles are unchanged (pinned bit for bit): a rising fifth, a step down and a climb to the octave (E, B, A, B, D, E), turned major for the wins and falling for the game over |
 
-| Level | Danger | Stems | Voices |
-|---|---|---|---|
-| 1 | 0 to 3 | calm core | 3 |
-| 2 | 4 to 6, and lap 2 on | calm core, harmony | 4 |
-| 3 | 7 to 10 | hot core, harmony | 4 |
-
-Both cores carry the same lead, so the cross-fade at a bar line sounds
-like the band playing harder, not a new tune. Stage B plays on lap 2 and
-alternates with stage A from lap 3 (the game chooses with `stage_song`);
-its levels mean the same as stage A's.
-
-### Boss
-
-The A part (bars 1 to 8) is round two's whole boss loop: the stabbed
-motif over Em F Em Dm C F Em F. The B part (bars 9 to 16) climbs: one
-two-bar cell, a rising arpeggio and a fall back, on F, then G, then A
-minor, then a bar on B diminished and a last bar on F that falls back
-to E (the phrygian turn).
-
-| Stem | Level | Voices |
-|---|---|---|
-| 0 the fight | 1 | 12.5 percent stabs, held arpeggio chords re-struck every eighth, triangle octave eighths with a falling triangle kick on beats one and three, hats and snares in sixteenths with a crash on the downbeat, the kick joining in the B part, fills at bars 8 and 16 |
-| 1 the final layer | 2 | the same stabs, the chords an octave up and louder, the triangle pumping root and octave on every sixteenth, kick, snare and sixteenth hats, a crash on the downbeat and a snare roll through the last bar |
-
-The game asks for level 2 at a third of the boss's health, in the short
-fuse's last 10 s, and when a final overloads; it never drops back within
-a fight.
+The final's climb uses four pitch classes, not the plan's seven-bar
+climb from B flat to E: that one needs seven and breaks the plan's own
+"at most 5 pitch classes" target, so the climb runs twice over four bars
+and lands on E.
 
 ### Mix
 
-Every level is louder and brighter than the one below it (measured by
-`print_the_mix`; RMS in dB against stage A's level 1; crossings per
-second as the brightness):
+Measured by `print_the_mix` (RMS in dB against stage step 0; the share
+of energy under 120 Hz; the phone band is `sfx::band_rms(_, 300)`):
 
-| Track | Level | RMS | dB | Peak | Crossings/s |
-|---|---|---|---|---|---|
-| `stage` | 1 | 0.063 | +0.0 | 0.195 | 902 |
-| `stage` | 2 | 0.079 | +2.0 | 0.255 | 1 118 |
-| `stage` | 3 | 0.096 | +3.8 | 0.343 | 1 195 |
-| `stage2` | 1 | 0.061 | -0.3 | 0.194 | 808 |
-| `stage2` | 2 | 0.078 | +1.9 | 0.252 | 954 |
-| `stage2` | 3 | 0.098 | +3.9 | 0.343 | 1 057 |
-| `boss` | 1 | 0.089 | +3.0 | 0.330 | 1 040 |
-| `boss` | 2 | 0.112 | +5.1 | 0.347 | 1 586 |
+| Variant | BPM | RMS | dB | Peak | Notes/s | Classes | Under 120 Hz | Phone dBFS | Phone vs RMS | Range |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `stage@0` | 100.0 | 0.105 | +0.0 | 0.172 | 1.09 | 3 | -0.8 | -33.5 | -13.8 | 0.6 |
+| `stage@1` | 112.5 | 0.115 | +0.8 | 0.231 | 3.28 | 3 | -0.9 | -31.5 | -12.8 | 0.7 |
+| `stage@2` | 128.6 | 0.124 | +1.5 | 0.271 | 8.17 | 4 | -1.0 | -30.0 | -11.9 | 1.1 |
+| `stage@3` | 150.0 | 0.138 | +2.4 | 0.309 | 13.52 | 4 | -1.5 | -28.8 | -11.5 | 0.8 |
+| `stage@4` | 163.6 | 0.149 | +3.1 | 0.324 | 16.79 | 4 | -1.6 | -27.5 | -10.9 | 0.7 |
+| `stage2@2` | 128.6 | 0.122 | +1.4 | 0.271 | 6.36 | 5 | -1.2 | -30.6 | -12.4 | 1.4 |
+| `stage2@3` | 150.0 | 0.136 | +2.3 | 0.274 | 11.80 | 5 | -1.5 | -28.8 | -11.5 | 1.4 |
+| `stage2@4` | 163.6 | 0.146 | +2.9 | 0.294 | 14.91 | 5 | -1.7 | -27.6 | -10.9 | 1.0 |
+| `boss@3` | 150.0 | 0.132 | +2.0 | 0.315 | 13.91 | 4 | -2.0 | -27.1 | -9.5 | 0.5 |
+| `boss@4` | 163.6 | 0.134 | +2.1 | 0.317 | 15.17 | 4 | -2.2 | -26.9 | -9.4 | 0.6 |
+| `boss@5` | 180.0 | 0.152 | +3.3 | 0.304 | 19.12 | 5 | -2.3 | -25.6 | -9.2 | 0.5 |
+| `title` | 75.0 | 0.120 | +1.2 | 0.255 | 0.78 | 3 | -0.6 | -33.2 | -14.8 | 5.9 |
+| round three `stage` level 3 | 150.0 | | | | 21.21 | | | | | |
+| round three `stage` level 1 | 150.0 | 0.063 | | | 9.14 | | -4.5 | -28.0 | | |
 
-Gains are named constants per stem at the top of `music.rs`
-(`CALM_*`, `STAGE_HARMONY_GAIN`, `HOT_*`, `FIGHT_*`, `FINAL_*`). Levels
-change on bar lines; a jingle holds the loop and hands it back; the
-effects `playerhit`, `bossdown`, `bomb` and `elitedown` duck the music
-to half for 0.4 s; the M key and the speaker button mute music and
-effects together. All of it renders at start-up: 4 905 390 samples
-(19.6 MB of `f32`), about 70 ms in wasm.
+Gains are named per song at the top of `music.rs` (`STAGE_GAINS`,
+`STAGE_B_GAINS`, `BOSS_GAINS`, `FINAL_GAINS`, `TITLE_GAINS`, each sub,
+presence, tension, noise, summing to at most `PEAK` 0.35) with the sub's
+brightness in `SUB_SOFT`, `BOSS_SOFT` and `TITLE_SOFT`. The effects
+`playerhit`, `bossdown`, `bomb` and `elitedown` duck the music to half
+for 0.4 s; the M key and the speaker button mute music and effects
+together. All of it renders at start-up: 4 082 190 samples (16.3 MB of
+`f32`, 15.6 MiB). The listening sheet is `plans/claude/skyfire-listening.md`.
