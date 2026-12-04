@@ -19,20 +19,33 @@
 //! [`Music`] is pure state that the tests drive: the players sounding,
 //! where each is in its track, at which tempo, and how loud each stem is.
 //! Each frame the platform advances it by the time its audio clock moved
-//! and makes the real players match:
+//! and makes the real players match. A player moves only over time the
+//! platform had it sounding: a new loop or jingle is handed over at its
+//! first sample, and a held loop goes on from where it was held.
 //!
 //! - desktop: one bevy audio source per player that mixes its stems
 //!   itself, looping by index (gapless, the stems locked together), with
 //!   the stem gains and the wanted tempo handed over through atomics; the
 //!   source switches tempo itself at the exact sample of a bar line and
-//!   reports the variant back;
+//!   reports its variant and place back, which the state takes as the
+//!   truth (a tempo asked after the source passed a bar line lands on the
+//!   next one, in both);
 //! - browser: one looping `AudioBufferSourceNode` per stem, each through a
 //!   fade `GainNode` and its stem's `GainNode`, all started at the same
 //!   `when` on the page's `AudioContext` clock so they stay sample-locked;
 //!   a tempo switch starts the new variant's nodes on that clock at the
 //!   bar line, a fifth of a second ahead. That clock also times the music,
 //!   so it stops with the context when the page is hidden, and nothing
-//!   plays before the first tap makes the context.
+//!   plays before the first tap makes the context. Nodes stop only once
+//!   their fade gain has ramped to zero on that clock.
+//!
+//! In the browser a tempo asked less than a frame plus the switch
+//! margin (20 ms) before a bar line (or in a frame that stalled past it) cannot be
+//! scheduled: the state lands it on that bar line, already played, and
+//! the browser restarts the loop in the new tempo where the state is, at
+//! most a frame and the margin past the line, with the tempo cross-fade.
+//! With bars of 1.3 to 2.4 s that is about one switch in 36 to 65 at
+//! 60 fps.
 
 use bevy::prelude::*;
 
@@ -63,6 +76,12 @@ const SWITCH_LOOKAHEAD: f64 = 0.2;
 /// restarts the loop in its new tempo instead.
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 const SWITCH_MARGIN: f64 = 0.02;
+/// Seconds the browser ramps a fade gain to zero before it stops nodes
+/// it lets go (a hold, the mute, a jingle, a loop gone, a cancelled
+/// switch), so they stop silent rather than with a click; it also fades
+/// in a loop resumed mid-song.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(crate) const RELEASE_SECONDS: f64 = 0.01;
 
 /// One tempo of a song: its stems and bar.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -244,6 +263,142 @@ pub(crate) fn plan_switch(now: f64, position: f64, from: Span, to: Span) -> Opti
     })
 }
 
+/// A linear ramp of a fade gain on the browser's audio clock: `from` until
+/// `at`, `to` from `end` on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Ramp {
+    pub(crate) at: f64,
+    pub(crate) end: f64,
+    pub(crate) from: f32,
+    pub(crate) to: f32,
+}
+
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+impl Ramp {
+    /// A fade gain left at 1 (a node's default).
+    pub(crate) const FULL: Self = Self {
+        at: 0.0,
+        end: 0.0,
+        from: 1.0,
+        to: 1.0,
+    };
+
+    /// From `from` at `at` to `to` over `seconds`.
+    pub(crate) fn new(at: f64, seconds: f64, from: f32, to: f32) -> Self {
+        Self {
+            at,
+            end: at + seconds,
+            from,
+            to,
+        }
+    }
+
+    /// The gain at clock time `t`.
+    pub(crate) fn value(self, t: f64) -> f32 {
+        if t <= self.at {
+            self.from
+        } else if t >= self.end {
+            self.to
+        } else {
+            let done = ((t - self.at) / (self.end - self.at)) as f32;
+            self.from + (self.to - self.from) * done
+        }
+    }
+}
+
+/// How the browser lets nodes go at clock time `now` whose fade gain
+/// follows `fade`: from the gain they have now down to zero over
+/// [`RELEASE_SECONDS`] (or sooner, if a fade-out already scheduled gets
+/// there first); the nodes stop at the ramp's end, silent.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(crate) fn release(now: f64, fade: Ramp) -> Ramp {
+    if fade.to == 0.0 && fade.end <= now + RELEASE_SECONDS {
+        return fade;
+    }
+    Ramp::new(now, RELEASE_SECONDS, fade.value(now), 0.0)
+}
+
+/// What the browser does about a loop's tempo in one frame; see
+/// [`plan_tempo`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct TempoPlan {
+    /// The scheduled switch has sounded: its nodes become the player's
+    /// before anything else.
+    pub(crate) adopt: bool,
+    /// The nodes play another variant than the state (it crossed a bar
+    /// line nothing was scheduled for in time): start the state's variant
+    /// at its place, cross-faded from what sounds.
+    pub(crate) restart: bool,
+    /// Let the scheduled switch go (released, never a hard stop).
+    pub(crate) cancel: bool,
+    /// Schedule a switch to this variant.
+    pub(crate) schedule: Option<(usize, Switch)>,
+}
+
+/// The browser's plan for `player`'s tempo at clock time `now`, its nodes
+/// playing variant `nodes` with a switch to `next = (variant, at)`
+/// scheduled or not.
+///
+/// A scheduled switch whose bar line has passed on the clock has sounded,
+/// so it is adopted first, even when the state went elsewhere in that
+/// frame (a new tempo asked as the line passed lands there in the state,
+/// or the old one asked back lands nothing): the loop then restarts in
+/// the state's variant with the tempo cross-fade, rather than the
+/// sounding nodes being cut and the silent old ones jumping back to full.
+/// One still due (the state reaches the line a hair after the clock) is
+/// kept for the next frame.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(crate) fn plan_tempo(
+    now: f64,
+    nodes: usize,
+    next: Option<(usize, f64)>,
+    music: &Music,
+    player: &Player,
+) -> TempoPlan {
+    let mut plan = TempoPlan::default();
+    let (mut nodes, mut next) = (nodes, next);
+    if let Some((variant, at)) = next {
+        let landed = player.variant == variant;
+        let due = player.pending_variant == Some(variant);
+        if landed || (at <= now && !due) {
+            plan.adopt = true;
+            nodes = variant;
+            next = None;
+        }
+    }
+    if nodes != player.variant {
+        plan.restart = true;
+        plan.cancel = next.is_some();
+        return plan;
+    }
+    if player.pending_variant == next.map(|(v, _)| v) {
+        return plan;
+    }
+    plan.cancel = next.is_some();
+    plan.schedule = player.pending_variant.and_then(|variant| {
+        plan_switch(
+            now,
+            player.position,
+            music.span(player, player.variant),
+            music.span(player, variant),
+        )
+        .map(|switch| (variant, switch))
+    });
+    plan
+}
+
+/// A bar line in `[from, to)` of a loop of `len` samples, or its end (`to`
+/// more than half the loop under `from`: it wrapped): a source that was
+/// about to play sample `from` and is now about to play `to` has played
+/// that line. A source a little behind (it started late) crossed none.
+fn crossed(bar: usize, len: usize, from: f64, to: f64) -> bool {
+    let bar = bar.max(1) as f64;
+    if to < from {
+        return from - to > len as f64 / 2.0;
+    }
+    (from / bar).ceil() * bar < to
+}
+
 /// What a track is to the player: its shape without its samples (which
 /// go to the platform).
 #[derive(Clone, Debug)]
@@ -299,6 +454,13 @@ pub(crate) struct Player {
     /// The mask to take at the next bar line.
     pending: Option<u8>,
     level: u8,
+    /// The platform had it sounding since the last [`Music::advance`]: the
+    /// next advance moves it over the time that played. A new player and
+    /// a held one stay where they are.
+    sounding: bool,
+    /// Where the platform's source says it is, (variant, sample), for the
+    /// next [`Music::advance`] to take ([`Music::heard`]).
+    reported: Option<(usize, usize)>,
 }
 
 impl Player {
@@ -308,9 +470,44 @@ impl Player {
     }
 
     /// Samples into the variant, with the fraction.
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn exact_position(&self) -> f64 {
         self.position
+    }
+
+    /// Nothing of it has sounded yet: a tempo or level asked now applies
+    /// at once.
+    fn fresh(&self) -> bool {
+        self.position == 0.0 && !self.sounding
+    }
+
+    /// Moves to where the platform's source is, `position` samples into
+    /// `variant` (a loop's end is its start). A source that
+    /// changed variant did so on a bar line, taking the pending tempo then
+    /// (and the pending level with it); one that only passed a bar line
+    /// lands the pending level there, unless a tempo is still pending: the
+    /// source was not told it yet, so both wait for the next line.
+    fn follow(&mut self, shape: &Shape, variant: usize, position: usize) {
+        let variant = variant.min(shape.variants.len() - 1);
+        let span = shape.variants[variant];
+        let mut position = position as f64;
+        if shape.looping && span.len > 0 {
+            position %= span.len as f64;
+        }
+        if variant != self.variant {
+            let wanted = self.pending_variant.unwrap_or(self.variant);
+            if let Some(mask) = self.pending.take() {
+                self.mask = mask;
+            }
+            self.variant = variant;
+            self.pending_variant = (wanted != variant).then_some(wanted);
+        } else if self.pending_variant.is_none()
+            && crossed(span.bar, span.len, self.position, position)
+            && let Some(mask) = self.pending.take()
+        {
+            self.mask = mask;
+        }
+        self.position = position;
     }
 
     /// Takes what is due at the bar line just reached: the pending level,
@@ -441,8 +638,11 @@ impl Music {
             mask,
             pending: None,
             level,
+            sounding: false,
+            reported: None,
         };
-        // A new song starts crisply at its own first sample.
+        // A new song starts crisply at its own first sample (the platform
+        // gets it there: it does not move before it sounds).
         player.gain = self.target(&player);
         self.players.push(player);
     }
@@ -460,7 +660,7 @@ impl Music {
             return;
         };
         let variant = tracks[player.track].pick(tempo);
-        if player.position == 0.0 {
+        if player.fresh() {
             // Not started yet: at once.
             player.variant = variant;
             player.pending_variant = None;
@@ -515,7 +715,7 @@ impl Music {
                     let levels = &self.tracks[track].levels;
                     levels[usize::from(level.max(1) - 1).min(levels.len() - 1)]
                 };
-                if player.position == 0.0 {
+                if player.fresh() {
                     player.mask = mask;
                     player.pending = None;
                     for (i, gain) in player.stems.iter_mut().enumerate() {
@@ -620,7 +820,10 @@ impl Music {
         let targets: Vec<f32> = self.players.iter().map(|p| self.target(p)).collect();
         for (player, target) in self.players.iter_mut().zip(targets) {
             let shape = &self.tracks[player.track];
-            if player.gain > 0.0 || target > 0.0 {
+            if let Some((variant, position)) = player.reported.take() {
+                // The platform's source says where it is: the truth.
+                player.follow(shape, variant, position);
+            } else if player.sounding {
                 let bar = shape.variants[player.variant].bar as f64;
                 let after = player.position + samples;
                 // The first bar line crossed this frame, if any: what is
@@ -660,25 +863,28 @@ impl Music {
             Role::Loop => true,
         });
         self.duck = (self.duck - seconds).max(0.0);
+        // What the platform sounds until the next advance.
+        let sounding: Vec<bool> = self.players.iter().map(|p| self.running(p)).collect();
+        for (player, sounding) in self.players.iter_mut().zip(sounding) {
+            player.sounding = sounding;
+        }
     }
 
-    /// The platform switched player `id` to `variant` on a bar line of
-    /// its own clock (the desktop's source does, sample-exactly). If that
-    /// is the pending tempo the state has not reached yet, it lands now
-    /// at the nearest bar line, so [`Music::tempo`] tells what is heard.
+    /// The platform's source for player `id` is `position` samples into
+    /// `variant` (about to play that sample). The next [`Music::advance`]
+    /// puts the player there instead of moving it by the clock, landing
+    /// the pending tempo where the source took it, so the state follows
+    /// the sound exactly. Before a player has sounded (its source not
+    /// started yet) a report at its start is ignored.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub(crate) fn heard(&mut self, id: u64, variant: usize) {
-        let tracks = &self.tracks;
+    pub(crate) fn heard(&mut self, id: u64, variant: usize, position: usize) {
         let Some(player) = self.players.iter_mut().find(|p| p.id == id) else {
             return;
         };
-        if player.pending_variant != Some(variant) {
+        if position == 0 && player.position == 0.0 {
             return;
         }
-        let shape = &tracks[player.track];
-        let bar = shape.variants[player.variant].bar as f64;
-        let line = (player.position / bar).round() as usize;
-        player.land(shape, line, player.position);
+        player.reported = Some((variant, position));
     }
 
     /// The players to have, for the platform.

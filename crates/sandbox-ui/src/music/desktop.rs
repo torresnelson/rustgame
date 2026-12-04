@@ -5,11 +5,16 @@
 //! A source holds every tempo variant of its track. The game writes the
 //! variant it wants to an atomic; on the first sample of a bar line whose
 //! variant differs, the source jumps to the same bar line of the wanted
-//! one and cross-fades the two over [`TEMPO_FADE_SECONDS`], then writes
-//! the variant it plays back, so the state follows the sound.
+//! one and cross-fades the two over [`TEMPO_FADE_SECONDS`]. After every
+//! sample it writes back its variant and place, and the state takes them
+//! as the truth ([`Music::heard`]), so the two never drift apart.
+//!
+//! A source made at its song's first sample starts at its gains (the song
+//! starts at zero by itself, so its first downbeat keeps its attack); one
+//! that resumes mid-song ramps its gains up from zero.
 use std::num::NonZero;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 use bevy::audio::{
     AddAudioSource, AudioPlayer, ChannelCount, Decodable, PlaybackSettings, SampleRate, Source,
@@ -60,8 +65,18 @@ pub(super) struct Control {
     running: AtomicBool,
     /// The variant the game wants, taken at the next bar line.
     tempo: AtomicU8,
-    /// The variant the source plays.
-    playing: AtomicU8,
+    /// Where the source is: see [`place`].
+    place: AtomicU64,
+}
+
+/// Set in [`Control::place`] once the source has been pulled.
+const STARTED: u64 = 1 << 63;
+
+/// A source's place for the atomic: started, variant and the sample it
+/// plays next.
+fn place(started: bool, variant: usize, position: usize) -> u64 {
+    let position = u64::try_from(position).unwrap_or(u64::MAX) & u64::from(u32::MAX);
+    (if started { STARTED } else { 0 }) | u64::from(index(variant)) << 32 | position
 }
 
 impl Control {
@@ -70,7 +85,7 @@ impl Control {
             gains: gains.iter().map(|g| AtomicU32::new(g.to_bits())).collect(),
             running: AtomicBool::new(running),
             tempo: AtomicU8::new(index(wanted)),
-            playing: AtomicU8::new(index(variant)),
+            place: AtomicU64::new(place(false, variant, 0)),
         }
     }
 
@@ -84,7 +99,21 @@ impl Control {
 
     /// The variant the source plays.
     pub(super) fn playing(&self) -> usize {
-        usize::from(self.playing.load(Ordering::Relaxed))
+        usize::from((self.place.load(Ordering::Relaxed) >> 32) as u8)
+    }
+
+    /// The variant the source plays and the sample it plays next, once
+    /// the audio thread has started it.
+    pub(super) fn place(&self) -> Option<(usize, usize)> {
+        let place = self.place.load(Ordering::Relaxed);
+        let position = (place & u64::from(u32::MAX)) as usize;
+        (place & STARTED != 0).then(|| (self.playing(), position))
+    }
+
+    /// The source reports where it is.
+    fn report(&self, variant: usize, position: usize) {
+        self.place
+            .store(place(true, variant, position), Ordering::Relaxed);
     }
 }
 
@@ -125,12 +154,24 @@ impl Decodable for MusicSource {
 
     fn decoder(&self) -> MusicDecoder {
         let stems = self.tunes.first().map_or(0, |t| t.stems.len());
+        let targets: Vec<f32> = (self.control.gains.iter())
+            .map(|g| f32::from_bits(g.load(Ordering::Relaxed)))
+            .chain(std::iter::repeat(0.0))
+            .take(stems)
+            .collect();
+        // A song from its first sample starts at its gains; mid-song it
+        // ramps up from silence.
+        let gains = if self.start == 0 {
+            targets.clone()
+        } else {
+            vec![0.0; stems]
+        };
         MusicDecoder {
             source: self.clone(),
             variant: self.variant,
             position: self.start,
-            gains: vec![0.0; stems],
-            targets: vec![0.0; stems],
+            gains,
+            targets,
             tick: 0,
             fade: None,
         }
@@ -187,7 +228,6 @@ impl MusicDecoder {
         });
         self.position = self.position / bar * tunes[wanted].bar;
         self.variant = wanted;
-        control.playing.store(index(wanted), Ordering::Relaxed);
     }
 
     /// The variant being left, mixed for the next sample of its fade.
@@ -222,6 +262,7 @@ impl Iterator for MusicDecoder {
         if !control.running.load(Ordering::Relaxed) {
             // Held: silent, keeping the place (and any tempo switch).
             self.gains.iter_mut().for_each(|g| *g = 0.0);
+            control.report(self.variant, self.position);
             return Some(0.0);
         }
         let len = self.source.tunes[self.variant].len();
@@ -240,6 +281,7 @@ impl Iterator for MusicDecoder {
             sample = sample * (1.0 - weight) + old * weight;
         }
         self.position += 1;
+        self.source.control.report(self.variant, self.position);
         Some(sample)
     }
 }
@@ -297,13 +339,17 @@ pub fn play(
             })
             .collect();
     }
+    // Each source's place is the truth for its player: the state moves
+    // there rather than by the clock (a source not started yet is timed
+    // by the clock, so a machine without sound still ends its jingles).
+    for (_, player) in &playing {
+        if let Some((variant, position)) = player.control.place() {
+            music.heard(player.id, variant, position);
+        }
+    }
     music.advance(time.delta_secs());
     for (entity, player) in &playing {
-        if music.players().iter().any(|p| p.id == player.id) {
-            // A source that switched tempo on its bar line lands the
-            // state's pending step there too.
-            music.heard(player.id, player.control.playing());
-        } else {
+        if !music.players().iter().any(|p| p.id == player.id) {
             commands.entity(entity).despawn();
         }
     }

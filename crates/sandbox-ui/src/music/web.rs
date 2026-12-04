@@ -3,15 +3,22 @@
 //! same `when`.
 //!
 //! A pending tempo switch is scheduled on the `AudioContext` clock once
-//! its bar line is a fifth of a second away ([`plan_switch`]): the new
+//! its bar line is a fifth of a second away (`plan_switch`): the new
 //! variant's nodes start at the bar line at the same bar of their buffer,
 //! fading in over [`TEMPO_FADE_SECONDS`] while the old ones fade out, so
-//! the switch is sample-exact whatever the frame rate does. When the
-//! state reaches the bar line, the new nodes become the player's and the
-//! old ones are stopped. If no frame came in time to schedule it (a
-//! stall), the state's switch restarts the loop in the new tempo at once.
-//! A hold (pause, a jingle, mute) before the bar line stops the scheduled
-//! nodes, which then never sound, and the switch waits in the state.
+//! the switch is sample-exact whatever the frame rate does. Once the bar
+//! line has passed, the new nodes become the player's and the old ones
+//! stop; if the state went to another tempo in that frame, the loop then
+//! restarts in it with the tempo cross-fade ([`plan_tempo`]). If no frame
+//! came in time to schedule it, the state's switch restarts the loop in
+//! the new tempo the same way. A hold (pause, a jingle, mute) before the
+//! bar line lets the scheduled nodes go, and the switch waits in the
+//! state.
+//!
+//! Every node group remembers the ramp its fade gain follows, so nodes
+//! let go are faded from the gain they have to zero over
+//! [`RELEASE_SECONDS`] and stopped at that time on the clock ([`release`]),
+//! never at a gain above zero.
 use std::cell::RefCell;
 
 use bevy::prelude::*;
@@ -20,7 +27,7 @@ use web_sys::{
     AudioBuffer, AudioBufferSourceNode, AudioContext, AudioScheduledSourceNode, GainNode,
 };
 
-use super::{Music, Player, TEMPO_FADE_SECONDS, plan_switch};
+use super::{Music, Player, RELEASE_SECONDS, Ramp, TEMPO_FADE_SECONDS, plan_tempo, release};
 use crate::audio::WEB_AUDIO_CONTEXT;
 
 /// Seconds for a gain node to follow a new value (a time constant).
@@ -29,13 +36,18 @@ const FOLLOW: f64 = 0.005;
 /// One stem sounding.
 struct Stem {
     source: AudioBufferSourceNode,
-    /// Fades the stem in and out at a tempo switch.
+    /// Fades the stem in and out at a tempo switch or a release.
     fade: GainNode,
     /// The stem's level, ducking and fades.
     gain: GainNode,
 }
 
-type Nodes = Vec<Stem>;
+/// The stems of one variant, started together, and the ramp their fade
+/// gains follow.
+struct Nodes {
+    stems: Vec<Stem>,
+    fade: Ramp,
+}
 
 /// A tempo switch scheduled on the audio clock.
 struct Scheduled {
@@ -55,15 +67,17 @@ struct Sounding {
     gains: Vec<f32>,
     /// A switch scheduled ahead of its bar line.
     next: Option<Scheduled>,
-    /// Nodes a switch faded out, and when on the clock they are silent.
-    retiring: Vec<(f64, Nodes)>,
 }
+
+/// Nodes let go, and when on the clock they are silent and stopped.
+type Retiring = Vec<(f64, Nodes)>;
 
 struct State {
     context: AudioContext,
     /// Per track, variant and stem.
     buffers: Vec<Vec<Vec<AudioBuffer>>>,
     sounding: Vec<Sounding>,
+    retiring: Retiring,
     /// The context's clock at the last frame.
     clock: f64,
 }
@@ -99,7 +113,7 @@ fn make(
     looping: bool,
     gains: &[f32],
 ) -> Result<Nodes, JsValue> {
-    let mut nodes = Vec::with_capacity(buffers.len());
+    let mut stems = Vec::with_capacity(buffers.len());
     for (buffer, &level) in buffers.iter().zip(gains) {
         let source = context.create_buffer_source()?;
         source.set_buffer(Some(buffer));
@@ -110,56 +124,81 @@ fn make(
         source.connect_with_audio_node(&fade)?;
         fade.connect_with_audio_node(&gain)?;
         gain.connect_with_audio_node(&context.destination())?;
-        nodes.push(Stem { source, fade, gain });
+        stems.push(Stem { source, fade, gain });
     }
-    Ok(nodes)
+    Ok(Nodes {
+        stems,
+        fade: Ramp::FULL,
+    })
 }
 
 /// Starts every stem at `when`, `offset` seconds into its buffer: one
 /// `when` keeps the stems sample-locked.
 fn begin(nodes: &Nodes, when: f64, offset: f64) -> Result<(), JsValue> {
-    for stem in nodes {
+    for stem in &nodes.stems {
         stem.source.start_with_when_and_grain_offset(when, offset)?;
     }
     Ok(())
 }
 
-/// Ramps every stem's fade from `from` at `at` to `to` a tempo fade
-/// later.
-fn ramp(nodes: &Nodes, at: f64, from: f32, to: f32) -> Result<(), JsValue> {
-    let end = at + f64::from(TEMPO_FADE_SECONDS);
-    for stem in nodes {
+/// Sets every stem's fade to follow `ramp` (dropping what was scheduled
+/// from its start on).
+fn set_fade(nodes: &mut Nodes, ramp: Ramp) -> Result<(), JsValue> {
+    nodes.fade = ramp;
+    for stem in &nodes.stems {
         let fade = stem.fade.gain();
-        fade.set_value_at_time(from, at)?;
-        fade.linear_ramp_to_value_at_time(to, end)?;
+        fade.cancel_scheduled_values(ramp.at)?;
+        fade.set_value_at_time(ramp.from, ramp.at)?;
+        fade.linear_ramp_to_value_at_time(ramp.to, ramp.end)?;
     }
     Ok(())
 }
 
-/// Drops a scheduled fade: the stems sound at full again.
-fn restore(nodes: &Nodes) {
-    for stem in nodes {
-        let fade = stem.fade.gain();
-        let _ = fade.cancel_scheduled_values(0.0);
-        fade.set_value(1.0);
-    }
+/// Ramps every stem's fade from the gain it has at `now` to `to` over
+/// `seconds`.
+fn fade_to(nodes: &mut Nodes, now: f64, to: f32, seconds: f64) {
+    let from = nodes.fade.value(now);
+    let _ = set_fade(nodes, Ramp::new(now, seconds, from, to));
 }
 
-/// Stops the stems at `when` (they go on until then).
+/// Stops the stems at `when` (they go on until then; a stop before the
+/// start never sounds).
 fn stop_at(nodes: &Nodes, when: f64) {
-    for stem in nodes {
+    for stem in &nodes.stems {
         let _ = AudioScheduledSourceNode::stop_with_when(&stem.source, when);
     }
 }
 
-/// Stops the stems now (a stem not started yet never sounds) and
-/// disconnects them.
-fn stop(nodes: Nodes) {
-    for stem in nodes {
-        #[allow(deprecated)]
-        let _ = stem.source.stop();
+/// Lets `nodes` go at `now`: their fade ramps to zero from where it is
+/// ([`release`]) and they stop there, then wait in `retiring` to be
+/// disconnected.
+fn let_go(mut nodes: Nodes, now: f64, retiring: &mut Retiring) {
+    let ramp = release(now, nodes.fade);
+    if ramp != nodes.fade {
+        let _ = set_fade(&mut nodes, ramp);
+    }
+    let end = ramp.end.max(now);
+    stop_at(&nodes, end);
+    retiring.push((end, nodes));
+}
+
+/// Disconnects the stems (stopped by now).
+fn disconnect(nodes: Nodes) {
+    for stem in nodes.stems {
+        let _ = stem.source.disconnect();
         let _ = stem.fade.disconnect();
         let _ = stem.gain.disconnect();
+    }
+}
+
+/// Disconnects the nodes let go that are silent and stopped by `now`.
+fn retire(retiring: &mut Retiring, now: f64) {
+    let (done, kept): (Vec<_>, Vec<_>) = std::mem::take(retiring)
+        .into_iter()
+        .partition(|(end, _)| *end <= now);
+    *retiring = kept;
+    for (_, nodes) in done {
+        disconnect(nodes);
     }
 }
 
@@ -171,40 +210,16 @@ impl Sounding {
             nodes: None,
             gains: Vec::new(),
             next: None,
-            retiring: Vec::new(),
         }
     }
 
-    /// Drops a scheduled switch before its bar line: its nodes never
-    /// sound and the playing ones keep sounding.
-    fn cancel(&mut self) {
+    /// Lets everything go, faded out (a hold, or the player gone).
+    fn end(&mut self, now: f64, retiring: &mut Retiring) {
         if let Some(next) = self.next.take() {
-            stop(next.nodes);
-            if let Some(nodes) = &self.nodes {
-                restore(nodes);
-            }
+            let_go(next.nodes, now, retiring);
         }
-    }
-
-    /// Stops everything, for good.
-    fn end(&mut self) {
-        self.cancel();
         if let Some(nodes) = self.nodes.take() {
-            stop(nodes);
-        }
-        for (_, nodes) in self.retiring.drain(..) {
-            stop(nodes);
-        }
-    }
-
-    /// Stops the faded-out nodes that are silent by `now`.
-    fn retire(&mut self, now: f64) {
-        let (done, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retiring)
-            .into_iter()
-            .partition(|(end, _)| *end <= now);
-        self.retiring = kept;
-        for (_, nodes) in done {
-            stop(nodes);
+            let_go(nodes, now, retiring);
         }
     }
 
@@ -217,7 +232,7 @@ impl Sounding {
             }
             *last = gain;
             for nodes in self.nodes.iter().chain(next) {
-                if let Some(stem) = nodes.get(i) {
+                if let Some(stem) = nodes.stems.get(i) {
                     let _ = stem.gain.gain().set_target_at_time(gain, now, FOLLOW);
                 }
             }
@@ -229,91 +244,82 @@ impl Sounding {
         &mut self,
         context: &AudioContext,
         buffers: &[Vec<AudioBuffer>],
-        music: &Music,
-        player: &Player,
+        (music, player): (&Music, &Player),
         now: f64,
+        retiring: &mut Retiring,
     ) -> Result<(), JsValue> {
         let gains = music.gains(player);
         let looping = music.looping(player.track);
+        let fade = f64::from(TEMPO_FADE_SECONDS);
         if !music.running(player) {
-            // Held: the nodes go, a scheduled switch with them; the
-            // state keeps its place and its pending tempo.
-            self.cancel();
-            if let Some(nodes) = self.nodes.take() {
-                stop(nodes);
-            }
+            // Held: the nodes go, faded out, a scheduled switch with
+            // them; the state keeps its place and its pending tempo.
+            self.end(now, retiring);
             return Ok(());
         }
-        if self.nodes.is_none() {
-            self.cancel();
-            let nodes = make(context, &buffers[player.variant], looping, &gains)?;
+        let Some(mut playing) = self.nodes.take() else {
+            self.end(now, retiring);
+            let mut nodes = make(context, &buffers[player.variant], looping, &gains)?;
+            if player.position() > 0 {
+                // Resumed mid-song: faded in, not cut in.
+                set_fade(&mut nodes, Ramp::new(now, RELEASE_SECONDS, 0.0, 1.0))?;
+            }
             begin(&nodes, now, seconds(player.position()))?;
             self.nodes = Some(nodes);
             self.variant = player.variant;
             self.gains = gains;
             return Ok(());
+        };
+        let next = self.next.as_ref().map(|n| (n.variant, n.at));
+        let plan = plan_tempo(now, self.variant, next, music, player);
+        if plan.adopt
+            && let Some(next) = self.next.take()
+        {
+            // The switch has sounded: its nodes are the player's now.
+            let_go(std::mem::replace(&mut playing, next.nodes), now, retiring);
+            self.variant = next.variant;
         }
+        if plan.cancel
+            && let Some(next) = self.next.take()
+        {
+            // Before (or, held up a frame, just at) its bar line: the new
+            // nodes go and the playing ones come back to full.
+            let_go(next.nodes, now, retiring);
+            fade_to(&mut playing, now, 1.0, fade);
+        }
+        self.nodes = Some(playing);
         self.follow(&gains, now);
-        if self.variant != player.variant {
-            // The state crossed the bar line and took the new tempo.
-            let fade = f64::from(TEMPO_FADE_SECONDS);
-            let old = self.nodes.take().unwrap_or_default();
-            self.variant = player.variant;
-            match self.next.take() {
-                Some(next) if next.variant == player.variant => {
-                    stop_at(&old, next.at + fade);
-                    self.retiring.push((next.at + fade, old));
-                    self.nodes = Some(next.nodes);
-                }
-                next => {
-                    // Nothing scheduled in time (a frame stalled past the
-                    // lookahead): the new tempo starts here, cross-faded.
-                    if let Some(next) = next {
-                        stop(next.nodes);
-                    }
-                    let _ = ramp(&old, now, 1.0, 0.0);
-                    stop_at(&old, now + fade);
-                    self.retiring.push((now + fade, old));
-                    let nodes = make(context, &buffers[player.variant], looping, &self.gains)?;
-                    ramp(&nodes, now, 0.0, 1.0)?;
-                    begin(&nodes, now, seconds(player.position()))?;
-                    self.nodes = Some(nodes);
-                }
+        if plan.restart {
+            // The state crossed a bar line nothing was scheduled for in
+            // time: the new tempo starts here, cross-faded.
+            if let Some(mut old) = self.nodes.take() {
+                fade_to(&mut old, now, 0.0, fade);
+                let_go(old, now, retiring);
             }
-            return Ok(());
+            let mut nodes = make(context, &buffers[player.variant], looping, &self.gains)?;
+            set_fade(&mut nodes, Ramp::new(now, fade, 0.0, 1.0))?;
+            begin(&nodes, now, seconds(player.position()))?;
+            self.nodes = Some(nodes);
+            self.variant = player.variant;
         }
-        let scheduled = self.next.as_ref().map(|n| n.variant);
-        if player.pending_variant == scheduled {
-            return Ok(());
+        if let Some((variant, switch)) = plan.schedule {
+            let mut nodes = make(context, &buffers[variant], looping, &self.gains)?;
+            let started = set_fade(&mut nodes, Ramp::new(switch.at, fade, 0.0, 1.0))
+                .and_then(|()| begin(&nodes, switch.at, switch.offset));
+            if let Err(error) = started {
+                stop_at(&nodes, now);
+                disconnect(nodes);
+                return Err(error);
+            }
+            if let Some(old) = &mut self.nodes {
+                let _ = set_fade(old, Ramp::new(switch.at, fade, 1.0, 0.0));
+            }
+            self.next = Some(Scheduled {
+                variant,
+                at: switch.at,
+                nodes,
+            });
         }
-        // The pending tempo changed (or went): schedule afresh.
-        self.cancel();
-        let Some(variant) = player.pending_variant else {
-            return Ok(());
-        };
-        let Some(switch) = plan_switch(
-            now,
-            player.exact_position(),
-            music.span(player, player.variant),
-            music.span(player, variant),
-        ) else {
-            return Ok(());
-        };
-        let nodes = make(context, &buffers[variant], looping, &self.gains)?;
-        let started = ramp(&nodes, switch.at, 0.0, 1.0)
-            .and_then(|()| begin(&nodes, switch.at, switch.offset));
-        if let Err(error) = started {
-            stop(nodes);
-            return Err(error);
-        }
-        if let Some(old) = &self.nodes {
-            let _ = ramp(old, switch.at, 1.0, 0.0);
-        }
-        self.next = Some(Scheduled {
-            variant,
-            at: switch.at,
-            nodes,
-        });
         Ok(())
     }
 }
@@ -353,6 +359,7 @@ pub fn play(music: Option<ResMut<Music>>) {
                         context,
                         buffers,
                         sounding: Vec::new(),
+                        retiring: Vec::new(),
                         clock,
                     });
                 }
@@ -368,10 +375,11 @@ pub fn play(music: Option<ResMut<Music>>) {
         // page), and so does the music, and a scheduled switch waits.
         music.advance((now - state.clock) as f32);
         state.clock = now;
+        let retiring = &mut state.retiring;
         state.sounding.retain_mut(|sounding| {
             let keep = music.players().iter().any(|p| p.id == sounding.id);
             if !keep {
-                sounding.end();
+                sounding.end(now, retiring);
             }
             keep
         });
@@ -385,10 +393,13 @@ pub fn play(music: Option<ResMut<Music>>) {
             };
             let sounding = &mut state.sounding[index];
             let buffers = &state.buffers[player.track];
-            if let Err(error) = sounding.update(&state.context, buffers, &music, player, now) {
+            let played = (&*music, player);
+            if let Err(error) =
+                sounding.update(&state.context, buffers, played, now, &mut state.retiring)
+            {
                 warn!("could not play the music: {error:?}");
             }
-            sounding.retire(now);
         }
+        retire(&mut state.retiring, now);
     });
 }
