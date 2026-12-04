@@ -1306,6 +1306,17 @@ struct Clocked {
     longest_wait_bars: f64,
     /// The stage's tempo steps heard, a bit each.
     stage_steps: u8,
+    /// Progressive rendering: frames and seconds of the session until
+    /// stage step 0 and until every variant were rendered; frames where a
+    /// cued loop had nothing rendered yet (silent, as it should be), where
+    /// one was rendered and yet nothing played (never), and where the
+    /// loop played a lower step than cued because that step was not
+    /// rendered yet; tempo switches up when a step was rendered.
+    first_ready: Option<(u32, f64)>,
+    all_ready: Option<(u32, f64)>,
+    waiting_frames: u32,
+    silent_frames: u32,
+    fallback_frames: u32,
 }
 
 /// The bar, in samples, of `song`'s variant labelled `tempo`.
@@ -1322,10 +1333,23 @@ fn bar_of(song: &str, tempo: u8) -> f64 {
 /// frame past the same bar line of the new one, lands on the step cued,
 /// and that a cued step is heard within one bar of the loop running.
 /// The run starts on lap `lap`'s first sector.
-fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
+///
+/// With `pace` (seconds of render work a sample of `Music::pending`),
+/// the music is `tracks()` as the game makes it, the stage and boss
+/// rendered progressively: each frame renders what
+/// `RENDER_SECONDS_PER_FRAME` buys at that pace, after the cue, as the
+/// music plugin does. A step not rendered yet falls back to the highest
+/// rendered under it, and the cued step must be heard within a bar of
+/// being rendered.
+fn clocked_session(seed: u64, steps: u32, lap: u32, pace: Option<f64>) -> Clocked {
     let rate = f64::from(sfx::SAMPLE_RATE);
     let mut game = Game::new(false, seed, 20_000);
-    let mut music = skyfire_music();
+    let mut music = match pace {
+        Some(_) => Music::new(crate::music::tracks()),
+        None => skyfire_music(),
+    };
+    let slice = pace.map(|p| (sandbox_ui::music::RENDER_SECONDS_PER_FRAME / p) as usize);
+    let mut elapsed = 0.0;
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut clocked = Clocked::default();
     let mut paused_for = 0;
@@ -1360,11 +1384,39 @@ fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
         let held = hunter_keys(&game);
         game.step(held);
         frame(&mut game, &mut music);
+        if let Some(slice) = slice {
+            music.render(slice);
+            if music.pending() == 0 && clocked.all_ready.is_none() {
+                clocked.all_ready = Some((step + 1, elapsed));
+            }
+        }
+        if music.ready(SONG_STAGE, 0) && clocked.first_ready.is_none() {
+            clocked.first_ready = Some((step + 1, elapsed));
+        }
         let cue = game.music();
+        // The cued step, or the one heard until it is rendered.
+        let cued = cue.song.map(|song| {
+            let ready = |t: u8| music.ready(song, t);
+            match cue.tempo {
+                t if ready(t) => t,
+                t => (0..t).rev().find(|&u| ready(u)).unwrap_or(t),
+            }
+        });
+        if let Some(song) = cue.song {
+            if !music.ready(song, 0) {
+                clocked.waiting_frames += 1;
+                assert_eq!(music.playing(), None, "{}", at("plays unrendered"));
+            } else if music.playing().map(|p| p.0) != Some(song) {
+                clocked.silent_frames += 1;
+            } else if !music.ready(song, cue.tempo) {
+                clocked.fallback_frames += 1;
+            }
+        }
         let before = (music.playing(), music.tempo(), music.position());
         let seconds = (4 + rng.u32(..40)) as f32 / 1000.0;
         let frame_samples = f64::from(seconds) * rate;
         music.advance(seconds);
+        elapsed += f64::from(seconds);
         let after = (music.playing(), music.tempo(), music.position());
         let (Some((song, _)), Some(from), Some(p0)) = before else {
             waited = 0.0;
@@ -1401,7 +1453,7 @@ fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
                 "{}",
                 at("not the same bar")
             );
-            assert_eq!(Some(to), cue.song.map(|_| cue.tempo), "{}", at("not cued"));
+            assert_eq!(Some(to), cued, "{}", at("not cued"));
             clocked.switches += 1;
             clocked.rises += u32::from(to > from);
             clocked.to_step[usize::from(to)] += 1;
@@ -1410,7 +1462,7 @@ fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
             clocked.wait_seconds += waited / rate;
             clocked.longest_wait_bars = clocked.longest_wait_bars.max(waited / old);
         }
-        if Some(to) == cue.song.map(|_| cue.tempo) {
+        if Some(to) == cued {
             waited = 0.0;
         } else {
             assert!(
@@ -1427,7 +1479,7 @@ fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
 fn the_music_switches_tempo_on_bar_lines_in_play() {
     // Into lap 2's bosses: the stage climbs and falls back after losses,
     // and bosses switch to their final step, every switch on a bar line.
-    let clocked = clocked_session(2, 40_000, 1);
+    let clocked = clocked_session(2, 40_000, 1, None);
     assert!(clocked.laps >= 2, "{clocked:?}");
     assert!(
         clocked.rises > 0 && clocked.switches > clocked.rises,
@@ -1437,12 +1489,45 @@ fn the_music_switches_tempo_on_bar_lines_in_play() {
     assert!(clocked.longest_wait_bars <= 1.0, "{clocked:?}");
 }
 
+/// A slow phone's render pace in the browser: seconds of work a sample
+/// of `Music::pending` (about 19 times native release, 2.15 ns; the
+/// music engine's own start-up simulation assumes the same).
+const PHONE_SECONDS_PER_WORK: f64 = 40e-9;
+
+#[test]
+fn the_music_renders_progressively_in_play() {
+    // `tracks()` as the game makes them, the loops rendered a slice a
+    // frame at a slow phone's pace: the title plays at once, a loop
+    // waits silent only until its first step is rendered, plays from
+    // then on, falls back to the steps rendered and takes each cued step
+    // on a bar line once rendered; everything is rendered within 15 s,
+    // long before the first boss.
+    let clocked = clocked_session(2, 20_000, 1, Some(PHONE_SECONDS_PER_WORK));
+    assert_eq!(clocked.silent_frames, 0, "{clocked:?}");
+    assert!(
+        clocked.rises > 0 && clocked.longest_wait_bars <= 1.0,
+        "{clocked:?}"
+    );
+    let (_, first) = clocked.first_ready.unwrap();
+    let (frames, all) = clocked.all_ready.unwrap();
+    assert!(first <= 3.0 && all <= 15.0, "{clocked:?}");
+    // Rendering ends within 600 frames of the session's start.
+    assert!(frames <= 600, "{clocked:?}");
+    // Lap 3 cues step 3 from its first wave: the loop starts on step 0,
+    // climbs through the steps as they are rendered, on bar lines, and
+    // plays the cued step within a bar of its render.
+    let late = clocked_session(5, 6_000, 3, Some(PHONE_SECONDS_PER_WORK));
+    assert_eq!(late.silent_frames, 0, "{late:?}");
+    assert!(late.fallback_frames > 0 && late.rises >= 3, "{late:?}");
+    assert!(late.longest_wait_bars <= 1.0, "{late:?}");
+}
+
 #[test]
 fn the_late_laps_arc_switches_on_bar_lines_in_play() {
     // Lap 3 from its first sector, ships kept: each sector opens on its
     // floor (150 BPM) and lifts to the overdrive, held off by lost ships,
     // every switch on a bar line.
-    let clocked = clocked_session(3, 12_000, 3);
+    let clocked = clocked_session(3, 12_000, 3, None);
     assert_eq!(clocked.laps, 3, "{clocked:?}");
     let (floor, lifted) = (TEMPO_LAP_MIN[2], TEMPO_OVERDRIVE);
     assert_eq!(
