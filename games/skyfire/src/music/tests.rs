@@ -1,61 +1,180 @@
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
 use super::*;
-use crate::game::MUSIC_NAMES;
-use sfx::{crossings_per_second, db, peak, rms};
+use crate::game::{
+    MUSIC_NAMES, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_LAP_MIN,
+    TEMPO_OVERDRIVE, TEMPO_TITLE,
+};
+use sfx::{band_rms, db, loudness_range, peak, rms};
 
 fn rate() -> f32 {
     sfx::SAMPLE_RATE as f32
 }
 
-/// The sum of the stems turned on by `mask`.
-fn mix(track: &Track, mask: u8) -> Vec<f32> {
-    let mut out = vec![0.0; track.stems[0].len()];
-    for (i, stem) in track.stems.iter().enumerate() {
-        if mask & (1 << i) != 0 {
-            for (sum, sample) in out.iter_mut().zip(stem) {
-                *sum += sample;
-            }
-        }
+// Today's (round three) stage, measured before v2 replaced it, as the
+// baselines the plan compares against: notes struck per second at level
+// 3 (hot core and harmony), and the phone band (`band_rms(_, 300)`) at
+// level 1.
+const BASELINE_STAGE3_NOTES_PER_SECOND: f32 = 21.21;
+const BASELINE_STAGE1_PHONE: f32 = 0.0396;
+
+/// One tempo step of a loop, rendered once for all the tests.
+struct Variant {
+    family: &'static str,
+    step: u8,
+    song: Song,
+    samples: Vec<f32>,
+}
+
+impl Variant {
+    fn name(&self) -> String {
+        format!("{}@{}", self.family, self.step)
     }
-    out
+
+    fn bar(&self) -> usize {
+        self.song.bar()
+    }
+
+    fn bar_samples(&self, bar: usize) -> &[f32] {
+        let bar = bar % LOOP_BARS;
+        &self.samples[bar * self.bar()..(bar + 1) * self.bar()]
+    }
+
+    fn seconds(&self) -> f32 {
+        self.samples.len() as f32 / rate()
+    }
 }
 
-/// The mix of `track` at level `level` (from 1).
-fn level(track: &Track, level: usize) -> Vec<f32> {
-    mix(track, track.levels[level - 1])
+/// Every loop's variants: the stage, stage B and the boss by step, and
+/// the title (step 0).
+fn variants() -> &'static [Variant] {
+    static ALL: OnceLock<Vec<Variant>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let families = [
+            ("stage", stage_tempos()),
+            ("stage2", stage_b_tempos()),
+            ("boss", boss_tempos()),
+            ("title", vec![(0, title())]),
+        ];
+        families
+            .into_iter()
+            .flat_map(|(family, songs)| {
+                songs.into_iter().map(move |(step, song)| Variant {
+                    family,
+                    step,
+                    samples: sfx::music::render(&song),
+                    song,
+                })
+            })
+            .collect()
+    })
 }
 
-fn find(tracks: &[Track], name: &str) -> Track {
-    tracks
+fn family(name: &str) -> Vec<&'static Variant> {
+    variants().iter().filter(|v| v.family == name).collect()
+}
+
+/// The stage's two families, by step.
+fn stages() -> [Vec<&'static Variant>; 2] {
+    [family("stage"), family("stage2")]
+}
+
+fn is_noise(voice: &Voice, instrument: u8) -> bool {
+    voice.instruments[usize::from(instrument)].wave == Wave::Noise
+}
+
+/// Notes struck per second: every note on of every voice, over the
+/// loop's length.
+fn notes_per_second(v: &Variant) -> f32 {
+    let notes = v
+        .song
+        .voices
         .iter()
-        .find(|t| t.name == name)
-        .unwrap_or_else(|| panic!("no track {name:?}"))
-        .clone()
+        .flat_map(|voice| &voice.rows)
+        .filter(|row| matches!(row, Row::On { .. }))
+        .count();
+    notes as f32 / v.seconds()
 }
 
-/// Prints every track at every level: length, RMS (and in dB against the
-/// stage's level 1), peak and zero crossings per second (brightness):
-/// `cargo test -p skyfire --release print_the_mix -- --ignored
-/// --nocapture`.
-#[test]
-#[ignore = "prints the mix table"]
-fn print_the_mix() {
-    let tracks = tracks();
-    let reference = rms(&level(&find(&tracks, "stage"), 1));
-    println!("| Track | Level | Seconds | RMS | dB vs stage 1 | Peak | Crossings/s |");
-    println!("|---|---|---|---|---|---|---|");
-    for track in &tracks {
-        for l in 1..=track.levels.len() {
-            let all = level(track, l);
-            println!(
-                "| `{}` | {l} | {:.1} | {:.3} | {:+.1} | {:.3} | {:.0} |",
-                track.name,
-                all.len() as f32 / rate(),
-                rms(&all),
-                db(rms(&all) / reference),
-                peak(&all),
-                crossings_per_second(&all),
-            );
-        }
+/// The pitch classes struck (C is 0), noise left out.
+fn pitch_classes(song: &Song) -> BTreeSet<u8> {
+    song.voices
+        .iter()
+        .flat_map(|voice| {
+            voice.rows.iter().filter_map(move |row| match *row {
+                Row::On { note, instrument } if !is_noise(voice, instrument) => Some(note % 12),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+/// Whether `voice` sounds at each row (a note on or held, not after an
+/// off).
+fn sounding(voice: &Voice, rows: usize) -> Vec<bool> {
+    let mut on = false;
+    (0..rows)
+        .map(|row| {
+            match voice.rows.get(row) {
+                Some(Row::On { .. }) => on = true,
+                Some(Row::Off) => on = false,
+                _ => {}
+            }
+            on
+        })
+        .collect()
+}
+
+/// The most voices sounding in any row.
+fn most_at_once(song: &Song) -> usize {
+    let each: Vec<Vec<bool>> = song.voices.iter().map(|v| sounding(v, song.rows)).collect();
+    (0..song.rows)
+        .map(|row| each.iter().filter(|v| v[row]).count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// The MIDI note each note on of `voice` settles on (a slide with a
+/// floor ends there).
+fn settled_notes(voice: &Voice) -> Vec<(usize, u8)> {
+    voice
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, cell)| match *cell {
+            Row::On { note, instrument } => {
+                let floor = voice.instruments[usize::from(instrument)]
+                    .slide_floor
+                    .unwrap_or(0);
+                Some((row, (i16::from(note) + i16::from(floor)) as u8))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Energy below 120 Hz against the whole, in dB (0 is all of it).
+fn sub_share(samples: &[f32]) -> f32 {
+    let all = rms(samples);
+    let deep = (all * all - band_rms(samples, 120.0).powi(2))
+        .max(0.0)
+        .sqrt();
+    db(deep / all)
+}
+
+/// The phone band against the whole, in dB.
+fn phone_share(samples: &[f32]) -> f32 {
+    db(band_rms(samples, 300.0) / rms(samples))
+}
+
+/// The cap on notes per second for a variant (the plan's "minimal").
+fn notes_cap(v: &Variant) -> f32 {
+    match (v.family, v.step) {
+        ("title", _) => 1.5,
+        ("boss", 5) => 20.0,
+        ("boss", _) => 16.0,
+        (_, step) => [2.0, 4.5, 9.0, 15.0, 17.0][usize::from(step)],
     }
 }
 
@@ -81,20 +200,380 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
 }
 
 #[test]
-fn every_stem_is_audible_and_loops_have_no_trailing_silence() {
-    for track in tracks() {
-        for (i, stem) in track.stems.iter().enumerate() {
-            assert!(peak(stem) > 0.05, "{} stem {i} is silent", track.name);
+fn the_families_cover_every_step_the_cues_ask_for() {
+    // The steps the cues can ask for each loop (`game::cues`): the stage
+    // from the sky's moods to the overdrive, stage B from lap 2's floor
+    // (it plays from lap 2), the boss from its fight to its final, the
+    // title at its one label; each at its frames per beat.
+    let steps = |name| family(name).iter().map(|v| v.step).collect::<Vec<_>>();
+    let stage: Vec<u8> = STAGE_TEMPOS
+        .into_iter()
+        .chain(TEMPO_LAP_MIN)
+        .chain([TEMPO_OVERDRIVE])
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let stage_b: Vec<u8> = stage
+        .iter()
+        .copied()
+        .filter(|&s| s >= TEMPO_LAP_MIN[1])
+        .collect();
+    assert_eq!(steps("stage"), stage);
+    assert_eq!(steps("stage2"), stage_b);
+    assert_eq!(steps("boss"), [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]);
+    assert_eq!(steps("title"), [TEMPO_TITLE]);
+    for v in variants() {
+        let frames = if v.family == "title" {
+            TITLE_FRAMES
+        } else {
+            TEMPO_FRAMES[usize::from(v.step)]
+        };
+        assert_eq!(v.song.frames_per_beat(), frames, "{}", v.name());
+        assert_eq!(v.bar(), 1470 * frames as usize, "{}", v.name());
+        assert_eq!(v.samples.len(), LOOP_BARS * v.bar(), "{}", v.name());
+        assert_eq!(v.song.rows, LOOP_BARS * BAR, "{}", v.name());
+    }
+    assert_eq!(
+        TEMPO_FRAMES.map(|f| (3600.0 / f as f32 * 10.0).round() / 10.0),
+        [100.0, 112.5, 128.6, 150.0, 163.6, 180.0]
+    );
+}
+
+#[test]
+fn every_track_plays_its_family() {
+    // Each loop's track holds its family's variants: the same labels,
+    // bars and samples, one stem each.
+    let tracks = tracks();
+    for name in ["stage", "stage2", "boss", "title"] {
+        let track = tracks.iter().find(|t| t.name == name).unwrap();
+        let family = family(name);
+        let labels: Vec<u8> = track.variants.iter().map(|v| v.tempo).collect();
+        let steps: Vec<u8> = family.iter().map(|v| v.step).collect();
+        assert_eq!(labels, steps, "{name}");
+        for (variant, v) in track.variants.iter().zip(&family) {
+            assert_eq!(variant.bar, v.bar(), "{}", v.name());
+            // (Not `assert_eq!`: a failure would print every sample.)
+            let one_stem = std::slice::from_ref(&v.samples);
+            assert!(variant.stems == one_stem, "{} samples", v.name());
         }
-        if track.looping {
-            // Something sounds in the last beat of every level.
-            for &mask in &track.levels {
-                let all = mix(&track, mask);
-                let beat = track.bar / 4;
+    }
+}
+
+#[test]
+fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
+    // Every song and step the cues can send (every lap, sector and
+    // danger; the boss's three steps; the title) is a label of that
+    // song's track, so `Music::set_tempo` plays it, not a neighbour.
+    use crate::game::{SONG_BOSS, SONG_TITLE, stage_song, stage_tempo};
+    let tracks = tracks();
+    let has = |song: &str, tempo: u8| {
+        let track = tracks.iter().find(|t| t.name == song).unwrap();
+        assert!(
+            track.variants.iter().any(|v| v.tempo == tempo),
+            "{song} has no tempo {tempo}"
+        );
+    };
+    for lap in 1..=5 {
+        for stage in 1..=8 {
+            for danger in 0..=skyfire_core::DANGER_MAX {
+                has(stage_song(lap, stage), stage_tempo(danger, lap));
+            }
+        }
+    }
+    for tempo in [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL] {
+        has(SONG_BOSS, tempo);
+    }
+    has(SONG_TITLE, TEMPO_TITLE);
+}
+
+#[test]
+fn the_loops_are_minimal() {
+    for v in variants() {
+        let name = v.name();
+        let voices = most_at_once(&v.song);
+        let classes = pitch_classes(&v.song).len();
+        let calm = v.family == "title" || (v.family == "stage" && v.step == 0);
+        let voice_cap = match (v.family, v.step) {
+            ("stage", 0) => 2,
+            ("title", _) => 3,
+            _ => 4,
+        };
+        assert!(v.song.voices.len() <= 4, "{name}");
+        assert!(voices <= voice_cap, "{name}: {voices} voices at once");
+        let class_cap = if calm { 3 } else { 5 };
+        assert!(classes <= class_cap, "{name}: {classes} pitch classes");
+        let notes = notes_per_second(v);
+        assert!(notes <= notes_cap(v), "{name}: {notes:.2} notes a second");
+    }
+    for family in stages() {
+        for pair in family.windows(2) {
+            let (low, high) = (notes_per_second(pair[0]), notes_per_second(pair[1]));
+            assert!(high > low, "{}: {high:.2} after {low:.2}", pair[1].name());
+        }
+    }
+    // The run is at most three quarters as busy as round three's stage at
+    // its top level.
+    let run = family("stage")[3];
+    let cap = 0.75 * BASELINE_STAGE3_NOTES_PER_SECOND;
+    assert!(notes_per_second(run) <= cap, "{:.2}", notes_per_second(run));
+}
+
+#[test]
+fn the_suspense_devices_are_in_the_data() {
+    // (family, root, flat second, tritone) as pitch classes.
+    let keys = [
+        ("stage", 4, 5, 10),
+        ("stage2", 6, 7, 0),
+        ("boss", 10, 11, 4),
+        ("title", 4, 5, 10),
+    ];
+    for v in variants() {
+        let name = v.name();
+        let &(_, root, second, tritone) = keys.iter().find(|k| k.0 == v.family).unwrap();
+        // A pedal: the lowest voice strikes the root (or a kick that
+        // settles on it) in every bar.
+        let floor = settled_notes(&v.song.voices[0]);
+        for bar in 0..LOOP_BARS {
+            let rows = bar * BAR..(bar + 1) * BAR;
+            assert!(
+                floor
+                    .iter()
+                    .any(|(row, note)| rows.contains(row) && note % 12 == root),
+                "{name}: no root in bar {}",
+                bar + 1
+            );
+        }
+        let classes = pitch_classes(&v.song);
+        assert!(classes.contains(&second), "{name}: no flat second");
+        let marked = !(v.family == "stage" && v.step == 2) && v.family != "title";
+        if marked {
+            assert!(classes.contains(&tritone), "{name}: no tritone");
+        }
+    }
+}
+
+#[test]
+fn the_bass_is_deep() {
+    for v in variants() {
+        let share = sub_share(&v.samples);
+        assert!(share >= -3.0, "{}: {share:.1} dB under 120 Hz", v.name());
+        let lowest = settled_notes(&v.song.voices[0])
+            .iter()
+            .map(|&(_, n)| n)
+            .min()
+            .unwrap();
+        // E1, F sharp 1, B flat 1.
+        let deepest = match v.family {
+            "stage2" => 30,
+            "boss" => 34,
+            _ => 28,
+        };
+        assert_eq!(lowest, deepest, "{}", v.name());
+    }
+}
+
+#[test]
+fn the_bass_reaches_a_phone_speaker() {
+    for v in variants() {
+        let share = phone_share(&v.samples);
+        assert!(share >= -15.0, "{}: phone band {share:.1} dB", v.name());
+    }
+    for family in stages() {
+        for pair in family.windows(2) {
+            let (low, high) = (pair[0], pair[1]);
+            let up = db(band_rms(&high.samples, 300.0) / band_rms(&low.samples, 300.0));
+            assert!(up >= 0.5, "{}: phone band {up:+.2} dB", high.name());
+        }
+    }
+    let stage = family("stage");
+    let top = band_rms(&stage[4].samples, 300.0);
+    assert!(top >= BASELINE_STAGE1_PHONE, "top step {top:.4}");
+    let calm = db(band_rms(&stage[0].samples, 300.0));
+    assert!(calm >= -40.0, "step 0 phone band {calm:.1} dBFS");
+}
+
+/// `song` with only its sub and presence voices, played as they are or
+/// on round three's triangle.
+fn bass_alone(song: &Song, triangle: bool) -> Vec<f32> {
+    let mut song = song.clone();
+    song.voices
+        .retain(|v| v.instruments.iter().all(|i| i.wave != Wave::Noise) && v.instruments != [TOLL]);
+    song.voices
+        .retain(|v| v.instruments != [STAB] && v.instruments != [PING]);
+    if triangle {
+        for voice in &mut song.voices {
+            for instrument in &mut voice.instruments {
+                *instrument = Instrument {
+                    wave: Wave::Triangle,
+                    soft: 0.0,
+                    ..*instrument
+                };
+            }
+        }
+    }
+    sfx::music::render(&song)
+}
+
+#[test]
+fn the_soft_square_and_presence_beat_a_triangle_bass_on_a_phone() {
+    for v in variants().iter().filter(|v| v.family != "title") {
+        let ours = band_rms(&bass_alone(&v.song, false), 300.0);
+        let triangle = band_rms(&bass_alone(&v.song, true), 300.0);
+        let more = db(ours / triangle);
+        assert!(more >= 12.0, "{}: {more:.1} dB over a triangle", v.name());
+    }
+}
+
+#[test]
+fn the_loudness_steps_up_evenly() {
+    for family in stages() {
+        for pair in family.windows(2) {
+            let up = db(rms(&pair[1].samples) / rms(&pair[0].samples));
+            assert!((0.5..=2.5).contains(&up), "{}: {up:+.2} dB", pair[1].name());
+        }
+        let (first, last) = (family[0], family[family.len() - 1]);
+        let climb = db(rms(&last.samples) / rms(&first.samples));
+        assert!(climb <= 6.0, "{}: {climb:+.2} dB in all", first.family);
+    }
+    assert!(rms(&family("stage")[0].samples) >= 0.05);
+    for v in variants() {
+        let range = loudness_range(&v.samples);
+        assert!(range <= 12.0, "{}: range {range:.1} dB", v.name());
+    }
+    // Around a switch, the bar before (old step) and the bar after (new
+    // step) differ by at most 2.5 dB, up or down, at every bar line.
+    for family in [family("stage"), family("stage2"), family("boss")] {
+        for pair in family.windows(2) {
+            for (from, to) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+                for bar in 0..LOOP_BARS {
+                    let before = rms(from.bar_samples(bar + LOOP_BARS - 1));
+                    let after = rms(to.bar_samples(bar));
+                    let jump = db(after / before);
+                    assert!(
+                        jump.abs() <= 2.5,
+                        "{} -> {} at bar {}: {jump:+.2} dB",
+                        from.name(),
+                        to.name(),
+                        bar + 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_variant_stays_under_its_peak() {
+    for v in variants() {
+        let level = peak(&v.samples);
+        assert!(level <= PEAK, "{}: {level}", v.name());
+        assert!(level > 0.1, "{}: too quiet, {level}", v.name());
+        let gains: f32 = v.song.voices.iter().map(|voice| voice.gain).sum();
+        assert!(gains <= PEAK + 1e-6, "{}: gains {gains}", v.name());
+    }
+}
+
+#[test]
+fn every_bar_line_is_a_clean_switch_point() {
+    for v in variants() {
+        // In the data: row 0 of every bar strikes or rests in every voice,
+        // so every note ends with its fade at the bar line.
+        for (i, voice) in v.song.voices.iter().enumerate() {
+            for bar in 0..LOOP_BARS {
+                assert_ne!(
+                    voice.rows[bar * BAR],
+                    Row::Hold,
+                    "{} voice {i} holds over bar {}",
+                    v.name(),
+                    bar + 1
+                );
+            }
+        }
+        // In the samples: silence at every bar line, and at the seam.
+        for bar in 0..LOOP_BARS {
+            let at = v.samples[bar * v.bar()];
+            assert!(at.abs() < 1e-3, "{} bar {}: {at}", v.name(), bar + 1);
+        }
+        let last = v.samples[v.samples.len() - 1];
+        assert!(last.abs() < 1e-3, "{} ends on {last}", v.name());
+    }
+}
+
+/// `family` played as the engine switches it: `(bars, step)` after
+/// another, the bar count running on across switches (a switch at bar
+/// line `b` enters bar `b` of the new step).
+fn montage(family: &[&Variant], steps: &[(usize, u8)]) -> Vec<f32> {
+    let mut out = Vec::new();
+    let mut bar = 0;
+    for &(bars, step) in steps {
+        let v = family.iter().find(|v| v.step == step).expect("a step");
+        for _ in 0..bars {
+            out.extend_from_slice(v.bar_samples(bar));
+            bar += 1;
+        }
+    }
+    out
+}
+
+/// The largest step between two samples.
+fn largest_step(samples: &[f32]) -> f32 {
+    samples
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn switching_steps_on_bar_lines_adds_no_step() {
+    for name in ["stage", "stage2", "boss"] {
+        let family = family(name);
+        let inside = family
+            .iter()
+            .map(|v| largest_step(&v.samples))
+            .fold(0.0, f32::max);
+        // Up through every step two bars at a time, then down again.
+        let mut steps: Vec<(usize, u8)> = family.iter().map(|v| (2, v.step)).collect();
+        steps.extend(family.iter().rev().map(|v| (1, v.step)));
+        let climb = montage(&family, &steps);
+        assert!(largest_step(&climb) <= inside, "{name}");
+    }
+}
+
+#[test]
+fn every_loop_seam_is_continuous() {
+    for v in variants() {
+        let (first, last) = (v.samples[0], v.samples[v.samples.len() - 1]);
+        assert!(first.abs() < 1e-4 && last.abs() < 1e-4, "{}", v.name());
+        assert!((first - last).abs() <= largest_step(&v.samples));
+        // Something sounds in the last beat: no trailing silence.
+        let beat = v.bar() / 4;
+        let tail = &v.samples[v.samples.len() - beat..];
+        assert!(peak(tail) > 0.05, "{} ends silent", v.name());
+    }
+}
+
+#[test]
+fn stage_b_is_not_stage_a() {
+    // New material, not stage A moved up a whole step: fewer than half of
+    // B's bass and tension notes land where A has the same note (or A's
+    // note moved by the key change) at the same row.
+    for step in [2, 3, 4] {
+        let (a, b) = (stage(step), stage_b(step));
+        for voice in [0, 2] {
+            let (va, vb) = (&a.voices[voice].rows, &b.voices[voice].rows);
+            let struck = vb.iter().filter(|r| matches!(r, Row::On { .. })).count();
+            for shift in [0, 2] {
+                let same = va
+                    .iter()
+                    .zip(vb)
+                    .filter(|(x, y)| match (x, y) {
+                        (Row::On { note: m, .. }, Row::On { note: n, .. }) => m + shift == *n,
+                        _ => false,
+                    })
+                    .count();
                 assert!(
-                    peak(&all[all.len() - beat..]) > 0.05,
-                    "{} level {mask:b} ends silent",
-                    track.name
+                    2 * same < struck,
+                    "step {step} voice {voice}: {same} of {struck}"
                 );
             }
         }
@@ -102,192 +581,52 @@ fn every_stem_is_audible_and_loops_have_no_trailing_silence() {
 }
 
 #[test]
-fn every_loop_seam_is_continuous() {
-    for track in tracks().into_iter().filter(|t| t.looping) {
-        for &mask in &track.levels {
-            let all = mix(&track, mask);
-            let (first, last) = (all[0], all[all.len() - 1]);
-            assert!(first.abs() < 1e-4 && last.abs() < 1e-4, "{}", track.name);
-            // Played twice back to back, the seam steps no more than the
-            // loop does anywhere inside itself.
-            let largest = all
-                .windows(2)
-                .map(|w| (w[1] - w[0]).abs())
-                .fold(0.0, f32::max);
-            assert!((first - last).abs() <= largest, "{}", track.name);
+fn the_tension_sits_under_the_shot() {
+    // The `shot` tick sweeps 1 800 to 900 Hz; the tension, pings and
+    // stabs stay under 600 Hz almost always (stage B's top F sharp at
+    // most once a bar).
+    for v in variants() {
+        let upper = v.song.voices[1..]
+            .iter()
+            .filter(|voice| voice.instruments.iter().all(|i| i.wave != Wave::Noise));
+        for voice in upper {
+            let notes = settled_notes(voice);
+            let high = notes
+                .iter()
+                .filter(|&&(_, n)| sfx::music::midi_hz(f32::from(n)) > 600.0)
+                .count();
+            assert!(high <= LOOP_BARS, "{}: {high} notes over 600 Hz", v.name());
+            assert!(
+                notes
+                    .iter()
+                    .all(|&(_, n)| sfx::music::midi_hz(f32::from(n)) < 800.0),
+                "{}",
+                v.name()
+            );
         }
     }
 }
 
 #[test]
-fn the_stage_stems_have_equal_lengths_and_whole_bars() {
-    let tracks = tracks();
-    for track in &tracks {
-        let len = track.stems[0].len();
-        assert!(track.stems.iter().all(|s| s.len() == len), "{}", track.name);
-        if track.looping {
-            assert_eq!(len % track.bar, 0, "{} is whole bars", track.name);
-        }
-    }
-    for name in ["stage", "stage2"] {
-        let stage = find(&tracks, name);
-        assert_eq!(stage.stems.len(), 3, "{name}");
-        assert_eq!(stage.stems[0].len(), 564_480, "{name}: 16 bars at 150 BPM");
-        assert_eq!(stage.bar, 35_280, "{name}");
-    }
-    let title = find(&tracks, "title");
-    assert_eq!(title.stems[0].len(), 376_320, "8 bars at 112.5 BPM");
-}
-
-#[test]
-fn the_boss_loop_is_sixteen_bars() {
-    // A 50 s fight hears the loop about twice, not five times.
-    let boss = find(&tracks(), "boss");
-    assert_eq!(boss.bar, 29_400);
-    assert_eq!(boss.stems[0].len(), 16 * 29_400, "16 bars at 180 BPM");
-    assert_eq!(boss.levels.len(), 2);
-    let seconds = boss.stems[0].len() as f32 / rate();
-    assert!((21.0..22.0).contains(&seconds), "{seconds} s");
-}
-
-/// The level-1 to level-3 mixes of the two stage loops.
-fn stages() -> Vec<(&'static str, [Vec<f32>; 3])> {
-    let tracks = tracks();
-    ["stage", "stage2"]
-        .into_iter()
-        .map(|name| {
-            let track = find(&tracks, name);
-            (name, [1, 2, 3].map(|l| level(&track, l)))
-        })
-        .collect()
-}
-
-#[test]
-fn the_stage_gets_louder_with_each_level() {
-    // The danger is heard: level 2 at least 1.5 dB over level 1, level 3
-    // at least 3 dB over it (round two managed 1.1 dB).
-    for (name, [one, two, three]) in stages() {
-        let up = |x: &[f32]| db(rms(x) / rms(&one));
-        assert!(up(&two) >= 1.5, "{name} level 2: {:+.2} dB", up(&two));
-        assert!(up(&three) >= 3.0, "{name} level 3: {:+.2} dB", up(&three));
-    }
-}
-
-#[test]
-fn the_stage_gets_brighter_with_each_level() {
-    // Heavier is also brighter: the full kit and the octave bass at
-    // level 3 cross zero at least 1.2 times as often as level 1.
-    for (name, [one, _, three]) in stages() {
-        let ratio = crossings_per_second(&three) / crossings_per_second(&one);
-        assert!(ratio >= 1.2, "{name}: {ratio:.2}");
-    }
-}
-
-#[test]
-fn stage_b_has_three_levels_like_stage_a() {
-    let tracks = tracks();
-    let (a, b) = (find(&tracks, "stage"), find(&tracks, "stage2"));
-    assert_eq!(b.levels, a.levels);
-    assert_eq!(b.stems.len(), a.stems.len());
-    assert!(b.looping);
-    let (a, b) = (stage(), stage_b());
-    assert_eq!(b.groove, a.groove, "150 BPM, under the boss");
-    for stem in 0..3 {
-        let count = |song: &Song| song.voices.iter().filter(|v| v.stem == stem).count();
-        assert_eq!(count(&b), count(&a), "stem {stem}");
-    }
-}
-
-/// The note sounding at each row of `rows` (`None` in a rest).
-fn notes(rows: &[Row]) -> Vec<Option<u8>> {
-    let mut note = None;
-    rows.iter()
-        .map(|row| {
-            match *row {
-                Row::On { note: n, .. } => note = Some(n),
-                Row::Off => note = None,
-                Row::Hold => {}
-            }
-            note
-        })
-        .collect()
-}
-
-#[test]
-fn stage_b_is_not_stage_a() {
-    // A new arrangement, not stage A transposed: fewer than half of B's
-    // lead rows sound A's note (or A's note moved by B's key change) at
-    // the same row, and the bass and drums differ.
-    let (a, b) = (stage(), stage_b());
-    let (lead_a, lead_b) = (notes(&a.voices[0].rows), notes(&b.voices[0].rows));
-    let sounding = lead_b.iter().filter(|n| n.is_some()).count();
-    for shift in [0, 2] {
-        let same = lead_a
-            .iter()
-            .zip(&lead_b)
-            .filter(|(x, y)| x.is_some() && x.map(|n| n + shift) == **y)
-            .count();
-        assert!(
-            2 * same < sounding,
-            "{same} of {sounding} rows match at +{shift}"
-        );
-    }
-    for voice in [1, 2, 5, 6] {
-        assert_ne!(a.voices[voice].rows, b.voices[voice].rows, "voice {voice}");
-    }
-    // A counter-melody, not chord arpeggios, in B's A parts.
-    let harmony = &b.voices[3];
-    assert_eq!(harmony.instruments[2], COUNTER);
-    let counter = harmony.rows[..8 * BAR]
+fn the_music_fits_in_memory() {
+    // f32 samples of every variant and jingle: planned 4 082 190 (15.6
+    // MiB), held to 4 500 000 so growth is a decision (and far under the
+    // 24 MiB budget).
+    let loops: usize = variants().iter().map(|v| v.samples.len()).sum();
+    let jingles: usize = [clear(), over(), best(), victory()]
         .iter()
-        .filter(|r| matches!(r, Row::On { instrument: 2, .. }))
-        .count();
-    assert!(counter >= 16, "{counter} counter notes");
-}
-
-#[test]
-fn the_boss_has_a_final_layer_heavier_than_the_stage_top() {
-    // The fight is at least as loud as a stage at level 2; the final
-    // layer at least 1 dB over the louder stage's level 3.
-    let boss = find(&tracks(), "boss");
-    let (fight, last) = (rms(&level(&boss, 1)), rms(&level(&boss, 2)));
-    let stages = stages();
-    let top = |l: usize| {
-        stages
-            .iter()
-            .map(|(_, levels)| rms(&levels[l - 1]))
-            .fold(0.0, f32::max)
-    };
-    assert!(
-        fight >= top(2),
-        "fight {fight:.4} under stage level 2 {:.4}",
-        top(2)
-    );
-    let over = db(last / top(3));
-    assert!(over >= 1.0, "final layer {over:+.2} dB over stage level 3");
-}
-
-#[test]
-fn the_boss_final_layer_shares_the_lead() {
-    // As with the stage's cores, the swap at a bar line is the band
-    // pushing, not a new song.
-    let boss = boss();
-    let leads: Vec<&Voice> = boss
-        .voices
-        .iter()
-        .filter(|v| v.instruments == [STAB])
-        .collect();
-    assert_eq!(leads.len(), 2);
-    assert_eq!(leads[0].rows, leads[1].rows);
-    assert_eq!((leads[0].stem, leads[1].stem), (0, 1));
+        .map(Song::len)
+        .sum();
+    assert_eq!(loops + jingles, 4_082_190);
+    assert!(loops + jingles <= 4_500_000);
+    assert!((loops + jingles) * std::mem::size_of::<f32>() <= 24 << 20);
 }
 
 #[test]
 fn jingles_end_in_silence() {
     for track in tracks().into_iter().filter(|t| !t.looping) {
-        let all = mix(&track, 0b1);
+        let all = &track.variants[0].stems[0];
         let seconds = all.len() as f32 / rate();
-        // The last 50 ms are silent; the jingle is short.
         let tail = (0.05 * rate()) as usize;
         assert!(
             all[all.len() - tail..].iter().all(|s| s.abs() < 1e-4),
@@ -295,127 +634,123 @@ fn jingles_end_in_silence() {
             track.name
         );
         assert!((1.0..=3.0).contains(&seconds), "{} {seconds} s", track.name);
+        assert!(peak(all) <= PEAK, "{}", track.name);
     }
-    // The game over leaves the title to start at the game's 3 s.
-    let over = render_len(over());
-    assert!(over <= 3.0, "{over}");
 }
 
-fn render_len(song: Song) -> f32 {
-    song.len() as f32 / rate()
-}
-
-#[test]
-fn the_music_stays_under_its_peak_at_every_level() {
-    for track in tracks() {
-        for &mask in &track.levels {
-            let level = peak(&mix(&track, mask));
-            assert!(level <= PEAK, "{} {mask:b}: {level}", track.name);
-            assert!(
-                level > 0.15,
-                "{} {mask:b} is too quiet: {level}",
-                track.name
-            );
+/// FNV-1a over the bits of every sample of every stem: two renders with
+/// the same checksum are bit-identical.
+fn checksum(stems: &[Vec<f32>]) -> u64 {
+    let mut hash = 0xCBF2_9CE4_8422_2325u64;
+    for sample in stems.iter().flatten() {
+        for byte in sample.to_bits().to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
         }
     }
+    hash
 }
 
 #[test]
-fn at_most_four_voices_sound_at_any_level() {
-    let songs = [
-        (stage(), vec![0b001u8, 0b011, 0b110]),
-        (stage_b(), vec![0b001, 0b011, 0b110]),
-        (boss(), vec![0b01, 0b10]),
+fn the_jingles_are_round_threes_bit_for_bit() {
+    // Checksums pinned before v2: the jingles are kept as they were.
+    let pinned = [
+        (clear(), 0x2498_F85E_D5F3_C667u64),
+        (over(), 0x11A3_7938_6E37_A276),
+        (best(), 0x9A4D_8E82_36FC_A100),
+        (victory(), 0x75BB_F605_F19C_D68B),
     ];
-    for (i, (song, masks)) in songs.iter().enumerate() {
-        for mask in masks {
-            let voices = song
-                .voices
-                .iter()
-                .filter(|v| mask & (1 << v.stem) != 0)
-                .count();
-            assert!(voices <= 4, "song {i} {mask:b}: {voices}");
+    for (song, expected) in pinned {
+        assert_eq!(checksum(&sfx::music::render_stems(&song)), expected);
+    }
+}
+
+#[test]
+fn the_music_renders_the_same_every_time_and_finite() {
+    let (a, b) = (tracks(), tracks());
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!(x == y, "{} renders differently", x.name);
+        for stem in x.variants.iter().flat_map(|v| &v.stems) {
+            assert!(stem.iter().all(|s| s.is_finite()), "{}", x.name);
         }
     }
-    // The masks above are the ones the tracks use.
-    let tracks = tracks();
-    for (name, (_, masks)) in ["stage", "stage2", "boss"].iter().zip(&songs) {
-        assert_eq!(&find(&tracks, name).levels, masks, "{name}");
-    }
-    for song in [title(), clear(), over(), best(), victory()] {
-        assert!(song.voices.len() <= 4);
+    for v in variants() {
+        assert!(v.samples.iter().all(|s| s.is_finite()), "{}", v.name());
     }
 }
 
 #[test]
-fn the_hot_core_plays_the_calm_lead() {
-    // The level swap is the band playing harder, not a new tune: both
-    // cores carry the same lead, so a cross-fade keeps it steady.
-    for stage in [stage(), stage_b()] {
-        let leads: Vec<&Voice> = stage
-            .voices
-            .iter()
-            .filter(|v| v.instruments == [LEAD])
-            .collect();
-        assert_eq!(leads.len(), 2);
-        assert_eq!(leads[0].rows, leads[1].rows);
-        assert_eq!((leads[0].stem, leads[1].stem), (0, 2));
-    }
+fn the_over_jingle_fits_before_the_title_comes_back() {
+    let over = tracks().into_iter().find(|t| t.name == "over").unwrap();
+    let seconds = over.variants[0].stems[0].len() as f32 / rate();
+    let cue = crate::game::OVER_JINGLE_STEPS as f32 / 60.0;
+    assert!(
+        seconds <= cue && seconds >= cue - 1.0,
+        "{seconds} s for {cue} s"
+    );
 }
 
+/// Prints every variant: BPM, length, RMS (and dB against stage step 0),
+/// peak, notes a second, pitch classes, the share under 120 Hz, the
+/// phone band (dBFS and against the RMS), the loudness range, with round
+/// three's stage as the baseline: `cargo test -p skyfire --release
+/// print_the_mix -- --ignored --nocapture`.
 #[test]
-fn the_loop_leads_sit_mostly_under_the_shot() {
-    // The `shot` tick sweeps 1 800 to 900 Hz ten times a second; the
-    // loops' leads spend most of their sounding rows below 600 Hz.
-    for song in [title(), stage(), stage_b(), boss()] {
-        let lead = &song.voices[0];
-        let (mut high, mut sounding, mut note) = (0, 0, None);
-        for row in &lead.rows {
-            match *row {
-                Row::On { note: n, .. } => note = Some(n),
-                Row::Off => note = None,
-                Row::Hold => {}
-            }
-            if let Some(n) = note {
-                sounding += 1;
-                if sfx::music::midi_hz(f32::from(n)) > 600.0 {
-                    high += 1;
-                }
-            }
-        }
-        let share = high as f32 / sounding as f32;
-        assert!(share < 0.5, "{share} of the lead is above 600 Hz");
+#[ignore = "prints the mix table"]
+fn print_the_mix() {
+    let reference = rms(&family("stage")[0].samples);
+    println!(
+        "| Variant | BPM | Seconds | RMS | dB vs stage 0 | Peak | Notes/s | Classes | Under 120 Hz dB | Phone dBFS | Phone vs RMS dB | Range dB |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for v in variants() {
+        println!(
+            "| `{}` | {:.1} | {:.1} | {:.3} | {:+.1} | {:.3} | {:.2} | {} | {:.1} | {:.1} | {:.1} | {:.1} |",
+            v.name(),
+            v.song.bpm(),
+            v.seconds(),
+            rms(&v.samples),
+            db(rms(&v.samples) / reference),
+            peak(&v.samples),
+            notes_per_second(v),
+            pitch_classes(&v.song).len(),
+            sub_share(&v.samples),
+            db(band_rms(&v.samples, 300.0)),
+            phone_share(&v.samples),
+            loudness_range(&v.samples),
+        );
     }
+    println!(
+        "| round three `stage` level 3, notes/s | | | | | | {BASELINE_STAGE3_NOTES_PER_SECOND:.2} | | | | | |"
+    );
+    println!(
+        "| round three `stage` level 1, phone | | | | | | | | | {:.1} | | |",
+        db(BASELINE_STAGE1_PHONE)
+    );
 }
 
-#[test]
-fn the_music_budget_is_under_twenty_four_megabytes() {
-    // Samples of f32: title 376 320; stage and stage2 3 stems of 564 480
-    // each (3 386 880); boss 2 stems of 470 400 (940 800); jingles
-    // 201 390. 4 905 390 samples, 19.6 MB (18.7 MiB), under 24 x 2^20
-    // bytes, which leaves room for one more stem of a stage.
-    let bytes: usize = tracks()
-        .iter()
-        .flat_map(|t| &t.stems)
-        .map(|s| s.len() * std::mem::size_of::<f32>())
-        .sum();
-    assert!(bytes <= 24 << 20, "{bytes} bytes");
-}
-
-/// Renders every cue to WAV in `SKYFIRE_MUSIC_WAVS` (a folder) with the
-/// stage at each level and looped twice, and prints the timing:
-/// `SKYFIRE_MUSIC_WAVS=/some/dir cargo test -p skyfire --release
-/// write_the_music -- --ignored --nocapture`.
+/// Renders every cue to WAV in `SKYFIRE_MUSIC_WAVS` (a folder): every
+/// variant alone and twice (the seam), montages that switch steps on bar
+/// lines as the engine does, the title and the jingles, and prints the
+/// render time: `SKYFIRE_MUSIC_WAVS=/some/dir cargo test -p skyfire
+/// --release write_the_music -- --ignored --nocapture`.
 #[test]
 #[ignore = "writes WAV files to listen to"]
 fn write_the_music() {
     let started = std::time::Instant::now();
-    let tracks = tracks();
+    let songs: Vec<Song> = stage_tempos()
+        .into_iter()
+        .chain(stage_b_tempos())
+        .chain(boss_tempos())
+        .map(|(_, song)| song)
+        .chain([title(), clear(), over(), best(), victory()])
+        .collect();
+    let rendered: Vec<Vec<f32>> = songs.iter().map(sfx::music::render).collect();
     let elapsed = started.elapsed();
-    let samples: usize = tracks.iter().flat_map(|t| &t.stems).map(Vec::len).sum();
+    let samples: usize = rendered.iter().map(Vec::len).sum();
     println!(
-        "rendered {} tracks, {samples} samples ({:.1} MB of f32) in {:.1} ms",
-        tracks.len(),
+        "rendered {} songs, {samples} samples ({:.1} MB of f32) in {:.1} ms",
+        rendered.len(),
         (samples * 4) as f32 / 1e6,
         elapsed.as_secs_f64() * 1000.0
     );
@@ -432,123 +767,38 @@ fn write_the_music() {
             peak(samples)
         );
     };
-    for track in &tracks {
-        for (l, &mask) in track.levels.iter().enumerate() {
-            let all = mix(track, mask);
-            let suffix = if track.levels.len() > 1 {
-                format!("-level{}", l + 1)
-            } else {
-                String::new()
-            };
-            write(format!("{}{suffix}", track.name), &all);
-            if track.looping {
-                write(format!("{}{suffix}-twice", track.name), &all.repeat(2));
-            }
-        }
+    for v in variants() {
+        let name = if v.family == "title" {
+            "title".to_owned()
+        } else {
+            format!("{}-step{}", v.family, v.step)
+        };
+        write(name.clone(), &v.samples);
+        write(format!("{name}-twice"), &v.samples.repeat(2));
     }
-    // Level changes as the game makes them, on bar lines.
-    let loop_bars = |name| {
-        let track = find(&tracks, name);
-        track.stems[0].len() / track.bar
-    };
-    for name in ["stage", "stage2"] {
-        let bars = loop_bars(name);
-        let steps = [(bars / 2, 1), (bars / 2, 2), (bars, 3)];
-        write(
-            format!("{name}-montage-1-2-3"),
-            &montage(&find(&tracks, name), &steps),
-        );
-    }
-    let bars = loop_bars("boss");
+    let stage = family("stage");
     write(
-        "boss-montage-1-2".into(),
-        &montage(&find(&tracks, "boss"), &[(bars, 1), (bars, 2)]),
+        "stage-climb".into(),
+        &montage(&stage, &[(2, 0), (2, 1), (2, 2), (2, 3), (2, 4)]),
     );
-}
-
-/// `track` played from its start for `(bars, level)` after another,
-/// looping as needed, each stem's gain sliding to its new level over
-/// 50 ms from the bar line (as `sandbox_ui::music` cross-fades it).
-fn montage(track: &Track, steps: &[(usize, usize)]) -> Vec<f32> {
-    let fade = 0.05 * rate();
-    let len = track.stems[0].len();
-    let on = |level: usize, stem: usize| track.levels[level - 1] & (1 << stem) != 0;
-    let mut gains: Vec<f32> = (0..track.stems.len())
-        .map(|stem| if on(steps[0].1, stem) { 1.0 } else { 0.0 })
-        .collect();
-    let mut out = Vec::new();
-    for &(bars, level) in steps {
-        for _ in 0..bars * track.bar {
-            let at = out.len() % len;
-            let mut sample = 0.0;
-            for (stem, gain) in gains.iter_mut().enumerate() {
-                let target = if on(level, stem) { 1.0 } else { 0.0 };
-                *gain += (target - *gain).clamp(-1.0 / fade, 1.0 / fade);
-                sample += *gain * track.stems[stem][at];
-            }
-            out.push(sample);
-        }
-    }
-    out
-}
-
-#[test]
-fn the_music_renders_the_same_every_time_and_finite() {
-    // Rendered at start-up on every device: the same samples each time,
-    // none of them NaN or infinite.
-    let (a, b) = (tracks(), tracks());
-    assert_eq!(a.len(), b.len());
-    for (x, y) in a.iter().zip(&b) {
-        assert!(x == y, "{} renders differently", x.name);
-        for stem in &x.stems {
-            assert!(stem.iter().all(|s| s.is_finite()), "{}", x.name);
-        }
-    }
-}
-
-#[test]
-fn the_over_jingle_fits_before_the_title_comes_back() {
-    // The title is cued `OVER_JINGLE_STEPS` after the game over: the
-    // jingle ends by then (else the title waits on it) and leaves at
-    // most a breath of silence.
-    let over = tracks().into_iter().find(|t| t.name == "over").unwrap();
-    let seconds = over.stems[0].len() as f32 / rate();
-    let cue = crate::game::OVER_JINGLE_STEPS as f32 / 60.0;
-    assert!(
-        seconds <= cue && seconds >= cue - 1.0,
-        "{seconds} s for {cue} s"
+    write(
+        "stage-loss".into(),
+        &montage(&stage, &[(4, 2), (4, 1), (4, 2)]),
     );
-}
-
-/// FNV-1a over the bits of every sample of every stem: two renders with
-/// the same checksum are bit-identical.
-fn checksum(stems: &[Vec<f32>]) -> u64 {
-    let mut hash = 0xCBF2_9CE4_8422_2325u64;
-    for sample in stems.iter().flatten() {
-        for byte in sample.to_bits().to_le_bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
-        }
-    }
-    hash
-}
-
-#[test]
-fn the_songs_render_bit_identical_with_a_uniform_groove() {
-    // Checksums pinned on master before the groove replaced
-    // `frames_per_row`: one row length as a groove of one gives the same
-    // samples, bit for bit, in every stem of every song.
-    let songs = [
-        ("title", title(), 0x5C41_76C1_43BE_9CD7u64),
-        ("stage", stage(), 0xC59A_5940_FA26_0E80),
-        ("stage2", stage_b(), 0x0A18_D9CC_36A0_8B3C),
-        ("boss", boss(), 0xC7B9_A872_9D5A_9B82),
-        ("clear", clear(), 0x2498_F85E_D5F3_C667),
-        ("over", over(), 0x11A3_7938_6E37_A276),
-        ("best", best(), 0x9A4D_8E82_36FC_A100),
-        ("victory", victory(), 0x75BB_F605_F19C_D68B),
-    ];
-    for (name, song, expected) in songs {
-        let stems = sfx::music::render_stems(&song);
-        assert_eq!(checksum(&stems), expected, "{name}");
+    write(
+        "stage2-climb".into(),
+        &montage(&family("stage2"), &[(2, 2), (2, 3), (4, 4)]),
+    );
+    write(
+        "boss-rage".into(),
+        &montage(&family("boss"), &[(4, 3), (4, 4), (8, 5)]),
+    );
+    for (name, song) in [
+        ("clear", clear()),
+        ("over", over()),
+        ("best", best()),
+        ("victory", victory()),
+    ] {
+        write(name.into(), &sfx::music::render(&song));
     }
 }

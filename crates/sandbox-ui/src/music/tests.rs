@@ -296,9 +296,9 @@ fn a_track_renders_a_song_with_its_bar() {
     let track = Track::new("bass", &song(6, 32, 1), vec![1], true);
     assert_eq!(track.variants.len(), 1);
     assert_eq!(track.variants[0].tempo, 0);
-    assert_eq!(track.bar, 16 * 2205);
-    assert_eq!(track.stems.len(), 1);
-    assert_eq!(track.stems[0].len(), 32 * 2205);
+    assert_eq!(track.variants[0].bar, 16 * 2205);
+    assert_eq!(track.variants[0].stems.len(), 1);
+    assert_eq!(track.variants[0].stems[0].len(), 32 * 2205);
 }
 
 #[test]
@@ -311,7 +311,6 @@ fn tempos_renders_every_variant_with_its_bar() {
     assert_eq!(track.variants[1].bar, 16 * 2205);
     assert_eq!(track.variants[0].stems[0].len(), 32 * 2940);
     assert_eq!(track.variants[1].stems[0].len(), 32 * 2205);
-    assert_eq!(track.bar, 16 * 2940, "a track reads as its slowest tempo");
 }
 
 #[test]
@@ -376,6 +375,7 @@ fn set_tempo_picks_the_highest_label_at_or_under_it() {
 fn no_loop_has_no_tempo() {
     let mut music = music();
     assert_eq!(music.tempo(), None);
+    assert_eq!(music.position(), None);
     music.set_tempo(3);
     assert_eq!(music.tempo(), None);
     music.jingle("clear");
@@ -409,6 +409,7 @@ fn a_tempo_change_lands_on_the_next_bar_keeping_the_bar_index() {
         "{} {expected}",
         exact(&music)
     );
+    assert_eq!(music.position(), Some(exact(&music)), "the public position");
     assert_eq!(the_loop(&music).0, id, "the same loop goes on");
     assert_eq!(music.playing(), Some(("pulse", 1)));
     // It goes on at the new tempo and loops at the new length (1.6 s).

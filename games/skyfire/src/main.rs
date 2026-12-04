@@ -61,9 +61,9 @@
 //! The best score, the best run's splits and the progress (runs, wins,
 //! the furthest sector) are kept in the browser's local storage, or in
 //! the user's data folder on desktop. Sound effects are made in code
-//! (`sounds`), and so is the music (`music`: a title theme, a stage loop
-//! that steps up with the danger, a boss theme and jingles), muted with
-//! the sound.
+//! (`sounds`), and so is the music (`music`: minimal, deep loops for the
+//! title, the stage and the boss whose tempo rises with the danger, and
+//! jingles), muted with the sound.
 
 mod backdrop;
 mod game;
