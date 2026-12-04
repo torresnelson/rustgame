@@ -4348,8 +4348,8 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
     }
     field.take_item(Item::Lance);
     assert_eq!(field.power(), 12);
-    assert_eq!(field.gear(), GEAR_MAX);
-    assert_eq!(field.difficulty(), field.base() + GEAR_MAX as u32);
+    assert_eq!(field.gear(), GEAR_MAX_BY_LAP[0]);
+    assert_eq!(field.difficulty(), field.base() + GEAR_MAX_BY_LAP[0] as u32);
     field.lap = 5;
     field.stage = 3;
     field.sector_combat = SURGE_STEPS as u32;
@@ -4852,6 +4852,80 @@ fn a_raging_boss_fires_one_danger_level_harder() {
     };
     assert_eq!(fan((1, 2)), fan_count(2));
     assert_eq!(fan((1, 4)), fan_count(2 + RAGE_BONUS));
+}
+
+#[test]
+fn the_gear_ceiling_rises_from_lap_two() {
+    // A ship at power 12 (greedy's median at lap 2 sector 3).
+    let geared = |lap: u32| {
+        let mut field = held_in_waves();
+        field.lap = lap;
+        field.start_stage(1);
+        field.ship.level = MAX_LEVEL;
+        for item in [
+            Item::FusionCell,
+            Item::CoolantLoop,
+            Item::HeavySlugs,
+            Item::NeedleRounds,
+            Item::WingPods,
+            Item::EscortDrone,
+            Item::Afterburner,
+            Item::ArcEmitter,
+        ] {
+            field.take_item(item);
+        }
+        field.take_item(Item::Lance);
+        assert_eq!(field.power(), 12);
+        field
+    };
+    let lap1 = geared(1);
+    assert_eq!(lap1.gear(), GEAR_MAX_BY_LAP[0]);
+    let lap2 = geared(2);
+    assert_eq!(lap2.gear(), GEAR_MAX_BY_LAP[1]);
+    assert!(lap2.gear() > lap1.gear());
+    // Lap 2 sector 1 (base 6) with a lap of combat behind it (the run's
+    // ramp at 1.1) reaches the top at once; lap 1's ceiling stops at 9.
+    let mut lap2 = lap2;
+    lap2.combat = 20_000;
+    assert_eq!(lap2.base(), LAP_BASE[1]);
+    assert_eq!(lap2.difficulty(), DANGER_MAX);
+    lap2.lap = 1;
+    lap2.stage = 7;
+    assert_eq!(lap2.difficulty(), MAX_DIFFICULTY + 3);
+    assert_eq!(geared(6).gear(), GEAR_MAX_BY_LAP[1]);
+}
+
+#[test]
+fn a_strong_ship_meets_elites_at_the_cap() {
+    // Base 10 with power 12: the danger is capped, but the gear over it
+    // still brings elites (within the sector's cap and the chance cap).
+    let mut promoted = 0;
+    for id in 1..=1000 {
+        // Lap 2 sector 5 (before the tide).
+        let mut field = Field::new(11);
+        field.lap = 2;
+        field.start_stage(5);
+        field.script.clear();
+        assert_eq!(field.base(), DANGER_MAX);
+        field.ship.level = MAX_LEVEL;
+        for item in [
+            Item::FusionCell,
+            Item::CoolantLoop,
+            Item::HeavySlugs,
+            Item::NeedleRounds,
+            Item::WingPods,
+            Item::EscortDrone,
+            Item::Afterburner,
+            Item::ArcEmitter,
+        ] {
+            field.take_item(item);
+        }
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        field.next_id = id;
+        promoted += usize::from(field.promotion().is_some());
+    }
+    let share = promoted as f32 / 1000.0;
+    assert!((0.15..=0.25).contains(&share), "{share}");
 }
 
 #[test]

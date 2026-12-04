@@ -154,14 +154,16 @@ pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
 /// Gear draws danger: the ship's power ([`Field::power`]: spread level,
 /// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
-/// levels each to the live danger, at most `GEAR_MAX`. A full spread
+/// levels each to the live danger, at most `GEAR_MAX_BY_LAP` (lap 1,
+/// then lap 2 and later: a geared ship reaches the top in lap 2's
+/// first sector). A full spread
 /// gun, or a spread of two and one item, costs nothing; each item more
 /// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
 /// of 2: this pair keeps a hunting pilot under the most pressure in
 /// mid-lap). The meter shows it, so it is no hidden rank.
 pub const GEAR_FREE: u32 = 3;
 pub const GEAR_STEP: f32 = 0.75;
-pub const GEAR_MAX: f32 = 2.0;
+pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// A boss of a strong ship has this many tenths more hit points per
 /// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
 /// (half again at most). The hardest boss so made (240 hits times 1.5)
@@ -1610,9 +1612,11 @@ impl Field {
     }
 
     /// The levels the ship's power adds to the danger: `GEAR_STEP` a
-    /// power past `GEAR_FREE`, at most `GEAR_MAX`.
+    /// power past `GEAR_FREE`, at most the lap's [`GEAR_MAX_BY_LAP`].
     pub fn gear(&self) -> f32 {
-        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(GEAR_MAX)
+        let laps = self.lap.saturating_sub(1) as usize;
+        let most = GEAR_MAX_BY_LAP[laps.min(GEAR_MAX_BY_LAP.len() - 1)];
+        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(most)
     }
 
     /// The danger before rounding: the base, the ramp of combat time and
@@ -1700,9 +1704,12 @@ impl Field {
 
     /// An elite to lead a wave the script left plain: rolled
     /// ([`promote_roll`] on the wave's first id) with a chance that grows
-    /// with the danger over the base, within the sector's elites.
+    /// with the whole levels of danger over the base, counted before the
+    /// `DANGER_MAX` cap (gear and time at the top still bring elites),
+    /// within the sector's elites.
     fn promotion(&self) -> Option<Elite> {
-        let over = self.difficulty().saturating_sub(self.base());
+        let raw = self.danger_raw().max(0.0).floor() as u32;
+        let over = raw.saturating_sub(self.base());
         let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
         if self.lap >= TIDE_LAP {
             chance = chance.max(TIDE_ELITE_CHANCE);

@@ -384,7 +384,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
     if !(FUSE_FLOOR..=BOSS_TIMEOUT).contains(&timeout) {
         return Some(format!("boss clock {timeout}"));
     }
-    if field.gear() > GEAR_MAX || field.gear() < 0.0 {
+    if field.gear() > GEAR_MAX_BY_LAP[1] || field.gear() < 0.0 {
         return Some(format!("gear {}", field.gear()));
     }
     None
