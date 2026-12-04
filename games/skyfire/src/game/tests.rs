@@ -992,6 +992,7 @@ fn busy(game: &mut Game) {
         points: 1200,
         mul: 3,
         quick: true,
+        full: false,
     });
     field.ship.shield = true;
     field.ship.level = 2;
@@ -1260,6 +1261,7 @@ fn nothing_on_the_field_draws_outside_it() {
             points: 600,
             mul: 2,
             quick: true,
+            full: false,
         });
         game.field.bullets.push(Bullet {
             x: 0.5,
@@ -1577,6 +1579,15 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        // A ship earned on a full stock pays points.
+        let mut full = playing();
+        full.banner = None;
+        full.field.lives = skyfire_core::MAX_LIVES;
+        full.field.score = full.field.next_ship_at();
+        for _ in 0..6 {
+            full.step(NOTHING);
+        }
+        shot(&full, "full-stock");
         // Lap 1 sector 5: a vee and a sweep, some of them spite enemies,
         // their cores on one beat or the other.
         let mut spite = playing();
@@ -2274,6 +2285,69 @@ fn splits_round_trip_through_text() {
         (loaded.best, loaded.rival.clone()),
         (game.best, vec![10, 20])
     );
+}
+
+#[test]
+fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
+    let mut game = playing();
+    game.field.score = 250_000;
+    game.step(NOTHING);
+    game.step(NOTHING);
+    assert_eq!(game.next_ship_line(), "NEXT SHIP 560000");
+    key(&mut game, Key::Pause);
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let rect = Game::pause_rect(area);
+        assert!(inside_rect(area, rect), "{rect:?}");
+        let width = pixelfont::text_size("NEXT SHIP 2480000", 1).0;
+        assert!(width <= rect.w - 8);
+        // The line shows inside the box.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let sky = sandbox_ui::pixel::palette::SKY;
+        let lit = (rect.y + rect.h - 14..rect.y + rect.h - 4)
+            .flat_map(|y| (rect.x..rect.x + rect.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get(x, y) == Some(sky))
+            .count();
+        assert!(lit > 20, "{lit}");
+    }
+    let game = over_with(4, 90_000, 500_000);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"NEXT SHIP 240000".to_string()), "{lines:?}");
+}
+
+#[test]
+fn a_ship_earned_on_a_full_stock_shows_full_in_both_layouts() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.lives = skyfire_core::MAX_LIVES;
+    game.field.score = game.field.next_ship_at();
+    game.step(NOTHING);
+    let pop = *game.field.pops.last().unwrap();
+    assert!(pop.full);
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let mut bare = Canvas::new(layout.size.0, layout.size.1);
+        let pops = std::mem::take(&mut game.field.pops);
+        game.draw(&mut bare, &layout);
+        game.field.pops = pops;
+        // Only words, over the ship: no blast.
+        let (x, y) = layout.to_canvas((pop.x, pop.y));
+        let gold = sandbox_ui::pixel::palette::GOLD;
+        let changed: Vec<(i32, i32)> = (0..layout.size.1)
+            .flat_map(|y| (0..layout.size.0).map(move |x| (x, y)))
+            .filter(|&(px, py)| canvas.get(px, py) != bare.get(px, py))
+            .collect();
+        assert!(!changed.is_empty());
+        assert!(changed.iter().all(|&(_, py)| py < y - 4), "above the ship");
+        assert!(
+            changed
+                .iter()
+                .any(|&(px, py)| canvas.get(px, py) == Some(gold))
+        );
+        assert!(changed.iter().all(|&(px, _)| (px - x).abs() < 40));
+    }
 }
 
 #[test]

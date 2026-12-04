@@ -375,22 +375,71 @@ fn an_enemy_that_rams_the_ship_costs_a_life_and_breaks() {
 }
 
 #[test]
-fn an_extra_ship_comes_every_so_many_points_up_to_the_cap() {
+fn each_extra_ship_costs_more_than_the_last() {
+    // 80 000, 240 000, 560 000, 1 200 000: each gap twice the last.
     let mut field = empty();
-    field.score = EXTRA_LIFE_EVERY - 1;
-    assert_eq!(field.step(NOTHING), Event::Nothing);
-    field.score = EXTRA_LIFE_EVERY;
-    assert_eq!(field.step(NOTHING), Event::ExtraLife);
-    assert_eq!(field.lives, START_LIVES + 1);
-    assert!(field.take_sounds().contains(&Sound::ExtraLife));
-    assert_eq!(field.step(NOTHING), Event::Nothing, "once per threshold");
-    field.score = 2 * EXTRA_LIFE_EVERY;
-    field.step(NOTHING);
-    assert_eq!(field.lives, START_LIVES + 2);
-    field.lives = MAX_LIVES;
-    field.score = 3 * EXTRA_LIFE_EVERY;
+    for (n, at) in [80_000, 240_000, 560_000, 1_200_000]
+        .into_iter()
+        .enumerate()
+    {
+        field.lives = START_LIVES;
+        assert_eq!(field.next_ship_at(), at, "ship {}", n + 1);
+        field.score = at - 1;
+        assert_eq!(field.step(NOTHING), Event::Nothing);
+        field.score = at;
+        assert_eq!(field.step(NOTHING), Event::ExtraLife);
+        assert_eq!(field.lives, START_LIVES + 1);
+        assert!(field.take_sounds().contains(&Sound::ExtraLife));
+        assert_eq!(field.step(NOTHING), Event::Nothing, "once per threshold");
+        assert_eq!(field.ships_earned, n as u32 + 1);
+    }
+    // The nth ship at 80 000 (2^n - 1).
+    assert_eq!(field.next_ship_at(), 80_000 * 31);
+}
+
+#[test]
+fn the_stock_holds_four_ships_at_most() {
+    assert_eq!(MAX_LIVES, 4);
+    let mut field = empty();
+    field.lives = MAX_LIVES - 1;
+    field.score = field.next_ship_at();
     field.step(NOTHING);
     assert_eq!(field.lives, MAX_LIVES);
+    field.score = field.next_ship_at();
+    field.step(NOTHING);
+    assert_eq!(field.lives, MAX_LIVES);
+}
+
+#[test]
+fn a_ship_earned_on_a_full_stock_pays_points() {
+    let mut field = empty();
+    field.lives = MAX_LIVES;
+    let at = field.next_ship_at();
+    field.score = at;
+    field.take_sounds();
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, MAX_LIVES);
+    assert_eq!(field.score, at + FULL_STOCK_POINTS);
+    assert!(field.take_sounds().contains(&Sound::ExtraLife));
+    // A FULL pop over the ship, scoring nothing as a kill.
+    let pop = field.pops.last().unwrap();
+    assert!(pop.full && pop.points == 0, "{pop:?}");
+    // The schedule moved on all the same.
+    assert!(field.next_ship_at() > at);
+}
+
+#[test]
+fn a_big_score_jump_grants_one_ship_a_step() {
+    // A victory bonus passes two thresholds: two ships, on two steps.
+    let mut field = empty();
+    field.lives = 1;
+    field.score = 300_000;
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, 2);
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, 3);
+    assert_eq!(field.step(NOTHING), Event::Nothing);
+    assert_eq!(field.next_ship_at(), 560_000);
 }
 
 #[test]

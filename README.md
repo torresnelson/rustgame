@@ -221,12 +221,16 @@ https://torresnelson.github.io/rustgame/
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, a third attack) among new mixed
   squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
-  kill them up close); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
+  kill them up close; lap 1 teaches it from sector 4 with a few spite
+  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
   FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title; the
   game over screen shows how far you were from your best, every medal
-  the run earned and the one you came nearest to, with your number. Three ships, one more every 80 000 points,
+  the run earned and the one you came nearest to, with your number. Three ships, four at most;
+  the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
+  million...; one earned with four in hand pays 20 000), and the pause
+  box and game over say when the next comes,
   with sound and chip music (a title theme, a stage loop that steps up
   with the danger, a boss theme and jingles, muted with the sound, plan:
   `plans/claude/music-engine.md`); all art drawn in code in an NES-like palette (plans:

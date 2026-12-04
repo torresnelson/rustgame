@@ -32,9 +32,9 @@ use sandbox_ui::widgets::{
 };
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, ITEM_SIZE, Item,
-    Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE,
-    ROUTE_WAIT, RUN_STAGES, TILE, Tile,
+    BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, FULL_STOCK_POINTS,
+    ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal,
+    Pickup, QUICK_LINE, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -470,6 +470,24 @@ impl Game {
     fn draw_points(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         for pop in &self.field.pops {
+            if pop.full {
+                // A ship earned with the stock full pays points instead.
+                let (x, y) = layout.to_canvas((pop.x, pop.y));
+                let age = (2 * POP_STEPS).saturating_sub(pop.steps);
+                let y = y - 16 - (POINTS_RISE * age / POP_STEPS) as i32;
+                outlined(
+                    canvas,
+                    "FULL",
+                    (x, y - 9),
+                    master::SKY,
+                    master::BLACK,
+                    1,
+                    area,
+                );
+                let text = format!("+{FULL_STOCK_POINTS}");
+                outlined(canvas, &text, (x, y), GOLD, master::BLACK, 1, area);
+                continue;
+            }
             let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
             if pop.points == 0 || !shown {
                 continue;
@@ -667,7 +685,7 @@ impl Game {
                 Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
             }
         }
-        for pop in &field.pops {
+        for pop in field.pops.iter().filter(|p| !p.full) {
             let at = layout.to_canvas((pop.x, pop.y));
             let seed = (pop.x * 7.0 + pop.y * 13.0) as i64;
             let age = blast_steps(pop.big).saturating_sub(pop.steps);
@@ -1119,11 +1137,10 @@ impl Game {
 
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => return self.draw_title(canvas, layout),
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
-            Phase::Over => return self.draw_summary(canvas, area),
+        match self.phase {
+            Phase::Ready => self.draw_title(canvas, layout),
+            Phase::Paused => self.draw_paused(canvas, area),
+            Phase::Over => self.draw_summary(canvas, area),
             Phase::Playing => {
                 let banner = self
                     .banner
@@ -1138,19 +1155,48 @@ impl Game {
                     self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
                 self.draw_tally(canvas, area);
-                return;
             }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(area.x + 16, area.y + 100 - height / 2, area.w - 32, height);
+        }
+    }
+
+    /// The pause box: PAUSED, how to go on and when the next ship comes;
+    /// the items held under it.
+    fn draw_paused(&self, canvas: &mut Canvas, area: Rect) {
+        let middle = area.x + area.w / 2;
+        let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
+        for (i, (text, color)) in [("PAUSED", GOLD), ("TAP TO GO ON", WHITE)]
+            .into_iter()
+            .enumerate()
+        {
+            centered(
+                canvas,
+                text,
+                (middle, rect.y + 23 + i as i32 * 26),
+                color,
+                2,
+            );
         }
-        if self.phase == Phase::Paused {
-            self.draw_build(canvas, area);
-        }
+        let next = self.next_ship_line();
+        centered(
+            canvas,
+            &next,
+            (middle, rect.y + rect.h - 12),
+            master::SKY,
+            1,
+        );
+        self.draw_build(canvas, area);
+    }
+
+    /// The pause box on the field `area`.
+    pub(crate) fn pause_rect(area: Rect) -> Rect {
+        let height = 20 + 2 * 26 + 14;
+        Rect::new(area.x + 16, area.y + 100 - height / 2, area.w - 32, height)
+    }
+
+    /// When the next ship comes: `NEXT SHIP 560000`.
+    pub(crate) fn next_ship_line(&self) -> String {
+        format!("NEXT SHIP {}", self.field.next_ship_at())
     }
 
     /// The sector tally's rows while it shows: each bonus earned,
@@ -1305,6 +1351,7 @@ impl Game {
         }
         let reached = format!("REACHED {}-{}", field.lap, field.stage);
         lines.push((format!("{reached}   CHAIN {}", field.chain.best), WHITE));
+        lines.push((self.next_ship_line(), master::SKY));
         let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()

@@ -294,6 +294,7 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
         let links = field.chain.links;
         let lap = field.lap;
         let score = field.score;
+        let lives = field.lives;
         let event = field.step(held);
         match (leg, field.leg) {
             (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
@@ -339,10 +340,12 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
         stats.sector_losses[index] += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
         stats.sector_hits[index].0 += field.hits - hits;
         stats.sector_hits[index].1 += u32::from(fight);
-        // Ships granted by the score (one a step, the cap aside).
-        stats.extra_lives += u32::from(event == Event::ExtraLife);
+        // Ships granted by the score (one a step; not with the stock
+        // full, which pays points).
+        let gained = event == Event::ExtraLife && field.lives > lives;
+        stats.extra_lives += u32::from(gained);
         let ships = &mut stats.lap_ships[lap as usize - 1];
-        ships.0 += u32::from(event == Event::ExtraLife);
+        ships.0 += u32::from(gained);
         ships.1 += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
         if event == Event::LapStart {
             stats.lap_starts.push(step + 1);

@@ -409,11 +409,18 @@ pub const PICKUP_DISTANCE: f32 = 12.0;
 /// An item that cannot raise anything any more scores this.
 pub const ITEM_POINTS: u32 = 500;
 pub const START_LIVES: u32 = 3;
-pub const MAX_LIVES: u32 = 9;
-/// Every this many points gives a ship: a winning run earns about six,
-/// as it did before the chain and the tallies raised the scores (25 000
-/// then; the probe's greedy winners got 5 to 8 ships, now 4 to 9).
-pub const EXTRA_LIFE_EVERY: u32 = 80_000;
+/// Ships held at most: a buffer, not a bank (9 refilled three times a
+/// minute made late hits free; probed, 5 still left a lap 1 winner most
+/// of an hour).
+pub const MAX_LIVES: u32 = 4;
+/// The score gives ships at doubling gaps: the first at
+/// `EXTRA_SHIP_FIRST`, each gap twice the last (80 000, 240 000,
+/// 560 000, 1 200 000, 2 480 000), so ships slow as the score explodes
+/// and every run ends (a flat 80 000 gave a lap 1 winner 80 to 116 ships
+/// an hour; gaps growing by 80 000 still gave late laps a ship each).
+pub const EXTRA_SHIP_FIRST: u32 = 80_000;
+/// A ship earned with the stock full pays this instead.
+pub const FULL_STOCK_POINTS: u32 = 20_000;
 pub const START_BOMBS: u32 = 3;
 pub const MAX_BOMBS: u32 = 5;
 /// A bomb's damage to every enemy on screen, and to a boss.
@@ -1043,6 +1050,8 @@ pub struct Pop {
     pub points: u32,
     pub mul: u32,
     pub quick: bool,
+    /// A ship earned with the stock full ([`FULL_STOCK_POINTS`]).
+    pub full: bool,
 }
 
 /// The kill chain ([`CHAIN_STEPS`]).
@@ -1416,6 +1425,8 @@ pub struct Field {
     pub lives: u32,
     pub bombs: u32,
     next_extra: u32,
+    /// Ships the score has given (with the stock full or not).
+    pub ships_earned: u32,
     pub ship: Ship,
     pub shots: Vec<Shot>,
     pub bullets: Vec<Bullet>,
@@ -1532,7 +1543,8 @@ impl Field {
             score: 0,
             lives: START_LIVES,
             bombs: START_BOMBS,
-            next_extra: EXTRA_LIFE_EVERY,
+            next_extra: EXTRA_SHIP_FIRST,
+            ships_earned: 0,
             ship: Ship {
                 x: SHIP_START.0,
                 y: SHIP_START.1,
@@ -2987,6 +2999,7 @@ impl Field {
             points,
             mul,
             quick,
+            full: false,
         });
         let at = (enemy.x, enemy.y);
         self.revenge(&enemy);
@@ -3187,6 +3200,7 @@ impl Field {
                 points: if first { points } else { 0 },
                 mul: if first { mul } else { 0 },
                 quick: false,
+                full: false,
             });
         }
         if let Some(full) = self.full_charge()
@@ -3574,12 +3588,35 @@ impl Field {
         self.enemies.retain(|e| !e.gone());
     }
 
+    /// The score at which the next ship comes ([`EXTRA_SHIP_FIRST`],
+    /// the gaps doubling).
+    pub fn next_ship_at(&self) -> u32 {
+        self.next_extra
+    }
+
+    /// A ship when the score reaches the next one's mark (one a step at
+    /// most), or `FULL_STOCK_POINTS` with a FULL pop over the ship when
+    /// the stock is full.
     fn check_extra_life(&mut self, from: usize) -> Event {
         if self.score < self.next_extra {
             return Event::Nothing;
         }
-        self.next_extra += EXTRA_LIFE_EVERY;
-        self.lives = (self.lives + 1).min(MAX_LIVES);
+        self.ships_earned += 1;
+        self.next_extra = self
+            .next_extra
+            .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(16));
+        if self.lives >= MAX_LIVES {
+            self.score += FULL_STOCK_POINTS;
+            self.pops.push(Pop {
+                x: self.ship.x,
+                y: self.ship.y,
+                steps: POP_STEPS * 2,
+                full: true,
+                ..Pop::default()
+            });
+        } else {
+            self.lives += 1;
+        }
         self.sound(Sound::ExtraLife, from);
         Event::ExtraLife
     }
