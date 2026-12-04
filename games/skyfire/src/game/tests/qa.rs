@@ -592,8 +592,9 @@ fn hunter_keys(game: &Game) -> Held {
 
 /// What the music must cue in `game`'s state (the rules of
 /// [`Game::music`] and the plan's tempo table, restated), with the tempo
-/// step wanted before the hold.
-fn expected_cue(game: &Game) -> MusicCue {
+/// step wanted before the hold; `asked` is the run sector whose waves
+/// last asked for a stage step, and that step (the boss's floor).
+fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
     let paused = game.phase == Phase::Paused;
     let field = &game.field;
     let d = field.difficulty();
@@ -603,24 +604,22 @@ fn expected_cue(game: &Game) -> MusicCue {
         Phase::Over => (Some(SONG_TITLE), TEMPO_TITLE),
         Phase::Playing | Phase::Paused => match field.leg {
             Leg::Waves => {
-                let b = field.lap == 2 || (field.lap > 2 && field.stage.is_multiple_of(2));
-                // The sky's moods, the overdrive, the laps' floors.
-                let mood = match d {
-                    0..=2 => 0,
-                    3..=5 => 1,
-                    6..=8 => 2,
-                    _ => 3,
+                // Lap 1: the sky's moods. Later: the sector arc, the
+                // lap's floor, one up after 15 s of the sector's
+                // combat unless a lost ship's ease lasts.
+                let step = match field.lap {
+                    0 | 1 => match d {
+                        0..=2 => 0,
+                        3..=5 => 1,
+                        6..=8 => 2,
+                        _ => 3,
+                    },
+                    lap => {
+                        let floor = if lap == 2 { 2 } else { 3 };
+                        floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
+                    }
                 };
-                let step = if field.lap >= 3 && d == 10 { 4 } else { mood };
-                let floor = match field.lap {
-                    0 | 1 => 0,
-                    2 => 2,
-                    _ => 3,
-                };
-                (
-                    Some(if b { SONG_STAGE_B } else { SONG_STAGE }),
-                    step.max(floor),
-                )
+                (Some(SONG_STAGE), step)
             }
             Leg::Boss => {
                 let boss = field.boss.expect("a boss in its fight");
@@ -634,7 +633,11 @@ fn expected_cue(game: &Game) -> MusicCue {
                     (false, true) => 4,
                     (false, false) => 3,
                 };
-                (Some(SONG_BOSS), tempo)
+                // Never slower than the sector's waves last asked.
+                let floor = asked
+                    .filter(|&(sector, _)| sector == field.run_sector())
+                    .map_or(0, |(_, step)| step);
+                (Some(SONG_BOSS), tempo.max(floor))
             }
             Leg::Dock(_) => (Some(SONG_TITLE), TEMPO_TITLE),
             _ => (None, TEMPO_TITLE),
@@ -647,6 +650,43 @@ fn expected_cue(game: &Game) -> MusicCue {
     }
 }
 
+/// What a music session heard in one lap's waves.
+#[derive(Clone, Copy, Debug, Default)]
+struct LapHeard {
+    /// Playing steps in the stage's waves, tempo changes heard within a
+    /// stage loop, playing steps heard at each tempo step, and ships
+    /// lost in the waves (each eases the stage).
+    wave_steps: u32,
+    changes: u32,
+    tempos: [u32; 6],
+    losses: u32,
+}
+
+impl LapHeard {
+    /// Tempo changes per minute of waves.
+    fn changes_per_minute(&self) -> f32 {
+        self.changes as f32 * 3600.0 / self.wave_steps.max(1) as f32
+    }
+
+    /// The share of wave time heard at tempo step `step` (0 below it).
+    fn share(&self, step: Option<u8>) -> f32 {
+        let steps = step.map_or(0, |s| self.tempos[usize::from(s)]);
+        steps as f32 / self.wave_steps.max(1) as f32
+    }
+
+    fn add(&mut self, other: &Self) {
+        self.wave_steps += other.wave_steps;
+        self.changes += other.changes;
+        self.losses += other.losses;
+        for (a, b) in self.tempos.iter_mut().zip(other.tempos) {
+            *a += b;
+        }
+    }
+}
+
+/// The laps a session tells apart: 1 to 4, and 5 and later.
+const HEARD_LAPS: usize = 5;
+
 /// What a music session saw.
 #[derive(Debug, Default)]
 struct Heard {
@@ -657,11 +697,10 @@ struct Heard {
     /// Stage steps at each tempo step (0 to 5).
     tempos: [u32; 6],
     boss_cues: u32,
-    /// Round three: boss steps at the final step, stage B steps, and
-    /// steps of each song on laps 3 and later (A, B).
+    /// Round three: boss steps at the final step.
     boss_final: u32,
-    stage_b: u32,
-    late_songs: [u32; 2],
+    /// The stage's waves, per lap (the last for lap 5 and later).
+    by_lap: [LapHeard; HEARD_LAPS],
     mutes: u32,
     pauses: u32,
     clears: u32,
@@ -716,6 +755,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
     let mut follow = Follow::default();
     let mut paused_for = 0;
     let mut cleared_before = false;
+    let mut asked = None;
     key(&mut game, Key::Start);
     heard.runs = 1;
     for step in 0..steps {
@@ -749,7 +789,10 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         if keep && game.phase == Phase::Playing {
             game.field.lives = game.field.lives.max(3);
         }
-        let before = expected_cue(&game);
+        let before = expected_cue(&game, asked);
+        if game.phase == Phase::Playing && game.field.leg == Leg::Waves {
+            asked = Some((game.field.run_sector(), before.tempo));
+        }
         // The follower takes this step's state if the step is played.
         if game.phase == Phase::Playing && follow.id == Some((before.song, game.field.run_sector()))
         {
@@ -760,11 +803,12 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
             }
         }
         let leg = game.field.leg;
+        let ease_before = game.field.ease;
         let (phase, was_best) = (game.phase, game.new_best);
         let held = hunter_keys(&game);
         game.step(held);
         let cue = game.music();
-        let want = expected_cue(&game);
+        let want = expected_cue(&game, asked);
         assert_eq!(
             (cue.song, cue.paused),
             (want.song, want.paused),
@@ -773,7 +817,8 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         );
         assert!(cue.tempo >= want.tempo, "{}", at("under the step wanted"));
         let id = Some((cue.song, game.field.run_sector()));
-        let waves = matches!(cue.song, Some(SONG_STAGE | SONG_STAGE_B));
+        let waves = cue.song == Some(SONG_STAGE);
+        let lap = &mut heard.by_lap[(game.field.lap.max(1) as usize).min(HEARD_LAPS) - 1];
         let new_loop = id != follow.id;
         if new_loop {
             // A new loop starts on its own step.
@@ -787,6 +832,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         } else if cue.tempo > follow.heard {
             assert_eq!(cue.tempo, want.tempo, "{}", at("a rise short of its step"));
             heard.rises += u32::from(waves);
+            lap.changes += u32::from(waves);
             follow.heard = cue.tempo;
             follow.lower_for = 0;
             follow.power = game.field.power();
@@ -809,6 +855,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
             let geared_down = game.field.power() < follow.power;
             assert!(eased || geared_down, "{}", at("a fall with no loss"));
             heard.falls += u32::from(waves);
+            lap.changes += u32::from(waves);
             follow.heard = cue.tempo;
             follow.lower_for = 0;
             follow.power = game.field.power();
@@ -822,6 +869,11 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         if waves {
             heard.tempos[usize::from(cue.tempo)] += 1;
             heard.wave_steps += u32::from(game.phase == Phase::Playing);
+            if game.phase == Phase::Playing {
+                lap.wave_steps += 1;
+                lap.tempos[usize::from(cue.tempo)] += 1;
+                lap.losses += u32::from(game.field.ease > ease_before);
+            }
             if game.field.lap == 1 && game.field.stage <= 6 {
                 heard.lap_one_steps |= 1 << cue.tempo;
                 if heard.lap_one_steps == 0b1111 && heard.lap_one_full_at.is_none() {
@@ -832,14 +884,6 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         heard.furthest = heard.furthest.max(game.field.run_sector());
         heard.boss_cues += u32::from(cue.song == Some(SONG_BOSS));
         heard.boss_final += u32::from(cue.song == Some(SONG_BOSS) && cue.tempo == TEMPO_FINAL);
-        heard.stage_b += u32::from(cue.song == Some(SONG_STAGE_B));
-        if game.field.lap >= 3 && game.phase == Phase::Playing {
-            if cue.song == Some(SONG_STAGE) {
-                heard.late_songs[0] += 1;
-            } else if cue.song == Some(SONG_STAGE_B) {
-                heard.late_songs[1] += 1;
-            }
-        }
         // Each jingle only with its event; the game over one last.
         let jingles = game.jingles.clone();
         for (i, &jingle) in jingles.iter().enumerate() {
@@ -900,6 +944,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         if game.phase == Phase::Over && game.steps >= game.over_step + RESTART_STEPS + 200 {
             press(&mut game, &layout, FINGER, center(layout.field_rect()));
             assert_eq!(game.phase, Phase::Playing, "{}", at("no restart"));
+            asked = None;
             heard.runs += 1;
         }
         heard.laps = heard.laps.max(game.field.lap);
@@ -926,18 +971,19 @@ fn the_music_follows_whole_sessions() {
 fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // A bot run with ships topped up to lap 1 sector 6 and on: it asks
     // for every stage step 0 to 3 by sector 6 (15 of 24 seeds do; the
-    // rest reach step 3 in sector 8), and the tempo changes at most 4
-    // times a minute of waves (bot sessions: 0.05 to 0.93).
+    // rest reach step 3 in sector 8), and lap 1's tempo changes at most
+    // 4 times a minute of waves (bot sessions: 0.05 to 0.93). Later
+    // laps move by the sector arc and lost ships: `qa_music_laps`.
     let heard = music_session(23, 12_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     assert_eq!(heard.lap_one_steps, 0b1111, "{heard:?}");
     for (seed, steps, keep) in [(23, 12_000, true), (1, 12_000, false), (2, 40_000, true)] {
         let heard = music_session(seed, steps, keep);
         assert!(heard.wave_steps >= 3_600, "seed {seed}: {heard:?}");
+        let lap_one = heard.by_lap[0].changes_per_minute();
         assert!(
-            heard.changes_per_minute() <= 4.0,
-            "seed {seed}: {:.2} a minute {heard:?}",
-            heard.changes_per_minute()
+            lap_one <= 4.0,
+            "seed {seed}: {lap_one:.2} a minute {heard:?}"
         );
         // Steps 0 to 2 come in every lap 1 that gets past its sector 5.
         if heard.furthest > 5 {
@@ -963,7 +1009,7 @@ fn qa_music_hunt() {
         let heard = music_session(seed, steps, seed % 2 == 0);
         let count = |name| heard.jingles.iter().filter(|&&j| j == name).count();
         println!(
-            "seed {seed}: runs {} laps {} tempos {:?} changes/min {:.2} (rises {} falls {} wave min {:.1}) lap 1 steps {:04b} furthest {} boss {} final {} stage b {} late a/b {:?} clear {} best {} victory {} over {} mutes {} pauses {}",
+            "seed {seed}: runs {} laps {} tempos {:?} changes/min {:.2} (rises {} falls {} wave min {:.1}) lap 1 steps {:04b} furthest {} boss {} final {} changes/min by lap {:.2?} clear {} best {} victory {} over {} mutes {} pauses {}",
             heard.runs,
             heard.laps,
             heard.tempos,
@@ -975,8 +1021,7 @@ fn qa_music_hunt() {
             heard.furthest,
             heard.boss_cues,
             heard.boss_final,
-            heard.stage_b,
-            heard.late_songs,
+            heard.by_lap.map(|lap| lap.changes_per_minute()),
             count(JINGLE_CLEAR),
             count(JINGLE_BEST),
             count(JINGLE_VICTORY),
@@ -984,6 +1029,83 @@ fn qa_music_hunt() {
             heard.mutes,
             heard.pauses
         );
+    }
+}
+
+/// The laps probe (plan `skyfire-music-v3`, D1): bot sessions with
+/// ships kept through laps 1 to 5 and on, the stage's tempo per lap
+/// printed and held to the targets: 1 to 4 changes a minute of waves in
+/// every lap; from lap 2, 35 to 65 percent of wave time on the arc's
+/// floor, 30 to 60 lifted, never under the floor. This bot loses 5 to 7
+/// ships a minute of late waves; each loss while lifted is a fall and a
+/// rise, so at `ARC_STEPS` 900 it hears about 5 changes a minute from
+/// lap 2 (the arc alone gives 1.4), 26 to 34 percent lifted and 66 to
+/// 74 on the floor: the probe fails there until the targets or the rule
+/// are revisited (600 lifts 32 to 42 percent but changes 5.7 to 6.3
+/// times a minute).
+/// `SKYFIRE_QA_SEEDS=12
+/// SKYFIRE_QA_STEPS=200000 cargo test -p skyfire --release
+/// qa_music_laps -- --ignored --nocapture`.
+#[test]
+#[ignore = "the D1 laps probe, run by hand in release; fails on lost ships' changes and the late laps' lift share"]
+fn qa_music_laps() {
+    let var = |name, default| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let (seeds, steps) = (
+        var("SKYFIRE_QA_SEEDS", 12),
+        var("SKYFIRE_QA_STEPS", 200_000),
+    );
+    let mut laps = [LapHeard::default(); HEARD_LAPS];
+    for seed in 1..=u64::from(seeds) {
+        let heard = music_session(seed, steps, true);
+        println!(
+            "seed {seed}: laps {} furthest {}",
+            heard.laps, heard.furthest
+        );
+        for (all, one) in laps.iter_mut().zip(&heard.by_lap) {
+            all.add(one);
+        }
+    }
+    println!("lap | wave min | changes/min | losses/min | steps 0 to 5 (percent of wave time)");
+    for (i, lap) in laps.iter().enumerate() {
+        let shares = (0..6).map(|s| format!("{:5.1}", 100.0 * lap.share(Some(s))));
+        println!(
+            "{}{} | {:8.1} | {:11.2} | {:10.2} | {}",
+            i + 1,
+            if i + 1 == HEARD_LAPS { "+" } else { " " },
+            lap.wave_steps as f32 / 3600.0,
+            lap.changes_per_minute(),
+            lap.losses as f32 * 3600.0 / lap.wave_steps.max(1) as f32,
+            shares.collect::<Vec<_>>().join(" ")
+        );
+    }
+    for (i, lap) in laps.iter().enumerate() {
+        let n = i + 1;
+        assert!(
+            lap.wave_steps >= 3_600,
+            "lap {n}: too little wave time {lap:?}"
+        );
+        let changes = lap.changes_per_minute();
+        assert!(
+            (1.0..=4.0).contains(&changes),
+            "lap {n}: {changes:.2} a minute"
+        );
+        if n >= 2 {
+            let floor = TEMPO_LAP_MIN[(n - 1).min(2)];
+            let at = |step| lap.share(step);
+            let under: f32 = (0..floor).map(|s| at(Some(s))).sum();
+            let (on, lifted) = (at(Some(floor)), at(Some(floor + 1)));
+            assert!((0.35..=0.65).contains(&on), "lap {n}: {on:.3} at the floor");
+            assert!(
+                (0.30..=0.60).contains(&lifted),
+                "lap {n}: {lifted:.3} lifted"
+            );
+            assert_eq!(under, 0.0, "lap {n}: under the floor");
+        }
     }
 }
 
@@ -1182,6 +1304,8 @@ struct Clocked {
     waits: u32,
     wait_seconds: f64,
     longest_wait_bars: f64,
+    /// The stage's tempo steps heard, a bit each.
+    stage_steps: u8,
 }
 
 /// The bar, in samples, of `song`'s variant labelled `tempo`.
@@ -1197,7 +1321,8 @@ fn bar_of(song: &str, tempo: u8) -> f64 {
 /// frame that crosses a bar line of the variant it left, lands within a
 /// frame past the same bar line of the new one, lands on the step cued,
 /// and that a cued step is heard within one bar of the loop running.
-fn clocked_session(seed: u64, steps: u32) -> Clocked {
+/// The run starts on lap `lap`'s first sector.
+fn clocked_session(seed: u64, steps: u32, lap: u32) -> Clocked {
     let rate = f64::from(sfx::SAMPLE_RATE);
     let mut game = Game::new(false, seed, 20_000);
     let mut music = skyfire_music();
@@ -1207,6 +1332,10 @@ fn clocked_session(seed: u64, steps: u32) -> Clocked {
     // Samples the loop has run since it last played the step cued.
     let mut waited = 0.0;
     key(&mut game, Key::Start);
+    if lap > 1 {
+        game.field.lap = lap;
+        game.field.start_stage(1);
+    }
     for step in 0..steps {
         let at = |what: &str| format!("seed {seed} step {step}: {what}");
         clocked.steps = step + 1;
@@ -1248,6 +1377,9 @@ fn clocked_session(seed: u64, steps: u32) -> Clocked {
         if now_song != song {
             waited = 0.0;
             continue;
+        }
+        if song == SONG_STAGE {
+            clocked.stage_steps |= 1 << to;
         }
         if p1 != p0 {
             waited += frame_samples;
@@ -1295,12 +1427,30 @@ fn clocked_session(seed: u64, steps: u32) -> Clocked {
 fn the_music_switches_tempo_on_bar_lines_in_play() {
     // Into lap 2's bosses: the stage climbs and falls back after losses,
     // and bosses switch to their final step, every switch on a bar line.
-    let clocked = clocked_session(2, 40_000);
+    let clocked = clocked_session(2, 40_000, 1);
     assert!(clocked.laps >= 2, "{clocked:?}");
     assert!(
         clocked.rises > 0 && clocked.switches > clocked.rises,
         "{clocked:?}"
     );
     assert!(clocked.to_step[TEMPO_FINAL as usize] > 0, "{clocked:?}");
+    assert!(clocked.longest_wait_bars <= 1.0, "{clocked:?}");
+}
+
+#[test]
+fn the_late_laps_arc_switches_on_bar_lines_in_play() {
+    // Lap 3 from its first sector, ships kept: each sector opens on its
+    // floor (150 BPM) and lifts to the overdrive, held off by lost ships,
+    // every switch on a bar line.
+    let clocked = clocked_session(3, 12_000, 3);
+    assert_eq!(clocked.laps, 3, "{clocked:?}");
+    let (floor, lifted) = (TEMPO_LAP_MIN[2], TEMPO_OVERDRIVE);
+    assert_eq!(
+        clocked.stage_steps & (1 << floor | 1 << lifted),
+        1 << floor | 1 << lifted,
+        "{clocked:?}"
+    );
+    assert_eq!(clocked.stage_steps >> (lifted + 1), 0, "{clocked:?}");
+    assert!(clocked.to_step[usize::from(lifted)] >= 2, "{clocked:?}");
     assert!(clocked.longest_wait_bars <= 1.0, "{clocked:?}");
 }

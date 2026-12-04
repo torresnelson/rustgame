@@ -3247,10 +3247,16 @@ fn pause_holds_the_music() {
 
 #[test]
 fn each_lap_has_its_tempo_floor() {
+    // A sector opens on its lap's floor: lap 1's mood (never under 0),
+    // lap 2 and later the arc's floor whatever the danger.
     for lap in 1..=7 {
         let floor = TEMPO_LAP_MIN[(lap as usize - 1).min(2)];
         for d in 0..=DANGER_MAX {
-            assert!(stage_tempo(d, lap) >= floor, "lap {lap} danger {d}");
+            let step = stage_tempo(d, lap);
+            assert!(step >= floor, "lap {lap} danger {d}");
+            if lap > 1 {
+                assert_eq!(step, floor, "lap {lap} danger {d}");
+            }
         }
         assert_eq!(stage_tempo(0, lap), floor, "lap {lap}");
     }
@@ -3264,27 +3270,160 @@ fn each_lap_has_its_tempo_floor() {
     assert_eq!(game.music().tempo, TEMPO_LAP_MIN[1]);
 }
 
+/// A game in sector `stage`'s waves on lap `lap`, the script held back
+/// so nothing comes in.
+fn in_lap_waves(lap: u32, stage: u32) -> Game {
+    let mut game = in_waves(1, 0);
+    game.field.lap = lap;
+    game.field.start_stage(stage);
+    game.field.script.clear();
+    game
+}
+
 #[test]
-fn the_overdrive_comes_only_from_lap_three_at_the_top_danger() {
+fn late_laps_climb_within_each_sector() {
+    // Lap 2 opens each sector on 138.5 BPM and lifts to 150 after
+    // `ARC_STEPS` of combat; lap 3 and later open on 150 and lift to
+    // the overdrive, whatever the danger (top from lap 2's middle on).
     assert_eq!(OVERDRIVE_LAP, 3);
-    for lap in 1..=7 {
-        for d in 0..=DANGER_MAX {
-            let over = stage_tempo(d, lap) == TEMPO_OVERDRIVE;
-            assert_eq!(
-                over,
-                lap >= OVERDRIVE_LAP && d == DANGER_MAX,
-                "lap {lap} {d}"
-            );
+    for (lap, floor) in [(2, 2), (3, 3), (4, 3), (7, 3)] {
+        for stage in [1, 2, 5] {
+            let mut game = in_lap_waves(lap, stage);
+            let at = format!("lap {lap} sector {stage}");
+            assert_eq!(game.music().song, Some(SONG_STAGE), "{at}");
+            assert_eq!(game.music().tempo, floor, "{at} opens");
+            while game.field.sector_combat < ARC_STEPS {
+                assert_eq!(game.music().tempo, floor, "{at}");
+                assert_eq!(stage_step(&game.field), floor, "{at}");
+                game.step(NOTHING);
+            }
+            assert_eq!(game.music().tempo, floor + 1, "{at} lifts");
+            assert_eq!(stage_step(&game.field), floor + 1, "{at}");
+            // The lift holds to the sector's end ...
+            for _ in 0..600 {
+                game.step(NOTHING);
+                assert_eq!(game.music().tempo, floor + 1, "{at} holds");
+            }
+            // ... and the next sector opens on the floor again.
+            game.field.start_stage(stage + 1);
+            game.field.script.clear();
+            assert_eq!(game.music().tempo, floor, "{at}: the next sector");
+            game.step(NOTHING);
+            assert_eq!(game.music().tempo, floor, "{at}: the next sector");
         }
     }
-    // In play: lap 3 opens at 9 (step 3), its sector 2 at the top.
-    for (lap, stage, tempo) in [(2, 5, 3), (3, 1, 3), (3, 2, TEMPO_OVERDRIVE)] {
-        let mut game = in_waves(stage, 0);
-        game.field.lap = lap;
-        game.field.start_stage(stage);
-        game.field.script.clear();
-        assert_eq!(game.music().tempo, tempo, "lap {lap} sector {stage}");
+    // The overdrive comes from lap 3's lift only.
+    for lap in 1..=7 {
+        let lifted = TEMPO_LAP_MIN[(lap as usize - 1).min(2)] + 1;
+        assert_eq!(lifted == TEMPO_OVERDRIVE, lap >= OVERDRIVE_LAP, "{lap}");
+        for d in 0..=DANGER_MAX {
+            assert_ne!(stage_tempo(d, lap), TEMPO_OVERDRIVE, "lap {lap} {d}");
+        }
     }
+    // Lap 1 has no arc: the sky's mood alone (DANGER 0 to 1 here).
+    let mut game = in_waves(1, 0);
+    game.field.sector_combat = 2 * ARC_STEPS;
+    assert_eq!(game.music().tempo, STAGE_TEMPOS[0]);
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, STAGE_TEMPOS[0]);
+}
+
+#[test]
+fn a_lost_ship_cancels_the_late_laps_lift() {
+    for (lap, floor) in [(2, 2), (3, 3), (5, 3)] {
+        // Lifted, then a ship lost: the lift holds through the hold,
+        // falls to the floor, and comes back when the ease ends.
+        let mut game = in_lap_waves(lap, 1);
+        game.field.sector_combat = ARC_STEPS;
+        game.step(NOTHING);
+        assert_eq!(game.music().tempo, floor + 1, "lap {lap}");
+        shoot_ship(&mut game);
+        assert!(game.field.ease > 0, "lap {lap}");
+        assert_eq!(stage_step(&game.field), floor, "lap {lap}");
+        for held in 1..TEMPO_HOLD_STEPS {
+            game.step(NOTHING);
+            assert_eq!(game.music().tempo, floor + 1, "lap {lap} after {held}");
+        }
+        game.step(NOTHING);
+        assert_eq!(game.music().tempo, floor, "lap {lap}: the hold is over");
+        while game.field.ease > 0 {
+            assert_eq!(game.music().tempo, floor, "lap {lap}");
+            game.step(NOTHING);
+        }
+        assert_eq!(game.music().tempo, floor + 1, "lap {lap}: back");
+        // On the floor, a lost ship changes nothing: never under it.
+        let mut game = in_lap_waves(lap, 1);
+        game.step(NOTHING);
+        shoot_ship(&mut game);
+        assert!(game.field.ease > 0, "lap {lap}");
+        while game.field.ease > 0 {
+            assert_eq!(stage_step(&game.field), floor, "lap {lap}");
+            assert_eq!(game.music().tempo, floor, "lap {lap}: on the floor");
+            game.step(NOTHING);
+        }
+        assert_eq!(game.music().tempo, floor, "lap {lap}");
+        // An ease over the arc's mark puts the lift off to its end (the
+        // arc counts the sector's combat from its start).
+        let mut game = in_lap_waves(lap, 1);
+        game.field.sector_combat = ARC_STEPS - 100;
+        game.step(NOTHING);
+        shoot_ship(&mut game);
+        while game.field.ease > 0 {
+            assert_eq!(game.music().tempo, floor, "lap {lap}: eased");
+            game.step(NOTHING);
+        }
+        assert!(game.field.sector_combat >= ARC_STEPS, "lap {lap}");
+        assert_eq!(game.music().tempo, floor + 1, "lap {lap}: lifted");
+    }
+}
+
+#[test]
+fn the_arc_fits_the_hold() {
+    // The ease (6 s) outlasts the hold, so a lost ship is heard; so
+    // does the floor half of a sector, so a lift is never a blip.
+    const {
+        assert!(skyfire_core::EASE_STEPS as u64 > TEMPO_HOLD_STEPS);
+        assert!(ARC_STEPS as u64 > TEMPO_HOLD_STEPS);
+        assert!(ARC_STEPS < skyfire_core::STAGE_STEPS);
+    }
+}
+
+#[test]
+fn the_boss_is_never_slower_than_the_stage() {
+    // Every lap: lifted waves, then the warning and the boss.
+    for lap in 1..=5 {
+        let mut game = in_lap_waves(lap, 3);
+        game.field.sector_combat = ARC_STEPS;
+        game.step(NOTHING);
+        let stage = game.music().tempo;
+        game.field.clock = skyfire_core::STAGE_STEPS;
+        game.step(NOTHING);
+        assert!(matches!(game.field.leg, Leg::Warning(_)), "lap {lap}");
+        while matches!(game.field.leg, Leg::Warning(_)) {
+            game.step(NOTHING);
+        }
+        assert_eq!(game.field.leg, Leg::Boss, "lap {lap}");
+        assert_eq!(game.music().song, Some(SONG_BOSS), "lap {lap}");
+        assert!(game.music().tempo >= stage, "lap {lap}: {stage}");
+    }
+    // Even where the boss's own step is lower: today no danger makes
+    // one (the top mood from lap 3 on), so the lap 1 sector 3 waves
+    // here are taken to have asked for the overdrive.
+    let mut game = in_waves(3, 0);
+    game.step(NOTHING);
+    assert_eq!(game.stage_asked, Some((3, STAGE_TEMPOS[0])));
+    game.stage_asked = Some((3, TEMPO_OVERDRIVE));
+    game.field.leg = Leg::Boss;
+    game.field.start_boss();
+    assert_eq!(boss_tempo(&game.field), TEMPO_BOSS);
+    assert_eq!(game.music().tempo, TEMPO_OVERDRIVE);
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, TEMPO_OVERDRIVE);
+    // The next sector's boss does not inherit it.
+    game.field.start_stage(4);
+    game.field.leg = Leg::Boss;
+    game.field.start_boss();
+    assert_eq!(game.music().tempo, TEMPO_BOSS);
 }
 
 /// A game in sector `stage`'s boss fight on lap `lap`, the boss at its
@@ -3302,39 +3441,22 @@ fn in_boss_fight(lap: u32, stage: u32) -> Game {
 }
 
 #[test]
-fn lap_one_plays_stage_a_and_lap_two_stage_b() {
-    for stage in [1, 2, 3, 5, 8] {
-        let mut game = in_waves(stage, 0);
-        assert_eq!(game.music().song, Some(SONG_STAGE), "lap 1 sector {stage}");
-        game.field.lap = 2;
-        game.field.start_stage(stage);
-        assert_eq!(
-            game.music().song,
-            Some(SONG_STAGE_B),
-            "lap 2 sector {stage}"
-        );
-        assert!(game.music().tempo >= TEMPO_LAP_MIN[1]);
-    }
-}
-
-#[test]
-fn lap_three_alternates_the_stage_by_sector() {
-    for lap in [3, 4, 7] {
+fn every_lap_plays_the_one_stage_track() {
+    for lap in 1..=7 {
         for stage in 1..=RUN_STAGES {
-            let want = if stage % 2 == 1 {
-                SONG_STAGE
-            } else {
-                SONG_STAGE_B
-            };
-            assert_eq!(stage_song(lap, stage), want, "lap {lap} sector {stage}");
+            assert_eq!(
+                stage_song(lap, stage),
+                SONG_STAGE,
+                "lap {lap} sector {stage}"
+            );
         }
     }
-    let mut game = in_waves(3, 0);
-    game.field.lap = 3;
-    game.field.start_stage(3);
-    assert_eq!(game.music().song, Some(SONG_STAGE));
-    game.field.start_stage(4);
-    assert_eq!(game.music().song, Some(SONG_STAGE_B));
+    for (lap, stage) in [(1, 1), (2, 1), (2, 4), (3, 3), (3, 4), (5, 2)] {
+        let game = in_lap_waves(lap, stage);
+        let cue = game.music();
+        assert_eq!(cue.song, Some(SONG_STAGE), "lap {lap} sector {stage}");
+        assert!(cue.tempo >= TEMPO_LAP_MIN[(lap as usize - 1).min(2)]);
+    }
 }
 
 #[test]
