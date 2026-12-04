@@ -645,15 +645,17 @@ fn own_steps(v: &Loop, bar: usize) -> f32 {
 
 #[test]
 fn switching_steps_on_bar_lines_adds_no_step() {
-    // Every adjacent pair of steps, up and down, at every bar index: the
-    // largest step within 5 ms of the switch is at most the largest in
-    // the half second before or in the same 10 ms of either variant
-    // played on (a kick struck on the bar line steps by itself, switch or
-    // not), and the music stays under its peak.
+    // Every pair of steps, up and down, at every bar index: the largest
+    // step within 5 ms of the switch is at most the largest in the half
+    // second before or in the same 10 ms of either variant played on (a
+    // kick struck on the bar line steps by itself, switch or not), and
+    // the music stays under its peak. Not only neighbours (QA music v3):
+    // a raging boss goes from 3 to 5, and a loop playing a step it fell
+    // back to while the music renders climbs to the step cued at once.
     for name in ["stage", "boss"] {
         let family = family(name);
-        for pair in family.windows(2) {
-            for (from, to) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+        for &from in &family {
+            for &to in family.iter().filter(|to| to.step != from.step) {
                 for bar in 0..from.bars() {
                     let (x, at) = switch(from, to, bar);
                     let around = largest_step(&x[at - fade()..at + fade()]);
