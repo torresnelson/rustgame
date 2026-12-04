@@ -19,6 +19,11 @@
 //! let go are faded from the gain they have to zero over
 //! [`RELEASE_SECONDS`] and stopped at that time on the clock ([`release`]),
 //! never at a gain above zero.
+//!
+//! A variant still rendering has no buffers; the state never plays it,
+//! and once [`Music::render`] finishes it, its stems become buffers in
+//! that frame (before anything is scheduled) and its Rust samples are
+//! freed.
 use std::cell::RefCell;
 
 use bevy::prelude::*;
@@ -336,7 +341,8 @@ pub fn play(music: Option<ResMut<Music>>) {
                 music.drop_jingles();
                 return;
             };
-            // Each stem is copied into an `AudioBuffer` and freed.
+            // Each stem is copied into an `AudioBuffer` and freed; a
+            // variant still rendering has none until it is done.
             let buffers: Result<Vec<Vec<Vec<AudioBuffer>>>, JsValue> = music
                 .take_samples()
                 .into_iter()
@@ -370,6 +376,18 @@ pub fn play(music: Option<ResMut<Music>>) {
             }
         }
         let Some(state) = state else { return };
+        // Variants rendered since ([`Music::render`]) become buffers, and
+        // their Rust samples are freed.
+        for (track, variant, stems) in music.take_finished() {
+            let made: Result<Vec<AudioBuffer>, JsValue> = (stems.iter())
+                .map(|stem| buffer(&state.context, stem))
+                .collect();
+            match (made, state.buffers.get_mut(track)) {
+                (Ok(made), Some(track)) if variant < track.len() => track[variant] = made,
+                (Err(error), _) => warn!("could not make the music: {error:?}"),
+                _ => {}
+            }
+        }
         let now = state.context.current_time();
         // The context's clock stops while it is suspended (a hidden
         // page), and so does the music, and a scheduled switch waits.

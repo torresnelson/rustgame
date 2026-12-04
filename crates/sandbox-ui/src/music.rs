@@ -16,6 +16,16 @@
 //! without losing its place; a bar line at zero switches without a
 //! click, and a [`TEMPO_FADE_SECONDS`] cross-fade covers one that is not.
 //!
+//! A track may go through a mixing desk ([`Track::mixed`]: echoes, the
+//! pump, filter sweeps) and may render after start-up ([`Track::later`]):
+//! [`music_plugin`] then renders its variants in order, a slice of at
+//! most [`RENDER_SECONDS_PER_FRAME`] each frame ([`Music::render`]), and
+//! hands each finished one to the platform. Until a variant is rendered
+//! a tempo that asks for it plays the highest rendered one under it (else
+//! the lowest rendered), switching up on a bar line once it is ready, and
+//! a loop with no variant rendered waits silent and starts at its first
+//! sample once one is.
+//!
 //! [`Music`] is pure state that the tests drive: the players sounding,
 //! where each is in its track, at which tempo, and how loud each stem is.
 //! Each frame the platform advances it by the time its audio clock moved
@@ -47,7 +57,11 @@
 //! With bars of 1.3 to 2.4 s that is about one switch in 36 to 65 at
 //! 60 fps.
 
+use std::collections::VecDeque;
+
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use sfx::music::{Mix, Song};
 
 /// The loop's gain while ducked under a loud effect.
 pub const DUCK_GAIN: f32 = 0.5;
@@ -82,6 +96,21 @@ const SWITCH_MARGIN: f64 = 0.02;
 /// in a loop resumed mid-song.
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 pub(crate) const RELEASE_SECONDS: f64 = 0.01;
+/// Seconds of a frame [`music_plugin`] spends rendering [`Track::later`]
+/// variants: a quarter of a 60 fps frame, so rendering never makes a
+/// frame miss.
+pub const RENDER_SECONDS_PER_FRAME: f64 = 0.004;
+/// Samples of render work a second assumed before the first slice is
+/// timed: a slow phone's pace (about 40 ns a sample), so the first slice
+/// is small; the pace then follows the measured one.
+const FIRST_RENDER_RATE: f64 = 25_000_000.0;
+/// The smallest slice of render work a frame, in samples, so a stalled
+/// frame never stops rendering for good.
+const MIN_RENDER_SLICE: usize = 4_096;
+/// How far the render pace moves toward a faster measured one each frame
+/// (a slower one is taken at once, so one slow frame is not followed by
+/// another).
+const RENDER_RATE_RISE: f64 = 0.25;
 
 /// One tempo of a song: its stems and bar.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -95,10 +124,11 @@ pub struct Variant {
 }
 
 impl Variant {
-    fn render(tempo: u8, song: &sfx::music::Song) -> Self {
+    /// `song` rendered through `mix` (`Mix::default()`: the plain stems).
+    fn render(tempo: u8, song: &Song, mix: &Mix) -> Self {
         Self {
             tempo,
-            stems: sfx::music::render_stems(song),
+            stems: sfx::music::render_mix(song, mix),
             bar: song.bar(),
         }
     }
@@ -108,38 +138,47 @@ impl Variant {
     }
 }
 
+/// A variant still to render: its index in the track, its length in
+/// samples, and the work.
+#[derive(Clone, Debug, PartialEq)]
+struct Later {
+    variant: usize,
+    len: usize,
+    render: MixRender,
+}
+
 /// A rendered song at one tempo or several.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
     pub name: &'static str,
     /// Ascending by `tempo`; every variant has the same number of bars
-    /// and of stems.
+    /// and of stems. A variant of [`Track::later`] has no samples in its
+    /// stems until [`Music::render`] renders it.
     pub variants: Vec<Variant>,
     /// Bit `i` of `levels[l - 1]` turns stem `i` on at level `l`
     /// (one entry, `0b1`, for a one-stem song).
     pub levels: Vec<u8>,
     /// A loop, or a jingle played once.
     pub looping: bool,
+    /// The variants still to render, in render order.
+    later: Vec<Later>,
 }
 
 impl Track {
     /// Renders `song` into a track of one variant, tempo 0.
-    pub fn new(
-        name: &'static str,
-        song: &sfx::music::Song,
-        levels: Vec<u8>,
-        looping: bool,
-    ) -> Self {
+    pub fn new(name: &'static str, song: &Song, levels: Vec<u8>, looping: bool) -> Self {
         Self {
             name,
-            variants: vec![Variant::render(0, song)],
+            variants: vec![Variant::render(0, song, &Mix::default())],
             levels,
             looping,
+            later: Vec::new(),
         }
     }
 
     /// Renders one variant per `(tempo, song)`: the same music at several
-    /// tempos, switched on bar lines by [`Music::set_tempo`].
+    /// tempos, switched on bar lines by [`Music::set_tempo`]. It is
+    /// [`Track::mixed`] with a plain desk (`Mix::default()`), bit for bit.
     ///
     /// # Panics
     ///
@@ -148,21 +187,96 @@ impl Track {
     /// as the others).
     pub fn tempos(
         name: &'static str,
-        songs: &[(u8, sfx::music::Song)],
+        songs: &[(u8, Song)],
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        let plain = Mix::default();
+        let songs = songs.iter().map(|(tempo, song)| (*tempo, song, &plain));
+        Self::rendered(name, songs, levels, looping)
+    }
+
+    /// Renders each `(tempo, song, mix)` now through its desk
+    /// (`sfx::music::render_mix`), with the checks of [`Track::tempos`].
+    ///
+    /// # Panics
+    ///
+    /// As [`Track::tempos`], or as `render_mix` on a song or desk it
+    /// refuses.
+    pub fn mixed(
+        name: &'static str,
+        songs: &[(u8, Song, Mix)],
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        let songs = songs.iter().map(|(tempo, song, mix)| (*tempo, song, mix));
+        Self::rendered(name, songs, levels, looping)
+    }
+
+    fn rendered<'a>(
+        name: &'static str,
+        songs: impl Iterator<Item = (u8, &'a Song, &'a Mix)>,
         levels: Vec<u8>,
         looping: bool,
     ) -> Self {
         let track = Self {
             name,
             variants: songs
-                .iter()
-                .map(|(tempo, song)| Variant::render(*tempo, song))
+                .map(|(tempo, song, mix)| Variant::render(tempo, song, mix))
                 .collect(),
             levels,
             looping,
+            later: Vec::new(),
         };
         track.check();
         track
+    }
+
+    /// [`Track::mixed`], rendered progressively: [`Music::render`] renders
+    /// the variants in order, a slice at a time ([`music_plugin`] calls it
+    /// every frame within [`RENDER_SECONDS_PER_FRAME`]). A variant plays
+    /// only once rendered: [`Music::set_tempo`] falls back to one that is,
+    /// and a loop with none waits silent. The shape (`Song::len`,
+    /// `Song::bar`) is known before the samples, so the checks run now.
+    ///
+    /// # Panics
+    ///
+    /// As [`Track::mixed`]; a song or desk `render_mix` refuses panics
+    /// here (the gain sum) or when it renders.
+    pub fn later(
+        name: &'static str,
+        songs: Vec<(u8, Song, Mix)>,
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        let mut track = Self {
+            name,
+            levels,
+            looping,
+            ..Self::default()
+        };
+        for (variant, (tempo, song, mix)) in songs.into_iter().enumerate() {
+            track.variants.push(Variant {
+                tempo,
+                stems: vec![Vec::new(); song.stems()],
+                bar: song.bar(),
+            });
+            track.later.push(Later {
+                variant,
+                len: song.len(),
+                render: MixRender::new(song, mix),
+            });
+        }
+        track.check();
+        track
+    }
+
+    /// Samples in variant `variant`, rendered or not.
+    fn len_of(&self, variant: usize) -> usize {
+        self.later
+            .iter()
+            .find(|later| later.variant == variant)
+            .map_or_else(|| self.variants[variant].len(), |later| later.len)
     }
 
     /// Asserts what [`Track::tempos`] promises.
@@ -174,14 +288,14 @@ impl Track {
             self.variants.len() <= usize::from(u8::MAX),
             "{name:?} has too many tempos"
         );
-        let bars = |v: &Variant| v.len() / v.bar.max(1);
+        let bars = |i: usize| self.len_of(i) / self.variants[i].bar.max(1);
         for pair in self.variants.windows(2) {
             assert!(
                 pair[0].tempo < pair[1].tempo,
                 "the tempos of {name:?} do not rise"
             );
         }
-        for variant in &self.variants {
+        for (i, variant) in self.variants.iter().enumerate() {
             assert_eq!(
                 variant.stems.len(),
                 first.stems.len(),
@@ -189,16 +303,12 @@ impl Track {
             );
             if self.variants.len() > 1 {
                 assert!(
-                    variant.bar > 0 && variant.len().is_multiple_of(variant.bar),
+                    variant.bar > 0 && self.len_of(i).is_multiple_of(variant.bar),
                     "tempo {} of {name:?} is not whole bars",
                     variant.tempo
                 );
             }
-            assert_eq!(
-                bars(variant),
-                bars(first),
-                "the tempos of {name:?} differ in bars"
-            );
+            assert_eq!(bars(i), bars(0), "the tempos of {name:?} differ in bars");
         }
     }
 }
@@ -407,17 +517,29 @@ struct Shape {
     stems: usize,
     levels: Vec<u8>,
     variants: Vec<Span>,
+    /// Each variant is rendered.
+    ready: Vec<bool>,
     looping: bool,
 }
 
 impl Shape {
-    /// The variant for `tempo`: the highest label at most `tempo`, else
-    /// the lowest.
+    /// The variant `tempo` asks for: the highest label at most `tempo`,
+    /// else the lowest.
     fn pick(&self, tempo: u8) -> usize {
         self.variants
             .iter()
             .rposition(|v| v.tempo <= tempo)
             .unwrap_or(0)
+    }
+
+    /// The variant to play for `tempo`: the highest rendered label at most
+    /// `tempo`, else the lowest rendered; none while nothing is rendered.
+    fn choose(&self, tempo: u8) -> Option<usize> {
+        let count = self.variants.len();
+        (0..count)
+            .rev()
+            .find(|&i| self.ready[i] && self.variants[i].tempo <= tempo)
+            .or_else(|| (0..count).find(|&i| self.ready[i]))
     }
 }
 
@@ -538,8 +660,13 @@ pub struct Music {
     pub volume: f32,
     tracks: Vec<Shape>,
     /// The samples, per track, variant and stem, until the platform
-    /// takes them.
+    /// takes them (none for a variant still to render).
     samples: Vec<Vec<Vec<Vec<f32>>>>,
+    /// The variants still to render, by track, in order.
+    jobs: VecDeque<(usize, Later)>,
+    /// Variants rendered since the platform last took them: (track,
+    /// variant, stems).
+    finished: Vec<(usize, usize, Vec<Vec<f32>>)>,
     players: Vec<Player>,
     /// The loop asked for: (track, level).
     wanted: Option<(usize, u8)>,
@@ -556,7 +683,13 @@ impl Music {
     pub fn new(tracks: Vec<Track>) -> Self {
         let mut shapes = Vec::with_capacity(tracks.len());
         let mut samples = Vec::with_capacity(tracks.len());
-        for track in tracks {
+        let mut jobs = VecDeque::new();
+        for (index, track) in tracks.into_iter().enumerate() {
+            let lens: Vec<usize> = (0..track.variants.len()).map(|v| track.len_of(v)).collect();
+            let mut ready = vec![true; track.variants.len().max(1)];
+            for later in &track.later {
+                ready[later.variant] = false;
+            }
             let stems = track.variants.first().map_or(0, |v| v.stems.len());
             debug_assert!(
                 track.variants.iter().all(|v| {
@@ -570,9 +703,10 @@ impl Music {
             let mut variants: Vec<Span> = track
                 .variants
                 .iter()
-                .map(|v| Span {
+                .zip(&lens)
+                .map(|(v, &len)| Span {
                     tempo: v.tempo,
-                    len: v.len(),
+                    len,
                     bar: v.bar.max(1),
                 })
                 .collect();
@@ -592,15 +726,30 @@ impl Music {
                     track.levels
                 },
                 variants,
+                ready,
                 looping: track.looping,
             });
-            samples.push(track.variants.into_iter().map(|v| v.stems).collect());
+            let pending = |v: usize| track.later.iter().any(|later| later.variant == v);
+            samples.push(
+                (track.variants.into_iter().enumerate())
+                    .map(|(v, variant)| {
+                        if pending(v) {
+                            Vec::new()
+                        } else {
+                            variant.stems
+                        }
+                    })
+                    .collect(),
+            );
+            jobs.extend(track.later.into_iter().map(|later| (index, later)));
         }
         Self {
             muted: false,
             volume: 1.0,
             tracks: shapes,
             samples,
+            jobs,
+            finished: Vec::new(),
             players: Vec::new(),
             wanted: None,
             tempo: 0,
@@ -622,12 +771,17 @@ impl Music {
         levels[usize::from(level.max(1) - 1).min(levels.len() - 1)]
     }
 
+    /// Starts a player of `track`, unless none of its variants is rendered
+    /// yet (a loop then waits: see [`Music::wake`]).
     fn start(&mut self, track: usize, role: Role, mask: u8, level: u8) {
+        let Some(variant) = self.tracks[track].choose(self.tempo) else {
+            return;
+        };
         self.next_id += 1;
         let mut player = Player {
             id: self.next_id,
             track,
-            variant: self.tracks[track].pick(self.tempo),
+            variant,
             pending_variant: None,
             role,
             position: 0.0,
@@ -648,18 +802,21 @@ impl Music {
     }
 
     /// The tempo wanted for the loop: a variant is picked as the highest
-    /// label at most `tempo`, else the lowest. A playing loop takes it on
-    /// its next bar line at the same bar index; a new loop starts on it;
-    /// a one-variant track ignores it; a loop that [`Music::want`] then
-    /// sends away keeps the tempo it plays through its fade. Call every
-    /// frame, before [`Music::want`]: only a change acts.
+    /// label at most `tempo`, else the lowest, among the rendered ones
+    /// (see [`Track::later`]). A playing loop takes it on its next bar
+    /// line at the same bar index; a new loop starts on it; a one-variant
+    /// track ignores it; a loop that [`Music::want`] then sends away keeps
+    /// the tempo it plays through its fade. Call every frame, before
+    /// [`Music::want`]: only a change acts.
     pub fn set_tempo(&mut self, tempo: u8) {
         self.tempo = tempo;
         let tracks = &self.tracks;
         let Some(player) = self.players.iter_mut().find(|p| p.role == Role::Loop) else {
             return;
         };
-        let variant = tracks[player.track].pick(tempo);
+        let Some(variant) = tracks[player.track].choose(tempo) else {
+            return;
+        };
         if player.fresh() {
             // Not started yet: at once.
             player.variant = variant;
@@ -752,7 +909,7 @@ impl Music {
     /// jingle is dropped.
     pub fn jingle(&mut self, name: &str) {
         let Some(track) = self.find(name) else { return };
-        if self.muted {
+        if self.muted || self.tracks[track].choose(self.tempo).is_none() {
             return;
         }
         for player in &mut self.players {
@@ -787,6 +944,60 @@ impl Music {
             .iter()
             .find(|p| p.role == Role::Jingle)
             .map(|p| self.tracks[p.track].name)
+    }
+
+    /// Renders about `samples` samples of work of the [`Track::later`]
+    /// variants, in order, handing each finished one to the platform; a
+    /// loop waiting for it starts, and a tempo falling back from it
+    /// switches up on its next bar line. True when nothing is left to
+    /// render. [`music_plugin`] calls it every frame.
+    pub fn render(&mut self, samples: usize) -> bool {
+        let mut budget = samples;
+        while let Some((_, later)) = self.jobs.front_mut() {
+            let before = later.render.left();
+            let done = later.render.work(budget);
+            budget = budget.saturating_sub(before - later.render.left());
+            if !done {
+                break;
+            }
+            let Some((track, later)) = self.jobs.pop_front() else {
+                break;
+            };
+            self.tracks[track].ready[later.variant] = true;
+            self.finished
+                .push((track, later.variant, later.render.finish()));
+            self.set_tempo(self.tempo);
+            self.wake();
+            if budget == 0 {
+                break;
+            }
+        }
+        self.jobs.is_empty()
+    }
+
+    /// The variant of `song` that `tempo` asks for (the highest label at
+    /// most `tempo`, else the lowest) is rendered; an unknown song is not.
+    pub fn ready(&self, song: &str, tempo: u8) -> bool {
+        let track = self.tracks.iter().find(|t| t.name == song);
+        track.is_some_and(|t| t.ready[t.pick(tempo)])
+    }
+
+    /// Samples of render work left, 0 once every variant is rendered.
+    pub fn pending(&self) -> usize {
+        self.jobs.iter().map(|(_, later)| later.render.left()).sum()
+    }
+
+    /// Starts the loop wanted if it waits for its first rendered variant
+    /// and one is ready now.
+    fn wake(&mut self) {
+        let Some((track, level)) = self.wanted else {
+            return;
+        };
+        if self.players.iter().any(|p| p.role == Role::Loop) {
+            return;
+        }
+        let mask = self.mask(track, level);
+        self.start(track, Role::Loop, mask, level);
     }
 
     /// The gain `player` is heading for.
@@ -916,6 +1127,19 @@ impl Music {
         std::mem::take(&mut self.samples)
     }
 
+    /// The variants rendered since the last call, as (track, variant,
+    /// stems), handed to the platform after [`Music::take_samples`] (then
+    /// dropped here).
+    pub(crate) fn take_finished(&mut self) -> Vec<(usize, usize, Vec<Vec<f32>>)> {
+        std::mem::take(&mut self.finished)
+    }
+
+    /// The number of stems of `track`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn stem_count(&self, track: usize) -> usize {
+        self.tracks[track].stems
+    }
+
     /// The track is a loop.
     pub(crate) fn looping(&self, track: usize) -> bool {
         self.tracks[track].looping
@@ -951,6 +1175,56 @@ fn approach(from: f32, to: f32, step: f32) -> f32 {
     }
 }
 
+/// The pace of [`Music::render`] on this machine: how big a slice of
+/// work fits in [`RENDER_SECONDS_PER_FRAME`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pace {
+    /// Samples of render work a second.
+    rate: f64,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            rate: FIRST_RENDER_RATE,
+        }
+    }
+}
+
+impl Pace {
+    /// Samples of work for this frame's slice.
+    pub(crate) fn slice(self) -> usize {
+        ((self.rate * RENDER_SECONDS_PER_FRAME) as usize).max(MIN_RENDER_SLICE)
+    }
+
+    /// `samples` of work took `seconds`: a slower pace is taken at once,
+    /// a faster one approached.
+    pub(crate) fn record(&mut self, samples: usize, seconds: f64) {
+        if samples == 0 || seconds <= 0.0 {
+            return;
+        }
+        let rate = samples as f64 / seconds;
+        self.rate = if rate < self.rate {
+            rate
+        } else {
+            self.rate + (rate - self.rate) * RENDER_RATE_RISE
+        };
+    }
+}
+
+/// Renders a slice of the [`Track::later`] variants, timed on the
+/// platform's clock.
+fn render_slice(music: Option<ResMut<Music>>, mut pace: Local<Pace>) {
+    let Some(mut music) = music else { return };
+    if music.jobs.is_empty() {
+        return;
+    }
+    let before = music.pending();
+    let clock = Instant::now();
+    music.render(pace.slice());
+    pace.record(before - music.pending(), clock.elapsed().as_secs_f64());
+}
+
 /// Marks that the music systems are in, so adding the plugin twice does
 /// not run them twice.
 #[derive(Resource)]
@@ -964,7 +1238,128 @@ pub fn music_plugin(app: &mut App) {
     }
     app.insert_resource(MusicPluginAdded);
     platform::setup(app);
-    app.add_systems(Last, platform::play);
+    app.add_systems(Last, (render_slice, platform::play).chain());
+}
+
+/// A song rendering through its desk a slice at a time, the stems bit for
+/// bit as `sfx::music::render_mix` gives them.
+///
+/// A stand-in with the API that `sfx::music::MixRender` will have (plan
+/// `skyfire-music-v3`, W1): it renders one voice of the song at a time
+/// (`render_mix` of the song with every other voice silent and empty), so
+/// its slices are whole voices, coarser than the engine's own will be.
+#[derive(Clone, Debug, PartialEq)]
+struct MixRender {
+    song: Song,
+    mix: Mix,
+    /// The next voice to render.
+    voice: usize,
+    /// The stems so far (allocated at the first slice).
+    stems: Vec<Vec<f32>>,
+}
+
+impl MixRender {
+    /// Checks the gain sum as `render_mix` does, so a song it refuses
+    /// fails at once.
+    fn new(song: Song, mix: Mix) -> Self {
+        let total: f32 = (song.voices.iter().enumerate())
+            .map(|(v, voice)| {
+                let echo = mix.voices.get(v).and_then(|desk| desk.echo);
+                voice.gain.abs() * echo.map_or(1.0, |e| e.headroom())
+            })
+            .sum();
+        assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
+        Self {
+            song,
+            mix,
+            voice: 0,
+            stems: Vec::new(),
+        }
+    }
+
+    /// Does about `samples` samples of work (at least one voice, then
+    /// whole voices while they fit); true once finished.
+    fn work(&mut self, samples: usize) -> bool {
+        let mut budget = samples;
+        let first = self.voice;
+        while !self.done() && (self.voice == first || budget >= self.song.len()) {
+            if self.stems.is_empty() {
+                self.stems = vec![vec![0.0; self.song.len()]; self.song.stems()];
+            }
+            let (song, mix) = alone(&self.song, &self.mix, self.voice);
+            let own = sfx::music::render_mix(&song, &mix).swap_remove(0);
+            let stem = &mut self.stems[self.song.voices[self.voice].stem];
+            for (sum, sample) in stem.iter_mut().zip(own) {
+                *sum += sample;
+            }
+            self.voice += 1;
+            budget = budget.saturating_sub(self.song.len());
+        }
+        self.done()
+    }
+
+    fn done(&self) -> bool {
+        self.voice >= self.song.voices.len()
+    }
+
+    /// Work left, in samples.
+    fn left(&self) -> usize {
+        (self.song.voices.len() - self.voice.min(self.song.voices.len())) * self.song.len()
+    }
+
+    /// The stems, exactly as `render_mix` gives them.
+    fn finish(mut self) -> Vec<Vec<f32>> {
+        self.work(usize::MAX);
+        if self.stems.is_empty() {
+            return vec![vec![0.0; self.song.len()]; self.song.stems()];
+        }
+        self.stems
+    }
+}
+
+/// Voice `v` of `song` alone, in stem 0, with its desk: every other voice
+/// is silent and empty, except the pump's key, whose kicks stay (at gain 0)
+/// so the pump dips where it does in the whole song.
+fn alone(song: &Song, mix: &Mix, v: usize) -> (Song, Mix) {
+    use sfx::music::{Row, Voice, VoiceMix};
+    let desk = mix.voices.get(v).cloned().unwrap_or_default();
+    let key = mix.pump.filter(|_| desk.pump > 0.0);
+    let voices = (song.voices.iter().enumerate())
+        .map(|(i, voice)| match key {
+            _ if i == v => Voice {
+                stem: 0,
+                ..voice.clone()
+            },
+            Some(pump) if i == pump.voice => Voice {
+                instruments: voice.instruments.clone(),
+                rows: (voice.rows.iter())
+                    .map(|&row| match row {
+                        Row::On { instrument, .. } if instrument == pump.instrument => row,
+                        _ => Row::Off,
+                    })
+                    .collect(),
+                gain: 0.0,
+                stem: 0,
+            },
+            _ => Voice {
+                instruments: Vec::new(),
+                rows: Vec::new(),
+                gain: 0.0,
+                stem: 0,
+            },
+        })
+        .collect();
+    let mut desks = vec![VoiceMix::default(); song.voices.len()];
+    desks[v] = desk;
+    let song = Song {
+        voices,
+        ..song.clone()
+    };
+    let mix = Mix {
+        voices: desks,
+        pump: mix.pump,
+    };
+    (song, mix)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
