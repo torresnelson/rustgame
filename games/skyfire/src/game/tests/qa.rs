@@ -1161,3 +1161,146 @@ fn the_boss_bar_never_draws_past_the_field() {
         assert_eq!(n, 0, "the bar spills in {:?}", layout.size);
     }
 }
+
+/// What a clocked music session heard, with the music moved on 1/60 s a
+/// frame as a platform moves it.
+#[derive(Debug, Default)]
+struct Clocked {
+    steps: u32,
+    laps: u32,
+    /// Tempo switches within a loop, how many rose, and by the step
+    /// switched to.
+    switches: u32,
+    rises: u32,
+    to_step: [u32; 6],
+    /// Furthest past a bar line a switch landed, in samples (under the
+    /// frame's length).
+    past_line: f64,
+    /// Waits from a cued step to hearing it, in seconds of the loop
+    /// running: how many, their sum, and the longest as a share of its
+    /// bar.
+    waits: u32,
+    wait_seconds: f64,
+    longest_wait_bars: f64,
+}
+
+/// The bar, in samples, of `song`'s variant labelled `tempo`.
+fn bar_of(song: &str, tempo: u8) -> f64 {
+    let track = skyfire_tracks().iter().find(|t| t.name == song).unwrap();
+    let variant = track.variants.iter().find(|v| v.tempo == tempo).unwrap();
+    variant.bar as f64
+}
+
+/// A bot session of `steps` steps with ships topped up, pausing now and
+/// then, every frame cued to a real `Music` from `tracks()` that is then
+/// moved on by an uneven frame (4 to 43 ms, as a real clock). Checks that a loop's tempo changes only on a
+/// frame that crosses a bar line of the variant it left, lands within a
+/// frame past the same bar line of the new one, lands on the step cued,
+/// and that a cued step is heard within one bar of the loop running.
+fn clocked_session(seed: u64, steps: u32) -> Clocked {
+    let rate = f64::from(sfx::SAMPLE_RATE);
+    let mut game = Game::new(false, seed, 20_000);
+    let mut music = skyfire_music();
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut clocked = Clocked::default();
+    let mut paused_for = 0;
+    // Samples the loop has run since it last played the step cued.
+    let mut waited = 0.0;
+    key(&mut game, Key::Start);
+    for step in 0..steps {
+        let at = |what: &str| format!("seed {seed} step {step}: {what}");
+        clocked.steps = step + 1;
+        clocked.laps = clocked.laps.max(game.field.lap);
+        if game.phase == Phase::Playing && rng.u32(..1_500) == 0 {
+            key(&mut game, Key::Pause);
+            paused_for = rng.u32(..300);
+        }
+        if game.phase == Phase::Paused {
+            if paused_for == 0 {
+                key(&mut game, Key::Pause);
+            }
+            paused_for = paused_for.saturating_sub(1);
+        }
+        if matches!(game.field.leg, Leg::Route(shown) if shown >= ROUTE_WAIT) {
+            key(&mut game, if rng.bool() { Key::Left } else { Key::Right });
+            key(&mut game, Key::Fire);
+        }
+        if game.phase == Phase::Playing {
+            game.field.lives = game.field.lives.max(3);
+        }
+        let held = hunter_keys(&game);
+        game.step(held);
+        frame(&mut game, &mut music);
+        let cue = game.music();
+        let before = (music.playing(), music.tempo(), music.position());
+        let seconds = (4 + rng.u32(..40)) as f32 / 1000.0;
+        let frame_samples = f64::from(seconds) * rate;
+        music.advance(seconds);
+        let after = (music.playing(), music.tempo(), music.position());
+        let (Some((song, _)), Some(from), Some(p0)) = before else {
+            waited = 0.0;
+            continue;
+        };
+        let (Some((now_song, _)), Some(to), Some(p1)) = after else {
+            waited = 0.0;
+            continue;
+        };
+        if now_song != song {
+            waited = 0.0;
+            continue;
+        }
+        if p1 != p0 {
+            waited += frame_samples;
+        }
+        if to != from {
+            let (old, new) = (bar_of(song, from), bar_of(song, to));
+            let line = (p0 / old).floor() + 1.0;
+            assert!(p0 + frame_samples >= line * old, "{}", at("off a bar line"));
+            let past = p1 - (p1 / new).floor() * new;
+            assert!(past <= frame_samples + 1e-6, "{}", at("landed mid-bar"));
+            let bars = skyfire_tracks()
+                .iter()
+                .find(|t| t.name == song)
+                .map(|t| t.variants[0].stems[0].len() as f64 / t.variants[0].bar as f64)
+                .unwrap();
+            assert_eq!(
+                (p1 / new).floor(),
+                line % bars,
+                "{}",
+                at("not the same bar")
+            );
+            assert_eq!(Some(to), cue.song.map(|_| cue.tempo), "{}", at("not cued"));
+            clocked.switches += 1;
+            clocked.rises += u32::from(to > from);
+            clocked.to_step[usize::from(to)] += 1;
+            clocked.past_line = clocked.past_line.max(past);
+            clocked.waits += 1;
+            clocked.wait_seconds += waited / rate;
+            clocked.longest_wait_bars = clocked.longest_wait_bars.max(waited / old);
+        }
+        if Some(to) == cue.song.map(|_| cue.tempo) {
+            waited = 0.0;
+        } else {
+            assert!(
+                waited <= bar_of(song, from) + frame_samples,
+                "{}",
+                at("a cued step not heard within a bar")
+            );
+        }
+    }
+    clocked
+}
+
+#[test]
+fn the_music_switches_tempo_on_bar_lines_in_play() {
+    // Into lap 2's bosses: the stage climbs and falls back after losses,
+    // and bosses switch to their final step, every switch on a bar line.
+    let clocked = clocked_session(2, 40_000);
+    assert!(clocked.laps >= 2, "{clocked:?}");
+    assert!(
+        clocked.rises > 0 && clocked.switches > clocked.rises,
+        "{clocked:?}"
+    );
+    assert!(clocked.to_step[TEMPO_FINAL as usize] > 0, "{clocked:?}");
+    assert!(clocked.longest_wait_bars <= 1.0, "{clocked:?}");
+}

@@ -476,6 +476,15 @@ impl Music {
             .map(|p| self.tracks[p.track].variants[p.variant].tempo)
     }
 
+    /// Where the loop is, in samples into the variant it plays (its bar
+    /// lines are multiples of that variant's `bar`), if a loop plays.
+    pub fn position(&self) -> Option<f64> {
+        self.players
+            .iter()
+            .find(|p| p.role == Role::Loop)
+            .map(|p| p.position)
+    }
+
     /// The loop to play and its level (clamped to the track's levels);
     /// `None` fades to silence. Call every frame: only a change acts.
     pub fn want(&mut self, song: Option<&str>, level: u8) {
@@ -589,8 +598,9 @@ impl Music {
 
     /// Moves the music on by `seconds` of the platform's audio clock:
     /// positions, bar-line level and tempo changes, fades, the end of
-    /// jingles.
-    pub(crate) fn advance(&mut self, seconds: f32) {
+    /// jingles. [`music_plugin`] calls it every frame; a game's tests can
+    /// call it to follow the music without a platform.
+    pub fn advance(&mut self, seconds: f32) {
         let seconds = seconds.max(0.0);
         if self.muted {
             // A muted jingle is not worth hearing later.

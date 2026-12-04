@@ -375,6 +375,7 @@ fn set_tempo_picks_the_highest_label_at_or_under_it() {
 fn no_loop_has_no_tempo() {
     let mut music = music();
     assert_eq!(music.tempo(), None);
+    assert_eq!(music.position(), None);
     music.set_tempo(3);
     assert_eq!(music.tempo(), None);
     music.jingle("clear");
@@ -408,6 +409,7 @@ fn a_tempo_change_lands_on_the_next_bar_keeping_the_bar_index() {
         "{} {expected}",
         exact(&music)
     );
+    assert_eq!(music.position(), Some(exact(&music)), "the public position");
     assert_eq!(the_loop(&music).0, id, "the same loop goes on");
     assert_eq!(music.playing(), Some(("pulse", 1)));
     // It goes on at the new tempo and loops at the new length (1.6 s).

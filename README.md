@@ -239,9 +239,12 @@ https://torresnelson.github.io/rustgame/
   the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
   million...; one earned with four in hand pays 20 000), and the pause
   box and game over say when the next comes,
-  with sound and chip music (a title theme, a stage loop that steps up
-  with the danger, a boss theme and jingles, muted with the sound, plan:
-  `plans/claude/music-engine.md`); all art drawn in code in an NES-like palette (plans:
+  with sound and minimal, deep chip music (a slow title, a bass-heavy
+  stage loop that gets faster with the danger, 100 to 150 BPM and 163.6
+  from lap 3, switching on bar lines and easing back after a lost ship,
+  a boss theme up to 180 BPM in its final stretch, and jingles, muted
+  with the sound; plans: `plans/claude/music-engine.md`,
+  `plans/claude/skyfire-music-v2.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
