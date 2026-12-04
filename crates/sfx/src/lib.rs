@@ -1,6 +1,6 @@
 //! 8-bit sound effects synthesised in code, so the games ship no audio
 //! files. A sound is a list of [`Note`]s played one after another, each a
-//! square, triangle or noise wave sweeping between two pitches and two
+//! square, triangle, saw or noise wave sweeping between two pitches and two
 //! volumes, as on the NES. [`render`] turns them into mono samples and
 //! [`wav_bytes`] into a WAV file. [`music`] renders songs: several voices
 //! on a tracker grid, mixed into stems.
@@ -13,28 +13,36 @@ pub const SAMPLE_RATE: u32 = 22_050;
 /// without a click.
 const FADE_SECONDS: f32 = 0.004;
 
+/// An oscillator's shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wave {
     /// High for `duty` of each cycle (0.125, 0.25 or 0.5 on the NES).
-    Square {
-        duty: f32,
-    },
+    Square { duty: f32 },
+    /// The NES triangle: soft and round, a bass or a chime.
     Triangle,
     /// NES-style pseudo-random noise, clocked at the note's pitch.
     Noise,
+    /// A rising ramp (the C64 SID's saw): every harmonic, the bright,
+    /// buzzy base of acid bass lines and leads.
+    Saw,
 }
 
+/// One sound of an effect: a wave sweeping in pitch and volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Note {
+    /// The oscillator.
     pub wave: Wave,
     /// Pitch at the start and the end, in Hz (swept smoothly).
     pub hz: (f32, f32),
+    /// How long the note lasts.
     pub seconds: f32,
     /// Volume at the start and the end, 0 to 1.
     pub volume: (f32, f32),
 }
 
 impl Note {
+    /// A note of `wave` from `hz.0` to `hz.1` over `seconds`, its volume
+    /// moving from `volume.0` to `volume.1`.
     pub const fn new(wave: Wave, hz: (f32, f32), seconds: f32, volume: (f32, f32)) -> Self {
         Self {
             wave,
@@ -94,6 +102,7 @@ pub fn render(notes: &[Note]) -> Vec<f32> {
                     }
                 }
                 Wave::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
+                Wave::Saw => 2.0 * phase - 1.0,
                 Wave::Noise => {
                     if wrapped {
                         noise.step();
@@ -201,6 +210,17 @@ pub fn loudness_range(samples: &[f32]) -> f32 {
 /// The largest absolute sample: how close `samples` come to clipping.
 pub fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+/// The level to scale `samples` by (as [`music::Song::scaled`] scales a
+/// song's gains) so that their [`peak`] lands on `target`: the headroom
+/// rule by measurement, for mixes whose echoes and resonance make the
+/// sum of gains a loose bound. 1 for silence.
+pub fn peak_level(samples: &[f32], target: f32) -> f32 {
+    match peak(samples) {
+        0.0 => 1.0,
+        top => target / top,
+    }
 }
 
 /// Zero crossings per second at [`SAMPLE_RATE`]: a rough measure of

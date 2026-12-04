@@ -534,3 +534,438 @@ fn loudness_range_allows_space_but_not_holes() {
     // Shorter than one window: no range.
     assert_eq!(loudness_range(&sine(220.0, 0.1)), 0.0);
 }
+
+// ---------------------------------------------------------------------
+// The techno desk: saw, pulse-width modulation, the resonant filter,
+// glides, filter sweeps, the wrapped echo and the pump.
+
+const SAW: Instrument = Instrument::new(Wave::Saw);
+
+/// `filter` on a saw.
+const fn sawf(filter: Filter) -> Instrument {
+    Instrument {
+        filter: Some(filter),
+        ..SAW
+    }
+}
+
+/// How bright `samples` are: the share above `hz`, in dB.
+fn share(samples: &[f32], hz: f32) -> f32 {
+    db(band_rms(samples, hz) / rms(samples))
+}
+
+/// The samples of frames `from..to`.
+fn frames(samples: &[f32], from: u64, to: u64) -> &[f32] {
+    &samples[frame_start(from)..frame_start(to)]
+}
+
+/// The smallest absolute sample.
+fn min_abs(samples: &[f32]) -> f32 {
+    samples.iter().fold(f32::MAX, |m, s| m.min(s.abs()))
+}
+
+#[test]
+fn an_empty_desk_renders_what_render_stems_did() {
+    // The new instrument fields default to off, and a desk with only
+    // default voices takes the old path: the same bits.
+    let fx = effects_song(6);
+    let plain = render_stems(&fx);
+    assert_eq!(render_mix(&fx, &Mix::default()), plain);
+    let desk = Mix {
+        voices: vec![VoiceMix::default(); 3],
+        pump: None,
+    };
+    assert_eq!(render_mix(&fx, &desk), plain);
+    let new = Instrument::new(Wave::Triangle);
+    assert_eq!((new.filter, new.glide, new.pwm.depth), (None, 0, 0.0));
+}
+
+#[test]
+fn pulse_width_modulation_moves_the_duty() {
+    // Duty 0.5 +- 0.35 every 60 frames: 0.85 a quarter of the way in,
+    // 0.15 at three quarters; the share of high samples follows.
+    let pwm = Instrument {
+        pwm: Vibrato {
+            delay: 0,
+            depth: 0.35,
+            period: 60,
+        },
+        ..Instrument::new(Wave::Square { duty: 0.5 })
+    };
+    let held = solo(pwm, HELD);
+    let high = |from, to| {
+        let part = frames(&held, from, to);
+        part.iter().filter(|&&s| s > 0.0).count() as f32 / part.len() as f32
+    };
+    let (wide, thin) = (high(12, 18), high(42, 48));
+    assert!(wide > 0.75 && thin < 0.25, "{wide} {thin}");
+    // A thin duty is quieter, as on the chips; it never goes silent.
+    assert!(rms(frames(&held, 42, 48)) > 0.1);
+}
+
+#[test]
+fn a_low_pass_darkens_and_its_envelope_opens_then_closes() {
+    const WOW: [f32; 4] = [4_000.0, 2_000.0, 900.0, 300.0];
+    let open = solo(SAW, HELD);
+    let closed = solo(sawf(Filter::low(&[300.0])), HELD);
+    let wow = solo(sawf(Filter::low(&WOW)), HELD);
+    let (o, c) = (share(&open, 1_500.0), share(&closed, 1_500.0));
+    assert!(o - c > 20.0, "open {o:.1} dB, closed {c:.1} dB");
+    // The first frames are bright, the rest as dark as the closed one.
+    let (start, rest) = (frames(&wow, 0, 2), frames(&wow, 20, 120));
+    let (s, r) = (share(start, 1_500.0), share(rest, 1_500.0));
+    assert!(s - r > 12.0, "start {s:.1} dB, rest {r:.1} dB");
+    assert!((r - share(frames(&closed, 20, 120), 1_500.0)).abs() < 1.0);
+}
+
+#[test]
+fn resonance_rings_at_the_cutoff_and_never_passes_one() {
+    let flat = Filter::low(&[800.0]);
+    let ringing = Filter {
+        resonance: 0.9,
+        ..flat
+    };
+    let a = solo(sawf(flat), HELD);
+    let b = solo(sawf(ringing), HELD);
+    // More energy around and above the cutoff.
+    let more = db(band_rms(&b, 600.0) / band_rms(&a, 600.0));
+    assert!(more > 6.0, "{more:.1} dB");
+    for resonance in [0.9, 0.98, 1.5] {
+        let f = Filter {
+            resonance,
+            ..Filter::low(&[150.0, 3_000.0, 200.0])
+        };
+        let x = solo(sawf(f), HELD);
+        assert!(peak(&x) < 1.0, "resonance {resonance}: {}", peak(&x));
+    }
+}
+
+#[test]
+fn key_tracking_moves_the_cutoff_with_the_pitch() {
+    // The share above the 4th harmonic: alike two octaves apart with
+    // full tracking, far apart without.
+    let brightness = |track: f32, note: &str, hz: f32| {
+        let f = Filter {
+            track,
+            ..Filter::low(&[600.0])
+        };
+        let text = format!("{note} . . . . . . . . . . . . . . .");
+        share(&solo(sawf(f), &text), 4.0 * hz)
+    };
+    let (c3, c5) = (midi_hz(48.0), midi_hz(72.0));
+    let tracked = brightness(1.0, "C3", c3) - brightness(1.0, "C5", c5);
+    let fixed = brightness(0.0, "C3", c3) - brightness(0.0, "C5", c5);
+    assert!(tracked.abs() < 2.0, "tracked {tracked:.1} dB");
+    assert!(fixed > 10.0, "fixed {fixed:.1} dB");
+}
+
+#[test]
+fn band_and_high_pass_keep_their_bands() {
+    let with = |pass, hz: &'static [f32]| {
+        let f = Filter {
+            pass,
+            ..Filter::low(hz)
+        };
+        solo(sawf(f), "A2 . . . . . . . . . . . . . . .")
+    };
+    let high = with(Pass::High, &[2_000.0]);
+    let band = with(Pass::Band, &[1_000.0]);
+    let low = with(Pass::Low, &[300.0]);
+    assert!(share(&high, 1_000.0) > -1.0, "{}", share(&high, 1_000.0));
+    assert!(share(&low, 1_000.0) < -20.0, "{}", share(&low, 1_000.0));
+    // Band: little of the 110 Hz fundamental, little far above.
+    assert!(share(&band, 300.0) > -2.0, "{}", share(&band, 300.0));
+    assert!(share(&band, 4_000.0) < -10.0, "{}", share(&band, 4_000.0));
+}
+
+#[test]
+fn a_glide_ties_two_notes_and_slides_between_them() {
+    const FALL: [f32; 3] = [1.0, 0.6, 0.4];
+    let plain = Instrument {
+        envelope: &FALL,
+        ..Instrument::new(Wave::Square { duty: 0.5 })
+    };
+    let tie = Instrument { glide: 12, ..plain };
+    let rows = |text: &str| {
+        let rows = parse(text);
+        render(&Song {
+            groove: vec![6],
+            rows_per_beat: 4,
+            rows: rows.len(),
+            voices: vec![Voice {
+                instruments: vec![plain, tie],
+                rows,
+                gain: 1.0,
+                stem: 0,
+            }],
+            seed: 1,
+        })
+    };
+    let tied = rows("A3 . . . A4:1 . . . . . . . . . . .");
+    let struck = rows("A3 . . . A4 . . . . . . . . . . .");
+    // Row 4 starts at frame 24. Restruck, the notes fade out and in and
+    // the envelope restarts at 1; tied, neither.
+    let at = frame_start(24);
+    let dip = |x: &[f32]| {
+        let part = &x[at - 300..at + 300];
+        peak(part) - min_abs(part)
+    };
+    assert!(dip(&tied) < 0.01, "{}", dip(&tied));
+    assert!(dip(&struck) > 0.3, "{}", dip(&struck));
+    assert!(peak(frames(&tied, 26, 30)) < 0.45);
+    assert!(peak(frames(&struck, 24, 26)) > 0.95);
+    // The pitch moves from 220 towards 440 Hz over 12 frames, then holds.
+    let hz = |x: &[f32]| crossings(x) as f32 / 2.0 / (x.len() as f32 / SAMPLE_RATE as f32);
+    let early = hz(frames(&tied, 24, 27));
+    let late = hz(frames(&tied, 40, 90));
+    assert!(early < 300.0, "early {early}");
+    assert!((late - 440.0).abs() < 8.0, "late {late}");
+    // After an `Off` there is nothing to tie: it strikes.
+    let fresh = rows("A3 . . - A4:1 . . . . . . . . . . .");
+    assert!(peak(frames(&fresh, 24, 26)) > 0.95);
+}
+
+/// One voice at `gain` through `desk`, 6 frames a row.
+fn desk_solo(instrument: Instrument, text: &str, gain: f32, desk: VoiceMix) -> Vec<f32> {
+    let rows = parse(text);
+    let song = Song {
+        groove: vec![6],
+        rows_per_beat: 4,
+        rows: rows.len(),
+        voices: vec![Voice {
+            instruments: vec![instrument],
+            rows,
+            gain,
+            stem: 0,
+        }],
+        seed: 1,
+    };
+    let mix = Mix {
+        voices: vec![desk],
+        pump: None,
+    };
+    render_mixed(&song, &mix)
+}
+
+#[test]
+fn a_sweep_opens_the_filter_over_the_song() {
+    let opening = VoiceMix {
+        sweep: vec![(0, 1.0), (32, 8.0)],
+        ..VoiceMix::default()
+    };
+    let swept = desk_solo(sawf(Filter::low(&[400.0])), HELD, 1.0, opening.clone());
+    let quarter = swept.len() / 4;
+    let (first, last) = (&swept[..quarter], &swept[3 * quarter..]);
+    let opened = share(last, 1_500.0) - share(first, 1_500.0);
+    assert!(opened > 10.0, "{opened:.1} dB");
+    // A sweep moves filters only.
+    assert_eq!(desk_solo(SAW, HELD, 1.0, opening), solo(SAW, HELD));
+}
+
+/// Deterministic noise in -0.5 to 0.5.
+fn noise_buffer(len: usize) -> Vec<f32> {
+    let mut lfsr = Lfsr(0x1234);
+    (0..len)
+        .map(|_| {
+            for _ in 0..7 {
+                lfsr.step();
+            }
+            f32::from(lfsr.0 & 0xFF) / 255.0 - 0.5
+        })
+        .collect()
+}
+
+#[test]
+fn an_echo_repeats_at_its_delay_and_fades_by_its_feedback() {
+    // One click, then silence: repeats at 1 000, 2 000 and 3 000 samples.
+    let mut x = vec![0.0f32; 40_000];
+    x[0] = 1.0;
+    let e = Echo {
+        beats: 1.0,
+        feedback: 0.5,
+        mix: 0.4,
+    };
+    echo(&mut x, 1_000, e);
+    // The 40th repeat wraps round onto the click, far too quiet to count.
+    assert!((x[0] - 1.0).abs() < 1e-6, "{}", x[0]);
+    for (k, level) in [(1, 0.4), (2, 0.2), (3, 0.1)] {
+        assert!((x[k * 1_000] - level).abs() < 1e-6, "{k}: {}", x[k * 1_000]);
+    }
+    assert!((e.headroom() - 1.8).abs() < 1e-6);
+}
+
+#[test]
+fn the_echo_wraps_so_the_loop_is_already_steady() {
+    // The echo of a loop equals the middle lap of the same loop echoed
+    // three times over: the seam is continuous and bar 1 hears the tail
+    // of the last bar.
+    let dry = noise_buffer(9_000);
+    let e = Echo {
+        beats: 0.75,
+        feedback: 0.6,
+        mix: 0.5,
+    };
+    let mut once = dry.clone();
+    echo(&mut once, 2_500, e);
+    let mut thrice: Vec<f32> = dry.iter().chain(&dry).chain(&dry).copied().collect();
+    echo(&mut thrice, 2_500, e);
+    let worst = once
+        .iter()
+        .zip(&thrice[9_000..18_000])
+        .fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(worst < 1e-5, "{worst}");
+    // In a song: a note in the last beat echoes over the first.
+    let echoed = VoiceMix {
+        echo: Some(Echo {
+            beats: 1.0,
+            feedback: 0.3,
+            mix: 0.5,
+        }),
+        ..VoiceMix::default()
+    };
+    let bar = "- - - - - - - - - - - - E5 . - -";
+    let x = desk_solo(PULSE, bar, 0.5, echoed);
+    assert!(peak(frames(&x, 0, 12)) > 0.1, "{}", peak(frames(&x, 0, 12)));
+    assert_eq!(peak(frames(&solo(PULSE, bar), 0, 12)), 0.0);
+}
+
+#[test]
+#[should_panic(expected = "the voice gains sum to")]
+fn an_echo_counts_in_the_headroom() {
+    // 0.6 with an echo that can double it is 1.2: refused.
+    let loud = VoiceMix {
+        echo: Some(Echo {
+            beats: 0.75,
+            feedback: 0.5,
+            mix: 0.5,
+        }),
+        ..VoiceMix::default()
+    };
+    desk_solo(PULSE, HELD, 0.6, loud);
+}
+
+#[test]
+fn the_pump_dips_the_pumped_voices_at_every_kick() {
+    // Voice 0: kicks (instrument 0) on the beats and a bass (1) on the
+    // off-beats; voice 1: a held pad, pumped, in its own stem.
+    let kick = Instrument {
+        envelope: &[1.0, 0.5, 0.0],
+        ..Instrument::new(Wave::Triangle)
+    };
+    let song = Song {
+        groove: vec![6],
+        rows_per_beat: 4,
+        rows: 16,
+        voices: vec![
+            Voice {
+                instruments: vec![kick, BASS],
+                rows: parse("E2 - E3:1 - E2 - E3:1 - E2 - E3:1 - E2 - E3:1 -"),
+                gain: 0.5,
+                stem: 0,
+            },
+            voice(PULSE, "A4 . . . . . . . . . . . . . . .", 0.5, 1),
+        ],
+        seed: 1,
+    };
+    let mix = Mix {
+        voices: vec![
+            VoiceMix::default(),
+            VoiceMix {
+                pump: 0.8,
+                ..VoiceMix::default()
+            },
+        ],
+        pump: Some(Pump {
+            voice: 0,
+            instrument: 0,
+            frames: 10,
+        }),
+    };
+    let stems = render_mix(&song, &mix);
+    let plain = render_stems(&song);
+    assert_eq!(stems[0], plain[0], "the key voice itself is not pumped");
+    let pad = &stems[1];
+    // Rows are 6 frames: beat 2 is frame 24, its kick at row 4. Dipped
+    // right after the kick, back by frame 34.
+    let dip = rms(frames(pad, 24, 25));
+    let back = rms(frames(pad, 35, 47));
+    assert!(db(back / dip) > 9.0, "{:.1} dB", db(back / dip));
+    assert_eq!(frames(pad, 35, 47), frames(&plain[1], 35, 47));
+    // The bass on the off-beat (row 2, frame 12, instrument 1) does not
+    // pump.
+    assert!(peak(frames(pad, 12, 15)) > 0.49);
+}
+
+#[test]
+fn a_swept_cutoff_is_held_under_nyquist() {
+    // A high accent cutoff, full key tracking up an octave and more, and
+    // a sweep of 3.2 times 1.9 multiply far past Nyquist: the filter is
+    // tuned at `MAX_CUTOFF_HZ`, exactly as if asked for that.
+    const HIGH: [f32; 2] = [3_000.0, 9_000.0];
+    let f = |cutoff: &'static [f32], track: f32| Filter {
+        pass: Pass::Low,
+        cutoff,
+        track,
+        resonance: 0.9,
+    };
+    let flung = VoiceMix {
+        sweep: vec![(0, 3.2 * 1.9)],
+        ..VoiceMix::default()
+    };
+    let text = "C7 . . . . . . . . . . . . . . .";
+    let over = desk_solo(sawf(f(&HIGH, 1.0)), text, 0.5, flung);
+    let at = desk_solo(
+        sawf(f(&[MAX_CUTOFF_HZ], 0.0)),
+        text,
+        0.5,
+        VoiceMix::default(),
+    );
+    assert!(over.iter().all(|s| s.is_finite()));
+    assert!(peak(&over) < 0.5, "{}", peak(&over));
+    // Frame 0 already asks 3 kHz times 4 times 6.08: over the clamp.
+    assert_eq!(over, at);
+    assert!(MAX_CUTOFF_HZ < SAMPLE_RATE as f32 / 2.0);
+}
+
+#[test]
+fn songs_and_desks_cross_threads() {
+    // A game can render its music on another thread or keep it in a
+    // shared resource.
+    fn shareable<T: Send + Sync + Clone + std::fmt::Debug + PartialEq>() {}
+    shareable::<Song>();
+    shareable::<Mix>();
+    shareable::<VoiceMix>();
+    shareable::<Echo>();
+    shareable::<Pump>();
+    shareable::<Filter>();
+    shareable::<Pass>();
+}
+
+#[test]
+fn a_scaled_song_peaks_where_its_measured_level_puts_it() {
+    // Echo and resonance make the gain sum a loose bound; the level is
+    // set from the measured peak instead, and the render follows it.
+    let mut fx = effects_song(6);
+    fx.voices[0].instruments[0].filter = Some(Filter {
+        resonance: 0.9,
+        ..Filter::low(&[2_000.0, 900.0])
+    });
+    let mix = Mix {
+        voices: vec![VoiceMix {
+            echo: Some(Echo {
+                beats: 0.75,
+                feedback: 0.5,
+                mix: 0.4,
+            }),
+            pump: 0.0,
+            sweep: vec![(0, 1.0), (31, 2.0)],
+        }],
+        pump: None,
+    };
+    let fx = fx.scaled(0.5);
+    let raw = render_mixed(&fx, &mix);
+    let level = crate::peak_level(&raw, 0.35);
+    let leveled = render_mixed(&fx.clone().scaled(level), &mix);
+    assert!((peak(&leveled) - 0.35).abs() < 1e-4, "{}", peak(&leveled));
+    assert_eq!(crate::peak_level(&[0.0; 4], 0.35), 1.0);
+}
