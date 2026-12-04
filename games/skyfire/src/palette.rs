@@ -4,8 +4,9 @@
 //! has a tile palette of two such sub-palettes ([`Tiles`]). Everything is
 //! lit from the top left.
 
-use sandbox_ui::pixel::Logo;
+use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
+use sandbox_ui::pixel::{Dither, Logo};
 use skyfire_core::{BossKind, Elite, Node, SECOND_FORM_LAP, Theme};
 
 pub use sandbox_ui::pixel::Palette;
@@ -201,3 +202,52 @@ pub const LOGO: Logo = Logo {
     outline: MAROON,
     shadow: BLACK,
 };
+
+/// The sky's mood, which warms with the live danger: the nebula's core
+/// and edge, the far stars, and a dithered haze on the field's sides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sky {
+    pub core: Rgb,
+    pub edge: Rgb,
+    pub far: Rgb,
+    pub haze: Option<(Rgb, Dither)>,
+}
+
+/// Calm (danger 0 to 2), tense (3 to 5), hot (6 to 8) and fury (9 and
+/// 10): deep blue, violet, wine, ember.
+pub const SKIES: [Sky; 4] = [
+    Sky {
+        core: MIDNIGHT,
+        edge: DUSK,
+        far: STAR_FAR,
+        haze: None,
+    },
+    Sky {
+        core: DEEP_VIOLET,
+        edge: DUSK,
+        far: STAR_FAR,
+        haze: Some((DUSK, Dither::Quarter)),
+    },
+    Sky {
+        core: WINE,
+        edge: DEEP_VIOLET,
+        far: DIM,
+        haze: Some((DEEP_VIOLET, Dither::Quarter)),
+    },
+    Sky {
+        core: EMBER,
+        edge: WINE,
+        far: DIM,
+        haze: Some((WINE, Dither::Half)),
+    },
+];
+
+/// The sky's mood (an index into [`SKIES`]) at danger `d`.
+pub fn mood(d: u32) -> usize {
+    match d {
+        0..=2 => 0,
+        3..=5 => 1,
+        6..=8 => 2,
+        _ => 3,
+    }
+}

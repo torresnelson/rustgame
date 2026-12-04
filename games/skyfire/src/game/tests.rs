@@ -1579,6 +1579,35 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        // The sky at danger 0, 4, 7 and 10, a busy field over it, and a
+        // boss at the top.
+        for (d, lap, stage) in [(0, 1, 1), (4, 1, 5), (7, 2, 2), (10, 2, 6)] {
+            let mut sky = playing();
+            sky.banner = None;
+            sky.field.lap = lap;
+            sky.field.stage = stage;
+            sky.field.leg = Leg::Waves;
+            assert_eq!(sky.field.difficulty(), d);
+            let mood = palette::mood(d);
+            sky.sky = SkyChange {
+                from: mood,
+                to: mood,
+                at: 0,
+            };
+            busy(&mut sky);
+            sky.travel = 300.0;
+            shot(&sky, &format!("sky-d{d}"));
+            if d == 10 {
+                sky.field.start_boss();
+                let boss = sky.field.boss.as_mut().unwrap();
+                boss.y = skyfire_core::BOSS_Y;
+                sky.field.ship.invulnerable = u32::MAX;
+                for _ in 0..150 {
+                    sky.step(NOTHING);
+                }
+                shot(&sky, "sky-d10-boss");
+            }
+        }
         // A ship earned on a full stock pays points.
         let mut full = playing();
         full.banner = None;
@@ -3100,6 +3129,105 @@ fn the_quick_line_ticks_sit_on_the_field_edges() {
             canvas.get(area.x, y),
             Some(sandbox_ui::pixel::palette::GOLD)
         );
+    }
+}
+
+// The warming sky.
+
+#[test]
+fn the_sky_mood_follows_the_danger() {
+    let moods: Vec<usize> = (0..=10).map(palette::mood).collect();
+    assert_eq!(moods, [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3]);
+    let mut game = playing();
+    game.banner = None;
+    assert_eq!(game.skies().now, palette::SKIES[0]);
+    // The danger jumps to the top: the old sky a third of the fade,
+    // both half dithered the next, then the fury sky.
+    game.field.lap = 2;
+    game.field.stage = 6;
+    assert_eq!(game.field.difficulty(), skyfire_core::DANGER_MAX);
+    game.step(NOTHING);
+    let third = backdrop::SKY_FADE / 3;
+    let mut seen = Vec::new();
+    for _ in 0..backdrop::SKY_FADE {
+        let skies = game.skies();
+        if seen.last() != Some(&skies) {
+            seen.push(skies);
+        }
+        game.step(NOTHING);
+    }
+    let calm = palette::SKIES[0];
+    let fury = palette::SKIES[3];
+    assert_eq!(
+        seen,
+        [
+            backdrop::Skies {
+                now: calm,
+                blend: None
+            },
+            backdrop::Skies {
+                now: calm,
+                blend: Some(fury)
+            },
+            backdrop::Skies {
+                now: fury,
+                blend: None
+            },
+        ]
+    );
+    assert!(third > 0);
+    // The title is always calm.
+    assert_eq!(game_on_ready().skies().now, calm);
+}
+
+#[test]
+fn every_sky_colour_is_master() {
+    for sky in palette::SKIES {
+        let haze = sky.haze.map(|h| h.0);
+        for color in [Some(sky.core), Some(sky.edge), Some(sky.far), haze]
+            .into_iter()
+            .flatten()
+        {
+            assert!(is_master(color), "{color:?}");
+        }
+    }
+}
+
+#[test]
+fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
+    use sandbox_ui::pixel::palette::{BROWN, DUSK, MIDNIGHT, SPACE, luminance};
+    // The mid and light colours of every bullet (revenge fire draws as
+    // a pellet too) and pickup, and the QUICK line's lit colour.
+    let mut fronts = vec![BROWN];
+    for p in [
+        palette::PELLET,
+        palette::MINE,
+        palette::MARKED,
+        palette::ITEM_SPREAD,
+        palette::ITEM_SHIELD,
+        palette::ITEM_BOMB,
+        palette::SCRAP,
+    ] {
+        fronts.extend([p[1], p[2]]);
+    }
+    let gap = |front: Rgb, backs: &[Rgb]| {
+        backs
+            .iter()
+            .map(|&b| (luminance(front) - luminance(b)).abs())
+            .fold(f32::MAX, f32::min)
+    };
+    // Today's calm sky: the space and its nebula.
+    let calm = [SPACE, MIDNIGHT, DUSK];
+    let floor = fronts
+        .iter()
+        .map(|&f| gap(f, &calm))
+        .fold(f32::MAX, f32::min);
+    for sky in palette::SKIES {
+        let mut backs = vec![SPACE, sky.core, sky.edge];
+        backs.extend(sky.haze.map(|h| h.0));
+        for &front in &fronts {
+            assert!(gap(front, &backs) >= floor, "{front:?} on {sky:?}");
+        }
     }
 }
 
