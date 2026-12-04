@@ -688,14 +688,15 @@ impl Game {
             let text = self.next_banners.remove(0);
             self.show(text);
         }
+        // Where the boss is before a bomb or an active can down it.
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
+        let theme = self.field.theme();
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
         }
         if std::mem::take(&mut self.active_queued) {
             self.field.use_active();
         }
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
-        let theme = self.field.theme();
         let x = self.field.ship.x;
         let event = self.field.step(self.held(keys));
         let dx = self.field.ship.x - x;

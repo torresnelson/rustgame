@@ -253,3 +253,31 @@ fn write_the_music() {
         }
     }
 }
+
+#[test]
+fn the_music_renders_the_same_every_time_and_finite() {
+    // Rendered at start-up on every device: the same samples each time,
+    // none of them NaN or infinite.
+    let (a, b) = (tracks(), tracks());
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!(x == y, "{} renders differently", x.name);
+        for stem in &x.stems {
+            assert!(stem.iter().all(|s| s.is_finite()), "{}", x.name);
+        }
+    }
+}
+
+#[test]
+fn the_over_jingle_fits_before_the_title_comes_back() {
+    // The title is cued `OVER_JINGLE_STEPS` after the game over: the
+    // jingle ends by then (else the title waits on it) and leaves at
+    // most a breath of silence.
+    let over = tracks().into_iter().find(|t| t.name == "over").unwrap();
+    let seconds = over.stems[0].len() as f32 / rate();
+    let cue = crate::game::OVER_JINGLE_STEPS as f32 / 60.0;
+    assert!(
+        seconds <= cue && seconds >= cue - 1.0,
+        "{seconds} s for {cue} s"
+    );
+}

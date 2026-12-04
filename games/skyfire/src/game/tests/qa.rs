@@ -540,3 +540,316 @@ fn a_long_chain_count_is_never_hidden_by_its_gauge() {
         }
     }
 }
+
+// Round two (skyfire-qa2): the music's cues through whole sessions.
+
+/// Keys that fly `game` towards `to`, firing if `fire`.
+fn steer(game: &Game, to: (f32, f32), fire: bool) -> Held {
+    let (x, y) = game.field.ship.pos();
+    Held {
+        left: to.0 < x - 2.0,
+        right: to.0 > x + 2.0,
+        up: to.1 < y - 2.0,
+        down: to.1 > y + 2.0,
+        fire,
+        target: None,
+    }
+}
+
+/// A hunter on keys: under the lowest enemy (or the boss) high up, fire
+/// held; to the nearest pod it can pay for in a salvage or a dock (or
+/// the dock's exit); the cursor card on the route.
+fn hunter_keys(game: &Game) -> Held {
+    let field = &game.field;
+    let ship = field.ship.pos();
+    match field.leg {
+        Leg::Salvage | Leg::Dock(_) => {
+            let pod = field
+                .pedestals
+                .iter()
+                .filter(|p| p.stopped() && p.armed && p.price <= field.scrap)
+                .map(|p| (p.x, p.y))
+                .next();
+            let exit = matches!(field.leg, Leg::Dock(_)).then_some(skyfire_core::EXIT);
+            match pod.or(exit) {
+                Some(to) => steer(game, to, false),
+                None => NOTHING,
+            }
+        }
+        _ => {
+            let x = field
+                .enemies
+                .iter()
+                .filter(|e| e.on_screen() && e.y < ship.1)
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .map(|e| e.x)
+                .or(field.boss.map(|b| b.x))
+                .unwrap_or(skyfire_core::WIDTH / 2.0);
+            steer(game, (x, skyfire_core::PLAYER_TOP + 40.0), true)
+        }
+    }
+}
+
+/// What the music must cue in `game`'s state (the rules of
+/// [`Game::music`], restated).
+fn expected_cue(game: &Game) -> MusicCue {
+    let paused = game.phase == Phase::Paused;
+    let (song, level) = match game.phase {
+        Phase::Ready => (Some(SONG_TITLE), 1),
+        Phase::Over if game.steps < game.over_step + OVER_JINGLE_STEPS => (None, 1),
+        Phase::Over => (Some(SONG_TITLE), 1),
+        Phase::Playing | Phase::Paused => match game.field.leg {
+            Leg::Waves => (
+                Some(SONG_STAGE),
+                stage_level(game.field.danger_peak(), game.field.lap),
+            ),
+            Leg::Boss => (Some(SONG_BOSS), 1),
+            Leg::Dock(_) => (Some(SONG_TITLE), 1),
+            _ => (None, 1),
+        },
+    };
+    MusicCue {
+        song,
+        level,
+        paused,
+    }
+}
+
+/// What a music session saw.
+#[derive(Debug, Default)]
+struct Heard {
+    steps: u32,
+    runs: u32,
+    laps: u32,
+    jingles: Vec<&'static str>,
+    levels: [u32; 4],
+    boss_cues: u32,
+    mutes: u32,
+    pauses: u32,
+    clears: u32,
+}
+
+/// A session of `steps` steps with a hunter on keys (ships topped up
+/// when `keep`), muting, pausing, bombing and losing focus now and then,
+/// through game over and restarts, with every frame cued to a real
+/// `Music`. Checks every step: the cue follows its rules, the stage
+/// never drops a level within a sector, each jingle comes only with its
+/// event (the game over one last), the music plays what is cued and is
+/// muted with the sound.
+fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
+    let layout = landscape();
+    let mut game = Game::new(false, seed, 20_000);
+    let mut music = skyfire_music();
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut heard = Heard::default();
+    let mut paused_for = 0;
+    let mut cleared_before = false;
+    key(&mut game, Key::Start);
+    heard.runs = 1;
+    for step in 0..steps {
+        let at = |what: &str| format!("seed {seed} step {step}: {what}");
+        if rng.u32(..700) == 0 {
+            key(&mut game, Key::Sound);
+            heard.mutes += 1;
+        }
+        if game.phase == Phase::Playing && rng.u32(..1_500) == 0 {
+            if rng.bool() {
+                key(&mut game, Key::Pause);
+            } else {
+                game.focus_lost();
+            }
+            paused_for = rng.u32(..300);
+            heard.pauses += 1;
+        }
+        if game.phase == Phase::Paused {
+            if paused_for == 0 {
+                key(&mut game, Key::Pause);
+            }
+            paused_for = paused_for.saturating_sub(1);
+        }
+        if game.phase == Phase::Playing && rng.u32(..900) == 0 {
+            key(&mut game, Key::Bomb);
+        }
+        if matches!(game.field.leg, Leg::Route(shown) if shown >= ROUTE_WAIT) {
+            key(&mut game, if rng.bool() { Key::Left } else { Key::Right });
+            key(&mut game, Key::Fire);
+        }
+        if keep && game.phase == Phase::Playing {
+            game.field.lives = game.field.lives.max(3);
+        }
+        let before = expected_cue(&game);
+        let (stage, lap, leg) = (game.field.stage, game.field.lap, game.field.leg);
+        let (phase, was_best) = (game.phase, game.new_best);
+        let held = hunter_keys(&game);
+        game.step(held);
+        let cue = game.music();
+        assert_eq!(cue, expected_cue(&game), "{}", at("cue"));
+        // Within a sector's waves the stage never drops a level.
+        let same = game.field.stage == stage && game.field.lap == lap;
+        if same && leg == Leg::Waves && game.field.leg == Leg::Waves && game.phase == phase {
+            assert!(cue.level >= before.level, "{}", at("the stage dropped"));
+        }
+        if cue.song == Some(SONG_STAGE) {
+            heard.levels[usize::from(cue.level)] += 1;
+        }
+        heard.boss_cues += u32::from(cue.song == Some(SONG_BOSS));
+        // Each jingle only with its event; the game over one last.
+        let jingles = game.jingles.clone();
+        for (i, &jingle) in jingles.iter().enumerate() {
+            let ok = match jingle {
+                JINGLE_OVER => phase == Phase::Playing && game.phase == Phase::Over,
+                JINGLE_CLEAR => game.field.cleared() && !game.field.is_final(),
+                JINGLE_VICTORY => {
+                    matches!(game.field.leg, Leg::Victory(_)) && !matches!(leg, Leg::Victory(_))
+                }
+                JINGLE_BEST => game.new_best && !was_best,
+                _ => false,
+            };
+            assert!(ok, "{}", at(&format!("{jingle} out of place {jingles:?}")));
+            if jingle == JINGLE_OVER {
+                assert_eq!(i, jingles.len() - 1, "{}", at("over is not last"));
+            }
+        }
+        if game.phase == Phase::Over && phase == Phase::Playing {
+            assert!(jingles.contains(&JINGLE_OVER), "{}", at("no over jingle"));
+        }
+        // A boss that fell this step shows its tally, even on the step a
+        // ship (or the last ship) is lost (QA O1).
+        // (The flag stays up through the hit-stop after the fall.)
+        let fell = game.field.cleared() && !cleared_before;
+        cleared_before = game.field.cleared();
+        if fell && phase == Phase::Playing {
+            assert_eq!(
+                game.tally.map(|t| t.1),
+                Some(game.steps),
+                "{}",
+                at("a clear with no tally")
+            );
+            heard.clears += 1;
+        }
+        heard.jingles.extend(jingles.iter().copied());
+        let sound_on = game.sound_on;
+        frame(&mut game, &mut music);
+        assert_eq!(music.muted, !sound_on, "{}", at("mute"));
+        assert_eq!(
+            music.playing(),
+            cue.song.map(|song| (song, cue.level)),
+            "{}",
+            at("music plays what is cued")
+        );
+        if !jingles.is_empty() && sound_on {
+            assert_eq!(
+                music.jingle_playing(),
+                jingles.last().copied(),
+                "{}",
+                at("jingle")
+            );
+        }
+        // Tap to fly again once the game over takes taps.
+        if game.phase == Phase::Over && game.steps >= game.over_step + RESTART_STEPS + 200 {
+            press(&mut game, &layout, FINGER, center(layout.field_rect()));
+            assert_eq!(game.phase, Phase::Playing, "{}", at("no restart"));
+            heard.runs += 1;
+        }
+        heard.laps = heard.laps.max(game.field.lap);
+        heard.steps = step + 1;
+    }
+    heard
+}
+
+#[test]
+fn the_music_follows_whole_sessions() {
+    // A few seconds in a debug build: a run to its game over and a
+    // restart, and a run with ships topped up into lap 2's bosses.
+    let heard = music_session(1, 12_000, false);
+    assert!(heard.runs >= 2, "{heard:?}");
+    assert!(heard.jingles.contains(&JINGLE_OVER), "{heard:?}");
+    let heard = music_session(2, 40_000, true);
+    assert!(heard.laps >= 2, "{heard:?}");
+    assert!(heard.jingles.contains(&JINGLE_CLEAR), "{heard:?}");
+    assert!(heard.jingles.contains(&JINGLE_VICTORY), "{heard:?}");
+    assert!(heard.boss_cues > 0 && heard.levels[2] > 0, "{heard:?}");
+}
+
+/// The hunt: `SKYFIRE_QA_SEEDS=40 cargo test -p skyfire --release
+/// qa_music_hunt -- --ignored --nocapture`.
+#[test]
+#[ignore = "a long music session sweep for hunting, run by hand in release"]
+fn qa_music_hunt() {
+    let seeds: u64 = std::env::var("SKYFIRE_QA_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20);
+    for seed in 1..=seeds {
+        let heard = music_session(seed, 120_000, seed % 2 == 0);
+        let count = |name| heard.jingles.iter().filter(|&&j| j == name).count();
+        println!(
+            "seed {seed}: runs {} laps {} levels {:?} boss {} clear {} best {} victory {} over {} mutes {} pauses {}",
+            heard.runs,
+            heard.laps,
+            heard.levels,
+            heard.boss_cues,
+            count(JINGLE_CLEAR),
+            count(JINGLE_BEST),
+            count(JINGLE_VICTORY),
+            count(JINGLE_OVER),
+            heard.mutes,
+            heard.pauses
+        );
+    }
+}
+
+#[test]
+fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
+    // CARRIER II and LANCER II are wider than the room the bar left for
+    // a name: every pixel of the name must show, in both layouts.
+    use sandbox_ui::widgets::{WHITE, label};
+    for layout in [landscape(), portrait()] {
+        for kind in skyfire_core::BossKind::ALL {
+            for lap in [1, 2] {
+                let mut game = playing();
+                game.banner = None;
+                game.field.lap = lap;
+                game.field.stage = 3;
+                game.field.start_boss();
+                let boss = game.field.boss.as_mut().unwrap();
+                boss.kind = kind;
+                boss.y = BOSS_Y;
+                let name = boss.label();
+                let area = layout.field_rect();
+                let at = (area.x + 6, area.y + 4);
+                let mut alone = Canvas::new(layout.size.0, layout.size.1);
+                let rect = label(&mut alone, name, at, WHITE, 1);
+                let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                game.draw(&mut canvas, &layout);
+                let mut hidden = 0;
+                for y in rect.y..rect.y + rect.h {
+                    for x in rect.x..rect.x + rect.w {
+                        let glyph = alone.get(x, y) == Some(WHITE);
+                        hidden += usize::from(glyph && canvas.get(x, y) != Some(WHITE));
+                    }
+                }
+                assert_eq!(hidden, 0, "{name} in {:?}", layout.size);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_boss_downed_by_a_bomb_leaves_its_wreck() {
+    // The bomb goes off at the start of the step, before the game looks
+    // at the boss: the wreck must still fall where the boss was.
+    let mut game = playing();
+    game.field.stage = 3;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = BOSS_Y;
+    boss.hp = 1;
+    let at = (boss.x, boss.y);
+    key(&mut game, Key::Bomb);
+    game.step(NOTHING);
+    assert!(game.field.boss.is_none(), "the bomb downed it");
+    assert!(game.field.cleared());
+    let wreck = game.wreck.expect("no wreck after a bomb kill");
+    assert_eq!((wreck.x, wreck.y), at);
+}
