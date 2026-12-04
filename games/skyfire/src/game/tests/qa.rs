@@ -774,7 +774,8 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         assert!(cue.tempo >= want.tempo, "{}", at("under the step wanted"));
         let id = Some((cue.song, game.field.run_sector()));
         let waves = matches!(cue.song, Some(SONG_STAGE | SONG_STAGE_B));
-        if id != follow.id {
+        let new_loop = id != follow.id;
+        if new_loop {
             // A new loop starts on its own step.
             assert_eq!(cue.tempo, want.tempo, "{}", at("a new loop off its step"));
             follow = Follow {
@@ -883,6 +884,10 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
             "{}",
             at("music plays what is cued")
         );
+        if new_loop {
+            // ... and the music starts it on the variant cued.
+            assert_cued_tempo(&game, &music, &at("a new loop's variant"));
+        }
         if !jingles.is_empty() && sound_on {
             assert_eq!(
                 music.jingle_playing(),

@@ -3419,10 +3419,39 @@ fn the_boss_tempo_never_falls_within_a_fight() {
     assert_eq!(rose, 1);
 }
 
-/// Skyfire's music, rendered once for all the tests.
-fn skyfire_music() -> Music {
+/// Skyfire's tracks, rendered once for all the tests.
+fn skyfire_tracks() -> &'static [Track] {
     static TRACKS: std::sync::OnceLock<Vec<Track>> = std::sync::OnceLock::new();
-    Music::new(TRACKS.get_or_init(crate::music::tracks).clone())
+    TRACKS.get_or_init(crate::music::tracks)
+}
+
+/// Skyfire's music.
+fn skyfire_music() -> Music {
+    Music::new(skyfire_tracks().to_vec())
+}
+
+/// The tempo label a loop of `song` cued at `tempo` plays: the highest
+/// variant label at most `tempo`, else the lowest (`Music::set_tempo`).
+fn variant_for(song: &str, tempo: u8) -> u8 {
+    let track = skyfire_tracks()
+        .iter()
+        .find(|t| t.name == song)
+        .expect("a track for every song");
+    let labels = track.variants.iter().map(|v| v.tempo);
+    labels
+        .clone()
+        .rfind(|&t| t <= tempo)
+        .unwrap_or_else(|| labels.min().expect("a variant"))
+}
+
+/// Asserts that `music` plays `game`'s cued loop at its cued tempo.
+fn assert_cued_tempo(game: &Game, music: &Music, what: &str) {
+    let cue = game.music();
+    assert_eq!(
+        music.tempo(),
+        cue.song.map(|song| variant_for(song, cue.tempo)),
+        "{what}: {cue:?}"
+    );
 }
 
 /// One frame of `game` cued to `music`, with the frame's effects.
@@ -3435,9 +3464,11 @@ fn frame(game: &mut Game, music: &mut Music) {
 fn the_music_plays_what_the_game_cues() {
     let mut music = skyfire_music();
     // The ready screen: the title.
-    frame(&mut game(), &mut music);
+    let mut ready = game();
+    frame(&mut ready, &mut music);
     assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
-    // A fight: the stage, its one stem (the tempo picks the variant).
+    assert_cued_tempo(&ready, &music, "title");
+    // A fight: the stage, its one stem, at the variant its tempo cues.
     for (stage, heat) in [(1, 0), (5, 0), (5, 3), (1, 0)] {
         let mut game = in_waves(stage, heat);
         frame(&mut game, &mut music);
@@ -3446,12 +3477,14 @@ fn the_music_plays_what_the_game_cues() {
             Some((SONG_STAGE, 1)),
             "stage {stage} heat {heat}"
         );
+        assert_cued_tempo(&game, &music, &format!("stage {stage} heat {heat}"));
     }
     // The boss brings its theme; the breathers are quiet.
     let mut game = in_waves(2, 0);
     game.field.leg = Leg::Boss;
     frame(&mut game, &mut music);
     assert_eq!(music.playing(), Some((SONG_BOSS, 1)));
+    assert_cued_tempo(&game, &music, "boss");
     for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
         game.field.leg = leg;
         frame(&mut game, &mut music);

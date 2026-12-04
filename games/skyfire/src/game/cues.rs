@@ -193,7 +193,7 @@ impl Game {
         music.muted = !self.sound_on;
         let cue = self.music();
         music.set_paused(cue.paused);
-        set_tempo(music, cue.tempo);
+        music.set_tempo(cue.tempo);
         music.want(cue.song, 1);
         for name in self.take_jingles() {
             music.jingle(name);
@@ -274,9 +274,3 @@ impl Game {
         }
     }
 }
-
-/// Stands in for `Music::set_tempo`, which the playback side adds in
-/// its own change: one-variant tracks play as before meanwhile.
-// TODO(music-v2): once `Music::set_tempo` exists, call
-// `music.set_tempo(cue.tempo)` in `Game::cue_music` and delete this.
-fn set_tempo(_music: &mut Music, _tempo: u8) {}
