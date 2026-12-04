@@ -750,26 +750,15 @@ pub fn victory() -> Song {
     )
 }
 
-/// The lowest variant of a tempo family.
-fn lowest(family: Vec<(u8, Song)>) -> Song {
-    family.into_iter().next().expect("a variant").1
-}
-
-/// Every song and jingle, rendered.
-///
-/// STUB until `sandbox_ui::music` has tempo families (`Track::tempos`
-/// and `Music::set_tempo`, workstream F of
-/// `plans/claude/skyfire-music-v2.md`): each loop plays its lowest
-/// variant only (stage step 0, stage B step 2, the boss's fight). Then
-/// the three loops become `Track::tempos(name, &stage_tempos(),
-/// vec![0b1], true)` and the same for `stage_b_tempos` and
-/// `boss_tempos`.
+/// Every song and jingle, rendered: the loops as tempo families (one
+/// variant per step label, switched on bar lines by `Music::set_tempo`),
+/// the title and the jingles at one tempo.
 pub fn tracks() -> Vec<Track> {
     vec![
         Track::new("title", &title(), vec![0b1], true),
-        Track::new("stage", &lowest(stage_tempos()), vec![0b1], true),
-        Track::new("stage2", &lowest(stage_b_tempos()), vec![0b1], true),
-        Track::new("boss", &lowest(boss_tempos()), vec![0b1], true),
+        Track::tempos("stage", &stage_tempos(), vec![0b1], true),
+        Track::tempos("stage2", &stage_b_tempos(), vec![0b1], true),
+        Track::tempos("boss", &boss_tempos(), vec![0b1], true),
         Track::new("clear", &clear(), vec![0b1], false),
         Track::new("over", &over(), vec![0b1], false),
         Track::new("best", &best(), vec![0b1], false),

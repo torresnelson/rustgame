@@ -2,7 +2,10 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use super::*;
-use crate::game::MUSIC_NAMES;
+use crate::game::{
+    MUSIC_NAMES, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_LAP_MIN,
+    TEMPO_OVERDRIVE, TEMPO_TITLE,
+};
 use sfx::{band_rms, db, loudness_range, peak, rms};
 
 fn rate() -> f32 {
@@ -198,13 +201,27 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
 
 #[test]
 fn the_families_cover_every_step_the_cues_ask_for() {
-    // The steps the cues can ask for each loop (`game::cues`: the stage
-    // from step 0 to the overdrive, stage B from lap 2's floor, the boss
-    // from its fight to its final), each at its frames per beat.
+    // The steps the cues can ask for each loop (`game::cues`): the stage
+    // from the sky's moods to the overdrive, stage B from lap 2's floor
+    // (it plays from lap 2), the boss from its fight to its final, the
+    // title at its one label; each at its frames per beat.
     let steps = |name| family(name).iter().map(|v| v.step).collect::<Vec<_>>();
-    assert_eq!(steps("stage"), [0, 1, 2, 3, 4]);
-    assert_eq!(steps("stage2"), [2, 3, 4]);
-    assert_eq!(steps("boss"), [3, 4, 5]);
+    let stage: Vec<u8> = STAGE_TEMPOS
+        .into_iter()
+        .chain(TEMPO_LAP_MIN)
+        .chain([TEMPO_OVERDRIVE])
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let stage_b: Vec<u8> = stage
+        .iter()
+        .copied()
+        .filter(|&s| s >= TEMPO_LAP_MIN[1])
+        .collect();
+    assert_eq!(steps("stage"), stage);
+    assert_eq!(steps("stage2"), stage_b);
+    assert_eq!(steps("boss"), [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]);
+    assert_eq!(steps("title"), [TEMPO_TITLE]);
     for v in variants() {
         let frames = if v.family == "title" {
             TITLE_FRAMES
@@ -220,6 +237,53 @@ fn the_families_cover_every_step_the_cues_ask_for() {
         TEMPO_FRAMES.map(|f| (3600.0 / f as f32 * 10.0).round() / 10.0),
         [100.0, 112.5, 128.6, 150.0, 163.6, 180.0]
     );
+}
+
+#[test]
+fn every_track_plays_its_family() {
+    // Each loop's track holds its family's variants: the same labels,
+    // bars and samples, one stem each.
+    let tracks = tracks();
+    for name in ["stage", "stage2", "boss", "title"] {
+        let track = tracks.iter().find(|t| t.name == name).unwrap();
+        let family = family(name);
+        let labels: Vec<u8> = track.variants.iter().map(|v| v.tempo).collect();
+        let steps: Vec<u8> = family.iter().map(|v| v.step).collect();
+        assert_eq!(labels, steps, "{name}");
+        for (variant, v) in track.variants.iter().zip(&family) {
+            assert_eq!(variant.bar, v.bar(), "{}", v.name());
+            // (Not `assert_eq!`: a failure would print every sample.)
+            let one_stem = std::slice::from_ref(&v.samples);
+            assert!(variant.stems == one_stem, "{} samples", v.name());
+        }
+    }
+}
+
+#[test]
+fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
+    // Every song and step the cues can send (every lap, sector and
+    // danger; the boss's three steps; the title) is a label of that
+    // song's track, so `Music::set_tempo` plays it, not a neighbour.
+    use crate::game::{SONG_BOSS, SONG_TITLE, stage_song, stage_tempo};
+    let tracks = tracks();
+    let has = |song: &str, tempo: u8| {
+        let track = tracks.iter().find(|t| t.name == song).unwrap();
+        assert!(
+            track.variants.iter().any(|v| v.tempo == tempo),
+            "{song} has no tempo {tempo}"
+        );
+    };
+    for lap in 1..=5 {
+        for stage in 1..=8 {
+            for danger in 0..=skyfire_core::DANGER_MAX {
+                has(stage_song(lap, stage), stage_tempo(danger, lap));
+            }
+        }
+    }
+    for tempo in [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL] {
+        has(SONG_BOSS, tempo);
+    }
+    has(SONG_TITLE, TEMPO_TITLE);
 }
 
 #[test]
@@ -561,7 +625,7 @@ fn the_music_fits_in_memory() {
 #[test]
 fn jingles_end_in_silence() {
     for track in tracks().into_iter().filter(|t| !t.looping) {
-        let all = &track.stems[0];
+        let all = &track.variants[0].stems[0];
         let seconds = all.len() as f32 / rate();
         let tail = (0.05 * rate()) as usize;
         assert!(
@@ -606,7 +670,7 @@ fn the_music_renders_the_same_every_time_and_finite() {
     assert_eq!(a.len(), b.len());
     for (x, y) in a.iter().zip(&b) {
         assert!(x == y, "{} renders differently", x.name);
-        for stem in &x.stems {
+        for stem in x.variants.iter().flat_map(|v| &v.stems) {
             assert!(stem.iter().all(|s| s.is_finite()), "{}", x.name);
         }
     }
@@ -618,7 +682,7 @@ fn the_music_renders_the_same_every_time_and_finite() {
 #[test]
 fn the_over_jingle_fits_before_the_title_comes_back() {
     let over = tracks().into_iter().find(|t| t.name == "over").unwrap();
-    let seconds = over.stems[0].len() as f32 / rate();
+    let seconds = over.variants[0].stems[0].len() as f32 / rate();
     let cue = crate::game::OVER_JINGLE_STEPS as f32 / 60.0;
     assert!(
         seconds <= cue && seconds >= cue - 1.0,

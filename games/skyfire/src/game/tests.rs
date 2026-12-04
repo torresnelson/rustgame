@@ -3430,26 +3430,13 @@ fn skyfire_music() -> Music {
     Music::new(skyfire_tracks().to_vec())
 }
 
-/// The tempo label a loop of `song` cued at `tempo` plays: the highest
-/// variant label at most `tempo`, else the lowest (`Music::set_tempo`).
-fn variant_for(song: &str, tempo: u8) -> u8 {
-    let track = skyfire_tracks()
-        .iter()
-        .find(|t| t.name == song)
-        .expect("a track for every song");
-    let labels = track.variants.iter().map(|v| v.tempo);
-    labels
-        .clone()
-        .rfind(|&t| t <= tempo)
-        .unwrap_or_else(|| labels.min().expect("a variant"))
-}
-
-/// Asserts that `music` plays `game`'s cued loop at its cued tempo.
+/// Asserts that `music` plays `game`'s cued loop at its cued tempo (every
+/// tempo the cues send is a variant of its track).
 fn assert_cued_tempo(game: &Game, music: &Music, what: &str) {
     let cue = game.music();
     assert_eq!(
         music.tempo(),
-        cue.song.map(|song| variant_for(song, cue.tempo)),
+        cue.song.map(|_| cue.tempo),
         "{what}: {cue:?}"
     );
 }

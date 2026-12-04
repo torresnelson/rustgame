@@ -184,16 +184,6 @@ impl Track {
     }
 }
 
-impl std::ops::Deref for Track {
-    type Target = Variant;
-
-    /// The slowest variant, the only one of most tracks, so code that
-    /// reads a one-tempo track's `stems` and `bar` keeps working.
-    fn deref(&self) -> &Variant {
-        &self.variants[0]
-    }
-}
-
 /// A variant's shape without its samples.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Span {

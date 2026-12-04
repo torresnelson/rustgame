@@ -296,9 +296,9 @@ fn a_track_renders_a_song_with_its_bar() {
     let track = Track::new("bass", &song(6, 32, 1), vec![1], true);
     assert_eq!(track.variants.len(), 1);
     assert_eq!(track.variants[0].tempo, 0);
-    assert_eq!(track.bar, 16 * 2205);
-    assert_eq!(track.stems.len(), 1);
-    assert_eq!(track.stems[0].len(), 32 * 2205);
+    assert_eq!(track.variants[0].bar, 16 * 2205);
+    assert_eq!(track.variants[0].stems.len(), 1);
+    assert_eq!(track.variants[0].stems[0].len(), 32 * 2205);
 }
 
 #[test]
@@ -311,7 +311,6 @@ fn tempos_renders_every_variant_with_its_bar() {
     assert_eq!(track.variants[1].bar, 16 * 2205);
     assert_eq!(track.variants[0].stems[0].len(), 32 * 2940);
     assert_eq!(track.variants[1].stems[0].len(), 32 * 2205);
-    assert_eq!(track.bar, 16 * 2940, "a track reads as its slowest tempo");
 }
 
 #[test]
