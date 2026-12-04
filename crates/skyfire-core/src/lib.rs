@@ -411,9 +411,13 @@ pub const FUSE_FLOOR: u32 = 2_400;
 /// `SHIELD_SUPPLY` a lap, `SHIELD_SUPPLY_STEP` fewer each lap after,
 /// never fewer than `SHIELD_SUPPLY_MIN` ([`shield_supply`]). Once a
 /// lap's are gone, its shield drops come as scrap. A shield bought at a
-/// repair dock, or spare parts', is not rationed.
+/// repair dock, or spare parts', is not rationed. Lap 3 3, lap 4 2, then
+/// 1: on 240 seeds greedy winners' median run is 23.6 min (34.2 with no
+/// ration), 4 greedy and 2 safe runs reach the hour (22 and 7); 4 a lap
+/// gave 25.5 min. With no floor no greedy run reaches it, but from lap 6
+/// there is no free shield at all.
 pub const SHIELD_LAP: u32 = 3;
-pub const SHIELD_SUPPLY: u32 = 4;
+pub const SHIELD_SUPPLY: u32 = 3;
 pub const SHIELD_SUPPLY_STEP: u32 = 1;
 pub const SHIELD_SUPPLY_MIN: u32 = 1;
 
