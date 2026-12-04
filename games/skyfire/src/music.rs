@@ -1,18 +1,21 @@
 //! The Skyfire soundtrack, written for this game and rendered at start-up
-//! by `sfx::music` (no audio files): a title theme, a stage loop in three
-//! danger levels, a boss theme and four jingles. One motif runs through
-//! them all: a rising fifth, a step back down and a climb by step to the
-//! octave (E, B, A, B, D, E). The title states it slowly in E dorian, the
-//! stage drives it in eighth notes in E minor, the boss bends its top onto
-//! the flat second (F) in E phrygian, the victory turns it major and the
-//! game over lets it fall. The cue sheet is in `plans/claude/skyfire.md`
-//! under `## Music`.
+//! by `sfx::music` (no audio files): a title theme, two stage loops (A
+//! and B) in three danger levels each, a boss theme in two levels and four
+//! jingles. One motif runs through them all: a rising fifth, a step back
+//! down and a climb by step to the octave (E, B, A, B, D, E). The title
+//! states it slowly in E dorian, stage A drives it in eighth notes in E
+//! minor, stage B pushes it off the beat a whole step up in F sharp minor,
+//! the boss bends its top onto the flat second (F) in E phrygian and
+//! climbs, the victory turns it major and the game over lets it fall. The
+//! cue sheet is in `plans/claude/skyfire.md` under `## Music`.
 //!
 //! Four voices at most sound at once, as on the classic chips: a pulse
-//! lead, a pulse harmony (arpeggio chords or an echo), a triangle bass and
-//! noise drums. The music peaks at `PEAK`, under the effects (0.1 to
-//! 0.45), and the lead stays mostly below 600 Hz, under the frequent
-//! `shot` tick.
+//! lead, a pulse harmony (chords, an echo or a counter-melody), a triangle
+//! bass and noise drums. The music peaks at `PEAK`, under the effects (0.1
+//! to 0.45), and the leads stay mostly below 600 Hz, under the frequent
+//! `shot` tick. Each level is louder and brighter than the one below it
+//! (the tests measure RMS and zero crossings with `sfx::rms` and
+//! `sfx::crossings_per_second`).
 
 use sandbox_ui::audio::Track;
 use sfx::Wave;
@@ -32,11 +35,35 @@ const BAR: usize = 16;
 /// The noise seed of every song.
 const SEED: u16 = 0x5EED;
 
-// Voice gains. A level's voices sum to at most `PEAK`.
+// Voice gains of the title and the jingles.
 const LEAD_GAIN: f32 = 0.1;
 const HARMONY_GAIN: f32 = 0.08;
 const BASS_GAIN: f32 = 0.11;
 const DRUM_GAIN: f32 = 0.06;
+
+// The stage loops' gains (both arrangements), by stem. Level 1 is the
+// calm core alone, thin: lead, bass, soft hats. Level 2 adds the
+// harmony. Level 3 swaps the calm core for the hot one: the same lead a
+// touch louder, the bass in octaves on every beat and the full kit.
+// Every level peaks under `PEAK` (the tests measure it).
+const CALM_LEAD_GAIN: f32 = 0.09;
+const CALM_BASS_GAIN: f32 = 0.09;
+const CALM_HATS_GAIN: f32 = 0.03;
+const STAGE_HARMONY_GAIN: f32 = 0.08;
+const HOT_LEAD_GAIN: f32 = 0.095;
+const HOT_BASS_GAIN: f32 = 0.12;
+const HOT_DRUM_GAIN: f32 = 0.07;
+
+// The boss's gains, by stem: the fight (level 1) and the final layer
+// (level 2), each a whole band of four voices.
+const FIGHT_LEAD_GAIN: f32 = 0.09;
+const FIGHT_HARMONY_GAIN: f32 = 0.08;
+const FIGHT_BASS_GAIN: f32 = 0.12;
+const FIGHT_DRUM_GAIN: f32 = 0.065;
+const FINAL_LEAD_GAIN: f32 = 0.09;
+const FINAL_HARMONY_GAIN: f32 = 0.12;
+const FINAL_BASS_GAIN: f32 = 0.12;
+const FINAL_DRUM_GAIN: f32 = 0.05;
 
 /// The lead: a 25 percent pulse that settles from its attack and takes a
 /// light vibrato on long notes.
@@ -92,6 +119,37 @@ const ECHO: Instrument = Instrument {
 /// Harmony instruments by index: `E4:0` is an E minor chord, `C4:1` a C
 /// major one, `B4:2` the echo.
 const HARMONY: [Instrument; 3] = [MINOR, MAJOR, ECHO];
+/// The counter-melody of stage B: a round 50 percent pulse that swells a
+/// little and sings with a slow vibrato under the lead.
+const COUNTER: Instrument = Instrument {
+    envelope: &[0.55, 0.6, 0.64, 0.66, 0.65, 0.63, 0.61, 0.6],
+    vibrato: Vibrato {
+        delay: 20,
+        depth: 0.12,
+        period: 14,
+    },
+    ..Instrument::new(Wave::Square { duty: 0.5 })
+};
+/// Held arpeggio chords on a 50 percent pulse: a small accent, then an
+/// organ-like level. Under the loops' busier levels they carry most of
+/// the extra weight for little extra peak (a square's peak is its level).
+const fn held(arpeggio: &'static [i8]) -> Instrument {
+    Instrument {
+        arpeggio,
+        envelope: &[0.8, 0.76, 0.73, 0.7],
+        ..Instrument::new(Wave::Square { duty: 0.5 })
+    }
+}
+const HELD_MINOR: Instrument = held(&[0, 3, 7]);
+const HELD_MAJOR: Instrument = held(&[0, 4, 7]);
+/// The stage's harmony instruments: held chords and the echo.
+const STAGE_HARMONY: [Instrument; 3] = [HELD_MINOR, HELD_MAJOR, ECHO];
+/// Stage B's harmony instruments: held chords and, `F#4:2`, the
+/// counter-melody.
+const STAGE_B_HARMONY: [Instrument; 3] = [HELD_MINOR, HELD_MAJOR, COUNTER];
+/// The boss's harmony instruments: held minor and major chords, and
+/// `B3:2` a diminished one (the phrygian turn back to E).
+const BOSS_HARMONY: [Instrument; 3] = [HELD_MINOR, HELD_MAJOR, held(&[0, 3, 6])];
 
 /// The bass: a triangle, on or off like the chip's.
 const BASS: Instrument = Instrument::new(Wave::Triangle);
@@ -295,9 +353,10 @@ const STAGE_CHORDS: [&str; 16] = [
 
 /// The stage: E minor lifting to G major in the B part, 150 BPM, 16 bars,
 /// in three stems. Stem 0, the calm core: the lead, roots and fifths,
-/// eighth hats. Stem 1, the harmony: off-beat arpeggio chords, and in the
-/// B part the lead's echo three rows late. Stem 2, the hot core: the same
-/// lead over octave bass on the off-beats, a full kit and a fill.
+/// soft eighth hats. Stem 1, the harmony: arpeggio chords struck off the
+/// beat and held under the lead, and in the B part the lead's echo three
+/// rows late. Stem 2, the hot core: the same lead over the bass in
+/// octaves on every beat, a full kit and a fill.
 pub fn stage() -> Song {
     let lead = stage_lead();
     // Calm bass: root and fifth per bar.
@@ -339,8 +398,9 @@ pub fn stage() -> Song {
         "k h h h s h k h k h h h s h s s ",
         groove.repeat(7)
     ) + "k h s h k h s h s s s s s . s s";
-    // Harmony: off-beat chords, the echo in the B part (bars 9 to 12).
-    let mut harmony = chords(&STAGE_CHORDS, "- - x . - - x . - - x . - - x .");
+    // Harmony: off-beat chords held to the next, the echo in the B part
+    // (bars 9 to 12).
+    let mut harmony = chords(&STAGE_CHORDS, "- - x . . . x . . . x . . . x .");
     let echo_start = 8 * BAR;
     for row in echo_start..12 * BAR {
         harmony[row] = match lead[row - 3] {
@@ -358,15 +418,127 @@ pub fn stage() -> Song {
         6,
         16 * BAR,
         vec![
-            voice(&[LEAD], lead.clone(), LEAD_GAIN, 0),
-            voice(&[BASS], parse(&calm_bass), BASS_GAIN, 0),
-            voice(&kit(), drums(&calm_drums), DRUM_GAIN, 0),
-            voice(&HARMONY, harmony, HARMONY_GAIN, 1),
-            voice(&[LEAD], lead, LEAD_GAIN, 2),
-            voice(&[BASS], parse(&hot_bass), BASS_GAIN, 2),
-            voice(&kit(), drums(&hot_drums), DRUM_GAIN, 2),
+            voice(&[LEAD], lead.clone(), CALM_LEAD_GAIN, 0),
+            voice(&[BASS], parse(&calm_bass), CALM_BASS_GAIN, 0),
+            voice(&kit(), drums(&calm_drums), CALM_HATS_GAIN, 0),
+            voice(&STAGE_HARMONY, harmony, STAGE_HARMONY_GAIN, 1),
+            voice(&[LEAD], lead, HOT_LEAD_GAIN, 2),
+            voice(&[BASS], parse(&hot_bass), HOT_BASS_GAIN, 2),
+            voice(&kit(), drums(&hot_drums), HOT_DRUM_GAIN, 2),
         ],
     )
+}
+
+/// Stage B's lead: A A' B A'' (16 bars) in F sharp minor, the motif
+/// pushed off the beat (three rows, three, two) so it lands between the
+/// kicks.
+fn stage_b_lead() -> Vec<Row> {
+    bars(
+        16,
+        // A: F#m F#m D E
+        "F#4 . . C#5 . . B4 . C#5 . . E5 . . F#5 . | . . . - E5 . C#5 . A4 . B4 . C#5 . - .
+         D5 . . A4 . . F#4 . A4 . D5 . C#5 . B4 . | C#5 . . . B4 . . . G#4 . . . E4 . G#4 .
+         F#4 . . C#5 . . B4 . C#5 . . E5 . . F#5 . | . . . - E5 . F#5 . E5 . C#5 . B4 . A4 .
+         B4 . . D5 . . C#5 . B4 . A4 . F#4 . A4 . | G#4 . . . F4 . . . G#4 . C#5 . . . - .
+         A4 . . . C#5 . . . E5 . . . . . D5 . | C#5 . B4 . . . G#4 . . . E4 . . . - .
+         F#4 . A4 . D5 . . . C#5 . D5 . E5 . . . | E5 . . . . . . - D5 . C#5 . B4 . G#4 .
+         F#4 . . C#5 . . B4 . C#5 . . E5 . . F#5 . | . . . - E5 . C#5 . A4 . B4 . C#5 . - .
+         D5 . . . F#5 . . . E5 . . . C#5 . . . | C#5 . . . G#4 . . . F4 . . . C#4 . - .",
+    )
+}
+
+/// Stage B's harmony: in the A parts a counter-melody of long notes that
+/// moves against the lead (down when it climbs), in the B part (A major's
+/// colour) chords struck three, three and two rows apart.
+fn stage_b_harmony() -> Vec<Row> {
+    let counter_a =
+        "C#4:2 . . . . . . . B3:2 . . . A3:2 . . . | A3:2 . . . . . . . C#4:2 . . . . . . -
+         D4:2 . . . . . . . F#4:2 . . . E4:2 . . . | E4:2 . . . . . . . D4:2 . . . B3:2 . . -
+         C#4:2 . . . . . . . B3:2 . . . A3:2 . . . | A3:2 . . . C#4:2 . . . E4:2 . . . . . . -
+         F#4:2 . . . . . . . D4:2 . . . B3:2 . . . | F4:2 . . . . . . . C#4:2 . . . . . . -";
+    let counter_end =
+        "C#4:2 . . . . . . . B3:2 . . . A3:2 . . . | A3:2 . . . . . . . C#4:2 . . . . . . -
+         D4:2 . . . . . . . A3:2 . . . F#3:2 . . . | F4:2 . . . . . . . G#3:2 . . . . . . -";
+    let mut rows = bars(8, counter_a);
+    rows.extend(chords(
+        &["A3:1", "E4:1", "D4:1", "E4:1"],
+        "x . . x . . x . x . . x . . x -",
+    ));
+    rows.extend(bars(4, counter_end));
+    rows
+}
+
+/// Stage B: the same motif a whole step up, F sharp minor turning to A
+/// major in the B part, 150 BPM, 16 bars, in the three stems of
+/// [`stage`] so the levels mean the same. Stem 0: the lead, a dotted bass
+/// (three beats and a half, three, two), soft hats in threes. Stem 1: a
+/// counter-melody, chords in the B part. Stem 2: the same lead over a
+/// galloping octave bass and a kit that pushes the kick off the beat.
+pub fn stage_b() -> Song {
+    let lead = stage_b_lead();
+    let roots = [
+        ("F#2", "C#3"),
+        ("F#2", "C#3"),
+        ("D2", "A2"),
+        ("E2", "B2"),
+        ("F#2", "C#3"),
+        ("F#2", "C#3"),
+        ("B2", "F#2"),
+        ("C#3", "G#2"),
+        ("A2", "E3"),
+        ("E2", "B2"),
+        ("D2", "A2"),
+        ("E2", "B2"),
+        ("F#2", "C#3"),
+        ("F#2", "C#3"),
+        ("D2", "A2"),
+        ("C#3", "G#2"),
+    ];
+    let calm_bass: String = roots
+        .iter()
+        .map(|(root, fifth)| format!("{root} . . . . - {fifth} . . . . - {root} . . - "))
+        .collect();
+    // Hot bass: a gallop, root and octave, the fifth on the last beat.
+    let hot_bass: String = roots
+        .iter()
+        .map(|(root, fifth)| {
+            let (high, top) = (octave_up(root), octave_up(fifth));
+            format!(
+                "{root} . {high} {root} {root} . {high} {root} \
+                 {root} . {high} {root} {fifth} . {top} {fifth} "
+            )
+        })
+        .collect();
+    let calm_drums = "h - - h - - h - h - - h - - h - ".repeat(16);
+    let groove = "k h o . s h h k . k o . s h k h ";
+    let fill = "k h o . s h h k s . s s k s s s ";
+    let hot_drums = format!("{}{fill}{}{fill}", groove.repeat(7), groove.repeat(7));
+    song(
+        6,
+        16 * BAR,
+        vec![
+            voice(&[LEAD], lead.clone(), CALM_LEAD_GAIN, 0),
+            voice(&[BASS], parse(&calm_bass), CALM_BASS_GAIN, 0),
+            voice(&kit(), drums(&calm_drums), CALM_HATS_GAIN, 0),
+            voice(&STAGE_B_HARMONY, stage_b_harmony(), STAGE_HARMONY_GAIN, 1),
+            voice(&[LEAD], lead, HOT_LEAD_GAIN, 2),
+            voice(&[BASS], parse(&hot_bass), HOT_BASS_GAIN, 2),
+            voice(&kit(), drums(&hot_drums), HOT_DRUM_GAIN, 2),
+        ],
+    )
+}
+
+/// `rows` moved up by `semitones`.
+fn transpose(rows: &[Row], semitones: u8) -> Vec<Row> {
+    rows.iter()
+        .map(|&row| match row {
+            Row::On { note, instrument } => Row::On {
+                note: note + semitones,
+                instrument,
+            },
+            other => other,
+        })
+        .collect()
 }
 
 /// `note` an octave up: `E2` -> `E3`.
@@ -376,46 +548,92 @@ fn octave_up(note: &str) -> String {
     format!("{}{}", &note[..split], octave + 1)
 }
 
-/// The boss: E phrygian, 180 BPM, 8 bars. Thin stabs that bend the motif
-/// onto the flat second, fast minor arpeggios, driving octave bass with a
-/// falling triangle kick, and the full kit.
-pub fn boss() -> Song {
-    let lead = bars(
-        8,
+/// The boss's lead: the stabbed motif (8 bars, as round two had it), then
+/// a B part that climbs: one two-bar cell, a rising arpeggio and a fall
+/// back, on F, then G, then A, and a last bar on B diminished that turns
+/// back down to E through F.
+fn boss_lead() -> Vec<Row> {
+    bars(
+        16,
+        // A: Em F Em Dm C F Em F
         "E4 - B4 . - - A4 - B4 - D5 - F5 . . - | E5 . . - F5 - E5 - C5 . . - A4 - C5 -
          B4 - - B4 - - B4 - C5 . . - B4 - A4 - | D5 - - D5 - - D5 - F5 . . - E5 - D5 -
          E5 - - E5 - - G5 - F5 . . . E5 . . - | C5 - - C5 - - A4 - F4 . . . G4 . A4 -
-         B4 . . . . . . - E5 - B4 - G4 - E4 - | F4 - - F4 - - F4 - E4 - F4 - G4 . A4 -",
-    );
-    let harmony = chords(
-        &[
-            "E4:0", "F4:1", "E4:0", "D4:0", "C4:1", "F4:1", "E4:0", "F4:1",
-        ],
-        "x . x . x . x . x . x . x . x .",
-    );
-    let roots = ["E2", "F2", "E2", "D2", "C2", "F2", "E2", "F2"];
-    let bass: String = roots
+         B4 . . . . . . - E5 - B4 - G4 - E4 - | F4 - - F4 - - F4 - E4 - F4 - G4 . A4 -
+         F4 - - F4 - - A4 - C5 . . - A4 - C5 - | D5 . . - C5 - A4 - F4 . . - G4 - A4 -
+         G4 - - G4 - - B4 - D5 . . - B4 - D5 - | E5 . . - D5 - B4 - G4 . . - A4 - B4 -
+         A4 - - A4 - - C5 - E5 . . - C5 - E5 - | F5 . . - E5 - C5 - A4 . . - B4 - C5 -
+         B4 - - B4 - - D5 - F5 . . - D5 - B4 - | F5 . . - E5 . . - D5 - C5 - B4 . . -",
+    )
+}
+
+/// The boss's chords, one per bar: the round two progression, then the
+/// climb F F G G Am Am, B diminished, F.
+const BOSS_CHORDS: [&str; 16] = [
+    "E4:0", "F4:1", "E4:0", "D4:0", "C4:1", "F4:1", "E4:0", "F4:1", // A
+    "F4:1", "F4:1", "G4:1", "G4:1", "A3:0", "A3:0", "B3:2", "F4:1", // B
+];
+/// The boss's bass roots, one per bar.
+const BOSS_ROOTS: [&str; 16] = [
+    "E2", "F2", "E2", "D2", "C2", "F2", "E2", "F2", // A
+    "F2", "F2", "G2", "G2", "A2", "A2", "B2", "F2", // B
+];
+
+/// The boss: E phrygian, 180 BPM, 16 bars, in two stems, each a whole
+/// band. Stem 0, the fight (level 1): thin stabs that bend the motif onto
+/// the flat second, fast arpeggio chords in eighths, octave bass in
+/// eighths with a falling triangle kick on beats one and three, hats and
+/// snares in sixteenths. Stem 1, the final layer (level 2): the same
+/// stabs, the chords an octave up, the bass pumping root and octave on
+/// every sixteenth, kick, snare and sixteenth hats, and a snare roll in
+/// the last bar.
+pub fn boss() -> Song {
+    let lead = boss_lead();
+    let harmony = chords(&BOSS_CHORDS, "x . x . x . x . x . x . x . x .");
+    let fight_bass: String = BOSS_ROOTS
         .iter()
         .map(|root| {
             let high = octave_up(root);
             format!("E3:1 . {high} . {root} . {high} . E3:1 . {high} . {root} . {high} . ")
         })
         .collect();
+    let final_bass: String = BOSS_ROOTS
+        .iter()
+        .map(|root| format!("{root} {} ", octave_up(root)).repeat(8))
+        .collect();
     let groove = "h h h h s h h h h h h h s h h h ";
-    let hot = format!(
-        "{}{}{}",
+    let fill = "h h h h s h h h s . s s s s s s ";
+    let fight_drums = format!(
+        "{}{}{fill}{}{fill}",
         "c . h h s h h h h h h h s h h h ",
         groove.repeat(6),
-        "h h h h s h h h s . s s s s s s"
+        // The B part: the kick joins on beats one and three.
+        "k h h h s h h h k h h h s h h h ".repeat(7)
+    );
+    let push = "k h h k s h k h k h h k s h k h ";
+    let final_drums = format!(
+        "{}{}{}",
+        "c . h k s h k h k h h k s h k h ",
+        push.repeat(14),
+        "s s s s s s s s s s s s s s s s"
     );
     song(
         5,
-        8 * BAR,
+        16 * BAR,
         vec![
-            voice(&[STAB], lead, LEAD_GAIN, 0),
-            voice(&HARMONY, harmony, HARMONY_GAIN, 0),
-            voice(&[BASS, KICK_DROP], parse(&bass), BASS_GAIN, 0),
-            voice(&kit(), drums(&hot), DRUM_GAIN, 0),
+            voice(&[STAB], lead.clone(), FIGHT_LEAD_GAIN, 0),
+            voice(&BOSS_HARMONY, harmony.clone(), FIGHT_HARMONY_GAIN, 0),
+            voice(&[BASS, KICK_DROP], parse(&fight_bass), FIGHT_BASS_GAIN, 0),
+            voice(&kit(), drums(&fight_drums), FIGHT_DRUM_GAIN, 0),
+            voice(&[STAB], lead, FINAL_LEAD_GAIN, 1),
+            voice(
+                &BOSS_HARMONY,
+                transpose(&harmony, 12),
+                FINAL_HARMONY_GAIN,
+                1,
+            ),
+            voice(&[BASS], parse(&final_bass), FINAL_BASS_GAIN, 1),
+            voice(&kit(), drums(&final_drums), FINAL_DRUM_GAIN, 1),
         ],
     )
 }
@@ -492,7 +710,8 @@ pub fn tracks() -> Vec<Track> {
     vec![
         Track::new("title", &title(), vec![0b1], true),
         Track::new("stage", &stage(), vec![0b001, 0b011, 0b110], true),
-        Track::new("boss", &boss(), vec![0b1], true),
+        Track::new("stage2", &stage_b(), vec![0b001, 0b011, 0b110], true),
+        Track::new("boss", &boss(), vec![0b01, 0b10], true),
         Track::new("clear", &clear(), vec![0b1], false),
         Track::new("over", &over(), vec![0b1], false),
         Track::new("best", &best(), vec![0b1], false),

@@ -123,36 +123,42 @@ Original chip music, rendered at start-up by `sfx::music` from the song
 data in `games/skyfire/src/music.rs` (no audio files) and played by
 `sandbox_ui::music`. The fiction: one small fighter alone in deep space
 over enemy stations; the music drives and stays hopeful under pressure,
-never comic. Four voices at most (25 percent pulse lead, 50 percent pulse
-harmony, triangle bass, noise drums), a peak of 0.35 at any level, under
-the effects (0.1 to 0.45), and the lead kept mostly below 600 Hz, under
-the frequent `shot` tick.
+never comic. Four voices at most (pulse lead, 50 percent pulse harmony,
+triangle bass, noise drums), a peak of 0.35 at any level, under the
+effects (0.1 to 0.45), and the leads kept mostly below 600 Hz, under the
+frequent `shot` tick.
 
 The motif: a rising fifth from the tonic, one step back down, then a climb
 by step to the octave (E, B, A, B, D, E), the top note held. The title
-states it slowly; the stage drives it in eighth notes; the boss stabs it
-and bends the top onto the flat second (F); the victory plays it in E
-major and climbs on to a high E; the game over turns it around, falling
-from E5 to a low E that fades.
+states it slowly; stage A drives it in eighth notes; stage B pushes it off
+the beat (three rows, three, two) a whole step up; the boss stabs it,
+bends the top onto the flat second (F) and climbs; the victory plays it
+in E major and climbs on to a high E; the game over turns it around,
+falling from E5 to a low E that fades.
 
 | Cue | Kind | Tempo | Key | Length | Voices |
 |---|---|---|---|---|---|
 | `title` | loop | 8 frames a row, 112.5 BPM | E dorian (the C sharp over A major) | 8 bars, 376 320 samples, 17.1 s | lead with vibrato, plucked arpeggio chords on each beat, triangle roots and fifths, hats in the last two bars only |
-| `stage` | loop, 3 stems | 6 frames, 150 BPM | E minor, lifting to G major in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
-| `boss` | loop | 5 frames, 180 BPM | E phrygian | 8 bars, 235 200 samples, 10.7 s | 12.5 percent stabs, 50 percent minor and major arpeggios in eighths, triangle octave eighths with a falling triangle kick on beats 1 and 3, hats and snares in sixteenths, a crash on the downbeat and a snare fill at the end |
+| `stage` (A) | loop, 3 stems | 6 frames, 150 BPM | E minor, lifting to G major in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
+| `stage2` (B) | loop, 3 stems | 6 frames, 150 BPM | F sharp minor, A major's colour in the B part | 16 bars (A A' B A''), 564 480 samples, 25.6 s | stems below |
+| `boss` | loop, 2 stems | 5 frames, 180 BPM | E phrygian | 16 bars (A B), 470 400 samples, 21.3 s | stems below |
 | `clear` | jingle | 6 frames | G major | 20 rows, 2.0 s | D G B arpeggio up twice, high D, down to G; G major chord; bass G D G fading |
 | `over` | jingle | 8 frames | E minor | 22 rows, 2.9 s (under the game's 3 s) | the falling motif, the last E fading; triangle E C B down to a low E fading |
 | `best` | jingle | 6 frames | G major | 12 rows, 1.2 s | G4 to G6 in six steps, a thin 12.5 percent sparkle trilling on G5, bass G D G |
 | `victory` | jingle | 6 frames | E major | 30 rows, 3.0 s | the motif in E major then G sharp, F sharp, G sharp, B, high E; triangle walking up E to E; an E major chord and one crash at the top |
 
-Stage chords, a bar each: A Em Em C D, A' Em Em C B, B G D C D, A'' Em
-Em C B (the last bar varies the lead and turns back to the top).
+### Stage A and stage B
 
-| Stem | Voices | Content |
+Stage A chords, a bar each: A Em Em C D, A' Em Em C B, B G D C D, A''
+Em Em C B (the last bar varies the lead and turns back to the top).
+Stage B: A F#m F#m D E, A' F#m F#m Bm C#, B A E D E, A'' F#m F#m D C#
+(the C sharp major bar leads back to F sharp minor).
+
+| Stem | Stage A | Stage B |
 |---|---|---|
-| 0 calm core | lead, triangle, noise | the melody, root and fifth per bar, eighth hats with an open hat at the bar end |
-| 1 harmony | 50 percent pulse | off-beat arpeggio chords (0-3-7, 0-4-7); in the B part the lead's echo three rows late, softer |
-| 2 hot core | the same lead, triangle, noise | the melody, the bass in eighths with the octave on the off-beats, kick, snare on two and four, sixteenth hats, fills at bars 8 and 16 |
+| 0 calm core | the lead, triangle root and fifth per bar, soft eighth hats | the same kind of lead (the motif off the beat), a dotted triangle bass (three beats and a half, three, two), soft hats in threes |
+| 1 harmony | held arpeggio chords struck off the beat (0-3-7, 0-4-7, 50 percent pulse at a steady 0.7); in the B part the lead's echo three rows late, softer | in the A parts a counter-melody of long notes on a 50 percent pulse with slow vibrato, moving against the lead; in the B part held chords struck three, three and two rows apart |
+| 2 hot core | the same lead, the bass in octaves on every beat (eighths), kick, snare on two and four, sixteenth hats, fills at bars 8 and 16 | the same lead, a galloping octave bass (root, octave, root on every beat, the fifth on the fourth), a kit that pushes the kick off the beat with an open hat on the and of one, fills at bars 8 and 16 |
 
 | Level | Danger | Stems | Voices |
 |---|---|---|---|
@@ -161,8 +167,48 @@ Em C B (the last bar varies the lead and turns back to the top).
 | 3 | 7 to 10 | hot core, harmony | 4 |
 
 Both cores carry the same lead, so the cross-fade at a bar line sounds
-like the band playing harder, not a new tune. Levels change on bar
-lines; a jingle holds the loop and hands it back; the effects
-`playerhit`, `bossdown`, `bomb` and `elitedown` duck the music to half
-for 0.4 s; the M key and the speaker button mute music and effects
-together.
+like the band playing harder, not a new tune. Stage B plays on lap 2 and
+alternates with stage A from lap 3 (the game chooses with `stage_song`);
+its levels mean the same as stage A's.
+
+### Boss
+
+The A part (bars 1 to 8) is round two's whole boss loop: the stabbed
+motif over Em F Em Dm C F Em F. The B part (bars 9 to 16) climbs: one
+two-bar cell, a rising arpeggio and a fall back, on F, then G, then A
+minor, then a bar on B diminished and a last bar on F that falls back
+to E (the phrygian turn).
+
+| Stem | Level | Voices |
+|---|---|---|
+| 0 the fight | 1 | 12.5 percent stabs, held arpeggio chords re-struck every eighth, triangle octave eighths with a falling triangle kick on beats one and three, hats and snares in sixteenths with a crash on the downbeat, the kick joining in the B part, fills at bars 8 and 16 |
+| 1 the final layer | 2 | the same stabs, the chords an octave up and louder, the triangle pumping root and octave on every sixteenth, kick, snare and sixteenth hats, a crash on the downbeat and a snare roll through the last bar |
+
+The game asks for level 2 at a third of the boss's health, in the short
+fuse's last 10 s, and when a final overloads; it never drops back within
+a fight.
+
+### Mix
+
+Every level is louder and brighter than the one below it (measured by
+`print_the_mix`; RMS in dB against stage A's level 1; crossings per
+second as the brightness):
+
+| Track | Level | RMS | dB | Peak | Crossings/s |
+|---|---|---|---|---|---|
+| `stage` | 1 | 0.063 | +0.0 | 0.195 | 902 |
+| `stage` | 2 | 0.079 | +2.0 | 0.255 | 1 118 |
+| `stage` | 3 | 0.096 | +3.8 | 0.343 | 1 195 |
+| `stage2` | 1 | 0.061 | -0.3 | 0.194 | 808 |
+| `stage2` | 2 | 0.078 | +1.9 | 0.252 | 954 |
+| `stage2` | 3 | 0.098 | +3.9 | 0.343 | 1 057 |
+| `boss` | 1 | 0.089 | +3.0 | 0.330 | 1 040 |
+| `boss` | 2 | 0.112 | +5.1 | 0.347 | 1 586 |
+
+Gains are named constants per stem at the top of `music.rs`
+(`CALM_*`, `STAGE_HARMONY_GAIN`, `HOT_*`, `FIGHT_*`, `FINAL_*`). Levels
+change on bar lines; a jingle holds the loop and hands it back; the
+effects `playerhit`, `bossdown`, `bomb` and `elitedown` duck the music
+to half for 0.4 s; the M key and the speaker button mute music and
+effects together. All of it renders at start-up: 4 905 390 samples
+(19.6 MB of `f32`), about 70 ms in wasm.
