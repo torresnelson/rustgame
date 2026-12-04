@@ -171,6 +171,11 @@ pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// `BOSS_TIMEOUT`.
 pub const GEAR_HP_DIV: u32 = 10;
 pub const GEAR_HP_OVER_MAX: u32 = 5;
+/// From `FUSE_LAP` a boss counts at most this many of those tenths
+/// (x1.2): the clock is the late game's danger, and the toughest boss
+/// (288 hits) falls to the plain gun with a fifth of the shortest clock
+/// to spare (QA D2: at x1.5 it was 3 to 4 percent).
+pub const FUSE_GEAR_HP_OVER_MAX: u32 = 2;
 /// Levels added to every sector's base on lap 1, lap 2, and lap 3 and
 /// later: lap 2 opens at lap 1's final base (`MAX_DIFFICULTY`), so the
 /// run never cools between laps, and reaches the top by its sector 5;
@@ -1993,7 +1998,7 @@ impl Field {
 
     /// Bring the stage's boss in now, its hit points from the sector's
     /// base (the final's is tougher), and more for a strong ship
-    /// (`GEAR_HP_DIV`).
+    /// (`GEAR_HP_DIV`; less of it under the short fuse).
     pub fn start_boss(&mut self) {
         let mut boss = if self.is_final() {
             // The route's kind, tougher.
@@ -2003,7 +2008,12 @@ impl Field {
         } else {
             Boss::on_lap(self.base(), self.boss_kind(), self.lap)
         };
-        let over = self.power().saturating_sub(GEAR_FREE).min(GEAR_HP_OVER_MAX);
+        let most = if self.lap >= FUSE_LAP {
+            FUSE_GEAR_HP_OVER_MAX
+        } else {
+            GEAR_HP_OVER_MAX
+        };
+        let over = self.power().saturating_sub(GEAR_FREE).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         boss.max_hp = boss.hp;
         self.boss = Some(boss);

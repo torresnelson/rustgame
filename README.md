@@ -212,7 +212,8 @@ https://torresnelson.github.io/rustgame/
   ticks on the field's edges (its flame turns gold). The DANGER meter
   (0 to 10) rises with each sector, with time in combat and with your
   gear (each item past a full spread gun adds 3/4 of a level, at most
-  2; bosses of a strong ship are tougher), eases for a moment after a
+  2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
+  under the short fuse), eases for a moment after a
   lost ship, and a boss nearly down rages one level harder. A boss pays
   a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, your pace against
   your best run), or escapes after 50 s. The eighth sector is the final,

@@ -357,10 +357,12 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         return Some(format!("revenge fired from {near} px"));
     }
     if let (None, Some(boss)) = (before.boss, field.boss) {
-        let over = before
-            .power()
-            .saturating_sub(GEAR_FREE)
-            .min(GEAR_HP_OVER_MAX);
+        let most = if field.lap >= FUSE_LAP {
+            FUSE_GEAR_HP_OVER_MAX
+        } else {
+            GEAR_HP_OVER_MAX
+        };
+        let over = before.power().saturating_sub(GEAR_FREE).min(most);
         let mut hp = boss_hp(field.base());
         if field.is_final() {
             hp = hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
@@ -833,7 +835,7 @@ fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
     let boss = field.boss.as_mut().unwrap();
     boss.kind = kind;
     boss.attack = kind.attacks(field.lap)[0];
-    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 3 / 2);
+    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 12 / 10);
     for step in 0..field.boss_timeout() + 400 {
         let Some(boss) = field.boss else {
             return Some(step);
@@ -856,16 +858,23 @@ fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
 }
 
 #[test]
-fn a_geared_plain_gun_still_downs_a_short_fuse_boss_in_time() {
-    // 360 hits at 10 a second is 36 s of the 40 s clock: every boss
-    // kind, at the top danger with half again its hit points, still
-    // falls to the plain gun (with its entry and sway), never escapes.
+fn a_geared_plain_gun_downs_a_short_fuse_boss_with_a_fifth_of_the_clock_left() {
+    // QA D2: under the short fuse a boss counts at most
+    // `FUSE_GEAR_HP_OVER_MAX` tenths of gear, so the toughest (288 hits)
+    // falls to the plain gun (entry and sway included) with at least a
+    // fifth of the 40 s clock to spare: every boss kind, at the top.
     for kind in BossKind::ALL {
         for seed in 1..=3 {
             let steps = short_fuse_kill(seed, kind);
-            assert!(steps.is_some(), "{kind:?} seed {seed} escaped");
+            let Some(steps) = steps else {
+                panic!("{kind:?} seed {seed} escaped");
+            };
+            assert!(
+                5 * steps <= 4 * FUSE_FLOOR,
+                "{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}"
+            );
             if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                println!("{kind:?} seed {seed}: {steps:?} of {FUSE_FLOOR}");
+                println!("{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}");
             }
         }
     }

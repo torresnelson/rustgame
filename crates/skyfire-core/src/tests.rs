@@ -4551,9 +4551,10 @@ fn the_fuse_on_lap_four() {
     assert_eq!(timeout(FUSE_LAP), BOSS_TIMEOUT - FUSE_STEP);
     assert_eq!(timeout(FUSE_LAP + 1), FUSE_FLOOR);
     assert_eq!(timeout(FUSE_LAP + 9), FUSE_FLOOR);
-    // The toughest boss still falls to the plain gun in time.
-    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
-    assert!(worst * FIRE_COOLDOWN < FUSE_FLOOR, "{worst} hits");
+    // The toughest boss under the fuse falls to the plain gun with a
+    // fifth of the clock to spare (by the gun's rate alone).
+    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + FUSE_GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
+    assert!(5 * worst * FIRE_COOLDOWN < 4 * FUSE_FLOOR, "{worst} hits");
     // In play: a lap 5 boss escapes at the shorter clock.
     let mut field = boss_after(Node::Normal, 2, 0);
     field.lap = FUSE_LAP;
