@@ -681,3 +681,8 @@ Switches and seams:
 
 To be filled by the workstreams: M0's wasm times, `print_the_mix`, the
 QA laps probe, render times native and wasm.
+
+Recorded in `skyfire-music-v3.summary.md`: `print_the_mix`, native
+render times, the wasm size, the QA probes and the progressive render
+in clocked bot sessions at simulated paces. M0 (a real browser and
+phone) is still to measure.
