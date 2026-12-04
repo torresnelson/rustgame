@@ -142,6 +142,62 @@ pub fn rms(samples: &[f32]) -> f32 {
     (sum / samples.len() as f64).sqrt() as f32
 }
 
+/// The root mean square of what is above `hz` in `samples`, through a
+/// 24 dB per octave Butterworth high-pass (two biquads): how loud a sound
+/// is on a speaker that plays nothing below `hz`. `band_rms(x, 300.0)`
+/// stands for a phone speaker; `sqrt(rms^2 - band_rms(x, 120.0)^2)` is
+/// the energy below 120 Hz, the deep part.
+pub fn band_rms(samples: &[f32], hz: f32) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    // The two sections of a 4th-order Butterworth: Q = 1 / (2 cos(k pi / 8))
+    // for k = 1 and 3 (RBJ cookbook high-pass coefficients).
+    let w0 = std::f64::consts::TAU * f64::from(hz) / f64::from(SAMPLE_RATE);
+    let mut sections = [1.0f64, 3.0].map(|k| {
+        let q = 1.0 / (2.0 * (k * std::f64::consts::PI / 8.0).cos());
+        let alpha = w0.sin() / (2.0 * q);
+        let cos = w0.cos();
+        let a0 = 1.0 + alpha;
+        let b = [(1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0].map(|b| b / a0);
+        let a = [-2.0 * cos / a0, (1.0 - alpha) / a0];
+        // (coefficients, the last two inputs, the last two outputs)
+        (b, a, [0.0f64; 2], [0.0f64; 2])
+    });
+    let mut sum = 0.0f64;
+    for &sample in samples {
+        let mut x = f64::from(sample);
+        for (b, a, xs, ys) in &mut sections {
+            let y = b[0] * x + b[1] * xs[0] + b[2] * xs[1] - a[0] * ys[0] - a[1] * ys[1];
+            *xs = [x, xs[0]];
+            *ys = [y, ys[0]];
+            x = y;
+        }
+        sum += x * x;
+    }
+    (sum / samples.len() as f64).sqrt() as f32
+}
+
+/// The loudness range of `samples` in dB: the loudest 400 ms window's RMS
+/// over the quietest's (windows every 100 ms, a silent one counted as
+/// -100 dBFS). A loop with space and no holes stays under about 12 dB.
+/// 0 when `samples` are shorter than one window.
+pub fn loudness_range(samples: &[f32]) -> f32 {
+    let window = (0.4 * SAMPLE_RATE as f32) as usize;
+    let hop = (0.1 * SAMPLE_RATE as f32) as usize;
+    let mut levels = (0..)
+        .map(|i| i * hop)
+        .take_while(|start| start + window <= samples.len())
+        .map(|start| rms(&samples[start..start + window]).max(1e-5));
+    let Some(first) = levels.next() else {
+        return 0.0;
+    };
+    let (low, high) = levels.fold((first, first), |(low, high), level| {
+        (low.min(level), high.max(level))
+    });
+    db(high / low)
+}
+
 /// The largest absolute sample: how close `samples` come to clipping.
 pub fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0, |m, s| m.max(s.abs()))

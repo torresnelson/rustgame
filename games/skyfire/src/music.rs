@@ -279,7 +279,7 @@ fn song(frames_per_row: u32, rows: usize, voices: Vec<Voice>) -> Song {
         assert_eq!(voice.rows.len(), rows, "voice {i} fills the song");
     }
     Song {
-        frames_per_row,
+        groove: vec![frames_per_row],
         rows_per_beat: 4,
         rows,
         voices,

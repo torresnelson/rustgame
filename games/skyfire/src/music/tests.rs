@@ -191,10 +191,7 @@ fn stage_b_has_three_levels_like_stage_a() {
     assert_eq!(b.stems.len(), a.stems.len());
     assert!(b.looping);
     let (a, b) = (stage(), stage_b());
-    assert_eq!(
-        b.frames_per_row, a.frames_per_row,
-        "150 BPM, under the boss"
-    );
+    assert_eq!(b.groove, a.groove, "150 BPM, under the boss");
     for stem in 0..3 {
         let count = |song: &Song| song.voices.iter().filter(|v| v.stem == stem).count();
         assert_eq!(count(&b), count(&a), "stem {stem}");
@@ -521,4 +518,37 @@ fn the_over_jingle_fits_before_the_title_comes_back() {
         seconds <= cue && seconds >= cue - 1.0,
         "{seconds} s for {cue} s"
     );
+}
+
+/// FNV-1a over the bits of every sample of every stem: two renders with
+/// the same checksum are bit-identical.
+fn checksum(stems: &[Vec<f32>]) -> u64 {
+    let mut hash = 0xCBF2_9CE4_8422_2325u64;
+    for sample in stems.iter().flatten() {
+        for byte in sample.to_bits().to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+        }
+    }
+    hash
+}
+
+#[test]
+fn the_songs_render_bit_identical_with_a_uniform_groove() {
+    // Checksums pinned on master before the groove replaced
+    // `frames_per_row`: one row length as a groove of one gives the same
+    // samples, bit for bit, in every stem of every song.
+    let songs = [
+        ("title", title(), 0x5C41_76C1_43BE_9CD7u64),
+        ("stage", stage(), 0xC59A_5940_FA26_0E80),
+        ("stage2", stage_b(), 0x0A18_D9CC_36A0_8B3C),
+        ("boss", boss(), 0xC7B9_A872_9D5A_9B82),
+        ("clear", clear(), 0x2498_F85E_D5F3_C667),
+        ("over", over(), 0x11A3_7938_6E37_A276),
+        ("best", best(), 0x9A4D_8E82_36FC_A100),
+        ("victory", victory(), 0x75BB_F605_F19C_D68B),
+    ];
+    for (name, song, expected) in songs {
+        let stems = sfx::music::render_stems(&song);
+        assert_eq!(checksum(&stems), expected, "{name}");
+    }
 }

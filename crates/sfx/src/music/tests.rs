@@ -1,4 +1,5 @@
 use super::*;
+use crate::{band_rms, db, loudness_range, peak, rms};
 
 const PULSE: Instrument = Instrument::new(Wave::Square { duty: 0.5 });
 const BASS: Instrument = Instrument::new(Wave::Triangle);
@@ -23,7 +24,7 @@ fn song(frames_per_row: u32) -> Song {
     let bass = "E3 . . . . . . . B2 . . . . . . . | D3 . . . . . . . A2 . . . . . . .";
     let hats = "C9 - C9 - C9 - C9 - C9 - C9 - C9 - C9 - | C9 - C9 - C9 - C9 - C9 - C9 - C9 - C9 -";
     Song {
-        frames_per_row,
+        groove: vec![frames_per_row],
         rows_per_beat: 4,
         rows: 32,
         voices: vec![
@@ -127,7 +128,7 @@ fn a_held_note_has_no_dip_across_rows() {
     // One square note held for 8 rows: every sample between the fades
     // is at full volume, across all seven row boundaries.
     let s = Song {
-        frames_per_row: 5,
+        groove: vec![5],
         rows_per_beat: 4,
         rows: 8,
         voices: vec![voice(PULSE, "A4 . . . . . . .", 0.5, 0)],
@@ -155,7 +156,7 @@ fn a_held_note_has_no_dip_across_rows() {
 fn a_held_note_has_its_pitch() {
     // A4 (440 Hz) for 16 rows at 6 frames: 1.6 s, 704 cycles.
     let s = Song {
-        frames_per_row: 6,
+        groove: vec![6],
         rows_per_beat: 4,
         rows: 16,
         voices: vec![voice(BASS, "A4 . . . . . . . . . . . . . . .", 0.5, 0)],
@@ -176,7 +177,7 @@ fn an_arpeggio_moves_once_per_frame() {
         ..Instrument::new(Wave::Square { duty: 0.5 })
     };
     let s = Song {
-        frames_per_row: 6,
+        groove: vec![6],
         rows_per_beat: 4,
         rows: 4,
         voices: vec![voice(OCTAVES, "A4 . . .", 0.5, 0)],
@@ -214,7 +215,7 @@ fn vibrato_waits_then_wobbles_and_a_slide_falls() {
 #[test]
 fn a_jingle_ends_in_silence_and_a_loop_does_not() {
     let jingle = Song {
-        frames_per_row: 6,
+        groove: vec![6],
         rows_per_beat: 4,
         rows: 16,
         voices: vec![voice(PULSE, "E5 G5 B5 E6 . . . . - . . . . . . .", 0.4, 0)],
@@ -276,4 +277,260 @@ fn rows_parse_from_text() {
 #[should_panic(expected = "not a row")]
 fn a_bad_token_is_refused() {
     parse("C4 H2");
+}
+
+/// FNV-1a over the bits of every sample of every stem: two renders with
+/// the same checksum are bit-identical.
+fn checksum(stems: &[Vec<f32>]) -> u64 {
+    let mut hash = 0xCBF2_9CE4_8422_2325u64;
+    for sample in stems.iter().flatten() {
+        for byte in sample.to_bits().to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+        }
+    }
+    hash
+}
+
+/// Every per-frame effect at once over [`song`]'s hats: an enveloped
+/// arpeggio and a vibrato on the lead, a falling kick on the bass.
+fn effects_song(frames_per_row: u32) -> Song {
+    const ARP: Instrument = Instrument {
+        arpeggio: &[0, 3, 7],
+        envelope: &[0.9, 0.7, 0.5, 0.4],
+        ..Instrument::new(Wave::Square { duty: 0.25 })
+    };
+    const WOBBLE: Instrument = Instrument {
+        vibrato: Vibrato {
+            delay: 4,
+            depth: 0.3,
+            period: 6,
+        },
+        ..Instrument::new(Wave::Square { duty: 0.125 })
+    };
+    const KICK: Instrument = Instrument {
+        slide: -2.0,
+        envelope: &[1.0, 1.0, 0.8, 0.5, 0.2, 0.0],
+        ..Instrument::new(Wave::Triangle)
+    };
+    let mut s = song(frames_per_row);
+    s.voices[0].instruments = vec![ARP, WOBBLE];
+    s.voices[0].rows = parse(
+        "E5 . . . G5:1 . B5 . A5 . . . G5:1 . E5 . | D5 . . . E5:1 . . . G5 . . . F#5:1 . . .",
+    );
+    s.voices[1].instruments = vec![BASS, KICK];
+    s.voices[1].rows =
+        parse("E3:1 . . . E3 . . - E3:1 . . . B2 . . . | E3:1 . . . D3 . . - E3:1 . . . A2 . . .");
+    s
+}
+
+#[test]
+fn a_uniform_groove_renders_what_one_row_length_did() {
+    // Checksums taken before the groove replaced `frames_per_row` (one
+    // integer per song): the same songs give the same bits, plain and
+    // with every per-frame effect, at 5, 6 and 8 frames a row; a groove
+    // spelled out per row ([6, 6, 6, 6]) is the same as [6], and so is
+    // `at_tempo` at the same frames a beat.
+    let pinned = [
+        (5, 0x7B9C_B6F0_13D4_54F6u64, 0x7FFF_3944_91D8_90B2u64),
+        (6, 0x9C3F_1AB8_334C_81C7, 0x66D2_17F8_171C_DB85),
+        (8, 0x012F_C26C_64EF_92B0, 0x3D4A_1749_7474_5A13),
+    ];
+    for (frames, plain, effects) in pinned {
+        assert_eq!(checksum(&render_stems(&song(frames))), plain, "{frames}");
+        let fx = effects_song(frames);
+        assert_eq!(checksum(&render_stems(&fx)), effects, "{frames}");
+        let spelled = Song {
+            groove: vec![frames; 4],
+            ..fx
+        };
+        assert_eq!(checksum(&render_stems(&spelled)), effects, "{frames}");
+        let again = song(frames).at_tempo(4 * frames);
+        assert_eq!(checksum(&render_stems(&again)), plain, "{frames}");
+    }
+}
+
+#[test]
+fn row_starts_follow_the_groove_at_every_tempo() {
+    for frames_per_beat in 20..=48 {
+        let s = song(6).at_tempo(frames_per_beat);
+        assert_eq!(s.groove.len(), 4, "{frames_per_beat}");
+        assert_eq!(s.groove.iter().sum::<u32>(), frames_per_beat);
+        // Row i lasts floor((i + 1) f / 4) - floor(i f / 4) frames.
+        for (i, &frames) in s.groove.iter().enumerate() {
+            let i = i as u32;
+            let expected = (i + 1) * frames_per_beat / 4 - i * frames_per_beat / 4;
+            assert_eq!(frames, expected, "{frames_per_beat} row {i}");
+        }
+        assert_eq!(s.frames_per_beat(), frames_per_beat);
+        assert!((s.bpm() - 3600.0 / frames_per_beat as f32).abs() < 1e-3);
+        // A bar is exactly 1 470 samples per frame a beat, and every bar
+        // line falls on a whole multiple of it.
+        assert_eq!(s.bar(), 1470 * frames_per_beat as usize);
+        for bar in 0..=2 {
+            assert_eq!(s.row_start(16 * bar), bar * s.bar(), "{frames_per_beat}");
+        }
+        // Row starts follow the frames of the groove, row by row.
+        let mut frame = 0u64;
+        for row in 0..32 {
+            assert_eq!(s.row_start(row), (frame * 22_050 / 60) as usize);
+            frame += u64::from(s.groove[row % 4]);
+        }
+        assert_eq!(s.len(), 2 * s.bar());
+        assert_eq!(render(&s).len(), s.len());
+    }
+    // 163.6 BPM is 5 and 6 frames in turn.
+    assert_eq!(song(6).at_tempo(22).groove, [5, 6, 5, 6]);
+}
+
+#[test]
+fn at_tempo_keeps_the_notes_and_the_first_frames() {
+    let fast = effects_song(6).at_tempo(22);
+    let slow = effects_song(6).at_tempo(36);
+    assert_eq!(fast.voices, slow.voices);
+    assert_eq!(
+        (fast.rows, fast.rows_per_beat, fast.seed),
+        (slow.rows, slow.rows_per_beat, slow.seed)
+    );
+    // Envelopes, arpeggios and slides count frames from the note on, so
+    // the first frames sound the same at both tempos (up to the first row
+    // line of the faster one, 5 frames).
+    let (a, b) = (render(&fast), render(&slow));
+    let first_row = fast.row_start(1);
+    assert_eq!(first_row, 1837);
+    assert_eq!(a[..first_row], b[..first_row]);
+}
+
+#[test]
+#[should_panic(expected = "the groove")]
+fn a_groove_that_does_not_fit_a_bar_is_refused() {
+    // Three row lengths do not divide 16 rows: bars would differ.
+    let s = Song {
+        groove: vec![6, 6, 5],
+        ..song(6)
+    };
+    render_stems(&s);
+}
+
+/// The rows of `text` on `instrument`, alone at full gain, 6 frames a row.
+fn solo(instrument: Instrument, text: &str) -> Vec<f32> {
+    let rows = parse(text);
+    render(&Song {
+        groove: vec![6],
+        rows_per_beat: 4,
+        rows: rows.len(),
+        voices: vec![Voice {
+            instruments: vec![instrument],
+            rows,
+            gain: 1.0,
+            stem: 0,
+        }],
+        seed: 1,
+    })
+}
+
+/// A note held 32 rows (3.2 s at 6 frames a row).
+const HELD: &str = "E1 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .";
+
+#[test]
+fn a_soft_square_is_a_deep_round_bass_that_small_speakers_still_hear() {
+    let square = Instrument::new(Wave::Square { duty: 0.5 });
+    // `soft` 0 is the plain square, sample for sample.
+    let off = Instrument {
+        soft: 0.0,
+        ..square
+    };
+    assert_eq!(solo(off, HELD), solo(square, HELD));
+    let soft = solo(
+        Instrument {
+            soft: 4.0,
+            ..square
+        },
+        HELD,
+    );
+    let triangle = solo(Instrument::new(Wave::Triangle), HELD);
+    // Away from the note's fades: a crest under 1.5 dB (a triangle's is
+    // 4.8), so the bass gives the most loudness for its peak.
+    let inner = &soft[2205..soft.len() - 2205];
+    let crest = db(peak(inner) / rms(inner));
+    assert!(crest < 1.5, "crest {crest:.2} dB");
+    assert!(
+        peak(&soft) <= 1.0,
+        "a low-pass of a square never overshoots"
+    );
+    // At least 12 dB more above 300 Hz than the triangle (the study
+    // measured 15 dB), while most of it stays under 120 Hz.
+    let more = db(band_rms(&soft, 300.0) / band_rms(&triangle, 300.0));
+    assert!(more >= 12.0, "{more:.1} dB over the triangle");
+    let deep = (rms(&soft).powi(2) - band_rms(&soft, 120.0).powi(2)).sqrt();
+    assert!(db(deep / rms(&soft)) > -1.0);
+}
+
+#[test]
+fn a_slide_floor_stops_the_fall_and_holds_the_pitch() {
+    // A kick from E3 that falls two semitones a frame stops two octaves
+    // down, on E1, and holds there as a drone.
+    const HEART: Instrument = Instrument {
+        slide: -2.0,
+        slide_floor: Some(-24),
+        ..Instrument::new(Wave::Square { duty: 0.5 })
+    };
+    assert_eq!(HEART.offset(6), -12.0);
+    assert_eq!(HEART.offset(12), -24.0);
+    assert_eq!(HEART.offset(40), -24.0);
+    const RISE: Instrument = Instrument {
+        slide: 1.0,
+        slide_floor: Some(7),
+        ..Instrument::new(Wave::Triangle)
+    };
+    assert_eq!(RISE.offset(20), 7.0, "a rising slide stops at its ceiling");
+    let samples = solo(HEART, &HELD.replacen("E1", "E3", 1));
+    // After the fall (within two rows), 30 rows of E1: 41.2 Hz.
+    let held = &samples[2 * 2205..samples.len() - 2205];
+    let hz = crossings(held) as f32 / 2.0 / (held.len() as f32 / SAMPLE_RATE as f32);
+    assert!((hz - 41.2).abs() < 1.0, "{hz} Hz");
+}
+
+/// `seconds` of a sine at `hz` and amplitude 0.5.
+fn sine(hz: f32, seconds: f32) -> Vec<f32> {
+    (0..(seconds * SAMPLE_RATE as f32) as usize)
+        .map(|i| 0.5 * (std::f32::consts::TAU * hz * i as f32 / SAMPLE_RATE as f32).sin())
+        .collect()
+}
+
+/// `samples` faded in and out over 50 ms (raised cosine), so an abrupt
+/// start does not add its own high frequencies.
+fn faded(mut samples: Vec<f32>) -> Vec<f32> {
+    let fade = (0.05 * SAMPLE_RATE as f32) as usize;
+    let len = samples.len();
+    for i in 0..fade {
+        let gain = 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / fade as f32).cos();
+        samples[i] *= gain;
+        samples[len - 1 - i] *= gain;
+    }
+    samples
+}
+
+#[test]
+fn band_rms_keeps_only_what_is_above_its_cutoff() {
+    // 24 dB an octave: a 50 Hz sine is more than 60 dB down above 300 Hz
+    // (62 in theory), a 1 kHz sine passes within 0.5 dB.
+    let low = faded(sine(50.0, 2.0));
+    let low_db = db(band_rms(&low, 300.0) / rms(&low));
+    assert!(low_db < -60.0, "50 Hz: {low_db:.1} dB");
+    let high = sine(1000.0, 2.0);
+    let high_db = db(band_rms(&high, 300.0) / rms(&high));
+    assert!(high_db.abs() < 0.5, "1 kHz: {high_db:.2} dB");
+    assert_eq!(band_rms(&[], 300.0), 0.0);
+}
+
+#[test]
+fn loudness_range_allows_space_but_not_holes() {
+    let steady = sine(220.0, 3.0);
+    assert!(loudness_range(&steady) < 0.5, "{}", loudness_range(&steady));
+    let mut holed = sine(220.0, 1.5);
+    holed.extend(vec![0.0; SAMPLE_RATE as usize]);
+    holed.extend(sine(220.0, 1.5));
+    assert!(loudness_range(&holed) > 40.0, "{}", loudness_range(&holed));
+    // Shorter than one window: no range.
+    assert_eq!(loudness_range(&sine(220.0, 0.1)), 0.0);
 }
