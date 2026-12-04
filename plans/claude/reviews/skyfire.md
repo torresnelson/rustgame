@@ -1,287 +1,276 @@
 # Skyfire: review
 
-**Verdict**: The multiplier now slips away if you hang back, the game
-over screen pulls you back in, and the game finally has a soundtrack
-and a reason to fear lap 3. But a pilot good enough to win lap 1 still
-cannot lose, so the best runs end at the one-hour cap instead of
-in a death you want to avenge.
-**Score**: 7.5/10. Better than last round in every area I can measure.
-It stays short of 8 because the late game hands out ships faster than
-it takes them.
+**Verdict**: Skyfire finally has an arc. A sharp first lap, a second
+lap that hits back, and late laps where every shield counts and the
+run ends. You die at lap 4 or 5 after twenty-odd minutes, and you want
+that run back. Lap 2 is still too safe, and bravery still pays a bit
+less than double, but this is now a complete score-attack shooter.
+**Score**: 8/10. Up from 7.5. It earns the half point because runs
+end and the top has no lull. It stays short of 8.5 because winners
+still cruise through lap 2, the brave pilot's edge is 1.74x and not
+2x, and the two things a phone player meets first (revenge fire when
+flying up at drag speed, the music) are untested by hands or ears.
 
-Reviewed on branch `skyfire-qa2` (master 0c48081: PRs #72, #73, #74,
-plus four QA fixes). I judged the game from its code, its screenshots,
-the bot probe and the song data. I have not held it, and I have not
-heard the music. Judgements about feel and sound are provisional.
+Reviewed on branch `skyfire-qa3` (master 14946f8: PRs #76 to #80, plus
+QA's commits). I judged the game from its code, 156 fresh screenshots,
+the 240-seed probe (rerun, matching the plan to the digit) and the
+music renders. I have not held it, and nobody has heard the music.
+Judgements about feel and sound are provisional.
 
 ## Since the last review
 
-Last round: 7/10. This round: 7.5/10. Of the four changes the user
+Last round: 7.5/10. This round: 8/10. The five changes the user
 approved:
 
 | # | Change | Result |
 |---|---|---|
-| 1 | A chain you fight to keep | **Landed.** The gauge drains in lulls, a drop costs one tier, and QUICK needs the ship above a line and the group's leader. Greedy kill points at x2 or more: 95 -> 58 percent. QUICK share: greedy 79 -> 26, safe 63 -> 0. Two targets missed: the safe bot still keeps 39 percent at x2 (target 25 at most), and the score gap between a brave and a timid pilot shrank (1.61, target 2.0). |
-| 2 | Danger catches up with the gear | **Partly landed.** Gear now raises the danger and the boss hit points. Lap 2 has second-form bosses and three new wave blocks, and laps 3 to 5 each add a twist. The timid pilot's curve now climbs sector by sector. The brave pilot's curve still falls after sector 2. Lap 2 is the calmest stretch of the whole game, and every lap 1 winner is still alive at lap 3. |
-| 3 | Pressure on the field and in the ears | **Partly landed.** The multiplier is big, coloured by tier, and has a gauge on the field and callouts over the ship. The music adds layers with the sector's danger and changes for the boss. The warming sky was cut, so at DANGER 10 the field looks exactly as it does at DANGER 0. |
-| 4 | Finish the end of the run | **Landed.** The screen shows the gap to your best or the margin of a new best, every medal the run earned, the nearest medal with your number for it, and a HEAT chip you can pick right there. QA's O1 (a boss falling as a ship is lost) and O2 (HEAT won mid-session) are fixed and covered by tests. |
+| 1 | Make every run end | **Landed.** Ships come at doubling marks (80 000, 240 000, 560 000, ...), the stock tops out at 4, and a ship on a full stock pays 20 000 instead. With the user's two calls added (harder late laps, then shields rationed from lap 3: 3, 2, then 1 a lap), the greedy winners' median run fell from 59 to 23.6 minutes, inside the 15 to 25 minute target. Runs at the hour cap fell from 46 greedy and 8 safe to 4 and 2. Greedy runs now end over laps 4 to 6 (21, 24 and 15 of 240), not at the cap. One target missed: 82 of 94 greedy winners still reach lap 3 (target: at most half). |
+| 2 | Bravery pays double | **Partly landed.** The timid pilot's crutch is gone: the gauge drains twice as fast below the QUICK line, and the safe bot's share of kill points at x2 fell from 0.37 to 0.25, on target. Tiers now pay x1, x2, x3, x5, and QUICK kills pay x3. But the brave pilot's lead stays at 1.74x score a minute (1.78x on winners' scores), up from 1.61 but short of 2.0. The new CHAIN row in the boss tally is 2.4 percent of a greedy score, too small to change how anyone plays. |
+| 3 | No lull at the top | **Partly landed.** Lap 2 now opens at danger 10 (was 6), revenge fire arrives on lap 2, the gear ceiling rises, and lap 2 hits a minute (0.57) now edge past lap 1 sector 8 (0.54), up from 0.18. Each MK II boss has a new part that opens before its third attack. But lap 2 still costs the fewest ships of any lap (below), and the bold pilot's lap 1 still gets easier after sector 2 (1.24 and 1.27 hits a minute, falling to 0.54). Spite enemies raised that floor from 0.33, but the curve still does not climb. |
+| 4 | Teach the chain and show the heat | **Landed.** The title has a second legend page with four plain lines. The QUICK line is a dashed rule across the field. The gauge along the field's foot burns red below the line and green above it. The sky warms through four moods. Two caveats on visibility: the sky's heat shows mostly as a dithered band about 10 px wide at each side of the field, and QA's M1 (the portrait multiplier cuts its own frame) is open. |
+| 5 | Music variety and weight | **Landed on paper (provisional).** There is now a stage B in F sharp minor with a counter-melody and a galloping bass, used on lap 2 and alternating with A by sector from lap 3. The boss loop is 16 bars with a climb, and a final layer comes in at a third of the boss's health, in the short fuse's last 10 s, or on overload. The levels gained weight: stage level 3 is +3.7 dB over level 1 in my measurement (was +1.1), and the boss's final layer is +5.0 dB. Not heard by anyone. QA's D2: from lap 3 the stage plays B two thirds of the time. |
 
 Against the user's two goals:
 
-- **"One more go"**: much better for a pilot who dies in lap 1. That
-  pilot now has short runs, a multiplier worth protecting, and a game
-  over screen that names a target. It is worse than it should be for a
-  pilot who wins lap 1, because that run never ends (see below).
-- **Difficulty that rises per sector and over time**: it rises across
-  laps (lap 3 and later hurt three times as much as lap 2). Within lap
-  1 it rises only for the cautious player. For the bold player, the one
-  the score chase rewards, sectors 5 and 6 are still the safest of the
-  lap.
+- **"One more go"**: **met.** A pilot who dies in lap 1 (146 of 240
+  greedy runs) gets a short run, a chain worth protecting and a game
+  over screen with four reasons to retry, now including NEXT SHIP. A
+  pilot who wins lap 1 now gets a run with an ending. The scarce
+  shields wear them down, and the death comes at lap 4 to 6, about 20
+  to 25 minutes in. That is a long "go" for a phone, but it is the
+  length of a full clear in a classic vertical shooter, and it ends in
+  a death you caused rather than in boredom.
+- **Difficulty rising per sector and over time**: **met over time,
+  partly met per sector.** Ships lost per minute of combat (greedy,
+  from the probe): lap 1 0.80, lap 2 0.19, lap 3 0.25, lap 4 0.42,
+  lap 5 0.37. From lap 2 on, the cost of being hit climbs as the
+  shields run out. Lap 2 is still the trough. Within lap 1 the
+  cautious pilot's curve rises properly (0.10 hits a minute in sector
+  1 to 1.30 in sector 8). The bold pilot's curve still peaks in
+  sectors 1 and 2 and falls after that.
 
 ## What it gets right
 
-- **The multiplier has teeth now.** The gauge drains whenever the
-  sector is fighting, lulls included (`CHAIN_STEPS` 75). An empty gauge
-  drops you one tier and gives you a 45-step second chance
-  (`CHAIN_DROP_GAUGE`). From x4 to x1 takes 75 + 45 + 45 steps, a
-  slide you can watch and fight rather than a cliff. The greedy bot's
-  median best chain fell from 84 to 34, and CHAIN 60 went from half of
-  all runs to 3 in 20. x4 is an achievement again. The callouts carry
-  it: a gold `X3` rising over the ship (`skyfire-portrait-callout-up.png`)
-  and a red `X2` sinking under it (`skyfire-landscape-callout-down.png`).
-  A thin bar in the tier's colour drains along the bottom of the field,
-  so you can track the gauge without looking away.
-- **QUICK means something.** It needs the ship above y 200 and pays
-  only a group's leader, so the bottom-hugging bot earns none (0.0
-  percent, was 63) and the hunter earns about a quarter of its kills
-  (26 percent). It is a real reward for flying forward, and the gold
-  flame above the line is a nice private signal.
-- **The game over screen is now one of the best in the collection.**
-  `skyfire-portrait-over-medals.png` reads, top to bottom: GAME OVER,
-  the score, the best, `86350 TO BEAT YOUR BEST`, where you reached,
-  three medals and `+1 MORE MEDAL`, `NEXT: WIN THE FINAL`,
-  `YOU: 6 OF 8`, the `< HEAT 0 > NEW` chip, `TAP TO FLY AGAIN`. Every
-  line is a reason to press again, and the restart still takes 31
-  steps. On a new best (`skyfire-landscape-over-best.png`) the line
-  turns green: `BEST BEATEN BY 12300`. This is exactly what change 4
-  asked for.
-- **The late game has new ideas, not just a bigger number.** Lap 2
-  brings CORE II, CARRIER II and LANCER II in warm armour, each with a
-  third attack borrowed from its kin. Pincer, escort and mine curtain
-  are recombinations of known enemies, which is the right way to add
-  variety. REVENGE FIRE (lap 3: a slow aimed shot from every kill,
-  except point-blank ones, so close kills stay the brave answer),
-  ELITE TIDE (lap 4) and SHORT FUSE (lap 5) each come with a banner
-  and a fairness proof (oracle at danger 10, 0 hits, at most 48
-  bullets). The measured effect is clear. Greedy hits per minute: lap
-  2 0.15, lap 3 0.49, lap 4 and later 0.51. Safe: 0.44, 1.25, 1.06.
-- **The cautious pilot now gets a proper curve.** Safe hits per minute
-  by lap 1 sector: 0.23, 0.34, 1.08, 1.08, 0.72, 1.30, (dock), 1.57.
-  That is the shape the user asked for: steps up, a breather, then a
-  climax.
-- **Sector 2 teaches before it tests.** The first pick is always
-  PATROL against HARD, never a nest. Greedy deaths there fell from 8 in
-  20 to 6 in 20 (15 of 80 on the larger sample), and the later picks of
-  every seed are unchanged.
-- **The soundtrack is designed, not decorated (provisional, from the
-  data).** One motif (E, B, A, B, D, E: a rising fifth, a step down, a
-  climb to the octave) runs through every cue. The title states it
-  slowly in E dorian, the stage drives it in eighths, the boss bends it
-  onto the flat second in phrygian at 180 BPM, the victory turns it
-  major, and the game over lets it fall to a low E. That is how a
-  cartridge score gets an identity in four voices. The stage has three
-  stems that share one lead, so moving up a level should sound like the
-  band playing harder, not a new song. The level follows the sector's
-  peak danger, so it never drops a layer mid-sector. The music falls
-  silent at the boss warning and in the breathers (salvage, route),
-  which gives the boss theme a clean entrance. Ducking under big
-  effects, mute together with the sound, and a held pause are all
-  correct.
-- **QA found nothing open.** 142 million soak steps, four bugs found
-  and fixed. The worst of them (F1: a lost ship's chain came back up to
-  x2) would have quietly undermined the new chain rule.
+- **The late game finally has stakes.** The shield ration changes
+  where hits land, not how many there are: late hits a minute stay
+  between 0.4 and 0.85, so no lap is a wall. Before the ration, 75
+  percent of late hits landed on a shield; after it, 46 percent. The
+  pips at the field's foot (`late-lap3`: two of three lit; `late-lap5`:
+  one) turn that into a resource you can see. Spending your last
+  shield on lap 5 should feel like dipping into savings. The
+  SHIELDS SCARCE banner (`portrait-shields-scarce.png`, gold on
+  teal) announces it the right way: one line, upper middle, then out
+  of the way.
+- **Ships became precious without becoming stingy.** Doubling marks
+  are the classic shape: the first ship at 80 000 is a lap 1 reward
+  (133 earned in lap 1 across 240 greedy runs), and the fifth, at
+  2 480 000, is a distant carrot. The stock of 4 is shown as one icon
+  and `X4`, readable in the narrow box. NEXT SHIP on the pause box and
+  on game over (`portrait-paused.png`: `NEXT SHIP 80000`) gives a
+  short-term goal mid-run. FULL +20 000 (`portrait-full-stock.png`)
+  turns a wasted ship into points instead of a shrug.
+- **Lap 2 starts hot.** The greedy winners' danger at the start of
+  lap 2 is 10 in every sector, against the old drop to 6. Revenge fire
+  a lap earlier pays off: lap 2's MK II bosses now arrive at full
+  pressure, as they deserve.
+- **The MK II bosses earned their numerals.** `mk2-core-open`,
+  `mk2-carrier-open` and `mk2-lancer-open` show CORE II's collar,
+  CARRIER II's barrels and LANCER II's crown. Each part changes the
+  silhouette (44 to 66 px differ from the first form) and opens with a
+  gold and white flicker before the third attack. That is a telegraph
+  and a costume in one.
+- **The legend page is model onboarding.** `portrait-ready-page2.png`:
+  `KEEP KILLING: X2 X3 X5`, `FLY ABOVE IT: QUICK X3`,
+  `BELOW IT THE GAUGE BURNS`, `RED SKY: DANGER UP`. Four lines, each
+  with its own icon, and each one teaches a decision. Most commercial
+  shooters of the era never explained their scoring this clearly.
+- **The gauge itself became the best teacher.** It runs along the
+  field's foot, red while you hang low (`line-below`) and green above
+  the line (`line-above`). That is a signal you catch at the edge of
+  your eye, which is exactly what the faint dashed line alone would
+  not be.
+- **Spite enemies teach revenge before it matters.** From lap 1 sector
+  4, a share of the fliers fire back as they die, and their cores
+  pulse gold and scarlet (`spite-8`). By lap 2 the rule is familiar.
+  This is teaching by level design, done well.
+- **The music has gears (provisional).** Measured from the renders:
+  stage A RMS 0.063, 0.079, 0.096 across its levels (+3.7 dB); stage B
+  0.061, 0.078, 0.098; the boss 0.089, rising to 0.112 in the final
+  layer. The zero-crossing rate, a rough measure of brightness, climbs
+  with each level too: 903 to 1 196 for stage A, 1 045 to 1 590 for the
+  boss. So the levels get louder and brighter, not only busier. On the
+  page, stage B keeps the motif but moves it a step up and pushes it
+  off the beat, which is the right way to make a second tune feel like
+  the same game in a higher gear. The boss's 16-bar loop now climbs (F,
+  G, A, B diminished, back to E) instead of repeating a 10.7 s figure.
+- **QA found nothing that hurts play.** 136 million soak steps, laps 1
+  and 2 byte for byte as before the shield ration, and one minor fix (a
+  boss bar overrun that only a test could cause).
 
 ## What falls flat
 
-- **A lap 1 winner cannot lose.** All 9 greedy winners in my probe
-  rerun played to the one-hour cap and scored 11.6 to 14.9 million.
-  They earned 80 to 116 extra ships each (`EXTRA_LIFE_EVERY` 80 000,
-  flat, against late laps that score about 240 000 points a minute),
-  while losing about 0.5 ships a minute. Even the safe bot's winners
-  earned up to 82. The ship stock tops out at `MAX_LIVES` 9 and
-  refills about three times a minute. Humans are not bots, but a human
-  who loses three ships a minute at danger 10 would still break even.
-  This hurts the user's first goal: "one more go" needs runs that end,
-  and the best runs here end only when the player gets bored. It also
-  hollows out lap 3 and later: REVENGE FIRE and SHORT FUSE add danger,
-  but a hit there costs nothing that matters. The new content
-  deserves stakes.
-- **Lap 2 is a lull, and it is where the new bosses debut.** Greedy
-  0.15 hits a minute, safe 0.44, against lap 1 sector 8 at 0.51 and
-  1.57. The ship carries power 9 to 12 by then and gear stops at +2.
-  The game's showpiece upgrade, the MK II bosses, arrives in its
-  easiest eight sectors, and the lull lasts about ten minutes.
-- **The bold pilot's lap 1 still gets easier after sector 2.** Greedy
-  hits per minute by sector: 1.15, 0.99, 0.38, 0.56, 0.29, 0.14, 0.51
-  (80 seeds: 0.71, 0.80, 0.50, 0.46, 0.36 for sectors 3, 4, 5, 6, 8).
-  The plan argues the hunter's deaths come from its lapses, not from
-  the danger, and the A7 and A8 trials support that. But in player
-  terms, the pilot the score chase favours is calmest in mid-lap.
-- **Bravery pays less than it did.** Score per minute, greedy against
-  safe: 2.40 -> 1.61. Winners' median: 2.34 -> 1.62 (350 600 against
-  216 600). The chain now punishes hesitation, which is right. But the
-  timid pilot still keeps 39 percent of its kill points at x2 by
-  shooting everything that reaches it, and x3 and x4 are harder to
-  reach without paying more. The brave pilot takes more risk for a
-  smaller lead. A score chase wants that lead to be obvious.
-- **The new rules are invisible until you discover them.** The QUICK
-  line is two 2 x 1 px gold ticks at the field's edges. I had to
-  enlarge `skyfire-landscape-quick.png` four times to find them. In
-  motion, on a phone, a player will not see them. The title legend
-  (`skyfire-portrait-ready.png`) still teaches drops and three pickups,
-  and nothing about the chain, the gauge or QUICK. Players who never
-  learn the rule will never play the second game hidden inside it.
-- **The field still never shows the danger.** With A12 cut,
-  `skyfire-portrait-danger-up.png` at DANGER 10 looks like DANGER 0:
-  the same deep blue, the same stars. The music carries the pressure
-  now, but many phone players play muted.
-- **The music risks repetition over a long run (provisional).** The
-  stage is one 25.6 s loop for every sector, every station and every
-  lap. The boss is a 10.7 s loop under fights that can last 50 s. From
-  the middle of lap 2 the danger sits at 10, so the stage stays at
-  level 3 for the rest of the run, and for a winner that is forty
-  minutes of one arrangement. The levels differ in texture more than
-  weight: in the WAVs, RMS goes from 0.074 at level 1 to 0.084 at level
-  3 (about 1 dB), and the boss theme (0.074) is no louder on average
-  than the calm stage. Nothing in the boss music responds to the boss's
-  health or to the SHORT FUSE clock.
+- **Lap 2 is still a cruise in the currency that matters.** Its hit
+  rate rose, but those hits land on shields. Laps 1 and 2 hand out
+  shields freely, so lap 2 costs 0.19 ships a minute, against 0.80 in
+  lap 1 and 0.42 in lap 4. That is why 82 of 94 greedy winners reach
+  lap 3, and why a good run spends its first 11 minutes on two laps
+  where it rarely dies. The MK II bosses debut in the game's safest
+  six minutes.
+- **The bold pilot's hardest minutes are minutes one and two.**
+  Greedy hits a minute in lap 1: 1.24, 1.27, 0.89, 0.93, 0.74, 0.58,
+  0.54. Sector 2 alone ends 63 of 240 greedy runs (QA's limit was 60).
+  For a new player that is a fine, cheap "one more go" wall. But the
+  pilot the score chase favours sees difficulty fall for six sectors
+  before it rises again.
+- **Bravery is rewarded, but not twice over.** 1.74x score a minute
+  is a clear lead, not the obvious one pillar 2 promises. The
+  levers that exist are spent: the CHAIN tally is 2.4 percent of a
+  score, and the x5 tier is 8 percent of greedy kill points. A
+  pilot who holds x5 through a boss fall gets a 50-link row worth about
+  25 000. That is nice to see, but it does not change a decision.
+- **Revenge fire and the QUICK line pull against each other on a
+  phone (provisional, QA D1).** The game pays you to fly high, and from
+  lap 2 kills fire back. The reaction promise (20 steps plus 2 to
+  sidestep) holds by 0.1 to 0.4 px for a ship standing still. Flying up
+  into the bullet at drag speed (4 px a step), contact comes in 9 to 10
+  steps, about a sixth of a second. Touch players always fly at drag
+  speed. Death by your own move is fair in principle, but here the
+  scoring tells you to make exactly that move. On a phone it may read
+  as a cheap hit.
+- **The heat is visible, but quietly.** At DANGER 10
+  (`portrait-sky-d10.png` against `sky-d0`) the centre of the field is
+  the same deep navy. The fury mood shows as a dithered wine band
+  about 10 px wide on each side, plus the nebula's colour when one
+  happens to scroll past. On a phone in daylight those side bands
+  will be the first thing lost. The legend says `RED SKY: DANGER UP`,
+  and the sky must deliver on that promise at a glance.
+- **The portrait chain strip cuts its own frame (QA M1).** In
+  `portrait-chain-x1` and `-x5` at 3x, the big `X1` or `X5` erases the
+  strip's top and left lines but keeps the bottom one. It reads as an
+  overrun, not a tab. It is a small flaw in the most-watched number on
+  the screen, in the repo's flagship art.
+- **Stage B dominates the late laps (provisional, QA D2).** Docks fall
+  on odd sectors, so from lap 3 a pilot who takes docks hears A about
+  once a lap and B everywhere else (65.5 percent of late stage time).
+  B was meant as lap 2's gear change. Late in a run it becomes the
+  default, and A turns into the exception.
 
 ## Feel, look and sound
 
-- **Feel (provisional).** The core numbers are unchanged and still
-  right: auto-fire every 6 steps, a 3 px hit core, restrained hit-stop
-  and shake. The new layer of feel is the gauge. 75 steps (1.25 s)
-  against wave gaps of 40 to 90 steps should make a pilot lean up the
-  screen between waves, which is exactly the behaviour change 1 was
-  after. The plan's arithmetic says the QUICK line leaves 30 to 40
-  steps against darts at d10, above the 20-step reaction floor. Fair
-  on paper. I cannot confirm it without hands on it.
-- **Look.** The portrait HUD problem from last round is fixed: `X4` at
-  scale 2, flashing white and red, sits first in the strip
-  (`skyfire-portrait-chain-x4.png`), and the tier colours (dim, green,
-  gold, white and red) read at a glance. The MK II bosses are palette
-  swaps with the same silhouettes (`skyfire-portrait-boss-carrier-mk2.png`).
-  They work as a signal that this is the second form, but they give
-  less than a new pose or part would. The F3 fix keeps `CARRIER II`
-  whole beside its health bar. The art bar is still the highest in the
-  repo.
-- **Sound (provisional).** The effects set gains a soft `chaindrop`,
-  and the effect stand-ins gave way to real jingles (clear 2.0 s, best
-  1.2 s, over 2.9 s, victory 3.0 s). The over jingle ends before the
-  title returns, and a quick restart simply plays under it. The mix
-  rules are sensible: music peaks at 0.35, under the effects, and the
-  lead sits mostly below 600 Hz, away from the `shot` tick. The voice
-  rules are honest to the era: two pulses, a triangle and noise, never
-  more than four at once. Whether the 2 ms fades, the bar-line
-  cross-fades and the ducking sound good on phone speakers is the
-  user's ear test. QA could not run it either.
+- **Feel (provisional).** The core verb is unchanged and still
+  excellent: auto-fire, a 3 px hit core, restrained shake. The new feel
+  is economic. The gauge's double drain below the line should make
+  hanging back feel like bleeding, and the shield pips should make a
+  late hit feel like a loss, not a flash. The one feel risk is D1 above,
+  on touch.
+- **Look.** Still the repo's quality bar. The new pieces fit the
+  family: the dashed QUICK line is faint enough not to clutter
+  (`line-above`), the MK II parts are drawn in the same three-colour
+  armour, SHIELDS SCARCE and FULL use the established plate and pop
+  styles, and `WINE` and `EMBER` were tuned so enemy bullets keep their
+  contrast (a test proves it). Two weak spots: the sky's heat sits at
+  the margins, and M1.
+- **Sound (provisional).** On data, the score now does what a good
+  cartridge score does over a long run: one motif, two arrangements,
+  three intensities, a boss theme that climbs and then adds a final
+  layer. Peaks sit just under `PEAK` (0.343 and 0.347), so the mix has
+  no headroom left. The user's ear test should listen for whether the
+  boss's final layer turns shrill against the `shot` tick on phone
+  speakers (the listening sheet names `FINAL_HARMONY_GAIN` for this).
+  The calm stage dropped from RMS 0.074 to 0.063 to make room for the
+  climb. Listen for whether it now sounds thin next to the title
+  (0.083).
 
 ## Replay value
 
-For a pilot who dies in lap 1 (11 of 20 greedy runs and 11 of 20 safe
-runs), the pull is now strong. Runs last 70 seconds to a few minutes.
-The chain is a skill to improve. The game over screen gives a number
-to beat and a medal to chase, and you are flying again within half a
-second. That is a real "one more go" loop, and the best in the
-collection's shooters.
-
-For a pilot who wins lap 1, the pull reverses. Laps 3 to 5 now have the
-right ideas: revenge fire that rewards point-blank kills, elites in
-force, a shrinking boss clock. But with ships pouring in, the run turns
-into a long sit with no ending, and the only exit is to quit. Score is
-still a function of how long you are willing to stay. The daily or fixed
-seed (last round's change 5, deferred) would give the expert a
-like-for-like chase. Without a run that can end, though, even that
-board would reward stamina over skill.
+Strong now, and at both ends of the skill range. The newcomer dies in
+sectors 1 to 4 within a few minutes, sees a gap to beat and a medal to
+chase, and is back in the air within half a second. The expert has a
+run with a shape: lap 1 to learn the seed, lap 2 to bank points, then
+three or four laps of rationing shields under revenge fire, ending in a
+death worth replaying. Score is no longer a measure of patience. Two
+things hold back the "one more go" pull for the expert. The first 11
+minutes rarely kill them, so every retry replays a long safe stretch
+before the part that decides the run. And seeds differ between runs,
+so two scores are not quite comparable. A fixed or daily seed was
+deferred twice because runs never ended. Now that they do, it is the
+natural next step for replay.
 
 ## What would make it great
 
-1. **Make every run end in a death you want to avenge.** In player
-   terms: winning lap 1 should earn a good pilot a few more laps, not
-   an hour. Spare ships should feel precious at lap 4. Grow the
-   extra-ship threshold each lap (or give ships only at fixed
-   milestones and lap clears) and lower the stock cap. Aim for greedy
-   lap 1 winners alive at lap 3 in at most about half of runs, a
-   winner's median run of 15 to 25 minutes, and no run reaching the
-   hour cap. (game-designer to set the schedule and targets,
-   game-rust-dev to build it and rerun the probe)
-2. **Make bravery pay double again.** In player terms: a pilot who
-   flies high and holds x4 should finish with clearly twice the score
-   of one who hides. Pay more at the top tiers rather than reaching them
-   sooner (for example x1, x2, x3, x5, or a chain bonus in the tally
-   that grows with the tier held at the clear). Keep QUICK's line and
-   leader rule. Consider letting the gauge drain faster below the QUICK
-   line. Targets: risk pays at least 2.0 on both measures, and the safe
-   bot at most 25 percent of kill points at x2. (game-designer, then
-   game-rust-dev)
-3. **No lull at the top.** In player terms: lap 2's new bosses should
-   arrive when the game is at its hardest, not its calmest, and the
-   bold pilot's sectors 5 and 6 should be no quieter than sector 3.
-   Start lap 2 at the danger lap 1 ended on. Bring one twist forward to
-   lap 2 (revenge fire is the natural pick: it rewards closing in). Let
-   the gear's ceiling rise with the lap. Give each MK II boss one new
-   visible part or pose, not only new colours. Target: greedy hits per
-   minute in lap 2 at least lap 1 sector 8's, and no lap 1 fight sector
-   after sector 2 under half of the one before. (game-designer, then
-   game-rust-dev)
-4. **Teach the chain and show the heat.** In player terms: a new player
-   should learn within one run that flying high pays and that the
-   gauge is running out, and should see the danger without reading the
-   HUD. Draw the QUICK line as something a thumb-distance glance
-   catches: a faint dashed line or a tint on the upper band, brightening
-   while the ship is above it. Add one legend line on the title (for
-   example, the gauge and "FLY HIGH: QUICK X2"). Build the cut warming
-   sky (A12, with its two master colours). (game-rust-dev; game-designer
-   for the legend wording)
-5. **Give the music a second gear and a second tune (provisional until
-   heard).** In player terms: the soundtrack should still be fresh in
-   the fortieth minute, and the boss fight should rise as the boss
-   weakens or the clock runs down. Add a stage variation per lap or per
-   station kind (the same motif, a new arrangement or key), lengthen the
-   boss loop or add a final layer below a third of its health and under
-   SHORT FUSE, and make level 3 and the boss heavier, not only busier.
-   Then the user's ear test on a phone and on the desktop: seams, bar
-   cross-fades, ducking, and the music against the effects on phone
-   speakers. (game-music)
+1. **Make lap 2 cost something.** In player terms: lap 2 should be
+   where a good pilot first worries about their ships, not where they
+   bank points before the real game. Start the shield ration on lap 2
+   (for example 4, then 3, 2, 1). Laps 1 and 2 hold the game's showcase
+   (MK II bosses), and they should be the climb, not the rest stop.
+   Decide at the same time on the pending floor of 0 free shields from
+   lap 6, which clears the last 4 runs at the hour cap. Targets: greedy
+   winners alive at lap 3 at most about two thirds, lap 2 ships lost a
+   minute at least lap 1 sector 8's, and winners' median run still 15
+   to 25 minutes. (game-designer to set it, game-rust-dev to build and
+   probe)
+2. **A daily or fixed seed with its own best.** In player terms: the
+   same sky for everyone today, and a score you can compare honestly.
+   Runs now end, so the board would reward skill, not stamina. One
+   seed a day from the date, its own best in storage, and a line on the
+   title and the game over screen. (game-designer for the rules,
+   game-rust-dev to build, frontend if the landing page should show it)
+3. **Make revenge fire fair for the pilot the game rewards.** In player
+   terms: flying up at full drag speed after a kill should never meet a
+   bullet you could not have seen. Count the ship's own closing speed
+   and the contact radius in the point-blank zone (QA's D1:
+   `SHIP_HIT + BULLET_R` at least), or give a revenge bullet a few steps
+   of visible spawn before it moves. Prove it with the existing reaction
+   tests at drag speed. (game-designer, then game-rust-dev)
+4. **Finish "bravery pays double".** In player terms: holding x5 across
+   a boss should feel like a jackpot, and a brave run should end at
+   clearly twice a timid one. The tally is the obvious stage for it:
+   make the CHAIN row grow faster than linearly with the tier held at
+   the fall, or pay a per-sector chain bonus counted up with a tick.
+   Leave the kill rules as they are. Target: 2.0 on 240 seeds for both
+   risk measures. (game-designer, then game-rust-dev)
+5. **Let the heat and the HUD read at phone size, and hear it.** In
+   player terms: a glance at the middle of the screen should tell you
+   the danger, and the chain number should look deliberate. Carry the
+   fury mood into the field (warmer far stars, a nebula band more
+   often at danger 9 and 10). Fix M1 by making the multiplier a plate
+   that cuts the bottom line too, or by giving the strip room. Balance
+   stage A and B late (alternate by fight count, QA D2). Then the
+   user's ear test from `plans/claude/skyfire-listening.md` on a phone.
+   (game-rust-dev for the sky and strip, game-music for D2 and any
+   gains the ear test asks for)
 
-The fixed or daily seed (last round's change 5) stays worth doing after
-change 1. Until runs can end, it would compare stamina, not skill.
+Skyfire is not done, but it is close. After changes 1 to 3, I would
+expect it to stand at 8.5 and to need only the ear test and a phone
+playtest.
 
 ## How this review was made
 
-- Read: my previous review; `plans/claude/skyfire-round2.md` (pillars,
-  targets, items A0 to A14 and M1 to M5, the full `## Measurements`),
-  `skyfire-round2.summary.md`, `skyfire-test-report-round2.md` (F1 to
-  F4, D1 to D6), `music-engine.md`, the `## Music` cue sheet in
-  `plans/claude/skyfire.md`, the README entry, the constants in
-  `crates/skyfire-core/src/lib.rs` (chain, QUICK, gear, laps, twists,
-  extra ships, lives), and the song data in `games/skyfire/src/music.rs`.
-- Ran, read-only: `nix-shell --run "cargo test -p skyfire-core --release
-  probe_metrics -- --ignored --nocapture"` (seeds 1 to 20, to the hour
-  cap). My per-run numbers (winners' extra ships and scores, hits per
-  minute by sector and lap, safe and greedy shares) come from its CSV
-  and summary. Rendered fresh screenshots, 116 screens in both layouts,
-  with the pixel-art shots script into the session scratchpad
-  (`critic-shots`). Looked at chain x4, both callouts, QUICK (enlarged),
-  elites, lap 2, MK II core and carrier, the title, and the game over
-  screen short of the best, with medals, and on a new best. Measured
-  the WAV renders' length, RMS, peak and zero-crossing rate with a small
-  script.
-- Could not observe: real hands on a phone or keyboard, so all timing,
-  the gauge's tension and the QUICK line's reach are provisional. The
-  music was never heard, only read as data and measured, so every sound
-  judgement is provisional. The shots are single frames, so I never saw
-  a lap 5 screen with revenge fire in motion. The bots dodge with
-  lookahead and lapse on a fixed schedule, so a human's late-lap hit
-  rate may be higher than theirs. The extra-ship arithmetic suggests it
-  would not be high enough to end the run.
+- Read: my previous review; `plans/claude/skyfire-round3.md` (pillars,
+  targets T1 to T23, the full `## Measurements` with the 240-seed
+  tables for the late laps and the shield ration) and its summary;
+  `plans/claude/skyfire-test-report-round3.md` (M1, M2, D1 to D5);
+  `plans/claude/skyfire-listening.md`; the chain, ship, shield and
+  revenge constants in `crates/skyfire-core/src/lib.rs`; the sky moods
+  in `games/skyfire/src/palette.rs` and `backdrop.rs`; the stage B and
+  boss song data in `games/skyfire/src/music.rs`.
+- Ran, read-only: `SKYFIRE_PROBE_SEEDS=240 nix-shell --run "cargo test
+  -p skyfire-core --release probe_metrics -- --ignored --nocapture"`.
+  It reproduced the plan's numbers exactly. The ships lost per minute
+  of combat by lap are my own arithmetic from its per-lap ships and
+  combat steps. Rendered the 156 screenshots with the pixel-art shots
+  script into the session scratchpad (`critic-shots3`). Looked at the
+  sky at danger 0, 4, 7 and 10 and with a boss, both layouts, plus 2x
+  crops; the QUICK line below and above; the legend's two pages; the
+  MK II bosses closed and open; SHIELDS SCARCE and the pips on laps 3
+  and 5; FULL; the pause box and game over with NEXT SHIP; the tally's
+  CHAIN row; and the portrait chain strip at X1, X2 and X5 at 3x.
+  Measured the music renders in the scratchpad's `wavs` folder (length,
+  RMS, peak, zero-crossing rate) with my script from last round.
+- Could not observe: real hands on a phone or keyboard, so D1's
+  harshness, the gauge's tension and the QUICK line's reach are
+  provisional. Nobody has heard the music: seams, cross-fades, ducking
+  and the mix on phone speakers are the user's ear test. The sky was
+  seen only in stills, never in daylight on a phone. The bots dodge with
+  lookahead and lapse on a schedule, so a human's lap 2 may cost more
+  ships than theirs, and a human's late laps may end sooner.
