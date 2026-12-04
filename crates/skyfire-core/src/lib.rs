@@ -348,6 +348,18 @@ pub const NO_BOMB_POINTS: u32 = 500;
 pub const REVENGE_LAP: u32 = 2;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
+/// Late laps end runs: each lap past `REVENGE_LAP` adds
+/// `REVENGE_LAP_SPEEDUP` px a step to a revenge bullet, up to
+/// `REVENGE_SPEED_LATE_MAX` (lap 3 3.0, lap 4 3.2, lap 5 on 3.4). A
+/// faster bullet keeps its warning: it never fires from closer than
+/// [`revenge_distance`], so it always takes at least
+/// `REVENGE_WARN_STEPS` to arrive (64 px at 2.8, the lap 2 rule: 22.9
+/// steps, a reaction of `REACTION_STEPS` 20 plus 2 to sidestep its
+/// width, `SHIP_HIT` + `BULLET_R` 5 px at `SHIP_SPEED` 2.5; at 3.4 the
+/// point-blank zone grows to 78 px).
+pub const REVENGE_LAP_SPEEDUP: f32 = 0.2;
+pub const REVENGE_SPEED_LATE_MAX: f32 = 3.4;
+pub const REVENGE_WARN_STEPS: f32 = SAFE_FIRE_DISTANCE / REVENGE_SPEED_MAX;
 /// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
 /// this share of the air enemies that could fire it (by lap 1 sector;
 /// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
@@ -568,6 +580,21 @@ pub fn level(d: u32) -> usize {
 
 pub fn bullet_speed(d: u32) -> f32 {
     BULLET_SPEEDS[level(d)]
+}
+
+/// The fastest revenge bullet of lap `lap`: `REVENGE_SPEED_MAX`, plus
+/// `REVENGE_LAP_SPEEDUP` a lap past `REVENGE_LAP`, at most
+/// `REVENGE_SPEED_LATE_MAX`.
+pub fn revenge_speed_max(lap: u32) -> f32 {
+    let laps = lap.saturating_sub(REVENGE_LAP) as f32;
+    (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * laps).min(REVENGE_SPEED_LATE_MAX)
+}
+
+/// Nothing fires revenge from closer to the ship than this on lap
+/// `lap`: `SAFE_FIRE_DISTANCE`, or the lap's fastest revenge bullet's
+/// `REVENGE_WARN_STEPS` of flight if that is further.
+pub fn revenge_distance(lap: u32) -> f32 {
+    SAFE_FIRE_DISTANCE.max(revenge_speed_max(lap) * REVENGE_WARN_STEPS)
 }
 
 /// Steps between a turret's or a gunship's volleys.
@@ -3078,7 +3105,8 @@ impl Field {
     }
 
     /// From `REVENGE_LAP`, or a spite enemy on lap 1, a dying flier
-    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`].
+    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`],
+    /// faster on later laps ([`REVENGE_LAP_SPEEDUP`]).
     fn revenge(&mut self, enemy: &Enemy) {
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
@@ -3086,11 +3114,13 @@ impl Field {
             || !enemy.avenges()
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
+            || distance(from, self.ship.pos()) < revenge_distance(self.lap)
         {
             return;
         }
+        let late = revenge_speed_max(self.lap) - REVENGE_SPEED_MAX;
         let speed =
-            (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX);
+            (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX) + late;
         let (x, y) = self.aim_point();
         let angle = (x - from.0).atan2(y - from.1);
         self.bullets.push(Bullet {

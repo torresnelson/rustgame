@@ -4555,6 +4555,64 @@ fn revenge_fire_starts_on_lap_two() {
     assert!(field.bullets.is_empty());
 }
 
+/// The speed of the revenge bullet a dart at `at` fires on lap `lap`
+/// at the top danger, if it fires.
+fn revenge_speed(lap: u32, at: (f32, f32)) -> Option<f32> {
+    let mut field = empty();
+    field.lap = lap;
+    field.heat = HEAT_LEVELS;
+    field.stage = 6;
+    field.sector_combat = SURGE_STEPS as u32;
+    assert_eq!(field.difficulty(), DANGER_MAX, "lap {lap}");
+    field.enemies.push(parked(Kind::Dart, at.0, at.1));
+    assert!(field.damage(0, u32::MAX, 0));
+    let bullet = field.bullets.iter().find(|b| b.revenge)?;
+    Some(bullet.vx.hypot(bullet.vy))
+}
+
+#[test]
+fn revenge_bullets_speed_up_each_lap_from_lap_three() {
+    let far = (SHIP_START.0, 40.0);
+    let speed = |lap| revenge_speed(lap, far).expect("fired");
+    assert!((speed(REVENGE_LAP) - REVENGE_SPEED_MAX).abs() < 0.01);
+    let mut before = speed(REVENGE_LAP);
+    for lap in REVENGE_LAP + 1..=8 {
+        let now = speed(lap);
+        let want = (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * (lap - REVENGE_LAP) as f32)
+            .min(REVENGE_SPEED_LATE_MAX);
+        assert!((now - want).abs() < 0.01, "lap {lap}: {now}");
+        assert!(now >= before, "lap {lap}");
+        before = now;
+    }
+    assert!((speed(8) - REVENGE_SPEED_LATE_MAX).abs() < 0.01);
+    assert!(REVENGE_SPEED_LATE_MAX > REVENGE_SPEED_MAX);
+}
+
+#[test]
+fn a_faster_revenge_bullet_still_leaves_time_to_react() {
+    // A revenge bullet never arrives sooner than `REVENGE_WARN_STEPS`,
+    // a reaction (`REACTION_STEPS`) plus the steps to sidestep its
+    // width: closer kills fire nothing, on every lap.
+    let sidestep = (SHIP_HIT + BULLET_R) / SHIP_SPEED;
+    assert!(REVENGE_WARN_STEPS >= REACTION_STEPS + sidestep);
+    for lap in REVENGE_LAP..=8 {
+        for gap in (40..=120).step_by(2) {
+            let at = (SHIP_START.0, SHIP_START.1 - gap as f32);
+            if let Some(speed) = revenge_speed(lap, at) {
+                let steps = gap as f32 / speed;
+                assert!(
+                    steps >= REVENGE_WARN_STEPS - 0.01,
+                    "lap {lap} gap {gap}: {steps} steps"
+                );
+            }
+        }
+        // Past the warning distance it does fire.
+        let far = SAFE_FIRE_DISTANCE.max(revenge_distance(lap)) + 2.0;
+        let at = (SHIP_START.0, SHIP_START.1 - far);
+        assert!(revenge_speed(lap, at).is_some(), "lap {lap}");
+    }
+}
+
 /// Every enemy lap 1 sector `stage` (a plain fight) of `seed` sends,
 /// with its spite flag: the scripted waves spawned in turn.
 fn lap_one_enemies(seed: u64, stage: u32) -> Vec<Enemy> {
