@@ -38,37 +38,47 @@ Make Skyfire's runs end and its bravery show
   columns, sweeps and vee arms 3 fliers bigger on lap 3 and 5 from
   lap 4 (`late_extra`, the cap the dodge oracle's), a vee never wider
   than the field (`VEE_ARM_MAX`)
+- shields scarce, the user's next lever: from lap 3 free shields (a
+  sector's shield drop, the deflector rim's) are rationed by
+  `shield_supply`, `SHIELD_SUPPLY` 3 on lap 3, 1 fewer a lap, at least
+  `SHIELD_SUPPLY_MIN` 1; once a lap's are gone its shield drops come as
+  scrap; a dock's refit and spare parts are not rationed. Lap 3 says
+  SHIELDS SCARCE and the field's foot shows the lap's pips beside the
+  shield. Laps 1 and 2 unchanged (script hash, probe lines). On 240
+  seeds the greedy winners' median run is 23.6 minutes (34.2), 4
+  greedy and 2 safe runs reach the hour cap (22 and 7), late hits a
+  minute stay 0.4 to 0.85
 - docs: the README Skyfire entry, `plans/claude/skyfire.md`'s round
   three rules, the plan's measurements
 
 ## Deferred
 
-- Targets missed, measured (see the plan): runs still go long for the
-  hunter bot, less so: on 240 seeds 22 greedy and 7 safe runs reach
-  the hour cap (were 46 and 8), the greedy winners' median run is 34
-  minutes (59), T1 stays 82 of 94 alive at lap 3 (lap 3 starts before
-  any late rule); 79 percent of late hits land on a shield. The next
-  levers, for the user: fewer late shield drops, or more revenge
-  bullets in flight late. The shorter fuse was tried and moved
-  nothing (not kept).
+- T2 and T3 met with the shield ration (see the plan): greedy
+  winners' median run 23.6 minutes, 4 greedy and 2 safe runs of 240 at
+  the hour cap. Those 4 reach lap 11 or 12 at the floor of one free
+  shield a lap; a floor of 0 (no free shield from lap 6) clears them,
+  left for the user. T1 stays 82 of 94 alive at lap 3: every late rule
+  starts on lap 3, after the count, and laps 1 and 2 stay as they are.
+  The shorter fuse was tried and moved nothing (not kept).
 - Risk pays 1.86 to 1.96 on 80 seeds and 1.74 on 240 (T4, T5); lap 1
   wins stay 35 of 80 (T11); the lap 1 back half holds at 0.6 to 0.9
   hits a minute but does not rise (T9).
 
 ## Stats
 
-- 23 commits on three stacked branches (`skyfire-round3`: 11,
-  `skyfire-round3-look`: 4, `skyfire-round3-late`: 7 and this record)
+- 27 commits on four stacked branches (`skyfire-round3`: 11,
+  `skyfire-round3-look`: 4, `skyfire-round3-late`: 8,
+  `skyfire-round3-shields`: 4 with this record)
 - `skyfire-round3`: 1 432 lines added, 239 removed; the look: 969
-  added, 45 removed; the late branch: about 700 added, 50 removed
-- checks (`checks.sh`) on `skyfire-round3-late`: fmt, clippy native
-  and wasm32, tests, docs, the wasm32 build all pass; 2 016 tests pass,
-  0 fail (the look branch rebased on master: 2 002; round two ended at
-  1 956)
-- ignored runs, in release: the 240-seed probe after each late step,
-  the dodge sweep with laps 2 to 8, QA's soak hunt (200 seeds, 200 000
-  steps, heats 0 and 3, at most 44 bullets) and QA's music hunt all
-  pass
+  added, 45 removed; the late branch: about 700 added, 50 removed; the
+  shields branch: about 490 added, 30 removed
+- checks (`checks.sh`) on `skyfire-round3-shields`: fmt, clippy native
+  and wasm32, tests, docs, the wasm32 build all pass; 2 021 tests pass,
+  0 fail (2 016 on the late branch; round two ended at 1 956)
+- ignored runs, in release: the 240-seed probe after each late and
+  shield step, the dodge sweep with laps 2 to 8, QA's soak hunt (200
+  seeds, 200 000 steps, heats 0 and 3, at most 45 bullets) and QA's
+  music hunt all pass
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])

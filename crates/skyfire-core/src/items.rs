@@ -98,7 +98,8 @@ pub enum Item {
     MissileRack,
     /// Faster, harder shots.
     RailCoil,
-    /// A fresh shield at the start of every sector.
+    /// A fresh shield at the start of every sector (from `SHIELD_LAP`,
+    /// while the lap has free shields left).
     DeflectorRim,
     /// Two more shots, straight up from the wings.
     WingPods,

@@ -61,9 +61,14 @@ const SHADOW: (i32, i32) = (6, 9);
 const BANNER_GROW: u64 = 8;
 /// Item icons are laid out this far apart in the CARGO box, the build
 /// list and the row at the foot of an upright field.
-const ICON_PITCH: i32 = 16;
+pub(super) const ICON_PITCH: i32 = 16;
 /// The upright field's foot shows this many of the latest items.
-const STRIP_ITEMS: usize = 6;
+pub(super) const STRIP_ITEMS: usize = 6;
+/// A late lap's free shield pips start here on the field's foot, this
+/// far apart (`SHIELD_SUPPLY` of them end before the upright field's
+/// SOUND OFF label, the item strip shifted after them).
+pub(super) const RATION_X: i32 = 59;
+pub(super) const RATION_PITCH: i32 = 4;
 /// The pause screen lists at most this many items.
 const BUILD_ROWS: usize = 8;
 /// Banners show this far down the field, or higher while the route cards
@@ -1215,27 +1220,57 @@ impl Game {
             let edge = if lit { master::CREAM } else { master::MIDNIGHT };
             canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
         }
-        if self.field.ship.shield {
+        let rationed = skyfire_core::shield_supply(self.field.lap);
+        if self.field.ship.shield || rationed.is_some() {
+            // On a late lap the empty slot shows too, dark.
+            let colors = if self.field.ship.shield {
+                palette::SHIELD
+            } else {
+                palette::SHIELD_EMPTY
+            };
             let at = (area.x + 50, bottom);
-            Sprite::new(&SHIELD_ICON).draw(canvas, at, &palette::SHIELD, area);
+            Sprite::new(&SHIELD_ICON).draw(canvas, at, &colors, area);
         }
+        let shift = rationed.map_or(0, |supply| self.draw_ration(canvas, area, supply));
         if layout.cargo.is_none() {
             // No room beside the field: scrap and the latest items at its
-            // foot.
-            let at = (area.x + 62, bottom);
+            // foot (after the ration's pips on a late lap).
+            let at = (area.x + 62 + shift, bottom);
             Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
             let scrap = self.field.scrap.to_string();
-            label(canvas, &scrap, (area.x + 70, bottom), WHITE, 1);
+            label(canvas, &scrap, (area.x + 70 + shift, bottom), WHITE, 1);
             let items = &self.field.items;
             let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
             for (i, &item) in latest.iter().enumerate() {
-                let at = (area.x + 92 + i as i32 * (ICON_PITCH - 3), bottom - 4);
+                let at = (
+                    area.x + 92 + shift + i as i32 * (ICON_PITCH - 3),
+                    bottom - 4,
+                );
                 draw_icon(canvas, item, at, area);
             }
         }
         if !self.sound_on {
             label(canvas, "SOUND OFF", (area.x + area.w - 58, bottom), DIM, 1);
         }
+    }
+
+    /// A late lap's free shields after the shield icon: one pip each
+    /// of the lap's `supply`, lit while left. The width it took.
+    fn draw_ration(&self, canvas: &mut Canvas, area: Rect, supply: u32) -> i32 {
+        let left = self.field.free_shields_left().unwrap_or(0);
+        let bottom = area.y + area.h - 10;
+        for i in 0..supply {
+            let lit = i < left;
+            let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
+            let (fill, edge) = if lit {
+                (palette::SHIELD[1], palette::SHIELD[2])
+            } else {
+                (master::DUSK, master::MIDNIGHT)
+            };
+            canvas.fill_rect(pip, fill);
+            canvas.fill_rect(Rect::new(pip.x, pip.y, 3, 1), edge);
+        }
+        supply as i32 * RATION_PITCH
     }
 
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
