@@ -337,13 +337,29 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         }
     }
     let revenge = field.bullets.iter().filter(|b| b.revenge).count();
-    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && revenge > 0) {
+    let spiteful = field.lap < REVENGE_LAP && field.spite_share() > 0.0;
+    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && !spiteful && revenge > 0) {
         return Some(format!("{revenge} revenge bullets on lap {}", field.lap));
     }
     // New revenge bullets came from at least the safe distance (less
-    // what the bullet and the ship can move in the rest of a step).
+    // what the bullet and the ship can move in the rest of a step); on
+    // lap 1 only as a spite enemy died.
     let was = before.bullets.iter().filter(|b| b.revenge).count();
     let fresh = revenge.saturating_sub(was);
+    let spite_died = before
+        .enemies
+        .iter()
+        .any(|e| e.spite && !field.enemies.iter().any(|f| f.id == e.id));
+    if fresh > 0 && field.lap < REVENGE_LAP && !spite_died {
+        return Some(format!("{fresh} revenge bullets with no spite enemy down"));
+    }
+    if field
+        .enemies
+        .iter()
+        .any(|e| e.spite && (field.lap >= REVENGE_LAP || !e.avenges()))
+    {
+        return Some("a spite enemy past lap 1 or on the ground".to_string());
+    }
     let slack = REVENGE_SPEED_MAX + items::DRAG_MAX + 0.5;
     let near = field
         .bullets

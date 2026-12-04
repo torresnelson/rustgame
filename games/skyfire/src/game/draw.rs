@@ -66,6 +66,8 @@ const BUILD_ROWS: usize = 8;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 36;
+/// A spite enemy's blinking core is this many px square.
+pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 9;
@@ -763,6 +765,16 @@ impl Game {
             }
         }
         Sprite::new(frames[frame]).draw(canvas, at, &colors, area);
+        if enemy.spite {
+            // A spite enemy's hot core pulses gold and scarlet on its
+            // beat, inside its sprite (silhouette and hit box unchanged;
+            // scarlet alone melts into a red dart).
+            let (x, y) = layout.to_canvas((enemy.x, enemy.y));
+            let half = SPITE_CORE / 2;
+            let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
+            let hot = [master::GOLD, master::SCARLET][frame];
+            fill(canvas, core, area, hot);
+        }
         if let Some(elite) = enemy.elite {
             // Its pip at the top right, and a ring while its ward holds.
             let pip = (at.0 + rect.w as i32 - 3, at.1 - 2);

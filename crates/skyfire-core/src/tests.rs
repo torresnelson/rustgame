@@ -4473,6 +4473,137 @@ fn revenge_fire_starts_on_lap_two() {
     assert!(field.bullets.is_empty());
 }
 
+/// Every enemy lap 1 sector `stage` (a plain fight) of `seed` sends,
+/// with its spite flag: the scripted waves spawned in turn.
+fn lap_one_enemies(seed: u64, stage: u32) -> Vec<Enemy> {
+    let mut field = Field::new(seed);
+    field.node = Node::Normal;
+    field.start_stage(stage);
+    for cue in field.script.clone() {
+        field.spawn_led(cue.wave, cue.drop, cue.elite);
+    }
+    let pending = field.pending.iter().map(|(_, e)| *e);
+    field.enemies.iter().copied().chain(pending).collect()
+}
+
+#[test]
+fn no_spite_enemy_before_sector_four() {
+    for seed in 1..=50 {
+        for stage in 1..=3 {
+            let enemies = lap_one_enemies(seed, stage);
+            assert!(
+                enemies.iter().all(|e| !e.spite),
+                "seed {seed} sector {stage}"
+            );
+        }
+    }
+    // Nor from lap 2 (every flier fires back there), nor on the ground,
+    // a freighter or a minion.
+    let mut field = Field::new(3);
+    field.lap = REVENGE_LAP;
+    field.start_stage(8);
+    for cue in field.script.clone() {
+        field.spawn_led(cue.wave, cue.drop, cue.elite);
+    }
+    assert!(field.enemies.iter().all(|e| !e.spite));
+    for stage in [4, 5, 6, 8] {
+        for seed in 1..=50 {
+            for enemy in lap_one_enemies(seed, stage) {
+                if enemy.spite {
+                    assert!(!enemy.kind.on_ground() && enemy.kind != Kind::Freighter);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn spite_enemies_follow_the_shares() {
+    for stage in 1..=RUN_STAGES {
+        let (mut spite, mut fliers) = (0, 0);
+        for seed in 1..=200 {
+            for enemy in lap_one_enemies(seed, stage) {
+                let flier = !enemy.kind.on_ground() && enemy.kind != Kind::Freighter;
+                fliers += usize::from(flier);
+                spite += usize::from(enemy.spite);
+            }
+        }
+        let share = spite as f32 / fliers.max(1) as f32;
+        let want = SPITE_SHARES[stage as usize - 1];
+        assert!(
+            (share - want).abs() <= 0.05,
+            "sector {stage}: {share} for {want}"
+        );
+    }
+}
+
+#[test]
+fn a_spite_enemy_killed_point_blank_fires_nothing() {
+    let mut field = empty();
+    let (x, y) = field.ship.pos();
+    let mut dart = parked(Kind::Dart, x, y - SAFE_FIRE_DISTANCE + 1.0);
+    dart.spite = true;
+    field.enemies.push(dart);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert!(field.bullets.is_empty());
+}
+
+#[test]
+fn a_spite_enemy_shot_from_afar_fires_one_aimed_bullet() {
+    let mut field = empty();
+    assert!(field.lap < REVENGE_LAP);
+    let (x, _) = field.ship.pos();
+    let mut dart = parked(Kind::Dart, x, 60.0);
+    dart.spite = true;
+    field.enemies.push(dart);
+    // A plain dart beside it fires nothing on lap 1.
+    field.enemies.push(parked(Kind::Dart, x + 40.0, 60.0));
+    assert!(field.damage(1, u32::MAX, 0));
+    assert!(field.bullets.is_empty());
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.bullets.len(), 1);
+    let bullet = field.bullets[0];
+    assert!(bullet.revenge);
+    assert!(
+        bullet.vx.abs() < 0.01 && bullet.vy > 0.0,
+        "aimed down at the ship"
+    );
+    let speed = bullet.vx.hypot(bullet.vy);
+    assert!(speed <= REVENGE_SPEED_MAX + 0.01);
+}
+
+#[test]
+fn every_lap_one_sector_with_spite_can_be_dodged() {
+    // Lap 1's final at the top danger (heat 3, the surge full), with
+    // the most spite enemies of the lap: the firing oracle takes no hit.
+    let most = SPITE_SHARES.iter().copied().fold(0.0, f32::max);
+    assert!(SPITE_SHARES[RUN_STAGES as usize - 1] >= 0.4 && most <= 0.5);
+    let mut spite_fired = 0;
+    for seed in [1, 2, 3] {
+        let mut field = Field::with(
+            seed,
+            Setup {
+                heat: HEAT_LEVELS,
+                ..Setup::default()
+            },
+        );
+        field.start_stage(RUN_STAGES);
+        field.sector_combat = SURGE_STEPS as u32;
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        let (mut hits, mut most) = (0, 0);
+        while field.leg == Leg::Waves {
+            let flying = field.bullets.iter().filter(|b| b.revenge).count();
+            hits += dodge_firing(&mut field, 1);
+            let now = field.bullets.iter().filter(|b| b.revenge).count();
+            spite_fired += now.saturating_sub(flying);
+            most = most.max(field.bullets.len());
+        }
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+    }
+    assert!(spite_fired >= 5, "{spite_fired} spite bullets");
+}
+
 #[test]
 fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
     let ship = SHIP_START;

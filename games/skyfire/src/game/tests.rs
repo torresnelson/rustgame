@@ -695,6 +695,50 @@ fn sprites_match_their_hit_boxes() {
 }
 
 #[test]
+fn a_spite_enemy_pulses_a_hot_core_inside_its_sprite() {
+    use sandbox_ui::pixel::palette::{GOLD as HOT, SCARLET};
+    let layout = landscape();
+    // A dart at rest, with and without spite, on its two beats.
+    let draw = |spite: bool, steps: u64| {
+        let mut game = playing();
+        game.banner = None;
+        game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+        game.field.step(NOTHING);
+        let dart = &mut game.field.enemies[0];
+        dart.spite = spite;
+        dart.y = 100.0;
+        game.steps = steps;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        (canvas, game.field.enemies[0])
+    };
+    let dart_x = 120.0f32;
+    // Its beat starts at its x (see `draw_enemy`): gold, then scarlet.
+    let on = (16 - dart_x as u64 % 16) % 16;
+    for (steps, color) in [(on, HOT), (on + 8, SCARLET)] {
+        let (lit, dart) = draw(true, steps);
+        let (plain, _) = draw(false, steps);
+        let rect = dart.rect();
+        let (x0, y0) = layout.to_canvas((rect.x, rect.y));
+        let (cx, cy) = layout.to_canvas((dart.x, dart.y));
+        let mut lit_px = 0;
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if lit.get(x, y) != plain.get(x, y) {
+                    // Only the core changes, inside the sprite's box.
+                    let core = (cx - 1..cx + 1).contains(&x) && (cy - 1..cy + 1).contains(&y);
+                    assert!(core, "({x}, {y})");
+                    assert!(x >= x0 && y >= y0 && x < x0 + rect.w as i32 && y < y0 + rect.h as i32);
+                    assert_eq!(lit.get(x, y), Some(color));
+                    lit_px += 1;
+                }
+            }
+        }
+        assert!(lit_px >= 2, "{lit_px}");
+    }
+}
+
+#[test]
 fn every_sprite_has_three_colours_and_clear() {
     for (name, frames) in all_sprites() {
         for frame in frames {
@@ -1501,7 +1545,7 @@ fn screenshots() {
         };
         medals.steps += RESTART_STEPS;
         shot(&medals, "over-medals");
-        for (mul, links) in [(1, 3), (2, 12), (3, 27), (4, 52)] {
+        for (mul, links) in [(1, 3), (2, 12), (3, 27), (5, 52)] {
             let mut chain = playing();
             chain.banner = None;
             chain.field.chain.links = links;
@@ -1533,6 +1577,32 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        // Lap 1 sector 5: a vee and a sweep, some of them spite enemies,
+        // their cores on one beat or the other.
+        let mut spite = playing();
+        spite.banner = None;
+        spite.field.node = Node::Normal;
+        spite.field.start_stage(5);
+        spite.field.script.clear();
+        spite.field.spawn(Wave::Vee { x: 120.0, arm: 3 }, None);
+        spite.field.spawn(
+            Wave::Sweep {
+                left: true,
+                y: 40.0,
+                count: 4,
+            },
+            None,
+        );
+        for _ in 0..70 {
+            spite.field.step(NOTHING);
+        }
+        for (i, enemy) in spite.field.enemies.iter_mut().enumerate() {
+            enemy.spite = i % 3 != 1;
+        }
+        for beat in [0, 8] {
+            spite.steps = 2_000 + beat;
+            shot(&spite, &format!("spite-{beat}"));
+        }
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");

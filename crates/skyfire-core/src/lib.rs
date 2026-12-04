@@ -346,6 +346,19 @@ pub const NO_BOMB_POINTS: u32 = 500;
 pub const REVENGE_LAP: u32 = 2;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
+/// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
+/// this share of the air enemies that could fire it (by lap 1 sector;
+/// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
+/// with [`spite_roll`]: shot down, one fires its revenge bullet under
+/// every rule of [`REVENGE_LAP`]. Alone and rare in sector 4, nearly
+/// half of them in sector 6 and the final, where the hunter's hits had
+/// fallen to a third of sector 2's; from `REVENGE_LAP` every flier
+/// fires. (Probed on 240 seeds: the plan's 0.25 and 0.35 for sectors 5
+/// and 6 left them under sector 4, its 0.5 in the final pushed it over
+/// lap 2.)
+pub const SPITE_SHARES: [f32; RUN_STAGES as usize] = [0.0, 0.0, 0.0, 0.15, 0.35, 0.45, 0.0, 0.4];
+/// Salts the seed for the spite rolls (apart from the elite rolls).
+pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
 /// From `TIDE_LAP`, waves are led by elites far more often: promotion's
 /// chance is at least `TIDE_ELITE_CHANCE`, and a sector may bring
 /// `TIDE_ELITES_EXTRA` more elites.
@@ -607,6 +620,13 @@ pub fn promote_roll(seed: u64, id: u32) -> f32 {
     scrap_roll(seed ^ PROMOTE_SALT, id)
 }
 
+/// Where the spite roll of enemy `id` falls in `0..1`: a hash of the
+/// course's seed and the id, like [`promote_roll`], so lap 1's scripts
+/// and its generator stay as they were.
+pub fn spite_roll(seed: u64, id: u32) -> f32 {
+    scrap_roll(seed ^ SPITE_SALT, id)
+}
+
 /// The boss of `stage`: the core on stage 1, then a pick by the seed,
 /// never the kind of the stage before. It draws from a plan generator of
 /// its own per stage ([`stages::plan_rng`], salted apart from the
@@ -823,6 +843,9 @@ pub struct Enemy {
     pub follower: bool,
     /// Launched by an overloaded final: it scores nothing.
     worthless: bool,
+    /// A lap 1 spite enemy ([`SPITE_SHARES`]): it fires revenge as it
+    /// dies.
+    pub spite: bool,
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
@@ -850,6 +873,7 @@ impl Enemy {
             minion: false,
             follower: false,
             worthless: false,
+            spite: false,
             fire_timer: 0,
             flash: 0,
             burn: 0,
@@ -881,6 +905,12 @@ impl Enemy {
     pub fn rect(&self) -> FRect {
         let (w, h) = self.kind.size();
         FRect::centred((self.x, self.y), w, h)
+    }
+
+    /// Whether it can fire revenge as it dies: a flier (not a ground
+    /// gun, a freighter or a boss's minion).
+    pub fn avenges(&self) -> bool {
+        !self.kind.on_ground() && self.kind != Kind::Freighter && !self.minion
     }
 
     /// Whether any of it is on the field.
@@ -987,7 +1017,7 @@ pub struct Bullet {
     /// A mine's steps left (`None` for a bullet, which lasts until it
     /// leaves the field).
     pub ttl: Option<u32>,
-    /// Fired by a dying enemy ([`REVENGE_LAP`]).
+    /// Fired by a dying enemy ([`REVENGE_LAP`], [`SPITE_SHARES`]).
     pub revenge: bool,
 }
 
@@ -1735,6 +1765,16 @@ impl Field {
         Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind])
     }
 
+    /// The share of this sector's fliers that are spite enemies: lap 1's
+    /// [`SPITE_SHARES`], none from `REVENGE_LAP` (all fire back there).
+    pub fn spite_share(&self) -> f32 {
+        if self.lap >= REVENGE_LAP {
+            return 0.0;
+        }
+        let index = self.stage.clamp(1, RUN_STAGES) as usize - 1;
+        SPITE_SHARES[index]
+    }
+
     /// The run's sector number: lap 2 sector 3 is 11.
     pub fn run_sector(&self) -> u32 {
         RUN_STAGES * self.lap.saturating_sub(1) + self.stage
@@ -2287,10 +2327,13 @@ impl Field {
             wave,
             Wave::Column { .. } | Wave::Sweep { .. } | Wave::Layers { .. } | Wave::Hunters { .. }
         );
+        let spite = self.spite_share();
+        let seed = self.course_seed();
         for (delay, enemy) in &mut group {
             enemy.id = self.next_id;
             self.next_id += 1;
             enemy.follower = single_file && *delay > 0;
+            enemy.spite = enemy.avenges() && spite_roll(seed, enemy.id) < spite;
         }
         for (delay, enemy) in group {
             if delay == 0 {
@@ -2986,15 +3029,13 @@ impl Field {
         true
     }
 
-    /// From `REVENGE_LAP`, a dying air enemy fires one aimed bullet,
-    /// within the rules of [`REVENGE_LAP`].
+    /// From `REVENGE_LAP`, or a spite enemy on lap 1, a dying flier
+    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`].
     fn revenge(&mut self, enemy: &Enemy) {
-        let air = !enemy.kind.on_ground() && enemy.kind != Kind::Freighter;
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
-        if self.lap < REVENGE_LAP
-            || !air
-            || enemy.minion
+        if !(self.lap >= REVENGE_LAP || enemy.spite)
+            || !enemy.avenges()
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
         {
