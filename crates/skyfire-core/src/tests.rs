@@ -3783,11 +3783,13 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
 }
 
 /// A field in sector 1's waves with nothing coming in (the script held
-/// back), the ship out of reach, a chain of `links` with a full gauge.
+/// back), the ship out of reach on the QUICK line (where the gauge
+/// drains one a step), a chain of `links` with a full gauge.
 fn chained(links: u32) -> Field {
     let mut field = Field::new(4);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
+    field.ship.y = QUICK_LINE;
     field.chain.links = links;
     field.chain.best = links;
     field.chain.gauge = CHAIN_STEPS;
@@ -3839,6 +3841,7 @@ fn the_gauge_drains_in_a_lull_between_waves() {
     // A boss fight drains too, once the boss has come down.
     let mut field = boss_at_height(BossKind::Core, 1);
     field.ship.invulnerable = u32::MAX;
+    field.ship.y = QUICK_LINE;
     field.chain.links = 5;
     field.chain.gauge = CHAIN_STEPS;
     run(&mut field, NOTHING, 20);
@@ -3847,6 +3850,36 @@ fn the_gauge_drains_in_a_lull_between_waves() {
     field.chain.gauge = CHAIN_STEPS;
     field.step(NOTHING);
     assert_eq!(field.chain.gauge, CHAIN_STEPS, "not while it comes down");
+}
+
+#[test]
+fn below_the_quick_line_the_gauge_drains_twice_as_fast() {
+    let mut field = chained(5);
+    engage(&mut field);
+    field.ship.y = QUICK_LINE + 1.0;
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * CHAIN_LOW_DRAIN);
+    // The low window is under a typical wave gap (40 to 90 steps).
+    let window = CHAIN_STEPS.div_ceil(CHAIN_LOW_DRAIN);
+    assert!(window < 40, "{window}");
+    // It still empties to exactly one tier's drop.
+    field.chain.links = CHAIN_TIERS[1] + 2;
+    field.chain.gauge = CHAIN_STEPS;
+    hold(&mut field, window);
+    assert_eq!(field.chain.links, CHAIN_TIERS[0]);
+    assert_eq!(field.chain.gauge, CHAIN_DROP_GAUGE);
+}
+
+#[test]
+fn above_the_quick_line_the_gauge_drains_as_before() {
+    // On the line counts as above (the comparison is `>`).
+    for y in [QUICK_LINE, PLAYER_TOP] {
+        let mut field = chained(5);
+        engage(&mut field);
+        field.ship.y = y;
+        hold(&mut field, 10);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - 10, "y {y}");
+    }
 }
 
 #[test]
@@ -3976,12 +4009,12 @@ fn hitting_the_boss_keeps_the_gauge_full() {
     field.chain.links = 3;
     field.chain.gauge = CHAIN_STEPS;
     let x = field.boss.unwrap().x;
-    field.ship.x = x;
+    (field.ship.x, field.ship.y) = (x, QUICK_LINE);
     let mut lowest = CHAIN_STEPS;
     for _ in 0..3 * CHAIN_STEPS {
         let x = field.boss.unwrap().x;
         field.step(Held {
-            target: Some((x, SHIP_START.1)),
+            target: Some((x, QUICK_LINE)),
             ..FIRE
         });
         lowest = lowest.min(field.chain.gauge);

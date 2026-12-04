@@ -187,7 +187,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     };
     let hits = field.hits - before.hits;
     let drains = chain_drained(before, field);
-    let emptied = u32::from(drains && before.chain.links > 0 && before.chain.gauge <= 1);
+    // (The drain reads where the ship was as the step began.)
+    let rate = before.chain_drain();
+    let emptied = u32::from(drains && before.chain.links > 0 && before.chain.gauge <= rate);
     let dropped = hits > 0 || bombs > 0 || emptied > 0;
     if chain.links < before.chain.links && !(dropped || lost) {
         return Some(format!("chain shrank {:?} -> {chain:?}", before.chain));
@@ -209,16 +211,17 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     if field.ship.respawn > 0 && chain.links > 0 {
         return Some(format!("links while the ship is out {chain:?}"));
     }
-    // The gauge drains one a step, and only where it may; anything else
-    // is a refill (a kill), a drop's second chance or empty.
+    // The gauge drains one a step (`CHAIN_LOW_DRAIN` below the QUICK
+    // line), and only where it may; anything else is a refill (a kill),
+    // a drop's second chance or empty.
     let mut gauges = vec![before.chain.gauge, CHAIN_STEPS, CHAIN_DROP_GAUGE, 0];
     if drains {
         // (A kill, a bomb or an active between steps acts before the
         // step's drain.)
         gauges.extend([
-            before.chain.gauge.saturating_sub(1),
-            CHAIN_STEPS - 1,
-            CHAIN_DROP_GAUGE - 1,
+            before.chain.gauge.saturating_sub(rate),
+            CHAIN_STEPS - rate,
+            CHAIN_DROP_GAUGE - rate,
         ]);
     }
     if !gauges.contains(&chain.gauge) {

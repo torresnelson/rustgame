@@ -505,6 +505,10 @@ pub const QUICK_MUL: u32 = 2;
 /// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
 /// top danger is still 30 to 40 steps away, over `REACTION_STEPS`.
 pub const QUICK_LINE: f32 = 200.0;
+/// Below `QUICK_LINE` (the ship's centre lower than it) the chain's
+/// gauge drains this many steps a step: hanging back costs, as its
+/// 75-step window becomes 38, under a typical wave gap (40 to 90).
+pub const CHAIN_LOW_DRAIN: u32 = 2;
 
 /// The stage's base danger from its number alone: 0 on stage 1, up to
 /// `MAX_DIFFICULTY`.
@@ -3035,7 +3039,18 @@ impl Field {
         }
     }
 
-    /// The chain's gauge drains a step; empty, the chain drops a tier.
+    /// Steps the chain's gauge loses a step while it drains: one, or
+    /// `CHAIN_LOW_DRAIN` with the ship below `QUICK_LINE`.
+    pub fn chain_drain(&self) -> u32 {
+        if self.ship.y > QUICK_LINE {
+            CHAIN_LOW_DRAIN
+        } else {
+            1
+        }
+    }
+
+    /// The chain's gauge drains a step ([`Field::chain_drain`]); empty,
+    /// the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
         if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
             self.engaged = true;
@@ -3043,7 +3058,7 @@ impl Field {
         if self.chain.links == 0 || !self.chain_drains() {
             return;
         }
-        self.chain.gauge = self.chain.gauge.saturating_sub(1);
+        self.chain.gauge = self.chain.gauge.saturating_sub(self.chain_drain());
         if self.chain.gauge == 0 {
             self.drop_tier(from);
         }
