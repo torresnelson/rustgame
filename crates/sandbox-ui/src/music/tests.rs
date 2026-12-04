@@ -256,7 +256,7 @@ fn the_platform_takes_the_samples_once() {
 fn a_track_renders_a_song_with_its_bar() {
     use sfx::music::{Instrument, Song, Voice, parse};
     let song = Song {
-        frames_per_row: 6,
+        groove: vec![6],
         rows_per_beat: 4,
         rows: 32,
         voices: vec![Voice {

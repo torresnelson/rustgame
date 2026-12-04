@@ -3,11 +3,16 @@
 //! platform, so playback costs nothing and never drifts.
 //!
 //! Time is counted as the classic sound drivers did, in 60 Hz frames: a
-//! row lasts `frames_per_row` frames, and arpeggios, vibrato, slides and
-//! volume envelopes move once per frame. Row `k` starts at sample
-//! `floor(k * SAMPLE_RATE * frames_per_row / 60)`, so a row of 5 frames
-//! (1 837.5 samples) still gives every row boundary, and a loop of an
-//! even number of such rows, an exact whole length.
+//! row lasts a whole number of frames, taken in turn from the song's
+//! [`Song::groove`] (`[6]` is 150 BPM at 4 rows a beat, `[5, 6]` 163.6),
+//! and arpeggios, vibrato, slides and volume envelopes move once per
+//! frame. A row that starts on frame `f` starts at sample
+//! `floor(f * SAMPLE_RATE / 60)`, so a row of 5 frames (1 837.5 samples)
+//! still gives every row boundary; a bar is 4 beats of an even number of
+//! frames, exactly 1 470 samples per frame a beat, so bars and loops have
+//! exact whole lengths. [`Song::at_tempo`] gives the same rows at another
+//! tempo: held notes stretch, envelopes and effects (counted in frames)
+//! do not.
 //!
 //! A voice keeps its oscillator running across rows: a held note never
 //! restarts, and it fades (2 ms) only where it starts and ends, so held
@@ -63,6 +68,14 @@ pub struct Instrument {
     /// Semitones per frame added from the note on (a falling kick drum
     /// is a fast negative slide).
     pub slide: f32,
+    /// Where the slide stops, in semitones from the note (`None`: it
+    /// never stops). `slide: -2.0, slide_floor: Some(-24)` is a kick that
+    /// falls two octaves in 12 frames and holds there as a drone.
+    pub slide_floor: Option<i8>,
+    /// A one-pole low-pass at `soft` times the note's pitch (0: off). On
+    /// a square it gives a round, deep bass that keeps enough upper
+    /// harmonics for small speakers: 4 is round, higher is brighter.
+    pub soft: f32,
 }
 
 impl Instrument {
@@ -78,6 +91,8 @@ impl Instrument {
                 period: 1,
             },
             slide: 0.0,
+            slide_floor: None,
+            soft: 0.0,
         }
     }
 
@@ -91,6 +106,14 @@ impl Instrument {
     /// The pitch offset in semitones `age` frames after the note on.
     fn offset(&self, age: usize) -> f32 {
         let mut offset = self.slide * age as f32;
+        if let Some(floor) = self.slide_floor {
+            let floor = f32::from(floor);
+            offset = if self.slide < 0.0 {
+                offset.max(floor)
+            } else {
+                offset.min(floor)
+            };
+        }
         if !self.arpeggio.is_empty() {
             offset += f32::from(self.arpeggio[age % self.arpeggio.len()]);
         }
@@ -117,9 +140,10 @@ pub struct Voice {
 /// A song on a tracker grid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
-    /// Frames (1/60 s) per row: 8 is 112.5 BPM at 4 rows a beat, 6 is
-    /// 150, 5 is 180.
-    pub frames_per_row: u32,
+    /// Frames (1/60 s) per row, taken in turn from row 0: at 4 rows a
+    /// beat `[8]` is 112.5 BPM, `[6]` 150, `[5, 6]` 163.6, `[5]` 180. Its
+    /// length divides the rows of a bar, so every bar lasts the same.
+    pub groove: Vec<u32>,
     pub rows_per_beat: u32,
     /// The song's length in rows.
     pub rows: usize,
@@ -129,9 +153,38 @@ pub struct Song {
 }
 
 impl Song {
+    /// The same rows at `frames_per_beat` frames a beat (BPM is 3 600
+    /// over it), spread over the beat's rows: row `i` of a beat of `r`
+    /// rows lasts `floor((i + 1) f / r) - floor(i f / r)` frames, so 22
+    /// frames over 4 rows is `[5, 6, 5, 6]`. Held notes stretch with the
+    /// rows; envelopes and effects, counted in frames, do not.
+    pub fn at_tempo(&self, frames_per_beat: u32) -> Song {
+        let r = self.rows_per_beat;
+        let groove = (0..r)
+            .map(|i| (i + 1) * frames_per_beat / r - i * frames_per_beat / r)
+            .collect();
+        Song {
+            groove,
+            ..self.clone()
+        }
+    }
+
+    /// The frame where row `row` starts.
+    fn row_frame(&self, row: usize) -> u64 {
+        let cycle: u64 = self.groove.iter().map(|&f| u64::from(f)).sum();
+        let (laps, rest) = (row / self.groove.len(), row % self.groove.len());
+        let part: u64 = self.groove[..rest].iter().map(|&f| u64::from(f)).sum();
+        laps as u64 * cycle + part
+    }
+
     /// The sample where row `row` starts.
     pub fn row_start(&self, row: usize) -> usize {
-        frame_start(row as u64 * u64::from(self.frames_per_row))
+        frame_start(self.row_frame(row))
+    }
+
+    /// Frames (1/60 s) in a beat.
+    pub fn frames_per_beat(&self) -> u32 {
+        self.row_frame(self.rows_per_beat as usize) as u32
     }
 
     /// The length in samples.
@@ -144,15 +197,21 @@ impl Song {
         self.rows == 0
     }
 
-    /// Samples per bar of four beats (rounded down when a bar is not a
-    /// whole number of samples).
+    /// Samples per bar of four beats. When every beat has the same
+    /// frames (any [`Song::at_tempo`]), a bar is an even number of frames,
+    /// exactly 1 470 samples per frame a beat, and bar `k` starts at
+    /// sample `k * bar`.
     pub fn bar(&self) -> usize {
-        self.row_start((self.rows_per_beat * BEATS_PER_BAR) as usize)
+        self.row_start(self.rows_per_bar())
+    }
+
+    fn rows_per_bar(&self) -> usize {
+        (self.rows_per_beat * BEATS_PER_BAR) as usize
     }
 
     /// Beats per minute.
     pub fn bpm(&self) -> f32 {
-        (FRAME_RATE * 60) as f32 / (self.frames_per_row * self.rows_per_beat) as f32
+        (FRAME_RATE * 60) as f32 / self.frames_per_beat() as f32
     }
 
     /// The number of stems (the highest stem index plus one).
@@ -191,9 +250,13 @@ fn render_voice(song: &Song, voice: &Voice, out: &mut [f32]) {
         song.rows
     );
     let fade = FADE_SECONDS * SAMPLE_RATE as f32;
-    let frames_per_row = song.frames_per_row as usize;
+    let row_frame: Vec<usize> = (0..=voice.rows.len())
+        .map(|row| song.row_frame(row) as usize)
+        .collect();
     let mut noise = Lfsr((song.seed & 0x7FFF).max(1));
     let mut phase = 0.0f32;
+    // The `soft` low-pass's output, restarted with every note.
+    let mut low = 0.0f32;
     // (note, instrument, first sample, end sample, first frame)
     let mut sounding: Option<(u8, &Instrument, usize, usize, usize)> = None;
     for (row, &cell) in voice.rows.iter().enumerate() {
@@ -219,17 +282,24 @@ fn render_voice(song: &Song, voice: &Voice, out: &mut [f32]) {
                     instrument,
                     song.row_start(row),
                     song.row_start(ends),
-                    row * frames_per_row,
+                    row_frame[row],
                 ));
+                low = 0.0;
             }
         }
         let Some((note, instrument, start, end, first_frame)) = sounding else {
             continue;
         };
-        for frame in row * frames_per_row..(row + 1) * frames_per_row {
+        for frame in row_frame[row]..row_frame[row + 1] {
             let age = frame - first_frame;
             let hz = midi_hz(f32::from(note) + instrument.offset(age)).min(SAMPLE_RATE as f32);
             let step = hz / SAMPLE_RATE as f32;
+            // One-pole low-pass coefficient at `soft` times the pitch.
+            let smooth = if instrument.soft > 0.0 {
+                1.0 - (-std::f32::consts::TAU * instrument.soft * step).exp()
+            } else {
+                0.0
+            };
             let (from, to) = (instrument.volume(age), instrument.volume(age + 1));
             let (s0, s1) = (frame_start(frame as u64), frame_start(frame as u64 + 1));
             let span = (s1 - s0) as f32;
@@ -240,7 +310,7 @@ fn render_voice(song: &Song, voice: &Voice, out: &mut [f32]) {
                     phase -= 1.0;
                     wraps += 1;
                 }
-                let wave = match instrument.wave {
+                let mut wave = match instrument.wave {
                     Wave::Square { duty } => square(phase, duty),
                     Wave::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
                     Wave::Noise => {
@@ -250,6 +320,10 @@ fn render_voice(song: &Song, voice: &Voice, out: &mut [f32]) {
                         noise.output()
                     }
                 };
+                if instrument.soft > 0.0 {
+                    low += smooth * (wave - low);
+                    wave = low;
+                }
                 let volume = from + (to - from) * (i - s0) as f32 / span;
                 let edge = ((i - start) as f32).min((end - 1 - i) as f32);
                 let envelope = (edge / fade).min(1.0);
@@ -267,6 +341,10 @@ fn render_voice(song: &Song, voice: &Voice, out: &mut [f32]) {
 /// If the voice gains sum to more than 1 (the mix could clip), a voice
 /// is longer than the song or names a missing instrument.
 pub fn render_stems(song: &Song) -> Vec<Vec<f32>> {
+    let fits = !song.groove.is_empty()
+        && song.groove.iter().all(|&f| f > 0)
+        && song.rows_per_bar().is_multiple_of(song.groove.len());
+    assert!(fits, "the groove {:?} does not fit a bar", song.groove);
     let total: f32 = song.voices.iter().map(|v| v.gain.abs()).sum();
     assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
     let mut stems = vec![vec![0.0f32; song.len()]; song.stems()];

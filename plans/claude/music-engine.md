@@ -11,18 +11,32 @@ for every rustgame game and Skyfire's soundtrack. Research:
 
 ### `sfx::music` (bevy-free)
 
-- `Song { frames_per_row, rows_per_beat, rows, voices, seed }`, each
+- `Song { groove, rows_per_beat, rows, voices, seed }`, each
   `Voice { instruments, rows, gain, stem }`, each row `Row::On { note,
   instrument }`, `Row::Hold` or `Row::Off`; `parse` reads rows from text
   (`E4 . B4:1 - |`).
-- `Instrument { wave, envelope, arpeggio, vibrato, slide }`: envelope
+- `Instrument { wave, envelope, arpeggio, vibrato, slide, slide_floor,
+  soft }`: envelope
   (volume per 60 Hz frame, interpolated inside the frame), arpeggio
   (semitones per frame, cycled), vibrato (delay, depth, period) and slide
   (semitones per frame) all move once per frame, as on the chips. Pitch
   is computed once per frame, so a slide costs nothing per sample.
-- Row `k` starts at `floor(k * 22050 * frames_per_row / 60)`: 6 frames
-  are 2 205 samples, 8 are 2 940, 5 are 1 837.5 (rows alternate 1 837
-  and 1 838, every bar exact). Loop length is exact.
+- Row `k` starts at `floor(f * 22050 / 60)`, `f` its first frame: 6
+  frames are 2 205 samples, 8 are 2 940, 5 are 1 837.5 (rows alternate
+  1 837 and 1 838, every bar exact). Loop length is exact.
+- Skyfire music v2 (`skyfire-music-v2.md`, M1): `frames_per_row` became
+  `groove`, row lengths in frames taken in turn (`[6]` 150 BPM, `[5, 6]`
+  163.6); `Song::at_tempo(frames_per_beat)` spreads any whole number of
+  frames over a beat (row `i` lasts `floor((i + 1) f / r) - floor(i f /
+  r)`), so every tempo from 20 to 48 frames a beat (180 to 75 BPM) has
+  exact bars of `1 470 * frames_per_beat` samples; the groove must divide
+  a bar (asserted). `slide_floor` stops a slide (a kick that falls two
+  octaves and holds as a drone); `soft` is a one-pole low-pass at a
+  multiple of the pitch (a round square bass with phone-audible
+  harmonics). `sfx::band_rms` (24 dB/oct Butterworth high-pass) and
+  `sfx::loudness_range` (400 ms windows) measure depth, phone presence
+  and holes. A uniform groove renders bit-identically to the old
+  `frames_per_row` (pinned checksums in `sfx` and `skyfire`).
 - A voice's oscillator never restarts; a note fades 2 ms only where it
   starts and where its run of held rows ends (it looks ahead), so held
   notes have no dip and every voice starts and ends at zero, which keeps
