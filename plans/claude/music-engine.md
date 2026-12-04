@@ -129,3 +129,24 @@ for every rustgame game and Skyfire's soundtrack. Research:
 - M4: the wiring in Skyfire's `main.rs`, after round two's rules merge.
 - A hurry-up tempo step (a second render), per-voice ducking that keeps
   the bass, music for the other games.
+
+## Round three (`skyfire-round3.md`, Workstream M)
+
+- `sfx::rms`, `sfx::peak`, `sfx::crossings_per_second` (zero crossings
+  per second, the brightness proxy; exact zeros skipped) and `sfx::db`,
+  tested; Skyfire's ignored `print_the_mix` prints every track and level.
+- Skyfire: stage A remixed (thin level 1, held chords, a heavier hot
+  core), `stage2` (stage B, F sharp minor, 3 levels), `boss` 16 bars in
+  2 levels. Tables in `skyfire.md` under `## Music`; listening sheet in
+  `skyfire-listening.md`.
+- Mix before -> after (RMS, dB against stage level 1 of the same
+  build): stage level 1 0.074 -> 0.063, level 2 0.079 (+0.5) -> 0.079
+  (+2.0), level 3 0.084 (+1.0) -> 0.096 (+3.8); boss 0.074 -> fight
+  0.089, final layer 0.112. Peaks at most 0.347 (limit 0.35).
+- Memory: 2 506 350 -> 4 905 390 samples, 10.03 -> 19.62 million bytes
+  of `f32` (18.7 MiB, limit 24 MiB). Render: 33 to 38 ms -> 67 to 74 ms
+  in wasm (node 24, `opt-level = "z"`, LTO, scratch cdylib, three runs
+  each, both timed in the same session); 55 ms natively in the dev
+  profile. Under 300 ms, so no lazy rendering and no `Music::add_tracks`.
+- Skyfire wasm after `wasm-opt -Oz` (gzip -9): 5 283 842 (1 582 481) ->
+  5 289 849 (1 583 934), +6.0 KB (+1.5 KB gzipped).
