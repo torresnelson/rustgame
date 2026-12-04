@@ -6,7 +6,7 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::{DANGER_MAX, FUSE_LAP, Field};
+use skyfire_core::{FUSE_LAP, Field};
 
 use super::{Game, Leg, Phase};
 use crate::music::{DUCK_SECONDS, DUCK_UNDER};
@@ -14,12 +14,10 @@ use crate::palette;
 
 /// The music's loops and jingles, by name (the music module renders
 /// each): the title (ready screen, docks, game over after its jingle),
-/// the stage (waves, at tempo steps of the danger; A on lap 1, B on
-/// lap 2, then by sector, [`stage_song`]) and the boss (boss and final
-/// fights) ...
+/// the stage (every sector's waves, at the tempo steps of
+/// [`stage_step`]) and the boss (boss and final fights) ...
 pub const SONG_TITLE: &str = "title";
 pub const SONG_STAGE: &str = "stage";
-pub const SONG_STAGE_B: &str = "stage2";
 pub const SONG_BOSS: &str = "boss";
 /// ... and the jingles: a boss falls, the last ship is lost, the score
 /// passes the best, a final falls.
@@ -30,33 +28,46 @@ pub const JINGLE_VICTORY: &str = "victory";
 /// Every song and jingle the game asks for (the music's tests check
 /// that each is there).
 #[cfg(test)]
-pub const MUSIC_NAMES: [&str; 8] = [
+pub const MUSIC_NAMES: [&str; 7] = [
     SONG_TITLE,
     SONG_STAGE,
-    SONG_STAGE_B,
     SONG_BOSS,
     JINGLE_CLEAR,
     JINGLE_OVER,
     JINGLE_BEST,
     JINGLE_VICTORY,
 ];
-/// The stage's tempo steps by the sky's mood ([`palette::mood`] of the
-/// live danger, [`Field::difficulty`]): 100, 112.5, 128.6 and 150 BPM at
-/// DANGER 0 to 2, 3 to 5, 6 to 8 and 9 to 10, so the sky and the music
-/// change together. A step is the label of a tempo variant of the
-/// music's tracks.
+/// Lap 1's tempo steps by the sky's mood ([`palette::mood`] of the
+/// live danger, [`Field::difficulty`]): 120, 128.6, 138.5 and 150 BPM
+/// at DANGER 0 to 2, 3 to 5, 6 to 8 and 9 to 10, so the sky and the
+/// music change together. A step is the label of a tempo variant of
+/// the music's tracks.
 pub const STAGE_TEMPOS: [u8; 4] = [0, 1, 2, 3];
-/// The overdrive: 163.6 BPM, the stage at `DANGER_MAX` on lap
-/// [`OVERDRIVE_LAP`] and later.
+/// The overdrive: 163.6 BPM, the sector arc's lift ([`stage_step`]) on
+/// lap [`OVERDRIVE_LAP`] and later.
 pub const TEMPO_OVERDRIVE: u8 = 4;
 pub const OVERDRIVE_LAP: u32 = 3;
-/// The lowest stage step on lap 1, lap 2, and lap 3 and later (their
-/// base dangers 0, 6 and 9 already reach them; the floor guards the
-/// cue).
+// The overdrive is the last floor's lift, and that floor starts on
+// `OVERDRIVE_LAP`.
+const _: () = assert!(
+    TEMPO_LAP_MIN[TEMPO_LAP_MIN.len() - 1] + 1 == TEMPO_OVERDRIVE
+        && TEMPO_LAP_MIN.len() as u32 == OVERDRIVE_LAP
+);
+/// The stage step a sector opens on: lap 1's lowest (its mood rules),
+/// then the sector arc's floor on lap 2 (138.5 BPM) and on lap 3 and
+/// later (150).
 pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
+/// The sector arc, lap 2 and later: a sector's waves open on the lap's
+/// floor ([`TEMPO_LAP_MIN`]) and lift one step after this much combat
+/// in the sector (15 s, about half a sector's waves), so each sector
+/// climbs once where the live danger no longer moves ([`stage_step`]).
+/// It counts from the sector's start: a lost ship's ease only holds the
+/// lift off until the ease ends.
+pub const ARC_STEPS: u32 = 900;
 /// The boss fight: 150 BPM, 163.6 while the danger's mood is the top
 /// one, and 180 (the final arrangement) once the boss rages, the short
-/// fuse's alarm sounds or a final overloads ([`boss_tempo`]).
+/// fuse's alarm sounds or a final overloads ([`boss_tempo`]); never
+/// slower than the stage step its sector's waves last asked for.
 pub const TEMPO_BOSS: u8 = 3;
 pub const TEMPO_BOSS_TOP: u8 = 4;
 pub const TEMPO_FINAL: u8 = 5;
@@ -65,7 +76,8 @@ pub const TEMPO_FINAL: u8 = 5;
 /// (nothing plays to pace).
 pub const TEMPO_TITLE: u8 = 0;
 /// A lower step must be wanted this many steps in a row (1.5 s) before
-/// the music falls to it ([`TempoFollow`]); rises come at once.
+/// the music falls to it ([`TempoFollow`]); rises come at once. Shorter
+/// than a lost ship's ease (`EASE_STEPS`, 6 s), so the ease is heard.
 pub const TEMPO_HOLD_STEPS: u64 = 90;
 /// The short fuse's last stretch that brings the final step: 10 s (a
 /// bar at 180 BPM is 80 steps, so it lands within 1.3 s).
@@ -86,28 +98,36 @@ pub struct MusicCue {
     pub paused: bool,
 }
 
-/// The stage's tempo step at live danger `danger` on lap `lap`: the
-/// sky's mood ([`STAGE_TEMPOS`]), the overdrive at `DANGER_MAX` from
-/// [`OVERDRIVE_LAP`], never under the lap's [`TEMPO_LAP_MIN`].
+/// The stage's tempo step at a sector's start, at live danger `danger`
+/// on lap `lap` with no ease: lap 1 the sky's mood ([`STAGE_TEMPOS`]),
+/// lap 2 and later the sector arc's floor ([`TEMPO_LAP_MIN`]).
 pub fn stage_tempo(danger: u32, lap: u32) -> u8 {
-    let step = if lap >= OVERDRIVE_LAP && danger >= DANGER_MAX {
-        TEMPO_OVERDRIVE
-    } else {
-        STAGE_TEMPOS[palette::mood(danger)]
-    };
     let laps = lap.saturating_sub(1) as usize;
-    step.max(TEMPO_LAP_MIN[laps.min(TEMPO_LAP_MIN.len() - 1)])
+    let floor = TEMPO_LAP_MIN[laps.min(TEMPO_LAP_MIN.len() - 1)];
+    if lap > 1 {
+        floor
+    } else {
+        STAGE_TEMPOS[palette::mood(danger)].max(floor)
+    }
 }
 
-/// The stage song of sector `stage` on lap `lap`: A on lap 1, B on lap
-/// 2, then A on odd sectors and B on even ones.
-pub fn stage_song(lap: u32, stage: u32) -> &'static str {
-    match lap {
-        0 | 1 => SONG_STAGE,
-        2 => SONG_STAGE_B,
-        _ if stage % 2 == 1 => SONG_STAGE,
-        _ => SONG_STAGE_B,
+/// The stage step `field`'s waves want now: on lap 1 the sky's mood
+/// (a lost ship's ease already lowers the live danger); on lap 2 and
+/// later the sector arc, the lap's floor, one step up once the sector
+/// has [`ARC_STEPS`] of combat and no lost ship's ease lasts (the ease
+/// cancels the lift, never going under the floor).
+pub fn stage_step(field: &Field) -> u8 {
+    let start = stage_tempo(field.difficulty(), field.lap);
+    if field.lap <= 1 {
+        return start;
     }
+    start + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
+}
+
+/// The stage song of sector `stage` on lap `lap`: the one stage track,
+/// every lap and sector.
+pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
+    SONG_STAGE
 }
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
@@ -210,9 +230,10 @@ impl Game {
 
     /// What the music should be doing now (pure; call every frame): the
     /// title on the ready screen, at docks and after the game over
-    /// jingle; the stage in a sector's waves ([`stage_song`]) at the
-    /// step of its live danger ([`stage_tempo`]); the boss's theme in
-    /// its fight at [`boss_tempo`]; silence in the warning, the
+    /// jingle; the stage in a sector's waves ([`stage_song`]) at
+    /// [`stage_step`] (lap 1 the live danger, later the sector arc);
+    /// the boss's theme in its fight at [`boss_tempo`], never under the
+    /// step its sector's waves last asked for; silence in the warning, the
     /// breathers between sectors and under the jingles. A loop's tempo
     /// rises at once and falls only after the hold ([`TempoFollow`]); a
     /// new loop starts on its own step. A pause holds whatever plays.
@@ -233,6 +254,9 @@ impl Game {
     /// One playing step of the tempo: the loop's follower takes the
     /// step wanted now, or a new loop starts its own.
     pub(super) fn follow_tempo(&mut self) {
+        if self.field.leg == Leg::Waves {
+            self.stage_asked = Some((self.field.run_sector(), stage_step(&self.field)));
+        }
         let (song, target) = self.music_wanted();
         let id = self.music_loop(song);
         match &mut self.tempo {
@@ -251,11 +275,8 @@ impl Game {
             Phase::Over if self.steps < self.over_step + OVER_JINGLE_STEPS => (None, TEMPO_TITLE),
             Phase::Over => (Some(SONG_TITLE), TEMPO_TITLE),
             Phase::Playing | Phase::Paused => match field.leg {
-                Leg::Waves => (
-                    Some(stage_song(field.lap, field.stage)),
-                    stage_tempo(field.difficulty(), field.lap),
-                ),
-                Leg::Boss => (Some(SONG_BOSS), boss_tempo(field)),
+                Leg::Waves => (Some(stage_song(field.lap, field.stage)), stage_step(field)),
+                Leg::Boss => (Some(SONG_BOSS), boss_tempo(field).max(self.stage_floor())),
                 Leg::Dock(_) => (Some(SONG_TITLE), TEMPO_TITLE),
                 Leg::Warning(_)
                 | Leg::Salvage
@@ -264,6 +285,14 @@ impl Game {
                 | Leg::Victory(_) => (None, TEMPO_TITLE),
             },
         }
+    }
+
+    /// The stage step this run sector's waves last asked for (0 if
+    /// none): the boss's tempo never goes under it.
+    fn stage_floor(&self) -> u8 {
+        self.stage_asked
+            .filter(|&(sector, _)| sector == self.field.run_sector())
+            .map_or(0, |(_, step)| step)
     }
 
     /// The loop `song` is in this run sector.
