@@ -1341,9 +1341,9 @@ fn every_seed_can_be_dodged() {
                 "seed {seed} stage {stage}: {most}"
             );
         }
-        // Laps 4 to 8 with every twist on, firing (lap 3's dodge above
-        // already meets lap 2's bosses and blocks).
-        for lap in FUSE_LAP..=8 {
+        // Laps 3 to 8, firing, every twist of each on (lap 3's dodge
+        // above, without firing, meets lap 2's bosses and blocks).
+        for lap in TIDE_LAP..=8 {
             for stage in [3, 6] {
                 let (hits, most) = dodge_twists(seed, lap, stage);
                 assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
@@ -4851,6 +4851,40 @@ fn the_tide_rises_each_lap_after_lap_three() {
 }
 
 #[test]
+fn late_laps_bring_bigger_waves() {
+    assert_eq!(late_extra(1), 0);
+    assert_eq!(late_extra(LATE_EXTRA_LAP - 1), 0);
+    for lap in LATE_EXTRA_LAP..=10 {
+        let want = (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX);
+        assert_eq!(late_extra(lap), want, "lap {lap}");
+    }
+    assert!(late_extra(LATE_EXTRA_LAP) > 0);
+    // A column, a vee and a sweep at the same danger, lap by lap.
+    let size = |lap: u32, wave: Wave| {
+        let mut field = empty();
+        field.lap = lap;
+        field.stage = 6;
+        field.heat = HEAT_LEVELS;
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        field.spawn(wave, None);
+        field.enemies.len() + field.pending.len()
+    };
+    for lap in [2, LATE_EXTRA_LAP, LATE_EXTRA_LAP + 1, 9] {
+        let more = late_extra(lap) as usize;
+        let column = Wave::Column { x: 100.0, count: 4 };
+        let vee = Wave::Vee { x: 120.0, arm: 2 };
+        let sweep = Wave::Sweep {
+            left: true,
+            y: 60.0,
+            count: 4,
+        };
+        assert_eq!(size(lap, column), size(2, column) + more, "lap {lap}");
+        assert_eq!(size(lap, vee), size(2, vee) + 2 * more, "lap {lap}");
+        assert_eq!(size(lap, sweep), size(2, sweep) + more, "lap {lap}");
+    }
+}
+
+#[test]
 fn the_fuse_on_lap_four() {
     let timeout = |lap: u32| {
         let mut field = Field::new(1);
@@ -4879,10 +4913,11 @@ fn the_fuse_on_lap_four() {
     assert!(field.boss.unwrap().leaving);
 }
 
-/// A field on lap `lap`, at least `FUSE_LAP` (every twist on), at sector
-/// `stage`, whose base is `DANGER_MAX`, the surge full.
+/// A field on lap `lap`, at least `TIDE_LAP` (every twist on from
+/// `FUSE_LAP`), at sector `stage`, whose base is `DANGER_MAX`, the surge
+/// full.
 fn every_twist(seed: u64, lap: u32, stage: u32) -> Field {
-    assert!(lap >= FUSE_LAP);
+    assert!(lap >= TIDE_LAP);
     let mut field = Field::new(seed);
     field.lap = lap;
     field.start_stage(stage);
@@ -4938,10 +4973,11 @@ fn every_lap_twist_is_dodgeable_at_danger_max() {
 
 #[test]
 fn late_laps_can_be_dodged_at_danger_max() {
-    // Laps 6 to 8, every late rule at its most: the firing oracle takes
-    // no hit, the field stays readable, and revenge flies.
+    // Lap 3, and laps 6 to 8 with every late rule at its most (faster
+    // revenge, the tide, bigger waves): the firing oracle takes no hit,
+    // the field stays readable, and revenge flies.
     let mut revenge = 0;
-    for lap in 6..=8 {
+    for lap in [TIDE_LAP, 6, 7, 8] {
         for seed in [1, 2] {
             let (hits, most) = dodge_twists(seed, lap, 3);
             assert_eq!(hits, 0, "seed {seed} lap {lap}");

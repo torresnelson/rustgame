@@ -379,6 +379,12 @@ pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
 pub const TIDE_LAP: u32 = 3;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
+/// Late laps end runs: from `LATE_EXTRA_LAP` each wave of fliers
+/// grows by `LATE_EXTRA_STEP` a lap, at most `LATE_EXTRA_MAX`
+/// ([`late_extra`]).
+pub const LATE_EXTRA_LAP: u32 = 3;
+pub const LATE_EXTRA_STEP: u32 = 3;
+pub const LATE_EXTRA_MAX: u32 = 9;
 /// Late laps end runs: each lap past `TIDE_LAP` raises promotion's
 /// chance by `TIDE_ELITE_LAP_STEP`, up to `TIDE_ELITE_CHANCE_MAX`, and
 /// lets a sector bring `TIDE_ELITES_LAP_STEP` more elites, up to
@@ -588,6 +594,16 @@ pub fn level(d: u32) -> usize {
 
 pub fn bullet_speed(d: u32) -> f32 {
     BULLET_SPEEDS[level(d)]
+}
+
+/// Enemies added to each column, sweep and vee arm on lap `lap`, on
+/// top of the danger's: `LATE_EXTRA_STEP` a lap from `LATE_EXTRA_LAP`,
+/// at most `LATE_EXTRA_MAX`.
+pub fn late_extra(lap: u32) -> u32 {
+    if lap < LATE_EXTRA_LAP {
+        return 0;
+    }
+    (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX)
 }
 
 /// The least chance a plain wave is led by an elite on lap `lap` in
@@ -2328,7 +2344,7 @@ impl Field {
     pub fn spawn_led(&mut self, wave: Wave, drop: Option<Pickup>, elite: Option<Elite>) {
         let d = self.difficulty();
         let speed = enemy_speed(d);
-        let extra = extra_enemies(d);
+        let extra = extra_enemies(d) + late_extra(self.lap);
         let mut group: Vec<(u32, Enemy)> = Vec::new();
         match wave {
             Wave::Column { x, count } => {
