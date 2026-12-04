@@ -163,96 +163,96 @@ paragraph), the `pages.yml` comment, the widgets module doc.
 
 ## Music
 
-Music v2 (`plans/claude/skyfire-music-v2.md`): minimal, deep and in
-suspense, faster as the danger rises. Original chip music, rendered at
-start-up by `sfx::music` from the song data in
+Music v3, "Acid Drive" (`plans/claude/skyfire-music-v3.md`): chip techno
+that drives harder as the danger rises, the direction the user chose
+from three audition demos. Original chip music, rendered by `sfx::music`
+(through a `Mix`: echo, pump and filter sweeps) from the song data in
 `games/skyfire/src/music.rs` (no audio files) and played by
-`sandbox_ui::music`. The fiction: one small fighter alone in deep space
-over enemy stations; the loops are the dark around it and the pulse of
-the pilot, mostly bass, with long silences in the upper voices. Only
-generic suspense devices: a pedal on the root, the flat second, the
-tritone, a chromatic climb, a heartbeat kick, rests.
+`sandbox_ui::music`. The fiction: one small fighter at full throttle
+through enemy space; the loops are its engine and its pulse, and the
+filter opens as the sky darkens. Genre devices only (four on the floor,
+off-beat bass, acid line with accents and glides, claps, risers,
+breakdown, build and drop); every pitch comes from Skyfire's own
+material: the cell E, B, D (root, fifth, minor seventh) and the jingles'
+motif E B A B D E.
 
-Four voices at most, two at the calmest step: a sub (50 percent square
-through a one-pole low-pass at 8 to 16 times its pitch, `soft`), which is
-also the heartbeat kick (`heart`: struck two octaves up, falling two
-semitones a frame and holding on the pedal, `slide_floor`); the presence
-(the bass an octave up on a 25 percent pulse, what a phone plays); a
-tension voice (a 25 percent `TOLL` for long notes, 12.5 percent `PING`
-and `STAB` for short ones) between 220 and 600 Hz, under the `shot`
-tick; noise (hats, snare, a rumble clocked at C3 that swells). Every loop
-is 8 bars, and in every voice row 0 of every bar strikes or rests, so
-every bar line is a few samples of silence where the engine can switch
-tempo cleanly.
+Five voices in a loop, four at most in a jingle:
+
+| Voice | Role | Register |
+|---|---|---|
+| V1 | Kick and bass in one square voice (they take turns: the pump without a compressor). The kick is struck on E4 (the click a phone hears) and falls 6 semitones a frame onto E1; the bass is a 25 percent pulse through `soft` 10 to 14 (the boss: a held 50 percent square, heavier). Only E, B and D (and B flat in the boss) | 41 to 82 Hz, harmonics to about 1 kHz |
+| V2 | The acid line: a saw through a resonant low-pass (cutoff 1 500 falling to 440 Hz a strike, accents to 3 000 Hz, key tracking 0.5) with 3-frame glides | E2 to E4 |
+| V3 | The hook: stabs of the cell (a one-frame arpeggio under the top note) and the motif on a 25 percent lead, with a dotted-eighth echo | under 800 Hz (below the `shot` tick) |
+| V4 | The kit on noise: closed and open hats, claps, snare rolls | phone band |
+| V5 | Effects on noise: crash on the drop, risers, solar wind (band-passed) | phone band |
 
 ### Tempo steps
 
 BPM is 3 600 over the frames a beat (`TEMPO_FRAMES`); a bar is 1 470
 samples per frame a beat, so every bar and loop is exact.
 
-| Step | Frames a beat | Groove | BPM | 8-bar loop | Stage A | Stage B | Boss |
-|---|---|---|---|---|---|---|---|
-| 0 | 36 | 9 9 9 9 | 100.0 | 19.2 s | pulse | | |
-| 1 | 32 | 8 8 8 8 | 112.5 | 17.1 s | stalk | | |
-| 2 | 28 | 7 7 7 7 | 128.6 | 14.9 s | hunt | hunt B | |
-| 3 | 24 | 6 6 6 6 | 150.0 | 12.8 s | run | run B | fight |
-| 4 | 22 | 5 6 5 6 | 163.6 | 11.7 s | overdrive | overdrive B | fight |
-| 5 | 20 | 5 5 5 5 | 180.0 | 10.7 s | | | final |
-| title | 48 | 12 12 12 12 | 75.0 | 25.6 s | | | |
+| Step | Name | Frames a beat | BPM | 16-bar loop | Stage | Boss |
+|---|---|---|---|---|---|---|
+| 0 | cruise | 30 | 120.0 | 32.0 s | lap 1, DANGER 0 to 2 | |
+| 1 | lock-on | 28 | 128.6 | 29.9 s | lap 1, DANGER 3 to 5; lap 2 eased | |
+| 2 | pursuit | 26 | 138.5 | 27.7 s | lap 1, DANGER 6 to 8; lap 2 floor; lap 3+ eased | |
+| 3 | burn | 24 | 150.0 | 25.6 s | lap 1, DANGER 9 to 10; lap 2 lifted; lap 3+ floor | fight |
+| 4 | overdrive | 22 | 163.6 | 23.5 s | lap 3+ lifted | fight at the top mood |
+| 5 | final | 20 | 180.0 | 21.3 s | | rage, the fuse alarm, an overload |
+| title | | 30 | 120.0 | 16.0 s (8 bars) | | |
 
-The cues (`game::cues`, workstream R) pick the step from the live danger
-by the sky's mood (DANGER 0 to 2, 3 to 5, 6 to 8, 9 to 10; the
-overdrive at DANGER 10 from lap 3), rise at once and fall after a 1.5 s
-hold; the engine (workstream F) lands the change on the next bar line,
-at the same bar.
+The cues (`game::cues`, plan W3) follow the sky's mood on lap 1 and the
+sector arc from lap 2 (the lap's floor at a sector's start, one step up
+after 15 s of combat, one down while a lost ship eases); rises land on
+the next bar line at the same bar index, falls wait 1.5 s. Stage B is
+gone: one 16-bar stage track serves every lap.
 
 ### Cues
 
 | Cue | Key | Arrangement |
 |---|---|---|
-| `title` (ready screen, docks, after the game over) | E phrygian | the E1 pedal struck each bar (B1 for half of bar 6), a ping every two bars (B3, E4, F4, E4), the presence in bars 5 to 8, a far heartbeat (half as loud) in bars 7 and 8, a rumble swelling through bar 8; three voices at most |
-| `stage` step 0, pulse | E phrygian | a lub-dub heartbeat (rows 0 and 3) that becomes the E1 pedal; one long note every two bars: F4, E4, the tritone B flat 3, F4; two voices |
-| step 1, stalk | | the heartbeat on beats 1 and 3, the pedal doubled an octave up each half bar, the half step E4 F4 every bar, answered by B flat 3 in the second half; a hat on beat 4 |
-| step 2, hunt | | an ostinato on the root and the flat second (E, F, E; E, F, G) with the kick on 1 and 3, the presence in quarters, a tension note climbing a half step a bar (E4, F4, F sharp 4, G4) and starting again; hats off the beat, a snare on 4 |
-| step 3, run | | the kick on every beat with the ostinato between, the presence on a 3+3+2 feel, tritone stabs (E4, B flat 3) on a 3+3+2 accent of eighths, hats off the beat, snares on 2 and 4, a rumble through bar 8 that stops a beat before the seam |
-| step 4, overdrive | | the run at 163.6 BPM, the sub louder and brighter, the presence in steady eighths |
-| `stage2` steps 2 to 4 (lap 2, then every other sector) | F sharp phrygian | the ostinato grouped 3+3+2 (kicks on rows 0, 6, 12) instead of 2+2; hunt B: a long C sharp or C (the tritone) every other bar; run B: stabs on rows 0, 3 and 10 (F sharp 4, C4, then A3, F sharp 5 or C sharp 4); overdrive B: the run B faster, the presence busier |
-| `boss` steps 3 and 4, fight | B flat phrygian (a tritone from the stage's E) | a fast-falling kick (`kick`) on every beat onto B flat 1 with the flat second (B1) and the fifth (F2) between, a presence pulse in sixteenths grouped in threes, stabs on B flat 3, C flat 4 and E4 (the tritone) on a 3+3+2 accent, hats in eighths, a snare on 4; step 4 is the same rows at 22 frames |
-| `boss` step 5, final (rage, the fuse's last 10 s, an overload) | | the same floor, a held note that climbs a half step a bar (B flat, B, C, C sharp) twice, the second time landing on the tritone E4; hats in sixteenths with gaps; a snare roll and a rumble in bar 8 |
-| `clear`, `over`, `best`, `victory` | as round three | the jingles are unchanged (pinned bit for bit): a rising fifth, a step down and a climb to the octave (E, B, A, B, D, E), turned major for the wins and falling for the game over |
+| `stage`, every step | E (phrygian colour from F passing notes) | Bars 1 to 4 groove A (bar 1 the drop: crash from step 2): four on the floor, bass off the beat (two a beat from step 1), a turn to B and D in bar 4, the acid line (half the notes at step 0). Bars 5 to 8: the cell barked 3 + 3 + 2 (E5, B4, D5) with the echo, then the motif answering on the lead (E5 B4 A4 B4 D5 E5); the clap on 2 and 4 from here at step 0. Bars 9 to 12 groove B: the acid in 16ths with accents and glides (thinner at steps 0 and 1, more glides from step 3, an octave up at step 4), the filter rising to 1.8 times, off-beat stabs that the echo turns into a 16th run, the kit busiest. Bars 13 and 14 the breakdown: kick and kit out, a low E1 pedal, the acid gliding E2, B2, D3 with the filter shut, the motif at half speed, a riser from bar 14. Bars 15 and 16 the build: kicks on the beat then eighths (16ths at step 4, softer kicks), the acid in 16ths jumping up the octave into B3, D4, E4, a snare roll doubling (claps on the beat at step 4), the filter flung open, half a beat of air |
+| desk by step | | sweep base 0.65, 0.85, 1.1, 1.5, 1.9; acid resonance 0.80 to 0.90; acid pump 0.20 to 0.40; hook echo feedback 0.35 to 0.60, mix 0.35 to 0.45; hook pump 0.35 to 0.50; hats: open off the beat (0), closed skipping the kick (1), 16ths (2 on) |
+| `boss`, steps 3 and 4 (fight) | B flat, a tritone from the stage | The kick struck on B flat 3 falling onto E1 (the tritone in the kick), a held bass on both off-16ths alternating E1 and B flat 1. Bars 1 to 4: crash, the acid on the inverted cell (B flat, E flat, C) in 16ths, inverted-cell stabs. Bars 5 to 8: the motif inverted (B flat, E flat, F, E flat, C, B flat) twice with the echo, wind. Bars 9 to 12: the acid wide open with glides, off-beat stabs, claps on 2 and 4 (every beat at step 4). Bar 13: one-bar break, the kick out, a loud B flat 1 pedal gliding onto E1, the tritone barked, the acid still driving, a riser. Bar 14: kicks doubling, a snare roll. Bars 15 and 16: the drive with the inverted motif quicker, a crash on 15 |
+| `boss`, step 5 (final) | | No break: the acid an octave up, claps on every beat, a riser into every fourth bar line with a crash on it, the bass thinning for one bar (13) under a shut filter, then the drive back |
+| `title` | E | 8 bars at 120 BPM: a sparse acid line under a mostly shut filter, the cell barked with the echo and solar wind (bars 1, 2); the motif whole at half speed and an open hat off the beat (3 to 6); a far kick on 1 and 3, closed 16ths, stabs (7); the bass pulse, four kicks, a snare pickup and a riser lifting back into bar 1 (8). Calmer than any step |
+| `clear`, `over`, `best`, `victory` | as round three | Unchanged, bit for bit (`music/jingles.rs`): the motif's source |
 
-The final's climb uses four pitch classes, not the plan's seven-bar
-climb from B flat to E: that one needs seven and breaks the plan's own
-"at most 5 pitch classes" target, so the climb runs twice over four bars
-and lands on E.
+Deviations from the plan, each forced by another target: the boss's
+"motif an octave up" (bars 15 and 16, the final) is played at the same
+octave in a quicker rhythm, since B flat 5 (932 Hz) would break the hook's
+800 Hz ceiling under the `shot` tick; the boss's hook stabs and the
+fight's break keep the acid and the hats going (a two-voice break made
+the loop's loudness range 12.6 dB against the target 2 to 8).
 
 ### Mix
 
-Measured by `print_the_mix` (RMS in dB against stage step 0; the share
-of energy under 120 Hz; the phone band is `sfx::band_rms(_, 300)`):
+Measured by `print_the_mix` at the game's level (each variant as
+rendered; phone band `sfx::band_rms(_, 300)`, share against the whole
+RMS; range `sfx::loudness_range`; breakdown: bars 13 and 14 under the
+grooves' mean):
 
-| Variant | BPM | RMS | dB | Peak | Notes/s | Classes | Under 120 Hz | Phone dBFS | Phone vs RMS | Range |
+| Variant | Peak | RMS dBFS | dB vs stage 0 | Phone dBFS | Phone share dB | Under 120 Hz dB | Range dB | Breakdown dB | Quietest phone window dBFS | Notes/s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `stage@0` | 100.0 | 0.105 | +0.0 | 0.172 | 1.09 | 3 | -0.8 | -33.5 | -13.8 | 0.6 |
-| `stage@1` | 112.5 | 0.115 | +0.8 | 0.231 | 3.28 | 3 | -0.9 | -31.5 | -12.8 | 0.7 |
-| `stage@2` | 128.6 | 0.124 | +1.5 | 0.271 | 8.17 | 4 | -1.0 | -30.0 | -11.9 | 1.1 |
-| `stage@3` | 150.0 | 0.138 | +2.4 | 0.309 | 13.52 | 4 | -1.5 | -28.8 | -11.5 | 0.8 |
-| `stage@4` | 163.6 | 0.149 | +3.1 | 0.324 | 16.79 | 4 | -1.6 | -27.5 | -10.9 | 0.7 |
-| `stage2@2` | 128.6 | 0.122 | +1.4 | 0.271 | 6.36 | 5 | -1.2 | -30.6 | -12.4 | 1.4 |
-| `stage2@3` | 150.0 | 0.136 | +2.3 | 0.274 | 11.80 | 5 | -1.5 | -28.8 | -11.5 | 1.4 |
-| `stage2@4` | 163.6 | 0.146 | +2.9 | 0.294 | 14.91 | 5 | -1.7 | -27.6 | -10.9 | 1.0 |
-| `boss@3` | 150.0 | 0.132 | +2.0 | 0.315 | 13.91 | 4 | -2.0 | -27.1 | -9.5 | 0.5 |
-| `boss@4` | 163.6 | 0.134 | +2.1 | 0.317 | 15.17 | 4 | -2.2 | -26.9 | -9.4 | 0.6 |
-| `boss@5` | 180.0 | 0.152 | +3.3 | 0.304 | 19.12 | 5 | -2.3 | -25.6 | -9.2 | 0.5 |
-| `title` | 75.0 | 0.120 | +1.2 | 0.255 | 0.78 | 3 | -0.6 | -33.2 | -14.8 | 5.9 |
-| round three `stage` level 3 | 150.0 | | | | 21.21 | | | | | |
-| round three `stage` level 1 | 150.0 | 0.063 | | | 9.14 | | -4.5 | -28.0 | | |
+| `stage@0` | 0.347 | -21.0 | +0.0 | -27.8 | -6.9 | -3.2 | 9.7 | 6.7 | -35.4 | 12.4 |
+| `stage@1` | 0.348 | -19.8 | +1.2 | -27.2 | -7.4 | -3.1 | 11.0 | 6.4 | -34.9 | 17.3 |
+| `stage@2` | 0.333 | -19.4 | +1.6 | -26.8 | -7.4 | -3.1 | 9.6 | 6.3 | -37.2 | 20.9 |
+| `stage@3` | 0.343 | -19.1 | +1.9 | -26.5 | -7.4 | -3.1 | 9.6 | 6.5 | -36.2 | 22.7 |
+| `stage@4` | 0.348 | -18.8 | +2.2 | -25.9 | -7.1 | -3.2 | 9.6 | 6.9 | -36.3 | 25.1 |
+| `boss@3` | 0.348 | -17.3 | +3.7 | -26.6 | -9.3 | -1.6 | 6.3 | | -30.7 | 28.8 |
+| `boss@4` | 0.348 | -17.1 | +3.8 | -26.3 | -9.1 | -1.7 | 5.7 | | -30.0 | 31.4 |
+| `boss@5` | 0.348 | -15.9 | +5.1 | -25.9 | -10.0 | -1.6 | 2.4 | | -28.1 | 34.7 |
+| `title` | 0.330 | -25.2 | -4.2 | -26.8 | -1.6 | -7.9 | 8.6 | | -32.9 | 8.1 |
 
-Gains are named per song at the top of `music.rs` (`STAGE_GAINS`,
-`STAGE_B_GAINS`, `BOSS_GAINS`, `FINAL_GAINS`, `TITLE_GAINS`, each sub,
-presence, tension, noise, summing to at most `PEAK` 0.35) with the sub's
-brightness in `SUB_SOFT`, `BOSS_SOFT` and `TITLE_SOFT`. The effects
-`playerhit`, `bossdown`, `bomb` and `elitedown` duck the music to half
-for 0.4 s; the M key and the speaker button mute music and effects
-together. All of it renders at start-up: 4 082 190 samples (16.3 MB of
-`f32`, 15.6 MiB). The listening sheet is `plans/claude/skyfire-listening.md`.
+The levels are `STAGE_LEVEL`, `BOSS_LEVEL` and `TITLE_LEVEL` (every gain
+of a variant times it, set from the measured peak), the voice gains
+`STAGE_GAINS` and `BOSS_GAINS` (kick and bass, acid, hook, kit,
+effects), the desk `STAGE_DESK` and `BOSS_DESK`. Every variant peaks
+under `PEAK` 0.35, so music plus the loudest effect (0.45) stays under 1.
+The effects `playerhit`, `bossdown`, `bomb` and `elitedown` duck the
+music to half for 0.4 s; the M key and the speaker button mute music and
+effects together. Memory: 5 164 110 samples of `f32` (19.7 MiB) in all,
+under the 24 MiB budget. Native release render: all music 154 ms, the
+title and jingles 12 ms (one loaded machine; the browser and phone
+times are the frontend's M0 measurement). The listening sheet is
+`plans/claude/skyfire-listening.md`.
