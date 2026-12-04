@@ -85,6 +85,7 @@ pub struct Sources {
     pub boss_time: u32,
     pub no_miss: u32,
     pub no_bomb: u32,
+    pub chain: u32,
     /// The lap's victory bonus.
     pub victory: u32,
 }
@@ -363,6 +364,7 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
                 sources.boss_time += tally.boss_time;
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
+                sources.chain += tally.chain_bonus;
             }
             if event == Event::Victory {
                 // (The final fell steps before: this step pays the

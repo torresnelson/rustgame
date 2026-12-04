@@ -496,6 +496,10 @@ pub const CHAIN_MULS: [u32; 4] = [1, 2, 3, 5];
 pub const CHAIN_MAX_MUL: u32 = CHAIN_MULS[CHAIN_TIERS.len()];
 /// A boss's fall adds this many links.
 pub const CHAIN_BOSS_LINKS: u32 = 5;
+/// At a boss's fall the chain still held pays this much per link (its
+/// own 5 counted), times its multiplier, in the tally: a hunter's 34
+/// links at x3 are 10 200, a timid 12 at x2 are 2 400.
+pub const CHAIN_TALLY_POINTS: u32 = 100;
 /// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
@@ -1290,8 +1294,11 @@ pub struct Tally {
     pub boss_time: u32,
     pub no_miss: u32,
     pub no_bomb: u32,
-    /// The chain when the boss fell.
+    /// The chain when the boss fell (its own links counted), its
+    /// multiplier then, and what it paid ([`CHAIN_TALLY_POINTS`]).
     pub chain: u32,
+    pub chain_mul: u32,
+    pub chain_bonus: u32,
     /// Steps from the boss's arrival to its fall.
     pub steps: u32,
 }
@@ -1299,7 +1306,7 @@ pub struct Tally {
 impl Tally {
     /// The bonuses: everything but the boss's own points.
     pub fn bonus(&self) -> u32 {
-        self.boss_time + self.no_miss + self.no_bomb
+        self.boss_time + self.no_miss + self.no_bomb + self.chain_bonus
     }
 }
 
@@ -3143,7 +3150,8 @@ impl Field {
 
     /// What the fall of `boss`, worth `points`, pays on top: the time
     /// bonus, NO MISS (no ship lost this sector; double on a hard node or
-    /// a nest) and NO BOMB, by the run's sector number.
+    /// a nest) and NO BOMB, by the run's sector number, and the chain
+    /// held (none after a lost ship: its chain is broken).
     fn tally_for(&self, boss: &Boss, points: u32) -> Tally {
         let sector = self.run_sector();
         let left = BOSS_TIME_STEPS.saturating_sub(boss.sway);
@@ -3161,6 +3169,8 @@ impl Field {
                 0
             },
             chain: self.chain.links,
+            chain_mul: self.chain.mul(),
+            chain_bonus: self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul(),
             steps: boss.sway,
         }
     }

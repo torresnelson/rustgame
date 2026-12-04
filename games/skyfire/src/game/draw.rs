@@ -1141,25 +1141,27 @@ impl Game {
         }
     }
 
-    /// The sector tally under the SECTOR CLEAR banner: each bonus earned,
-    /// counting up.
-    fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
+    /// The sector tally's rows while it shows: each bonus earned,
+    /// counting up, the chain held (links and multiplier, and what they
+    /// paid) and the pace.
+    pub(crate) fn tally_rows(&self) -> Vec<(String, String, Rgb)> {
         let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
-            return;
+            return Vec::new();
         };
         let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
-        let mut lines: Vec<(&str, String, Rgb)> = Vec::new();
+        let mut lines: Vec<(String, String, Rgb)> = Vec::new();
         for (name, value) in [
             ("BOSS TIME", tally.boss_time),
             ("NO MISS", tally.no_miss),
             ("NO BOMB", tally.no_bomb),
         ] {
             if value > 0 {
-                lines.push((name, part(value).to_string(), GOLD));
+                lines.push((name.to_string(), part(value).to_string(), GOLD));
             }
         }
         if tally.chain > 0 {
-            lines.push(("CHAIN", tally.chain.to_string(), WHITE));
+            let name = format!("CHAIN {} X{}", tally.chain, tally.chain_mul);
+            lines.push((name, part(tally.chain_bonus).to_string(), GOLD));
         }
         // How this run stands against the best run at this sector.
         if let Some(pace) = pace {
@@ -1168,13 +1170,24 @@ impl Game {
             } else {
                 (pace.to_string(), RED)
             };
-            lines.push(("PACE", text, color));
+            lines.push(("PACE".to_string(), text, color));
         }
+        lines
+    }
+
+    /// The tally box for `rows` rows on the field `area`.
+    pub(crate) fn tally_rect(area: Rect, rows: usize) -> Rect {
+        let height = 10 + rows as i32 * TALLY_PITCH;
+        Rect::new(area.x + 28, area.y + TALLY_Y, area.w - 56, height)
+    }
+
+    /// The sector tally under the SECTOR CLEAR banner ([`Game::tally_rows`]).
+    fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
+        let lines = self.tally_rows();
         if lines.is_empty() {
             return;
         }
-        let height = 10 + lines.len() as i32 * TALLY_PITCH;
-        let rect = Rect::new(area.x + 28, area.y + TALLY_Y, area.w - 56, height);
+        let rect = Self::tally_rect(area, lines.len());
         draw_box(canvas, rect, None);
         for (i, (name, value, color)) in lines.iter().enumerate() {
             let y = rect.y + 6 + i as i32 * TALLY_PITCH;

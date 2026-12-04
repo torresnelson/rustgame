@@ -2024,6 +2024,49 @@ fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
 }
 
 #[test]
+fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
+    let mut game = cleared();
+    let (tally, _, _) = game.tally.unwrap();
+    let links = 26 + skyfire_core::CHAIN_BOSS_LINKS;
+    assert_eq!((tally.chain, tally.chain_mul), (links, 3));
+    assert_eq!(
+        tally.chain_bonus,
+        links * skyfire_core::CHAIN_TALLY_POINTS * 3
+    );
+    for _ in 0..TALLY_STEPS + HITSTOP_MAX as u64 {
+        game.step(NOTHING);
+    }
+    let rows = game.tally_rows();
+    let row = (
+        format!("CHAIN {links} X3"),
+        tally.chain_bonus.to_string(),
+        GOLD,
+    );
+    assert!(rows.contains(&row), "{rows:?}");
+    // Every row (a pace too) fits its box, and the box the field.
+    game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
+    let rows = game.tally_rows();
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let rect = Game::tally_rect(field, rows.len());
+        assert!(inside_rect(field, rect), "{rect:?} in {field:?}");
+        for (name, value, _) in &rows {
+            let width = pixelfont::text_size(name, 1).0 + pixelfont::text_size(value, 1).0;
+            assert!(width + 16 + 6 <= rect.w, "{name} {value} in {}", rect.w);
+        }
+    }
+}
+
+/// Whether `inner` lies wholly inside `outer`.
+fn inside_rect(outer: Rect, inner: Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+#[test]
 fn an_escaping_boss_shows_escaped() {
     let game = escaping();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));

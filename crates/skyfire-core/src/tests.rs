@@ -4857,6 +4857,60 @@ fn down(field: &mut Field) -> Tally {
 }
 
 #[test]
+fn a_boss_fall_pays_the_chain_held_times_its_multiplier() {
+    // 29 links, and the fall adds the boss's 5: 34 at x3.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = 29;
+    field.chain.gauge = CHAIN_STEPS;
+    let tally = down(&mut field);
+    assert_eq!(tally.chain, 29 + CHAIN_BOSS_LINKS);
+    assert_eq!(tally.chain_mul, 3);
+    assert_eq!(tally.chain_bonus, 34 * CHAIN_TALLY_POINTS * 3);
+    assert!(tally.bonus() >= tally.chain_bonus);
+    // The top tier pays five times its links.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = CHAIN_TIERS[2];
+    field.chain.gauge = CHAIN_STEPS;
+    let links = CHAIN_TIERS[2] + CHAIN_BOSS_LINKS;
+    assert_eq!(down(&mut field).chain_bonus, links * CHAIN_TALLY_POINTS * 5);
+    // No chain, no bonus; the final pays it too.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    assert_eq!(
+        down(&mut field).chain_bonus,
+        CHAIN_BOSS_LINKS * CHAIN_TALLY_POINTS
+    );
+    let mut field = boss_after(Node::Final, RUN_STAGES, 0);
+    field.chain.links = 10;
+    field.chain.gauge = CHAIN_STEPS;
+    assert_eq!(down(&mut field).chain_bonus, 15 * CHAIN_TALLY_POINTS * 2);
+}
+
+#[test]
+fn a_lost_ship_leaves_no_chain_bonus() {
+    // The ship is lost with a long chain and a shot in flight; the shot
+    // downs the boss while the next ship waits (round two's O1 case):
+    // the chain is broken, the tally pays nothing for it.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = 30;
+    field.chain.gauge = CHAIN_STEPS;
+    field.ship.invulnerable = 0;
+    field.boss.as_mut().unwrap().hp = 1;
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, BOSS_Y + 40.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    while field.boss.is_some() {
+        field.step(NOTHING);
+    }
+    let tally = field.tally.unwrap();
+    assert!(
+        !field.ship.in_play(),
+        "the boss fell while the ship was out"
+    );
+    assert_eq!((tally.chain, tally.chain_bonus), (0, 0));
+}
+
+#[test]
 fn cleared_is_true_only_on_the_step_the_boss_falls() {
     let mut field = boss_after(Node::Normal, 2, 0);
     field.boss.as_mut().unwrap().hp = 1;
@@ -5540,6 +5594,7 @@ fn probe_metrics() {
             ("time", sum(&|r| r.sources.boss_time)),
             ("no miss", sum(&|r| r.sources.no_miss)),
             ("no bomb", sum(&|r| r.sources.no_bomb)),
+            ("chain", sum(&|r| r.sources.chain)),
             ("victory", sum(&|r| r.sources.victory)),
         ];
         let other = all - parts.iter().map(|p| p.1).sum::<f32>();
