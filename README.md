@@ -226,8 +226,9 @@ https://torresnelson.github.io/rustgame/
   third attack) among new mixed
   squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
   kill them up close; lap 1 teaches it from sector 4 with a few spite
-  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
-  FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
+  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, lap 4
+  a SHORT FUSE on the boss clock, and from lap 3 each lap brings bigger
+  waves, more elites and faster revenge fire, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
   legend turns to a page on the chain and the QUICK line; the
