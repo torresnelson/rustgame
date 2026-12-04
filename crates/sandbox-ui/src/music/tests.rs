@@ -1702,14 +1702,17 @@ fn later_checks_the_gain_sum_before_rendering() {
 #[test]
 fn later_renders_bit_for_bit_what_mixed_renders_in_any_slices() {
     let mixed = Track::mixed("acid", &desk_songs(), vec![0b11], true);
-    for slice in [1, 10_000, usize::MAX] {
+    for slice in [1_000, 10_000, usize::MAX] {
         let later = Track::later("acid", desk_songs(), vec![0b11], true);
         let mut music = Music::new(vec![later]);
-        assert!(music.pending() > 0);
+        let work = music.pending();
+        assert!(work > 0);
+        // Each call does at least its slice of work, or finishes.
+        let most = work.div_ceil(slice) + desk_songs().len();
         let mut calls = 0;
         while !music.render(slice) {
             calls += 1;
-            assert!(calls < 100, "slice {slice}: never done");
+            assert!(calls <= most, "slice {slice}: never done");
         }
         assert_eq!(music.pending(), 0);
         let samples = platform_samples(&mut music);
@@ -1724,8 +1727,8 @@ fn later_renders_bit_for_bit_what_mixed_renders_in_any_slices() {
 }
 
 /// `pulse` at labels 1, 3 and 5 (bars of 128, 96 and 64 frames) rendered
-/// later, one voice each (so a [`Music::render`] of one sample renders
-/// one variant), and a jingle rendered at once.
+/// later (one plain voice of one note each, so a variant's work is one
+/// row), and a jingle rendered at once.
 fn later_pulse() -> Music {
     let plain = |frames: u32| song(frames, 32, 1);
     let songs = vec![
@@ -1739,6 +1742,16 @@ fn later_pulse() -> Music {
     ])
 }
 
+/// Renders exactly the next variant waiting (its work left): a slice of
+/// the engine's own stops on the row end that finishes it.
+fn render_next(music: &mut Music) -> bool {
+    let left = music
+        .jobs
+        .front()
+        .map_or(1, |(_, later)| later.render.left());
+    music.render(left)
+}
+
 /// Samples per bar of `later_pulse` at its variant `v`.
 fn pulse_bar(v: usize) -> f64 {
     f64::from([128u32, 96, 64][v]) * f64::from(sfx::SAMPLE_RATE) / 60.0
@@ -1747,11 +1760,12 @@ fn pulse_bar(v: usize) -> f64 {
 #[test]
 fn ready_and_pending_follow_the_render() {
     let mut music = later_pulse();
-    let len = |frames: usize| 32 * frames * 2_205 / 6;
+    // The work of a plain voice is its rows: one note, one row each.
+    let len = |frames: usize| frames * 2_205 / 6;
     assert_eq!(music.pending(), len(8) + len(6) + len(4));
     assert!(music.ready("clear", 0), "rendered at once");
     assert!(!music.ready("pulse", 0) && !music.ready("nope", 0));
-    assert!(!music.render(1));
+    assert!(!render_next(&mut music));
     assert_eq!(music.pending(), len(6) + len(4));
     assert!(music.ready("pulse", 1) && music.ready("pulse", 2));
     assert!(!music.ready("pulse", 3) && !music.ready("pulse", 9));
@@ -1763,7 +1777,7 @@ fn ready_and_pending_follow_the_render() {
     let mut music = later_pulse();
     let samples = music.take_samples();
     assert!(samples[0].iter().all(Vec::is_empty) && samples[1][0].len() == 1);
-    music.render(1);
+    render_next(&mut music);
     let finished = music.take_finished();
     assert_eq!(finished.len(), 1);
     let (track, variant, stems) = &finished[0];
@@ -1787,7 +1801,7 @@ fn a_loop_with_nothing_rendered_waits_silent_then_starts_at_its_start() {
         music.players().is_empty(),
         "the jingle ended, the loop waits"
     );
-    music.render(1);
+    render_next(&mut music);
     assert_eq!(music.playing(), Some(("pulse", 1)), "starts once rendered");
     assert_eq!(music.tempo(), Some(1), "on the only step ready");
     let (.., gains, running) = the_loop(&music);
@@ -1800,7 +1814,7 @@ fn a_loop_with_nothing_rendered_waits_silent_then_starts_at_its_start() {
 #[test]
 fn a_tempo_falls_back_then_switches_up_on_a_bar_line_once_ready() {
     let mut music = later_pulse();
-    music.render(1);
+    render_next(&mut music);
     music.set_tempo(5);
     music.want(Some("pulse"), 1);
     assert_eq!(music.tempo(), Some(1), "the highest step ready under 5");
@@ -1808,7 +1822,7 @@ fn a_tempo_falls_back_then_switches_up_on_a_bar_line_once_ready() {
     run(&mut music, 1.0);
     // Label 3 is rendered: the loop takes it on its next bar line (the
     // highest ready under 5), at the same bar index.
-    music.render(1);
+    render_next(&mut music);
     assert_eq!(music.tempo(), Some(1), "not before the bar line");
     run(&mut music, 1.0);
     assert_eq!(music.tempo(), Some(1));
@@ -1821,7 +1835,7 @@ fn a_tempo_falls_back_then_switches_up_on_a_bar_line_once_ready() {
     );
     // Label 5 lands on label 3's next bar line: the loop end (2 bars),
     // bar line 0.
-    music.render(1);
+    render_next(&mut music);
     run(&mut music, 1.6 - (past / f64::from(RATE)) as f32 - 0.05);
     assert_eq!(music.tempo(), Some(3));
     run(&mut music, 0.1);
@@ -1840,7 +1854,7 @@ fn a_tempo_falls_back_then_switches_up_on_a_bar_line_once_ready() {
 #[test]
 fn a_step_rendered_while_held_waits_for_the_loop_to_run() {
     let mut music = later_pulse();
-    music.render(1);
+    render_next(&mut music);
     music.set_tempo(3);
     music.want(Some("pulse"), 1);
     hand_over(&mut music);
@@ -1848,7 +1862,7 @@ fn a_step_rendered_while_held_waits_for_the_loop_to_run() {
     music.set_paused(true);
     run(&mut music, 0.2);
     let held = exact(&music);
-    music.render(1);
+    render_next(&mut music);
     run(&mut music, 3.0);
     assert_eq!(music.tempo(), Some(1), "held: nothing lands");
     assert_eq!(exact(&music), held);

@@ -61,7 +61,7 @@ use std::collections::VecDeque;
 
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
-use sfx::music::{Mix, Song};
+use sfx::music::{Mix, MixRender, Song};
 
 /// The loop's gain while ducked under a loud effect.
 pub const DUCK_GAIN: f32 = 0.5;
@@ -242,7 +242,7 @@ impl Track {
     /// # Panics
     ///
     /// As [`Track::mixed`]; a song or desk `render_mix` refuses panics
-    /// here (the gain sum) or when it renders.
+    /// here (`sfx::music::MixRender::new` checks it before any work).
     pub fn later(
         name: &'static str,
         songs: Vec<(u8, Song, Mix)>,
@@ -1239,127 +1239,6 @@ pub fn music_plugin(app: &mut App) {
     app.insert_resource(MusicPluginAdded);
     platform::setup(app);
     app.add_systems(Last, (render_slice, platform::play).chain());
-}
-
-/// A song rendering through its desk a slice at a time, the stems bit for
-/// bit as `sfx::music::render_mix` gives them.
-///
-/// A stand-in with the API that `sfx::music::MixRender` will have (plan
-/// `skyfire-music-v3`, W1): it renders one voice of the song at a time
-/// (`render_mix` of the song with every other voice silent and empty), so
-/// its slices are whole voices, coarser than the engine's own will be.
-#[derive(Clone, Debug, PartialEq)]
-struct MixRender {
-    song: Song,
-    mix: Mix,
-    /// The next voice to render.
-    voice: usize,
-    /// The stems so far (allocated at the first slice).
-    stems: Vec<Vec<f32>>,
-}
-
-impl MixRender {
-    /// Checks the gain sum as `render_mix` does, so a song it refuses
-    /// fails at once.
-    fn new(song: Song, mix: Mix) -> Self {
-        let total: f32 = (song.voices.iter().enumerate())
-            .map(|(v, voice)| {
-                let echo = mix.voices.get(v).and_then(|desk| desk.echo);
-                voice.gain.abs() * echo.map_or(1.0, |e| e.headroom())
-            })
-            .sum();
-        assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
-        Self {
-            song,
-            mix,
-            voice: 0,
-            stems: Vec::new(),
-        }
-    }
-
-    /// Does about `samples` samples of work (at least one voice, then
-    /// whole voices while they fit); true once finished.
-    fn work(&mut self, samples: usize) -> bool {
-        let mut budget = samples;
-        let first = self.voice;
-        while !self.done() && (self.voice == first || budget >= self.song.len()) {
-            if self.stems.is_empty() {
-                self.stems = vec![vec![0.0; self.song.len()]; self.song.stems()];
-            }
-            let (song, mix) = alone(&self.song, &self.mix, self.voice);
-            let own = sfx::music::render_mix(&song, &mix).swap_remove(0);
-            let stem = &mut self.stems[self.song.voices[self.voice].stem];
-            for (sum, sample) in stem.iter_mut().zip(own) {
-                *sum += sample;
-            }
-            self.voice += 1;
-            budget = budget.saturating_sub(self.song.len());
-        }
-        self.done()
-    }
-
-    fn done(&self) -> bool {
-        self.voice >= self.song.voices.len()
-    }
-
-    /// Work left, in samples.
-    fn left(&self) -> usize {
-        (self.song.voices.len() - self.voice.min(self.song.voices.len())) * self.song.len()
-    }
-
-    /// The stems, exactly as `render_mix` gives them.
-    fn finish(mut self) -> Vec<Vec<f32>> {
-        self.work(usize::MAX);
-        if self.stems.is_empty() {
-            return vec![vec![0.0; self.song.len()]; self.song.stems()];
-        }
-        self.stems
-    }
-}
-
-/// Voice `v` of `song` alone, in stem 0, with its desk: every other voice
-/// is silent and empty, except the pump's key, whose kicks stay (at gain 0)
-/// so the pump dips where it does in the whole song.
-fn alone(song: &Song, mix: &Mix, v: usize) -> (Song, Mix) {
-    use sfx::music::{Row, Voice, VoiceMix};
-    let desk = mix.voices.get(v).cloned().unwrap_or_default();
-    let key = mix.pump.filter(|_| desk.pump > 0.0);
-    let voices = (song.voices.iter().enumerate())
-        .map(|(i, voice)| match key {
-            _ if i == v => Voice {
-                stem: 0,
-                ..voice.clone()
-            },
-            Some(pump) if i == pump.voice => Voice {
-                instruments: voice.instruments.clone(),
-                rows: (voice.rows.iter())
-                    .map(|&row| match row {
-                        Row::On { instrument, .. } if instrument == pump.instrument => row,
-                        _ => Row::Off,
-                    })
-                    .collect(),
-                gain: 0.0,
-                stem: 0,
-            },
-            _ => Voice {
-                instruments: Vec::new(),
-                rows: Vec::new(),
-                gain: 0.0,
-                stem: 0,
-            },
-        })
-        .collect();
-    let mut desks = vec![VoiceMix::default(); song.voices.len()];
-    desks[v] = desk;
-    let song = Song {
-        voices,
-        ..song.clone()
-    };
-    let mix = Mix {
-        voices: desks,
-        pump: mix.pump,
-    };
-    (song, mix)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
