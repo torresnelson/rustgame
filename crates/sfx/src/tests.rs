@@ -81,3 +81,44 @@ fn wav_bytes_are_a_16_bit_mono_wav() {
     assert_eq!(u32_at(40), 6);
     assert_eq!((i16_at(44), i16_at(46), i16_at(48)), (0, 32767, -32767));
 }
+
+#[test]
+fn rms_and_peak_measure_a_square_and_silence() {
+    // A 50 percent square at volume 0.5 is +-0.5 everywhere but its fades.
+    let samples = render(&[Note::new(SQUARE, (441.0, 441.0), 1.0, (0.5, 0.5))]);
+    assert!((rms(&samples) - 0.5).abs() < 0.01, "{}", rms(&samples));
+    assert!((peak(&samples) - 0.5).abs() < 1e-6);
+    assert_eq!(peak(&[0.1, -0.7, 0.3]), 0.7);
+    assert_eq!(rms(&[]), 0.0);
+    assert_eq!(peak(&[]), 0.0);
+    assert_eq!(rms(&[0.0; 100]), 0.0);
+}
+
+#[test]
+fn crossings_per_second_follow_the_pitch_and_skip_silence() {
+    // Two crossings per cycle.
+    for hz in [220.0, 441.0, 1_000.0] {
+        let samples = render(&[Note::new(SQUARE, (hz, hz), 1.0, (0.5, 0.5))]);
+        let rate = crossings_per_second(&samples);
+        assert!((rate - 2.0 * hz).abs() < 0.02 * hz, "{hz}: {rate}");
+    }
+    // A second of tone and a second of silence: the tone's crossings
+    // spread over both seconds, and the silence adds none.
+    let mut samples = render(&[Note::new(SQUARE, (441.0, 441.0), 1.0, (0.5, 0.5))]);
+    samples.extend(std::iter::repeat_n(0.0, SAMPLE_RATE as usize));
+    let rate = crossings_per_second(&samples);
+    assert!((rate - 441.0).abs() < 10.0, "{rate}");
+    assert_eq!(crossings_per_second(&[]), 0.0);
+    // Noise clocked high is brighter than any of those tones.
+    let noise = render(&[Note::new(Wave::Noise, (8_000.0, 8_000.0), 1.0, (0.5, 0.5))]);
+    assert!(crossings_per_second(&noise) > 2_000.0);
+}
+
+#[test]
+fn db_turns_ratios_into_decibels() {
+    assert!(db(1.0).abs() < 1e-6);
+    assert!((db(2.0) - 6.0206).abs() < 1e-3);
+    assert!((db(0.5) + 6.0206).abs() < 1e-3);
+    assert!((db(10.0) - 20.0).abs() < 1e-4);
+    assert_eq!(db(0.0), f32::NEG_INFINITY);
+}
