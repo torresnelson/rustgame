@@ -1624,6 +1624,37 @@ fn screenshots() {
                 shot(&sky, "sky-d10-boss");
             }
         }
+        // Each MK II, its part closed and open; the open ones at the
+        // top danger in the fury sky, firing.
+        for kind in BossKind::ALL {
+            for open in [false, true] {
+                let mut mk2 = playing();
+                mk2.banner = None;
+                mk2.field.lap = 2;
+                mk2.field.stage = 6;
+                mk2.field.script.clear();
+                mk2.field.ship.invulnerable = u32::MAX;
+                mk2.sky = SkyChange {
+                    from: 3,
+                    to: 3,
+                    at: 0,
+                };
+                let mut boss = Boss::on_lap(skyfire_core::DANGER_MAX, kind, 2);
+                boss.y = skyfire_core::BOSS_Y;
+                boss.hp = u32::MAX;
+                if open {
+                    boss.attack = kind.attacks(2)[2];
+                }
+                mk2.field.boss = Some(boss);
+                let steps = if open { 60 } else { 1 };
+                for _ in 0..steps {
+                    mk2.field.ship.invulnerable = u32::MAX;
+                    mk2.step(NOTHING);
+                }
+                let pose = if open { "open" } else { "closed" };
+                shot(&mk2, &format!("mk2-{kind:?}-{pose}").to_lowercase());
+            }
+        }
         // A ship earned on a full stock pays points.
         let mut full = playing();
         full.banner = None;
@@ -3467,6 +3498,85 @@ fn lap_two_shows_both_banners() {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
             assert!(pixelfont::text_size(text, 2).0 <= skyfire_core::WIDTH as i32 - 16);
         }
+    }
+}
+
+/// The pixels a boss of `kind` met on lap `lap` covers, drawn in one
+/// solid colour (its part closed, or `open`).
+fn boss_mask(kind: BossKind, lap: u32, open: bool) -> Vec<bool> {
+    let (w, h) = kind.size();
+    let mut canvas = Canvas::new(w as i32, h as i32);
+    let area = Rect::new(0, 0, w as i32, h as i32);
+    let solid = [sandbox_ui::pixel::palette::WHITE; 3];
+    Sprite::new(boss_art(kind).0).draw(&mut canvas, (0, 0), &solid, area);
+    if let Some((frames, (x, y))) = draw::mk2_part(kind, lap) {
+        Sprite::new(frames[usize::from(open)]).draw(&mut canvas, (x, y), &solid, area);
+    }
+    (0..h as i32)
+        .flat_map(|y| (0..w as i32).map(move |x| (x, y)))
+        .map(|(x, y)| canvas.get(x, y) == Some(sandbox_ui::pixel::palette::WHITE))
+        .collect()
+}
+
+#[test]
+fn every_second_form_boss_has_a_part_the_first_lacks() {
+    for kind in BossKind::ALL {
+        let first = boss_mask(kind, 1, false);
+        for open in [false, true] {
+            let second = boss_mask(kind, 2, open);
+            let new = first.iter().zip(&second).filter(|(a, b)| a != b).count();
+            assert!(new >= 40, "{kind:?} open {open}: {new} px");
+        }
+        // The part fits inside the boss's box (its hit box), both frames.
+        let (frames, (x, y)) = draw::mk2_part(kind, 2).unwrap();
+        let (w, h) = kind.size();
+        for frame in frames {
+            assert!(x >= 0 && y >= 0, "{kind:?}");
+            assert!(x + frame[0].len() as i32 <= w as i32, "{kind:?}");
+            assert!(y + frame.len() as i32 <= h as i32, "{kind:?}");
+        }
+        assert_eq!(frames[0].len(), frames[1].len());
+        assert_eq!(frames[0][0].len(), frames[1][0].len());
+        assert!(draw::mk2_part(kind, 1).is_none());
+    }
+}
+
+#[test]
+fn the_mk2_part_opens_before_the_third_attack() {
+    for kind in BossKind::ALL {
+        let mut game = playing();
+        game.field.lap = 2;
+        game.field.script.clear();
+        game.field.ship.invulnerable = u32::MAX;
+        let mut boss = Boss::on_lap(5, kind, 2);
+        boss.y = skyfire_core::BOSS_Y;
+        boss.hp = u32::MAX;
+        game.field.boss = Some(boss);
+        let third = kind.attacks(2)[2];
+        let mut opened = None;
+        for step in 0..3 * skyfire_core::ATTACK_STEPS {
+            game.field.ship.invulnerable = u32::MAX;
+            // (The carrier's darts would fire too: only the boss here.)
+            game.field.enemies.clear();
+            let before = game.field.bullets.len();
+            game.field.step(NOTHING);
+            let boss = game.field.boss.unwrap();
+            if opened.is_none() && draw::mk2_open(&boss) {
+                assert_eq!(boss.attack, third, "{kind:?} opened early");
+                opened = Some(step);
+            }
+            let fired = game.field.bullets.len() > before;
+            if boss.attack == third && fired {
+                let since = step - opened.expect("open before it fires");
+                // The telegraph leads the first volley by MK2_POSE_STEPS.
+                assert!(since + 1 >= draw::MK2_POSE_STEPS, "{kind:?}: {since}");
+                break;
+            }
+            if opened.is_some() {
+                assert!(draw::mk2_open(&boss), "{kind:?} closed while winding up");
+            }
+        }
+        assert!(opened.is_some(), "{kind:?} never opened");
     }
 }
 

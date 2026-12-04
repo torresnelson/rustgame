@@ -8,19 +8,21 @@
 use super::*;
 use crate::palette::{self, Palette};
 use crate::sprites::{
-    BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_HOLES, CARRIER_PORTS, DART, DECOY, DRONE, ELITE_PIP,
-    FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
-    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
-    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
-    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
-    ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_BOMB,
-    ITEM_SHIELD, ITEM_SPREAD, LANCER, LANCER_HOLES, LANCER_PORTS, LAYER, LIFE_ICON, MINE,
-    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
-    NODE_TREASURE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER,
-    TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK,
-    TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR,
-    TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT,
-    TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
+    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
+    ELITE_PIP, FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC,
+    ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
+    ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
+    ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
+    ICON_REFIT, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING,
+    ITEM_BOMB, ITEM_SHIELD, ITEM_SPREAD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES,
+    LANCER_PORTS, LAYER, LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
+    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SCRAP,
+    SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
+    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
+    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET,
+    Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -34,9 +36,9 @@ use sandbox_ui::widgets::{
 };
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, FULL_STOCK_POINTS,
-    ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal,
-    Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
+    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy,
+    FULL_STOCK_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
+    PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -275,6 +277,38 @@ type Spots = &'static [(i32, i32)];
 
 /// A boss's art, gun ports and burning holes (the first three below two
 /// thirds of its health, the rest below one third), by kind.
+/// A second-form part's closed and open frames.
+pub type Mk2Frames = [&'static [&'static str]; 2];
+
+/// A boss's second-form part on lap `lap`: its closed and open frames
+/// and where it goes from the boss's top-left (`None` on lap 1).
+pub fn mk2_part(kind: BossKind, lap: u32) -> Option<(Mk2Frames, (i32, i32))> {
+    if lap < skyfire_core::SECOND_FORM_LAP {
+        return None;
+    }
+    Some(match kind {
+        BossKind::Core => ([&CORE_COLLAR[0], &CORE_COLLAR[1]], CORE_COLLAR_AT),
+        BossKind::Carrier => (
+            [&CARRIER_BARRELS[0], &CARRIER_BARRELS[1]],
+            CARRIER_BARRELS_AT,
+        ),
+        BossKind::Lancer => ([&LANCER_CROWN[0], &LANCER_CROWN[1]], LANCER_CROWN_AT),
+    })
+}
+
+/// A second-form part opens this many steps before the boss's third
+/// attack's first volley, and stays open while it runs: a telegraph.
+pub const MK2_POSE_STEPS: u32 = 30;
+
+/// Whether `boss`'s second-form part is open now.
+pub fn mk2_open(boss: &Boss) -> bool {
+    let attacks = boss.kind.attacks(boss.lap);
+    attacks.len() > 2
+        && boss
+            .steps_to(attacks[2])
+            .is_some_and(|s| s <= MK2_POSE_STEPS)
+}
+
 pub fn boss_art(kind: BossKind) -> (&'static [&'static str], Spots, Spots) {
     match kind {
         BossKind::Core => (&BOSS, &PORTS, &HOLES),
@@ -844,6 +878,7 @@ impl Game {
         };
         let (art, ports, holes) = boss_art(boss.kind);
         Sprite::new(art).draw(canvas, (x, y), &colors, area);
+        self.draw_mk2_part(canvas, boss, (x, y), colors, area);
         let glow = ((self.steps / 6) % 2) as usize;
         for (px, py) in ports {
             Sprite::new(&PORT[glow]).draw(canvas, (x + px, y + py), &palette::PORT, area);
@@ -858,6 +893,46 @@ impl Game {
         for (i, (hx, hy)) in holes.iter().take(burning).enumerate() {
             let frame = (flicker + i) % 2;
             Sprite::new(&HOLE[frame]).draw(canvas, (x + hx, y + hy), &palette::FIRE, area);
+        }
+    }
+
+    /// A second-form boss's new hardware ([`mk2_part`]), in its armour,
+    /// open (with its fire showing) from `MK2_POSE_STEPS` before its
+    /// third attack's first volley until that attack ends.
+    fn draw_mk2_part(
+        &self,
+        canvas: &mut Canvas,
+        boss: &Boss,
+        at: (i32, i32),
+        colors: Palette,
+        area: Rect,
+    ) {
+        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.lap) else {
+            return;
+        };
+        let open = mk2_open(boss);
+        let (x, y) = (at.0 + px, at.1 + py);
+        if open && boss.kind == BossKind::Core {
+            let (ex, ey) = CORE_EMITTER_AT;
+            Sprite::new(&CORE_EMITTER).draw(canvas, (at.0 + ex, at.1 + ey), &palette::FIRE, area);
+        }
+        Sprite::new(frames[usize::from(open)]).draw(canvas, (x, y), &colors, area);
+        if !open {
+            return;
+        }
+        // Muzzles, nozzle mouths and the emitter's gap flicker hot.
+        let glows: &[(i32, i32, i32, i32)] = match boss.kind {
+            BossKind::Core => &[(10, 1, 4, 2)],
+            BossKind::Carrier => &[(1, 5, 4, 1), (27, 5, 4, 1)],
+            BossKind::Lancer => &[(1, 0, 4, 2), (22, 0, 4, 2), (43, 0, 4, 2)],
+        };
+        let hot = if (self.steps / 4).is_multiple_of(2) {
+            master::GOLD
+        } else {
+            master::WHITE
+        };
+        for &(gx, gy, w, h) in glows {
+            fill(canvas, Rect::new(x + gx, y + gy, w, h), area, hot);
         }
     }
 
@@ -1755,6 +1830,16 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("DECOY", vec![&DECOY[..]]),
         ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
         ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
+        ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),
+        ("CORE_EMITTER", vec![&CORE_EMITTER[..]]),
+        (
+            "CARRIER_BARRELS",
+            CARRIER_BARRELS.iter().map(|f| &f[..]).collect(),
+        ),
+        (
+            "LANCER_CROWN",
+            LANCER_CROWN.iter().map(|f| &f[..]).collect(),
+        ),
     ];
     for item in Item::ALL.into_iter().chain(Item::SERVICES) {
         all.push(("icon", vec![&item_icon(item).0[..]]));

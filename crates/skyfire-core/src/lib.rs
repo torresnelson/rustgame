@@ -263,6 +263,8 @@ pub const BOSS_SWAY: f32 = 64.0;
 pub const BOSS_SWAY_STEPS: f32 = 420.0;
 /// Each attack lasts this many steps, then the other one starts.
 pub const ATTACK_STEPS: u32 = 300;
+/// An attack's first volley comes this many steps after it starts.
+pub const ATTACK_LEAD: u32 = 30;
 /// The fan: this many bullets (odd) by danger level, spread evenly over
 /// `FAN_ANGLE` radians. Nine would leave gaps under 7 px near the boss,
 /// so the cap holds at seven.
@@ -1235,7 +1237,7 @@ impl Boss {
             attack: kind.attacks(lap)[0],
             sway: 0,
             attack_left: ATTACK_STEPS,
-            volley_timer: 30,
+            volley_timer: ATTACK_LEAD,
             volleys: 0,
             stream_left: 0,
             stream_timer: 0,
@@ -1259,6 +1261,23 @@ impl Boss {
     /// fire.
     pub fn entering(&self) -> bool {
         self.y < BOSS_Y || self.leaving
+    }
+
+    /// Steps until `attack` fires its first volley: 0 while it runs, or
+    /// the rest of the attack now and `ATTACK_LEAD` when it comes next;
+    /// `None` when it is not next (or the boss is coming or going).
+    /// Read-only, for drawing a pose before it.
+    pub fn steps_to(&self, attack: Attack) -> Option<u32> {
+        if self.entering() {
+            return None;
+        }
+        if self.attack == attack {
+            return Some(0);
+        }
+        let attacks = self.kind.attacks(self.lap);
+        let now = attacks.iter().position(|&a| a == self.attack)?;
+        let next = attacks[(now + 1) % attacks.len()];
+        (next == attack).then_some(self.attack_left + ATTACK_LEAD)
     }
 
     /// Where its bullets come from.
@@ -2676,7 +2695,7 @@ impl Field {
             let now = attacks.iter().position(|&a| a == boss.attack);
             boss.attack = attacks[now.map_or(0, |i| (i + 1) % attacks.len())];
             boss.attack_left = ATTACK_STEPS;
-            boss.volley_timer = 30;
+            boss.volley_timer = ATTACK_LEAD;
             boss.stream_left = 0;
         }
         boss.volley_timer = boss.volley_timer.saturating_sub(1);

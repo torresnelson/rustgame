@@ -1532,6 +1532,85 @@ pub const LANCER_HOLES: [(i32, i32); 7] = [
     (14, 13),
 ];
 
+/// CORE II's collar: four armour plates arched over the dome, closed
+/// and parted (drawn at `CORE_COLLAR_AT`).
+#[rustfmt::skip]
+pub const CORE_COLLAR: [[&str; 6]; 2] = [
+    [
+        "......cccccaccccca......",
+        "......cbbbbacbbbba......",
+        ".ccccaaaaaaaaaaaaacccca.",
+        ".cbbba............cbbba.",
+        ".aaaaa............aaaaa.",
+        "........................",
+    ],
+    [
+        "....ccccca....ccccca....",
+        "....cbbbba....cbbbba....",
+        "....aaaaaa....aaaaaa....",
+        "cccca..............cccca",
+        "cbbba..............cbbba",
+        "aaaaa..............aaaaa",
+    ],
+];
+
+/// The hot ring emitter under the parted collar, in fire colours.
+#[rustfmt::skip]
+pub const CORE_EMITTER: [&str; 2] = [
+    "abbbbbbbba",
+    "bccccccccb",
+];
+
+/// CARRIER II's twin barrels slung either side of the keel, up and
+/// dropped (drawn at `CARRIER_BARRELS_AT`).
+#[rustfmt::skip]
+pub const CARRIER_BARRELS: [[&str; 6]; 2] = [
+    [
+        "ccccca....................ccccca",
+        "cbbbba....................cbbbba",
+        "cbbbba....................cbbbba",
+        ".cbba......................cbba.",
+        ".aaaa......................aaaa.",
+        "................................",
+    ],
+    [
+        "ccccca....................ccccca",
+        "cbbbba....................cbbbba",
+        "cbbbba....................cbbbba",
+        ".cbba......................cbba.",
+        ".cbba......................cbba.",
+        ".aaaa......................aaaa.",
+    ],
+];
+
+/// LANCER II's crown of three nozzles (the shoulders and the head),
+/// closed and flared (drawn at `LANCER_CROWN_AT`).
+#[rustfmt::skip]
+pub const LANCER_CROWN: [[&str; 6]; 2] = [
+    [
+        "..ca...................ca...................ca..",
+        "..ca...................ca...................ca..",
+        ".cbba.................cbba.................cbba.",
+        "cbbbba...............cbbbba...............cbbbba",
+        "cbbbba...............cbbbba...............cbbbba",
+        "aaaaaa...............aaaaaa...............aaaaaa",
+    ],
+    [
+        "cb..ba...............cb..ba...............cb..ba",
+        ".cbba.................cbba.................cbba.",
+        ".cbba.................cbba.................cbba.",
+        "cbbbba...............cbbbba...............cbbbba",
+        "cbbbba...............cbbbba...............cbbbba",
+        "aaaaaa...............aaaaaa...............aaaaaa",
+    ],
+];
+
+/// Where each MK II part is drawn, from its boss's top-left.
+pub const CORE_COLLAR_AT: (i32, i32) = (20, 0);
+pub const CORE_EMITTER_AT: (i32, i32) = (27, 1);
+pub const CARRIER_BARRELS_AT: (i32, i32) = (20, 22);
+pub const LANCER_CROWN_AT: (i32, i32) = (0, 2);
+
 /// Hull edges, raised: a lit lip on top...
 #[rustfmt::skip]
 pub const TILE_TOP: Tile = [
