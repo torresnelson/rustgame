@@ -97,7 +97,7 @@ pub const TALLY_SHOW: u64 = 220;
 pub const CALLOUT_STEPS: u64 = 40;
 pub const CALLOUT_RISE: i32 = 10;
 pub const CALLOUT_SINK: i32 = 6;
-/// The x4 multiplier flashes white and red, this many steps each.
+/// The top multiplier (x5) flashes white and red, this many steps each.
 pub const TOP_TIER_FLASH: u64 = 8;
 /// When the danger rises its meter flashes white this many steps, then
 /// red until `DANGER_FLASH` is over.
@@ -155,19 +155,22 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
     })
 }
 
-/// What is new on lap `lap`, said on a banner after its first sector's:
-/// the bosses' second form, then one twist a lap (the short fuse on each
-/// lap it shortens the boss clock).
-pub fn lap_banner(lap: u32) -> Option<&'static str> {
+/// What is new on lap `lap`, said on banners in turn after its first
+/// sector's: the bosses' second form and each twist from its lap (the
+/// short fuse on each lap it shortens the boss clock).
+pub fn lap_banners(lap: u32) -> &'static [&'static str] {
     use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, TIDE_LAP};
     let shortening =
         skyfire_core::BOSS_TIMEOUT.saturating_sub(skyfire_core::FUSE_FLOOR) / FUSE_STEP;
-    match lap {
-        SECOND_FORM_LAP => Some("BOSSES MK II"),
-        REVENGE_LAP => Some("REVENGE FIRE"),
-        TIDE_LAP => Some("ELITE TIDE"),
-        lap if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => Some("SHORT FUSE"),
-        _ => None,
+    // In lap order, so a lap's news is a run of the table
+    // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2).
+    const LAPS: [u32; 3] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP];
+    const NEWS: [&str; 3] = ["BOSSES MK II", "REVENGE FIRE", "ELITE TIDE"];
+    let count = LAPS.iter().filter(|&&at| at == lap).count();
+    match LAPS.iter().position(|&at| at == lap) {
+        Some(first) => &NEWS[first..first + count],
+        None if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => &["SHORT FUSE"],
+        None => &[],
     }
 }
 
@@ -795,7 +798,7 @@ impl Game {
             }
             FieldEvent::LapStart => {
                 self.show(self.sector_name());
-                if let Some(news) = lap_banner(self.field.lap) {
+                for news in lap_banners(self.field.lap) {
                     self.next_banners.push(news.to_string());
                 }
                 self.reach();

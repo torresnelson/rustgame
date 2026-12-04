@@ -202,29 +202,35 @@ https://torresnelson.github.io/rustgame/
   nest of elites, or a dock: treasure, a shop, a cursed derelict, a
   repair yard); the first pick is always a patrol or a hard fight, the
   shop opens from your second run, the derelict from sector 5. Kills
-  build a CHAIN whose gauge drains whenever the sector fights, so you
-  fly up to meet each wave: 8, 20 and 40 links score x2, x3 and x4
+  build a CHAIN whose gauge drains whenever the sector fights (twice as
+  fast while your ship hangs below the QUICK line), so you fly up to
+  meet each wave: 8, 20 and 40 links score x2, x3 and x5
   (shown big in the tier's colour, called out over the ship, and as a
   thin gauge along the field's foot), an empty gauge, a shield hit or a
-  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores double
+  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
   (QUICK) when it leads its group and your ship flies above the gold
   ticks on the field's edges (its flame turns gold). The DANGER meter
   (0 to 10) rises with each sector, with time in combat and with your
   gear (each item past a full spread gun adds 3/4 of a level, at most
-  2; bosses of a strong ship are tougher), eases for a moment after a
+  2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
+  under the short fuse), eases for a moment after a
   lost ship, and a boss nearly down rages one level harder. A boss pays
   a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, your pace against
   your best run), or escapes after 50 s. The eighth sector is the final,
-  whose fall wins the lap; the run flies on, three danger levels harder
-  a lap, and from lap 2 every boss returns in its second form (CORE II,
+  whose fall wins the lap; the run flies on, lap 2 opening as hot as
+  lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, a third attack) among new mixed
-  squadrons; lap 3 adds REVENGE FIRE (shot-down fliers fire back unless
-  you kill them up close), lap 4 an ELITE TIDE, laps 5 and 6 a SHORT
+  squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
+  kill them up close; lap 1 teaches it from sector 4 with a few spite
+  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
   FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title; the
   game over screen shows how far you were from your best, every medal
-  the run earned and the one you came nearest to, with your number. Three ships, one more every 80 000 points,
+  the run earned and the one you came nearest to, with your number. Three ships, four at most;
+  the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
+  million...; one earned with four in hand pays 20 000), and the pause
+  box and game over say when the next comes,
   with sound and chip music (a title theme, a stage loop that steps up
   with the danger, a boss theme and jingles, muted with the sound, plan:
   `plans/claude/music-engine.md`); all art drawn in code in an NES-like palette (plans:

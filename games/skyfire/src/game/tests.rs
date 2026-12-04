@@ -695,6 +695,50 @@ fn sprites_match_their_hit_boxes() {
 }
 
 #[test]
+fn a_spite_enemy_pulses_a_hot_core_inside_its_sprite() {
+    use sandbox_ui::pixel::palette::{GOLD as HOT, SCARLET};
+    let layout = landscape();
+    // A dart at rest, with and without spite, on its two beats.
+    let draw = |spite: bool, steps: u64| {
+        let mut game = playing();
+        game.banner = None;
+        game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+        game.field.step(NOTHING);
+        let dart = &mut game.field.enemies[0];
+        dart.spite = spite;
+        dart.y = 100.0;
+        game.steps = steps;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        (canvas, game.field.enemies[0])
+    };
+    let dart_x = 120.0f32;
+    // Its beat starts at its x (see `draw_enemy`): gold, then scarlet.
+    let on = (16 - dart_x as u64 % 16) % 16;
+    for (steps, color) in [(on, HOT), (on + 8, SCARLET)] {
+        let (lit, dart) = draw(true, steps);
+        let (plain, _) = draw(false, steps);
+        let rect = dart.rect();
+        let (x0, y0) = layout.to_canvas((rect.x, rect.y));
+        let (cx, cy) = layout.to_canvas((dart.x, dart.y));
+        let mut lit_px = 0;
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if lit.get(x, y) != plain.get(x, y) {
+                    // Only the core changes, inside the sprite's box.
+                    let core = (cx - 1..cx + 1).contains(&x) && (cy - 1..cy + 1).contains(&y);
+                    assert!(core, "({x}, {y})");
+                    assert!(x >= x0 && y >= y0 && x < x0 + rect.w as i32 && y < y0 + rect.h as i32);
+                    assert_eq!(lit.get(x, y), Some(color));
+                    lit_px += 1;
+                }
+            }
+        }
+        assert!(lit_px >= 2, "{lit_px}");
+    }
+}
+
+#[test]
 fn every_sprite_has_three_colours_and_clear() {
     for (name, frames) in all_sprites() {
         for frame in frames {
@@ -948,6 +992,7 @@ fn busy(game: &mut Game) {
         points: 1200,
         mul: 3,
         quick: true,
+        full: false,
     });
     field.ship.shield = true;
     field.ship.level = 2;
@@ -1216,6 +1261,7 @@ fn nothing_on_the_field_draws_outside_it() {
             points: 600,
             mul: 2,
             quick: true,
+            full: false,
         });
         game.field.bullets.push(Bullet {
             x: 0.5,
@@ -1501,7 +1547,7 @@ fn screenshots() {
         };
         medals.steps += RESTART_STEPS;
         shot(&medals, "over-medals");
-        for (mul, links) in [(1, 3), (2, 12), (3, 27), (4, 52)] {
+        for (mul, links) in [(1, 3), (2, 12), (3, 27), (5, 52)] {
             let mut chain = playing();
             chain.banner = None;
             chain.field.chain.links = links;
@@ -1533,6 +1579,41 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        // A ship earned on a full stock pays points.
+        let mut full = playing();
+        full.banner = None;
+        full.field.lives = skyfire_core::MAX_LIVES;
+        full.field.score = full.field.next_ship_at();
+        for _ in 0..6 {
+            full.step(NOTHING);
+        }
+        shot(&full, "full-stock");
+        // Lap 1 sector 5: a vee and a sweep, some of them spite enemies,
+        // their cores on one beat or the other.
+        let mut spite = playing();
+        spite.banner = None;
+        spite.field.node = Node::Normal;
+        spite.field.start_stage(5);
+        spite.field.script.clear();
+        spite.field.spawn(Wave::Vee { x: 120.0, arm: 3 }, None);
+        spite.field.spawn(
+            Wave::Sweep {
+                left: true,
+                y: 40.0,
+                count: 4,
+            },
+            None,
+        );
+        for _ in 0..70 {
+            spite.field.step(NOTHING);
+        }
+        for (i, enemy) in spite.field.enemies.iter_mut().enumerate() {
+            enemy.spite = i % 3 != 1;
+        }
+        for beat in [0, 8] {
+            spite.steps = 2_000 + beat;
+            shot(&spite, &format!("spite-{beat}"));
+        }
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");
@@ -2024,6 +2105,49 @@ fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
 }
 
 #[test]
+fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
+    let mut game = cleared();
+    let (tally, _, _) = game.tally.unwrap();
+    let links = 26 + skyfire_core::CHAIN_BOSS_LINKS;
+    assert_eq!((tally.chain, tally.chain_mul), (links, 3));
+    assert_eq!(
+        tally.chain_bonus,
+        links * skyfire_core::CHAIN_TALLY_POINTS * 3
+    );
+    for _ in 0..TALLY_STEPS + HITSTOP_MAX as u64 {
+        game.step(NOTHING);
+    }
+    let rows = game.tally_rows();
+    let row = (
+        format!("CHAIN {links} X3"),
+        tally.chain_bonus.to_string(),
+        GOLD,
+    );
+    assert!(rows.contains(&row), "{rows:?}");
+    // Every row (a pace too) fits its box, and the box the field.
+    game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
+    let rows = game.tally_rows();
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let rect = Game::tally_rect(field, rows.len());
+        assert!(inside_rect(field, rect), "{rect:?} in {field:?}");
+        for (name, value, _) in &rows {
+            let width = pixelfont::text_size(name, 1).0 + pixelfont::text_size(value, 1).0;
+            assert!(width + 16 + 6 <= rect.w, "{name} {value} in {}", rect.w);
+        }
+    }
+}
+
+/// Whether `inner` lies wholly inside `outer`.
+fn inside_rect(outer: Rect, inner: Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+#[test]
 fn an_escaping_boss_shows_escaped() {
     let game = escaping();
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));
@@ -2161,6 +2285,69 @@ fn splits_round_trip_through_text() {
         (loaded.best, loaded.rival.clone()),
         (game.best, vec![10, 20])
     );
+}
+
+#[test]
+fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
+    let mut game = playing();
+    game.field.score = 250_000;
+    game.step(NOTHING);
+    game.step(NOTHING);
+    assert_eq!(game.next_ship_line(), "NEXT SHIP 560000");
+    key(&mut game, Key::Pause);
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let rect = Game::pause_rect(area);
+        assert!(inside_rect(area, rect), "{rect:?}");
+        let width = pixelfont::text_size("NEXT SHIP 2480000", 1).0;
+        assert!(width <= rect.w - 8);
+        // The line shows inside the box.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let sky = sandbox_ui::pixel::palette::SKY;
+        let lit = (rect.y + rect.h - 14..rect.y + rect.h - 4)
+            .flat_map(|y| (rect.x..rect.x + rect.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get(x, y) == Some(sky))
+            .count();
+        assert!(lit > 20, "{lit}");
+    }
+    let game = over_with(4, 90_000, 500_000);
+    let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"NEXT SHIP 240000".to_string()), "{lines:?}");
+}
+
+#[test]
+fn a_ship_earned_on_a_full_stock_shows_full_in_both_layouts() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.lives = skyfire_core::MAX_LIVES;
+    game.field.score = game.field.next_ship_at();
+    game.step(NOTHING);
+    let pop = *game.field.pops.last().unwrap();
+    assert!(pop.full);
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let mut bare = Canvas::new(layout.size.0, layout.size.1);
+        let pops = std::mem::take(&mut game.field.pops);
+        game.draw(&mut bare, &layout);
+        game.field.pops = pops;
+        // Only words, over the ship: no blast.
+        let (x, y) = layout.to_canvas((pop.x, pop.y));
+        let gold = sandbox_ui::pixel::palette::GOLD;
+        let changed: Vec<(i32, i32)> = (0..layout.size.1)
+            .flat_map(|y| (0..layout.size.0).map(move |x| (x, y)))
+            .filter(|&(px, py)| canvas.get(px, py) != bare.get(px, py))
+            .collect();
+        assert!(!changed.is_empty());
+        assert!(changed.iter().all(|&(_, py)| py < y - 4), "above the ship");
+        assert!(
+            changed
+                .iter()
+                .any(|&(px, py)| canvas.get(px, py) == Some(gold))
+        );
+        assert!(changed.iter().all(|&(px, _)| (px - x).abs() < 40));
+    }
 }
 
 #[test]
@@ -2763,9 +2950,10 @@ fn lap_two_starts_the_stage_at_level_two() {
     let mut game = playing();
     game.field.lap = 2;
     game.field.start_stage(1);
-    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_STEP);
-    assert_eq!(stage_level(skyfire_core::LAP_STEP, 1), 1);
-    assert_eq!(game.music().level, LAP_LEVEL_MIN);
+    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_BASE[1]);
+    assert!(game.music().level >= LAP_LEVEL_MIN);
+    // A calm lap 2 sector would still play level two.
+    assert_eq!(stage_level(0, 2), LAP_LEVEL_MIN);
 }
 
 /// Skyfire's music, rendered once for all the tests.
@@ -2916,7 +3104,7 @@ fn the_quick_line_ticks_sit_on_the_field_edges() {
 }
 
 #[test]
-fn lap_two_announces_the_bosses_second_form() {
+fn lap_two_shows_both_banners() {
     let mut game = won();
     for _ in 0..VICTORY_STEPS + 2 {
         game.step(NOTHING);
@@ -2926,24 +3114,44 @@ fn lap_two_announces_the_bosses_second_form() {
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some("LAP 2 SECTOR 1")
     );
-    assert!(game.next_banners.iter().any(|b| b == "BOSSES MK II"));
-    assert_eq!(lap_banner(1), None);
-    let banners: Vec<_> = (1..=8).map(lap_banner).collect();
+    // The bosses' second form, then revenge fire, in turn (after the
+    // victory's news).
+    assert!(
+        game.next_banners
+            .ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+        "{:?}",
+        game.next_banners
+    );
+    let mut shown = Vec::new();
+    for _ in 0..(game.next_banners.len() as u64 + 2) * BANNER_STEPS {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+        if let Some((text, _)) = &game.banner
+            && shown.last() != Some(text)
+        {
+            shown.push(text.clone());
+        }
+    }
+    assert!(
+        shown.ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+        "{shown:?}"
+    );
+    let banners: Vec<_> = (1..=7).map(lap_banners).collect();
+    let none: &[&str] = &[];
     assert_eq!(
         banners,
         [
-            None,
-            Some("BOSSES MK II"),
-            Some("REVENGE FIRE"),
-            Some("ELITE TIDE"),
-            Some("SHORT FUSE"),
-            Some("SHORT FUSE"),
-            None,
-            None
+            none,
+            &["BOSSES MK II", "REVENGE FIRE"],
+            &["ELITE TIDE"],
+            &["SHORT FUSE"],
+            &["SHORT FUSE"],
+            none,
+            none
         ]
     );
     for lap in 2..=8 {
-        if let Some(text) = lap_banner(lap) {
+        for text in lap_banners(lap) {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
             assert!(pixelfont::text_size(text, 2).0 <= skyfire_core::WIDTH as i32 - 16);
         }
@@ -2988,7 +3196,42 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
 use sandbox_ui::widgets::{DIM, GOLD};
 
 #[test]
-fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
+fn the_hud_shows_x5_in_the_top_tiers_colour() {
+    // At the top tier the multiplier reads X5, flashing white and red:
+    // on a red beat, the box's red pixels are exactly the X5 glyphs.
+    let red = sandbox_ui::pixel::palette::RED;
+    let reds = |canvas: &Canvas, rect: Rect| {
+        let mut n = 0;
+        for y in rect.y..rect.y + rect.h {
+            for x in rect.x..rect.x + rect.w {
+                n += usize::from(canvas.get(x, y) == Some(red));
+            }
+        }
+        n
+    };
+    let mut glyphs = Canvas::new(40, 20);
+    sandbox_ui::widgets::label(&mut glyphs, "X5", (1, 1), red, 2);
+    let want = reds(&glyphs, Rect::new(0, 0, 40, 20));
+    for layout in [landscape(), portrait()] {
+        let rect = layout
+            .stat_boxes
+            .iter()
+            .find(|(name, _)| *name == "CHAIN")
+            .unwrap()
+            .1;
+        let mut game = playing();
+        game.field.chain.links = skyfire_core::CHAIN_TIERS[2];
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        game.steps = TOP_TIER_FLASH;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        assert_eq!(reds(&canvas, rect), want, "{:?}", layout.size);
+    }
+    assert_eq!(draw::tier_color(5, TOP_TIER_FLASH), red);
+}
+
+#[test]
+fn the_chain_box_holds_a_flashing_x5_and_a_long_chain() {
     for layout in [landscape(), portrait()] {
         let rect = layout
             .stat_boxes
@@ -3026,11 +3269,11 @@ fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
         .find(|(n, _)| *n == "CHAIN")
         .unwrap()
         .1;
-    assert!(pixelfont::text_size("X4", 2).1 < strip.h);
+    assert!(pixelfont::text_size("X5", 2).1 < strip.h);
     // The tier colours.
     let colours: Vec<Rgb> = (1..=3).map(|m| draw::tier_color(m, 0)).collect();
     assert_eq!(colours, [DIM, sandbox_ui::pixel::palette::GREEN, GOLD]);
-    assert_ne!(draw::tier_color(4, 0), draw::tier_color(4, TOP_TIER_FLASH));
+    assert_ne!(draw::tier_color(5, 0), draw::tier_color(5, TOP_TIER_FLASH));
 }
 
 #[test]

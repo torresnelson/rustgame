@@ -169,8 +169,8 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
         return Some(format!("combat time {} -> {}", before.combat, field.combat));
     }
     let chain = field.chain;
-    let tiers = CHAIN_TIERS.iter().filter(|&&t| chain.links >= t).count() as u32;
-    if chain.mul() != (1 + tiers).min(CHAIN_MAX_MUL) || chain.mul() > CHAIN_MAX_MUL {
+    let tiers = CHAIN_TIERS.iter().filter(|&&t| chain.links >= t).count();
+    if chain.tier() != tiers || chain.mul() != CHAIN_MULS[tiers] || chain.mul() > CHAIN_MAX_MUL {
         return Some(format!("chain multiplier {chain:?}"));
     }
     if chain.gauge > CHAIN_STEPS || chain.best < chain.links || chain.best < before.chain.best {
@@ -187,7 +187,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     };
     let hits = field.hits - before.hits;
     let drains = chain_drained(before, field);
-    let emptied = u32::from(drains && before.chain.links > 0 && before.chain.gauge <= 1);
+    // (The drain reads where the ship was as the step began.)
+    let rate = before.chain_drain();
+    let emptied = u32::from(drains && before.chain.links > 0 && before.chain.gauge <= rate);
     let dropped = hits > 0 || bombs > 0 || emptied > 0;
     if chain.links < before.chain.links && !(dropped || lost) {
         return Some(format!("chain shrank {:?} -> {chain:?}", before.chain));
@@ -209,16 +211,17 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     if field.ship.respawn > 0 && chain.links > 0 {
         return Some(format!("links while the ship is out {chain:?}"));
     }
-    // The gauge drains one a step, and only where it may; anything else
-    // is a refill (a kill), a drop's second chance or empty.
+    // The gauge drains one a step (`CHAIN_LOW_DRAIN` below the QUICK
+    // line), and only where it may; anything else is a refill (a kill),
+    // a drop's second chance or empty.
     let mut gauges = vec![before.chain.gauge, CHAIN_STEPS, CHAIN_DROP_GAUGE, 0];
     if drains {
         // (A kill, a bomb or an active between steps acts before the
         // step's drain.)
         gauges.extend([
-            before.chain.gauge.saturating_sub(1),
-            CHAIN_STEPS - 1,
-            CHAIN_DROP_GAUGE - 1,
+            before.chain.gauge.saturating_sub(rate),
+            CHAIN_STEPS - rate,
+            CHAIN_DROP_GAUGE - rate,
         ]);
     }
     if !gauges.contains(&chain.gauge) {
@@ -334,13 +337,29 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         }
     }
     let revenge = field.bullets.iter().filter(|b| b.revenge).count();
-    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && revenge > 0) {
+    let spiteful = field.lap < REVENGE_LAP && field.spite_share() > 0.0;
+    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && !spiteful && revenge > 0) {
         return Some(format!("{revenge} revenge bullets on lap {}", field.lap));
     }
     // New revenge bullets came from at least the safe distance (less
-    // what the bullet and the ship can move in the rest of a step).
+    // what the bullet and the ship can move in the rest of a step); on
+    // lap 1 only as a spite enemy died.
     let was = before.bullets.iter().filter(|b| b.revenge).count();
     let fresh = revenge.saturating_sub(was);
+    let spite_died = before
+        .enemies
+        .iter()
+        .any(|e| e.spite && !field.enemies.iter().any(|f| f.id == e.id));
+    if fresh > 0 && field.lap < REVENGE_LAP && !spite_died {
+        return Some(format!("{fresh} revenge bullets with no spite enemy down"));
+    }
+    if field
+        .enemies
+        .iter()
+        .any(|e| e.spite && (field.lap >= REVENGE_LAP || !e.avenges()))
+    {
+        return Some("a spite enemy past lap 1 or on the ground".to_string());
+    }
     let slack = REVENGE_SPEED_MAX + items::DRAG_MAX + 0.5;
     let near = field
         .bullets
@@ -354,10 +373,12 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         return Some(format!("revenge fired from {near} px"));
     }
     if let (None, Some(boss)) = (before.boss, field.boss) {
-        let over = before
-            .power()
-            .saturating_sub(GEAR_FREE)
-            .min(GEAR_HP_OVER_MAX);
+        let most = if field.lap >= FUSE_LAP {
+            FUSE_GEAR_HP_OVER_MAX
+        } else {
+            GEAR_HP_OVER_MAX
+        };
+        let over = before.power().saturating_sub(GEAR_FREE).min(most);
         let mut hp = boss_hp(field.base());
         if field.is_final() {
             hp = hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
@@ -381,7 +402,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
     if !(FUSE_FLOOR..=BOSS_TIMEOUT).contains(&timeout) {
         return Some(format!("boss clock {timeout}"));
     }
-    if field.gear() > GEAR_MAX || field.gear() < 0.0 {
+    if field.gear() > GEAR_MAX_BY_LAP[1] || field.gear() < 0.0 {
         return Some(format!("gear {}", field.gear()));
     }
     None
@@ -687,7 +708,7 @@ fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
 
 #[test]
 fn dying_over_and_over_never_takes_the_danger_below_the_base() {
-    // Lap 2 at heat 1, sector 4: a pilot who loses a ship whenever one
+    // Lap 2 at heat 1, sector 2: a pilot who loses a ship whenever one
     // can be hit (ships topped up) never sees the danger under the
     // sector's base, and the run's ramp still climbs between losses.
     let mut field = Field::with(
@@ -698,10 +719,10 @@ fn dying_over_and_over_never_takes_the_danger_below_the_base() {
         },
     );
     field.lap = 2;
-    field.stage = 4;
+    field.stage = 2;
     field.script.clear();
     let base = field.base();
-    assert_eq!(base, 3 + LAP_STEP + HEAT_STEP);
+    assert_eq!(base, 1 + LAP_BASE[1] + HEAT_STEP);
     let mut losses = 0;
     for _ in 0..7_200 {
         field.clock = 0;
@@ -830,7 +851,7 @@ fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
     let boss = field.boss.as_mut().unwrap();
     boss.kind = kind;
     boss.attack = kind.attacks(field.lap)[0];
-    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 3 / 2);
+    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 12 / 10);
     for step in 0..field.boss_timeout() + 400 {
         let Some(boss) = field.boss else {
             return Some(step);
@@ -853,16 +874,23 @@ fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
 }
 
 #[test]
-fn a_geared_plain_gun_still_downs_a_short_fuse_boss_in_time() {
-    // 360 hits at 10 a second is 36 s of the 40 s clock: every boss
-    // kind, at the top danger with half again its hit points, still
-    // falls to the plain gun (with its entry and sway), never escapes.
+fn a_geared_plain_gun_downs_a_short_fuse_boss_with_a_fifth_of_the_clock_left() {
+    // QA D2: under the short fuse a boss counts at most
+    // `FUSE_GEAR_HP_OVER_MAX` tenths of gear, so the toughest (288 hits)
+    // falls to the plain gun (entry and sway included) with at least a
+    // fifth of the 40 s clock to spare: every boss kind, at the top.
     for kind in BossKind::ALL {
         for seed in 1..=3 {
             let steps = short_fuse_kill(seed, kind);
-            assert!(steps.is_some(), "{kind:?} seed {seed} escaped");
+            let Some(steps) = steps else {
+                panic!("{kind:?} seed {seed} escaped");
+            };
+            assert!(
+                5 * steps <= 4 * FUSE_FLOOR,
+                "{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}"
+            );
             if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                println!("{kind:?} seed {seed}: {steps:?} of {FUSE_FLOOR}");
+                println!("{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}");
             }
         }
     }

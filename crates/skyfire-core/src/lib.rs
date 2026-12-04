@@ -20,8 +20,9 @@
 //! the last is the final fight against the route's boss kind, whose fall
 //! wins the run.
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
-//! fights; an empty gauge, a shield hit or a bomb drops it a tier, a lost
-//! ship breaks it; quick kills score double. A danger level (0 to
+//! fights (twice as fast with the ship low); an empty gauge, a shield
+//! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
+//! x2, x3 and x5; quick kills score triple. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -153,14 +154,16 @@ pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
 /// Gear draws danger: the ship's power ([`Field::power`]: spread level,
 /// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
-/// levels each to the live danger, at most `GEAR_MAX`. A full spread
+/// levels each to the live danger, at most `GEAR_MAX_BY_LAP` (lap 1,
+/// then lap 2 and later: a geared ship reaches the top in lap 2's
+/// first sector). A full spread
 /// gun, or a spread of two and one item, costs nothing; each item more
 /// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
 /// of 2: this pair keeps a hunting pilot under the most pressure in
 /// mid-lap). The meter shows it, so it is no hidden rank.
 pub const GEAR_FREE: u32 = 3;
 pub const GEAR_STEP: f32 = 0.75;
-pub const GEAR_MAX: f32 = 2.0;
+pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// A boss of a strong ship has this many tenths more hit points per
 /// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
 /// (half again at most). The hardest boss so made (240 hits times 1.5)
@@ -168,10 +171,18 @@ pub const GEAR_MAX: f32 = 2.0;
 /// `BOSS_TIMEOUT`.
 pub const GEAR_HP_DIV: u32 = 10;
 pub const GEAR_HP_OVER_MAX: u32 = 5;
-/// Each lap after the first starts this many levels higher.
-pub const LAP_STEP: u32 = 3;
+/// From `FUSE_LAP` a boss counts at most this many of those tenths
+/// (x1.2): the clock is the late game's danger, and the toughest boss
+/// (288 hits) falls to the plain gun with a fifth of the shortest clock
+/// to spare (QA D2: at x1.5 it was 3 to 4 percent).
+pub const FUSE_GEAR_HP_OVER_MAX: u32 = 2;
+/// Levels added to every sector's base on lap 1, lap 2, and lap 3 and
+/// later: lap 2 opens at lap 1's final base (`MAX_DIFFICULTY`), so the
+/// run never cools between laps, and reaches the top by its sector 5;
+/// lap 3 on opens at 9, then the top.
+pub const LAP_BASE: [u32; 3] = [0, 6, 9];
 /// Heat levels, earned by winning: each starts every sector this many
-/// levels higher, so the top one starts lap 1 where lap 2 starts.
+/// levels higher, so the top one starts lap 1 half way to lap 2.
 pub const HEAT_LEVELS: u32 = 3;
 pub const HEAT_STEP: u32 = 1;
 /// A boss under this fraction of its hit points rages: its volleys come
@@ -322,8 +333,9 @@ pub const NO_MISS_POINTS: u32 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
 pub const NO_BOMB_POINTS: u32 = 500;
 
-/// Lap twists: each lap past the second adds one rule and keeps those
-/// before. From `REVENGE_LAP`, a shot-down air enemy (not a turret, a
+/// Lap twists: each lap from the second adds one rule and keeps those
+/// before. From `REVENGE_LAP` (with the bosses' second form), a
+/// shot-down air enemy (not a turret, a
 /// freighter, a minion or the boss, nor in a bomb) fires one aimed
 /// bullet as it dies, at the danger's bullet speed (at most
 /// `REVENGE_SPEED_MAX`), unless it dies within `SAFE_FIRE_DISTANCE` of
@@ -331,19 +343,32 @@ pub const NO_BOMB_POINTS: u32 = 500;
 /// such bullets are flying: a wiped vee sends a volley to sidestep,
 /// never a wall. From 64 px at 2.8 px a step it takes 23 steps to
 /// arrive, over `REACTION_STEPS`.
-pub const REVENGE_LAP: u32 = 3;
+pub const REVENGE_LAP: u32 = 2;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
+/// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
+/// this share of the air enemies that could fire it (by lap 1 sector;
+/// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
+/// with [`spite_roll`]: shot down, one fires its revenge bullet under
+/// every rule of [`REVENGE_LAP`]. Alone and rare in sector 4, nearly
+/// half of them in sector 6 and the final, where the hunter's hits had
+/// fallen to a third of sector 2's; from `REVENGE_LAP` every flier
+/// fires. (Probed on 240 seeds: the plan's 0.25 and 0.35 for sectors 5
+/// and 6 left them under sector 4, its 0.5 in the final pushed it over
+/// lap 2.)
+pub const SPITE_SHARES: [f32; RUN_STAGES as usize] = [0.0, 0.0, 0.0, 0.15, 0.35, 0.45, 0.0, 0.4];
+/// Salts the seed for the spite rolls (apart from the elite rolls).
+pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
 /// From `TIDE_LAP`, waves are led by elites far more often: promotion's
 /// chance is at least `TIDE_ELITE_CHANCE`, and a sector may bring
 /// `TIDE_ELITES_EXTRA` more elites.
-pub const TIDE_LAP: u32 = 4;
+pub const TIDE_LAP: u32 = 3;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
 /// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
 /// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
 /// ship (360 hits) falls to the plain gun in 36 s.
-pub const FUSE_LAP: u32 = 5;
+pub const FUSE_LAP: u32 = 4;
 pub const FUSE_STEP: u32 = 300;
 pub const FUSE_FLOOR: u32 = 2_400;
 
@@ -384,11 +409,18 @@ pub const PICKUP_DISTANCE: f32 = 12.0;
 /// An item that cannot raise anything any more scores this.
 pub const ITEM_POINTS: u32 = 500;
 pub const START_LIVES: u32 = 3;
-pub const MAX_LIVES: u32 = 9;
-/// Every this many points gives a ship: a winning run earns about six,
-/// as it did before the chain and the tallies raised the scores (25 000
-/// then; the probe's greedy winners got 5 to 8 ships, now 4 to 9).
-pub const EXTRA_LIFE_EVERY: u32 = 80_000;
+/// Ships held at most: a buffer, not a bank (9 refilled three times a
+/// minute made late hits free; probed, 5 still left a lap 1 winner most
+/// of an hour).
+pub const MAX_LIVES: u32 = 4;
+/// The score gives ships at doubling gaps: the first at
+/// `EXTRA_SHIP_FIRST`, each gap twice the last (80 000, 240 000,
+/// 560 000, 1 200 000, 2 480 000), so ships slow as the score explodes
+/// and every run ends (a flat 80 000 gave a lap 1 winner 80 to 116 ships
+/// an hour; gaps growing by 80 000 still gave late laps a ship each).
+pub const EXTRA_SHIP_FIRST: u32 = 80_000;
+/// A ship earned with the stock full pays this instead.
+pub const FULL_STOCK_POINTS: u32 = 20_000;
 pub const START_BOMBS: u32 = 3;
 pub const MAX_BOMBS: u32 = 5;
 /// A bomb's damage to every enemy on screen, and to a boss.
@@ -483,14 +515,22 @@ pub const CHAIN_STEPS: u32 = 75;
 /// (0.75 s) if links remain: a second chance, not a cascade. A lost
 /// ship breaks the whole chain.
 pub const CHAIN_DROP_GAUGE: u32 = 45;
-/// A chain this long scores x2, x3 and x4: growing gaps, so the top tier
-/// is earned (a fight sector has about 60 to 75 kills).
+/// A chain this long reaches tiers 1, 2 and 3: growing gaps, so the top
+/// tier is earned (a fight sector has about 60 to 75 kills).
 pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
-/// The multiplier's cap keeps the score curve mostly linear and survival
-/// first.
-pub const CHAIN_MAX_MUL: u32 = 4;
+/// The multiplier on kill points at each tier, 0 (no tier) to 3: the top
+/// pays more rather than being reached sooner (x4 to x5 is a quarter
+/// more on the brave pilot's best kills). The cap keeps the score curve
+/// mostly linear and survival first.
+pub const CHAIN_MULS: [u32; 4] = [1, 2, 3, 5];
+/// The top tier's multiplier.
+pub const CHAIN_MAX_MUL: u32 = CHAIN_MULS[CHAIN_TIERS.len()];
 /// A boss's fall adds this many links.
 pub const CHAIN_BOSS_LINKS: u32 = 5;
+/// At a boss's fall the chain still held pays this much per link (its
+/// own 5 counted), times its multiplier, in the tally: a hunter's 34
+/// links at x3 are 10 200, a timid 12 at x2 are 2 400.
+pub const CHAIN_TALLY_POINTS: u32 = 100;
 /// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
@@ -498,13 +538,19 @@ pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// `QUICK_MUL` times as much. Only a group's leader can be quick (not
 /// the ones that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
-/// in a column's path.
+/// in a column's path. Three times (was two): the timid pilot earns no
+/// quick kills, so it is pure pay for flying high (probed: risk pays
+/// 1.91 -> 2.13 in score a minute).
 pub const QUICK_AGE: u32 = 45;
-pub const QUICK_MUL: u32 = 2;
+pub const QUICK_MUL: u32 = 3;
 /// The ship's centre must be this high (field y, at most) for a quick
 /// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
 /// top danger is still 30 to 40 steps away, over `REACTION_STEPS`.
 pub const QUICK_LINE: f32 = 200.0;
+/// Below `QUICK_LINE` (the ship's centre lower than it) the chain's
+/// gauge drains this many steps a step: hanging back costs, as its
+/// 75-step window becomes 38, under a typical wave gap (40 to 90).
+pub const CHAIN_LOW_DRAIN: u32 = 2;
 
 /// The stage's base danger from its number alone: 0 on stage 1, up to
 /// `MAX_DIFFICULTY`.
@@ -579,6 +625,13 @@ pub fn ramp(run: u32, sector: u32) -> f32 {
 /// generator.
 pub fn promote_roll(seed: u64, id: u32) -> f32 {
     scrap_roll(seed ^ PROMOTE_SALT, id)
+}
+
+/// Where the spite roll of enemy `id` falls in `0..1`: a hash of the
+/// course's seed and the id, like [`promote_roll`], so lap 1's scripts
+/// and its generator stay as they were.
+pub fn spite_roll(seed: u64, id: u32) -> f32 {
+    scrap_roll(seed ^ SPITE_SALT, id)
 }
 
 /// The boss of `stage`: the core on stage 1, then a pick by the seed,
@@ -797,6 +850,9 @@ pub struct Enemy {
     pub follower: bool,
     /// Launched by an overloaded final: it scores nothing.
     worthless: bool,
+    /// A lap 1 spite enemy ([`SPITE_SHARES`]): it fires revenge as it
+    /// dies.
+    pub spite: bool,
     fire_timer: u32,
     /// Steps it still flashes after a hit.
     pub flash: u32,
@@ -824,6 +880,7 @@ impl Enemy {
             minion: false,
             follower: false,
             worthless: false,
+            spite: false,
             fire_timer: 0,
             flash: 0,
             burn: 0,
@@ -855,6 +912,12 @@ impl Enemy {
     pub fn rect(&self) -> FRect {
         let (w, h) = self.kind.size();
         FRect::centred((self.x, self.y), w, h)
+    }
+
+    /// Whether it can fire revenge as it dies: a flier (not a ground
+    /// gun, a freighter or a boss's minion).
+    pub fn avenges(&self) -> bool {
+        !self.kind.on_ground() && self.kind != Kind::Freighter && !self.minion
     }
 
     /// Whether any of it is on the field.
@@ -961,7 +1024,7 @@ pub struct Bullet {
     /// A mine's steps left (`None` for a bullet, which lasts until it
     /// leaves the field).
     pub ttl: Option<u32>,
-    /// Fired by a dying enemy ([`REVENGE_LAP`]).
+    /// Fired by a dying enemy ([`REVENGE_LAP`], [`SPITE_SHARES`]).
     pub revenge: bool,
 }
 
@@ -987,6 +1050,8 @@ pub struct Pop {
     pub points: u32,
     pub mul: u32,
     pub quick: bool,
+    /// A ship earned with the stock full ([`FULL_STOCK_POINTS`]).
+    pub full: bool,
 }
 
 /// The kill chain ([`CHAIN_STEPS`]).
@@ -1001,18 +1066,22 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// The multiplier on kill points: x1, then one more at each tier.
+    /// The tier reached, 0 (none) to 3 (the top).
+    pub fn tier(&self) -> usize {
+        CHAIN_TIERS.iter().filter(|&&t| self.links >= t).count()
+    }
+
+    /// The multiplier on kill points at its tier ([`CHAIN_MULS`]).
     pub fn mul(&self) -> u32 {
-        let tiers = CHAIN_TIERS.iter().filter(|&&t| self.links >= t).count() as u32;
-        (1 + tiers).min(CHAIN_MAX_MUL)
+        CHAIN_MULS[self.tier()]
     }
 
     /// The links a drop of one tier leaves: the floor of the tier below
-    /// (x4 to 20, x3 to 8, x2 and x1 to none).
+    /// (x5 to 20, x3 to 8, x2 and x1 to none).
     pub fn floor_below(&self) -> u32 {
-        match self.mul() {
-            0..=2 => 0,
-            mul => CHAIN_TIERS[mul as usize - 3],
+        match self.tier() {
+            0 | 1 => 0,
+            tier => CHAIN_TIERS[tier - 2],
         }
     }
 
@@ -1253,7 +1322,7 @@ pub enum Sound {
     Pick,
     /// The run is won.
     Victory,
-    /// The chain reached a tier: its multiplier (2 to `CHAIN_MAX_MUL`).
+    /// The chain reached a tier: its multiplier (2, 3 or `CHAIN_MAX_MUL`).
     ChainUp(u32),
     /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
     ChainBreak,
@@ -1277,8 +1346,11 @@ pub struct Tally {
     pub boss_time: u32,
     pub no_miss: u32,
     pub no_bomb: u32,
-    /// The chain when the boss fell.
+    /// The chain when the boss fell (its own links counted), its
+    /// multiplier then, and what it paid ([`CHAIN_TALLY_POINTS`]).
     pub chain: u32,
+    pub chain_mul: u32,
+    pub chain_bonus: u32,
     /// Steps from the boss's arrival to its fall.
     pub steps: u32,
 }
@@ -1286,7 +1358,7 @@ pub struct Tally {
 impl Tally {
     /// The bonuses: everything but the boss's own points.
     pub fn bonus(&self) -> u32 {
-        self.boss_time + self.no_miss + self.no_bomb
+        self.boss_time + self.no_miss + self.no_bomb + self.chain_bonus
     }
 }
 
@@ -1353,6 +1425,8 @@ pub struct Field {
     pub lives: u32,
     pub bombs: u32,
     next_extra: u32,
+    /// Ships the score has given (with the stock full or not).
+    pub ships_earned: u32,
     pub ship: Ship,
     pub shots: Vec<Shot>,
     pub bullets: Vec<Bullet>,
@@ -1469,7 +1543,8 @@ impl Field {
             score: 0,
             lives: START_LIVES,
             bombs: START_BOMBS,
-            next_extra: EXTRA_LIFE_EVERY,
+            next_extra: EXTRA_SHIP_FIRST,
+            ships_earned: 0,
             ship: Ship {
                 x: SHIP_START.0,
                 y: SHIP_START.1,
@@ -1557,10 +1632,12 @@ impl Field {
     }
 
     /// The base danger of sector `stage` holding `node` on this lap and
-    /// heat: one more on a hard node or a nest, `LAP_STEP` more each lap.
+    /// heat: one more on a hard node or a nest, and the lap's
+    /// [`LAP_BASE`].
     pub fn base_for(&self, stage: u32, node: Node) -> u32 {
         let harder = u32::from(matches!(node, Node::Hard | Node::Nest));
-        let lap = LAP_STEP * self.lap.saturating_sub(1);
+        let laps = self.lap.saturating_sub(1) as usize;
+        let lap = LAP_BASE[laps.min(LAP_BASE.len() - 1)];
         (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
     }
 
@@ -1582,9 +1659,11 @@ impl Field {
     }
 
     /// The levels the ship's power adds to the danger: `GEAR_STEP` a
-    /// power past `GEAR_FREE`, at most `GEAR_MAX`.
+    /// power past `GEAR_FREE`, at most the lap's [`GEAR_MAX_BY_LAP`].
     pub fn gear(&self) -> f32 {
-        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(GEAR_MAX)
+        let laps = self.lap.saturating_sub(1) as usize;
+        let most = GEAR_MAX_BY_LAP[laps.min(GEAR_MAX_BY_LAP.len() - 1)];
+        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(most)
     }
 
     /// The danger before rounding: the base, the ramp of combat time and
@@ -1672,9 +1751,12 @@ impl Field {
 
     /// An elite to lead a wave the script left plain: rolled
     /// ([`promote_roll`] on the wave's first id) with a chance that grows
-    /// with the danger over the base, within the sector's elites.
+    /// with the whole levels of danger over the base, counted before the
+    /// `DANGER_MAX` cap (gear and time at the top still bring elites),
+    /// within the sector's elites.
     fn promotion(&self) -> Option<Elite> {
-        let over = self.difficulty().saturating_sub(self.base());
+        let raw = self.danger_raw().max(0.0).floor() as u32;
+        let over = raw.saturating_sub(self.base());
         let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
         if self.lap >= TIDE_LAP {
             chance = chance.max(TIDE_ELITE_CHANCE);
@@ -1693,6 +1775,16 @@ impl Field {
         };
         let kind = ((roll / chance * kinds as f32) as usize).min(kinds - 1);
         Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind])
+    }
+
+    /// The share of this sector's fliers that are spite enemies: lap 1's
+    /// [`SPITE_SHARES`], none from `REVENGE_LAP` (all fire back there).
+    pub fn spite_share(&self) -> f32 {
+        if self.lap >= REVENGE_LAP {
+            return 0.0;
+        }
+        let index = self.stage.clamp(1, RUN_STAGES) as usize - 1;
+        SPITE_SHARES[index]
     }
 
     /// The run's sector number: lap 2 sector 3 is 11.
@@ -1958,7 +2050,7 @@ impl Field {
 
     /// Bring the stage's boss in now, its hit points from the sector's
     /// base (the final's is tougher), and more for a strong ship
-    /// (`GEAR_HP_DIV`).
+    /// (`GEAR_HP_DIV`; less of it under the short fuse).
     pub fn start_boss(&mut self) {
         let mut boss = if self.is_final() {
             // The route's kind, tougher.
@@ -1968,7 +2060,12 @@ impl Field {
         } else {
             Boss::on_lap(self.base(), self.boss_kind(), self.lap)
         };
-        let over = self.power().saturating_sub(GEAR_FREE).min(GEAR_HP_OVER_MAX);
+        let most = if self.lap >= FUSE_LAP {
+            FUSE_GEAR_HP_OVER_MAX
+        } else {
+            GEAR_HP_OVER_MAX
+        };
+        let over = self.power().saturating_sub(GEAR_FREE).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         boss.max_hp = boss.hp;
         self.boss = Some(boss);
@@ -2031,7 +2128,7 @@ impl Field {
     }
 
     /// The run goes on: the next lap's sector 1, on a route of its own
-    /// (the same docks open), every base `LAP_STEP` higher; the ship keeps
+    /// (the same docks open), every base higher ([`LAP_BASE`]); the ship keeps
     /// its items, scrap, ships, bombs and chain.
     fn next_lap(&mut self) -> Event {
         self.lap += 1;
@@ -2242,10 +2339,13 @@ impl Field {
             wave,
             Wave::Column { .. } | Wave::Sweep { .. } | Wave::Layers { .. } | Wave::Hunters { .. }
         );
+        let spite = self.spite_share();
+        let seed = self.course_seed();
         for (delay, enemy) in &mut group {
             enemy.id = self.next_id;
             self.next_id += 1;
             enemy.follower = single_file && *delay > 0;
+            enemy.spite = enemy.avenges() && spite_roll(seed, enemy.id) < spite;
         }
         for (delay, enemy) in group {
             if delay == 0 {
@@ -2899,6 +2999,7 @@ impl Field {
             points,
             mul,
             quick,
+            full: false,
         });
         let at = (enemy.x, enemy.y);
         self.revenge(&enemy);
@@ -2941,15 +3042,13 @@ impl Field {
         true
     }
 
-    /// From `REVENGE_LAP`, a dying air enemy fires one aimed bullet,
-    /// within the rules of [`REVENGE_LAP`].
+    /// From `REVENGE_LAP`, or a spite enemy on lap 1, a dying flier
+    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`].
     fn revenge(&mut self, enemy: &Enemy) {
-        let air = !enemy.kind.on_ground() && enemy.kind != Kind::Freighter;
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
-        if self.lap < REVENGE_LAP
-            || !air
-            || enemy.minion
+        if !(self.lap >= REVENGE_LAP || enemy.spite)
+            || !enemy.avenges()
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
         {
@@ -2990,9 +3089,10 @@ impl Field {
             // burns, missiles) wait out its respawn with no chain.
             return before;
         }
+        let tier = self.chain.tier();
         self.chain.add(links, refill);
         let mul = self.chain.mul();
-        if mul > before {
+        if self.chain.tier() > tier {
             self.sound(Sound::ChainUp(mul), from);
         }
         mul
@@ -3011,14 +3111,14 @@ impl Field {
     /// refilled to `CHAIN_DROP_GAUGE` if links remain; a multiplier lost
     /// sounds.
     fn drop_tier(&mut self, from: usize) {
-        let mul = self.chain.mul();
+        let tier = self.chain.tier();
         self.chain.links = self.chain.floor_below();
         self.chain.gauge = if self.chain.links > 0 {
             CHAIN_DROP_GAUGE
         } else {
             0
         };
-        if mul >= 2 {
+        if tier >= 1 {
             self.sound(Sound::ChainDrop(self.chain.mul()), from);
         }
     }
@@ -3035,7 +3135,18 @@ impl Field {
         }
     }
 
-    /// The chain's gauge drains a step; empty, the chain drops a tier.
+    /// Steps the chain's gauge loses a step while it drains: one, or
+    /// `CHAIN_LOW_DRAIN` with the ship below `QUICK_LINE`.
+    pub fn chain_drain(&self) -> u32 {
+        if self.ship.y > QUICK_LINE {
+            CHAIN_LOW_DRAIN
+        } else {
+            1
+        }
+    }
+
+    /// The chain's gauge drains a step ([`Field::chain_drain`]); empty,
+    /// the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
         if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
             self.engaged = true;
@@ -3043,7 +3154,7 @@ impl Field {
         if self.chain.links == 0 || !self.chain_drains() {
             return;
         }
-        self.chain.gauge = self.chain.gauge.saturating_sub(1);
+        self.chain.gauge = self.chain.gauge.saturating_sub(self.chain_drain());
         if self.chain.gauge == 0 {
             self.drop_tier(from);
         }
@@ -3089,6 +3200,7 @@ impl Field {
                 points: if first { points } else { 0 },
                 mul: if first { mul } else { 0 },
                 quick: false,
+                full: false,
             });
         }
         if let Some(full) = self.full_charge()
@@ -3118,7 +3230,8 @@ impl Field {
 
     /// What the fall of `boss`, worth `points`, pays on top: the time
     /// bonus, NO MISS (no ship lost this sector; double on a hard node or
-    /// a nest) and NO BOMB, by the run's sector number.
+    /// a nest) and NO BOMB, by the run's sector number, and the chain
+    /// held (none after a lost ship: its chain is broken).
     fn tally_for(&self, boss: &Boss, points: u32) -> Tally {
         let sector = self.run_sector();
         let left = BOSS_TIME_STEPS.saturating_sub(boss.sway);
@@ -3136,6 +3249,8 @@ impl Field {
                 0
             },
             chain: self.chain.links,
+            chain_mul: self.chain.mul(),
+            chain_bonus: self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul(),
             steps: boss.sway,
         }
     }
@@ -3473,12 +3588,35 @@ impl Field {
         self.enemies.retain(|e| !e.gone());
     }
 
+    /// The score at which the next ship comes ([`EXTRA_SHIP_FIRST`],
+    /// the gaps doubling).
+    pub fn next_ship_at(&self) -> u32 {
+        self.next_extra
+    }
+
+    /// A ship when the score reaches the next one's mark (one a step at
+    /// most), or `FULL_STOCK_POINTS` with a FULL pop over the ship when
+    /// the stock is full.
     fn check_extra_life(&mut self, from: usize) -> Event {
         if self.score < self.next_extra {
             return Event::Nothing;
         }
-        self.next_extra += EXTRA_LIFE_EVERY;
-        self.lives = (self.lives + 1).min(MAX_LIVES);
+        self.ships_earned += 1;
+        self.next_extra = self
+            .next_extra
+            .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(16));
+        if self.lives >= MAX_LIVES {
+            self.score += FULL_STOCK_POINTS;
+            self.pops.push(Pop {
+                x: self.ship.x,
+                y: self.ship.y,
+                steps: POP_STEPS * 2,
+                full: true,
+                ..Pop::default()
+            });
+        } else {
+            self.lives += 1;
+        }
         self.sound(Sound::ExtraLife, from);
         Event::ExtraLife
     }

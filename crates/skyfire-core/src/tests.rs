@@ -375,22 +375,71 @@ fn an_enemy_that_rams_the_ship_costs_a_life_and_breaks() {
 }
 
 #[test]
-fn an_extra_ship_comes_every_so_many_points_up_to_the_cap() {
+fn each_extra_ship_costs_more_than_the_last() {
+    // 80 000, 240 000, 560 000, 1 200 000: each gap twice the last.
     let mut field = empty();
-    field.score = EXTRA_LIFE_EVERY - 1;
-    assert_eq!(field.step(NOTHING), Event::Nothing);
-    field.score = EXTRA_LIFE_EVERY;
-    assert_eq!(field.step(NOTHING), Event::ExtraLife);
-    assert_eq!(field.lives, START_LIVES + 1);
-    assert!(field.take_sounds().contains(&Sound::ExtraLife));
-    assert_eq!(field.step(NOTHING), Event::Nothing, "once per threshold");
-    field.score = 2 * EXTRA_LIFE_EVERY;
-    field.step(NOTHING);
-    assert_eq!(field.lives, START_LIVES + 2);
-    field.lives = MAX_LIVES;
-    field.score = 3 * EXTRA_LIFE_EVERY;
+    for (n, at) in [80_000, 240_000, 560_000, 1_200_000]
+        .into_iter()
+        .enumerate()
+    {
+        field.lives = START_LIVES;
+        assert_eq!(field.next_ship_at(), at, "ship {}", n + 1);
+        field.score = at - 1;
+        assert_eq!(field.step(NOTHING), Event::Nothing);
+        field.score = at;
+        assert_eq!(field.step(NOTHING), Event::ExtraLife);
+        assert_eq!(field.lives, START_LIVES + 1);
+        assert!(field.take_sounds().contains(&Sound::ExtraLife));
+        assert_eq!(field.step(NOTHING), Event::Nothing, "once per threshold");
+        assert_eq!(field.ships_earned, n as u32 + 1);
+    }
+    // The nth ship at 80 000 (2^n - 1).
+    assert_eq!(field.next_ship_at(), 80_000 * 31);
+}
+
+#[test]
+fn the_stock_holds_four_ships_at_most() {
+    assert_eq!(MAX_LIVES, 4);
+    let mut field = empty();
+    field.lives = MAX_LIVES - 1;
+    field.score = field.next_ship_at();
     field.step(NOTHING);
     assert_eq!(field.lives, MAX_LIVES);
+    field.score = field.next_ship_at();
+    field.step(NOTHING);
+    assert_eq!(field.lives, MAX_LIVES);
+}
+
+#[test]
+fn a_ship_earned_on_a_full_stock_pays_points() {
+    let mut field = empty();
+    field.lives = MAX_LIVES;
+    let at = field.next_ship_at();
+    field.score = at;
+    field.take_sounds();
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, MAX_LIVES);
+    assert_eq!(field.score, at + FULL_STOCK_POINTS);
+    assert!(field.take_sounds().contains(&Sound::ExtraLife));
+    // A FULL pop over the ship, scoring nothing as a kill.
+    let pop = field.pops.last().unwrap();
+    assert!(pop.full && pop.points == 0, "{pop:?}");
+    // The schedule moved on all the same.
+    assert!(field.next_ship_at() > at);
+}
+
+#[test]
+fn a_big_score_jump_grants_one_ship_a_step() {
+    // A victory bonus passes two thresholds: two ships, on two steps.
+    let mut field = empty();
+    field.lives = 1;
+    field.score = 300_000;
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, 2);
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    assert_eq!(field.lives, 3);
+    assert_eq!(field.step(NOTHING), Event::Nothing);
+    assert_eq!(field.next_ship_at(), 560_000);
 }
 
 #[test]
@@ -1292,16 +1341,22 @@ fn every_seed_can_be_dodged() {
                 "seed {seed} stage {stage}: {most}"
             );
         }
-        // Lap 5 with every twist on (lap 3's dodge above already meets
-        // lap 2's bosses and blocks).
-        for stage in [3, 6] {
-            let (hits, most) = dodge_twists(seed, stage);
-            assert_eq!(hits, 0, "seed {seed} stage {stage} lap 5");
-            assert!(
-                most <= BULLETS_READABLE,
-                "seed {seed} stage {stage}: {most}"
-            );
+        // Laps 4 and 5 with every twist on, firing (lap 3's dodge above
+        // already meets lap 2's bosses and blocks).
+        for lap in [FUSE_LAP, FUSE_LAP + 1] {
+            for stage in [3, 6] {
+                let (hits, most) = dodge_twists(seed, lap, stage);
+                assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
+                assert!(
+                    most <= BULLETS_READABLE,
+                    "seed {seed} stage {stage} lap {lap}: {most}"
+                );
+            }
         }
+        // Lap 2 at the top, firing: revenge fire on every air enemy.
+        let (hits, most) = dodge_lap_two_firing(seed);
+        assert_eq!(hits, 0, "seed {seed} lap 2");
+        assert!(most <= BULLETS_READABLE, "seed {seed} lap 2: {most}");
     }
 }
 
@@ -2822,6 +2877,7 @@ fn lap_two_at_max(seed: u64) -> Field {
 
 #[test]
 fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
+    // (Firing, with revenge fire: `lap_two_revenge_fire_can_be_dodged`.)
     for seed in [1, 2] {
         // Each boss's third attack, through two of its turns.
         for kind in BossKind::ALL {
@@ -2865,6 +2921,48 @@ fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
             }
         }
     }
+}
+
+/// Lap 2 sector 7 at the top danger (heat 1), its waves then its boss,
+/// dodged with the gun firing so revenge fire flies: the hits, the most
+/// bullets at once and the revenge bullets fired.
+fn dodge_lap_two_firing(seed: u64) -> (u32, usize) {
+    let (hits, most, _) = lap_two_firing(seed);
+    (hits, most)
+}
+
+fn lap_two_firing(seed: u64) -> (u32, usize, usize) {
+    let mut field = lap_two_at_max(seed);
+    assert!(field.lap >= REVENGE_LAP);
+    let (mut hits, mut most, mut revenge) = (0, 0, 0);
+    let mut play = |field: &mut Field| {
+        let flying = field.bullets.iter().filter(|b| b.revenge).count();
+        hits += dodge_firing(field, 1);
+        let now = field.bullets.iter().filter(|b| b.revenge).count();
+        revenge += now.saturating_sub(flying);
+        most = most.max(field.bullets.len());
+    };
+    while field.leg == Leg::Waves {
+        play(&mut field);
+    }
+    field.start_boss();
+    field.boss.as_mut().unwrap().hp = u32::MAX;
+    for _ in 0..150 + 3 * ATTACK_STEPS {
+        play(&mut field);
+    }
+    (hits, most, revenge)
+}
+
+#[test]
+fn lap_two_revenge_fire_can_be_dodged() {
+    let mut revenge = 0;
+    for seed in [1, 2] {
+        let (hits, most, fired) = lap_two_firing(seed);
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+        revenge += fired;
+    }
+    assert!(revenge >= 10, "{revenge} revenge bullets");
 }
 
 #[test]
@@ -3774,7 +3872,7 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
     assert_eq!(field.chain.links, CHAIN_TIERS[0]);
     assert_eq!(field.chain.gauge, CHAIN_STEPS);
     assert_eq!(count(&field.take_sounds(), Sound::ChainUp(2)), 1);
-    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 4)] {
+    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 5)] {
         field.chain.links = links - 1;
         assert_eq!(kill_dart(&mut field), mul * Kind::Dart.points());
         assert!(field.take_sounds().contains(&Sound::ChainUp(mul)));
@@ -3783,11 +3881,13 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
 }
 
 /// A field in sector 1's waves with nothing coming in (the script held
-/// back), the ship out of reach, a chain of `links` with a full gauge.
+/// back), the ship out of reach on the QUICK line (where the gauge
+/// drains one a step), a chain of `links` with a full gauge.
 fn chained(links: u32) -> Field {
     let mut field = Field::new(4);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
+    field.ship.y = QUICK_LINE;
     field.chain.links = links;
     field.chain.best = links;
     field.chain.gauge = CHAIN_STEPS;
@@ -3839,6 +3939,7 @@ fn the_gauge_drains_in_a_lull_between_waves() {
     // A boss fight drains too, once the boss has come down.
     let mut field = boss_at_height(BossKind::Core, 1);
     field.ship.invulnerable = u32::MAX;
+    field.ship.y = QUICK_LINE;
     field.chain.links = 5;
     field.chain.gauge = CHAIN_STEPS;
     run(&mut field, NOTHING, 20);
@@ -3847,6 +3948,36 @@ fn the_gauge_drains_in_a_lull_between_waves() {
     field.chain.gauge = CHAIN_STEPS;
     field.step(NOTHING);
     assert_eq!(field.chain.gauge, CHAIN_STEPS, "not while it comes down");
+}
+
+#[test]
+fn below_the_quick_line_the_gauge_drains_twice_as_fast() {
+    let mut field = chained(5);
+    engage(&mut field);
+    field.ship.y = QUICK_LINE + 1.0;
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * CHAIN_LOW_DRAIN);
+    // The low window is under a typical wave gap (40 to 90 steps).
+    let window = CHAIN_STEPS.div_ceil(CHAIN_LOW_DRAIN);
+    assert!(window < 40, "{window}");
+    // It still empties to exactly one tier's drop.
+    field.chain.links = CHAIN_TIERS[1] + 2;
+    field.chain.gauge = CHAIN_STEPS;
+    hold(&mut field, window);
+    assert_eq!(field.chain.links, CHAIN_TIERS[0]);
+    assert_eq!(field.chain.gauge, CHAIN_DROP_GAUGE);
+}
+
+#[test]
+fn above_the_quick_line_the_gauge_drains_as_before() {
+    // On the line counts as above (the comparison is `>`).
+    for y in [QUICK_LINE, PLAYER_TOP] {
+        let mut field = chained(5);
+        engage(&mut field);
+        field.ship.y = y;
+        hold(&mut field, 10);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - 10, "y {y}");
+    }
 }
 
 #[test]
@@ -3891,7 +4022,7 @@ fn an_empty_gauge_drops_one_tier_and_refills_the_drop_gauge() {
         );
         assert_eq!(field.chain.best, links, "the best stays");
     }
-    // x4 falls step by step, each drop a second chance.
+    // x5 falls step by step, each drop a second chance.
     let mut field = chained(CHAIN_TIERS[2]);
     engage(&mut field);
     let mut muls = vec![field.chain.mul()];
@@ -3901,7 +4032,7 @@ fn an_empty_gauge_drops_one_tier_and_refills_the_drop_gauge() {
             muls.push(field.chain.mul());
         }
     }
-    assert_eq!(muls, [4, 3, 2, 1]);
+    assert_eq!(muls, [5, 3, 2, 1]);
 }
 
 #[test]
@@ -3976,12 +4107,12 @@ fn hitting_the_boss_keeps_the_gauge_full() {
     field.chain.links = 3;
     field.chain.gauge = CHAIN_STEPS;
     let x = field.boss.unwrap().x;
-    field.ship.x = x;
+    (field.ship.x, field.ship.y) = (x, QUICK_LINE);
     let mut lowest = CHAIN_STEPS;
     for _ in 0..3 * CHAIN_STEPS {
         let x = field.boss.unwrap().x;
         field.step(Held {
-            target: Some((x, SHIP_START.1)),
+            target: Some((x, QUICK_LINE)),
             ..FIRE
         });
         lowest = lowest.min(field.chain.gauge);
@@ -3996,16 +4127,44 @@ fn hitting_the_boss_keeps_the_gauge_full() {
 }
 
 #[test]
-fn the_multiplier_caps_at_x4() {
+fn the_top_tier_pays_five() {
     let chain = |links| Chain {
         links,
         ..Chain::default()
     };
-    assert_eq!(chain(0).mul(), 1);
-    assert_eq!(chain(CHAIN_TIERS[0] - 1).mul(), 1);
-    assert_eq!(chain(CHAIN_TIERS[0]).mul(), 2);
-    assert_eq!(chain(CHAIN_TIERS[2]).mul(), CHAIN_MAX_MUL);
-    assert_eq!(chain(u32::MAX).mul(), CHAIN_MAX_MUL);
+    for (links, tier, mul) in [
+        (0, 0, 1),
+        (CHAIN_TIERS[0] - 1, 0, 1),
+        (CHAIN_TIERS[0], 1, 2),
+        (CHAIN_TIERS[1], 2, 3),
+        (CHAIN_TIERS[2] - 1, 2, 3),
+        (CHAIN_TIERS[2], 3, 5),
+        (u32::MAX, 3, 5),
+    ] {
+        assert_eq!(
+            (chain(links).tier(), chain(links).mul()),
+            (tier, mul),
+            "{links}"
+        );
+    }
+    // A kill at the top tier scores five times, and sounds the tier.
+    let mut field = empty();
+    field.take_sounds();
+    field.chain.links = CHAIN_TIERS[2] - 1;
+    assert_eq!(kill_dart(&mut field), 5 * Kind::Dart.points());
+    assert_eq!(count(&field.take_sounds(), Sound::ChainUp(5)), 1);
+}
+
+#[test]
+fn a_drop_from_the_top_tier_lands_on_the_third_tiers_floor() {
+    let mut field = chained(CHAIN_TIERS[2] + 7);
+    engage(&mut field);
+    field.chain.gauge = 1;
+    field.take_sounds();
+    hold(&mut field, 1);
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+    assert_eq!((field.chain.tier(), field.chain.mul()), (2, 3));
+    assert_eq!(count(&field.take_sounds(), Sound::ChainDrop(3)), 1);
 }
 
 #[test]
@@ -4039,14 +4198,14 @@ fn minion_kills_never_refill_the_gauge() {
 }
 
 #[test]
-fn a_kill_younger_than_quick_age_scores_double() {
+fn a_kill_younger_than_quick_age_scores_triple() {
     let mut field = empty();
     field.ship.y = QUICK_LINE;
     let mut young = parked(Kind::Gunship, 60.0, 40.0);
     young.age = QUICK_AGE - 1;
     field.enemies.push(young);
     assert!(field.damage(0, u32::MAX, 0));
-    assert_eq!(field.score, QUICK_MUL * Kind::Gunship.points());
+    assert_eq!(field.score, 3 * Kind::Gunship.points());
     let pop = field.pops.last().unwrap();
     assert!(pop.quick && pop.points == field.score);
 }
@@ -4238,9 +4397,10 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
     }
     field.take_item(Item::Lance);
     assert_eq!(field.power(), 12);
-    assert_eq!(field.gear(), GEAR_MAX);
-    assert_eq!(field.difficulty(), field.base() + GEAR_MAX as u32);
+    assert_eq!(field.gear(), GEAR_MAX_BY_LAP[0]);
+    assert_eq!(field.difficulty(), field.base() + GEAR_MAX_BY_LAP[0] as u32);
     field.lap = 5;
+    field.stage = 3;
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;
     assert_eq!(field.base(), DANGER_MAX);
@@ -4322,10 +4482,12 @@ fn revenge_from(lap: u32, at: (f32, f32)) -> usize {
 }
 
 #[test]
-fn revenge_fire_starts_on_lap_three() {
+fn revenge_fire_starts_on_lap_two() {
+    // With the MK II bosses.
+    assert_eq!(REVENGE_LAP, SECOND_FORM_LAP);
     let far = (SHIP_START.0, 60.0);
     assert_eq!(revenge_from(1, far), 0);
-    assert_eq!(revenge_from(2, far), 0);
+    assert_eq!(revenge_from(2, far), 1);
     assert_eq!(revenge_from(REVENGE_LAP, far), 1);
     assert_eq!(revenge_from(REVENGE_LAP + 3, far), 1);
     // Aimed at the ship, at the danger's bullet speed.
@@ -4360,6 +4522,137 @@ fn revenge_fire_starts_on_lap_three() {
     assert!(field.bullets.is_empty());
 }
 
+/// Every enemy lap 1 sector `stage` (a plain fight) of `seed` sends,
+/// with its spite flag: the scripted waves spawned in turn.
+fn lap_one_enemies(seed: u64, stage: u32) -> Vec<Enemy> {
+    let mut field = Field::new(seed);
+    field.node = Node::Normal;
+    field.start_stage(stage);
+    for cue in field.script.clone() {
+        field.spawn_led(cue.wave, cue.drop, cue.elite);
+    }
+    let pending = field.pending.iter().map(|(_, e)| *e);
+    field.enemies.iter().copied().chain(pending).collect()
+}
+
+#[test]
+fn no_spite_enemy_before_sector_four() {
+    for seed in 1..=50 {
+        for stage in 1..=3 {
+            let enemies = lap_one_enemies(seed, stage);
+            assert!(
+                enemies.iter().all(|e| !e.spite),
+                "seed {seed} sector {stage}"
+            );
+        }
+    }
+    // Nor from lap 2 (every flier fires back there), nor on the ground,
+    // a freighter or a minion.
+    let mut field = Field::new(3);
+    field.lap = REVENGE_LAP;
+    field.start_stage(8);
+    for cue in field.script.clone() {
+        field.spawn_led(cue.wave, cue.drop, cue.elite);
+    }
+    assert!(field.enemies.iter().all(|e| !e.spite));
+    for stage in [4, 5, 6, 8] {
+        for seed in 1..=50 {
+            for enemy in lap_one_enemies(seed, stage) {
+                if enemy.spite {
+                    assert!(!enemy.kind.on_ground() && enemy.kind != Kind::Freighter);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn spite_enemies_follow_the_shares() {
+    for stage in 1..=RUN_STAGES {
+        let (mut spite, mut fliers) = (0, 0);
+        for seed in 1..=200 {
+            for enemy in lap_one_enemies(seed, stage) {
+                let flier = !enemy.kind.on_ground() && enemy.kind != Kind::Freighter;
+                fliers += usize::from(flier);
+                spite += usize::from(enemy.spite);
+            }
+        }
+        let share = spite as f32 / fliers.max(1) as f32;
+        let want = SPITE_SHARES[stage as usize - 1];
+        assert!(
+            (share - want).abs() <= 0.05,
+            "sector {stage}: {share} for {want}"
+        );
+    }
+}
+
+#[test]
+fn a_spite_enemy_killed_point_blank_fires_nothing() {
+    let mut field = empty();
+    let (x, y) = field.ship.pos();
+    let mut dart = parked(Kind::Dart, x, y - SAFE_FIRE_DISTANCE + 1.0);
+    dart.spite = true;
+    field.enemies.push(dart);
+    assert!(field.damage(0, u32::MAX, 0));
+    assert!(field.bullets.is_empty());
+}
+
+#[test]
+fn a_spite_enemy_shot_from_afar_fires_one_aimed_bullet() {
+    let mut field = empty();
+    assert!(field.lap < REVENGE_LAP);
+    let (x, _) = field.ship.pos();
+    let mut dart = parked(Kind::Dart, x, 60.0);
+    dart.spite = true;
+    field.enemies.push(dart);
+    // A plain dart beside it fires nothing on lap 1.
+    field.enemies.push(parked(Kind::Dart, x + 40.0, 60.0));
+    assert!(field.damage(1, u32::MAX, 0));
+    assert!(field.bullets.is_empty());
+    assert!(field.damage(0, u32::MAX, 0));
+    assert_eq!(field.bullets.len(), 1);
+    let bullet = field.bullets[0];
+    assert!(bullet.revenge);
+    assert!(
+        bullet.vx.abs() < 0.01 && bullet.vy > 0.0,
+        "aimed down at the ship"
+    );
+    let speed = bullet.vx.hypot(bullet.vy);
+    assert!(speed <= REVENGE_SPEED_MAX + 0.01);
+}
+
+#[test]
+fn every_lap_one_sector_with_spite_can_be_dodged() {
+    // Lap 1's final at the top danger (heat 3, the surge full), with
+    // the most spite enemies of the lap: the firing oracle takes no hit.
+    let most = SPITE_SHARES.iter().copied().fold(0.0, f32::max);
+    assert!(SPITE_SHARES[RUN_STAGES as usize - 1] >= 0.4 && most <= 0.5);
+    let mut spite_fired = 0;
+    for seed in [1, 2, 3] {
+        let mut field = Field::with(
+            seed,
+            Setup {
+                heat: HEAT_LEVELS,
+                ..Setup::default()
+            },
+        );
+        field.start_stage(RUN_STAGES);
+        field.sector_combat = SURGE_STEPS as u32;
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        let (mut hits, mut most) = (0, 0);
+        while field.leg == Leg::Waves {
+            let flying = field.bullets.iter().filter(|b| b.revenge).count();
+            hits += dodge_firing(&mut field, 1);
+            let now = field.bullets.iter().filter(|b| b.revenge).count();
+            spite_fired += now.saturating_sub(flying);
+            most = most.max(field.bullets.len());
+        }
+        assert_eq!(hits, 0, "seed {seed}");
+        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+    }
+    assert!(spite_fired >= 5, "{spite_fired} spite bullets");
+}
+
 #[test]
 fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
     let ship = SHIP_START;
@@ -4391,7 +4684,7 @@ fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
 }
 
 #[test]
-fn elite_tide_raises_promotion_from_lap_four() {
+fn the_tide_on_lap_three() {
     // Plain waves at the sector's base danger (no ramp): no promotion
     // before the tide, about `TIDE_ELITE_CHANCE` of them in it.
     let led = |lap: u32| {
@@ -4409,6 +4702,7 @@ fn elite_tide_raises_promotion_from_lap_four() {
         }
         led as f32 / waves as f32
     };
+    assert_eq!(TIDE_LAP, 3);
     assert_eq!(led(TIDE_LAP - 1), 0.0);
     let tide = led(TIDE_LAP);
     assert!((0.3..=0.5).contains(&tide), "{tide}");
@@ -4423,21 +4717,24 @@ fn elite_tide_raises_promotion_from_lap_four() {
 }
 
 #[test]
-fn the_boss_clock_shortens_from_lap_five_to_its_floor() {
+fn the_fuse_on_lap_four() {
     let timeout = |lap: u32| {
         let mut field = Field::new(1);
         field.lap = lap;
         field.boss_timeout()
     };
-    for lap in 1..FUSE_LAP {
+    for lap in 1..=3 {
         assert_eq!(timeout(lap), BOSS_TIMEOUT);
     }
+    assert_eq!(timeout(4), BOSS_TIMEOUT - FUSE_STEP);
+    assert_eq!(timeout(5), FUSE_FLOOR);
     assert_eq!(timeout(FUSE_LAP), BOSS_TIMEOUT - FUSE_STEP);
     assert_eq!(timeout(FUSE_LAP + 1), FUSE_FLOOR);
     assert_eq!(timeout(FUSE_LAP + 9), FUSE_FLOOR);
-    // The toughest boss still falls to the plain gun in time.
-    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
-    assert!(worst * FIRE_COOLDOWN < FUSE_FLOOR, "{worst} hits");
+    // The toughest boss under the fuse falls to the plain gun with a
+    // fifth of the clock to spare (by the gun's rate alone).
+    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + FUSE_GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
+    assert!(5 * worst * FIRE_COOLDOWN < 4 * FUSE_FLOOR, "{worst} hits");
     // In play: a lap 5 boss escapes at the shorter clock.
     let mut field = boss_after(Node::Normal, 2, 0);
     field.lap = FUSE_LAP;
@@ -4448,11 +4745,12 @@ fn the_boss_clock_shortens_from_lap_five_to_its_floor() {
     assert!(field.boss.unwrap().leaving);
 }
 
-/// A field on lap `FUSE_LAP` (every twist on) at sector `stage`, whose
-/// base is `DANGER_MAX`, the surge full.
-fn every_twist(seed: u64, stage: u32) -> Field {
+/// A field on lap `lap`, at least `FUSE_LAP` (every twist on), at sector
+/// `stage`, whose base is `DANGER_MAX`, the surge full.
+fn every_twist(seed: u64, lap: u32, stage: u32) -> Field {
+    assert!(lap >= FUSE_LAP);
     let mut field = Field::new(seed);
-    field.lap = FUSE_LAP;
+    field.lap = lap;
     field.start_stage(stage);
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
@@ -4461,8 +4759,8 @@ fn every_twist(seed: u64, stage: u32) -> Field {
 
 /// [`dodge_at_max`] with every twist on and the gun firing: the hits
 /// in the waves and the boss's turns, and the most bullets at once.
-fn dodge_twists(seed: u64, stage: u32) -> (u32, usize) {
-    let mut field = every_twist(seed, stage);
+fn dodge_twists(seed: u64, lap: u32, stage: u32) -> (u32, usize) {
+    let mut field = every_twist(seed, lap, stage);
     let (mut hits, mut most) = (0, 0);
     while field.leg == Leg::Waves {
         hits += dodge_firing(&mut field, REPLAN);
@@ -4480,14 +4778,19 @@ fn dodge_twists(seed: u64, stage: u32) -> (u32, usize) {
 #[test]
 fn every_lap_twist_is_dodgeable_at_danger_max() {
     let mut revenge = 0;
-    for seed in [1, 2] {
-        // Sector 3 is base 10 on lap 5; its waves bring revenge fire and
-        // the tide's elites, its boss the short fuse.
-        let (hits, most) = dodge_twists(seed, 3);
-        assert_eq!(hits, 0, "seed {seed}");
-        assert!(most <= BULLETS_READABLE, "seed {seed}: {most}");
+    for (seed, lap) in [
+        (1, FUSE_LAP),
+        (2, FUSE_LAP),
+        (1, FUSE_LAP + 1),
+        (2, FUSE_LAP + 1),
+    ] {
+        // Sector 3 is base 10 from lap 4; its waves bring revenge fire
+        // and the tide's elites, its boss the short fuse.
+        let (hits, most) = dodge_twists(seed, lap, 3);
+        assert_eq!(hits, 0, "seed {seed} lap {lap}");
+        assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
         // Revenge bullets did fly (counted as they appear).
-        let mut field = every_twist(seed, 3);
+        let mut field = every_twist(seed, lap, 3);
         let mut flying = 0;
         for _ in 0..900 {
             dodge_firing(&mut field, 1);
@@ -4496,7 +4799,7 @@ fn every_lap_twist_is_dodgeable_at_danger_max() {
             flying = now;
         }
     }
-    assert!(revenge >= 10, "{revenge}");
+    assert!(revenge >= 20, "{revenge}");
 }
 
 // The danger.
@@ -4693,7 +4996,7 @@ fn each_sector_starts_a_base_higher_and_resets_the_surge() {
     assert_eq!(field.base_for(4, Node::Nest), 4);
     field.lap = 2;
     field.heat = 1;
-    assert_eq!(field.base_for(1, Node::Normal), LAP_STEP + 1);
+    assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[1] + 1);
     field.lap = 5;
     assert_eq!(field.base_for(8, Node::Final), DANGER_MAX);
 }
@@ -4730,6 +5033,80 @@ fn a_raging_boss_fires_one_danger_level_harder() {
     };
     assert_eq!(fan((1, 2)), fan_count(2));
     assert_eq!(fan((1, 4)), fan_count(2 + RAGE_BONUS));
+}
+
+#[test]
+fn the_gear_ceiling_rises_from_lap_two() {
+    // A ship at power 12 (greedy's median at lap 2 sector 3).
+    let geared = |lap: u32| {
+        let mut field = held_in_waves();
+        field.lap = lap;
+        field.start_stage(1);
+        field.ship.level = MAX_LEVEL;
+        for item in [
+            Item::FusionCell,
+            Item::CoolantLoop,
+            Item::HeavySlugs,
+            Item::NeedleRounds,
+            Item::WingPods,
+            Item::EscortDrone,
+            Item::Afterburner,
+            Item::ArcEmitter,
+        ] {
+            field.take_item(item);
+        }
+        field.take_item(Item::Lance);
+        assert_eq!(field.power(), 12);
+        field
+    };
+    let lap1 = geared(1);
+    assert_eq!(lap1.gear(), GEAR_MAX_BY_LAP[0]);
+    let lap2 = geared(2);
+    assert_eq!(lap2.gear(), GEAR_MAX_BY_LAP[1]);
+    assert!(lap2.gear() > lap1.gear());
+    // Lap 2 sector 1 (base 6) with a lap of combat behind it (the run's
+    // ramp at 1.1) reaches the top at once; lap 1's ceiling stops at 9.
+    let mut lap2 = lap2;
+    lap2.combat = 20_000;
+    assert_eq!(lap2.base(), LAP_BASE[1]);
+    assert_eq!(lap2.difficulty(), DANGER_MAX);
+    lap2.lap = 1;
+    lap2.stage = 7;
+    assert_eq!(lap2.difficulty(), MAX_DIFFICULTY + 3);
+    assert_eq!(geared(6).gear(), GEAR_MAX_BY_LAP[1]);
+}
+
+#[test]
+fn a_strong_ship_meets_elites_at_the_cap() {
+    // Base 10 with power 12: the danger is capped, but the gear over it
+    // still brings elites (within the sector's cap and the chance cap).
+    let mut promoted = 0;
+    for id in 1..=1000 {
+        // Lap 2 sector 5 (before the tide).
+        let mut field = Field::new(11);
+        field.lap = 2;
+        field.start_stage(5);
+        field.script.clear();
+        assert_eq!(field.base(), DANGER_MAX);
+        field.ship.level = MAX_LEVEL;
+        for item in [
+            Item::FusionCell,
+            Item::CoolantLoop,
+            Item::HeavySlugs,
+            Item::NeedleRounds,
+            Item::WingPods,
+            Item::EscortDrone,
+            Item::Afterburner,
+            Item::ArcEmitter,
+        ] {
+            field.take_item(item);
+        }
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        field.next_id = id;
+        promoted += usize::from(field.promotion().is_some());
+    }
+    let share = promoted as f32 / 1000.0;
+    assert!((0.15..=0.25).contains(&share), "{share}");
 }
 
 #[test]
@@ -4793,6 +5170,60 @@ fn down(field: &mut Field) -> Tally {
     let tally = field.tally.unwrap();
     assert_eq!(field.score - score, tally.boss + tally.bonus());
     tally
+}
+
+#[test]
+fn a_boss_fall_pays_the_chain_held_times_its_multiplier() {
+    // 29 links, and the fall adds the boss's 5: 34 at x3.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = 29;
+    field.chain.gauge = CHAIN_STEPS;
+    let tally = down(&mut field);
+    assert_eq!(tally.chain, 29 + CHAIN_BOSS_LINKS);
+    assert_eq!(tally.chain_mul, 3);
+    assert_eq!(tally.chain_bonus, 34 * CHAIN_TALLY_POINTS * 3);
+    assert!(tally.bonus() >= tally.chain_bonus);
+    // The top tier pays five times its links.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = CHAIN_TIERS[2];
+    field.chain.gauge = CHAIN_STEPS;
+    let links = CHAIN_TIERS[2] + CHAIN_BOSS_LINKS;
+    assert_eq!(down(&mut field).chain_bonus, links * CHAIN_TALLY_POINTS * 5);
+    // No chain, no bonus; the final pays it too.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    assert_eq!(
+        down(&mut field).chain_bonus,
+        CHAIN_BOSS_LINKS * CHAIN_TALLY_POINTS
+    );
+    let mut field = boss_after(Node::Final, RUN_STAGES, 0);
+    field.chain.links = 10;
+    field.chain.gauge = CHAIN_STEPS;
+    assert_eq!(down(&mut field).chain_bonus, 15 * CHAIN_TALLY_POINTS * 2);
+}
+
+#[test]
+fn a_lost_ship_leaves_no_chain_bonus() {
+    // The ship is lost with a long chain and a shot in flight; the shot
+    // downs the boss while the next ship waits (round two's O1 case):
+    // the chain is broken, the tally pays nothing for it.
+    let mut field = boss_after(Node::Normal, 2, 0);
+    field.chain.links = 30;
+    field.chain.gauge = CHAIN_STEPS;
+    field.ship.invulnerable = 0;
+    field.boss.as_mut().unwrap().hp = 1;
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, BOSS_Y + 40.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    while field.boss.is_some() {
+        field.step(NOTHING);
+    }
+    let tally = field.tally.unwrap();
+    assert!(
+        !field.ship.in_play(),
+        "the boss fell while the ship was out"
+    );
+    assert_eq!((tally.chain, tally.chain_bonus), (0, 0));
 }
 
 #[test]
@@ -5065,21 +5496,63 @@ fn to_next_lap(field: &mut Field) {
 }
 
 #[test]
-fn winning_the_final_starts_lap_two_with_base_three() {
+fn lap_two_sector_one_starts_at_lap_one_finals_base() {
     let mut field = won_lap(4, 3);
+    let last = field.base_for(RUN_STAGES, Node::Final);
+    assert_eq!(last, MAX_DIFFICULTY);
     to_next_lap(&mut field);
     assert_eq!((field.lap, field.stage, field.node), (2, 1, Node::Normal));
     assert_eq!(field.run_sector(), RUN_STAGES + 1);
-    assert_eq!((field.base(), field.difficulty()), (LAP_STEP, LAP_STEP));
+    assert_eq!(field.base(), last);
+    assert_eq!(field.base(), LAP_BASE[1]);
     assert_eq!(field.leg, Leg::Waves);
     assert!(!field.script.is_empty());
-    // Its final is the hardest there is.
-    assert_eq!(
-        field.base_for(RUN_STAGES, Node::Final),
-        MAX_DIFFICULTY + LAP_STEP
-    );
-    field.lap = 3;
-    assert_eq!(field.base_for(1, Node::Normal), 2 * LAP_STEP);
+    // Lap 2 climbs a level a sector to the top; lap 3 on starts at 9.
+    let bases: Vec<u32> = (1..=RUN_STAGES)
+        .map(|s| field.base_for(s, Node::Normal))
+        .collect();
+    assert_eq!(bases, [6, 7, 8, 9, 10, 10, 10, 10]);
+    for lap in 3..=6 {
+        field.lap = lap;
+        assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[2]);
+        assert_eq!(field.base_for(2, Node::Normal), DANGER_MAX);
+    }
+}
+
+#[test]
+fn lap_bases_never_fall_from_one_lap_to_the_next() {
+    // Every sector's base on a lap is at least its base on the lap
+    // before; a lap starts within a level of the last lap's final.
+    for heat in 0..=HEAT_LEVELS {
+        let mut field = Field::with(
+            6,
+            Setup {
+                unlocks: Unlocks::ALL,
+                heat,
+            },
+        );
+        for lap in 1..=6 {
+            field.lap = lap;
+            let now: Vec<u32> = (1..=RUN_STAGES)
+                .map(|s| field.base_for(s, Node::Normal))
+                .collect();
+            let last = field.base_for(RUN_STAGES, Node::Final);
+            field.lap = lap + 1;
+            for stage in 1..=RUN_STAGES {
+                let next = field.base_for(stage, Node::Normal);
+                assert!(
+                    next >= now[stage as usize - 1],
+                    "heat {heat} lap {lap} sector {stage}"
+                );
+            }
+            let first = field.base_for(1, Node::Normal);
+            assert!(
+                first + 1 >= last,
+                "heat {heat}: lap {} opens at {first} after {last}",
+                lap + 1
+            );
+        }
+    }
 }
 
 #[test]
@@ -5178,7 +5651,7 @@ fn heat_raises_every_sector_base() {
             );
         }
     }
-    // The top heat's lap 1 starts where lap 2 starts.
+    // The top heat's lap 1 starts half way to where lap 2 starts.
     let mut lap2 = Field::new(6);
     lap2.lap = 2;
     let hot = Field::with(
@@ -5188,7 +5661,7 @@ fn heat_raises_every_sector_base() {
             heat: HEAT_LEVELS,
         },
     );
-    assert_eq!(hot.base(), lap2.base_for(1, Node::Normal));
+    assert_eq!(2 * hot.base(), lap2.base_for(1, Node::Normal));
     // The script follows the base.
     assert_ne!(hot.script, Field::new(6).script);
 }
@@ -5208,6 +5681,20 @@ fn greedy_bot_survives_the_first_sectors() {
         assert!(lost <= 1, "seed {seed} lost {lost}");
         assert_eq!(run.danger.first().map(|d| d.1), Some(0));
     }
+}
+
+#[test]
+fn the_probe_bot_never_waits_on_an_unarmed_pod() {
+    // Greedy seed 5 swaps its active in lap 1 sector 3's salvage: the
+    // old one lies in a pod under the ship, unarmed until the ship moves
+    // away. The bot goes for an armed pod and leaves the sector.
+    let run = bots::bot_run_for(5, bots::Bot::Greedy, 3, 30_000);
+    assert!(
+        run.longest_salvage <= 3_000,
+        "waited {} steps in a salvage",
+        run.longest_salvage
+    );
+    assert!(run.sector > 3 || run.first_loss.is_some(), "{}", run.sector);
 }
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
@@ -5243,12 +5730,12 @@ fn probe_metrics() {
             .collect()
     });
     println!(
-        "bot,seed,steps,first_loss,sector,laps,won,win_score,score,kills,quick,kill_points,x2_points,x3_points,best_chain,drops,breaks,extra_lives (kills to breaks: lap 1)"
+        "bot,seed,steps,first_loss,sector,laps,won,win_score,score,kills,quick,kill_points,x2_points,x3_points,best_chain,drops,breaks,extra_lives,x4_points,lap2_step,lap3_step (kills to breaks and x4: lap 1)"
     );
     for (bot, runs) in &all {
         for (seed, r) in runs {
             println!(
-                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.steps,
                 r.first_loss.unwrap_or(0),
                 r.sector,
@@ -5264,7 +5751,10 @@ fn probe_metrics() {
                 r.lap1.best_chain,
                 r.lap1.drops,
                 r.lap1.breaks,
-                r.extra_lives
+                r.extra_lives,
+                r.lap1.points_x4,
+                r.lap_starts.get(1).copied().unwrap_or(0),
+                r.lap_starts.get(2).copied().unwrap_or(0)
             );
         }
     }
@@ -5299,11 +5789,12 @@ fn probe_metrics() {
             let mut drops: Vec<u32> = runs.iter().map(|(_, r)| get(r).drops).collect();
             let mut breaks: Vec<u32> = runs.iter().map(|(_, r)| get(r).breaks).collect();
             println!(
-                "{bot:?} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
+                "{bot:?} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
                 total(&|k| k.kills),
                 total(&|k| k.quick) as f32 / total(&|k| k.kills).max(1) as f32,
                 total(&|k| k.points_x2) as f32 / kp,
                 total(&|k| k.points_x3) as f32 / kp,
+                total(&|k| k.points_x4) as f32 / kp,
                 median(&mut best),
                 chain(25),
                 chain(60),
@@ -5357,6 +5848,119 @@ fn probe_metrics() {
             line += &format!(" {name}:{:.2}({steps})", per_min(hits, steps));
         }
         println!("{line}");
+        let mut line = format!("{bot:?} hits/min by lap 2 sector:");
+        for sector in lap..2 * lap {
+            let (hits, steps) = hits_in(sector..sector + 1);
+            line += &format!(" {}:{:.2}({steps})", sector - lap + 1, per_min(hits, steps));
+        }
+        println!("{line}");
+        // T9: each lap 1 fight sector (4 to 8, the dock 7 aside) at
+        // least 90 percent of the fight sector before, and 8 at least 3.
+        let rate = |sector: usize| {
+            let (hits, steps) = hits_in(sector - 1..sector);
+            per_min(hits, steps)
+        };
+        let fights = [3, 4, 5, 6, 8];
+        let mut line = format!("{bot:?} T9 check:");
+        for pair in fights.windows(2) {
+            let (a, b) = (rate(pair[0]), rate(pair[1]));
+            let ok = b >= 0.9 * a;
+            line += &format!(
+                " {}/{}={:.2}{}",
+                pair[1],
+                pair[0],
+                b / a.max(1e-6),
+                if ok { "" } else { "!" }
+            );
+        }
+        let ok = rate(8) >= rate(3);
+        line += &format!(
+            " 8/3={:.2}{}",
+            rate(8) / rate(3).max(1e-6),
+            if ok { "" } else { "!" }
+        );
+        println!("{line}");
+        // Run lengths: at the cap, winners' (minutes), laps reached.
+        let capped = runs
+            .iter()
+            .filter(|(_, r)| r.steps >= bots::RUN_CAP)
+            .count();
+        let mut lengths: Vec<u32> = runs
+            .iter()
+            .filter(|(_, r)| r.won)
+            .map(|(_, r)| r.steps)
+            .collect();
+        lengths.sort_unstable();
+        let minutes = |steps: u32| steps as f32 / bots::MINUTE;
+        let (low, mid, high) = (
+            lengths.first().copied().unwrap_or(0),
+            median(&mut lengths.clone()),
+            lengths.last().copied().unwrap_or(0),
+        );
+        let mut laps = [0; 8];
+        for (_, r) in runs {
+            laps[(r.laps as usize).clamp(1, laps.len()) - 1] += 1;
+        }
+        let lap_start = |lap: usize| {
+            let mut v: Vec<u32> = runs
+                .iter()
+                .filter_map(|(_, r)| r.lap_starts.get(lap - 1).copied())
+                .collect();
+            let reached = v.len();
+            (minutes(median(&mut v)), reached)
+        };
+        let ((lap2, at2), (lap3, at3)) = (lap_start(2), lap_start(3));
+        println!(
+            "{bot:?} runs at the cap {capped}/{n}; winners' run minutes min {:.1} median {:.1} max {:.1}; runs ending in lap 1..8 {laps:?}; lap 2 starts at {lap2:.1} min ({at2} runs), lap 3 at {lap3:.1} min ({at3} runs)",
+            minutes(low),
+            minutes(mid),
+            minutes(high),
+        );
+        // Ships by lap, summed over the runs: earned, lost.
+        let mut ships = [(0, 0); 6];
+        for (_, r) in runs {
+            for (lap, &(earned, lost)) in r.lap_ships.iter().enumerate() {
+                let slot = &mut ships[lap.min(ships.len() - 1)];
+                slot.0 += earned;
+                slot.1 += lost;
+            }
+        }
+        println!("{bot:?} ships earned/lost by lap 1..5, 6+: {ships:?}");
+        let mut scores: Vec<u32> = runs
+            .iter()
+            .filter_map(|(_, r)| r.lap_scores.get(1).copied())
+            .collect();
+        let mut scores3: Vec<u32> = runs
+            .iter()
+            .filter_map(|(_, r)| r.lap_scores.get(2).copied())
+            .collect();
+        println!(
+            "{bot:?} median score at lap 2 start {}, lap 3 start {}",
+            median(&mut scores),
+            median(&mut scores3)
+        );
+        // Lap 1's score by source, summed over the runs.
+        let sum = |f: &dyn Fn(&RunStats) -> u32| runs.iter().map(|(_, r)| f(r)).sum::<u32>() as f32;
+        let all = sum(&|r| r.lap1_score).max(1.0);
+        let parts = [
+            // (Kill points count each boss's blast too: take it out.)
+            (
+                "kills",
+                sum(&|r| r.lap1.points) - sum(&|r| r.sources.bosses),
+            ),
+            ("bosses", sum(&|r| r.sources.bosses)),
+            ("time", sum(&|r| r.sources.boss_time)),
+            ("no miss", sum(&|r| r.sources.no_miss)),
+            ("no bomb", sum(&|r| r.sources.no_bomb)),
+            ("chain", sum(&|r| r.sources.chain)),
+            ("victory", sum(&|r| r.sources.victory)),
+        ];
+        let other = all - parts.iter().map(|p| p.1).sum::<f32>();
+        let mut line = format!("{bot:?} lap 1 score by source:");
+        for (name, part) in parts.iter().chain([("other", other)].iter()) {
+            line += &format!(" {name} {:.3}", part / all);
+        }
+        println!("{line}");
         let mut line = format!("{bot:?} median power at sector start:");
         for sector in 0..lap + 4 {
             let mut v: Vec<u32> = runs
@@ -5375,6 +5979,27 @@ fn probe_metrics() {
             let laps = &run.danger[..run.danger.len().min(16)];
             println!("greedy danger (seed {seed}): sector, start, boss, end: {laps:?}");
         }
+        // T13: the danger at each lap 2 sector's start, and lap 1 sector
+        // 8's end, medians over the lap 1 winners.
+        let mut line =
+            format!("{bot:?} winners' danger at lap 1 sector 8 end, then lap 2 sector starts:");
+        let mut ends: Vec<u32> = runs
+            .iter()
+            .filter(|(_, r)| r.won)
+            .filter_map(|(_, r)| r.danger.iter().find(|d| d.0 == RUN_STAGES).map(|d| d.3))
+            .collect();
+        line += &format!(" {}", median(&mut ends));
+        for sector in RUN_STAGES + 1..=2 * RUN_STAGES {
+            let mut v: Vec<u32> = runs
+                .iter()
+                .filter(|(_, r)| r.won)
+                .filter_map(|(_, r)| r.danger.iter().find(|d| d.0 == sector).map(|d| d.1))
+                .collect();
+            if !v.is_empty() {
+                line += &format!(" {}:{}({})", sector - RUN_STAGES, median(&mut v), v.len());
+            }
+        }
+        println!("{line}");
     }
     let (_, greedy_min, greedy_win) = summary[0];
     let (_, safe_min, safe_win) = summary[1];
