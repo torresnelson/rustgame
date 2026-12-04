@@ -1341,9 +1341,9 @@ fn every_seed_can_be_dodged() {
                 "seed {seed} stage {stage}: {most}"
             );
         }
-        // Laps 4 and 5 with every twist on, firing (lap 3's dodge above
+        // Laps 4 to 8 with every twist on, firing (lap 3's dodge above
         // already meets lap 2's bosses and blocks).
-        for lap in [FUSE_LAP, FUSE_LAP + 1] {
+        for lap in FUSE_LAP..=8 {
             for stage in [3, 6] {
                 let (hits, most) = dodge_twists(seed, lap, stage);
                 assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
@@ -4891,6 +4891,29 @@ fn every_lap_twist_is_dodgeable_at_danger_max() {
         }
     }
     assert!(revenge >= 20, "{revenge}");
+}
+
+#[test]
+fn late_laps_can_be_dodged_at_danger_max() {
+    // Laps 6 to 8, every late rule at its most: the firing oracle takes
+    // no hit, the field stays readable, and revenge flies.
+    let mut revenge = 0;
+    for lap in 6..=8 {
+        for seed in [1, 2] {
+            let (hits, most) = dodge_twists(seed, lap, 3);
+            assert_eq!(hits, 0, "seed {seed} lap {lap}");
+            assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
+        }
+        let mut field = every_twist(1, lap, 3);
+        let mut flying = 0;
+        for _ in 0..900 {
+            dodge_firing(&mut field, 1);
+            let now = field.bullets.iter().filter(|b| b.revenge).count();
+            revenge += now.saturating_sub(flying);
+            flying = now;
+        }
+    }
+    assert!(revenge >= 10, "{revenge}");
 }
 
 // The danger.
