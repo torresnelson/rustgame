@@ -1,0 +1,335 @@
+//! Each player is one bevy audio source that mixes its stems, loops by
+//! index and reads its stem gains from atomics, smoothing them per
+//! sample; sinks never need seeking, and the stems never drift.
+//!
+//! A source holds every tempo variant of its track. The game writes the
+//! variant it wants to an atomic; on the first sample of a bar line whose
+//! variant differs, the source jumps to the same bar line of the wanted
+//! one and cross-fades the two over [`TEMPO_FADE_SECONDS`], then writes
+//! the variant it plays back, so the state follows the sound.
+use std::num::NonZero;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+
+use bevy::audio::{
+    AddAudioSource, AudioPlayer, ChannelCount, Decodable, PlaybackSettings, SampleRate, Source,
+};
+use bevy::prelude::*;
+
+use super::{Music, TEMPO_FADE_SECONDS};
+
+/// A variant's stems and its samples per bar, shared with the audio
+/// thread without copying.
+#[derive(Clone, Debug)]
+pub(super) struct Tune {
+    stems: Arc<[Arc<[f32]>]>,
+    bar: usize,
+}
+
+impl Tune {
+    /// Takes `stems` (freeing each as it is moved).
+    pub(super) fn new(stems: Vec<Vec<f32>>, bar: usize) -> Self {
+        Self {
+            stems: stems.into_iter().map(Arc::from).collect(),
+            bar,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.stems.first().map_or(0, |s| s.len())
+    }
+
+    /// The stems at `position` mixed with `gains`.
+    fn mix(&self, position: usize, gains: &[f32]) -> f32 {
+        self.stems
+            .iter()
+            .zip(gains)
+            .map(|(stem, gain)| stem.get(position).map_or(0.0, |s| s * gain))
+            .sum()
+    }
+}
+
+/// A track's variants, slowest first.
+type Tunes = Arc<[Tune]>;
+
+/// Shared between the game and the audio thread.
+#[derive(Debug)]
+pub(super) struct Control {
+    /// Each stem's target gain, as `f32` bits.
+    gains: Vec<AtomicU32>,
+    running: AtomicBool,
+    /// The variant the game wants, taken at the next bar line.
+    tempo: AtomicU8,
+    /// The variant the source plays.
+    playing: AtomicU8,
+}
+
+impl Control {
+    pub(super) fn new(gains: &[f32], running: bool, variant: usize, wanted: usize) -> Self {
+        Self {
+            gains: gains.iter().map(|g| AtomicU32::new(g.to_bits())).collect(),
+            running: AtomicBool::new(running),
+            tempo: AtomicU8::new(index(wanted)),
+            playing: AtomicU8::new(index(variant)),
+        }
+    }
+
+    pub(super) fn set(&self, gains: &[f32], running: bool, wanted: usize) {
+        for (atomic, gain) in self.gains.iter().zip(gains) {
+            atomic.store(gain.to_bits(), Ordering::Relaxed);
+        }
+        self.running.store(running, Ordering::Relaxed);
+        self.tempo.store(index(wanted), Ordering::Relaxed);
+    }
+
+    /// The variant the source plays.
+    pub(super) fn playing(&self) -> usize {
+        usize::from(self.playing.load(Ordering::Relaxed))
+    }
+}
+
+/// A variant index for an atomic (a track has at most 255 variants).
+fn index(variant: usize) -> u8 {
+    u8::try_from(variant).unwrap_or(u8::MAX)
+}
+
+/// A player's samples and controls, as a bevy audio asset.
+#[derive(Asset, TypePath, Clone, Debug)]
+pub struct MusicSource {
+    tunes: Tunes,
+    looping: bool,
+    start: usize,
+    variant: usize,
+    control: Arc<Control>,
+}
+
+impl MusicSource {
+    pub(super) fn new(
+        tunes: Tunes,
+        looping: bool,
+        (variant, start): (usize, usize),
+        control: Arc<Control>,
+    ) -> Self {
+        Self {
+            tunes,
+            looping,
+            start,
+            variant,
+            control,
+        }
+    }
+}
+
+impl Decodable for MusicSource {
+    type Decoder = MusicDecoder;
+
+    fn decoder(&self) -> MusicDecoder {
+        let stems = self.tunes.first().map_or(0, |t| t.stems.len());
+        MusicDecoder {
+            source: self.clone(),
+            variant: self.variant,
+            position: self.start,
+            gains: vec![0.0; stems],
+            targets: vec![0.0; stems],
+            tick: 0,
+            fade: None,
+        }
+    }
+}
+
+/// The variant left at a tempo switch, still read while it fades out.
+#[derive(Debug)]
+struct Fade {
+    variant: usize,
+    position: usize,
+    /// Samples of the fade left.
+    left: usize,
+}
+
+pub struct MusicDecoder {
+    source: MusicSource,
+    variant: usize,
+    position: usize,
+    gains: Vec<f32>,
+    targets: Vec<f32>,
+    tick: u32,
+    fade: Option<Fade>,
+}
+
+/// Samples between reads of the gains.
+const READ_EVERY: u32 = 32;
+/// Gain change per sample: a full swing in about 5 ms.
+const SMOOTH: f32 = 1.0 / 110.0;
+
+/// Samples of the cross-fade at a tempo switch.
+pub(super) fn fade_samples() -> usize {
+    (TEMPO_FADE_SECONDS * sfx::SAMPLE_RATE as f32).round() as usize
+}
+
+impl MusicDecoder {
+    /// On a bar line, moves to the same bar line of the wanted variant if
+    /// it differs, starting a cross-fade from the one left.
+    fn switch_on_bar_line(&mut self) {
+        let tunes = &self.source.tunes;
+        let bar = tunes[self.variant].bar;
+        if tunes.len() < 2 || bar == 0 || !self.position.is_multiple_of(bar) {
+            return;
+        }
+        let control = &self.source.control;
+        let wanted = usize::from(control.tempo.load(Ordering::Relaxed));
+        if wanted == self.variant || wanted >= tunes.len() {
+            return;
+        }
+        self.fade = Some(Fade {
+            variant: self.variant,
+            position: self.position,
+            left: fade_samples(),
+        });
+        self.position = self.position / bar * tunes[wanted].bar;
+        self.variant = wanted;
+        control.playing.store(index(wanted), Ordering::Relaxed);
+    }
+
+    /// The variant being left, mixed for the next sample of its fade.
+    fn fading(&mut self) -> Option<(f32, f32)> {
+        let fade = self.fade.as_mut()?;
+        let tune = &self.source.tunes[fade.variant];
+        if fade.position >= tune.len() {
+            fade.position = 0;
+        }
+        let weight = fade.left as f32 / fade_samples().max(1) as f32;
+        let sample = tune.mix(fade.position, &self.gains);
+        fade.position += 1;
+        fade.left -= 1;
+        if fade.left == 0 {
+            self.fade = None;
+        }
+        Some((sample, weight))
+    }
+}
+
+impl Iterator for MusicDecoder {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let control = &self.source.control;
+        if self.tick == 0 {
+            for (target, gain) in self.targets.iter_mut().zip(&control.gains) {
+                *target = f32::from_bits(gain.load(Ordering::Relaxed));
+            }
+        }
+        self.tick = (self.tick + 1) % READ_EVERY;
+        if !control.running.load(Ordering::Relaxed) {
+            // Held: silent, keeping the place (and any tempo switch).
+            self.gains.iter_mut().for_each(|g| *g = 0.0);
+            return Some(0.0);
+        }
+        let len = self.source.tunes[self.variant].len();
+        if self.position >= len {
+            if !self.source.looping || len == 0 {
+                return None;
+            }
+            self.position = 0;
+        }
+        self.switch_on_bar_line();
+        for (gain, target) in self.gains.iter_mut().zip(&self.targets) {
+            *gain += (*target - *gain).clamp(-SMOOTH, SMOOTH);
+        }
+        let mut sample = self.source.tunes[self.variant].mix(self.position, &self.gains);
+        if let Some((old, weight)) = self.fading() {
+            sample = sample * (1.0 - weight) + old * weight;
+        }
+        self.position += 1;
+        Some(sample)
+    }
+}
+
+impl Source for MusicDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        NonZero::<u16>::MIN
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        NonZero::new(sfx::SAMPLE_RATE).expect("a sample rate")
+    }
+
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        None
+    }
+}
+
+/// A player's entity and controls.
+#[derive(Component)]
+pub struct MusicPlayer {
+    id: u64,
+    control: Arc<Control>,
+}
+
+pub fn setup(app: &mut App) {
+    app.add_audio_source::<MusicSource>();
+}
+
+pub fn play(
+    mut commands: Commands,
+    music: Option<ResMut<Music>>,
+    time: Res<Time<Real>>,
+    mut sources: ResMut<Assets<MusicSource>>,
+    mut tracks: Local<Vec<Tunes>>,
+    playing: Query<(Entity, &MusicPlayer)>,
+) {
+    let Some(mut music) = music else { return };
+    let taken = music.take_samples();
+    if !taken.is_empty() {
+        *tracks = taken
+            .into_iter()
+            .enumerate()
+            .map(|(track, variants)| {
+                let bars = music.bars(track);
+                variants
+                    .into_iter()
+                    .zip(bars)
+                    .map(|(stems, bar)| Tune::new(stems, bar))
+                    .collect()
+            })
+            .collect();
+    }
+    music.advance(time.delta_secs());
+    for (entity, player) in &playing {
+        if music.players().iter().any(|p| p.id == player.id) {
+            // A source that switched tempo on its bar line lands the
+            // state's pending step there too.
+            music.heard(player.id, player.control.playing());
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    for player in music.players() {
+        let gains = music.gains(player);
+        let running = music.running(player);
+        let wanted = player.pending_variant.unwrap_or(player.variant);
+        match playing.iter().find(|(_, p)| p.id == player.id) {
+            Some((_, p)) => p.control.set(&gains, running, wanted),
+            None => {
+                let control = Arc::new(Control::new(&gains, running, player.variant, wanted));
+                let source = sources.add(MusicSource::new(
+                    tracks[player.track].clone(),
+                    music.looping(player.track),
+                    (player.variant, player.position()),
+                    control.clone(),
+                ));
+                commands.spawn((
+                    AudioPlayer(source),
+                    PlaybackSettings::ONCE,
+                    MusicPlayer {
+                        id: player.id,
+                        control,
+                    },
+                ));
+            }
+        }
+    }
+}

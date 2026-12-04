@@ -13,7 +13,7 @@
 
 use bevy::prelude::*;
 
-pub use crate::music::{DUCK_GAIN, Music, Track, music_plugin};
+pub use crate::music::{DUCK_GAIN, Music, TEMPO_FADE_SECONDS, Track, Variant, music_plugin};
 
 /// The page's `AudioContext`, made on the first tap or key press.
 pub const WEB_AUDIO_CONTEXT: &str = "gameAudio";

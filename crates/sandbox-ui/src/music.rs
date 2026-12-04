@@ -3,30 +3,45 @@
 //! sample-exactly and cost almost nothing per frame.
 //!
 //! A game inserts [`Music`] with its [`Track`]s and, every frame, says
-//! which loop it wants and at what level ([`Music::want`]), plays jingles
-//! ([`Music::jingle`]), ducks the music under loud effects
-//! ([`Music::duck`]), holds it while paused ([`Music::set_paused`]) and
-//! mutes it with the effects ([`Music::muted`]). [`music_plugin`] (added
-//! by `sandbox_ui::audio::plugin`) runs it.
+//! how fast the loop should go ([`Music::set_tempo`]), which loop it wants
+//! and at what level ([`Music::want`]), plays jingles ([`Music::jingle`]),
+//! ducks the music under loud effects ([`Music::duck`]), holds it while
+//! paused ([`Music::set_paused`]) and mutes it with the effects
+//! ([`Music::muted`]). [`music_plugin`] (added by
+//! `sandbox_ui::audio::plugin`) runs it.
+//!
+//! A track may be rendered at several tempos ([`Track::tempos`]), each a
+//! [`Variant`] with the same bars. A new tempo lands on the next bar line
+//! at the same bar index and beat, so the music speeds up or slows down
+//! without losing its place; a bar line at zero switches without a
+//! click, and a [`TEMPO_FADE_SECONDS`] cross-fade covers one that is not.
 //!
 //! [`Music`] is pure state that the tests drive: the players sounding,
-//! where each is in its track and how loud each stem is. Each frame the
-//! platform advances it by the time its audio clock moved and makes the
-//! real players match:
+//! where each is in its track, at which tempo, and how loud each stem is.
+//! Each frame the platform advances it by the time its audio clock moved
+//! and makes the real players match:
 //!
 //! - desktop: one bevy audio source per player that mixes its stems
 //!   itself, looping by index (gapless, the stems locked together), with
-//!   the stem gains handed over through atomics and smoothed per sample;
-//! - browser: one looping `AudioBufferSourceNode` per stem, each through
-//!   its own `GainNode`, all started at the same `when` on the page's
-//!   `AudioContext` clock so they stay sample-locked; that clock also
-//!   times the music, so it stops with the context when the page is
-//!   hidden, and nothing plays before the first tap makes the context.
+//!   the stem gains and the wanted tempo handed over through atomics; the
+//!   source switches tempo itself at the exact sample of a bar line and
+//!   reports the variant back;
+//! - browser: one looping `AudioBufferSourceNode` per stem, each through a
+//!   fade `GainNode` and its stem's `GainNode`, all started at the same
+//!   `when` on the page's `AudioContext` clock so they stay sample-locked;
+//!   a tempo switch starts the new variant's nodes on that clock at the
+//!   bar line, a fifth of a second ahead. That clock also times the music,
+//!   so it stops with the context when the page is hidden, and nothing
+//!   plays before the first tap makes the context.
 
 use bevy::prelude::*;
 
 /// The loop's gain while ducked under a loud effect.
 pub const DUCK_GAIN: f32 = 0.5;
+/// Seconds of the cross-fade when the tempo switches on a bar line. A bar
+/// line where every stem is at zero needs none; this covers one that is
+/// not (110 samples at `sfx::SAMPLE_RATE`).
+pub const TEMPO_FADE_SECONDS: f32 = 0.005;
 /// Seconds for a gain to fall all the way (mute, duck, pause, a jingle).
 const FALL_SECONDS: f32 = 0.025;
 /// Seconds for a gain to rise all the way back (after a duck, a jingle,
@@ -38,36 +53,34 @@ const LEVEL_SECONDS: f32 = 0.05;
 const SWITCH_SECONDS: f32 = 0.15;
 /// Seconds for a loop to fade to silence when no song is wanted.
 const STOP_SECONDS: f32 = 0.5;
+/// Seconds before a bar line that the browser schedules a tempo switch on
+/// the audio clock: more than a few frames, so a slow frame still makes
+/// it, and less than any bar.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+const SWITCH_LOOKAHEAD: f64 = 0.2;
+/// Seconds before a bar line under which the browser no longer schedules
+/// a switch (the nodes could not start in time); the state's switch then
+/// restarts the loop in its new tempo instead.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+const SWITCH_MARGIN: f64 = 0.02;
 
-/// A rendered song: stems of equal length played together.
+/// One tempo of a song: its stems and bar.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Track {
-    pub name: &'static str,
+pub struct Variant {
+    /// The game's label for this tempo (Skyfire: its step).
+    pub tempo: u8,
     /// Mono samples at `sfx::SAMPLE_RATE`, all the same length.
     pub stems: Vec<Vec<f32>>,
-    /// Bit `i` of `levels[l - 1]` turns stem `i` on at level `l`
-    /// (one entry, `0b1`, for a one-stem song).
-    pub levels: Vec<u8>,
-    /// Samples per bar: level changes land on bar lines.
+    /// Samples per bar: level and tempo changes land on bar lines.
     pub bar: usize,
-    /// A loop, or a jingle played once.
-    pub looping: bool,
 }
 
-impl Track {
-    /// Renders `song` into a track with its stems and bar.
-    pub fn new(
-        name: &'static str,
-        song: &sfx::music::Song,
-        levels: Vec<u8>,
-        looping: bool,
-    ) -> Self {
+impl Variant {
+    fn render(tempo: u8, song: &sfx::music::Song) -> Self {
         Self {
-            name,
+            tempo,
             stems: sfx::music::render_stems(song),
-            levels,
             bar: song.bar(),
-            looping,
         }
     }
 
@@ -76,16 +89,191 @@ impl Track {
     }
 }
 
+/// A rendered song at one tempo or several.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub name: &'static str,
+    /// Ascending by `tempo`; every variant has the same number of bars
+    /// and of stems.
+    pub variants: Vec<Variant>,
+    /// Bit `i` of `levels[l - 1]` turns stem `i` on at level `l`
+    /// (one entry, `0b1`, for a one-stem song).
+    pub levels: Vec<u8>,
+    /// A loop, or a jingle played once.
+    pub looping: bool,
+}
+
+impl Track {
+    /// Renders `song` into a track of one variant, tempo 0.
+    pub fn new(
+        name: &'static str,
+        song: &sfx::music::Song,
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        Self {
+            name,
+            variants: vec![Variant::render(0, song)],
+            levels,
+            looping,
+        }
+    }
+
+    /// Renders one variant per `(tempo, song)`: the same music at several
+    /// tempos, switched on bar lines by [`Music::set_tempo`].
+    ///
+    /// # Panics
+    ///
+    /// If `songs` is empty, its tempos do not rise, or the songs differ
+    /// in stems or in bars (a variant must be whole bars, the same number
+    /// as the others).
+    pub fn tempos(
+        name: &'static str,
+        songs: &[(u8, sfx::music::Song)],
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        let track = Self {
+            name,
+            variants: songs
+                .iter()
+                .map(|(tempo, song)| Variant::render(*tempo, song))
+                .collect(),
+            levels,
+            looping,
+        };
+        track.check();
+        track
+    }
+
+    /// Asserts what [`Track::tempos`] promises.
+    fn check(&self) {
+        let name = self.name;
+        let first = self.variants.first();
+        let first = first.unwrap_or_else(|| panic!("{name:?} has no tempo"));
+        assert!(
+            self.variants.len() <= usize::from(u8::MAX),
+            "{name:?} has too many tempos"
+        );
+        let bars = |v: &Variant| v.len() / v.bar.max(1);
+        for pair in self.variants.windows(2) {
+            assert!(
+                pair[0].tempo < pair[1].tempo,
+                "the tempos of {name:?} do not rise"
+            );
+        }
+        for variant in &self.variants {
+            assert_eq!(
+                variant.stems.len(),
+                first.stems.len(),
+                "the tempos of {name:?} differ in stems"
+            );
+            if self.variants.len() > 1 {
+                assert!(
+                    variant.bar > 0 && variant.len().is_multiple_of(variant.bar),
+                    "tempo {} of {name:?} is not whole bars",
+                    variant.tempo
+                );
+            }
+            assert_eq!(
+                bars(variant),
+                bars(first),
+                "the tempos of {name:?} differ in bars"
+            );
+        }
+    }
+}
+
+impl std::ops::Deref for Track {
+    type Target = Variant;
+
+    /// The slowest variant, the only one of most tracks, so code that
+    /// reads a one-tempo track's `stems` and `bar` keeps working.
+    fn deref(&self) -> &Variant {
+        &self.variants[0]
+    }
+}
+
+/// A variant's shape without its samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Span {
+    tempo: u8,
+    /// Samples.
+    len: usize,
+    /// Samples per bar.
+    bar: usize,
+}
+
+impl Span {
+    /// Whole bars (at least one).
+    fn bars(self) -> usize {
+        (self.len / self.bar).max(1)
+    }
+
+    /// The sample of bar line `line` (counted from the start, so the end
+    /// of the loop is its first bar line again).
+    fn line(self, line: usize) -> usize {
+        (line % self.bars()) * self.bar
+    }
+}
+
+/// `position` near bar line `line` of `from`, moved to the same bar line
+/// of `to`: the same bar at the other tempo. The distance from the line
+/// is time (both play at `sfx::SAMPLE_RATE`), so it is kept as it is:
+/// the platform plays the new variant from the line on.
+fn remap(position: f64, line: usize, from: Span, to: Span) -> f64 {
+    let past = position - (line * from.bar) as f64;
+    let moved = to.line(line) as f64 + past;
+    if to.len > 0 {
+        moved.rem_euclid(to.len as f64)
+    } else {
+        moved
+    }
+}
+
+/// A tempo switch scheduled ahead on the browser's audio clock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Switch {
+    /// Seconds on the audio clock: the next bar line.
+    pub(crate) at: f64,
+    /// Seconds into the new variant where its nodes start.
+    pub(crate) offset: f64,
+}
+
+/// The switch to the next bar line, for a loop `position` samples into
+/// `from` at audio time `now`, if it is time to schedule it: the line is
+/// at most [`SWITCH_LOOKAHEAD`] away and more than [`SWITCH_MARGIN`].
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(crate) fn plan_switch(now: f64, position: f64, from: Span, to: Span) -> Option<Switch> {
+    let line = (position / from.bar as f64).floor() as usize + 1;
+    let rate = f64::from(sfx::SAMPLE_RATE);
+    let ahead = ((line * from.bar) as f64 - position) / rate;
+    (ahead > SWITCH_MARGIN && ahead <= SWITCH_LOOKAHEAD).then(|| Switch {
+        at: now + ahead,
+        offset: to.line(line) as f64 / rate,
+    })
+}
+
 /// What a track is to the player: its shape without its samples (which
 /// go to the platform).
 #[derive(Clone, Debug)]
 struct Shape {
     name: &'static str,
-    len: usize,
     stems: usize,
     levels: Vec<u8>,
-    bar: usize,
+    variants: Vec<Span>,
     looping: bool,
+}
+
+impl Shape {
+    /// The variant for `tempo`: the highest label at most `tempo`, else
+    /// the lowest.
+    fn pick(&self, tempo: u8) -> usize {
+        self.variants
+            .iter()
+            .rposition(|v| v.tempo <= tempo)
+            .unwrap_or(0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,8 +293,12 @@ pub(crate) struct Player {
     /// id and drops the ones whose id is gone.
     pub(crate) id: u64,
     pub(crate) track: usize,
+    /// The variant (tempo) playing.
+    pub(crate) variant: usize,
+    /// The variant to take at the next bar line.
+    pub(crate) pending_variant: Option<usize>,
     role: Role,
-    /// Samples into the track (a fraction: the clock is not a whole
+    /// Samples into the variant (a fraction: the clock is not a whole
     /// number of samples per frame).
     position: f64,
     /// The overall gain, smoothed.
@@ -120,9 +312,32 @@ pub(crate) struct Player {
 }
 
 impl Player {
-    /// Samples into the track.
+    /// Samples into the variant.
     pub(crate) fn position(&self) -> usize {
         self.position as usize
+    }
+
+    /// Samples into the variant, with the fraction.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    pub(crate) fn exact_position(&self) -> f64 {
+        self.position
+    }
+
+    /// Takes what is due at the bar line just reached: the pending level,
+    /// and the pending tempo with `position` (near bar line `line`)
+    /// moved to the same place in it.
+    fn land(&mut self, shape: &Shape, line: usize, position: f64) {
+        if let Some(mask) = self.pending.take() {
+            self.mask = mask;
+        }
+        self.position = match self.pending_variant.take() {
+            Some(variant) => {
+                let from = shape.variants[self.variant];
+                self.variant = variant;
+                remap(position, line, from, shape.variants[variant])
+            }
+            None => position,
+        };
     }
 }
 
@@ -135,11 +350,14 @@ pub struct Music {
     /// The music's master volume, 0 to 1.
     pub volume: f32,
     tracks: Vec<Shape>,
-    /// The samples, until the platform takes them.
-    samples: Vec<Vec<Vec<f32>>>,
+    /// The samples, per track, variant and stem, until the platform
+    /// takes them.
+    samples: Vec<Vec<Vec<Vec<f32>>>>,
     players: Vec<Player>,
     /// The loop asked for: (track, level).
     wanted: Option<(usize, u8)>,
+    /// The tempo asked for.
+    tempo: u8,
     paused: bool,
     /// Seconds of ducking left.
     duck: f32,
@@ -152,30 +370,44 @@ impl Music {
         let mut shapes = Vec::with_capacity(tracks.len());
         let mut samples = Vec::with_capacity(tracks.len());
         for track in tracks {
-            let len = track.len();
+            let stems = track.variants.first().map_or(0, |v| v.stems.len());
             debug_assert!(
-                track.stems.iter().all(|stem| stem.len() == len),
-                "the stems of {:?} differ in length",
+                track.variants.iter().all(|v| {
+                    let len = v.len();
+                    v.stems.len() == stems && v.stems.iter().all(|stem| stem.len() == len)
+                }),
+                "the stems of {:?} differ",
                 track.name
             );
-            debug_assert!(
-                track.stems.len() <= 8,
-                "{:?} has more than 8 stems",
-                track.name
-            );
+            debug_assert!(stems <= 8, "{:?} has more than 8 stems", track.name);
+            let mut variants: Vec<Span> = track
+                .variants
+                .iter()
+                .map(|v| Span {
+                    tempo: v.tempo,
+                    len: v.len(),
+                    bar: v.bar.max(1),
+                })
+                .collect();
+            if variants.is_empty() {
+                variants.push(Span {
+                    tempo: 0,
+                    len: 0,
+                    bar: 1,
+                });
+            }
             shapes.push(Shape {
                 name: track.name,
-                len,
-                stems: track.stems.len(),
+                stems,
                 levels: if track.levels.is_empty() {
                     vec![u8::MAX]
                 } else {
                     track.levels
                 },
-                bar: track.bar.max(1),
+                variants,
                 looping: track.looping,
             });
-            samples.push(track.stems);
+            samples.push(track.variants.into_iter().map(|v| v.stems).collect());
         }
         Self {
             muted: false,
@@ -184,6 +416,7 @@ impl Music {
             samples,
             players: Vec::new(),
             wanted: None,
+            tempo: 0,
             paused: false,
             duck: 0.0,
             next_id: 0,
@@ -207,6 +440,8 @@ impl Music {
         let mut player = Player {
             id: self.next_id,
             track,
+            variant: self.tracks[track].pick(self.tempo),
+            pending_variant: None,
             role,
             position: 0.0,
             gain: 0.0,
@@ -220,6 +455,35 @@ impl Music {
         // A new song starts crisply at its own first sample.
         player.gain = self.target(&player);
         self.players.push(player);
+    }
+
+    /// The tempo wanted for the loop: a variant is picked as the highest
+    /// label at most `tempo`, else the lowest. A playing loop takes it on
+    /// its next bar line at the same bar index; a new loop starts on it;
+    /// a one-variant track ignores it. Call every frame, before
+    /// [`Music::want`]: only a change acts.
+    pub fn set_tempo(&mut self, tempo: u8) {
+        self.tempo = tempo;
+        let tracks = &self.tracks;
+        let Some(player) = self.players.iter_mut().find(|p| p.role == Role::Loop) else {
+            return;
+        };
+        let variant = tracks[player.track].pick(tempo);
+        if player.position == 0.0 {
+            // Not started yet: at once.
+            player.variant = variant;
+            player.pending_variant = None;
+        } else {
+            player.pending_variant = (variant != player.variant).then_some(variant);
+        }
+    }
+
+    /// The label of the variant the loop plays now, if a loop plays.
+    pub fn tempo(&self) -> Option<u8> {
+        self.players
+            .iter()
+            .find(|p| p.role == Role::Loop)
+            .map(|p| self.tracks[p.track].variants[p.variant].tempo)
     }
 
     /// The loop to play and its level (clamped to the track's levels);
@@ -334,7 +598,8 @@ impl Music {
     }
 
     /// Moves the music on by `seconds` of the platform's audio clock:
-    /// positions, bar-line level changes, fades, the end of jingles.
+    /// positions, bar-line level and tempo changes, fades, the end of
+    /// jingles.
     pub(crate) fn advance(&mut self, seconds: f32) {
         let seconds = seconds.max(0.0);
         if self.muted {
@@ -350,20 +615,22 @@ impl Music {
         for (player, target) in self.players.iter_mut().zip(targets) {
             let shape = &self.tracks[player.track];
             if player.gain > 0.0 || target > 0.0 {
-                let before = player.position;
-                let after = before + samples;
-                let bar = shape.bar as f64;
-                if let Some(mask) = player.pending
-                    && (after / bar).floor() > (before / bar).floor()
+                let bar = shape.variants[player.variant].bar as f64;
+                let after = player.position + samples;
+                // The first bar line crossed this frame, if any: what is
+                // pending lands there, together.
+                let line = (player.position / bar).floor() + 1.0;
+                if after >= line * bar
+                    && (player.pending.is_some() || player.pending_variant.is_some())
                 {
-                    player.mask = mask;
-                    player.pending = None;
-                }
-                player.position = if shape.looping && shape.len > 0 {
-                    after % shape.len as f64
+                    player.land(shape, line as usize, after);
                 } else {
-                    after
-                };
+                    player.position = after;
+                }
+                let len = shape.variants[player.variant].len;
+                if shape.looping && len > 0 {
+                    player.position %= len as f64;
+                }
             }
             let rate = match player.role {
                 Role::Fading(rate) => rate,
@@ -383,15 +650,40 @@ impl Music {
         let tracks = &self.tracks;
         self.players.retain(|p| match p.role {
             Role::Fading(_) => p.gain > 0.0,
-            Role::Jingle => p.position < tracks[p.track].len as f64,
+            Role::Jingle => p.position < tracks[p.track].variants[p.variant].len as f64,
             Role::Loop => true,
         });
         self.duck = (self.duck - seconds).max(0.0);
     }
 
+    /// The platform switched player `id` to `variant` on a bar line of
+    /// its own clock (the desktop's source does, sample-exactly). If that
+    /// is the pending tempo the state has not reached yet, it lands now
+    /// at the nearest bar line, so [`Music::tempo`] tells what is heard.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn heard(&mut self, id: u64, variant: usize) {
+        let tracks = &self.tracks;
+        let Some(player) = self.players.iter_mut().find(|p| p.id == id) else {
+            return;
+        };
+        if player.pending_variant != Some(variant) {
+            return;
+        }
+        let shape = &tracks[player.track];
+        let bar = shape.variants[player.variant].bar as f64;
+        let line = (player.position / bar).round() as usize;
+        player.land(shape, line, player.position);
+    }
+
     /// The players to have, for the platform.
     pub(crate) fn players(&self) -> &[Player] {
         &self.players
+    }
+
+    /// The shape of `player`'s variant `variant`.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn span(&self, player: &Player, variant: usize) -> Span {
+        self.tracks[player.track].variants[variant]
     }
 
     /// The player is sounding (or fading); a held one keeps its place
@@ -406,15 +698,21 @@ impl Music {
         player.stems.iter().map(|g| g * volume).collect()
     }
 
-    /// The track's samples, handed to the platform once (then dropped
-    /// here, so they are not kept twice).
-    pub(crate) fn take_samples(&mut self) -> Vec<Vec<Vec<f32>>> {
+    /// The samples per track, variant and stem, handed to the platform
+    /// once (then dropped here, so they are not kept twice).
+    pub(crate) fn take_samples(&mut self) -> Vec<Vec<Vec<Vec<f32>>>> {
         std::mem::take(&mut self.samples)
     }
 
     /// The track is a loop.
     pub(crate) fn looping(&self, track: usize) -> bool {
         self.tracks[track].looping
+    }
+
+    /// Each variant's samples per bar, for the platform.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn bars(&self, track: usize) -> Vec<usize> {
+        self.tracks[track].variants.iter().map(|v| v.bar).collect()
     }
 
     /// Jingles due before the platform can play anything are dropped, as
@@ -458,374 +756,12 @@ pub fn music_plugin(app: &mut App) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod platform {
-    //! Each player is one bevy audio source that mixes its stems, loops
-    //! by index and reads its stem gains from atomics, smoothing them per
-    //! sample; sinks never need seeking, and the stems never drift.
-    use std::num::NonZero;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-    use bevy::audio::{
-        AddAudioSource, AudioPlayer, ChannelCount, Decodable, PlaybackSettings, SampleRate, Source,
-    };
-    use bevy::prelude::*;
-
-    use super::Music;
-
-    /// A track's stems, shared with the audio thread without copying.
-    type Stems = Arc<[Arc<[f32]>]>;
-
-    /// Shared between the game and the audio thread.
-    #[derive(Debug)]
-    struct Control {
-        /// Each stem's target gain, as `f32` bits.
-        gains: Vec<AtomicU32>,
-        running: AtomicBool,
-    }
-
-    /// A player's samples and controls, as a bevy audio asset.
-    #[derive(Asset, TypePath, Clone, Debug)]
-    pub struct MusicSource {
-        stems: Stems,
-        looping: bool,
-        start: usize,
-        control: Arc<Control>,
-    }
-
-    impl Decodable for MusicSource {
-        type Decoder = MusicDecoder;
-
-        fn decoder(&self) -> MusicDecoder {
-            MusicDecoder {
-                source: self.clone(),
-                position: self.start,
-                gains: vec![0.0; self.stems.len()],
-                targets: vec![0.0; self.stems.len()],
-                tick: 0,
-            }
-        }
-    }
-
-    pub struct MusicDecoder {
-        source: MusicSource,
-        position: usize,
-        gains: Vec<f32>,
-        targets: Vec<f32>,
-        tick: u32,
-    }
-
-    /// Samples between reads of the controls.
-    const READ_EVERY: u32 = 32;
-    /// Gain change per sample: a full swing in about 5 ms.
-    const SMOOTH: f32 = 1.0 / 110.0;
-
-    impl Iterator for MusicDecoder {
-        type Item = f32;
-
-        fn next(&mut self) -> Option<f32> {
-            let control = &self.source.control;
-            if self.tick == 0 {
-                for (target, gain) in self.targets.iter_mut().zip(&control.gains) {
-                    *target = f32::from_bits(gain.load(Ordering::Relaxed));
-                }
-            }
-            self.tick = (self.tick + 1) % READ_EVERY;
-            if !control.running.load(Ordering::Relaxed) {
-                // Held: silent, keeping the place.
-                self.gains.iter_mut().for_each(|g| *g = 0.0);
-                return Some(0.0);
-            }
-            let len = self.source.stems.first().map_or(0, |s| s.len());
-            if self.position >= len {
-                if !self.source.looping || len == 0 {
-                    return None;
-                }
-                self.position = 0;
-            }
-            let mut sample = 0.0;
-            for ((stem, gain), target) in self
-                .source
-                .stems
-                .iter()
-                .zip(&mut self.gains)
-                .zip(&self.targets)
-            {
-                *gain += (*target - *gain).clamp(-SMOOTH, SMOOTH);
-                sample += stem[self.position] * *gain;
-            }
-            self.position += 1;
-            Some(sample)
-        }
-    }
-
-    impl Source for MusicDecoder {
-        fn current_span_len(&self) -> Option<usize> {
-            None
-        }
-
-        fn channels(&self) -> ChannelCount {
-            NonZero::<u16>::MIN
-        }
-
-        fn sample_rate(&self) -> SampleRate {
-            NonZero::new(sfx::SAMPLE_RATE).expect("a sample rate")
-        }
-
-        fn total_duration(&self) -> Option<std::time::Duration> {
-            None
-        }
-    }
-
-    /// A player's entity and controls.
-    #[derive(Component)]
-    pub struct MusicPlayer {
-        id: u64,
-        control: Arc<Control>,
-    }
-
-    pub fn setup(app: &mut App) {
-        app.add_audio_source::<MusicSource>();
-    }
-
-    pub fn play(
-        mut commands: Commands,
-        music: Option<ResMut<Music>>,
-        time: Res<Time<Real>>,
-        mut sources: ResMut<Assets<MusicSource>>,
-        mut stems: Local<Vec<Stems>>,
-        playing: Query<(Entity, &MusicPlayer)>,
-    ) {
-        let Some(mut music) = music else { return };
-        let taken = music.take_samples();
-        if !taken.is_empty() {
-            *stems = taken
-                .into_iter()
-                .map(|track| track.into_iter().map(Arc::from).collect())
-                .collect();
-        }
-        music.advance(time.delta_secs());
-        for (entity, player) in &playing {
-            if !music.players().iter().any(|p| p.id == player.id) {
-                commands.entity(entity).despawn();
-            }
-        }
-        for player in music.players() {
-            let gains = music.gains(player);
-            let running = music.running(player);
-            let existing = playing.iter().find(|(_, p)| p.id == player.id);
-            let control = match existing {
-                Some((_, p)) => p.control.clone(),
-                None => {
-                    let control = Arc::new(Control {
-                        gains: gains.iter().map(|g| AtomicU32::new(g.to_bits())).collect(),
-                        running: AtomicBool::new(running),
-                    });
-                    let source = sources.add(MusicSource {
-                        stems: stems[player.track].clone(),
-                        looping: music.looping(player.track),
-                        start: player.position(),
-                        control: control.clone(),
-                    });
-                    commands.spawn((
-                        AudioPlayer(source),
-                        PlaybackSettings::ONCE,
-                        MusicPlayer {
-                            id: player.id,
-                            control: control.clone(),
-                        },
-                    ));
-                    control
-                }
-            };
-            for (atomic, gain) in control.gains.iter().zip(&gains) {
-                atomic.store(gain.to_bits(), Ordering::Relaxed);
-            }
-            control.running.store(running, Ordering::Relaxed);
-        }
-    }
-}
+#[path = "music/desktop.rs"]
+mod platform;
 
 #[cfg(target_arch = "wasm32")]
-mod platform {
-    //! One looping `AudioBufferSourceNode` per stem through its own
-    //! `GainNode`, all of a player started at the same `when`.
-    use std::cell::RefCell;
-
-    use bevy::prelude::*;
-    use wasm_bindgen::{JsCast, JsValue};
-    use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, GainNode};
-
-    use super::Music;
-    use crate::audio::WEB_AUDIO_CONTEXT;
-
-    /// Seconds for a gain node to follow a new value (a time constant).
-    const FOLLOW: f64 = 0.005;
-
-    struct Sounding {
-        id: u64,
-        /// The stems' nodes, while running.
-        nodes: Option<Vec<(AudioBufferSourceNode, GainNode)>>,
-        gains: Vec<f32>,
-    }
-
-    struct State {
-        context: AudioContext,
-        /// Per track, per stem.
-        buffers: Vec<Vec<AudioBuffer>>,
-        sounding: Vec<Sounding>,
-        /// The context's clock at the last frame.
-        clock: f64,
-    }
-
-    thread_local! {
-        // Web Audio objects are not `Send`; the browser runs the app on one
-        // thread.
-        static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
-    }
-
-    fn context() -> Option<AudioContext> {
-        let window = web_sys::window()?;
-        let context = js_sys::Reflect::get(&window, &WEB_AUDIO_CONTEXT.into()).ok()?;
-        context.dyn_into().ok()
-    }
-
-    fn buffer(context: &AudioContext, samples: &[f32]) -> Result<AudioBuffer, JsValue> {
-        let length = samples.len().max(1) as u32;
-        let buffer = context.create_buffer(1, length, sfx::SAMPLE_RATE as f32)?;
-        buffer.copy_to_channel(samples, 0)?;
-        Ok(buffer)
-    }
-
-    fn start(
-        context: &AudioContext,
-        buffers: &[AudioBuffer],
-        looping: bool,
-        position: usize,
-        gains: &[f32],
-    ) -> Result<Vec<(AudioBufferSourceNode, GainNode)>, JsValue> {
-        let when = context.current_time();
-        let offset = position as f64 / f64::from(sfx::SAMPLE_RATE);
-        let mut nodes = Vec::with_capacity(buffers.len());
-        for (buffer, &gain) in buffers.iter().zip(gains) {
-            let source = context.create_buffer_source()?;
-            source.set_buffer(Some(buffer));
-            source.set_loop(looping);
-            let node = context.create_gain()?;
-            node.gain().set_value(gain);
-            source.connect_with_audio_node(&node)?;
-            node.connect_with_audio_node(&context.destination())?;
-            nodes.push((source, node));
-        }
-        // Started together after they are all made: one `when` keeps the
-        // stems sample-locked.
-        for (source, _) in &nodes {
-            source.start_with_when_and_grain_offset(when, offset)?;
-        }
-        Ok(nodes)
-    }
-
-    fn stop(nodes: Vec<(AudioBufferSourceNode, GainNode)>) {
-        for (source, node) in nodes {
-            #[allow(deprecated)]
-            let _ = source.stop();
-            let _ = node.disconnect();
-        }
-    }
-
-    pub fn setup(_app: &mut App) {}
-
-    pub fn play(music: Option<ResMut<Music>>) {
-        let Some(mut music) = music else { return };
-        STATE.with_borrow_mut(|state| {
-            if state.is_none() {
-                // No context before the first tap or key press: the music
-                // waits (and its jingles are dropped, as the effects are).
-                let Some(context) = context() else {
-                    music.drop_jingles();
-                    return;
-                };
-                let buffers: Result<Vec<Vec<AudioBuffer>>, JsValue> = music
-                    .take_samples()
-                    .iter()
-                    .map(|track| track.iter().map(|stem| buffer(&context, stem)).collect())
-                    .collect();
-                match buffers {
-                    Ok(buffers) => {
-                        let clock = context.current_time();
-                        *state = Some(State {
-                            context,
-                            buffers,
-                            sounding: Vec::new(),
-                            clock,
-                        });
-                    }
-                    Err(error) => {
-                        warn!("could not make the music: {error:?}");
-                        return;
-                    }
-                }
-            }
-            let Some(state) = state else { return };
-            let now = state.context.current_time();
-            // The context's clock stops while it is suspended (a hidden
-            // page), and so does the music.
-            music.advance((now - state.clock) as f32);
-            state.clock = now;
-            state.sounding.retain_mut(|sounding| {
-                let keep = music.players().iter().any(|p| p.id == sounding.id);
-                if !keep && let Some(nodes) = sounding.nodes.take() {
-                    stop(nodes);
-                }
-                keep
-            });
-            for player in music.players() {
-                let gains = music.gains(player);
-                let running = music.running(player);
-                let index = match state.sounding.iter().position(|s| s.id == player.id) {
-                    Some(index) => index,
-                    None => {
-                        state.sounding.push(Sounding {
-                            id: player.id,
-                            nodes: None,
-                            gains: Vec::new(),
-                        });
-                        state.sounding.len() - 1
-                    }
-                };
-                let sounding = &mut state.sounding[index];
-                match (running, sounding.nodes.take()) {
-                    (true, None) => {
-                        match start(
-                            &state.context,
-                            &state.buffers[player.track],
-                            music.looping(player.track),
-                            player.position(),
-                            &gains,
-                        ) {
-                            Ok(nodes) => sounding.nodes = Some(nodes),
-                            Err(error) => warn!("could not play the music: {error:?}"),
-                        }
-                        sounding.gains = gains;
-                    }
-                    (true, Some(nodes)) => {
-                        for ((_, node), (&gain, last)) in
-                            nodes.iter().zip(gains.iter().zip(&mut sounding.gains))
-                        {
-                            if gain != *last {
-                                let _ = node.gain().set_target_at_time(gain, now, FOLLOW);
-                                *last = gain;
-                            }
-                        }
-                        sounding.nodes = Some(nodes);
-                    }
-                    (false, Some(nodes)) => stop(nodes),
-                    (false, None) => {}
-                }
-            }
-        });
-    }
-}
+#[path = "music/web.rs"]
+mod platform;
 
 #[cfg(test)]
 mod tests;
