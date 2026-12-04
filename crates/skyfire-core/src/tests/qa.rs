@@ -52,6 +52,15 @@ pub struct Soak {
     pub late_escapes: u32,
     /// Revenge bullets fired.
     pub revenge_fired: u32,
+    /// Round three: ships earned by the score, those paid as FULL, the
+    /// biggest chain tally row, boss falls on the step a ship was lost
+    /// that still paid a chain, and shields promised (a drop falling, a
+    /// carrier flying) as a lap's ration ran out.
+    pub ships_earned: u32,
+    pub full_paid: u32,
+    pub max_chain_bonus: u32,
+    pub falls_on_loss_with_chain: u32,
+    pub stale_shields: u32,
 }
 
 /// Whether a leg may follow another in one step.
@@ -163,6 +172,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
         return Some("sector 2 is a nest".to_string());
     }
     if let Some(problem) = round_two(before, field) {
+        return Some(problem);
+    }
+    if let Some(problem) = round_three(before, field, event) {
         return Some(problem);
     }
     if field.combat < before.combat || field.combat > before.combat + 1 {
@@ -360,7 +372,9 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
     {
         return Some("a spite enemy past lap 1 or on the ground".to_string());
     }
-    let slack = REVENGE_SPEED_MAX + items::DRAG_MAX + 0.5;
+    // (Round three: the lap's own distance and speed, see
+    // `revenge_distance`.)
+    let slack = revenge_speed_max(field.lap) + items::DRAG_MAX + 0.5;
     let near = field
         .bullets
         .iter()
@@ -369,7 +383,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         .take(fresh)
         .map(|b| distance((b.x, b.y), field.ship.pos()))
         .fold(f32::INFINITY, f32::min);
-    if field.ship.in_play() && near < SAFE_FIRE_DISTANCE - slack {
+    if field.ship.in_play() && near < revenge_distance(field.lap) - slack {
         return Some(format!("revenge fired from {near} px"));
     }
     if let (None, Some(boss)) = (before.boss, field.boss) {
@@ -404,6 +418,154 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
     }
     if field.gear() > GEAR_MAX_BY_LAP[1] || field.gear() < 0.0 {
         return Some(format!("gear {}", field.gear()));
+    }
+    None
+}
+
+/// The score the `n`th ship (0 first) comes at: `EXTRA_SHIP_FIRST`,
+/// then gaps doubling (80 000, 240 000, 560 000, ...), held at
+/// `u32::MAX` once past it. Restated in `u64`.
+pub fn ship_mark(n: u32) -> u32 {
+    let mut mark = u64::from(EXTRA_SHIP_FIRST);
+    for k in 1..=n {
+        mark += u64::from(EXTRA_SHIP_FIRST) << k.min(40);
+    }
+    mark.min(u64::from(u32::MAX)) as u32
+}
+
+/// The ids of every enemy on the field or waiting to come in.
+fn ids(field: &Field) -> Vec<u32> {
+    let waiting = field.pending.iter().map(|(_, e)| e);
+    field.enemies.iter().chain(waiting).map(|e| e.id).collect()
+}
+
+/// Round three's rules, checked every step (skyfire-qa3): the ship
+/// schedule and the full stock, the shield ration, the chain tally, and
+/// revenge bullets never faster than their lap's top speed.
+fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
+    // Ships: one a step at most, at the doubling marks; a full stock
+    // pays FULL_STOCK_POINTS instead.
+    let earned = field.ships_earned - before.ships_earned;
+    if earned > 1 || field.next_ship_at() != ship_mark(field.ships_earned) {
+        return Some(format!(
+            "ships earned {} -> {}, next at {} want {}",
+            before.ships_earned,
+            field.ships_earned,
+            field.next_ship_at(),
+            ship_mark(field.ships_earned)
+        ));
+    }
+    if earned == 0 && field.score >= field.next_ship_at() {
+        return Some(format!(
+            "score {} past the next ship {} with none given",
+            field.score,
+            field.next_ship_at()
+        ));
+    }
+    if earned == 1 {
+        if field.score < before.next_ship_at() {
+            return Some(format!(
+                "a ship at {} before its mark {}",
+                field.score,
+                before.next_ship_at()
+            ));
+        }
+        let full = field
+            .pops
+            .iter()
+            .any(|p| p.full && p.steps == POP_STEPS * 2);
+        if before.lives >= MAX_LIVES {
+            if !full || field.score - before.score < FULL_STOCK_POINTS || field.lives > MAX_LIVES {
+                return Some(format!("a full stock did not pay: lives {}", field.lives));
+            }
+        } else if full || !(field.lives == before.lives + 1 || field.lives == before.lives) {
+            return Some(format!(
+                "a ship earned: lives {} -> {} (full {full})",
+                before.lives, field.lives
+            ));
+        }
+    }
+    // The shield ration: never past the lap's supply; a shield comes
+    // on a rationed lap only from the ration or a pod (a refit, spare
+    // parts).
+    if let Some(supply) = shield_supply(field.lap)
+        && field.free_shields > supply
+    {
+        return Some(format!(
+            "{} free shields of {supply} on lap {}",
+            field.free_shields, field.lap
+        ));
+    }
+    let pod_taken = event == Event::ItemTaken
+        || field.taken != before.taken
+        || field.pedestals.len() < before.pedestals.len()
+        || field.items.len() > before.items.len();
+    if shield_supply(field.lap).is_some()
+        && field.lap == before.lap
+        && !before.ship.shield
+        && field.ship.shield
+        && field.free_shields == before.free_shields
+        && !pod_taken
+    {
+        return Some(format!(
+            "a shield from nowhere on lap {} ({} free taken)",
+            field.lap, field.free_shields
+        ));
+    }
+    // A wave that comes in with no free shield left carries scrap, not
+    // a shield (decided as it spawns).
+    if field.lap == before.lap
+        && field.stage == before.stage
+        && before.free_shields_left() == Some(0)
+    {
+        let old = ids(before);
+        let waiting = field.pending.iter().map(|(_, e)| e);
+        if field
+            .enemies
+            .iter()
+            .chain(waiting)
+            .any(|e| !old.contains(&e.id) && e.carries == Some(Pickup::Shield))
+        {
+            return Some(format!(
+                "a shield carrier spawned with none left, lap {}",
+                field.lap
+            ));
+        }
+    }
+    // The chain tally: links x 100 x the multiplier at the fall, and
+    // nothing from a ship already out.
+    if event == Event::StageClear
+        && let Some(tally) = field.tally
+    {
+        let probe = Chain {
+            links: tally.chain,
+            ..Chain::default()
+        };
+        if tally.chain_mul != probe.mul()
+            || u64::from(tally.chain_bonus)
+                != u64::from(tally.chain)
+                    * u64::from(CHAIN_TALLY_POINTS)
+                    * u64::from(tally.chain_mul)
+        {
+            return Some(format!("chain tally {tally:?}"));
+        }
+        // (A ship one step from its respawn comes in at the start of
+        // this step, before the fall.)
+        if before.ship.respawn > 1 && tally.chain > 0 {
+            return Some(format!("a chain bonus with the ship out {tally:?}"));
+        }
+    }
+    let top = revenge_speed_max(field.lap) + 1e-3;
+    if let Some(b) = field
+        .bullets
+        .iter()
+        .find(|b| b.revenge && b.vx.hypot(b.vy) > top)
+    {
+        return Some(format!(
+            "revenge bullet at {} on lap {}",
+            b.vx.hypot(b.vy),
+            field.lap
+        ));
     }
     None
 }
@@ -598,6 +760,38 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
         }
         let revenge = |f: &Field| f.bullets.iter().filter(|b| b.revenge).count();
         out.revenge_fired += revenge(&field).saturating_sub(revenge(&before)) as u32;
+        if field.ships_earned > before.ships_earned && before.lives >= MAX_LIVES {
+            out.full_paid += 1;
+        }
+        if event == Event::StageClear
+            && let Some(tally) = field.tally
+        {
+            out.max_chain_bonus = out.max_chain_bonus.max(tally.chain_bonus);
+            if field.lives < before.lives && tally.chain_bonus > 0 {
+                out.falls_on_loss_with_chain += 1;
+            }
+        }
+        if before.free_shields_left() != Some(0) && field.free_shields_left() == Some(0) {
+            let falling = field
+                .drops
+                .iter()
+                .filter(|d| d.item == Pickup::Shield)
+                .count();
+            let waiting = field.pending.iter().map(|(_, e)| e);
+            let flying = field
+                .enemies
+                .iter()
+                .chain(waiting)
+                .filter(|e| e.carries == Some(Pickup::Shield))
+                .count();
+            out.stale_shields += (falling + flying) as u32;
+            if falling + flying > 0 && std::env::var("SKYFIRE_QA_TRACE").is_ok() {
+                println!(
+                    "seed {seed} step {step}: lap {} stage {} ration out with {falling} falling, {flying} carried",
+                    field.lap, field.stage
+                );
+            }
+        }
         if event == Event::BossEscaped && field.lap >= FUSE_LAP {
             out.late_escapes += 1;
         }
@@ -614,6 +808,7 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
             break;
         }
     }
+    out.ships_earned = field.ships_earned;
     out.laps = field.lap;
     out.run_sector = field.run_sector();
     out.score = field.score;
@@ -653,14 +848,14 @@ fn qa_soak_hunt() {
     let seeds = env("SKYFIRE_QA_SEEDS", 20);
     let steps = env("SKYFIRE_QA_STEPS", 100_000) as u32;
     println!(
-        "style,seed,steps,laps,run_sector,score,best_chain,clears,escapes,victories,losses,max_danger,max_bullets,max_enemies,longest_leg,danger_ups,hidden_clears,returns_with_links,links_on_return,gauge_drops,late_escapes,revenge_fired"
+        "style,seed,steps,laps,run_sector,score,best_chain,clears,escapes,victories,losses,max_danger,max_bullets,max_enemies,longest_leg,danger_ups,hidden_clears,returns_with_links,links_on_return,gauge_drops,late_escapes,revenge_fired,ships_earned,full_paid,max_chain_bonus,falls_on_loss_with_chain,stale_shields"
     );
     for style in [Style::Hunter, Style::Masher, Style::Idle] {
         for seed in 1..=seeds {
             let keep = env("SKYFIRE_QA_KEEP", 3) as u32;
             let r = soak(seed, style, steps, keep);
             println!(
-                "{style:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{},{},{},{},{},{}",
+                "{style:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.steps,
                 r.laps,
                 r.run_sector,
@@ -680,7 +875,12 @@ fn qa_soak_hunt() {
                 r.links_on_return,
                 r.gauge_drops,
                 r.late_escapes,
-                r.revenge_fired
+                r.revenge_fired,
+                r.ships_earned,
+                r.full_paid,
+                r.max_chain_bonus,
+                r.falls_on_loss_with_chain,
+                r.stale_shields
             );
         }
     }
@@ -921,4 +1121,110 @@ fn a_kill_on_the_step_the_gauge_runs_out_lands_on_the_lower_tier() {
     assert_eq!(field.score - score, Kind::Dart.points() * 2);
     let sounds = field.take_sounds();
     assert_eq!(count(&sounds, Sound::ChainDrop(2)), 1, "{sounds:?}");
+}
+
+// Round three (skyfire-qa3).
+
+/// Steps a revenge bullet takes to touch a still ship (its centre within
+/// `SHIP_HIT + BULLET_R`) when a dart `gap` px above it dies on lap
+/// `lap` at the top danger; `None` if nothing fires.
+fn revenge_contact(lap: u32, gap: f32) -> Option<u32> {
+    let mut field = Field::new(7);
+    field.leg = Leg::Boss;
+    field.lap = lap;
+    field.heat = HEAT_LEVELS;
+    field.stage = 6;
+    field.sector_combat = SURGE_STEPS as u32;
+    assert_eq!(field.difficulty(), DANGER_MAX, "lap {lap}");
+    field.ship.invulnerable = u32::MAX;
+    let (x, y) = field.ship.pos();
+    field.enemies.push(Enemy::new(
+        Kind::Dart,
+        (x, y - gap),
+        Path::Line { vx: 0.0, vy: 0.0 },
+    ));
+    assert!(field.damage(0, u32::MAX, 0));
+    field.bullets.iter().find(|b| b.revenge)?;
+    for step in 1..=200 {
+        field.step(NOTHING);
+        let touched = field
+            .bullets
+            .iter()
+            .filter(|b| b.revenge)
+            .any(|b| distance((b.x, b.y), field.ship.pos()) <= SHIP_HIT + BULLET_R);
+        if touched {
+            return Some(step);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_revenge_bullet_never_touches_a_still_ship_within_a_reaction() {
+    // Played out step by step (not the arithmetic): the nearest kill
+    // that still fires, on every lap from revenge's to the speed cap and
+    // past it, never touches a still ship sooner than `REACTION_STEPS`.
+    for lap in REVENGE_LAP..=10 {
+        let near = revenge_distance(lap);
+        assert_eq!(revenge_contact(lap, near - 0.5), None, "lap {lap}");
+        let steps = revenge_contact(lap, near + 0.5).expect("fires past the distance");
+        assert!(steps >= REACTION_STEPS as u32, "lap {lap}: {steps} steps");
+        if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
+            println!(
+                "lap {lap}: speed {:.2} distance {near:.1} contact after {steps} steps",
+                revenge_speed_max(lap)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_revenge_bullet_leaves_a_reaction_and_a_sidestep_before_it_touches() {
+    // `REVENGE_WARN_STEPS` promises a 20-step reaction plus 2 steps to
+    // sidestep the bullet's width, measured to the ship's centre.
+    // Contact comes `(SHIP_HIT + BULLET_R) / speed` steps sooner (21.1
+    // steps on lap 2, 21.4 from lap 5), which lands in the 22nd whole
+    // step: the promise holds, by a fraction of a step (QA3 D1).
+    let sidestep = (SHIP_HIT + BULLET_R) / SHIP_SPEED;
+    for lap in REVENGE_LAP..=10 {
+        let steps = revenge_contact(lap, revenge_distance(lap) + 0.5).unwrap();
+        assert!(
+            steps as f32 >= REACTION_STEPS + sidestep,
+            "lap {lap}: contact after {steps} steps"
+        );
+    }
+}
+
+#[test]
+fn ships_come_at_doubling_marks_until_the_score_tops_out() {
+    // A score raised to each mark in turn earns one ship a step, at
+    // 80 000, 240 000, 560 000 and so on; a full stock pays points; once
+    // the marks pass `u32::MAX` no more ships come, and nothing panics.
+    let mut field = Field::new(5);
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!(field.next_ship_at(), 80_000);
+    assert_eq!(
+        (1..=4).map(ship_mark).collect::<Vec<_>>(),
+        [240_000, 560_000, 1_200_000, 2_480_000]
+    );
+    let mut n = 0;
+    while field.next_ship_at() < u32::MAX {
+        let mark = field.next_ship_at();
+        assert_eq!(mark, ship_mark(n));
+        let lives = field.lives;
+        field.score = mark;
+        let event = field.step(NOTHING);
+        assert_eq!(event, Event::ExtraLife, "ship {n} at {mark}");
+        assert_eq!(field.ships_earned, n + 1);
+        assert_eq!(field.lives, (lives + 1).min(MAX_LIVES));
+        n += 1;
+        assert!(n < 40, "the marks never top out");
+    }
+    // The 15 ships a score can give, the last at 2 621 360 000.
+    assert_eq!(ship_mark(14), 2_621_360_000);
+    assert_eq!(n, 15);
+    field.score = u32::MAX - 1;
+    assert_eq!(field.step(NOTHING), Event::Nothing);
+    assert_eq!(field.ships_earned, 15);
 }
