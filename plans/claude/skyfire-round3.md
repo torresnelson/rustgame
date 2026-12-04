@@ -1076,3 +1076,98 @@ one icon and X4, as nine did.
 clippy-wasm32, build-wasm32 all pass, 1 979 tests passed, 0 failed. On
 `skyfire-round3-look` (63e062a): all six pass, 1 992 tests passed, 0
 failed. Nothing pushed; A8 waits for the music branch.
+
+### A8 and the late laps (`skyfire-round3-late`)
+
+A8 as planned (eac9818): `stage_song` (A on lap 1, B on lap 2, then A
+on odd sectors and B on even ones), the boss at `BOSS_LEVEL_FINAL` 2
+once it rages, in the short fuse's last `FUSE_ALARM_STEPS` 600 steps,
+or once a final overloads; `Boss::raging` (moved out of
+`Field::boss_act`) and `Field::boss_steps_left`. QA's music session
+restates the rules and checks that the boss level never drops within a
+fight.
+
+The user's decision on runs that never end: harder late laps, shields
+as they are. Levers in the user's order, one at a time, each probed on
+240 seeds (`SKYFIRE_PROBE_SEEDS=240`, about 40 s in release; logs
+`probe/l*.txt` in the session scratchpad). Laps 1 and 2 are byte for
+byte the same run in every step below (every lap 1 and lap 2 line of
+the probe is identical), so T4 to T13 do not move.
+
+| Step | Commit | Greedy at the cap | Safe at the cap | Greedy winners' run, median min | Greedy hits a minute, lap 3 / lap 4 on | Safe, lap 3 / lap 4 on |
+|---|---|---|---|---|---|---|
+| before (look branch) | 5f58045 | 46 | 8 | 59.2 | 0.49 / 0.49 | 0.85 / 0.72 |
+| 1. revenge 0.2 faster a lap past 2, to 3.4 | 3f79a04 | 45 | 6 | 58.5 | 0.49 / 0.51 | 0.84 / 0.83 |
+| 2. fuse step 450, floor 2 100 (gear cap 0 to keep T12) | not kept | 45 | 10 | 58.1 | 0.49 / 0.45 | 0.84 / 0.77 |
+| 3. tide 0.1 a lap to 0.8, one more elite a lap to +6 | d81554a | 45 | 8 | 52.6 | 0.49 / 0.50 | 0.84 / 0.79 |
+| 4. bigger waves, 3 a lap from lap 3 to 9 | 9646760 | 14 | 4 | 29.2 | 0.72 / 0.81 | 0.82 / 0.92 |
+| 4b. vees fit the field (`VEE_ARM_MAX` 7) | (in 1246622) | 15 | 4 | 33.6 | 0.72 / 0.75 | 0.89 / 0.90 |
+| 4c. bigger waves capped at 5 (the oracle's) | 1246622 | 22 | 7 | 34.2 | 0.72 / 0.70 | 0.89 / 0.80 |
+
+Where the late hunter's hits come from (a throwaway count on 120
+greedy seeds, real steps only, with steps 1, 3 and 4 on): from lap 4,
+72 percent are revenge bullets, 25 other bullets, 3 rams; 79 percent
+land on a shield. So revenge fire is the lever, and the shield is why
+no lever bites hard.
+
+Notes.
+
+- Step 1 keeps the reaction arithmetic: a revenge bullet never fires
+  from closer than `revenge_distance` = the lap's top speed times
+  `REVENGE_WARN_STEPS` (64 / 2.8 = 22.9 steps, a 20-step reaction plus
+  2 steps to sidestep its width, 5 px at 2.5 px a step). At 3.4 px a
+  step the point-blank zone is 78 px, which cancels most of the speed
+  for a hunter at `HUNT_Y`: without the wider zone the same speeds
+  gave 30 cap runs (median 43.9), which would break the arithmetic
+  (64 / 3.4 = 18.8 steps). Kept: it is fair and rewards the brave.
+- Step 2 changes nothing that ends a run (an escape costs points and a
+  pod, not a ship); the fuse is unchanged, T12 stays 21.0 to 22.8.
+- Step 4's waves: at 9 extras (and at 12, 4 a lap) runs ended sooner
+  (median 26.1 to 29.2, cap 12 to 14) but vees spawned darts off both
+  sides of the field, and the firing oracle at danger 10 took hits:
+  at 9, 3 on seeds 1 to 80 (laps 5, 6, 8); at 12, one on the 20-seed
+  sweep (lap 8); 4 extras on lap 3 took one at lap 3's danger 10
+  dodge. Capped at 6 and at 4 it took one each on 80 seeds; at 5 none
+  on seeds 1 to 240 (laps 3 to 8, sectors 3 and 6 firing, lap 3
+  sectors 5 to 7 dodging), at most 43 bullets at once. So 5, with the
+  oracle's margin thin (the search is not monotone in the extras).
+- Diagnostic only, not kept (outside the user's list): `REVENGE_MAX`
+  2 more a lap past 2 (to 12) on top of step 4 at 9: cap 11, median
+  27.0. Elites at their most (0.2 a lap to 1.0, 3 more a lap): no
+  better than step 3.
+
+### The late laps against the targets (240 seeds, 1246622)
+
+| # | Target | Before | After | Met? |
+|---|---|---|---|---|
+| T1 | greedy lap 1 winners alive at lap 3, at most half | 82 of 94 | 82 of 94 | no: lap 3 starts before any late rule, and laps 1 and 2 stay as they are |
+| T2 | greedy winners' run, median 15 to 25 min | 59.2 | 34.2 | no, closer; safe winners 16.7 |
+| T3 | no run at the hour cap (a handful at most) | 46 / 8 / 0 | 22 / 7 / 0 (greedy, safe, random) | no, halved |
+| T4 | risk pays, score a minute, at least 2.0 | 1.74 | 1.74 | as before |
+| T5 | risk pays, winners, at least 2.0 | 1.78 | 1.78 | as before |
+| T6 | safe x2 share at most 0.25 | 0.25 | 0.25 | yes |
+| T7 | greedy x2 share 0.40 to 0.60 | 0.58 | 0.58 | yes |
+| T8 | greedy lap 2 hits a minute at least lap 1 sector 8's | 0.57 vs 0.54 | 0.57 vs 0.54 | yes |
+| T10 | greedy ends in one lap 1 sector, at most 20 of 80 | 63 of 240 | 63 of 240 | as before |
+| T11 | lap 1 wins 20 to 32 of 80, each bot | 94 / 106 of 240 | 94 / 106 | as before |
+| T12 | short fuse, at least 20 percent left | 21.0 to 22.8 | unchanged (the fuse test passes) | yes |
+| T13 | lap 2 sector 1 danger at least lap 1 sector 8's end less 1 | 10 (9) | 10 (9) | yes |
+
+Greedy runs now end spread over laps 3 to 7 (runs ending in lap 3 to 7:
+8, 12, 8, 7, 6; was 4, 4, 3, 5, 4), lap 8 or later 41 (was 62). What
+would reach T2 and T3 (for the user to decide): fewer shield drops
+late (79 percent of late hits land on one), or more revenge bullets in
+flight late.
+
+Fairness: `late_laps_can_be_dodged_at_danger_max` (laps 3, 6, 7 and
+8, firing) in the test suite; the ignored `every_seed_can_be_dodged`
+(20 seeds, laps 3 to 8 added, release) passes; QA's `qa_soak_hunt`
+(200 seeds, 200 000 steps, ships kept) passes at heats 0 and 3: 600
+runs each, up to lap 11, danger at most 10, at most 44 bullets at once.
+`a_faster_revenge_bullet_still_leaves_time_to_react` checks every gap
+from 40 to 120 px on laps 2 to 8.
+
+Screenshots (`shots.sh skyfire`, looked at): `late-lap3` and
+`late-lap5` in both layouts, danger 10, the fury sky, a vee and a
+sweep coming in, the ship firing and revenge fire flying back; the vee
+fits the field, the bullets read.

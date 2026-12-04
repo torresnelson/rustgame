@@ -1690,6 +1690,43 @@ fn screenshots() {
             spite.steps = 2_000 + beat;
             shot(&spite, &format!("spite-{beat}"));
         }
+        // Late laps: lap 3 and lap 5 at the top danger, their bigger
+        // waves coming in, the ship firing so revenge flies back.
+        for (lap, stage) in [(3, 4), (5, 3)] {
+            let mut late = playing();
+            late.banner = None;
+            late.best = 2_400_000;
+            late.field.lap = lap;
+            late.field.start_stage(stage);
+            late.field.script.clear();
+            late.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+            late.sky = SkyChange {
+                from: 3,
+                to: 3,
+                at: 0,
+            };
+            late.field.spawn(Wave::Vee { x: 120.0, arm: 2 }, None);
+            late.field.spawn(
+                Wave::Sweep {
+                    left: true,
+                    y: 40.0,
+                    count: 3,
+                },
+                None,
+            );
+            let fire = Held {
+                fire: true,
+                ..NOTHING
+            };
+            for _ in 0..80 {
+                late.field.ship.invulnerable = 0;
+                late.field.ship.shield = true;
+                late.step(fire);
+                late.field.lives = 3;
+            }
+            late.travel = 300.0;
+            shot(&late, &format!("late-lap{lap}"));
+        }
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");
@@ -3030,6 +3067,123 @@ fn lap_two_starts_the_stage_at_level_two() {
     assert!(game.music().level >= LAP_LEVEL_MIN);
     // A calm lap 2 sector would still play level two.
     assert_eq!(stage_level(0, 2), LAP_LEVEL_MIN);
+}
+
+/// A game in sector `stage`'s boss fight on lap `lap`, the boss at its
+/// height, the ship unhittable.
+fn in_boss_fight(lap: u32, stage: u32) -> Game {
+    let mut game = playing();
+    game.field.lap = lap;
+    game.field.start_stage(stage);
+    game.field.script.clear();
+    game.field.leg = Leg::Boss;
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    game.field.ship.invulnerable = u32::MAX;
+    game
+}
+
+#[test]
+fn lap_one_plays_stage_a_and_lap_two_stage_b() {
+    for stage in [1, 2, 3, 5, 8] {
+        let mut game = in_waves(stage, 0);
+        assert_eq!(game.music().song, Some(SONG_STAGE), "lap 1 sector {stage}");
+        game.field.lap = 2;
+        game.field.start_stage(stage);
+        assert_eq!(
+            game.music().song,
+            Some(SONG_STAGE_B),
+            "lap 2 sector {stage}"
+        );
+        assert!(game.music().level >= LAP_LEVEL_MIN);
+    }
+}
+
+#[test]
+fn lap_three_alternates_the_stage_by_sector() {
+    for lap in [3, 4, 7] {
+        for stage in 1..=RUN_STAGES {
+            let want = if stage % 2 == 1 {
+                SONG_STAGE
+            } else {
+                SONG_STAGE_B
+            };
+            assert_eq!(stage_song(lap, stage), want, "lap {lap} sector {stage}");
+        }
+    }
+    let mut game = in_waves(3, 0);
+    game.field.lap = 3;
+    game.field.start_stage(3);
+    assert_eq!(game.music().song, Some(SONG_STAGE));
+    game.field.start_stage(4);
+    assert_eq!(game.music().song, Some(SONG_STAGE_B));
+}
+
+#[test]
+fn a_raging_boss_brings_the_final_layer() {
+    let mut game = in_boss_fight(1, 3);
+    assert_eq!(game.music().song, Some(SONG_BOSS));
+    assert_eq!(game.music().level, 1);
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp / 3 + 1;
+    assert!(!boss.raging());
+    assert_eq!(game.music().level, 1);
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp / 3 - 1;
+    assert!(boss.raging());
+    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+}
+
+#[test]
+fn the_short_fuses_last_ten_seconds_bring_the_final_layer() {
+    let mut game = in_boss_fight(skyfire_core::FUSE_LAP, 3);
+    let timeout = game.field.boss_timeout();
+    game.field.boss.as_mut().unwrap().sway = timeout - FUSE_ALARM_STEPS - 1;
+    assert_eq!(game.music().level, 1);
+    game.step(NOTHING);
+    assert_eq!(game.field.boss_steps_left(), Some(FUSE_ALARM_STEPS));
+    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+    // Before the fuse the same clock is only the clock.
+    let mut game = in_boss_fight(skyfire_core::FUSE_LAP - 1, 3);
+    game.field.boss.as_mut().unwrap().sway = game.field.boss_timeout() - 10;
+    assert_eq!(game.music().level, 1);
+}
+
+#[test]
+fn an_overloaded_final_brings_the_final_layer() {
+    let mut game = in_boss_fight(1, RUN_STAGES);
+    assert!(game.field.is_final());
+    game.field.boss.as_mut().unwrap().sway = skyfire_core::FINAL_OVERLOAD - 1;
+    assert_eq!(game.music().level, 1);
+    game.step(NOTHING);
+    assert!(game.field.overloaded());
+    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+}
+
+#[test]
+fn the_boss_layer_never_drops_within_a_fight() {
+    // A lap 5 boss under fire, through its fuse to the escape: the
+    // level rises once and holds.
+    let mut game = in_boss_fight(skyfire_core::FUSE_LAP + 1, 3);
+    let mut level = game.music().level;
+    let mut rose = 0;
+    while game.field.leg == Leg::Boss {
+        if game.steps.is_multiple_of(7)
+            && let Some(boss) = game.field.boss.as_mut()
+        {
+            boss.hp = boss.hp.saturating_sub(1).max(1);
+        }
+        game.step(NOTHING);
+        let now = game.music();
+        if now.song != Some(SONG_BOSS) {
+            break;
+        }
+        assert!(now.level >= level, "dropped at step {}", game.steps);
+        rose += u32::from(now.level > level);
+        level = now.level;
+    }
+    assert_eq!(level, BOSS_LEVEL_FINAL);
+    assert_eq!(rose, 1);
 }
 
 /// Skyfire's music, rendered once for all the tests.

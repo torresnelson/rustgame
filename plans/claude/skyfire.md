@@ -79,6 +79,18 @@ name, ship, enemy, sound or stage layout from any commercial game.
   `GEAR_MAX_BY_LAP` `[2, 3]`; promotions count the danger over the base
   before the cap; under the fuse a boss counts at most
   `FUSE_GEAR_HP_OVER_MAX` (2) tenths of gear.
+- Late laps (`skyfire-round3-late`): each lap past 2 adds
+  `REVENGE_LAP_SPEEDUP` 0.2 to revenge bullets, up to
+  `REVENGE_SPEED_LATE_MAX` 3.4, and never fires them from closer than
+  `revenge_distance` (the speed times `REVENGE_WARN_STEPS` 22.9); the
+  tide's least chance rises 0.1 a lap past lap 3 to 0.8 and its elites
+  one a lap to 6 over the plain cap; columns, sweeps and vee arms bring
+  `late_extra` more fliers (3 on lap 3, 5 from lap 4), a vee at most
+  `VEE_ARM_MAX` 7 a side.
+- Music cues: stage A on lap 1, stage B (`stage2`) on lap 2, then A on
+  odd sectors and B on even ones; the boss theme's final layer (level
+  2) once the boss rages, in the short fuse's last 600 steps, or once
+  a final overloads.
 - Spite: from lap 1 sector 4 a share of the fliers (`SPITE_SHARES`
   `[0, 0, 0, 0.15, 0.35, 0.45, 0, 0.4]`, a stateless hash) fire revenge
   as they die; they show a hot core.

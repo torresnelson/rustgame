@@ -26,37 +26,49 @@ Make Skyfire's runs end and its bravery show
   master palette), and MK II parts (CORE II's collar, CARRIER II's
   barrels, LANCER II's crown) that open before the third attack
   (`Boss::steps_to`)
+- music cues: stage A on lap 1, stage B (`stage2`) on lap 2, then A
+  and B by sector (`stage_song`); the boss's final layer
+  (`BOSS_LEVEL_FINAL`) once it rages, in the short fuse's last 600
+  steps or once a final overloads (`Boss::raging`,
+  `Field::boss_steps_left`)
+- late laps, so a winning run ends (shields as they are): revenge
+  bullets 0.2 px a step faster a lap past lap 2, to 3.4, never fired
+  from closer than `revenge_distance` (22.9 steps to arrive); the tide
+  0.1 likelier a lap past lap 3, to 0.8, with an elite more a lap;
+  columns, sweeps and vee arms 3 fliers bigger on lap 3 and 5 from
+  lap 4 (`late_extra`, the cap the dodge oracle's), a vee never wider
+  than the field (`VEE_ARM_MAX`)
 - docs: the README Skyfire entry, `plans/claude/skyfire.md`'s round
   three rules, the plan's measurements
 
 ## Deferred
 
-- A8, the music cues (stage B from lap 2, the boss's final layer):
-  waits for the game-music branch's new tracks (an unknown song asserts
-  in debug). It needs `Boss::raging()` and `Field::boss_steps_left()`
-  (not added yet: A8 adds them).
 - Targets missed, measured (see the plan): runs still go long for the
-  hunter bot (T1, T2, T3: 15 of 80 greedy runs at the hour cap, was
-  40), as its shields take most late hits; risk pays 1.86 to 1.96 on
-  80 seeds and 1.74 on 240 (T4, T5); lap 1 wins stay 35 of 80 (T11);
-  the lap 1 back half holds at 0.6 to 0.9 hits a minute but does not
-  rise (T9). The next round's levers: late shield drops, the fuse, the
-  revenge speed.
-- `games/skyfire/src/main.rs`'s module doc still says x2 to x4 (that
-  file is the music branch's this round).
+  hunter bot, less so: on 240 seeds 22 greedy and 7 safe runs reach
+  the hour cap (were 46 and 8), the greedy winners' median run is 34
+  minutes (59), T1 stays 82 of 94 alive at lap 3 (lap 3 starts before
+  any late rule); 79 percent of late hits land on a shield. The next
+  levers, for the user: fewer late shield drops, or more revenge
+  bullets in flight late. The shorter fuse was tried and moved
+  nothing (not kept).
+- Risk pays 1.86 to 1.96 on 80 seeds and 1.74 on 240 (T4, T5); lap 1
+  wins stay 35 of 80 (T11); the lap 1 back half holds at 0.6 to 0.9
+  hits a minute but does not rise (T9).
 
 ## Stats
 
-- 15 commits on two stacked branches (`skyfire-round3`: 11,
-  `skyfire-round3-look`: 4 and this record)
+- 23 commits on three stacked branches (`skyfire-round3`: 11,
+  `skyfire-round3-look`: 4, `skyfire-round3-late`: 7 and this record)
 - `skyfire-round3`: 1 432 lines added, 239 removed; the look: 969
-  added, 45 removed
-- checks (`checks.sh`) on `skyfire-round3-look`: fmt, clippy native
-  and wasm32, tests, docs, the wasm32 build all pass; 1 992 tests pass,
-  0 fail (round two ended at 1 956)
-- ignored runs, in release: the 80-seed probe, the dodge sweep with
-  laps 2 and 4, QA's soak hunt (200 seeds, 200 000 steps, heats 0 and
-  3) all pass
+  added, 45 removed; the late branch: about 700 added, 50 removed
+- checks (`checks.sh`) on `skyfire-round3-late`: fmt, clippy native
+  and wasm32, tests, docs, the wasm32 build all pass; 2 016 tests pass,
+  0 fail (the look branch rebased on master: 2 002; round two ended at
+  1 956)
+- ignored runs, in release: the 240-seed probe after each late step,
+  the dodge sweep with laps 2 to 8, QA's soak hunt (200 seeds, 200 000
+  steps, heats 0 and 3, at most 44 bullets) and QA's music hunt all
+  pass
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])

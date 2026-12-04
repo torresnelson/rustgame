@@ -1341,9 +1341,9 @@ fn every_seed_can_be_dodged() {
                 "seed {seed} stage {stage}: {most}"
             );
         }
-        // Laps 4 and 5 with every twist on, firing (lap 3's dodge above
-        // already meets lap 2's bosses and blocks).
-        for lap in [FUSE_LAP, FUSE_LAP + 1] {
+        // Laps 3 to 8, firing, every twist of each on (lap 3's dodge
+        // above, without firing, meets lap 2's bosses and blocks).
+        for lap in TIDE_LAP..=8 {
             for stage in [3, 6] {
                 let (hits, most) = dodge_twists(seed, lap, stage);
                 assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
@@ -4555,6 +4555,64 @@ fn revenge_fire_starts_on_lap_two() {
     assert!(field.bullets.is_empty());
 }
 
+/// The speed of the revenge bullet a dart at `at` fires on lap `lap`
+/// at the top danger, if it fires.
+fn revenge_speed(lap: u32, at: (f32, f32)) -> Option<f32> {
+    let mut field = empty();
+    field.lap = lap;
+    field.heat = HEAT_LEVELS;
+    field.stage = 6;
+    field.sector_combat = SURGE_STEPS as u32;
+    assert_eq!(field.difficulty(), DANGER_MAX, "lap {lap}");
+    field.enemies.push(parked(Kind::Dart, at.0, at.1));
+    assert!(field.damage(0, u32::MAX, 0));
+    let bullet = field.bullets.iter().find(|b| b.revenge)?;
+    Some(bullet.vx.hypot(bullet.vy))
+}
+
+#[test]
+fn revenge_bullets_speed_up_each_lap_from_lap_three() {
+    let far = (SHIP_START.0, 40.0);
+    let speed = |lap| revenge_speed(lap, far).expect("fired");
+    assert!((speed(REVENGE_LAP) - REVENGE_SPEED_MAX).abs() < 0.01);
+    let mut before = speed(REVENGE_LAP);
+    for lap in REVENGE_LAP + 1..=8 {
+        let now = speed(lap);
+        let want = (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * (lap - REVENGE_LAP) as f32)
+            .min(REVENGE_SPEED_LATE_MAX);
+        assert!((now - want).abs() < 0.01, "lap {lap}: {now}");
+        assert!(now >= before, "lap {lap}");
+        before = now;
+    }
+    assert!((speed(8) - REVENGE_SPEED_LATE_MAX).abs() < 0.01);
+    const { assert!(REVENGE_SPEED_LATE_MAX > REVENGE_SPEED_MAX) };
+}
+
+#[test]
+fn a_faster_revenge_bullet_still_leaves_time_to_react() {
+    // A revenge bullet never arrives sooner than `REVENGE_WARN_STEPS`,
+    // a reaction (`REACTION_STEPS`) plus the steps to sidestep its
+    // width: closer kills fire nothing, on every lap.
+    let sidestep = (SHIP_HIT + BULLET_R) / SHIP_SPEED;
+    assert!(REVENGE_WARN_STEPS >= REACTION_STEPS + sidestep);
+    for lap in REVENGE_LAP..=8 {
+        for gap in (40..=120).step_by(2) {
+            let at = (SHIP_START.0, SHIP_START.1 - gap as f32);
+            if let Some(speed) = revenge_speed(lap, at) {
+                let steps = gap as f32 / speed;
+                assert!(
+                    steps >= REVENGE_WARN_STEPS - 0.01,
+                    "lap {lap} gap {gap}: {steps} steps"
+                );
+            }
+        }
+        // Past the warning distance it does fire.
+        let far = SAFE_FIRE_DISTANCE.max(revenge_distance(lap)) + 2.0;
+        let at = (SHIP_START.0, SHIP_START.1 - far);
+        assert!(revenge_speed(lap, at).is_some(), "lap {lap}");
+    }
+}
+
 /// Every enemy lap 1 sector `stage` (a plain fight) of `seed` sends,
 /// with its spite flag: the scripted waves spawned in turn.
 fn lap_one_enemies(seed: u64, stage: u32) -> Vec<Enemy> {
@@ -4750,6 +4808,105 @@ fn the_tide_on_lap_three() {
 }
 
 #[test]
+fn the_tide_rises_each_lap_after_lap_three() {
+    // Promotion's least chance, and the elites a sector may bring.
+    assert_eq!(tide_elite_chance(TIDE_LAP - 1), 0.0);
+    assert_eq!(tide_elite_chance(TIDE_LAP), TIDE_ELITE_CHANCE);
+    let mut before = 0.0;
+    for lap in TIDE_LAP..=10 {
+        let chance = tide_elite_chance(lap);
+        let want = (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * (lap - TIDE_LAP) as f32)
+            .min(TIDE_ELITE_CHANCE_MAX);
+        assert!((chance - want).abs() < 1e-6, "lap {lap}: {chance}");
+        assert!(chance >= before && chance <= TIDE_ELITE_CHANCE_MAX);
+        before = chance;
+    }
+    assert!(tide_elite_chance(TIDE_LAP + 1) > TIDE_ELITE_CHANCE);
+    let cap = |lap: u32| {
+        let mut field = Field::new(3);
+        field.lap = lap;
+        field.start_stage(3);
+        field.elites_cap() - stages::elites_max(field.base())
+    };
+    assert_eq!(cap(TIDE_LAP), TIDE_ELITES_EXTRA);
+    assert_eq!(cap(TIDE_LAP + 1), TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP);
+    assert_eq!(cap(20), TIDE_ELITES_EXTRA_MAX);
+    // In play: at base, about that share of plain waves is led.
+    let led = |lap: u32| {
+        let led: usize = (0..200)
+            .map(|seed| {
+                let mut field = Field::new(seed);
+                field.lap = lap;
+                field.start_stage(2);
+                field.combat = 0;
+                field.sector_combat = 0;
+                usize::from(field.promotion().is_some())
+            })
+            .sum();
+        led as f32 / 200.0
+    };
+    let late = led(TIDE_LAP + 2);
+    let want = tide_elite_chance(TIDE_LAP + 2);
+    assert!((late - want).abs() < 0.1, "{late} against {want}");
+}
+
+#[test]
+fn every_vee_fits_the_field() {
+    for lap in 1..=8 {
+        for arm in 1..=4 {
+            let mut field = empty();
+            field.lap = lap;
+            field.stage = 6;
+            field.heat = HEAT_LEVELS;
+            field.spawn(Wave::Vee { x: 120.0, arm }, None);
+            for dart in &field.enemies {
+                let (w, _) = dart.kind.size();
+                assert!(
+                    dart.x - w / 2.0 >= 0.0 && dart.x + w / 2.0 <= WIDTH,
+                    "lap {lap} arm {arm}: a dart at {}",
+                    dart.x
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn late_laps_bring_bigger_waves() {
+    assert_eq!(late_extra(1), 0);
+    assert_eq!(late_extra(LATE_EXTRA_LAP - 1), 0);
+    for lap in LATE_EXTRA_LAP..=10 {
+        let want = (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX);
+        assert_eq!(late_extra(lap), want, "lap {lap}");
+    }
+    assert!(late_extra(LATE_EXTRA_LAP) > 0);
+    // A column, a vee and a sweep at the same danger, lap by lap.
+    let size = |lap: u32, wave: Wave| {
+        let mut field = empty();
+        field.lap = lap;
+        field.stage = 6;
+        field.heat = HEAT_LEVELS;
+        assert_eq!(field.difficulty(), DANGER_MAX);
+        field.spawn(wave, None);
+        field.enemies.len() + field.pending.len()
+    };
+    for lap in [2, LATE_EXTRA_LAP, LATE_EXTRA_LAP + 1, 9] {
+        let more = late_extra(lap) as usize;
+        let column = Wave::Column { x: 100.0, count: 4 };
+        let vee = Wave::Vee { x: 120.0, arm: 2 };
+        let sweep = Wave::Sweep {
+            left: true,
+            y: 60.0,
+            count: 4,
+        };
+        assert_eq!(size(lap, column), size(2, column) + more, "lap {lap}");
+        let arm = (2 + EXTRA_MAX + more as u32).min(VEE_ARM_MAX) as usize;
+        assert_eq!(size(lap, vee), 1 + 2 * arm, "lap {lap}");
+        assert_eq!(size(lap, sweep), size(2, sweep) + more, "lap {lap}");
+    }
+}
+
+#[test]
 fn the_fuse_on_lap_four() {
     let timeout = |lap: u32| {
         let mut field = Field::new(1);
@@ -4778,10 +4935,11 @@ fn the_fuse_on_lap_four() {
     assert!(field.boss.unwrap().leaving);
 }
 
-/// A field on lap `lap`, at least `FUSE_LAP` (every twist on), at sector
-/// `stage`, whose base is `DANGER_MAX`, the surge full.
+/// A field on lap `lap`, at least `TIDE_LAP` (every twist on from
+/// `FUSE_LAP`), at sector `stage`, whose base is `DANGER_MAX`, the surge
+/// full.
 fn every_twist(seed: u64, lap: u32, stage: u32) -> Field {
-    assert!(lap >= FUSE_LAP);
+    assert!(lap >= TIDE_LAP);
     let mut field = Field::new(seed);
     field.lap = lap;
     field.start_stage(stage);
@@ -4833,6 +4991,30 @@ fn every_lap_twist_is_dodgeable_at_danger_max() {
         }
     }
     assert!(revenge >= 20, "{revenge}");
+}
+
+#[test]
+fn late_laps_can_be_dodged_at_danger_max() {
+    // Lap 3, and laps 6 to 8 with every late rule at its most (faster
+    // revenge, the tide, bigger waves): the firing oracle takes no hit,
+    // the field stays readable, and revenge flies.
+    let mut revenge = 0;
+    for lap in [TIDE_LAP, 6, 7, 8] {
+        for seed in [1, 2] {
+            let (hits, most) = dodge_twists(seed, lap, 3);
+            assert_eq!(hits, 0, "seed {seed} lap {lap}");
+            assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
+        }
+        let mut field = every_twist(1, lap, 3);
+        let mut flying = 0;
+        for _ in 0..900 {
+            dodge_firing(&mut field, 1);
+            let now = field.bullets.iter().filter(|b| b.revenge).count();
+            revenge += now.saturating_sub(flying);
+            flying = now;
+        }
+    }
+    assert!(revenge >= 10, "{revenge}");
 }
 
 // The danger.
@@ -5066,6 +5248,47 @@ fn a_raging_boss_fires_one_danger_level_harder() {
     };
     assert_eq!(fan((1, 2)), fan_count(2));
     assert_eq!(fan((1, 4)), fan_count(2 + RAGE_BONUS));
+}
+
+#[test]
+fn a_boss_rages_under_a_third_of_its_hit_points() {
+    let mut boss = Boss::new(3, BossKind::Core);
+    boss.max_hp = 300;
+    for (hp, raging) in [
+        (300, false),
+        (101, false),
+        (100, false),
+        (99, true),
+        (1, true),
+    ] {
+        boss.hp = hp;
+        assert_eq!(boss.raging(), raging, "{hp} of 300");
+    }
+}
+
+#[test]
+fn the_boss_clock_counts_down_to_its_escape() {
+    let mut field = boss_after(Node::Normal, 2, 0);
+    assert_eq!(field.boss_steps_left(), Some(BOSS_TIMEOUT));
+    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - 10;
+    assert_eq!(field.boss_steps_left(), Some(10));
+    field.lap = FUSE_LAP + 1;
+    assert_eq!(field.boss_steps_left(), Some(0));
+    field.boss.as_mut().unwrap().sway = 10;
+    assert_eq!(field.boss_steps_left(), Some(FUSE_FLOOR - 10));
+    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT;
+    assert_eq!(field.boss_steps_left(), Some(0));
+    for _ in 0..3 {
+        field.step(NOTHING);
+    }
+    assert!(field.boss.unwrap().leaving);
+    assert_eq!(field.boss_steps_left(), Some(0));
+    // No boss, or the final (it never escapes): no clock.
+    field.boss = None;
+    assert_eq!(field.boss_steps_left(), None);
+    let field = boss_after(Node::Normal, RUN_STAGES, 0);
+    assert!(field.is_final());
+    assert_eq!(field.boss_steps_left(), None);
 }
 
 #[test]

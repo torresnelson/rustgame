@@ -207,6 +207,10 @@ pub const DART_FIRE_AGE: u32 = 30;
 /// A V's darts trail the leader by this much on each axis.
 pub const VEE_DX: f32 = 16.0;
 pub const VEE_DY: f32 = 14.0;
+/// The widest vee that fits the field, wing tip to wing tip: arms of
+/// this many darts (7 x 16 + 8 = 120 px each side of the leader); the
+/// extras past it go to columns and sweeps only.
+pub const VEE_ARM_MAX: u32 = ((WIDTH / 2.0 - 8.0) / VEE_DX) as u32;
 /// Sweepers cross this fast, dipping this far down and back.
 pub const SWEEP_SPEED: f32 = 1.8;
 pub const SWEEP_DIP: f32 = 60.0;
@@ -348,6 +352,18 @@ pub const NO_BOMB_POINTS: u32 = 500;
 pub const REVENGE_LAP: u32 = 2;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
+/// Late laps end runs: each lap past `REVENGE_LAP` adds
+/// `REVENGE_LAP_SPEEDUP` px a step to a revenge bullet, up to
+/// `REVENGE_SPEED_LATE_MAX` (lap 3 3.0, lap 4 3.2, lap 5 on 3.4). A
+/// faster bullet keeps its warning: it never fires from closer than
+/// [`revenge_distance`], so it always takes at least
+/// `REVENGE_WARN_STEPS` to arrive (64 px at 2.8, the lap 2 rule: 22.9
+/// steps, a reaction of `REACTION_STEPS` 20 plus 2 to sidestep its
+/// width, `SHIP_HIT` + `BULLET_R` 5 px at `SHIP_SPEED` 2.5; at 3.4 the
+/// point-blank zone grows to 78 px).
+pub const REVENGE_LAP_SPEEDUP: f32 = 0.2;
+pub const REVENGE_SPEED_LATE_MAX: f32 = 3.4;
+pub const REVENGE_WARN_STEPS: f32 = SAFE_FIRE_DISTANCE / REVENGE_SPEED_MAX;
 /// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
 /// this share of the air enemies that could fire it (by lap 1 sector;
 /// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
@@ -367,6 +383,23 @@ pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
 pub const TIDE_LAP: u32 = 3;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
+/// Late laps end runs: from `LATE_EXTRA_LAP` each wave of fliers
+/// grows by `LATE_EXTRA_STEP` a lap, at most `LATE_EXTRA_MAX`
+/// ([`late_extra`]): 3 more on lap 3, 5 from lap 4. More fliers mean
+/// more revenge fire, most of a late pilot's hits. The cap is the
+/// dodge oracle's: at 5 it takes no hit on 240 seeds (laps 3 to 8,
+/// firing, at danger 10); at 4 and at 6 it took one on 80 seeds.
+pub const LATE_EXTRA_LAP: u32 = 3;
+pub const LATE_EXTRA_STEP: u32 = 3;
+pub const LATE_EXTRA_MAX: u32 = 5;
+/// Late laps end runs: each lap past `TIDE_LAP` raises promotion's
+/// chance by `TIDE_ELITE_LAP_STEP`, up to `TIDE_ELITE_CHANCE_MAX`, and
+/// lets a sector bring `TIDE_ELITES_LAP_STEP` more elites, up to
+/// `TIDE_ELITES_EXTRA_MAX` over the plain cap.
+pub const TIDE_ELITE_LAP_STEP: f32 = 0.1;
+pub const TIDE_ELITE_CHANCE_MAX: f32 = 0.8;
+pub const TIDE_ELITES_LAP_STEP: usize = 1;
+pub const TIDE_ELITES_EXTRA_MAX: usize = 6;
 /// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
 /// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
 /// ship (360 hits) falls to the plain gun in 36 s.
@@ -568,6 +601,42 @@ pub fn level(d: u32) -> usize {
 
 pub fn bullet_speed(d: u32) -> f32 {
     BULLET_SPEEDS[level(d)]
+}
+
+/// Enemies added to each column, sweep and vee arm on lap `lap`, on
+/// top of the danger's: `LATE_EXTRA_STEP` a lap from `LATE_EXTRA_LAP`,
+/// at most `LATE_EXTRA_MAX`.
+pub fn late_extra(lap: u32) -> u32 {
+    if lap < LATE_EXTRA_LAP {
+        return 0;
+    }
+    (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX)
+}
+
+/// The least chance a plain wave is led by an elite on lap `lap` in
+/// the elite tide: `TIDE_ELITE_CHANCE`, plus `TIDE_ELITE_LAP_STEP` a
+/// lap past `TIDE_LAP`, at most `TIDE_ELITE_CHANCE_MAX`; 0 before.
+pub fn tide_elite_chance(lap: u32) -> f32 {
+    if lap < TIDE_LAP {
+        return 0.0;
+    }
+    let laps = (lap - TIDE_LAP) as f32;
+    (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * laps).min(TIDE_ELITE_CHANCE_MAX)
+}
+
+/// The fastest revenge bullet of lap `lap`: `REVENGE_SPEED_MAX`, plus
+/// `REVENGE_LAP_SPEEDUP` a lap past `REVENGE_LAP`, at most
+/// `REVENGE_SPEED_LATE_MAX`.
+pub fn revenge_speed_max(lap: u32) -> f32 {
+    let laps = lap.saturating_sub(REVENGE_LAP) as f32;
+    (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * laps).min(REVENGE_SPEED_LATE_MAX)
+}
+
+/// Nothing fires revenge from closer to the ship than this on lap
+/// `lap`: `SAFE_FIRE_DISTANCE`, or the lap's fastest revenge bullet's
+/// `REVENGE_WARN_STEPS` of flight if that is further.
+pub fn revenge_distance(lap: u32) -> f32 {
+    SAFE_FIRE_DISTANCE.max(revenge_speed_max(lap) * REVENGE_WARN_STEPS)
 }
 
 /// Steps between a turret's or a gunship's volleys.
@@ -1263,6 +1332,12 @@ impl Boss {
         self.y < BOSS_Y || self.leaving
     }
 
+    /// Under `RAGE_HP` of its hit points: its volleys come `RAGE_BONUS`
+    /// levels harder (and the music brings its final layer).
+    pub fn raging(&self) -> bool {
+        u64::from(self.hp) * u64::from(RAGE_HP.1) < u64::from(self.max_hp) * u64::from(RAGE_HP.0)
+    }
+
     /// Steps until `attack` fires its first volley: 0 while it runs, or
     /// the rest of the attack now and `ATTACK_LEAD` when it comes next;
     /// `None` when it is not next (or the boss is coming or going).
@@ -1753,7 +1828,8 @@ impl Field {
             stages::elites_max(self.base())
         };
         if self.lap >= TIDE_LAP {
-            cap + TIDE_ELITES_EXTRA
+            let laps = (self.lap - TIDE_LAP) as usize;
+            cap + (TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP * laps).min(TIDE_ELITES_EXTRA_MAX)
         } else {
             cap
         }
@@ -1768,6 +1844,18 @@ impl Field {
             .max(FUSE_FLOOR.min(BOSS_TIMEOUT))
     }
 
+    /// Steps the boss in play has before it escapes
+    /// ([`Field::boss_timeout`] less its time at its height, 0 once it
+    /// leaves); `None` with no boss, and for the final, which never
+    /// escapes. Read-only, for the music's alarm.
+    pub fn boss_steps_left(&self) -> Option<u32> {
+        let boss = self.boss.filter(|_| !self.is_final())?;
+        if boss.leaving {
+            return Some(0);
+        }
+        Some(self.boss_timeout().saturating_sub(boss.sway))
+    }
+
     /// An elite to lead a wave the script left plain: rolled
     /// ([`promote_roll`] on the wave's first id) with a chance that grows
     /// with the whole levels of danger over the base, counted before the
@@ -1778,7 +1866,7 @@ impl Field {
         let over = raw.saturating_sub(self.base());
         let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
         if self.lap >= TIDE_LAP {
-            chance = chance.max(TIDE_ELITE_CHANCE);
+            chance = chance.max(tide_elite_chance(self.lap));
         }
         if chance <= 0.0 || self.sector_elites >= self.elites_cap() {
             return None;
@@ -2263,7 +2351,7 @@ impl Field {
     pub fn spawn_led(&mut self, wave: Wave, drop: Option<Pickup>, elite: Option<Elite>) {
         let d = self.difficulty();
         let speed = enemy_speed(d);
-        let extra = extra_enemies(d);
+        let extra = extra_enemies(d) + late_extra(self.lap);
         let mut group: Vec<(u32, Enemy)> = Vec::new();
         match wave {
             Wave::Column { x, count } => {
@@ -2276,7 +2364,7 @@ impl Field {
                 }
             }
             Wave::Vee { x, arm } => {
-                let arm = arm + extra;
+                let arm = (arm + extra).min(VEE_ARM_MAX);
                 let half = arm as f32 * VEE_DX + 8.0;
                 let x = x.clamp(half.min(WIDTH / 2.0), (WIDTH - half).max(WIDTH / 2.0));
                 let path = Path::Line {
@@ -2669,12 +2757,10 @@ impl Field {
             }
             return Event::Nothing;
         }
-        let rage = u64::from(boss.hp) * u64::from(RAGE_HP.1)
-            < u64::from(boss.max_hp) * u64::from(RAGE_HP.0);
         let d = if self.overloaded() {
             DANGER_MAX
         } else {
-            (self.difficulty() + if rage { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
+            (self.difficulty() + if boss.raging() { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
         };
         if boss.entering() {
             boss.y = (boss.y + BOSS_ENTER_SPEED).min(BOSS_Y);
@@ -3062,7 +3148,8 @@ impl Field {
     }
 
     /// From `REVENGE_LAP`, or a spite enemy on lap 1, a dying flier
-    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`].
+    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`],
+    /// faster on later laps ([`REVENGE_LAP_SPEEDUP`]).
     fn revenge(&mut self, enemy: &Enemy) {
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
@@ -3070,11 +3157,13 @@ impl Field {
             || !enemy.avenges()
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
+            || distance(from, self.ship.pos()) < revenge_distance(self.lap)
         {
             return;
         }
+        let late = revenge_speed_max(self.lap) - REVENGE_SPEED_MAX;
         let speed =
-            (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX);
+            (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX) + late;
         let (x, y) = self.aim_point();
         let angle = (x - from.0).atan2(y - from.1);
         self.bullets.push(Bullet {

@@ -600,10 +600,27 @@ fn expected_cue(game: &Game) -> MusicCue {
         Phase::Over => (Some(SONG_TITLE), 1),
         Phase::Playing | Phase::Paused => match game.field.leg {
             Leg::Waves => (
-                Some(SONG_STAGE),
+                Some(
+                    if game.field.lap == 2
+                        || (game.field.lap > 2 && game.field.stage.is_multiple_of(2))
+                    {
+                        SONG_STAGE_B
+                    } else {
+                        SONG_STAGE
+                    },
+                ),
                 stage_level(game.field.danger_peak(), game.field.lap),
             ),
-            Leg::Boss => (Some(SONG_BOSS), 1),
+            Leg::Boss => {
+                let boss = game.field.boss.expect("a boss in its fight");
+                let fuse = game.field.lap >= skyfire_core::FUSE_LAP
+                    && game
+                        .field
+                        .boss_steps_left()
+                        .is_some_and(|l| l <= FUSE_ALARM_STEPS);
+                let last = boss.raging() || fuse || game.field.overloaded();
+                (Some(SONG_BOSS), if last { BOSS_LEVEL_FINAL } else { 1 })
+            }
             Leg::Dock(_) => (Some(SONG_TITLE), 1),
             _ => (None, 1),
         },
@@ -689,7 +706,11 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         if same && leg == Leg::Waves && game.field.leg == Leg::Waves && game.phase == phase {
             assert!(cue.level >= before.level, "{}", at("the stage dropped"));
         }
-        if cue.song == Some(SONG_STAGE) {
+        // Within a boss fight its theme never drops a level.
+        if same && leg == Leg::Boss && game.field.leg == Leg::Boss && game.phase == phase {
+            assert!(cue.level >= before.level, "{}", at("the boss dropped"));
+        }
+        if cue.song == Some(SONG_STAGE) || cue.song == Some(SONG_STAGE_B) {
             heard.levels[usize::from(cue.level)] += 1;
         }
         heard.boss_cues += u32::from(cue.song == Some(SONG_BOSS));

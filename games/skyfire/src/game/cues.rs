@@ -5,15 +5,18 @@
 
 use sandbox_ui::audio::Music;
 
+use skyfire_core::{FUSE_LAP, Field};
+
 use super::{Game, Leg, Phase};
 use crate::music::{DUCK_SECONDS, DUCK_UNDER};
 
 /// The music's loops and jingles, by name (the music module renders
 /// each): the title (ready screen, docks, game over after its jingle),
-/// the stage (waves, in danger levels) and the boss (boss and final
-/// fights) ...
+/// the stage (waves, in danger levels; A on lap 1, B on lap 2, then
+/// by sector, [`stage_song`]) and the boss (boss and final fights) ...
 pub const SONG_TITLE: &str = "title";
 pub const SONG_STAGE: &str = "stage";
+pub const SONG_STAGE_B: &str = "stage2";
 pub const SONG_BOSS: &str = "boss";
 /// ... and the jingles: a boss falls, the last ship is lost, the score
 /// passes the best, a final falls.
@@ -24,9 +27,10 @@ pub const JINGLE_VICTORY: &str = "victory";
 /// Every song and jingle the game asks for (the music's tests check
 /// that each is there).
 #[cfg(test)]
-pub const MUSIC_NAMES: [&str; 7] = [
+pub const MUSIC_NAMES: [&str; 8] = [
     SONG_TITLE,
     SONG_STAGE,
+    SONG_STAGE_B,
     SONG_BOSS,
     JINGLE_CLEAR,
     JINGLE_OVER,
@@ -38,6 +42,13 @@ pub const MUSIC_NAMES: [&str; 7] = [
 pub const MUSIC_LEVELS: [(u32, u8); 3] = [(0, 1), (4, 2), (7, 3)];
 /// From lap 2 the stage starts at this level at least.
 pub const LAP_LEVEL_MIN: u8 = 2;
+/// The boss's final layer: the level its theme plays at once the boss
+/// rages, in the short fuse's last stretch, or once a final overloads
+/// ([`boss_level`]); 1 before.
+pub const BOSS_LEVEL_FINAL: u8 = 2;
+/// The short fuse's last stretch that brings the final layer: 10 s (a
+/// bar at 180 BPM is 80 steps, so the layer lands within 1.3 s).
+pub const FUSE_ALARM_STEPS: u32 = 600;
 /// The game over jingle plays this many steps (3 s) before the title
 /// comes back.
 pub const OVER_JINGLE_STEPS: u64 = 180;
@@ -68,6 +79,36 @@ pub fn stage_level(peak: u32, lap: u32) -> u8 {
     }
 }
 
+/// The stage song of sector `stage` on lap `lap`: A on lap 1, B on lap
+/// 2, then A on odd sectors and B on even ones.
+pub fn stage_song(lap: u32, stage: u32) -> &'static str {
+    match lap {
+        0 | 1 => SONG_STAGE,
+        2 => SONG_STAGE_B,
+        _ if stage % 2 == 1 => SONG_STAGE,
+        _ => SONG_STAGE_B,
+    }
+}
+
+/// The boss theme's level in `field`'s fight: [`BOSS_LEVEL_FINAL`] once
+/// the boss rages (the third that makes its volleys harder: one rule,
+/// heard and seen), once the short fuse (from `FUSE_LAP`) has at most
+/// [`FUSE_ALARM_STEPS`] left, or once a final overloads; else 1. Each
+/// condition only ever becomes true within a fight, so the level never
+/// drops.
+pub fn boss_level(field: &Field) -> u8 {
+    let raging = field.boss.is_some_and(|b| b.raging());
+    let alarm = field.lap >= FUSE_LAP
+        && field
+            .boss_steps_left()
+            .is_some_and(|left| left <= FUSE_ALARM_STEPS);
+    if raging || alarm || field.overloaded() {
+        BOSS_LEVEL_FINAL
+    } else {
+        1
+    }
+}
+
 impl Game {
     /// Tells `music` what to do this frame, after the steps: mute it
     /// with the effects, hold it in a pause, play the loop and level of
@@ -93,8 +134,9 @@ impl Game {
 
     /// What the music should be doing now (pure; call every frame): the
     /// title on the ready screen, at docks and after the game over
-    /// jingle; the stage in a sector's waves, at the level of its peak
-    /// danger; the boss's theme in its fight; silence in the warning,
+    /// jingle; the stage in a sector's waves ([`stage_song`]), at the
+    /// level of its peak danger; the boss's theme in its fight, at
+    /// [`boss_level`]; silence in the warning,
     /// the breathers between sectors and under the jingles. A pause
     /// holds whatever plays.
     pub fn music(&self) -> MusicCue {
@@ -110,9 +152,9 @@ impl Game {
             Phase::Playing | Phase::Paused => match self.field.leg {
                 Leg::Waves => {
                     let level = stage_level(self.field.danger_peak(), self.field.lap);
-                    cue(Some(SONG_STAGE), level)
+                    cue(Some(stage_song(self.field.lap, self.field.stage)), level)
                 }
-                Leg::Boss => cue(Some(SONG_BOSS), 1),
+                Leg::Boss => cue(Some(SONG_BOSS), boss_level(&self.field)),
                 Leg::Dock(_) => cue(Some(SONG_TITLE), 1),
                 Leg::Warning(_)
                 | Leg::Salvage
