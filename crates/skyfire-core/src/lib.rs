@@ -379,6 +379,14 @@ pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
 pub const TIDE_LAP: u32 = 3;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
+/// Late laps end runs: each lap past `TIDE_LAP` raises promotion's
+/// chance by `TIDE_ELITE_LAP_STEP`, up to `TIDE_ELITE_CHANCE_MAX`, and
+/// lets a sector bring `TIDE_ELITES_LAP_STEP` more elites, up to
+/// `TIDE_ELITES_EXTRA_MAX` over the plain cap.
+pub const TIDE_ELITE_LAP_STEP: f32 = 0.1;
+pub const TIDE_ELITE_CHANCE_MAX: f32 = 0.8;
+pub const TIDE_ELITES_LAP_STEP: usize = 1;
+pub const TIDE_ELITES_EXTRA_MAX: usize = 6;
 /// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
 /// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
 /// ship (360 hits) falls to the plain gun in 36 s.
@@ -580,6 +588,17 @@ pub fn level(d: u32) -> usize {
 
 pub fn bullet_speed(d: u32) -> f32 {
     BULLET_SPEEDS[level(d)]
+}
+
+/// The least chance a plain wave is led by an elite on lap `lap` in
+/// the elite tide: `TIDE_ELITE_CHANCE`, plus `TIDE_ELITE_LAP_STEP` a
+/// lap past `TIDE_LAP`, at most `TIDE_ELITE_CHANCE_MAX`; 0 before.
+pub fn tide_elite_chance(lap: u32) -> f32 {
+    if lap < TIDE_LAP {
+        return 0.0;
+    }
+    let laps = (lap - TIDE_LAP) as f32;
+    (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * laps).min(TIDE_ELITE_CHANCE_MAX)
 }
 
 /// The fastest revenge bullet of lap `lap`: `REVENGE_SPEED_MAX`, plus
@@ -1786,7 +1805,8 @@ impl Field {
             stages::elites_max(self.base())
         };
         if self.lap >= TIDE_LAP {
-            cap + TIDE_ELITES_EXTRA
+            let laps = (self.lap - TIDE_LAP) as usize;
+            cap + (TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP * laps).min(TIDE_ELITES_EXTRA_MAX)
         } else {
             cap
         }
@@ -1823,7 +1843,7 @@ impl Field {
         let over = raw.saturating_sub(self.base());
         let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
         if self.lap >= TIDE_LAP {
-            chance = chance.max(TIDE_ELITE_CHANCE);
+            chance = chance.max(tide_elite_chance(self.lap));
         }
         if chance <= 0.0 || self.sector_elites >= self.elites_cap() {
             return None;

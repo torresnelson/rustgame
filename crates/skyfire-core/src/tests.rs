@@ -4808,6 +4808,49 @@ fn the_tide_on_lap_three() {
 }
 
 #[test]
+fn the_tide_rises_each_lap_after_lap_three() {
+    // Promotion's least chance, and the elites a sector may bring.
+    assert_eq!(tide_elite_chance(TIDE_LAP - 1), 0.0);
+    assert_eq!(tide_elite_chance(TIDE_LAP), TIDE_ELITE_CHANCE);
+    let mut before = 0.0;
+    for lap in TIDE_LAP..=10 {
+        let chance = tide_elite_chance(lap);
+        let want = (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * (lap - TIDE_LAP) as f32)
+            .min(TIDE_ELITE_CHANCE_MAX);
+        assert!((chance - want).abs() < 1e-6, "lap {lap}: {chance}");
+        assert!(chance >= before && chance <= TIDE_ELITE_CHANCE_MAX);
+        before = chance;
+    }
+    assert!(tide_elite_chance(TIDE_LAP + 1) > TIDE_ELITE_CHANCE);
+    let cap = |lap: u32| {
+        let mut field = Field::new(3);
+        field.lap = lap;
+        field.start_stage(3);
+        field.elites_cap() - stages::elites_max(field.base())
+    };
+    assert_eq!(cap(TIDE_LAP), TIDE_ELITES_EXTRA);
+    assert_eq!(cap(TIDE_LAP + 1), TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP);
+    assert_eq!(cap(20), TIDE_ELITES_EXTRA_MAX);
+    // In play: at base, about that share of plain waves is led.
+    let led = |lap: u32| {
+        let led: usize = (0..200)
+            .map(|seed| {
+                let mut field = Field::new(seed);
+                field.lap = lap;
+                field.start_stage(2);
+                field.combat = 0;
+                field.sector_combat = 0;
+                usize::from(field.promotion().is_some())
+            })
+            .sum();
+        led as f32 / 200.0
+    };
+    let late = led(TIDE_LAP + 2);
+    let want = tide_elite_chance(TIDE_LAP + 2);
+    assert!((late - want).abs() < 0.1, "{late} against {want}");
+}
+
+#[test]
 fn the_fuse_on_lap_four() {
     let timeout = |lap: u32| {
         let mut field = Field::new(1);
