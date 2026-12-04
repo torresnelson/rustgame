@@ -133,5 +133,47 @@ pub fn wav_bytes(samples: &[f32]) -> Vec<u8> {
     bytes
 }
 
+/// The root mean square of `samples`: the average loudness (0 for none).
+pub fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+    (sum / samples.len() as f64).sqrt() as f32
+}
+
+/// The largest absolute sample: how close `samples` come to clipping.
+pub fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+/// Zero crossings per second at [`SAMPLE_RATE`]: a rough measure of
+/// brightness (a pure tone crosses twice per cycle; noise and high notes
+/// cross more). Exact zeros (silence) are skipped, so rests and fades do
+/// not count as crossings, though they count in the length.
+pub fn crossings_per_second(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mut crossings = 0usize;
+    let mut last = 0.0f32;
+    for &sample in samples {
+        if sample == 0.0 {
+            continue;
+        }
+        if last != 0.0 && (sample > 0.0) != (last > 0.0) {
+            crossings += 1;
+        }
+        last = sample;
+    }
+    crossings as f32 * SAMPLE_RATE as f32 / samples.len() as f32
+}
+
+/// An amplitude ratio in decibels: `db(2.0)` is about +6, `db(0.5)` about
+/// -6 (minus infinity for 0).
+pub fn db(ratio: f32) -> f32 {
+    20.0 * ratio.log10()
+}
+
 #[cfg(test)]
 mod tests;
