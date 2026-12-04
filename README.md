@@ -208,24 +208,29 @@ https://torresnelson.github.io/rustgame/
   (shown big in the tier's colour, called out over the ship, and as a
   thin gauge along the field's foot), an empty gauge, a shield hit or a
   bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
-  (QUICK) when it leads its group and your ship flies above the gold
-  ticks on the field's edges (its flame turns gold). The DANGER meter
+  (QUICK) when it leads its group and your ship flies above the dashed
+  QUICK line across the field (it lights up, and your flame turns gold;
+  below it the gauge burns red). The DANGER meter
   (0 to 10) rises with each sector, with time in combat and with your
   gear (each item past a full spread gun adds 3/4 of a level, at most
   2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
   under the short fuse), eases for a moment after a
-  lost ship, and a boss nearly down rages one level harder. A boss pays
-  a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, your pace against
+  lost ship, and a boss nearly down rages one level harder; the sky
+  warms with it, from deep blue through violet and wine to ember. A
+  boss pays a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, the chain
+  held times its multiplier, your pace against
   your best run), or escapes after 50 s. The eighth sector is the final,
   whose fall wins the lap; the run flies on, lap 2 opening as hot as
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
-  CARRIER II, LANCER II: new colours, a third attack) among new mixed
+  CARRIER II, LANCER II: new colours, new hardware that opens before a
+  third attack) among new mixed
   squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
   kill them up close; lap 1 teaches it from sector 4 with a few spite
   fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, laps 4 and 5 a SHORT
   FUSE on the boss clock. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
-  a hard sector, a nest, the victory, lap 2) show on the title; the
+  a hard sector, a nest, the victory, lap 2) show on the title, whose
+  legend turns to a page on the chain and the QUICK line; the
   game over screen shows how far you were from your best, every medal
   the run earned and the one you came nearest to, with your number. Three ships, four at most;
   the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
@@ -235,7 +240,7 @@ https://torresnelson.github.io/rustgame/
   with the danger, a boss theme and jingles, muted with the sound, plan:
   `plans/claude/music-engine.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
-  `plans/claude/skyfire-round2.md`).
+  `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other

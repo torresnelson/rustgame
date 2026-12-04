@@ -67,6 +67,30 @@ name, ship, enemy, sound or stage layout from any commercial game.
   enemy speed, extra enemies per wave, boss hit points and fan size all
   grow with `d` and stop at their caps.
 
+### Round three (`plans/claude/skyfire-round3.md`)
+
+- Chain: tiers at 8, 20 and 40 links pay `CHAIN_MULS` x2, x3 and x5;
+  below `QUICK_LINE` the gauge drains `CHAIN_LOW_DRAIN` (2) steps a
+  step; a boss's fall pays the chain held, `CHAIN_TALLY_POINTS` (100) a
+  link times its multiplier; quick kills pay `QUICK_MUL` 3.
+- Laps: `LAP_BASE` `[0, 6, 9]` (lap 2 opens at lap 1's final base);
+  revenge fire from lap 2 (with the MK II bosses), the elite tide from
+  lap 3, the short fuse from lap 4; the gear ceiling is
+  `GEAR_MAX_BY_LAP` `[2, 3]`; promotions count the danger over the base
+  before the cap; under the fuse a boss counts at most
+  `FUSE_GEAR_HP_OVER_MAX` (2) tenths of gear.
+- Spite: from lap 1 sector 4 a share of the fliers (`SPITE_SHARES`
+  `[0, 0, 0, 0.15, 0.35, 0.45, 0, 0.4]`, a stateless hash) fire revenge
+  as they die; they show a hot core.
+- Ships: the score gives them at doubling gaps from 80 000 (80 000,
+  240 000, 560 000, ...), `MAX_LIVES` 4; one earned on a full stock pays
+  `FULL_STOCK_POINTS` 20 000.
+- Look: the QUICK line is dashed across the field (dim below, warm
+  above), the gauge burns below it, the title legend has a chain page,
+  the sky warms with the danger (calm, tense, hot, fury; `WINE` and
+  `EMBER` in the master palette), and each MK II boss has a new part
+  that opens before its third attack.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
