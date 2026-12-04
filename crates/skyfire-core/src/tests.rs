@@ -4585,7 +4585,7 @@ fn revenge_bullets_speed_up_each_lap_from_lap_three() {
         before = now;
     }
     assert!((speed(8) - REVENGE_SPEED_LATE_MAX).abs() < 0.01);
-    assert!(REVENGE_SPEED_LATE_MAX > REVENGE_SPEED_MAX);
+    const { assert!(REVENGE_SPEED_LATE_MAX > REVENGE_SPEED_MAX) };
 }
 
 #[test]

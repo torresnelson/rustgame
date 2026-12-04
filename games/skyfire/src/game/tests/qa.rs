@@ -601,7 +601,9 @@ fn expected_cue(game: &Game) -> MusicCue {
         Phase::Playing | Phase::Paused => match game.field.leg {
             Leg::Waves => (
                 Some(
-                    if game.field.lap == 2 || (game.field.lap > 2 && game.field.stage % 2 == 0) {
+                    if game.field.lap == 2
+                        || (game.field.lap > 2 && game.field.stage.is_multiple_of(2))
+                    {
                         SONG_STAGE_B
                     } else {
                         SONG_STAGE

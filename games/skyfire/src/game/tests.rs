@@ -3168,7 +3168,7 @@ fn the_boss_layer_never_drops_within_a_fight() {
     let mut level = game.music().level;
     let mut rose = 0;
     while game.field.leg == Leg::Boss {
-        if game.steps % 7 == 0
+        if game.steps.is_multiple_of(7)
             && let Some(boss) = game.field.boss.as_mut()
         {
             boss.hp = boss.hp.saturating_sub(1).max(1);
