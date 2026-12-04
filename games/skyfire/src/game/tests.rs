@@ -16,9 +16,9 @@ use sandbox_ui::pixel::sprite::{Sprite, color_of};
 use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
-    BOSS_H, BOSS_W, Boss, Bullet, CLEAR_STEPS, Drop, Elite, Guns, ITEM_SIZE, Item, Kind, Leg,
-    MAX_LEVEL, MINE_STEPS, Node, Pedestal, Pickup, Pop, RESPAWN_STEPS, ROUTE_WAIT, RUN_STAGES,
-    SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, VICTORY_STEPS, Wave,
+    BOSS_H, BOSS_W, Boss, Bullet, CLEAR_STEPS, DANGER_MAX, Drop, Elite, Guns, ITEM_SIZE, Item,
+    Kind, Leg, MAX_LEVEL, MINE_STEPS, Node, Pedestal, Pickup, Pop, RESPAWN_STEPS, ROUTE_WAIT,
+    RUN_STAGES, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, VICTORY_STEPS, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -2934,7 +2934,7 @@ fn boss_about_to_fall() -> Game {
 fn the_title_plays_on_the_ready_screen_and_after_game_over() {
     let title = MusicCue {
         song: Some(SONG_TITLE),
-        level: 1,
+        tempo: TEMPO_TITLE,
         paused: false,
     };
     let game = game();
@@ -2950,43 +2950,220 @@ fn the_title_plays_on_the_ready_screen_and_after_game_over() {
     }
     game.step(NOTHING);
     assert_eq!(game.music(), title);
-    // Docks play the title too.
+    // Docks play the title too, at its one tempo.
     let game = docked(Node::Shop);
-    assert_eq!(game.music().song, Some(SONG_TITLE));
+    assert_eq!(
+        game.music(),
+        MusicCue {
+            paused: false,
+            ..title
+        }
+    );
+}
+
+/// A game in sector `stage`'s waves on lap 1 with its surge full: the
+/// danger is the sector's base plus one.
+fn surged(stage: u32) -> Game {
+    let mut game = in_waves(stage, 0);
+    game.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+    game
+}
+
+/// Sector 3 surged (DANGER 3, step 1), stepped once, then a ship lost:
+/// the ease takes the danger to 2 (step 0), and the music holds step 1.
+fn eased_in_sector_three() -> Game {
+    let mut game = surged(3);
+    game.step(NOTHING);
+    assert_eq!(game.field.difficulty(), 3);
+    assert_eq!(game.music().tempo, 1);
+    shoot_ship(&mut game);
+    assert_eq!(game.field.difficulty(), 2, "the ease");
+    assert_eq!(stage_tempo(game.field.difficulty(), 1), 0);
+    assert_eq!(game.music().tempo, 1, "held");
+    game
 }
 
 #[test]
-fn a_fight_plays_the_stage_at_the_level_of_the_sectors_peak_danger() {
-    for (stage, heat, level) in [(1, 0, 1), (4, 0, 1), (5, 0, 2), (7, 0, 2), (5, 3, 3)] {
+fn the_stage_tempo_follows_the_skys_mood() {
+    // DANGER 0 to 10 on lap 1: the sky's four moods, one step each.
+    let table: Vec<u8> = (0..=DANGER_MAX).map(|d| stage_tempo(d, 1)).collect();
+    assert_eq!(table, [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3]);
+    for d in 0..=DANGER_MAX {
+        assert_eq!(stage_tempo(d, 1), STAGE_TEMPOS[palette::mood(d)], "{d}");
+    }
+    assert_eq!(STAGE_TEMPOS.len(), palette::SKIES.len());
+    // In play the cue reads the live danger (what the meter shows).
+    for (stage, heat, tempo) in [(1, 0, 0), (3, 0, 0), (4, 0, 1), (7, 0, 2), (7, 3, 3)] {
         let game = in_waves(stage, heat);
-        let peak = game.field.danger_peak();
+        let d = game.field.difficulty();
         let cue = game.music();
         assert_eq!(cue.song, Some(SONG_STAGE), "stage {stage}");
-        assert_eq!(cue.level, level, "stage {stage} heat {heat} peak {peak}");
-        assert_eq!(cue.level, stage_level(peak, 1));
+        assert_eq!(cue.tempo, tempo, "stage {stage} heat {heat} danger {d}");
+        assert_eq!(cue.tempo, stage_tempo(d, 1));
     }
-    // The table's edges.
-    let levels: Vec<u8> = (0..=10).map(|d| stage_level(d, 1)).collect();
-    assert_eq!(levels, [1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3]);
 }
 
 #[test]
-fn the_stage_never_drops_a_level_within_a_sector() {
-    // Sector 4 (base 3) with its surge full: the danger reaches 4.
-    let mut game = in_waves(4, 0);
-    assert_eq!(game.music().level, 1);
+fn the_tempo_steps_are_ordered_and_the_hold_fits_in_the_ease() {
+    assert!(STAGE_TEMPOS.windows(2).all(|w| w[0] < w[1]));
+    const {
+        assert!(TEMPO_OVERDRIVE > STAGE_TEMPOS[STAGE_TEMPOS.len() - 1]);
+        assert!(TEMPO_BOSS < TEMPO_BOSS_TOP && TEMPO_BOSS_TOP < TEMPO_FINAL);
+    }
+    assert!(TEMPO_LAP_MIN.windows(2).all(|w| w[0] <= w[1]));
+    assert!(TEMPO_LAP_MIN.iter().all(|t| STAGE_TEMPOS.contains(t)));
+    // A lost ship's fall is heard: the hold plus the longest bar (2.4 s
+    // at 100 BPM) is under the ease.
+    const LONGEST_BAR: u64 = 144;
+    const { assert!(TEMPO_HOLD_STEPS + LONGEST_BAR < skyfire_core::EASE_STEPS as u64) };
+}
+
+#[test]
+fn a_rise_is_in_the_cue_at_once() {
+    let mut game = in_waves(3, 0);
+    assert_eq!(game.music().tempo, 0);
+    // The surge takes DANGER 2 to 3: step 1 before any step follows it.
     game.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+    assert_eq!(game.music().tempo, 1);
     game.step(NOTHING);
-    assert_eq!(game.field.difficulty(), 4);
-    assert_eq!(game.music().level, 2);
-    // A lost ship eases the danger back to 3; the music holds.
-    game.stop = 0;
-    shoot_ship(&mut game);
+    assert_eq!(game.music().tempo, 1);
+}
+
+#[test]
+fn a_lost_ship_drops_the_tempo_only_after_the_hold() {
+    let mut game = eased_in_sector_three();
+    for held in 1..TEMPO_HOLD_STEPS {
+        game.step(NOTHING);
+        assert_eq!(game.music().tempo, 1, "after {held} steps");
+    }
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, 0, "the hold is over");
+    // When the ease wears off the step comes back at once.
+    while game.field.ease > 0 {
+        assert_eq!(game.music().tempo, 0);
+        game.step(NOTHING);
+    }
     assert_eq!(game.field.difficulty(), 3);
-    assert_eq!(game.music().level, 2);
-    // The next sector starts afresh from its own peak.
-    let next = in_waves(2, 0);
-    assert_eq!(next.music().level, 1);
+    assert_eq!(game.music().tempo, 1);
+}
+
+#[test]
+fn a_dip_shorter_than_the_hold_changes_nothing() {
+    // Sector 3 (base 2) with two items over a full gun: 2 + 1.5, step 1.
+    let mut game = in_waves(3, 0);
+    game.field.ship.level = MAX_LEVEL;
+    game.field.take_item(Item::FusionCell);
+    game.field.take_item(Item::CoolantLoop);
+    assert_eq!(game.field.difficulty(), 3);
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, 1);
+    // A spread level lost for one step, then for one step short of the
+    // hold: the music never moves.
+    for blip in [1, TEMPO_HOLD_STEPS - 1] {
+        game.field.ship.level = MAX_LEVEL - 1;
+        assert_eq!(game.field.difficulty(), 2);
+        for _ in 0..blip {
+            game.step(NOTHING);
+            assert_eq!(game.music().tempo, 1, "blip of {blip}");
+        }
+        game.field.ship.level = MAX_LEVEL;
+        game.step(NOTHING);
+        assert_eq!(game.music().tempo, 1, "blip of {blip}");
+    }
+    // Gear lost for the whole hold: the music falls.
+    game.field.ship.level = MAX_LEVEL - 1;
+    for _ in 0..TEMPO_HOLD_STEPS {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.music().tempo, 0);
+}
+
+#[test]
+fn the_follower_rises_at_once_and_falls_after_the_hold() {
+    let mut follow = TempoFollow::new(2);
+    assert_eq!(follow.heard(3), 3, "a rise is heard before it is followed");
+    assert_eq!(follow.follow(3), 3);
+    assert_eq!(follow.heard(1), 3);
+    // Lower steps in a row, whichever: the fall lands on the 90th, on
+    // the step wanted then.
+    for i in 1..TEMPO_HOLD_STEPS {
+        assert_eq!(follow.follow(if i % 2 == 0 { 1 } else { 2 }), 3, "{i}");
+    }
+    assert_eq!(follow.follow(1), 1);
+    // One step back at the step heard restarts the hold.
+    let mut follow = TempoFollow::new(3);
+    for _ in 1..TEMPO_HOLD_STEPS {
+        follow.follow(0);
+    }
+    assert_eq!(follow.follow(3), 3);
+    for _ in 1..TEMPO_HOLD_STEPS {
+        assert_eq!(follow.follow(0), 3);
+    }
+    // A reset (a new loop) carries no hold.
+    follow.reset(1);
+    assert_eq!(follow.heard(0), 1);
+    assert_eq!(follow.follow(4), 4);
+}
+
+#[test]
+fn a_pause_holds_a_pending_fall() {
+    let mut game = eased_in_sector_three();
+    for _ in 0..40 {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Pause);
+    for _ in 0..1_000 {
+        game.step(NOTHING);
+        assert_eq!(
+            game.music(),
+            MusicCue {
+                song: Some(SONG_STAGE),
+                tempo: 1,
+                paused: true
+            }
+        );
+    }
+    key(&mut game, Key::Pause);
+    for _ in 41..TEMPO_HOLD_STEPS {
+        game.step(NOTHING);
+        assert_eq!(game.music().tempo, 1);
+    }
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, 0);
+}
+
+#[test]
+fn a_new_loop_starts_on_its_own_step() {
+    // Holding step 1 over a wanted 0 ...
+    let mut game = eased_in_sector_three();
+    for _ in 0..10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.music().tempo, 1);
+    // ... the next sector's waves start on their own step, no hold
+    // carried over, even on the same song.
+    game.field.start_stage(2);
+    game.field.script.clear();
+    assert_eq!(game.music().song, Some(SONG_STAGE));
+    assert_eq!(game.music().tempo, 0);
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, 0);
+    // A new run starts afresh too: its sector 3 (DANGER 2) is not held
+    // at the step the last run's sector 3 reached.
+    let mut game = surged(3);
+    game.step(NOTHING);
+    assert_eq!(game.music().tempo, 1);
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_eq!(game.phase, Phase::Over);
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    key(&mut game, Key::Fire);
+    assert_eq!(game.phase, Phase::Playing);
+    game.field.start_stage(3);
+    game.field.script.clear();
+    assert_eq!(game.music().tempo, 0);
 }
 
 #[test]
@@ -3005,7 +3182,7 @@ fn the_warning_silences_the_stage_and_the_boss_brings_its_theme() {
         game.music(),
         MusicCue {
             song: Some(SONG_BOSS),
-            level: 1,
+            tempo: TEMPO_BOSS,
             paused: false
         }
     );
@@ -3069,14 +3246,45 @@ fn pause_holds_the_music() {
 }
 
 #[test]
-fn lap_two_starts_the_stage_at_level_two() {
+fn each_lap_has_its_tempo_floor() {
+    for lap in 1..=7 {
+        let floor = TEMPO_LAP_MIN[(lap as usize - 1).min(2)];
+        for d in 0..=DANGER_MAX {
+            assert!(stage_tempo(d, lap) >= floor, "lap {lap} danger {d}");
+        }
+        assert_eq!(stage_tempo(0, lap), floor, "lap {lap}");
+    }
+    assert_eq!(TEMPO_LAP_MIN, [0, 2, 3]);
+    // Lap 2's first sector opens at its base (6): step 2.
     let mut game = playing();
     game.field.lap = 2;
     game.field.start_stage(1);
-    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_BASE[1]);
-    assert!(game.music().level >= LAP_LEVEL_MIN);
-    // A calm lap 2 sector would still play level two.
-    assert_eq!(stage_level(0, 2), LAP_LEVEL_MIN);
+    game.field.leg = Leg::Waves;
+    assert_eq!(game.field.difficulty(), skyfire_core::LAP_BASE[1]);
+    assert_eq!(game.music().tempo, TEMPO_LAP_MIN[1]);
+}
+
+#[test]
+fn the_overdrive_comes_only_from_lap_three_at_the_top_danger() {
+    assert_eq!(OVERDRIVE_LAP, 3);
+    for lap in 1..=7 {
+        for d in 0..=DANGER_MAX {
+            let over = stage_tempo(d, lap) == TEMPO_OVERDRIVE;
+            assert_eq!(
+                over,
+                lap >= OVERDRIVE_LAP && d == DANGER_MAX,
+                "lap {lap} {d}"
+            );
+        }
+    }
+    // In play: lap 3 opens at 9 (step 3), its sector 2 at the top.
+    for (lap, stage, tempo) in [(2, 5, 3), (3, 1, 3), (3, 2, TEMPO_OVERDRIVE)] {
+        let mut game = in_waves(stage, 0);
+        game.field.lap = lap;
+        game.field.start_stage(stage);
+        game.field.script.clear();
+        assert_eq!(game.music().tempo, tempo, "lap {lap} sector {stage}");
+    }
 }
 
 /// A game in sector `stage`'s boss fight on lap `lap`, the boss at its
@@ -3105,7 +3313,7 @@ fn lap_one_plays_stage_a_and_lap_two_stage_b() {
             Some(SONG_STAGE_B),
             "lap 2 sector {stage}"
         );
-        assert!(game.music().level >= LAP_LEVEL_MIN);
+        assert!(game.music().tempo >= TEMPO_LAP_MIN[1]);
     }
 }
 
@@ -3130,52 +3338,67 @@ fn lap_three_alternates_the_stage_by_sector() {
 }
 
 #[test]
-fn a_raging_boss_brings_the_final_layer() {
+fn the_boss_fights_at_150_and_at_163_at_the_top_danger() {
+    // Lap 1 sector 3 (DANGER 2) and lap 2 sector 3 (8): 150 BPM.
+    for lap in [1, 2] {
+        let game = in_boss_fight(lap, 3);
+        assert_eq!(game.music().song, Some(SONG_BOSS));
+        assert_eq!(game.music().tempo, TEMPO_BOSS, "lap {lap}");
+        assert_eq!(boss_tempo(&game.field), TEMPO_BOSS);
+    }
+    // The top mood (DANGER 9 and 10): 163.6.
+    let game = in_boss_fight(3, 3);
+    assert!(game.field.difficulty() >= 9);
+    assert_eq!(game.music().tempo, TEMPO_BOSS_TOP);
+}
+
+#[test]
+fn a_raging_boss_brings_the_final_step() {
     let mut game = in_boss_fight(1, 3);
-    assert_eq!(game.music().song, Some(SONG_BOSS));
-    assert_eq!(game.music().level, 1);
+    assert_eq!(game.music().tempo, TEMPO_BOSS);
     let boss = game.field.boss.as_mut().unwrap();
     boss.hp = boss.max_hp / 3 + 1;
     assert!(!boss.raging());
-    assert_eq!(game.music().level, 1);
+    assert_eq!(game.music().tempo, TEMPO_BOSS);
     let boss = game.field.boss.as_mut().unwrap();
     boss.hp = boss.max_hp / 3 - 1;
     assert!(boss.raging());
-    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+    assert_eq!(game.music().tempo, TEMPO_FINAL);
 }
 
 #[test]
-fn the_short_fuses_last_ten_seconds_bring_the_final_layer() {
+fn the_short_fuses_last_ten_seconds_bring_the_final_step() {
     let mut game = in_boss_fight(skyfire_core::FUSE_LAP, 3);
     let timeout = game.field.boss_timeout();
     game.field.boss.as_mut().unwrap().sway = timeout - FUSE_ALARM_STEPS - 1;
-    assert_eq!(game.music().level, 1);
+    assert_eq!(game.music().tempo, TEMPO_BOSS_TOP);
     game.step(NOTHING);
     assert_eq!(game.field.boss_steps_left(), Some(FUSE_ALARM_STEPS));
-    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+    assert_eq!(game.music().tempo, TEMPO_FINAL);
     // Before the fuse the same clock is only the clock.
     let mut game = in_boss_fight(skyfire_core::FUSE_LAP - 1, 3);
     game.field.boss.as_mut().unwrap().sway = game.field.boss_timeout() - 10;
-    assert_eq!(game.music().level, 1);
+    assert_eq!(game.music().tempo, TEMPO_BOSS_TOP);
 }
 
 #[test]
-fn an_overloaded_final_brings_the_final_layer() {
+fn an_overloaded_final_brings_the_final_step() {
     let mut game = in_boss_fight(1, RUN_STAGES);
     assert!(game.field.is_final());
     game.field.boss.as_mut().unwrap().sway = skyfire_core::FINAL_OVERLOAD - 1;
-    assert_eq!(game.music().level, 1);
+    assert_eq!(game.music().tempo, TEMPO_BOSS);
     game.step(NOTHING);
     assert!(game.field.overloaded());
-    assert_eq!(game.music().level, BOSS_LEVEL_FINAL);
+    assert_eq!(game.music().tempo, TEMPO_FINAL);
 }
 
 #[test]
-fn the_boss_layer_never_drops_within_a_fight() {
+fn the_boss_tempo_never_falls_within_a_fight() {
     // A lap 5 boss under fire, through its fuse to the escape: the
-    // level rises once and holds.
+    // tempo rises once, from the top fight step to the final, and holds.
     let mut game = in_boss_fight(skyfire_core::FUSE_LAP + 1, 3);
-    let mut level = game.music().level;
+    let mut tempo = game.music().tempo;
+    assert_eq!(tempo, TEMPO_BOSS_TOP);
     let mut rose = 0;
     while game.field.leg == Leg::Boss {
         if game.steps.is_multiple_of(7)
@@ -3188,18 +3411,47 @@ fn the_boss_layer_never_drops_within_a_fight() {
         if now.song != Some(SONG_BOSS) {
             break;
         }
-        assert!(now.level >= level, "dropped at step {}", game.steps);
-        rose += u32::from(now.level > level);
-        level = now.level;
+        assert!(now.tempo >= tempo, "fell at step {}", game.steps);
+        rose += u32::from(now.tempo > tempo);
+        tempo = now.tempo;
     }
-    assert_eq!(level, BOSS_LEVEL_FINAL);
+    assert_eq!(tempo, TEMPO_FINAL);
     assert_eq!(rose, 1);
 }
 
-/// Skyfire's music, rendered once for all the tests.
-fn skyfire_music() -> Music {
+/// Skyfire's tracks, rendered once for all the tests.
+fn skyfire_tracks() -> &'static [Track] {
     static TRACKS: std::sync::OnceLock<Vec<Track>> = std::sync::OnceLock::new();
-    Music::new(TRACKS.get_or_init(crate::music::tracks).clone())
+    TRACKS.get_or_init(crate::music::tracks)
+}
+
+/// Skyfire's music.
+fn skyfire_music() -> Music {
+    Music::new(skyfire_tracks().to_vec())
+}
+
+/// The tempo label a loop of `song` cued at `tempo` plays: the highest
+/// variant label at most `tempo`, else the lowest (`Music::set_tempo`).
+fn variant_for(song: &str, tempo: u8) -> u8 {
+    let track = skyfire_tracks()
+        .iter()
+        .find(|t| t.name == song)
+        .expect("a track for every song");
+    let labels = track.variants.iter().map(|v| v.tempo);
+    labels
+        .clone()
+        .rfind(|&t| t <= tempo)
+        .unwrap_or_else(|| labels.min().expect("a variant"))
+}
+
+/// Asserts that `music` plays `game`'s cued loop at its cued tempo.
+fn assert_cued_tempo(game: &Game, music: &Music, what: &str) {
+    let cue = game.music();
+    assert_eq!(
+        music.tempo(),
+        cue.song.map(|song| variant_for(song, cue.tempo)),
+        "{what}: {cue:?}"
+    );
 }
 
 /// One frame of `game` cued to `music`, with the frame's effects.
@@ -3212,23 +3464,27 @@ fn frame(game: &mut Game, music: &mut Music) {
 fn the_music_plays_what_the_game_cues() {
     let mut music = skyfire_music();
     // The ready screen: the title.
-    frame(&mut game(), &mut music);
+    let mut ready = game();
+    frame(&mut ready, &mut music);
     assert_eq!(music.playing(), Some((SONG_TITLE, 1)));
-    // A fight: the stage, at the level of the sector's peak danger.
-    for (stage, heat, level) in [(1, 0, 1), (5, 0, 2), (5, 3, 3), (1, 0, 1)] {
+    assert_cued_tempo(&ready, &music, "title");
+    // A fight: the stage, its one stem, at the variant its tempo cues.
+    for (stage, heat) in [(1, 0), (5, 0), (5, 3), (1, 0)] {
         let mut game = in_waves(stage, heat);
         frame(&mut game, &mut music);
         assert_eq!(
             music.playing(),
-            Some((SONG_STAGE, level)),
+            Some((SONG_STAGE, 1)),
             "stage {stage} heat {heat}"
         );
+        assert_cued_tempo(&game, &music, &format!("stage {stage} heat {heat}"));
     }
     // The boss brings its theme; the breathers are quiet.
     let mut game = in_waves(2, 0);
     game.field.leg = Leg::Boss;
     frame(&mut game, &mut music);
     assert_eq!(music.playing(), Some((SONG_BOSS, 1)));
+    assert_cued_tempo(&game, &music, "boss");
     for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
         game.field.leg = leg;
         frame(&mut game, &mut music);

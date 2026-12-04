@@ -37,10 +37,12 @@ mod progress;
 
 #[cfg(test)]
 pub use cues::{
-    BOSS_LEVEL_FINAL, FUSE_ALARM_STEPS, LAP_LEVEL_MIN, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS,
-    SONG_BOSS, SONG_STAGE, SONG_STAGE_B, SONG_TITLE, stage_level, stage_song,
+    FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS,
+    SONG_STAGE, SONG_STAGE_B, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
+    TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song,
+    stage_tempo,
 };
-use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY};
+use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
 pub use medals::{MEDALS, Medal, RunFacts};
 
@@ -561,6 +563,8 @@ pub struct Game {
     /// The last sector tally, the step it came and the pace then (the
     /// score less the best run's at that sector).
     pub tally: Option<(Tally, u64, Option<i64>)>,
+    /// The music's loop and the tempo heard in it ([`Game::music`]).
+    tempo: Option<(MusicLoop, TempoFollow)>,
 }
 
 impl Game {
@@ -596,6 +600,7 @@ impl Game {
             sky: SkyChange::default(),
             callout: None,
             tally: None,
+            tempo: None,
             progress: Progress::default(),
             hints: 0,
             saving: false,
@@ -735,6 +740,8 @@ impl Game {
                 at: self.steps,
             };
         }
+        // So does the music's tempo, hit-stops included.
+        self.follow_tempo();
         if self.stop > 0 {
             // Hit-stop: the whole field waits, bullets included.
             self.stop -= 1;
@@ -1230,6 +1237,8 @@ impl Game {
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;
+        // The last run's loop and hold go with it.
+        self.tempo = None;
         self.saving = true;
         self.phase = Phase::Playing;
         self.show("SECTOR 1".to_string());
