@@ -95,10 +95,10 @@ fn find(name: &str, step: u8) -> &'static Loop {
         .unwrap_or_else(|| panic!("no {name}@{step}"))
 }
 
-/// The game's tracks, rendered once.
+/// The game's tracks, rendered once, the progressive ones to the end.
 fn the_tracks() -> &'static [Track] {
     static ALL: OnceLock<Vec<Track>> = OnceLock::new();
-    ALL.get_or_init(tracks)
+    ALL.get_or_init(|| tracks().into_iter().map(Track::render_now).collect())
 }
 
 /// The jingles' four songs.
@@ -208,7 +208,7 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
     }
     let loops: Vec<&str> = tracks
         .iter()
-        .filter(|t| t.looping && t.name != INTERIM_STAGE_B)
+        .filter(|t| t.looping)
         .map(|t| t.name)
         .collect();
     assert_eq!(loops, ["title", "stage", "boss"]);
@@ -224,21 +224,23 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
 #[test]
 fn the_families_cover_every_step_the_cues_ask_for() {
     // The steps the cues can ask each loop for (`game::cues`): the stage
-    // from the sky's moods, each lap's floor, the arc's lift and the
-    // ease (a floor plus or minus one) and the overdrive; the boss from
-    // its fight to its final; the title at its one label. Each at its
-    // frames per beat, 16 bars (the title 8).
+    // from lap 1's sky moods, each later lap's floor and the arc's lift
+    // one over it (a lost ship's ease only holds the lift off, never
+    // going under the floor), whose top is the overdrive; the boss from
+    // its fight to its final (never under the stage, which stays under
+    // the final); the title at its one label. Each at its frames per
+    // beat, 16 bars (the title 8).
     let steps = |name| family(name).iter().map(|v| v.step).collect::<Vec<_>>();
     let floors = &TEMPO_LAP_MIN[1..];
     let stage: Vec<u8> = STAGE_TEMPOS
         .into_iter()
-        .chain(TEMPO_LAP_MIN)
+        .chain(floors.iter().copied())
         .chain(floors.iter().map(|f| f + 1))
-        .chain(floors.iter().map(|f| f - 1))
-        .chain([TEMPO_OVERDRIVE])
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+    assert_eq!(stage.last(), Some(&TEMPO_OVERDRIVE));
+    const _: () = assert!(TEMPO_OVERDRIVE < TEMPO_FINAL);
     assert_eq!(steps("stage"), stage);
     assert_eq!(stage, STAGE_STEPS);
     assert_eq!(steps("boss"), [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]);
@@ -284,11 +286,15 @@ fn every_track_plays_its_family() {
 
 #[test]
 fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
-    // Every song and step the cues can send (every lap, sector and
-    // danger, the arc's lift and ease from lap 2; the boss's three
-    // steps; the title) is a label of that song's track, so
-    // `Music::set_tempo` plays it, not a neighbour.
-    use crate::game::{SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_song, stage_tempo};
+    // Every song and step the cues can send (laps 1 to 5, every sector
+    // and danger; from lap 2 the arc on a live field, before and after
+    // its lift, with and without a lost ship's ease; the boss's steps
+    // over every stage step its sector asked for; the title) is a label
+    // of that song's track, so `Music::set_tempo` plays it, not a
+    // neighbour.
+    use crate::game::{
+        ARC_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_song, stage_step, stage_tempo,
+    };
     let has = |song: &str, tempo: u8| {
         let track = the_tracks().iter().find(|t| t.name == song).unwrap();
         assert!(
@@ -296,24 +302,67 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
             "{song} has no tempo {tempo}"
         );
     };
+    let mut asked = BTreeSet::new();
     for lap in 1..=5u32 {
         for stage in 1..=8 {
+            assert_eq!(stage_song(lap, stage), SONG_STAGE);
             for danger in 0..=skyfire_core::DANGER_MAX {
-                has(stage_song(lap, stage), stage_tempo(danger, lap));
+                asked.insert(stage_tempo(danger, lap));
             }
-            if lap >= 2 {
-                let floor = TEMPO_LAP_MIN[(lap as usize - 1).min(TEMPO_LAP_MIN.len() - 1)];
-                // The arc (plan W3): the floor, lifted or eased by one.
-                for step in [floor - 1, floor, floor + 1] {
-                    has(SONG_STAGE, step);
+            let mut field = skyfire_core::Field::new(1);
+            field.lap = lap;
+            field.start_stage(stage);
+            for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {
+                for ease in [0, 1, 360] {
+                    field.sector_combat = combat;
+                    field.ease = ease;
+                    asked.insert(stage_step(&field));
                 }
             }
         }
     }
-    for tempo in [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL] {
-        has(SONG_BOSS, tempo);
+    for &step in &asked {
+        has(SONG_STAGE, step);
+    }
+    assert_eq!(asked.into_iter().collect::<Vec<_>>(), STAGE_STEPS);
+    for boss in [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL] {
+        for stage in STAGE_STEPS {
+            has(SONG_BOSS, boss.max(stage));
+        }
     }
     has(SONG_TITLE, TEMPO_TITLE);
+}
+
+#[test]
+fn the_title_plays_at_once_and_the_loops_render_in_play_order() {
+    // At start-up the title and the jingles are rendered; the stage and
+    // the boss render later, stage step 0 first (the first waves'),
+    // then the stage's steps up and the boss's.
+    use sandbox_ui::audio::Music;
+    let mut music = Music::new(tracks());
+    for name in ["title", "clear", "over", "best", "victory"] {
+        assert!(music.ready(name, 0), "{name} at start-up");
+    }
+    assert!(!music.ready("stage", 0) && !music.ready("boss", TEMPO_BOSS));
+    music.want(Some("title"), 1);
+    assert_eq!(music.playing(), Some(("title", 1)), "the title at once");
+    let mut order = Vec::new();
+    let all = STAGE_STEPS.map(|s| ("stage", s)).into_iter();
+    let all: Vec<_> = all.chain(BOSS_STEPS.map(|s| ("boss", s))).collect();
+    loop {
+        let done = music.render(100_000);
+        for &(name, step) in &all {
+            if music.ready(name, step) && !order.contains(&(name, step)) {
+                order.push((name, step));
+            }
+        }
+        if done {
+            break;
+        }
+    }
+    assert_eq!(music.pending(), 0);
+    assert_eq!(order.first(), Some(&("stage", 0)));
+    assert_eq!(order.last(), Some(&("boss", TEMPO_FINAL)));
 }
 
 #[test]
@@ -683,7 +732,6 @@ fn the_music_fits_in_memory() {
     assert!(loops + jingles <= 6_291_456);
     let tracks: usize = the_tracks()
         .iter()
-        .filter(|t| t.name != INTERIM_STAGE_B)
         .flat_map(|t| &t.variants)
         .flat_map(|v| &v.stems)
         .map(Vec::len)
@@ -735,7 +783,8 @@ fn the_jingles_are_round_threes_bit_for_bit() {
 
 #[test]
 fn the_music_renders_the_same_every_time_and_finite() {
-    let (a, b) = (the_tracks(), tracks());
+    let b: Vec<Track> = tracks().into_iter().map(Track::render_now).collect();
+    let a = the_tracks();
     assert_eq!(a.len(), b.len());
     for (x, y) in a.iter().zip(&b) {
         assert!(*x == *y, "{} renders differently", x.name);

@@ -95,10 +95,9 @@ name, ship, enemy, sound or stage layout from any commercial game.
   spare parts are not rationed. The field's foot shows the lap's pips
   after the shield icon (an empty slot drawn dark), and lap 3 says
   SHIELDS SCARCE.
-- Music cues: stage A on lap 1, stage B (`stage2`) on lap 2, then A on
-  odd sectors and B on even ones; the boss theme's final layer (level
-  2) once the boss rages, in the short fuse's last 600 steps, or once
-  a final overloads.
+- Music cues: one stage track every lap (v3 dropped stage B; see
+  `## Music`); the boss theme's final step once the boss rages, in the
+  short fuse's last 600 steps, or once a final overloads.
 - Spite: from lap 1 sector 4 a share of the fliers (`SPITE_SHARES`
   `[0, 0, 0, 0.15, 0.35, 0.45, 0, 0.4]`, a stateless hash) fire revenge
   as they die; they show a hot core.

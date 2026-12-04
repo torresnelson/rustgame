@@ -32,13 +32,13 @@
 //! `plans/claude/skyfire-music-v3.md` and the tests.
 //!
 //! Every variant is scaled to peak near `PEAK`, under the effects (0.1 to
-//! 0.45).
+//! 0.45). The title and the jingles render at start-up; the stage and
+//! boss variants render progressively, a slice a frame ([`tracks`]).
 
-use sandbox_ui::audio::{Track, Variant};
+use sandbox_ui::audio::Track;
 use sfx::Wave;
 use sfx::music::{
     Echo, Filter, Instrument, Mix, Pass, Pump, Row, Song, Vibrato, Voice, VoiceMix, parse,
-    render_mix,
 };
 
 mod jingles;
@@ -1065,57 +1065,25 @@ pub fn boss_tempos() -> Vec<(u8, Song, Mix)> {
         .collect()
 }
 
-/// A track of `songs` rendered through their desks now, one variant per
-/// step.
-///
-/// Interim, until `sandbox_ui`'s `Track::mixed` and `Track::later` land
-/// (plan W2): then the title becomes `Track::mixed("title", &[(0, song,
-/// mix)], vec![0b1], true)` and the stage and the boss
-/// `Track::later(name, stage_tempos(), vec![0b1], true)`, and this goes.
-fn mixed(name: &'static str, songs: Vec<(u8, Song, Mix)>) -> Track {
-    Track {
-        name,
-        variants: songs
-            .iter()
-            .map(|(tempo, song, mix)| Variant {
-                tempo: *tempo,
-                stems: render_mix(song, mix),
-                bar: song.bar(),
-            })
-            .collect(),
-        levels: vec![0b1],
-        looping: true,
-    }
-}
-
-/// Stage B's name while the cues still ask for it on lap 2 (until plan
-/// W3, `music-v3-cues`, merges and removes `SONG_STAGE_B`): an alias of
-/// the stage's steps 2 to 4, so lap 2 plays the stage, at a cost of
-/// 1 693 440 samples (6.5 MiB) over the budget meanwhile. Remove it, and
-/// its line in [`tracks`], when this branch is rebased on W3.
-const INTERIM_STAGE_B: &str = "stage2";
-
 /// Every song and jingle: the loops as tempo families (one variant per
 /// step label, switched on bar lines by `Music::set_tempo`), the title
 /// and the jingles at one tempo.
+///
+/// The title and the jingles render now, at start-up (the title plays at
+/// once); the stage and the boss render later, a slice a frame from
+/// `sandbox_ui`'s music plugin, in this order (stage step 0 first, as
+/// the first waves want it; the boss long before the first boss).
 pub fn tracks() -> Vec<Track> {
     let (title, title_mix) = title();
-    let stage = mixed("stage", stage_tempos());
-    let alias = Track {
-        name: INTERIM_STAGE_B,
-        variants: stage.variants[2..].to_vec(),
-        ..stage.clone()
-    };
-    let mut tracks = vec![mixed("title", vec![(0, title, title_mix)]), stage];
-    tracks.push(alias);
-    tracks.push(mixed("boss", boss_tempos()));
-    tracks.extend([
+    vec![
+        Track::mixed("title", &[(0, title, title_mix)], vec![0b1], true),
+        Track::later("stage", stage_tempos(), vec![0b1], true),
+        Track::later("boss", boss_tempos(), vec![0b1], true),
         Track::new("clear", &clear(), vec![0b1], false),
         Track::new("over", &over(), vec![0b1], false),
         Track::new("best", &best(), vec![0b1], false),
         Track::new("victory", &victory(), vec![0b1], false),
-    ]);
-    tracks
+    ]
 }
 
 #[cfg(test)]
