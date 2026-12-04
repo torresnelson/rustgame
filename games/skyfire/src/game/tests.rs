@@ -3329,7 +3329,7 @@ fn late_laps_climb_within_each_sector() {
 }
 
 #[test]
-fn a_lost_ship_eases_late_laps_one_step() {
+fn a_lost_ship_cancels_the_late_laps_lift() {
     for (lap, floor) in [(2, 2), (3, 3), (5, 3)] {
         // Lifted, then a ship lost: the lift holds through the hold,
         // falls to the floor, and comes back when the ease ends.
@@ -3351,20 +3351,29 @@ fn a_lost_ship_eases_late_laps_one_step() {
             game.step(NOTHING);
         }
         assert_eq!(game.music().tempo, floor + 1, "lap {lap}: back");
-        // On the floor, the ease goes one under it (lap 2: 128.6 BPM,
-        // lap 3: 138.5) and back.
+        // On the floor, a lost ship changes nothing: never under it.
         let mut game = in_lap_waves(lap, 1);
         game.step(NOTHING);
-        assert_eq!(game.music().tempo, floor, "lap {lap}");
         shoot_ship(&mut game);
-        for _ in 0..TEMPO_HOLD_STEPS {
-            game.step(NOTHING);
-        }
-        assert_eq!(game.music().tempo, floor - 1, "lap {lap}: eased");
+        assert!(game.field.ease > 0, "lap {lap}");
         while game.field.ease > 0 {
+            assert_eq!(stage_step(&game.field), floor, "lap {lap}");
+            assert_eq!(game.music().tempo, floor, "lap {lap}: on the floor");
             game.step(NOTHING);
         }
-        assert_eq!(game.music().tempo, floor, "lap {lap}: back");
+        assert_eq!(game.music().tempo, floor, "lap {lap}");
+        // An ease over the arc's mark puts the lift off to its end (the
+        // arc counts the sector's combat from its start).
+        let mut game = in_lap_waves(lap, 1);
+        game.field.sector_combat = ARC_STEPS - 100;
+        game.step(NOTHING);
+        shoot_ship(&mut game);
+        while game.field.ease > 0 {
+            assert_eq!(game.music().tempo, floor, "lap {lap}: eased");
+            game.step(NOTHING);
+        }
+        assert!(game.field.sector_combat >= ARC_STEPS, "lap {lap}");
+        assert_eq!(game.music().tempo, floor + 1, "lap {lap}: lifted");
     }
 }
 

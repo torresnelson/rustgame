@@ -61,6 +61,8 @@ pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
 /// floor ([`TEMPO_LAP_MIN`]) and lift one step after this much combat
 /// in the sector (15 s, about half a sector's waves), so each sector
 /// climbs once where the live danger no longer moves ([`stage_step`]).
+/// It counts from the sector's start: a lost ship's ease only holds the
+/// lift off until the ease ends.
 pub const ARC_STEPS: u32 = 900;
 /// The boss fight: 150 BPM, 163.6 while the danger's mood is the top
 /// one, and 180 (the final arrangement) once the boss rages, the short
@@ -112,15 +114,14 @@ pub fn stage_tempo(danger: u32, lap: u32) -> u8 {
 /// The stage step `field`'s waves want now: on lap 1 the sky's mood
 /// (a lost ship's ease already lowers the live danger); on lap 2 and
 /// later the sector arc, the lap's floor, one step up once the sector
-/// has [`ARC_STEPS`] of combat, one step down while a lost ship's ease
-/// lasts.
+/// has [`ARC_STEPS`] of combat and no lost ship's ease lasts (the ease
+/// cancels the lift, never going under the floor).
 pub fn stage_step(field: &Field) -> u8 {
     let start = stage_tempo(field.difficulty(), field.lap);
     if field.lap <= 1 {
         return start;
     }
-    let lifted = start + u8::from(field.sector_combat >= ARC_STEPS);
-    lifted - u8::from(field.ease > 0)
+    start + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
 }
 
 /// The stage song of sector `stage` on lap `lap`: the one stage track,

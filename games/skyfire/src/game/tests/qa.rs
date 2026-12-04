@@ -606,7 +606,7 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
             Leg::Waves => {
                 // Lap 1: the sky's moods. Later: the sector arc, the
                 // lap's floor, one up after 15 s of the sector's
-                // combat, one down while a lost ship's ease lasts.
+                // combat unless a lost ship's ease lasts.
                 let step = match field.lap {
                     0 | 1 => match d {
                         0..=2 => 0,
@@ -616,8 +616,7 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
                     },
                     lap => {
                         let floor = if lap == 2 { 2 } else { 3 };
-                        floor + u8::from(field.sector_combat >= ARC_STEPS)
-                            - u8::from(field.ease > 0)
+                        floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
                     }
                 };
                 (Some(SONG_STAGE), step)
@@ -1037,16 +1036,18 @@ fn qa_music_hunt() {
 /// ships kept through laps 1 to 5 and on, the stage's tempo per lap
 /// printed and held to the targets: 1 to 4 changes a minute of waves in
 /// every lap; from lap 2, 35 to 65 percent of wave time on the arc's
-/// floor, 30 to 60 lifted, at most 15 eased. At `ARC_STEPS` 900 the
-/// shares hold but this bot loses 5 to 7 ships a minute of late waves,
-/// each a fall and a rise: about 8 changes a minute from lap 2 (the arc
-/// alone gives 1.4), and 17 to 19 percent eased on laps 4 and later.
-/// The ease's rule is the plan's open decision; until it is made this
-/// probe fails there. `SKYFIRE_QA_SEEDS=12
+/// floor, 30 to 60 lifted, never under the floor. This bot loses 5 to 7
+/// ships a minute of late waves; each loss while lifted is a fall and a
+/// rise, so at `ARC_STEPS` 900 it hears about 5 changes a minute from
+/// lap 2 (the arc alone gives 1.4), 26 to 34 percent lifted and 66 to
+/// 74 on the floor: the probe fails there until the targets or the rule
+/// are revisited (600 lifts 32 to 42 percent but changes 5.7 to 6.3
+/// times a minute).
+/// `SKYFIRE_QA_SEEDS=12
 /// SKYFIRE_QA_STEPS=200000 cargo test -p skyfire --release
 /// qa_music_laps -- --ignored --nocapture`.
 #[test]
-#[ignore = "the D1 laps probe, run by hand in release; fails on lost ships' changes until the ease rule is decided"]
+#[ignore = "the D1 laps probe, run by hand in release; fails on lost ships' changes and the late laps' lift share"]
 fn qa_music_laps() {
     let var = |name, default| {
         std::env::var(name)
@@ -1096,17 +1097,14 @@ fn qa_music_laps() {
         if n >= 2 {
             let floor = TEMPO_LAP_MIN[(n - 1).min(2)];
             let at = |step| lap.share(step);
-            let (eased, on, lifted) = (
-                at(floor.checked_sub(1)),
-                at(Some(floor)),
-                at(Some(floor + 1)),
-            );
+            let under: f32 = (0..floor).map(|s| at(Some(s))).sum();
+            let (on, lifted) = (at(Some(floor)), at(Some(floor + 1)));
             assert!((0.35..=0.65).contains(&on), "lap {n}: {on:.3} at the floor");
             assert!(
                 (0.30..=0.60).contains(&lifted),
                 "lap {n}: {lifted:.3} lifted"
             );
-            assert!(eased <= 0.15, "lap {n}: {eased:.3} eased");
+            assert_eq!(under, 0.0, "lap {n}: under the floor");
         }
     }
 }
@@ -1442,7 +1440,7 @@ fn the_music_switches_tempo_on_bar_lines_in_play() {
 #[test]
 fn the_late_laps_arc_switches_on_bar_lines_in_play() {
     // Lap 3 from its first sector, ships kept: each sector opens on its
-    // floor (150 BPM) and lifts to the overdrive, eased by lost ships,
+    // floor (150 BPM) and lifts to the overdrive, held off by lost ships,
     // every switch on a bar line.
     let clocked = clocked_session(3, 12_000, 3);
     assert_eq!(clocked.laps, 3, "{clocked:?}");
