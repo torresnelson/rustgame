@@ -603,6 +603,76 @@ fn a_switch_the_platform_heard_first_lands_in_the_state() {
     assert_eq!(music.tempo(), Some(3), "and it stays");
 }
 
+/// The variant of player `id`, while it is there.
+fn variant_of(music: &Music, id: u64) -> Option<(usize, Option<usize>)> {
+    let player = music.players().iter().find(|p| p.id == id)?;
+    Some((player.variant, player.pending_variant))
+}
+
+#[test]
+fn a_loop_going_away_keeps_its_tempo_through_its_fade() {
+    // A game sends the tempo before the song, every frame (as
+    // `set_tempo` asks): the step of what comes next, or the title's for
+    // silence. The loop fading out must not take it on a bar line inside
+    // its fade (Skyfire: a raging boss falls, silence sends step 0, and
+    // the final's tail switched to the fight on a bar line in 37 % of
+    // clears). QA music v2, M1.
+    for next in [None, Some("title")] {
+        let mut music = pulse(5);
+        // 0.05 s before bar line 1 of the 0.2 s bars; the fades (0.5 s
+        // to silence, 0.15 s to another song) cross bar lines.
+        run(&mut music, 0.15);
+        let id = the_loop(&music).0;
+        let playing = variant_of(&music, id).expect("the loop").0;
+        music.set_tempo(1);
+        music.want(next, 1);
+        let mut frames = 0;
+        while let Some((variant, pending)) = variant_of(&music, id) {
+            assert_eq!(
+                (variant, pending),
+                (playing, None),
+                "{next:?}: frame {frames} of the fade"
+            );
+            music.advance(FRAME);
+            frames += 1;
+        }
+        assert!(frames >= 9, "{next:?}: it faded over {frames} frames");
+    }
+}
+
+#[test]
+#[ignore = "QA music v2 m3: `advance` moves a player over the frame before the platform \
+            started it, so a new loop or jingle starts a frame into its song (its first \
+            downbeat cut, a hard start on the web) and a resumed loop's state runs a \
+            frame ahead of the desktop source; the fix shifts every timing test by a \
+            frame, see the report"]
+fn the_platform_gets_a_song_and_a_resumed_loop_where_they_start() {
+    // The platform makes a player's nodes or source after `advance`,
+    // at the player's position: nothing of it has sounded yet, so that
+    // must be its first sample. Likewise a held loop played nothing in
+    // the frame it is let go.
+    let mut music = music();
+    music.want(Some("title"), 1);
+    music.advance(FRAME);
+    assert_eq!(the_loop(&music).1, 0, "a new loop from its first sample");
+    music.jingle("clear");
+    music.advance(FRAME);
+    let jingle = music.players().iter().find(|p| p.role == Role::Jingle);
+    assert_eq!(jingle.map(Player::position), Some(0), "a jingle too");
+    run(&mut music, 1.0);
+    run(&mut music, 0.3);
+    music.set_paused(true);
+    run(&mut music, 0.1);
+    let held = the_loop(&music).1;
+    music.set_paused(false);
+    music.advance(FRAME);
+    assert_eq!(
+        the_loop(&music).1,
+        held,
+        "the held loop goes on from its place"
+    );
+}
+
 /// A span of `bars` bars of `bar` samples.
 fn span(tempo: u8, bar: usize, bars: usize) -> Span {
     Span {
@@ -637,6 +707,86 @@ fn the_web_schedules_a_switch_at_its_bar_line_on_the_clock() {
     // Slowing down: bar line 3 of 0.4 s bars is 1.5 s into 0.5 s bars.
     let switch = plan_switch(0.0, samples(1.05), to, from).expect("due");
     assert!((switch.at - 0.15).abs() < 1e-9 && (switch.offset - 1.5).abs() < 1e-9);
+}
+
+#[test]
+fn the_web_schedules_a_switch_in_time_where_the_state_lands() {
+    // QA music v2: the browser's nodes follow the state, in the order of
+    // `platform::play`: the game asks (Update), the state moves over the
+    // time the audio clock moved since the last frame, then the nodes
+    // follow it and a pending switch is planned. A planned switch must
+    // start the new variant exactly where the state lands. One the state
+    // lands with nothing planned (its bar line fell in the time already
+    // played, or under the margin ahead) restarts the loop where the
+    // state is: at most a frame and the margin past the bar line. Frames
+    // up to the lookahead less the margin (0.18 s, a 5.5 fps page) never
+    // miss the window otherwise. Uneven frames, tempos asked at random,
+    // through the loop's end.
+    let window = SWITCH_LOOKAHEAD - SWITCH_MARGIN;
+    let (mut planned_in_all, mut restarts_in_all) = (0, 0);
+    for seed in 1..=40u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut music = pulse(1);
+        let mut now = 100.0f64;
+        let mut planned: Option<(usize, Switch)> = None;
+        let mut landed = 0;
+        for frame in 0..3_000 {
+            let at = format!("seed {seed} frame {frame}");
+            if dice.below(40) == 0 {
+                music.set_tempo([1, 3, 5][dice.below(3) as usize]);
+            }
+            let variant = music.players()[0].variant;
+            let seconds = (1 + dice.below((window * 1000.0) as u64 - 1)) as f32 / 1000.0;
+            music.advance(seconds);
+            now += f64::from(seconds);
+            let player = &music.players()[0];
+            if player.variant != variant {
+                let bar = music.span(player, player.variant).bar as f64;
+                match planned.take() {
+                    Some((to, switch)) if to == player.variant => {
+                        assert!(switch.at <= now + 1e-9, "{at}: landed before its time");
+                        // Where the new nodes are now, against the state.
+                        let nodes = (switch.offset + (now - switch.at)) * f64::from(RATE);
+                        assert!(
+                            (nodes - exact(&music)).abs() < 2.0,
+                            "{at}: nodes at {nodes}, the state at {}",
+                            exact(&music)
+                        );
+                        planned_in_all += 1;
+                    }
+                    _ => {
+                        let past = exact(&music) % bar / f64::from(RATE);
+                        assert!(
+                            past <= f64::from(seconds) + SWITCH_MARGIN + 1e-6,
+                            "{at}: restarted {past} s past its bar line"
+                        );
+                        restarts_in_all += 1;
+                    }
+                }
+                landed += 1;
+            }
+            // What the browser schedules this frame, as `update` does.
+            let player = &music.players()[0];
+            if planned.map(|(v, _)| v) != player.pending_variant {
+                planned = None;
+            }
+            if let Some(to) = player.pending_variant
+                && planned.is_none()
+            {
+                let from = music.span(player, player.variant);
+                let to_span = music.span(player, to);
+                planned = plan_switch(now, exact(&music), from, to_span).map(|s| (to, s));
+            }
+        }
+        assert!(landed > 20, "seed {seed}: {landed} switches");
+    }
+    // Both paths run. (With these short bars, 0.2 to 0.5 s, and frames
+    // up to 0.18 s about a third restart; Skyfire's bars of 1.33 to
+    // 2.4 s at 60 fps restart about one switch in 36 to 65.)
+    assert!(
+        planned_in_all > 0 && restarts_in_all > 0,
+        "{planned_in_all} planned, {restarts_in_all} restarted"
+    );
 }
 
 /// The desktop source, sample by sample.
@@ -797,6 +947,191 @@ mod desktop {
         // A hard cut would step 0.4 at once.
         assert!(worst <= 0.4 / fade_samples() as f32 + 1e-6, "{worst}");
         assert!((out[999] - 0.5).abs() < 1e-6);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod desktop_fuzz {
+    use std::sync::Arc;
+
+    use bevy::audio::Decodable;
+
+    use super::super::platform::{Control, MusicSource, Tune, fade_samples};
+    use super::Dice;
+
+    /// Three variants of 4 bars (bars of 1000, 700 and 500 samples) whose
+    /// every sample tells which variant and sample it is: `v + i / 10^4`.
+    fn tunes() -> (Arc<[Tune]>, [usize; 3]) {
+        let bars = [1000, 700, 500];
+        let tunes = bars
+            .iter()
+            .enumerate()
+            .map(|(v, &bar)| {
+                let stem = (0..4 * bar).map(|i| v as f32 + i as f32 / 1e4).collect();
+                Tune::new(vec![stem], bar)
+            })
+            .collect();
+        (tunes, bars)
+    }
+
+    #[test]
+    fn the_source_follows_any_tempo_requests_sample_for_sample() {
+        // QA music v2: long random runs of wanted variants and holds over
+        // uneven frames (1 to 2000 samples). Outside a fade or a gain
+        // ramp every sample is the next one of a model that switches only
+        // on a bar line of the variant it leaves, into the same bar of
+        // the one wanted then; a held source gives silence and keeps its
+        // place; the read-back variant is the one heard.
+        let fade = fade_samples();
+        for seed in 1..=8u64 {
+            let (tunes, bars) = tunes();
+            let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let start = dice.below(4000) as usize;
+            let control = Arc::new(Control::new(&[1.0], true, 0, 0));
+            let source = MusicSource::new(tunes, true, (0, start), control.clone());
+            let mut decoder = source.decoder();
+            // The model: variant, position, wanted, samples left of a
+            // fade or gain ramp (nothing is checked while it lasts).
+            let (mut variant, mut position, mut wanted) = (0usize, start, 0usize);
+            let mut settle = fade + 1;
+            let mut switches = 0;
+            for frame in 0..600 {
+                let running = dice.below(10) != 0;
+                if dice.below(3) == 0 {
+                    wanted = dice.below(3) as usize;
+                }
+                control.set(&[1.0], running, wanted);
+                for k in 0..1 + dice.below(2000) as usize {
+                    let at = format!("seed {seed} frame {frame} sample {k}");
+                    let sample = decoder.next().expect("a loop never ends");
+                    if !running {
+                        assert_eq!(sample, 0.0, "{at}: held");
+                        // The gains start from 0 again after a hold.
+                        settle = settle.max(111);
+                        continue;
+                    }
+                    let len = 4 * bars[variant];
+                    if position >= len {
+                        position = 0;
+                    }
+                    if position.is_multiple_of(bars[variant]) && wanted != variant {
+                        position = position / bars[variant] * bars[wanted];
+                        variant = wanted;
+                        settle = fade + 1;
+                        switches += 1;
+                    }
+                    assert_eq!(control.playing(), variant, "{at}: read back");
+                    if settle > 0 {
+                        settle -= 1;
+                    } else {
+                        let expected = variant as f32 + position as f32 / 1e4;
+                        assert!(
+                            (sample - expected).abs() < 2e-4,
+                            "{at}: {sample} for variant {variant} at {position}"
+                        );
+                    }
+                    assert!(sample.is_finite() && sample.abs() <= 3.0, "{at}");
+                    position += 1;
+                }
+            }
+            assert!(switches > 40, "seed {seed}: {switches} switches");
+        }
+    }
+}
+
+/// The desktop platform's loop, modelled: per frame the source plays the
+/// frame's time under the last frame's controls (give or take a little
+/// of the audio thread's buffering), then the state moves on, hears the
+/// source's variant and sets the controls, as `platform::play` does.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "QA music v2 m2: on the desktop the state's place drifts from its source's: \
+            a switch asked in a frame whose time held a bar line lands there in the state \
+            but a bar later in the source, and a resume moves the state a frame the source \
+            was held; harmless while every track has one stem, see the report"]
+fn the_desktop_state_stays_with_its_source() {
+    use std::sync::Arc;
+
+    use bevy::audio::Decodable;
+
+    use super::platform::{Control, MusicSource, Tune};
+
+    let bars = [11_025usize, 8_820, 4_410];
+    for seed in 1..=10u64 {
+        // Every sample tells its variant and place: `v + i / 10^6`.
+        let variants = bars
+            .iter()
+            .enumerate()
+            .map(|(v, &bar)| Variant {
+                tempo: [1, 3, 5][v],
+                stems: vec![(0..4 * bar).map(|i| v as f32 + i as f32 / 1e6).collect()],
+                bar,
+            })
+            .collect();
+        let mut music = Music::new(vec![Track {
+            name: "pulse",
+            variants,
+            levels: vec![1],
+            looping: true,
+        }]);
+        music.set_tempo(1);
+        music.want(Some("pulse"), 1);
+        let tunes: Arc<[Tune]> = music
+            .take_samples()
+            .remove(0)
+            .into_iter()
+            .zip(bars)
+            .map(|(stems, bar)| Tune::new(stems, bar))
+            .collect();
+        let player = music.players()[0].clone();
+        let control = Arc::new(Control::new(&[1.0], true, player.variant, player.variant));
+        let source = MusicSource::new(tunes, true, (player.variant, 0), control.clone());
+        let mut decoder = source.decoder();
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (mut clock, mut pulled) = (0.0f64, 0i64);
+        for frame in 0..5_000 {
+            let seconds = (10 + dice.below(34)) as f32 / 1000.0;
+            clock += f64::from(seconds);
+            let due = (clock * f64::from(RATE)).round() as i64 + dice.below(256) as i64 - 128;
+            let mut last = 0.0;
+            for _ in pulled..due.max(pulled) {
+                last = decoder.next().expect("a loop");
+            }
+            pulled = pulled.max(due);
+            match dice.below(100) {
+                0..=2 => music.set_tempo([1, 3, 5][dice.below(3) as usize]),
+                3 => music.set_paused(!music.paused),
+                _ => {}
+            }
+            let id = music.players()[0].id;
+            music.advance(seconds);
+            music.heard(id, control.playing());
+            let player = &music.players()[0];
+            let gains = music.gains(player);
+            let wanted = player.pending_variant.unwrap_or(player.variant);
+            control.set(&gains, music.running(player), wanted);
+            // Compare where both are when the loop plays at full.
+            let steady = music.running(player) && gains == [1.0] && player.stems == [1.0];
+            if !steady || last == 0.0 || player.pending_variant.is_some() {
+                continue;
+            }
+            let v = last.floor() as usize;
+            if v != player.variant {
+                continue;
+            }
+            let len = (4 * bars[v]) as f64;
+            let heard = f64::from((last - v as f32) * 1e6).round();
+            let mut apart = (heard - player.exact_position()).rem_euclid(len);
+            if apart > len / 2.0 {
+                apart -= len;
+            }
+            // The source plays the frame before the state moves on: at
+            // most a frame and the buffering apart.
+            assert!(
+                apart.abs() <= 1_300.0,
+                "seed {seed} frame {frame}: {apart:.0} samples apart"
+            );
+        }
     }
 }
 

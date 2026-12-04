@@ -450,8 +450,9 @@ impl Music {
     /// The tempo wanted for the loop: a variant is picked as the highest
     /// label at most `tempo`, else the lowest. A playing loop takes it on
     /// its next bar line at the same bar index; a new loop starts on it;
-    /// a one-variant track ignores it. Call every frame, before
-    /// [`Music::want`]: only a change acts.
+    /// a one-variant track ignores it; a loop that [`Music::want`] then
+    /// sends away keeps the tempo it plays through its fade. Call every
+    /// frame, before [`Music::want`]: only a change acts.
     pub fn set_tempo(&mut self, tempo: u8) {
         self.tempo = tempo;
         let tracks = &self.tracks;
@@ -532,6 +533,11 @@ impl Music {
                         STOP_SECONDS
                     };
                     player.role = Role::Fading(1.0 / seconds);
+                    // Going away, it keeps its tempo and level: what was
+                    // asked (this frame's tempo is the next loop's) must
+                    // not land on a bar line inside its fade.
+                    player.pending_variant = None;
+                    player.pending = None;
                 }
                 if let Some((track, level)) = wanted {
                     let mask = self.mask(track, level);
