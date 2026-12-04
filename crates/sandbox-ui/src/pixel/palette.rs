@@ -9,6 +9,7 @@
 //!
 //! Roles, so the games agree:
 //! - backgrounds: [`BLACK`], [`SPACE`], [`DUSK`], [`MIDNIGHT`], [`NIGHT`];
+//!   skies that warm with danger: [`DEEP_VIOLET`], [`WINE`], [`EMBER`];
 //! - text: [`WHITE`] for values, [`GOLD`] for headings, [`DIM`] for help,
 //!   [`GREEN`] for good news, [`RED`] for danger;
 //! - frames: [`WHITE`] outer line, [`BLUE`] inner line (`widgets::draw_box`);
@@ -60,9 +61,15 @@ pub const NIGHT: Rgb = (44, 44, 88);
 pub const STAR_FAR: Rgb = (72, 72, 120);
 /// Help text and things switched off: grey with a little blue.
 pub const DIM: Rgb = (120, 120, 150);
+/// A hot sky: dark and low in saturation, so bullets and sprites stay
+/// brighter than it (no brighter than `MIDNIGHT`, the calm sky's
+/// nebula, so nothing loses contrast as the sky warms).
+pub const WINE: Rgb = (68, 16, 40);
+/// The hottest sky.
+pub const EMBER: Rgb = (56, 12, 20);
 
 /// Every colour of the master palette.
-pub const MASTER: [Rgb; 39] = [
+pub const MASTER: [Rgb; 41] = [
     BLACK,
     GREY,
     SILVER,
@@ -102,7 +109,15 @@ pub const MASTER: [Rgb; 39] = [
     NIGHT,
     STAR_FAR,
     DIM,
+    WINE,
+    EMBER,
 ];
+
+/// How bright `color` looks, 0 to 255 (Rec. 709 weights on the stored
+/// values): for contrast checks between a sprite and what it flies over.
+pub fn luminance((r, g, b): Rgb) -> f32 {
+    0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32
+}
 
 /// Whether `color` is in the master palette.
 pub fn is_master(color: Rgb) -> bool {
@@ -131,6 +146,18 @@ mod tests {
         for (i, a) in MASTER.iter().enumerate() {
             assert!(!MASTER[i + 1..].contains(a), "{a:?} twice");
         }
+    }
+
+    #[test]
+    fn the_sky_colours_are_dark() {
+        // Each under twice the calm nebula core's luminance: skies stay
+        // behind whatever flies over them.
+        let calm = luminance(MIDNIGHT);
+        for sky in [DEEP_VIOLET, WINE, EMBER] {
+            assert!(luminance(sky) < 2.0 * calm, "{sky:?}");
+        }
+        assert!(luminance(EMBER) < luminance(WINE));
+        assert!(luminance(WINE) <= luminance(MIDNIGHT));
     }
 
     #[test]

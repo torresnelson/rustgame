@@ -3,9 +3,11 @@
 //! then a distant planet or a nebula band, and the hyperspace streaks of
 //! the jump between sectors. Everything comes from the distance travelled
 //! (`travel`, in steps of normal flight), so a frame never flickers. The
-//! stars, planet and dithering come from the shared `sandbox_ui::pixel`.
+//! sky's mood ([`Sky`]) warms with the danger: the nebula, the far stars
+//! and a haze on the field's sides. The stars, planet and dithering come
+//! from the shared `sandbox_ui::pixel`.
 
-use crate::palette::Palette;
+use crate::palette::{Palette, Sky};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette as master;
@@ -103,12 +105,49 @@ pub fn station_drop(field: &Field) -> Option<(f32, f32)> {
 /// How far a station drops by the end of the jump.
 pub const DROP_MAX: f32 = 2.4 * FIELD_H;
 
-/// Draw the whole backdrop on the field `area`.
-pub fn draw(canvas: &mut Canvas, area: Rect, travel: f32, warp: f32, steps: u64, planet: Palette) {
-    if warp < 1.0 {
-        nebula(canvas, area, travel);
+/// The haze on each side of the field is this many px wide.
+pub const HAZE_W: i32 = 12;
+/// A change of the sky's mood blends over this many steps: the old sky,
+/// then a half dither of both for a third of it, then the new.
+pub const SKY_FADE: u64 = 30;
+
+/// The sky to draw: its mood, and while it changes the next one, half
+/// dithered over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Skies {
+    pub now: Sky,
+    pub blend: Option<Sky>,
+}
+
+/// Draw the whole backdrop on the field `area`, under `skies`.
+pub fn draw(
+    canvas: &mut Canvas,
+    area: Rect,
+    (travel, warp, steps): (f32, f32, u64),
+    planet: Palette,
+    skies: Skies,
+) {
+    for (sky, blend) in [(Some(skies.now), false), (skies.blend, true)] {
+        let Some(sky) = sky else { continue };
+        if warp < 1.0 {
+            nebula(canvas, area, travel, sky, blend);
+        }
+        haze(canvas, area, sky, blend);
     }
-    STARS.draw_layer(canvas, area, 0, travel, warp, steps);
+    let far = skies.blend.unwrap_or(skies.now).far;
+    let layers = [
+        Layer {
+            color: far,
+            ..LAYERS[0]
+        },
+        LAYERS[1],
+        LAYERS[2],
+    ];
+    let stars = Starfield {
+        layers: &layers,
+        ..STARS
+    };
+    stars.draw_layer(canvas, area, 0, travel, warp, steps);
     if warp < 1.0 {
         draw_planet(canvas, area, travel, planet);
     }
@@ -136,8 +175,29 @@ fn draw_planet(canvas: &mut Canvas, area: Rect, travel: f32, palette: Palette) {
     }
 }
 
-/// A faint nebula band: solid in the middle, dithered at the edges.
-fn nebula(canvas: &mut Canvas, area: Rect, travel: f32) {
+/// The sky's haze on the field's left and right `HAZE_W` px (none when
+/// calm); `blend` lays it on half the pixels only.
+fn haze(canvas: &mut Canvas, area: Rect, sky: Sky, blend: bool) {
+    let Some((color, mut level)) = sky.haze else {
+        return;
+    };
+    if blend {
+        level = Dither::Quarter;
+    }
+    for x in [area.x, area.x + area.w - HAZE_W] {
+        dither(
+            canvas,
+            Rect::new(x, area.y, HAZE_W, area.h),
+            level,
+            color,
+            area,
+        );
+    }
+}
+
+/// A faint nebula band in the sky's colours: solid in the middle,
+/// dithered at the edges; `blend` lays it on half the pixels only.
+fn nebula(canvas: &mut Canvas, area: Rect, travel: f32, sky: Sky, blend: bool) {
     let along = travel * NEBULA_SPEED + 400.0;
     let centre = along.rem_euclid(NEBULA_EVERY) as i32 - 40;
     for dy in -22..22 {
@@ -148,12 +208,8 @@ fn nebula(canvas: &mut Canvas, area: Rect, travel: f32) {
         // The band leans: each row shifted along a slow wave.
         let lean = ((y as f32 * 0.07).sin() * 30.0) as i32;
         let (from, to) = (lean - 40, FIELD_W as i32 + lean - 60);
-        let color = if dy.abs() < 6 {
-            master::MIDNIGHT
-        } else {
-            master::DUSK
-        };
-        if dy.abs() < 16 {
+        let color = if dy.abs() < 6 { sky.core } else { sky.edge };
+        if dy.abs() < 16 && !blend {
             fill(
                 canvas,
                 Rect::new(area.x + from, area.y + y, to - from, 1),

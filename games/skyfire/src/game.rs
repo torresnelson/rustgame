@@ -19,7 +19,7 @@
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
 
-use crate::backdrop;
+use crate::{backdrop, palette};
 use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
@@ -174,8 +174,42 @@ pub fn lap_banners(lap: u32) -> &'static [&'static str] {
     }
 }
 
+/// A change of the sky's mood: from, to (indices into
+/// [`palette::SKIES`]) and the step it came.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SkyChange {
+    pub from: usize,
+    pub to: usize,
+    pub at: u64,
+}
+
+impl Game {
+    /// The sky to draw now: the old mood for the first third of
+    /// `SKY_FADE`, both half dithered for the next, then the new.
+    pub fn skies(&self) -> backdrop::Skies {
+        let SkyChange { from, to, at } = self.sky;
+        let age = self.steps.saturating_sub(at);
+        let third = backdrop::SKY_FADE / 3;
+        let (now, blend) = match age {
+            _ if self.phase == Phase::Ready => (0, None),
+            a if a < third => (from, None),
+            a if a < 2 * third => (from, Some(to)),
+            _ => (to, None),
+        };
+        backdrop::Skies {
+            now: palette::SKIES[now],
+            blend: blend.map(|i| palette::SKIES[i]),
+        }
+    }
+}
+
 /// The QUICK line's ticks on the field's edges (width, height).
 pub const QUICK_TICK: (i32, i32) = (2, 1);
+/// The QUICK line across the field: dashes this long with gaps this
+/// long, 1 px tall: it reads as a line at a glance and is too sparse to
+/// hide a 4 px bullet.
+pub const QUICK_DASH: i32 = 3;
+pub const QUICK_GAP: i32 = 5;
 
 /// The route cards on the field, left then right (field pixels: left,
 /// top, width, height).
@@ -492,6 +526,9 @@ pub struct Game {
     pub shake: Shake,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
+    /// The sky's mood ([`palette::mood`]): the last change, from and to,
+    /// and the step it came.
+    pub sky: SkyChange,
     /// The last change of the chain's tier, called out over the ship.
     pub callout: Option<Callout>,
     /// What the pilot has done over all runs.
@@ -550,6 +587,7 @@ impl Game {
             stop: 0,
             shake: Shake::default(),
             danger_flash: 0,
+            sky: SkyChange::default(),
             callout: None,
             tally: None,
             progress: Progress::default(),
@@ -681,6 +719,16 @@ impl Game {
         }
         self.shake.left = self.shake.left.saturating_sub(1);
         self.danger_flash = self.danger_flash.saturating_sub(1);
+        // The sky follows the danger shown on the meter (a lost ship's
+        // ease cools it too).
+        let mood = palette::mood(self.field.difficulty());
+        if mood != self.sky.to {
+            self.sky = SkyChange {
+                from: self.sky.to,
+                to: mood,
+                at: self.steps,
+            };
+        }
         if self.stop > 0 {
             // Hit-stop: the whole field waits, bullets included.
             self.stop -= 1;

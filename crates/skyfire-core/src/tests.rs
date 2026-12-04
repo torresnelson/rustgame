@@ -2750,6 +2750,39 @@ fn lap_one_bosses_keep_two_attacks() {
 }
 
 #[test]
+fn a_boss_counts_down_to_its_next_attack() {
+    let mut field = boss_at_height(BossKind::Lancer, 2);
+    field.lap = 2;
+    let mut boss = Boss::on_lap(5, BossKind::Lancer, 2);
+    boss.y = BOSS_Y;
+    boss.hp = u32::MAX;
+    field.boss = Some(boss);
+    let [first, second, third] = [Attack::Sweep, Attack::Stream, Attack::Fan];
+    assert_eq!(BossKind::Lancer.attacks(2), [first, second, third]);
+    assert_eq!(field.boss.unwrap().steps_to(first), Some(0));
+    assert_eq!(field.boss.unwrap().steps_to(third), None);
+    // Through the second attack, the third's count falls to its lead,
+    // then 0 as it starts.
+    let mut last = None;
+    for _ in 0..3 * ATTACK_STEPS {
+        field.ship.invulnerable = u32::MAX;
+        field.step(NOTHING);
+        let boss = field.boss.unwrap();
+        let to = boss.steps_to(third);
+        if boss.attack == second {
+            assert_eq!(to, Some(boss.attack_left + ATTACK_LEAD));
+        }
+        if boss.attack == third {
+            assert_eq!(to, Some(0));
+            assert!(last.is_some_and(|l: u32| l <= ATTACK_LEAD + 1), "{last:?}");
+            break;
+        }
+        last = to;
+    }
+    assert_eq!(field.boss.unwrap().attack, third);
+}
+
+#[test]
 fn lap_two_bosses_cycle_three_attacks_in_order() {
     for kind in BossKind::ALL {
         let attacks = kind.attacks(2);
