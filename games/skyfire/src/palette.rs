@@ -37,6 +37,8 @@ pub const BOLT: Palette = [SAND, GOLD, WHITE];
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
+/// The shield's slot at the field's foot with none held, on a late lap.
+pub const SHIELD_EMPTY: Palette = [MIDNIGHT, DUSK, DUSK];
 pub const BOMB_ICON: Palette = [RUST, GOLD, WHITE];
 
 /// The item icons: each item keeps its own colours everywhere.

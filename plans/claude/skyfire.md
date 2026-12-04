@@ -87,6 +87,14 @@ name, ship, enemy, sound or stage layout from any commercial game.
   one a lap to 6 over the plain cap; columns, sweeps and vee arms bring
   `late_extra` more fliers (3 on lap 3, 5 from lap 4), a vee at most
   `VEE_ARM_MAX` 7 a side.
+- Shields scarce (`skyfire-round3-shields`): from `SHIELD_LAP` 3 free
+  shields (a sector's shield drop, the deflector rim's) are rationed by
+  `shield_supply`: `SHIELD_SUPPLY` 3 a lap, `SHIELD_SUPPLY_STEP` 1
+  fewer each lap after, at least `SHIELD_SUPPLY_MIN` 1; once a lap's
+  are gone its shield drops come as scrap. A repair dock's refit and
+  spare parts are not rationed. The field's foot shows the lap's pips
+  after the shield icon (an empty slot drawn dark), and lap 3 says
+  SHIELDS SCARCE.
 - Music cues: stage A on lap 1, stage B (`stage2`) on lap 2, then A on
   odd sectors and B on even ones; the boss theme's final layer (level
   2) once the boss rages, in the short fuse's last 600 steps, or once

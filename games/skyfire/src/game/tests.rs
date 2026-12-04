@@ -768,6 +768,7 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::PORT,
         palette::FIRE,
         palette::SHIELD,
+        palette::SHIELD_EMPTY,
         palette::BOMB_ICON,
         palette::ITEM_BANNER,
         palette::pod(1),
@@ -1725,7 +1726,17 @@ fn screenshots() {
                 late.field.lives = 3;
             }
             late.travel = 300.0;
+            // Lap 3 has taken one of its free shields (two pips left).
+            late.field.free_shields = u32::from(lap == 3);
             shot(&late, &format!("late-lap{lap}"));
+            if lap == 3 {
+                // Its news, with the lap's free shields all gone and
+                // none held: an empty slot and three dark pips.
+                late.field.free_shields = 3;
+                late.field.ship.shield = false;
+                late.banner = Some(("SHIELDS SCARCE".into(), late.steps + BANNER_STEPS - 30));
+                shot(&late, "shields-scarce");
+            }
         }
         let mut full = game_on_ready();
         full.fullscreen = true;
@@ -3640,7 +3651,7 @@ fn lap_two_shows_both_banners() {
         [
             none,
             &["BOSSES MK II", "REVENGE FIRE"],
-            &["ELITE TIDE"],
+            &["ELITE TIDE", "SHIELDS SCARCE"],
             &["SHORT FUSE"],
             &["SHORT FUSE"],
             none,
@@ -3770,6 +3781,57 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
 // The multiplier where the eyes are.
 
 use sandbox_ui::widgets::{DIM, GOLD};
+
+/// The field's foot in `layout`: the colour at the middle of each place
+/// a late lap's free shield pip can go ('L' lit, 'E' empty, '.' other).
+fn ration_pips(game: &Game, layout: &Layout) -> String {
+    use draw::{RATION_PITCH, RATION_X};
+    use sandbox_ui::pixel::palette::DUSK;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    let area = layout.field_rect();
+    let y = area.y + area.h - 10 + 3;
+    (0..skyfire_core::SHIELD_SUPPLY as i32)
+        .map(
+            |i| match canvas.get(area.x + RATION_X + i * RATION_PITCH + 1, y) {
+                Some(c) if c == palette::SHIELD[1] => 'L',
+                Some(c) if c == DUSK => 'E',
+                _ => '.',
+            },
+        )
+        .collect()
+}
+
+#[test]
+fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
+    use draw::{ICON_PITCH, RATION_PITCH, STRIP_ITEMS};
+    use skyfire_core::{SHIELD_LAP, shield_supply};
+    assert_eq!(skyfire_core::SHIELD_SUPPLY, 3, "the strings below");
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.field.lap = SHIELD_LAP - 1;
+        assert_ne!(ration_pips(&game, &layout).find(['L', 'E']), Some(0));
+        game.field.lap = SHIELD_LAP;
+        assert_eq!(ration_pips(&game, &layout), "LLL");
+        game.field.free_shields = 1;
+        assert_eq!(ration_pips(&game, &layout), "LLE");
+        game.field.free_shields = 3;
+        assert_eq!(ration_pips(&game, &layout), "EEE");
+        game.field.lap = SHIELD_LAP + 1;
+        game.field.free_shields = 0;
+        assert_eq!(ration_pips(&game, &layout), "LL.");
+        game.field.lap = 9;
+        assert_eq!(ration_pips(&game, &layout), "L..", "the floor's one");
+    }
+    // Upright, scrap moves over for the pips and the item strip still
+    // ends before SOUND OFF.
+    let layout = portrait();
+    let area = layout.field_rect();
+    let supply = shield_supply(SHIELD_LAP).unwrap() as i32;
+    let strip_end =
+        area.x + 92 + supply * RATION_PITCH + (STRIP_ITEMS as i32 - 1) * (ICON_PITCH - 3) + 12;
+    assert!(strip_end <= area.x + area.w - 58, "{strip_end}");
+}
 
 #[test]
 fn the_hud_shows_x5_in_the_top_tiers_colour() {

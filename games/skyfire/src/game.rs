@@ -159,13 +159,19 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
 /// sector's: the bosses' second form and each twist from its lap (the
 /// short fuse on each lap it shortens the boss clock).
 pub fn lap_banners(lap: u32) -> &'static [&'static str] {
-    use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, TIDE_LAP};
+    use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, SHIELD_LAP, TIDE_LAP};
     let shortening =
         skyfire_core::BOSS_TIMEOUT.saturating_sub(skyfire_core::FUSE_FLOOR) / FUSE_STEP;
     // In lap order, so a lap's news is a run of the table
-    // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2).
-    const LAPS: [u32; 3] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP];
-    const NEWS: [&str; 3] = ["BOSSES MK II", "REVENGE FIRE", "ELITE TIDE"];
+    // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2, `TIDE_LAP` and
+    // `SHIELD_LAP` lap 3).
+    const LAPS: [u32; 4] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP, SHIELD_LAP];
+    const NEWS: [&str; 4] = [
+        "BOSSES MK II",
+        "REVENGE FIRE",
+        "ELITE TIDE",
+        "SHIELDS SCARCE",
+    ];
     let count = LAPS.iter().filter(|&&at| at == lap).count();
     match LAPS.iter().position(|&at| at == lap) {
         Some(first) => &NEWS[first..first + count],

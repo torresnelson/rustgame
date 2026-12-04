@@ -228,7 +228,9 @@ https://torresnelson.github.io/rustgame/
   kill them up close; lap 1 teaches it from sector 4 with a few spite
   fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, lap 4
   a SHORT FUSE on the boss clock, and from lap 3 each lap brings bigger
-  waves, more elites and faster revenge fire, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
+  waves, more elites and faster revenge fire, and SHIELDS SCARCE: free
+  shields (drops, the deflector rim) are rationed, 3 on lap 3, 2 on lap
+  4, then 1, shown as pips beside the shield, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
   with its own best. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
   legend turns to a page on the chain and the QUICK line; the
