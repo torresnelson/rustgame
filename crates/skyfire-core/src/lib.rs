@@ -207,6 +207,10 @@ pub const DART_FIRE_AGE: u32 = 30;
 /// A V's darts trail the leader by this much on each axis.
 pub const VEE_DX: f32 = 16.0;
 pub const VEE_DY: f32 = 14.0;
+/// The widest vee that fits the field, wing tip to wing tip: arms of
+/// this many darts (7 x 16 + 8 = 120 px each side of the leader); the
+/// extras past it go to columns and sweeps only.
+pub const VEE_ARM_MAX: u32 = ((WIDTH / 2.0 - 8.0) / VEE_DX) as u32;
 /// Sweepers cross this fast, dipping this far down and back.
 pub const SWEEP_SPEED: f32 = 1.8;
 pub const SWEEP_DIP: f32 = 60.0;
@@ -381,10 +385,13 @@ pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
 /// Late laps end runs: from `LATE_EXTRA_LAP` each wave of fliers
 /// grows by `LATE_EXTRA_STEP` a lap, at most `LATE_EXTRA_MAX`
-/// ([`late_extra`]).
+/// ([`late_extra`]): 3 more on lap 3, 5 from lap 4. More fliers mean
+/// more revenge fire, most of a late pilot's hits. The cap is the
+/// dodge oracle's: at 5 it takes no hit on 240 seeds (laps 3 to 8,
+/// firing, at danger 10); at 4 and at 6 it took one on 80 seeds.
 pub const LATE_EXTRA_LAP: u32 = 3;
 pub const LATE_EXTRA_STEP: u32 = 3;
-pub const LATE_EXTRA_MAX: u32 = 9;
+pub const LATE_EXTRA_MAX: u32 = 5;
 /// Late laps end runs: each lap past `TIDE_LAP` raises promotion's
 /// chance by `TIDE_ELITE_LAP_STEP`, up to `TIDE_ELITE_CHANCE_MAX`, and
 /// lets a sector bring `TIDE_ELITES_LAP_STEP` more elites, up to
@@ -2357,7 +2364,7 @@ impl Field {
                 }
             }
             Wave::Vee { x, arm } => {
-                let arm = arm + extra;
+                let arm = (arm + extra).min(VEE_ARM_MAX);
                 let half = arm as f32 * VEE_DX + 8.0;
                 let x = x.clamp(half.min(WIDTH / 2.0), (WIDTH - half).max(WIDTH / 2.0));
                 let path = Path::Line {

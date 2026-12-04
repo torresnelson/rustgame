@@ -1690,6 +1690,43 @@ fn screenshots() {
             spite.steps = 2_000 + beat;
             shot(&spite, &format!("spite-{beat}"));
         }
+        // Late laps: lap 3 and lap 5 at the top danger, their bigger
+        // waves coming in, the ship firing so revenge flies back.
+        for (lap, stage) in [(3, 4), (5, 3)] {
+            let mut late = playing();
+            late.banner = None;
+            late.best = 2_400_000;
+            late.field.lap = lap;
+            late.field.start_stage(stage);
+            late.field.script.clear();
+            late.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
+            late.sky = SkyChange {
+                from: 3,
+                to: 3,
+                at: 0,
+            };
+            late.field.spawn(Wave::Vee { x: 120.0, arm: 2 }, None);
+            late.field.spawn(
+                Wave::Sweep {
+                    left: true,
+                    y: 40.0,
+                    count: 3,
+                },
+                None,
+            );
+            let fire = Held {
+                fire: true,
+                ..NOTHING
+            };
+            for _ in 0..80 {
+                late.field.ship.invulnerable = 0;
+                late.field.ship.shield = true;
+                late.step(fire);
+                late.field.lives = 3;
+            }
+            late.travel = 300.0;
+            shot(&late, &format!("late-lap{lap}"));
+        }
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");

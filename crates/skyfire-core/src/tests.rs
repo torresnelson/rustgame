@@ -4851,6 +4851,27 @@ fn the_tide_rises_each_lap_after_lap_three() {
 }
 
 #[test]
+fn every_vee_fits_the_field() {
+    for lap in 1..=8 {
+        for arm in 1..=4 {
+            let mut field = empty();
+            field.lap = lap;
+            field.stage = 6;
+            field.heat = HEAT_LEVELS;
+            field.spawn(Wave::Vee { x: 120.0, arm }, None);
+            for dart in &field.enemies {
+                let (w, _) = dart.kind.size();
+                assert!(
+                    dart.x - w / 2.0 >= 0.0 && dart.x + w / 2.0 <= WIDTH,
+                    "lap {lap} arm {arm}: a dart at {}",
+                    dart.x
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn late_laps_bring_bigger_waves() {
     assert_eq!(late_extra(1), 0);
     assert_eq!(late_extra(LATE_EXTRA_LAP - 1), 0);
@@ -4879,7 +4900,8 @@ fn late_laps_bring_bigger_waves() {
             count: 4,
         };
         assert_eq!(size(lap, column), size(2, column) + more, "lap {lap}");
-        assert_eq!(size(lap, vee), size(2, vee) + 2 * more, "lap {lap}");
+        let arm = (2 + EXTRA_MAX + more as u32).min(VEE_ARM_MAX) as usize;
+        assert_eq!(size(lap, vee), 1 + 2 * arm, "lap {lap}");
         assert_eq!(size(lap, sweep), size(2, sweep) + more, "lap {lap}");
     }
 }
