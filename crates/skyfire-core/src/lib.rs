@@ -1263,6 +1263,12 @@ impl Boss {
         self.y < BOSS_Y || self.leaving
     }
 
+    /// Under `RAGE_HP` of its hit points: its volleys come `RAGE_BONUS`
+    /// levels harder (and the music brings its final layer).
+    pub fn raging(&self) -> bool {
+        u64::from(self.hp) * u64::from(RAGE_HP.1) < u64::from(self.max_hp) * u64::from(RAGE_HP.0)
+    }
+
     /// Steps until `attack` fires its first volley: 0 while it runs, or
     /// the rest of the attack now and `ATTACK_LEAD` when it comes next;
     /// `None` when it is not next (or the boss is coming or going).
@@ -1766,6 +1772,18 @@ impl Field {
         BOSS_TIMEOUT
             .saturating_sub(FUSE_STEP * laps)
             .max(FUSE_FLOOR.min(BOSS_TIMEOUT))
+    }
+
+    /// Steps the boss in play has before it escapes
+    /// ([`Field::boss_timeout`] less its time at its height, 0 once it
+    /// leaves); `None` with no boss, and for the final, which never
+    /// escapes. Read-only, for the music's alarm.
+    pub fn boss_steps_left(&self) -> Option<u32> {
+        let boss = self.boss.filter(|_| !self.is_final())?;
+        if boss.leaving {
+            return Some(0);
+        }
+        Some(self.boss_timeout().saturating_sub(boss.sway))
     }
 
     /// An elite to lead a wave the script left plain: rolled
@@ -2669,12 +2687,10 @@ impl Field {
             }
             return Event::Nothing;
         }
-        let rage = u64::from(boss.hp) * u64::from(RAGE_HP.1)
-            < u64::from(boss.max_hp) * u64::from(RAGE_HP.0);
         let d = if self.overloaded() {
             DANGER_MAX
         } else {
-            (self.difficulty() + if rage { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
+            (self.difficulty() + if boss.raging() { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
         };
         if boss.entering() {
             boss.y = (boss.y + BOSS_ENTER_SPEED).min(BOSS_Y);

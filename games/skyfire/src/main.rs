@@ -23,9 +23,9 @@
 //! for scrap, a derelict with cursed items, a repair yard), and a
 //! hyperspace jump there (the shop opens from the second run, the
 //! derelict once a run reaches sector 5). Kills build a chain whose
-//! multiplier (x2 to x4) a hit or a bomb breaks, quick kills score
-//! double, and a DANGER level rises with each sector and with time in
-//! combat. A fallen boss pays a tally (a time bonus, no miss, no bomb, the
+//! multiplier (x2, x3, then x5) a hit or a bomb breaks, quick kills
+//! (the ship above the dashed QUICK line) score triple, and a DANGER
+//! level rises with each sector and with time in combat. A fallen boss pays a tally (a time bonus, no miss, no bomb, the
 //! pace against the best run); a boss not beaten in 50 s escapes. A lap
 //! is eight sectors; the eighth is the final against the boss kind the
 //! route shows, and its fall starts a harder second lap: the run ends on
@@ -34,7 +34,8 @@
 //! danger level higher, with its own best. Eight medals for feats (long
 //! chains, a clean sector, a fast boss, a hard sector, a nest, the
 //! victory, the second lap) show as pips on the title screen.
-//! Three ships and one more every 80 000 points. The art
+//! Three ships, a spare at 80 000 points and then at gaps that double
+//! each time, four at most. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K

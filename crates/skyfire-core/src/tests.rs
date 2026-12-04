@@ -5069,6 +5069,47 @@ fn a_raging_boss_fires_one_danger_level_harder() {
 }
 
 #[test]
+fn a_boss_rages_under_a_third_of_its_hit_points() {
+    let mut boss = Boss::new(3, BossKind::Core);
+    boss.max_hp = 300;
+    for (hp, raging) in [
+        (300, false),
+        (101, false),
+        (100, false),
+        (99, true),
+        (1, true),
+    ] {
+        boss.hp = hp;
+        assert_eq!(boss.raging(), raging, "{hp} of 300");
+    }
+}
+
+#[test]
+fn the_boss_clock_counts_down_to_its_escape() {
+    let mut field = boss_after(Node::Normal, 2, 0);
+    assert_eq!(field.boss_steps_left(), Some(BOSS_TIMEOUT));
+    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - 10;
+    assert_eq!(field.boss_steps_left(), Some(10));
+    field.lap = FUSE_LAP + 1;
+    assert_eq!(field.boss_steps_left(), Some(0));
+    field.boss.as_mut().unwrap().sway = 10;
+    assert_eq!(field.boss_steps_left(), Some(FUSE_FLOOR - 10));
+    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT;
+    assert_eq!(field.boss_steps_left(), Some(0));
+    for _ in 0..3 {
+        field.step(NOTHING);
+    }
+    assert!(field.boss.unwrap().leaving);
+    assert_eq!(field.boss_steps_left(), Some(0));
+    // No boss, or the final (it never escapes): no clock.
+    field.boss = None;
+    assert_eq!(field.boss_steps_left(), None);
+    let field = boss_after(Node::Normal, RUN_STAGES, 0);
+    assert!(field.is_final());
+    assert_eq!(field.boss_steps_left(), None);
+}
+
+#[test]
 fn the_gear_ceiling_rises_from_lap_two() {
     // A ship at power 12 (greedy's median at lap 2 sector 3).
     let geared = |lap: u32| {

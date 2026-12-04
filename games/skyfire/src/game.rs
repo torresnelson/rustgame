@@ -35,12 +35,12 @@ mod draw;
 mod medals;
 mod progress;
 
-use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY};
 #[cfg(test)]
 pub use cues::{
-    LAP_LEVEL_MIN, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE,
-    stage_level,
+    BOSS_LEVEL_FINAL, FUSE_ALARM_STEPS, LAP_LEVEL_MIN, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS,
+    SONG_BOSS, SONG_STAGE, SONG_STAGE_B, SONG_TITLE, stage_level, stage_song,
 };
+use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY};
 
 pub use medals::{MEDALS, Medal, RunFacts};
 
