@@ -969,3 +969,207 @@ fn a_scaled_song_peaks_where_its_measured_level_puts_it() {
     assert!((peak(&leveled) - 0.35).abs() < 1e-4, "{}", peak(&leveled));
     assert_eq!(crate::peak_level(&[0.0; 4], 0.35), 1.0);
 }
+
+/// [`effects_song`] with everything on the desk: a glide and a resonant
+/// swept filter on the lead with an echo and the pump, the kick (bass
+/// voice, instrument 1) as the key, the hats pumped in their own stem.
+fn desk_song() -> (Song, Mix) {
+    let mut fx = effects_song(6);
+    let acid = Instrument {
+        filter: Some(Filter {
+            pass: Pass::Low,
+            cutoff: &[2_500.0, 1_200.0, 700.0],
+            track: 0.5,
+            resonance: 0.85,
+        }),
+        ..Instrument::new(Wave::Saw)
+    };
+    fx.voices[0].instruments = vec![acid, Instrument { glide: 3, ..acid }];
+    fx.voices[0].rows = parse(
+        "E3 . B3:1 . D4:1 . - E3 E4:1 . . - B3 D4:1 E4:1 . | E3 . . B3:1 D4 . E4:1 . - E3 . . B3:1 . . -",
+    );
+    for voice in &mut fx.voices {
+        voice.gain *= 0.5;
+    }
+    let mix = Mix {
+        voices: vec![
+            VoiceMix {
+                echo: Some(Echo {
+                    beats: 0.75,
+                    feedback: 0.5,
+                    mix: 0.4,
+                }),
+                pump: 0.3,
+                sweep: vec![(0, 0.8), (16, 2.0), (31, 0.5)],
+            },
+            VoiceMix::default(),
+            VoiceMix {
+                pump: 0.6,
+                ..VoiceMix::default()
+            },
+        ],
+        pump: Some(Pump {
+            voice: 1,
+            instrument: 1,
+            frames: 9,
+        }),
+    };
+    (fx, mix)
+}
+
+/// [`desk_song`]'s render before [`MixRender`] (taken on the commit
+/// that added the desk).
+const DESK_SONG_CHECKSUM: u64 = 0x1AAF_F738_62FE_029E;
+
+#[test]
+fn a_render_in_slices_is_render_mix_bit_for_bit() {
+    let (song, mix) = desk_song();
+    let whole = render_mix(&song, &mix);
+    // Pinned on the desk before the render was made resumable.
+    assert_eq!(checksum(&whole), DESK_SONG_CHECKSUM);
+    let one_row = song.row_start(1);
+    for slice in [1, 97, one_row, 4_096, 10_000, usize::MAX] {
+        let mut render = MixRender::new(song.clone(), mix.clone());
+        let mut left = render.left();
+        let mut calls = 0;
+        while !render.work(slice) {
+            calls += 1;
+            assert!(render.left() < left, "slice {slice} made no progress");
+            left = render.left();
+        }
+        assert_eq!(render.left(), 0);
+        assert!(render.done());
+        if slice <= one_row {
+            assert!(calls > 20, "{calls} calls");
+        }
+        assert!(render.finish() == whole, "slice {slice}");
+    }
+    // Finishing early does the rest.
+    let mut early = MixRender::new(song.clone(), mix.clone());
+    early.work(500);
+    assert!(early.finish() == whole);
+}
+
+#[test]
+fn a_slice_does_about_the_work_asked() {
+    // At most a row (a few frames of samples) over the slice, so a game
+    // can budget its frames by it; the work left counts every pass.
+    let (song, mix) = desk_song();
+    let render = MixRender::new(song.clone(), mix);
+    let total = render.left();
+    let passes = 3 * song.len() + 2 * song.len() + 3 * song.len();
+    assert!(total > passes, "{total} for {passes}");
+    let row = song.row_start(1);
+    for slice in [1_000, 4_096] {
+        let mut render = render.clone();
+        let mut calls = 0;
+        while !render.done() {
+            let before = render.left();
+            render.work(slice);
+            calls += 1;
+            let did = before - render.left();
+            assert!(did <= slice + row, "{did} for {slice}");
+        }
+        assert!(calls >= total / (slice + row), "{calls} calls");
+    }
+    // A render in progress compares as data: two copies stay equal.
+    let mut a = render.clone();
+    a.work(5_000);
+    let mut b = render;
+    b.work(5_000);
+    assert_eq!(a, b);
+}
+
+#[test]
+#[should_panic(expected = "the voice gains sum to")]
+fn a_bad_song_is_refused_before_any_work() {
+    let (mut song, mix) = desk_song();
+    song.voices[1].gain = 0.9;
+    let _ = MixRender::new(song, mix);
+}
+
+/// Prints ns a sample of the render with each feature of the desk added
+/// in turn, native: `cargo test -p sfx --release render_cost -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "prints render times"]
+fn render_cost() {
+    let bars = |text: &str| text.repeat(16);
+    let line = "E2 E3:1 B2 D3:2 E2 - B2:1 D3 E2 E3:1 B2 D3:2 E2 - B2:1 D3 ";
+    let base = Song {
+        groove: vec![6],
+        rows_per_beat: 4,
+        rows: 256,
+        voices: vec![Voice {
+            instruments: vec![SAW, SAW, Instrument { glide: 3, ..SAW }],
+            rows: parse(&bars(line)),
+            gain: 0.5,
+            stem: 0,
+        }],
+        seed: 1,
+    };
+    let filtered = {
+        let mut s = base.clone();
+        for i in &mut s.voices[0].instruments {
+            i.filter = Some(Filter {
+                resonance: 0.85,
+                track: 0.5,
+                ..Filter::low(&[1_500.0, 900.0, 500.0])
+            });
+        }
+        s
+    };
+    let echo = VoiceMix {
+        echo: Some(Echo {
+            beats: 0.75,
+            feedback: 0.5,
+            mix: 0.4,
+        }),
+        ..VoiceMix::default()
+    };
+    let swept = VoiceMix {
+        sweep: vec![(0, 0.5), (255, 3.0)],
+        ..echo.clone()
+    };
+    let cases = [
+        ("saw, plain", base.clone(), Mix::default()),
+        ("+ filter", filtered.clone(), Mix::default()),
+        (
+            "+ echo",
+            filtered.clone(),
+            Mix {
+                voices: vec![echo],
+                pump: None,
+            },
+        ),
+        (
+            "+ sweep",
+            filtered.clone(),
+            Mix {
+                voices: vec![swept.clone()],
+                pump: None,
+            },
+        ),
+        (
+            "+ pump",
+            filtered,
+            Mix {
+                voices: vec![VoiceMix { pump: 0.5, ..swept }],
+                pump: Some(Pump {
+                    voice: 0,
+                    instrument: 1,
+                    frames: 12,
+                }),
+            },
+        ),
+    ];
+    for (name, song, mix) in cases {
+        let started = std::time::Instant::now();
+        let runs = 20;
+        for _ in 0..runs {
+            std::hint::black_box(render_mix(&song, &mix));
+        }
+        let ns = started.elapsed().as_secs_f64() * 1e9 / (runs * song.len()) as f64;
+        println!("{name:<12} {ns:5.1} ns a sample");
+    }
+}

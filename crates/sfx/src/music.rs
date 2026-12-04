@@ -31,7 +31,9 @@
 //! [`render_mix`] renders through it, and a voice with nothing on the
 //! desk renders bit for bit as [`render_stems`] does. The no-clip rule
 //! holds: a filter's output stays under 1 and an echo counts its
-//! [`Echo::headroom`] in the gain sum.
+//! [`Echo::headroom`] in the gain sum. A [`MixRender`] does the same
+//! render in slices, bit for bit, for a game that renders its music a
+//! little every frame instead of all at start-up.
 
 use crate::{Lfsr, SAMPLE_RATE, Wave};
 
@@ -162,7 +164,7 @@ impl Filter {
 }
 
 /// The filter's state and coefficients for one frame.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Svf {
     ic1: f32,
     ic2: f32,
@@ -465,10 +467,11 @@ pub struct Mix {
 }
 
 /// A sounding note: where it and its chain of glides started and end.
-#[derive(Clone, Copy)]
-struct Sounding<'a> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sounding {
     note: u8,
-    instrument: &'a Instrument,
+    /// The index of its instrument in the voice.
+    instrument: u8,
     /// The first and end samples of the chain (the fades).
     start: usize,
     end: usize,
@@ -492,74 +495,119 @@ fn sweep_at(points: &[(usize, f32)], frame: usize) -> f32 {
     }
 }
 
-/// Renders one voice, adding it times its gain into `out`; `sweep` as
-/// (frame, multiplier) points scales its filter cutoffs.
-fn render_voice(song: &Song, voice: &Voice, sweep: &[(usize, f32)], out: &mut [f32]) {
-    assert!(
-        voice.rows.len() <= song.rows,
-        "a voice has {} rows, the song {}",
-        voice.rows.len(),
-        song.rows
-    );
-    let fade = FADE_SECONDS * SAMPLE_RATE as f32;
-    let row_frame: Vec<usize> = (0..=voice.rows.len())
-        .map(|row| song.row_frame(row) as usize)
-        .collect();
-    let instrument_of = |row: usize, instrument: u8| {
-        voice
-            .instruments
-            .get(usize::from(instrument))
-            .unwrap_or_else(|| panic!("no instrument {instrument} in row {row}"))
-    };
-    // The row after a note and its holds, and after any glides tied on.
-    let chain_end = |row: usize| {
-        let mut next = row + 1;
-        loop {
-            next += voice.rows[next..]
-                .iter()
-                .take_while(|&&r| r == Row::Hold)
-                .count();
-            match voice.rows.get(next) {
-                Some(&Row::On { instrument, .. }) if instrument_of(next, instrument).glide > 0 => {
-                    next += 1;
-                }
-                _ => break,
+/// The instrument `instrument` of `voice`, met in row `row`.
+fn instrument_of(voice: &Voice, row: usize, instrument: u8) -> &Instrument {
+    voice
+        .instruments
+        .get(usize::from(instrument))
+        .unwrap_or_else(|| panic!("no instrument {instrument} in row {row}"))
+}
+
+/// The row after the note struck in `row` and its holds, and after any
+/// glides tied on.
+fn chain_end(song: &Song, voice: &Voice, row: usize) -> usize {
+    let mut next = row + 1;
+    loop {
+        next += voice.rows[next..]
+            .iter()
+            .take_while(|&&r| r == Row::Hold)
+            .count();
+        match voice.rows.get(next) {
+            Some(&Row::On { instrument, .. })
+                if instrument_of(voice, next, instrument).glide > 0 =>
+            {
+                next += 1;
             }
+            _ => break,
         }
-        if next == voice.rows.len() {
+    }
+    if next == voice.rows.len() {
+        song.rows
+    } else {
+        next
+    }
+}
+
+/// One voice's render in progress: its oscillator, filters and the note
+/// sounding, and the next row to render.
+#[derive(Clone, Debug, PartialEq)]
+struct VoiceRender {
+    row: usize,
+    /// The frame where each row starts, and where the last one ends.
+    row_frame: Vec<usize>,
+    noise: Lfsr,
+    phase: f32,
+    /// The `soft` low-pass's output, restarted with every note.
+    low: f32,
+    svf: Svf,
+    sounding: Option<Sounding>,
+}
+
+impl VoiceRender {
+    fn new(song: &Song, voice: &Voice) -> Self {
+        assert!(
+            voice.rows.len() <= song.rows,
+            "a voice has {} rows, the song {}",
+            voice.rows.len(),
             song.rows
-        } else {
-            next
+        );
+        Self {
+            row: 0,
+            row_frame: (0..=voice.rows.len())
+                .map(|row| song.row_frame(row) as usize)
+                .collect(),
+            noise: Lfsr((song.seed & 0x7FFF).max(1)),
+            phase: 0.0,
+            low: 0.0,
+            svf: Svf::default(),
+            sounding: None,
         }
-    };
-    let mut noise = Lfsr((song.seed & 0x7FFF).max(1));
-    let mut phase = 0.0f32;
-    // The `soft` low-pass's output, restarted with every note.
-    let mut low = 0.0f32;
-    let mut svf = Svf::default();
-    let mut sounding: Option<Sounding> = None;
-    for (row, &cell) in voice.rows.iter().enumerate() {
-        match cell {
+    }
+
+    fn finished(&self) -> bool {
+        self.row + 1 >= self.row_frame.len()
+    }
+
+    /// Renders the next row, adding it times the voice's gain into `out`;
+    /// `sweep` as (frame, multiplier) points scales the filter cutoffs.
+    /// Returns the samples the row covers.
+    fn next_row(
+        &mut self,
+        song: &Song,
+        voice: &Voice,
+        sweep: &[(usize, f32)],
+        out: &mut [f32],
+    ) -> usize {
+        let fade = FADE_SECONDS * SAMPLE_RATE as f32;
+        let row = self.row;
+        self.row += 1;
+        let (first, last) = (self.row_frame[row], self.row_frame[row + 1]);
+        let covers = frame_start(last as u64) - frame_start(first as u64);
+        match voice.rows[row] {
             Row::Hold => {}
-            Row::Off => sounding = None,
+            Row::Off => self.sounding = None,
             Row::On { note, instrument } => {
-                let instrument = instrument_of(row, instrument);
-                sounding = Some(match sounding {
-                    Some(from) if instrument.glide > 0 => Sounding {
+                let glides = instrument_of(voice, row, instrument).glide > 0;
+                self.sounding = Some(match self.sounding {
+                    Some(from) if glides => Sounding {
                         note,
                         instrument,
-                        glide: Some((f32::from(from.note), row_frame[row], instrument.glide)),
+                        glide: Some((
+                            f32::from(from.note),
+                            first,
+                            instrument_of(voice, row, instrument).glide,
+                        )),
                         ..from
                     },
                     _ => {
-                        low = 0.0;
-                        svf = Svf::default();
+                        self.low = 0.0;
+                        self.svf = Svf::default();
                         Sounding {
                             note,
                             instrument,
                             start: song.row_start(row),
-                            end: song.row_start(chain_end(row)),
-                            first_frame: row_frame[row],
+                            end: song.row_start(chain_end(song, voice, row)),
+                            first_frame: first,
                             glide: None,
                         }
                     }
@@ -573,11 +621,15 @@ fn render_voice(song: &Song, voice: &Voice, sweep: &[(usize, f32)], out: &mut [f
             end,
             first_frame,
             glide,
-        }) = sounding
+        }) = self.sounding
         else {
-            continue;
+            return covers;
         };
-        for frame in row_frame[row]..row_frame[row + 1] {
+        let instrument = &voice.instruments[usize::from(instrument)];
+        // The state in locals for the loop (kept in registers), stored
+        // back after the row.
+        let (mut phase, mut low, mut svf, mut noise) = (self.phase, self.low, self.svf, self.noise);
+        for frame in first..last {
             let age = frame - first_frame;
             let mut pitch = f32::from(note) + instrument.offset(age);
             if let Some((from, at, frames)) = glide {
@@ -637,10 +689,14 @@ fn render_voice(song: &Song, voice: &Voice, sweep: &[(usize, f32)], out: &mut [f
                 *sample += wave * volume * envelope * voice.gain;
             }
         }
+        (self.phase, self.low, self.svf, self.noise) = (phase, low, svf, noise);
+        covers
     }
 }
 
-/// Adds the wrapped echo of `dry` (a whole loop) to it.
+/// Adds the wrapped echo of `dry` (a whole loop) to it, at once (the
+/// tests' reference; a render does the same in spans).
+#[cfg(test)]
 fn echo(dry: &mut [f32], delay: usize, echo: Echo) {
     let n = dry.len();
     assert!(
@@ -650,17 +706,53 @@ fn echo(dry: &mut [f32], delay: usize, echo: Echo) {
     // wet[i] = dry[i - delay] + feedback * wet[i - delay], round the loop.
     // Enough laps that what is left from before the first is under 1e-7
     // (feedback^(laps n / delay)): two for any real loop.
-    let repeats = (1e-7f32.ln() / echo.feedback.abs().max(1e-3).ln()).ceil();
-    let laps = 2.max((repeats * delay as f32 / n as f32).ceil() as usize + 1);
     let mut wet = vec![0.0f32; n];
-    for _ in 0..laps {
-        for i in 0..n {
-            let j = if i >= delay { i - delay } else { i + n - delay };
-            wet[i] = dry[j] + echo.feedback * wet[j];
-        }
+    for _ in 0..echo_laps(n, delay, echo) {
+        echo_span(dry, &mut wet, delay, echo.feedback, 0..n);
     }
     for (d, w) in dry.iter_mut().zip(wet) {
         *d += echo.mix * w;
+    }
+}
+
+/// The laps of the loop an echo runs: enough that what is left from
+/// before the first is under 1e-7 (feedback^(laps n / delay)), two for
+/// any real loop.
+fn echo_laps(n: usize, delay: usize, echo: Echo) -> usize {
+    let repeats = (1e-7f32.ln() / echo.feedback.abs().max(1e-3).ln()).ceil();
+    2.max((repeats * delay as f32 / n as f32).ceil() as usize + 1)
+}
+
+/// One lap of the echo's feedback over the samples `span`.
+fn echo_span(
+    dry: &[f32],
+    wet: &mut [f32],
+    delay: usize,
+    feedback: f32,
+    span: std::ops::Range<usize>,
+) {
+    let n = dry.len();
+    // Before `delay` the source wraps to the end of the loop; in order,
+    // as each sample reads one written `delay` before it.
+    let split = span.end.min(delay).max(span.start);
+    for i in span.start..split {
+        wet[i] = dry[i + n - delay] + feedback * wet[i + n - delay];
+    }
+    for i in split..span.end {
+        wet[i] = dry[i - delay] + feedback * wet[i - delay];
+    }
+}
+
+/// Multiplies the samples of frames `frames` by the pump's `gains`, each
+/// moving linearly to the next over its frame.
+fn pump_span(samples: &mut [f32], gains: &[f32], frames: std::ops::Range<usize>) {
+    for frame in frames {
+        let (g0, g1) = (gains[frame], gains[frame + 1]);
+        let (s0, s1) = (frame_start(frame as u64), frame_start(frame as u64 + 1));
+        let span = (s1 - s0) as f32;
+        for (i, sample) in samples.iter_mut().enumerate().take(s1).skip(s0) {
+            *sample *= g0 + (g1 - g0) * (i - s0) as f32 / span;
+        }
     }
 }
 
@@ -699,7 +791,7 @@ pub fn render_stems(song: &Song) -> Vec<Vec<f32>> {
 
 /// [`render_stems`] through `mix`: echoes, the pump and filter sweeps.
 /// A voice with nothing on the desk renders exactly as [`render_stems`]
-/// renders it.
+/// renders it. The same as a [`MixRender`] worked to its end.
 ///
 /// # Panics
 ///
@@ -708,72 +800,320 @@ pub fn render_stems(song: &Song) -> Vec<Vec<f32>> {
 /// feedback not under 0.95, the pump's voice is missing, or a sweep is
 /// not in row order or not positive.
 pub fn render_mix(song: &Song, mix: &Mix) -> Vec<Vec<f32>> {
-    let fits = !song.groove.is_empty()
-        && song.groove.iter().all(|&f| f > 0)
-        && song.rows_per_bar().is_multiple_of(song.groove.len());
-    assert!(fits, "the groove {:?} does not fit a bar", song.groove);
-    let dry = VoiceMix::default();
-    let desk = |v: usize| mix.voices.get(v).unwrap_or(&dry);
-    let total: f32 = song
-        .voices
-        .iter()
-        .enumerate()
-        .map(|(v, voice)| voice.gain.abs() * desk(v).echo.map_or(1.0, |e| e.headroom()))
-        .sum();
-    assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
-    if let Some(pump) = mix.pump {
-        assert!(
-            pump.voice < song.voices.len(),
-            "no pump voice {}",
-            pump.voice
-        );
-    }
-    let mut stems = vec![vec![0.0f32; song.len()]; song.stems()];
-    for (v, voice) in song.voices.iter().enumerate() {
-        let desk = desk(v);
-        if *desk == dry {
-            render_voice(song, voice, &[], &mut stems[voice.stem]);
-            continue;
-        }
-        let sweep: Vec<(usize, f32)> = desk
-            .sweep
+    let mut render = MixRender::new(song.clone(), mix.clone());
+    render.work(usize::MAX);
+    render.finish()
+}
+
+/// What a [`MixRender`] does next for its voice.
+#[derive(Clone, Debug, PartialEq)]
+enum Stage {
+    /// Start the voice: check its desk, set up its render.
+    Start,
+    /// Render its rows, into its stem (a dry voice) or its own buffer,
+    /// its sweep as (frame, multiplier) points.
+    Rows(Box<VoiceRender>, Vec<(usize, f32)>),
+    /// The echo's feedback, `at` samples into its laps of the loop.
+    Echo {
+        wet: Vec<f32>,
+        delay: usize,
+        echo: Echo,
+        laps: usize,
+        at: usize,
+    },
+    /// The echo added to the voice, up to sample `at`.
+    Wet { wet: Vec<f32>, mix: f32, at: usize },
+    /// The pump's gains applied up to frame `at`.
+    Pump { gains: Vec<f32>, at: usize },
+    /// The voice added into its stem up to sample `at`.
+    Add { at: usize },
+}
+
+/// A [`render_mix`] that can stop and go on, so a game can render its
+/// music a slice a frame instead of all at once: [`MixRender::work`]
+/// does about as many samples of work as asked, and once it is
+/// [`MixRender::done`], [`MixRender::finish`] gives the stems, bit for
+/// bit what [`render_mix`] gives, whatever the slices were.
+///
+/// The work is a voice's rows (row by row, every voice's oscillator,
+/// envelope, glide, filter and noise state kept between slices), then
+/// for a voice on the desk its echo's laps of the loop (the wrap across
+/// the seam included), the echo mixed in, the pump and the add into its
+/// stem, each counted in samples and sliced anywhere. A slice stops at
+/// the first row end at or past its budget, so it renders at most one
+/// row (under 3 000 samples at 120 BPM) more than asked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MixRender {
+    song: Song,
+    mix: Mix,
+    stems: Vec<Vec<f32>>,
+    /// The voice being rendered (all of them: done).
+    voice: usize,
+    pass: Stage,
+    /// The voice's own buffer, when it has a desk.
+    own: Vec<f32>,
+    left: usize,
+}
+
+impl MixRender {
+    /// Checks `song` and `mix` (as [`render_mix`] does, so a bad song
+    /// panics here, before any work) and sets up the render.
+    ///
+    /// # Panics
+    ///
+    /// As [`render_mix`].
+    pub fn new(song: Song, mix: Mix) -> Self {
+        let fits = !song.groove.is_empty()
+            && song.groove.iter().all(|&f| f > 0)
+            && song.rows_per_bar().is_multiple_of(song.groove.len());
+        assert!(fits, "the groove {:?} does not fit a bar", song.groove);
+        let dry = VoiceMix::default();
+        let desk = |v: usize| mix.voices.get(v).unwrap_or(&dry);
+        let total: f32 = song
+            .voices
             .iter()
-            .map(|&(row, m)| {
-                assert!(m > 0.0, "a sweep multiplier of {m}");
-                (song.row_frame(row) as usize, m)
-            })
-            .collect();
-        assert!(
-            sweep.windows(2).all(|w| w[0].0 < w[1].0),
-            "a sweep out of row order"
-        );
-        let mut own = vec![0.0f32; song.len()];
-        render_voice(song, voice, &sweep, &mut own);
-        if let Some(e) = desk.echo {
+            .enumerate()
+            .map(|(v, voice)| voice.gain.abs() * desk(v).echo.map_or(1.0, |e| e.headroom()))
+            .sum();
+        assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
+        if let Some(pump) = mix.pump {
             assert!(
-                (0.0..0.95).contains(&e.feedback.abs()),
-                "echo feedback {}",
-                e.feedback
+                pump.voice < song.voices.len(),
+                "no pump voice {}",
+                pump.voice
             );
-            let frames = e.beats * song.frames_per_beat() as f32;
-            let delay = (frames * SAMPLE_RATE as f32 / FRAME_RATE as f32).round() as usize;
-            echo(&mut own, delay, e);
         }
-        if let (Some(pump), true) = (mix.pump, desk.pump > 0.0) {
-            let gains = pump_gains(song, pump, desk.pump.min(1.0));
-            for (frame, pair) in gains.windows(2).enumerate() {
-                let (s0, s1) = (frame_start(frame as u64), frame_start(frame as u64 + 1));
-                let span = (s1 - s0) as f32;
-                for (i, sample) in own.iter_mut().enumerate().take(s1).skip(s0) {
-                    *sample *= pair[0] + (pair[1] - pair[0]) * (i - s0) as f32 / span;
+        let n = song.len();
+        let mut left = 0;
+        for (v, voice) in song.voices.iter().enumerate() {
+            assert!(
+                voice.rows.len() <= song.rows,
+                "a voice has {} rows, the song {}",
+                voice.rows.len(),
+                song.rows
+            );
+            left += song.row_start(voice.rows.len());
+            let desk = desk(v);
+            if *desk == dry {
+                continue;
+            }
+            for &(_, m) in &desk.sweep {
+                assert!(m > 0.0, "a sweep multiplier of {m}");
+            }
+            assert!(
+                desk.sweep.windows(2).all(|w| w[0].0 < w[1].0),
+                "a sweep out of row order"
+            );
+            if let Some(e) = desk.echo {
+                assert!(
+                    (0.0..0.95).contains(&e.feedback.abs()),
+                    "echo feedback {}",
+                    e.feedback
+                );
+                let delay = echo_delay(&song, e);
+                assert!(
+                    delay > 0 && delay < n,
+                    "an echo of {delay} samples in a song of {n}"
+                );
+                left += echo_laps(n, delay, e) * n + n;
+            }
+            if mix.pump.is_some() && desk.pump > 0.0 {
+                left += n;
+            }
+            left += n;
+        }
+        Self {
+            stems: vec![vec![0.0f32; n]; song.stems()],
+            song,
+            mix,
+            voice: 0,
+            pass: Stage::Start,
+            own: Vec::new(),
+            left,
+        }
+    }
+
+    /// Does about `samples` samples of work (a voice's rows a whole row
+    /// at a time, so a little more; at least one row or one sample);
+    /// true once the render is done.
+    pub fn work(&mut self, samples: usize) -> bool {
+        let mut budget = samples.max(1);
+        while budget > 0 && !self.done() {
+            let used = self.advance(budget);
+            self.left -= used;
+            budget = budget.saturating_sub(used);
+        }
+        self.done()
+    }
+
+    /// Every voice rendered.
+    pub fn done(&self) -> bool {
+        self.voice >= self.song.voices.len()
+    }
+
+    /// Work left, in samples: for progress and budgeting.
+    pub fn left(&self) -> usize {
+        self.left
+    }
+
+    /// The stems, exactly as [`render_mix`] gives them (the work left, if
+    /// any, is done first).
+    pub fn finish(mut self) -> Vec<Vec<f32>> {
+        self.work(usize::MAX);
+        self.stems
+    }
+
+    /// One step of the current pass, at most about `budget` samples;
+    /// returns the samples done (0 when moving to the next pass).
+    fn advance(&mut self, budget: usize) -> usize {
+        let Self {
+            song,
+            mix,
+            stems,
+            voice: v,
+            pass,
+            own,
+            ..
+        } = self;
+        let n = song.len();
+        let voice = &song.voices[*v];
+        let dry = VoiceMix::default();
+        let desk = mix.voices.get(*v).unwrap_or(&dry);
+        let plain = *desk == dry;
+        let mut used = 0;
+        let next = match pass {
+            Stage::Start => {
+                let sweep = desk
+                    .sweep
+                    .iter()
+                    .map(|&(row, m)| (song.row_frame(row) as usize, m))
+                    .collect();
+                if !plain {
+                    *own = vec![0.0f32; n];
+                }
+                Stage::Rows(Box::new(VoiceRender::new(song, voice)), sweep)
+            }
+            Stage::Rows(render, sweep) => {
+                let out = if plain { &mut stems[voice.stem] } else { own };
+                while used < budget && !render.finished() {
+                    used += render.next_row(song, voice, sweep, out);
+                }
+                if !render.finished() {
+                    return used;
+                }
+                if plain {
+                    // Already in its stem.
+                    *v += 1;
+                    Stage::Start
+                } else {
+                    after_rows(song, mix.pump, desk)
                 }
             }
-        }
-        for (sum, sample) in stems[voice.stem].iter_mut().zip(own) {
-            *sum += sample;
-        }
+            Stage::Echo {
+                wet,
+                delay,
+                echo,
+                laps,
+                at,
+            } => {
+                let end = (*laps * n).min(at.saturating_add(budget));
+                while *at < end {
+                    let i = *at % n;
+                    let to = n.min(i + (end - *at));
+                    echo_span(own, wet, *delay, echo.feedback, i..to);
+                    used += to - i;
+                    *at += to - i;
+                }
+                if *at < *laps * n {
+                    return used;
+                }
+                Stage::Wet {
+                    wet: std::mem::take(wet),
+                    mix: echo.mix,
+                    at: 0,
+                }
+            }
+            Stage::Wet { wet, mix: m, at } => {
+                let end = n.min(at.saturating_add(budget));
+                for (d, w) in own[*at..end].iter_mut().zip(&wet[*at..end]) {
+                    *d += *m * w;
+                }
+                used = end - *at;
+                *at = end;
+                if *at < n {
+                    return used;
+                }
+                after_echo(song, mix.pump, desk)
+            }
+            Stage::Pump { gains, at } => {
+                let frames = gains.len() - 1;
+                let mut end = *at;
+                while end < frames && used < budget {
+                    used += frame_start(end as u64 + 1) - frame_start(end as u64);
+                    end += 1;
+                }
+                pump_span(own, gains, *at..end);
+                *at = end;
+                if *at < frames {
+                    return used;
+                }
+                // The last frame ends at the song's end.
+                Stage::Add { at: 0 }
+            }
+            Stage::Add { at } => {
+                let end = n.min(at.saturating_add(budget));
+                for (sum, sample) in stems[voice.stem][*at..end].iter_mut().zip(&own[*at..end]) {
+                    *sum += sample;
+                }
+                used = end - *at;
+                *at = end;
+                if *at < n {
+                    return used;
+                }
+                *own = Vec::new();
+                *v += 1;
+                Stage::Start
+            }
+        };
+        *pass = next;
+        used
     }
-    stems
+}
+
+/// What follows the rows of a voice on the desk: its echo, else what
+/// follows that.
+fn after_rows(song: &Song, pump: Option<Pump>, desk: &VoiceMix) -> Stage {
+    match desk.echo {
+        Some(e) => {
+            let n = song.len();
+            let delay = echo_delay(song, e);
+            Stage::Echo {
+                wet: vec![0.0f32; n],
+                delay,
+                echo: e,
+                laps: echo_laps(n, delay, e),
+                at: 0,
+            }
+        }
+        None => after_echo(song, pump, desk),
+    }
+}
+
+/// What follows a voice's echo: its pump or its add.
+fn after_echo(song: &Song, pump: Option<Pump>, desk: &VoiceMix) -> Stage {
+    match pump {
+        Some(pump) if desk.pump > 0.0 => Stage::Pump {
+            gains: pump_gains(song, pump, desk.pump.min(1.0)),
+            at: 0,
+        },
+        _ => Stage::Add { at: 0 },
+    }
+}
+
+/// An echo's delay in samples in `song`.
+fn echo_delay(song: &Song, e: Echo) -> usize {
+    let frames = e.beats * song.frames_per_beat() as f32;
+    (frames * SAMPLE_RATE as f32 / FRAME_RATE as f32).round() as usize
 }
 
 /// The whole song: every stem summed.

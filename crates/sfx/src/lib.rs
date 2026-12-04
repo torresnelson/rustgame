@@ -63,6 +63,7 @@ impl Note {
 }
 
 /// The NES noise channel's 15-bit shift register.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Lfsr(u16);
 
 impl Lfsr {
