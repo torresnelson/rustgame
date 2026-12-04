@@ -37,10 +37,10 @@ mod progress;
 
 #[cfg(test)]
 pub use cues::{
-    FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS,
-    SONG_STAGE, SONG_STAGE_B, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
+    ARC_STEPS, FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP,
+    SONG_BOSS, SONG_STAGE, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
     TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song,
-    stage_tempo,
+    stage_step, stage_tempo,
 };
 use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
@@ -565,6 +565,9 @@ pub struct Game {
     pub tally: Option<(Tally, u64, Option<i64>)>,
     /// The music's loop and the tempo heard in it ([`Game::music`]).
     tempo: Option<(MusicLoop, TempoFollow)>,
+    /// The run sector whose waves last asked the music for a stage
+    /// step, and that step: the floor of its boss's tempo.
+    stage_asked: Option<(u32, u8)>,
 }
 
 impl Game {
@@ -601,6 +604,7 @@ impl Game {
             callout: None,
             tally: None,
             tempo: None,
+            stage_asked: None,
             progress: Progress::default(),
             hints: 0,
             saving: false,
@@ -1239,6 +1243,7 @@ impl Game {
         self.hints = 0;
         // The last run's loop and hold go with it.
         self.tempo = None;
+        self.stage_asked = None;
         self.saving = true;
         self.phase = Phase::Playing;
         self.show("SECTOR 1".to_string());
