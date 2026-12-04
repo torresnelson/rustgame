@@ -202,8 +202,9 @@ https://torresnelson.github.io/rustgame/
   nest of elites, or a dock: treasure, a shop, a cursed derelict, a
   repair yard); the first pick is always a patrol or a hard fight, the
   shop opens from your second run, the derelict from sector 5. Kills
-  build a CHAIN whose gauge drains whenever the sector fights, so you
-  fly up to meet each wave: 8, 20 and 40 links score x2, x3 and x4
+  build a CHAIN whose gauge drains whenever the sector fights (twice as
+  fast while your ship hangs below the QUICK line), so you fly up to
+  meet each wave: 8, 20 and 40 links score x2, x3 and x5
   (shown big in the tier's colour, called out over the ship, and as a
   thin gauge along the field's foot), an empty gauge, a shield hit or a
   bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores double

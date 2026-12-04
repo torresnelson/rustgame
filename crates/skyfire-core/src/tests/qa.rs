@@ -169,8 +169,8 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
         return Some(format!("combat time {} -> {}", before.combat, field.combat));
     }
     let chain = field.chain;
-    let tiers = CHAIN_TIERS.iter().filter(|&&t| chain.links >= t).count() as u32;
-    if chain.mul() != (1 + tiers).min(CHAIN_MAX_MUL) || chain.mul() > CHAIN_MAX_MUL {
+    let tiers = CHAIN_TIERS.iter().filter(|&&t| chain.links >= t).count();
+    if chain.tier() != tiers || chain.mul() != CHAIN_MULS[tiers] || chain.mul() > CHAIN_MAX_MUL {
         return Some(format!("chain multiplier {chain:?}"));
     }
     if chain.gauge > CHAIN_STEPS || chain.best < chain.links || chain.best < before.chain.best {

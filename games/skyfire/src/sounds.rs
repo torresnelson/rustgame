@@ -150,7 +150,7 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "pick",
             render(&[note(THIN, (880.0, 1760.0), 0.07, (0.25, 0.0))]),
         ),
-        // The chain reaches x2, x3, x4: three quick blips going up, each
+        // The chain reaches x2, x3, x5: three quick blips going up, each
         // tier higher than the last.
         ("chain2", tune(PULSE, &[660.0, 831.0, 988.0], 0.03, 0.25)),
         ("chain3", tune(PULSE, &[880.0, 1109.0, 1319.0], 0.03, 0.25)),

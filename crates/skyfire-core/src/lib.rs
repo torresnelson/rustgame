@@ -20,8 +20,9 @@
 //! the last is the final fight against the route's boss kind, whose fall
 //! wins the run.
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
-//! fights; an empty gauge, a shield hit or a bomb drops it a tier, a lost
-//! ship breaks it; quick kills score double. A danger level (0 to
+//! fights (twice as fast with the ship low); an empty gauge, a shield
+//! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
+//! x2, x3 and x5; quick kills score double. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -483,12 +484,16 @@ pub const CHAIN_STEPS: u32 = 75;
 /// (0.75 s) if links remain: a second chance, not a cascade. A lost
 /// ship breaks the whole chain.
 pub const CHAIN_DROP_GAUGE: u32 = 45;
-/// A chain this long scores x2, x3 and x4: growing gaps, so the top tier
-/// is earned (a fight sector has about 60 to 75 kills).
+/// A chain this long reaches tiers 1, 2 and 3: growing gaps, so the top
+/// tier is earned (a fight sector has about 60 to 75 kills).
 pub const CHAIN_TIERS: [u32; 3] = [8, 20, 40];
-/// The multiplier's cap keeps the score curve mostly linear and survival
-/// first.
-pub const CHAIN_MAX_MUL: u32 = 4;
+/// The multiplier on kill points at each tier, 0 (no tier) to 3: the top
+/// pays more rather than being reached sooner (x4 to x5 is a quarter
+/// more on the brave pilot's best kills). The cap keeps the score curve
+/// mostly linear and survival first.
+pub const CHAIN_MULS: [u32; 4] = [1, 2, 3, 5];
+/// The top tier's multiplier.
+pub const CHAIN_MAX_MUL: u32 = CHAIN_MULS[CHAIN_TIERS.len()];
 /// A boss's fall adds this many links.
 pub const CHAIN_BOSS_LINKS: u32 = 5;
 /// A chain at least this long sounds its break (on a lost ship).
@@ -1005,18 +1010,22 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// The multiplier on kill points: x1, then one more at each tier.
+    /// The tier reached, 0 (none) to 3 (the top).
+    pub fn tier(&self) -> usize {
+        CHAIN_TIERS.iter().filter(|&&t| self.links >= t).count()
+    }
+
+    /// The multiplier on kill points at its tier ([`CHAIN_MULS`]).
     pub fn mul(&self) -> u32 {
-        let tiers = CHAIN_TIERS.iter().filter(|&&t| self.links >= t).count() as u32;
-        (1 + tiers).min(CHAIN_MAX_MUL)
+        CHAIN_MULS[self.tier()]
     }
 
     /// The links a drop of one tier leaves: the floor of the tier below
-    /// (x4 to 20, x3 to 8, x2 and x1 to none).
+    /// (x5 to 20, x3 to 8, x2 and x1 to none).
     pub fn floor_below(&self) -> u32 {
-        match self.mul() {
-            0..=2 => 0,
-            mul => CHAIN_TIERS[mul as usize - 3],
+        match self.tier() {
+            0 | 1 => 0,
+            tier => CHAIN_TIERS[tier - 2],
         }
     }
 
@@ -1257,7 +1266,7 @@ pub enum Sound {
     Pick,
     /// The run is won.
     Victory,
-    /// The chain reached a tier: its multiplier (2 to `CHAIN_MAX_MUL`).
+    /// The chain reached a tier: its multiplier (2, 3 or `CHAIN_MAX_MUL`).
     ChainUp(u32),
     /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
     ChainBreak,
@@ -2994,9 +3003,10 @@ impl Field {
             // burns, missiles) wait out its respawn with no chain.
             return before;
         }
+        let tier = self.chain.tier();
         self.chain.add(links, refill);
         let mul = self.chain.mul();
-        if mul > before {
+        if self.chain.tier() > tier {
             self.sound(Sound::ChainUp(mul), from);
         }
         mul
@@ -3015,14 +3025,14 @@ impl Field {
     /// refilled to `CHAIN_DROP_GAUGE` if links remain; a multiplier lost
     /// sounds.
     fn drop_tier(&mut self, from: usize) {
-        let mul = self.chain.mul();
+        let tier = self.chain.tier();
         self.chain.links = self.chain.floor_below();
         self.chain.gauge = if self.chain.links > 0 {
             CHAIN_DROP_GAUGE
         } else {
             0
         };
-        if mul >= 2 {
+        if tier >= 1 {
             self.sound(Sound::ChainDrop(self.chain.mul()), from);
         }
     }

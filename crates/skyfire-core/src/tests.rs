@@ -3774,7 +3774,7 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
     assert_eq!(field.chain.links, CHAIN_TIERS[0]);
     assert_eq!(field.chain.gauge, CHAIN_STEPS);
     assert_eq!(count(&field.take_sounds(), Sound::ChainUp(2)), 1);
-    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 4)] {
+    for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 5)] {
         field.chain.links = links - 1;
         assert_eq!(kill_dart(&mut field), mul * Kind::Dart.points());
         assert!(field.take_sounds().contains(&Sound::ChainUp(mul)));
@@ -3924,7 +3924,7 @@ fn an_empty_gauge_drops_one_tier_and_refills_the_drop_gauge() {
         );
         assert_eq!(field.chain.best, links, "the best stays");
     }
-    // x4 falls step by step, each drop a second chance.
+    // x5 falls step by step, each drop a second chance.
     let mut field = chained(CHAIN_TIERS[2]);
     engage(&mut field);
     let mut muls = vec![field.chain.mul()];
@@ -3934,7 +3934,7 @@ fn an_empty_gauge_drops_one_tier_and_refills_the_drop_gauge() {
             muls.push(field.chain.mul());
         }
     }
-    assert_eq!(muls, [4, 3, 2, 1]);
+    assert_eq!(muls, [5, 3, 2, 1]);
 }
 
 #[test]
@@ -4029,16 +4029,44 @@ fn hitting_the_boss_keeps_the_gauge_full() {
 }
 
 #[test]
-fn the_multiplier_caps_at_x4() {
+fn the_top_tier_pays_five() {
     let chain = |links| Chain {
         links,
         ..Chain::default()
     };
-    assert_eq!(chain(0).mul(), 1);
-    assert_eq!(chain(CHAIN_TIERS[0] - 1).mul(), 1);
-    assert_eq!(chain(CHAIN_TIERS[0]).mul(), 2);
-    assert_eq!(chain(CHAIN_TIERS[2]).mul(), CHAIN_MAX_MUL);
-    assert_eq!(chain(u32::MAX).mul(), CHAIN_MAX_MUL);
+    for (links, tier, mul) in [
+        (0, 0, 1),
+        (CHAIN_TIERS[0] - 1, 0, 1),
+        (CHAIN_TIERS[0], 1, 2),
+        (CHAIN_TIERS[1], 2, 3),
+        (CHAIN_TIERS[2] - 1, 2, 3),
+        (CHAIN_TIERS[2], 3, 5),
+        (u32::MAX, 3, 5),
+    ] {
+        assert_eq!(
+            (chain(links).tier(), chain(links).mul()),
+            (tier, mul),
+            "{links}"
+        );
+    }
+    // A kill at the top tier scores five times, and sounds the tier.
+    let mut field = empty();
+    field.take_sounds();
+    field.chain.links = CHAIN_TIERS[2] - 1;
+    assert_eq!(kill_dart(&mut field), 5 * Kind::Dart.points());
+    assert_eq!(count(&field.take_sounds(), Sound::ChainUp(5)), 1);
+}
+
+#[test]
+fn a_drop_from_the_top_tier_lands_on_the_third_tiers_floor() {
+    let mut field = chained(CHAIN_TIERS[2] + 7);
+    engage(&mut field);
+    field.chain.gauge = 1;
+    field.take_sounds();
+    hold(&mut field, 1);
+    assert_eq!(field.chain.links, CHAIN_TIERS[1]);
+    assert_eq!((field.chain.tier(), field.chain.mul()), (2, 3));
+    assert_eq!(count(&field.take_sounds(), Sound::ChainDrop(3)), 1);
 }
 
 #[test]

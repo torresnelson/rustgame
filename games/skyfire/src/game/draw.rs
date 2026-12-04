@@ -97,7 +97,7 @@ const SUMMARY_CHIP: (i32, i32) = (96, 18);
 const SUMMARY_CHIP_ROW: i32 = 26;
 
 /// The chain's multiplier in its tier's colour: dim at x1, green x2,
-/// gold x3, and x4 flashing white and red.
+/// gold x3, and the top tier (x5) flashing white and red.
 pub fn tier_color(mul: u32, steps: u64) -> Rgb {
     match mul {
         0 | 1 => DIM,

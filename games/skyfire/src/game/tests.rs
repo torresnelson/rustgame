@@ -2988,7 +2988,42 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
 use sandbox_ui::widgets::{DIM, GOLD};
 
 #[test]
-fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
+fn the_hud_shows_x5_in_the_top_tiers_colour() {
+    // At the top tier the multiplier reads X5, flashing white and red:
+    // on a red beat, the box's red pixels are exactly the X5 glyphs.
+    let red = sandbox_ui::pixel::palette::RED;
+    let reds = |canvas: &Canvas, rect: Rect| {
+        let mut n = 0;
+        for y in rect.y..rect.y + rect.h {
+            for x in rect.x..rect.x + rect.w {
+                n += usize::from(canvas.get(x, y) == Some(red));
+            }
+        }
+        n
+    };
+    let mut glyphs = Canvas::new(40, 20);
+    sandbox_ui::widgets::label(&mut glyphs, "X5", (1, 1), red, 2);
+    let want = reds(&glyphs, Rect::new(0, 0, 40, 20));
+    for layout in [landscape(), portrait()] {
+        let rect = layout
+            .stat_boxes
+            .iter()
+            .find(|(name, _)| *name == "CHAIN")
+            .unwrap()
+            .1;
+        let mut game = playing();
+        game.field.chain.links = skyfire_core::CHAIN_TIERS[2];
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        game.steps = TOP_TIER_FLASH;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        assert_eq!(reds(&canvas, rect), want, "{:?}", layout.size);
+    }
+    assert_eq!(draw::tier_color(5, TOP_TIER_FLASH), red);
+}
+
+#[test]
+fn the_chain_box_holds_a_flashing_x5_and_a_long_chain() {
     for layout in [landscape(), portrait()] {
         let rect = layout
             .stat_boxes
@@ -3026,11 +3061,11 @@ fn the_chain_box_holds_a_flashing_x4_and_a_long_chain() {
         .find(|(n, _)| *n == "CHAIN")
         .unwrap()
         .1;
-    assert!(pixelfont::text_size("X4", 2).1 < strip.h);
+    assert!(pixelfont::text_size("X5", 2).1 < strip.h);
     // The tier colours.
     let colours: Vec<Rgb> = (1..=3).map(|m| draw::tier_color(m, 0)).collect();
     assert_eq!(colours, [DIM, sandbox_ui::pixel::palette::GREEN, GOLD]);
-    assert_ne!(draw::tier_color(4, 0), draw::tier_color(4, TOP_TIER_FLASH));
+    assert_ne!(draw::tier_color(5, 0), draw::tier_color(5, TOP_TIER_FLASH));
 }
 
 #[test]

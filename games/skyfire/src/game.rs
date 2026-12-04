@@ -97,7 +97,7 @@ pub const TALLY_SHOW: u64 = 220;
 pub const CALLOUT_STEPS: u64 = 40;
 pub const CALLOUT_RISE: i32 = 10;
 pub const CALLOUT_SINK: i32 = 6;
-/// The x4 multiplier flashes white and red, this many steps each.
+/// The top multiplier (x5) flashes white and red, this many steps each.
 pub const TOP_TIER_FLASH: u64 = 8;
 /// When the danger rises its meter flashes white this many steps, then
 /// red until `DANGER_FLASH` is over.
