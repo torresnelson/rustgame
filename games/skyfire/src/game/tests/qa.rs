@@ -986,3 +986,32 @@ fn the_chain_strips_multiplier_never_cuts_its_frame() {
         "frame pixels cut (layout, links, pixels): {cuts:?}"
     );
 }
+
+#[test]
+fn the_boss_bar_never_draws_past_the_field() {
+    // Hit points over the boss's most (only a test can set them, as the
+    // MK II screenshots did) once lit cells past the bar, over the
+    // field's frame: the bar holds whatever it is told.
+    for layout in [landscape(), portrait()] {
+        let draw = |hp: Option<u32>| {
+            let mut game = playing();
+            game.banner = None;
+            game.field.lap = 2;
+            game.field.stage = 6;
+            game.field.script.clear();
+            game.field.start_boss();
+            let boss = game.field.boss.as_mut().unwrap();
+            boss.y = BOSS_Y;
+            if let Some(hp) = hp {
+                boss.hp = hp;
+            }
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let area = layout.field_rect();
+        let inside = Rect::new(area.x + 1, area.y + 1, area.w - 2, area.h - 2);
+        let n = changed_outside(&draw(None), &draw(Some(u32::MAX)), inside);
+        assert_eq!(n, 0, "the bar spills in {:?}", layout.size);
+    }
+}

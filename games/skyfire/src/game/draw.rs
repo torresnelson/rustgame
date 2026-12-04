@@ -1185,7 +1185,8 @@ impl Game {
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
         let cells = (bar.w - 3) / 4;
-        let lit = (cells as u64 * part as u64).div_ceil(whole.max(1) as u64) as i32;
+        // (Never past the bar, whatever `part` says.)
+        let lit = (cells as u64 * part.min(whole) as u64).div_ceil(whole.max(1) as u64) as i32;
         for i in 0..lit {
             let cell = Rect::new(bar.x + 2 + i * 4, bar.y + 2, 3, 5);
             canvas.fill_rect(cell, colors.0);

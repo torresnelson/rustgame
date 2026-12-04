@@ -1642,7 +1642,6 @@ fn screenshots() {
                 };
                 let mut boss = Boss::on_lap(skyfire_core::DANGER_MAX, kind, 2);
                 boss.y = skyfire_core::BOSS_Y;
-                boss.hp = u32::MAX;
                 if open {
                     boss.attack = kind.attacks(2)[2];
                 }
