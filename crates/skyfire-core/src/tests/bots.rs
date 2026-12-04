@@ -29,6 +29,8 @@ pub const HUNT_Y: f32 = PLAYER_TOP + 40.0;
 pub const LAPSE: f32 = 0.2;
 /// A run stops here if it has not ended (an hour).
 pub const RUN_CAP: u32 = 216_000;
+/// Steps a minute, for the probe's rates and run lengths.
+pub const MINUTE: f32 = 3600.0;
 
 /// What a run brought.
 #[derive(Clone, Debug, Default)]
@@ -64,6 +66,27 @@ pub struct RunStats {
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
     pub danger: Vec<(u32, u32, u32, u32)>,
+    /// The step each lap started (lap 1 at 0) and the score then.
+    pub lap_starts: Vec<u32>,
+    pub lap_scores: Vec<u32>,
+    /// Ships the score gave and ships lost, per lap (index 0 is lap 1).
+    pub lap_ships: Vec<(u32, u32)>,
+    /// The most steps spent in one salvage.
+    pub longest_salvage: u32,
+    /// Lap 1's score by source.
+    pub sources: Sources,
+}
+
+/// Where lap 1's score came from.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sources {
+    /// Bosses' own points (times the chain) and their tallies' rows.
+    pub bosses: u32,
+    pub boss_time: u32,
+    pub no_miss: u32,
+    pub no_bomb: u32,
+    /// The lap's victory bonus.
+    pub victory: u32,
 }
 
 /// Kills and the chain over part of a run.
@@ -76,6 +99,8 @@ pub struct Kills {
     pub points: u32,
     pub points_x2: u32,
     pub points_x3: u32,
+    /// Points from kills at the top tier's multiplier.
+    pub points_x4: u32,
     pub best_chain: u32,
     /// The chain fell a tier but kept links, or broke to nothing.
     pub drops: u32,
@@ -98,6 +123,9 @@ impl Kills {
             }
             if pop.mul >= 3 {
                 self.points_x3 += pop.points;
+            }
+            if pop.mul >= CHAIN_MAX_MUL {
+                self.points_x4 += pop.points;
             }
         }
         if field.chain.links < links {
@@ -168,7 +196,8 @@ fn steer(field: &Field, goal: (f32, f32), lapse: bool) -> ((i8, i8), bool) {
 }
 
 /// Out of a fight: take the route's left card, fly to the first pod the
-/// scrap pays for, or to a dock's exit.
+/// scrap pays for (and armed: a pod left under the ship waits for it to
+/// move away), or to a dock's exit.
 fn errand(field: &mut Field) -> Held {
     match field.leg {
         Leg::Route(_) => {
@@ -180,7 +209,7 @@ fn errand(field: &mut Field) -> Held {
             let pod = field
                 .pedestals
                 .iter()
-                .find(|p| p.stopped() && p.price <= scrap)
+                .find(|p| p.stopped() && p.armed && p.price <= scrap)
                 .map(|p| (p.x, p.y));
             let dock = matches!(field.leg, Leg::Dock(_));
             let target = pod.or(dock.then_some(EXIT));
@@ -208,11 +237,22 @@ pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
 
 /// [`bot_run`], stopping as sector `last + 1` starts.
 pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
+    bot_run_for(seed, bot, last, RUN_CAP)
+}
+
+/// [`bot_run_to`], stopping after `cap` steps at most.
+pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
     let mut field = Field::new(seed);
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
-    let mut stats = RunStats::default();
+    let mut stats = RunStats {
+        lap_starts: vec![0],
+        lap_scores: vec![0],
+        lap_ships: vec![(0, 0)],
+        ..RunStats::default()
+    };
     let mut way = (0, 0);
-    for step in 0..RUN_CAP {
+    let mut salvage = 0;
+    for step in 0..cap {
         let sector = run_sector(&field);
         let fight = fighting(&field);
         let held = if matches!(field.leg, Leg::Route(_) | Leg::Salvage | Leg::Dock(_)) {
@@ -252,6 +292,7 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
         let leg = field.leg;
         let links = field.chain.links;
         let lap = field.lap;
+        let score = field.score;
         let event = field.step(held);
         match (leg, field.leg) {
             (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
@@ -278,8 +319,10 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
             stats.splits.push((field.run_sector(), field.score));
         }
         stats.steps = step + 1;
-        // Kills: this step's new blasts of enemies (a boss's last twice
-        // as long), with their points and multipliers.
+        // Kills: this step's new blasts of enemies, with their points and
+        // multipliers. (A boss's first blast lasts twice as long, so it
+        // counts here too, `POP_STEPS` after its fall: the shares of
+        // rounds two and three include the bosses' own points.)
         stats.all.count(&field, links);
         if lap == 1 {
             stats.lap1.count(&field, links);
@@ -297,6 +340,36 @@ pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
         stats.sector_hits[index].1 += u32::from(fight);
         // Ships granted by the score (one a step, the cap aside).
         stats.extra_lives += u32::from(event == Event::ExtraLife);
+        let ships = &mut stats.lap_ships[lap as usize - 1];
+        ships.0 += u32::from(event == Event::ExtraLife);
+        ships.1 += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        if event == Event::LapStart {
+            stats.lap_starts.push(step + 1);
+            stats.lap_scores.push(field.score);
+            stats.lap_ships.push((0, 0));
+        }
+        salvage = if field.leg == Leg::Salvage {
+            salvage + 1
+        } else {
+            0
+        };
+        stats.longest_salvage = stats.longest_salvage.max(salvage);
+        if lap == 1 {
+            if field.cleared()
+                && let Some(tally) = field.tally
+            {
+                let sources = &mut stats.sources;
+                sources.bosses += tally.boss;
+                sources.boss_time += tally.boss_time;
+                sources.no_miss += tally.no_miss;
+                sources.no_bomb += tally.no_bomb;
+            }
+            if event == Event::Victory {
+                // (The final fell steps before: this step pays the
+                // victory alone.)
+                stats.sources.victory += field.score - score;
+            }
+        }
         match event {
             Event::ShipLost | Event::GameOver => {
                 stats.first_loss.get_or_insert(step + 1);
