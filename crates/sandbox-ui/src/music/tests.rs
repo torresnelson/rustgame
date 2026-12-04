@@ -1935,3 +1935,128 @@ fn a_simulated_start_up_keeps_every_frame_in_budget() {
     run(&mut music, 2.5);
     assert_eq!(music.tempo(), Some(5), "the wanted step once all is ready");
 }
+
+/// QA music v3 (M1): render work is not all the same cost. A voice's
+/// rows of rests cost almost nothing, its sounding rows tens of ns a
+/// sample on a phone. Each variant here is a voice of rests then a voice
+/// holding a note, 16 bars of 128 frames as Skyfire's loops; a frame's
+/// seconds are its sounding samples at a slow phone's 40 ns plus its
+/// rests at 0.01 ns (Skyfire's quietest slices measure that natively,
+/// most of a voice of effects is rests). Before, a slice of rests measured a pace hundreds of
+/// times too fast, the pace leapt a quarter of the way there, and the
+/// next frame rendered every note left at once (79 ms here; in Skyfire
+/// the rest of the music, 1 to 2 s on a phone).
+#[test]
+fn a_slice_of_rests_never_makes_the_next_frame_render_everything() {
+    use sfx::music::parse;
+    let variant = |frames: u32| {
+        let mut song = song(frames, 256, 2);
+        song.voices[0].rows = parse(&"- ".repeat(256));
+        song.voices[1].rows = parse(&format!("E3 {}", ". ".repeat(255)));
+        song
+    };
+    let songs: Vec<_> = [(0, 8), (1, 7), (2, 6)]
+        .into_iter()
+        .map(|(tempo, frames)| (tempo, variant(frames), Mix::default()))
+        .collect();
+    // The work in render order: each variant's rests, then its notes.
+    let mut notes = Vec::new();
+    let mut at = 0;
+    for (_, song, _) in &songs {
+        let n = song.len();
+        notes.push(at + n..at + 2 * n);
+        at += 2 * n;
+    }
+    let mut music = Music::new(vec![Track::later("acid", songs, vec![1], true)]);
+    let total = music.pending();
+    assert_eq!(total, at);
+    let sounding = |from: usize, to: usize| -> usize {
+        notes
+            .iter()
+            .map(|r| to.min(r.end).saturating_sub(from.max(r.start)))
+            .sum()
+    };
+    let mut pace = Pace::default();
+    let mut frames = 0;
+    while music.pending() > 0 {
+        let done = total - music.pending();
+        music.render(pace.slice());
+        let now = total - music.pending();
+        let loud = sounding(done, now);
+        let seconds = loud as f64 * PHONE_SECONDS_PER_SAMPLE + (now - done - loud) as f64 * 0.01e-9;
+        assert!(
+            seconds <= FRAME_BUDGET,
+            "frame {frames}: {:.1} ms for {} samples ({loud} sounding)",
+            seconds * 1e3,
+            now - done
+        );
+        pace.record(now - done, seconds);
+        frames += 1;
+        assert!(frames < 2_000, "never done");
+    }
+}
+
+#[test]
+fn the_music_never_gets_stuck_while_it_renders() {
+    // QA music v3: the fuzz of `the_music_never_gets_stuck_whatever_the_
+    // game_asks` on a track rendered progressively, slices of random size
+    // in random frames. Every frame: nothing plays a variant not rendered
+    // (nor heads for one); a wanted loop with a variant rendered plays
+    // (none waits for good) and one with none waits silent; the loop
+    // heads for the highest step rendered at or under the tempo asked;
+    // the work left never grows and reaches 0.
+    for seed in 1..=20u64 {
+        let mut music = later_pulse();
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut left = music.pending();
+        let total = left;
+        let mut frame = 0u32;
+        while frame < 6_000 || music.pending() > 0 {
+            let at = format!("seed {seed} frame {frame}");
+            match dice.below(240) {
+                0..=5 => {
+                    let song = [Some("pulse"), None][dice.below(2) as usize];
+                    music.want(song, 1 + dice.below(2) as u8);
+                }
+                6 => music.jingle("clear"),
+                7 => music.muted = !music.muted,
+                8 => music.paused = !music.paused,
+                9 => music.duck(0.4),
+                10..=15 => music.set_tempo(dice.below(7) as u8),
+                _ => {}
+            }
+            // Rendering is slow and uneven: nothing most frames, now and
+            // then a slice (a whole variant takes many frames).
+            if dice.below(8) == 0 {
+                music.render(1 + dice.below(total as u64 / 40) as usize);
+            }
+            assert!(music.pending() <= left, "{at}: the work grew");
+            left = music.pending();
+            let seconds = if dice.below(600) == 0 { 2.0 } else { FRAME };
+            music.advance(seconds);
+            let shape = &music.tracks[0];
+            for player in music.players().iter().filter(|p| p.track == 0) {
+                assert!(shape.ready[player.variant], "{at}: plays unrendered");
+                if let Some(v) = player.pending_variant {
+                    assert!(shape.ready[v], "{at}: heads for unrendered");
+                }
+            }
+            let any = shape.ready.iter().any(|&r| r);
+            let looping = music.players().iter().find(|p| p.role == Role::Loop);
+            match (music.wanted, looping) {
+                (Some(_), None) => assert!(!any, "{at}: a rendered loop waits"),
+                (Some(_), Some(l)) => assert_eq!(
+                    Some(l.pending_variant.unwrap_or(l.variant)),
+                    shape.choose(music.tempo),
+                    "{at}: off the highest rendered step"
+                ),
+                (None, Some(_)) => panic!("{at}: a loop nobody wants"),
+                (None, None) => {}
+            }
+            frame += 1;
+            assert!(frame < 1_000_000, "{at}: never rendered");
+        }
+        assert_eq!(music.pending(), 0);
+        assert!(music.tracks[0].ready.iter().all(|&r| r), "seed {seed}");
+    }
+}

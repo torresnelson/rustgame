@@ -107,9 +107,12 @@ const FIRST_RENDER_RATE: f64 = 25_000_000.0;
 /// The smallest slice of render work a frame, in samples, so a stalled
 /// frame never stops rendering for good.
 const MIN_RENDER_SLICE: usize = 4_096;
-/// How far the render pace moves toward a faster measured one each frame
-/// (a slower one is taken at once, so one slow frame is not followed by
-/// another).
+/// The most the render pace grows in a frame toward a faster measured
+/// one, as a share of itself (a slower one is taken at once, so one slow
+/// frame is not followed by another). Work is not all one cost: a slice
+/// of rests or of the desk's passes measures many times faster than one
+/// of notes, so a pace that leapt toward it would size the next slice of
+/// notes far past the frame (QA music v3: a whole second on a phone).
 const RENDER_RATE_RISE: f64 = 0.25;
 
 /// One tempo of a song: its stems and bar.
@@ -1208,17 +1211,14 @@ impl Pace {
     }
 
     /// `samples` of work took `seconds`: a slower pace is taken at once,
-    /// a faster one approached.
+    /// a faster one approached by at most [`RENDER_RATE_RISE`] of the
+    /// pace a frame.
     pub(crate) fn record(&mut self, samples: usize, seconds: f64) {
         if samples == 0 || seconds <= 0.0 {
             return;
         }
         let rate = samples as f64 / seconds;
-        self.rate = if rate < self.rate {
-            rate
-        } else {
-            self.rate + (rate - self.rate) * RENDER_RATE_RISE
-        };
+        self.rate = rate.min(self.rate * (1.0 + RENDER_RATE_RISE));
     }
 }
 

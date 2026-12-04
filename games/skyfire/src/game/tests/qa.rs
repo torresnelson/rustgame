@@ -716,6 +716,11 @@ struct Heard {
     /// The session step at which lap 1 sectors 1 to 6 had asked for
     /// every stage step 0 to 3.
     lap_one_full_at: Option<u32>,
+    /// The lap each run ended in (the last one when the session ends).
+    run_laps: Vec<u32>,
+    /// Restarts and game overs while the music was still rendering.
+    rendering_restarts: u32,
+    rendering_overs: u32,
 }
 
 impl Heard {
@@ -747,9 +752,121 @@ struct Follow {
 /// event (the game over one last), the music plays what is cued and is
 /// muted with the sound.
 fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
+    music_session_with(seed, steps, Pilot::Hunter { keep }, None)
+}
+
+/// Who flies a music session: the hunter on keys (ships topped up when
+/// `keep`), or a pilot who looks ahead and plays its ships as they come.
+#[derive(Clone, Copy, Debug)]
+enum Pilot {
+    Hunter {
+        keep: bool,
+    },
+    /// Misses what is coming at a replan with this chance in a thousand
+    /// (a human's lapses).
+    Ace {
+        lapse: u32,
+    },
+}
+
+/// The ways a pilot can hold: still, the four sides and the diagonals.
+const WAYS: [(i8, i8); 9] = [
+    (0, 0),
+    (-1, 0),
+    (1, 0),
+    (0, -1),
+    (0, 1),
+    (-1, -1),
+    (1, -1),
+    (-1, 1),
+    (1, 1),
+];
+/// The ace replans this often and looks this far ahead (steps).
+const ACE_REPLAN: u32 = 4;
+const ACE_HORIZON: u32 = 12;
+
+/// Keys holding `way`, firing.
+fn way_keys((x, y): (i8, i8)) -> Held {
+    Held {
+        left: x < 0,
+        right: x > 0,
+        up: y < 0,
+        down: y > 0,
+        fire: true,
+        target: None,
+    }
+}
+
+/// Steps holding `way` before the ship is hit (`ACE_HORIZON` if never).
+fn ace_clear_for(field: &skyfire_core::Field, way: (i8, i8)) -> u32 {
+    let mut field = field.clone();
+    let hits = field.hits;
+    for step in 0..ACE_HORIZON {
+        field.step(way_keys(way));
+        if field.hits != hits {
+            return step;
+        }
+    }
+    ACE_HORIZON
+}
+
+/// The ace's way in a fight (towards the hunter's spot, the first way
+/// clear for its horizon unless it lapses) and whether it is cornered
+/// (no way clear: time for a bomb).
+fn ace_way(game: &Game, lapse: bool) -> ((i8, i8), bool) {
+    let field = &game.field;
+    let ship = field.ship.pos();
+    let goal_x = field
+        .enemies
+        .iter()
+        .filter(|e| e.on_screen() && e.y < ship.1)
+        .max_by(|a, b| a.y.total_cmp(&b.y))
+        .map(|e| e.x)
+        .or(field.boss.map(|b| b.x))
+        .unwrap_or(skyfire_core::WIDTH / 2.0);
+    let goal = (goal_x, skyfire_core::PLAYER_TOP + 40.0);
+    let far = skyfire_core::SHIP_SPEED * ACE_HORIZON as f32;
+    let ends = |(x, y): (i8, i8)| {
+        let end = (
+            (ship.0 + f32::from(x) * far).clamp(skyfire_core::SHIP_LEFT, skyfire_core::SHIP_RIGHT),
+            (ship.1 + f32::from(y) * far)
+                .clamp(skyfire_core::PLAYER_TOP, skyfire_core::SHIP_BOTTOM),
+        );
+        (end.0 - goal.0).hypot(end.1 - goal.1)
+    };
+    let mut ways = WAYS;
+    ways.sort_by(|a, b| ends(*a).total_cmp(&ends(*b)));
+    if lapse {
+        return (ways[0], false);
+    }
+    if let Some(way) = ways
+        .into_iter()
+        .find(|&w| ace_clear_for(field, w) == ACE_HORIZON)
+    {
+        return (way, false);
+    }
+    let best = ways
+        .into_iter()
+        .max_by_key(|&w| ace_clear_for(field, w))
+        .unwrap_or((0, 0));
+    (best, true)
+}
+
+/// [`music_session`] flown by `pilot`; with `pace` (seconds of render
+/// work a sample of `Music::pending`) the music is `tracks()` as the
+/// game makes it, the stage and boss rendered a slice a frame at that
+/// pace, so the session runs while they render (a loop not rendered
+/// yet waits silent, a step not rendered yet falls back).
+fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) -> Heard {
+    let keep = matches!(pilot, Pilot::Hunter { keep: true });
     let layout = landscape();
     let mut game = Game::new(false, seed, 20_000);
-    let mut music = skyfire_music();
+    let mut music = match pace {
+        Some(_) => Music::new(crate::music::tracks()),
+        None => skyfire_music(),
+    };
+    let slice = pace.map(|p| (sandbox_ui::music::RENDER_SECONDS_PER_FRAME / p) as usize);
+    let mut way = (0, 0);
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut heard = Heard::default();
     let mut follow = Follow::default();
@@ -805,7 +922,27 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         let leg = game.field.leg;
         let ease_before = game.field.ease;
         let (phase, was_best) = (game.phase, game.new_best);
-        let held = hunter_keys(&game);
+        let held = match pilot {
+            Pilot::Hunter { .. } => hunter_keys(&game),
+            Pilot::Ace { lapse } => {
+                let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+                if !fight || game.phase != Phase::Playing {
+                    hunter_keys(&game)
+                } else {
+                    if step.is_multiple_of(ACE_REPLAN) && game.field.ship.in_play() {
+                        let (best, cornered) = ace_way(&game, rng.u32(..1_000) < lapse);
+                        way = best;
+                        if cornered {
+                            key(&mut game, Key::Bomb);
+                        }
+                    }
+                    if (game.field.full_charge()).is_some_and(|f| game.field.charge >= f) {
+                        key(&mut game, Key::Active);
+                    }
+                    way_keys(way)
+                }
+            }
+        };
         game.step(held);
         let cue = game.music();
         let want = expected_cue(&game, asked);
@@ -903,6 +1040,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         }
         if game.phase == Phase::Over && phase == Phase::Playing {
             assert!(jingles.contains(&JINGLE_OVER), "{}", at("no over jingle"));
+            heard.rendering_overs += u32::from(music.pending() > 0);
         }
         // A boss that fell this step shows its tally, even on the step a
         // ship (or the last ship) is lost (QA O1).
@@ -922,15 +1060,30 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         let sound_on = game.sound_on;
         frame(&mut game, &mut music);
         assert_eq!(music.muted, !sound_on, "{}", at("mute"));
+        // A loop with nothing rendered yet waits silent.
+        // (The lowest step renders first.)
+        let rendered = cue.song.filter(|&song| music.ready(song, 0));
         assert_eq!(
             music.playing(),
-            cue.song.map(|song| (song, 1)),
+            rendered.map(|song| (song, 1)),
             "{}",
             at("music plays what is cued")
         );
-        if new_loop {
-            // ... and the music starts it on the variant cued.
-            assert_cued_tempo(&game, &music, &at("a new loop's variant"));
+        if let Some(song) = rendered.filter(|_| new_loop) {
+            if music.ready(song, cue.tempo) {
+                // ... and the music starts it on the variant cued.
+                assert_cued_tempo(&game, &music, &at("a new loop's variant"));
+            } else {
+                // ... or the highest rendered under it.
+                let heard = music.tempo().expect("a loop");
+                assert!(heard < cue.tempo, "{}", at("a fallback over the cue"));
+                assert!(music.ready(song, heard), "{}", at("plays unrendered"));
+            }
+        }
+        if let Some(slice) = slice {
+            let before = music.pending();
+            music.render(slice);
+            assert!(music.pending() <= before, "{}", at("render work grew"));
         }
         if !jingles.is_empty() && sound_on {
             assert_eq!(
@@ -942,6 +1095,8 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         }
         // Tap to fly again once the game over takes taps.
         if game.phase == Phase::Over && game.steps >= game.over_step + RESTART_STEPS + 200 {
+            heard.run_laps.push(game.field.lap);
+            heard.rendering_restarts += u32::from(music.pending() > 0);
             press(&mut game, &layout, FINGER, center(layout.field_rect()));
             assert_eq!(game.phase, Phase::Playing, "{}", at("no restart"));
             asked = None;
@@ -950,6 +1105,7 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
         heard.laps = heard.laps.max(game.field.lap);
         heard.steps = step + 1;
     }
+    heard.run_laps.push(game.field.lap);
     heard
 }
 
@@ -965,6 +1121,23 @@ fn the_music_follows_whole_sessions() {
     assert!(heard.jingles.contains(&JINGLE_CLEAR), "{heard:?}");
     assert!(heard.jingles.contains(&JINGLE_VICTORY), "{heard:?}");
     assert!(heard.boss_cues > 0 && heard.tempos[2] > 0, "{heard:?}");
+}
+
+#[test]
+fn a_run_lost_and_restarted_while_the_music_renders_plays_on() {
+    // QA music v3: the session above (a run to its game over and a
+    // restart, mutes, pauses, focus losses) with the stage and boss
+    // rendering progressively all along, ten times slower than a slow
+    // phone: every rule holds, a loop waits silent only until its first
+    // step is rendered and falls back to the steps rendered, and the
+    // game over, its jingle and the new run all come while it renders.
+    let heard = music_session_with(1, 12_000, Pilot::Hunter { keep: false }, Some(400e-9));
+    assert!(heard.runs >= 2, "{heard:?}");
+    assert!(heard.jingles.contains(&JINGLE_OVER), "{heard:?}");
+    assert!(
+        heard.rendering_overs >= 1 && heard.rendering_restarts >= 1,
+        "{heard:?}"
+    );
 }
 
 #[test]
@@ -1106,6 +1279,74 @@ fn qa_music_laps() {
             );
             assert_eq!(under, 0.0, "lap {n}: under the floor");
         }
+    }
+}
+
+/// The D1 laps probe with a realistic player (QA music v3): the ace
+/// looks ahead and keeps only the ships it earns, so runs end and some
+/// reach laps 3 to 5; every rule of [`music_session`] is checked every
+/// step, and the stage per lap is printed against the plan's targets (1
+/// to 4 changes a minute of waves; from lap 2, 30 to 60 percent of wave
+/// time lifted, never under the floor). Asserts only the floor. At
+/// lapse 200 and 300 (24 seeds, 200 000 steps) about one run in six to
+/// four reaches lap 5; laps 2 to 5 hear 1.65 to 2.04 changes a minute
+/// on 39 to 41 percent floor and 59 to 61 lifted, lap 1 0.57 to 0.64
+/// (the QA music v3 report).
+/// `SKYFIRE_QA_SEEDS=24 SKYFIRE_QA_STEPS=200000 SKYFIRE_QA_LAPSE=100
+/// cargo test -p skyfire --release qa_music_laps_realistic -- --ignored
+/// --nocapture` (`SKYFIRE_QA_PACE` in ns renders the music
+/// progressively at that pace).
+#[test]
+#[ignore = "the D1 laps probe with a realistic player, run by hand in release"]
+fn qa_music_laps_realistic() {
+    let var = |name, default| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let (seeds, steps, lapse) = (
+        var("SKYFIRE_QA_SEEDS", 12),
+        var("SKYFIRE_QA_STEPS", 200_000),
+        var("SKYFIRE_QA_LAPSE", 100),
+    );
+    let pace = std::env::var("SKYFIRE_QA_PACE")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .map(|ns| ns * 1e-9);
+    let mut laps = [LapHeard::default(); HEARD_LAPS];
+    let mut ends = [0u32; HEARD_LAPS];
+    for seed in 1..=u64::from(seeds) {
+        let heard = music_session_with(seed, steps, Pilot::Ace { lapse }, pace);
+        println!(
+            "seed {seed}: runs {} run laps {:?} furthest {}",
+            heard.runs, heard.run_laps, heard.furthest
+        );
+        for &lap in &heard.run_laps {
+            ends[(lap.max(1) as usize).min(HEARD_LAPS) - 1] += 1;
+        }
+        for (all, one) in laps.iter_mut().zip(&heard.by_lap) {
+            all.add(one);
+        }
+    }
+    println!("lapse {lapse}: runs ending in lap 1 to 5+: {ends:?}");
+    println!("lap | wave min | changes/min | losses/min | steps 0 to 5 (percent of wave time)");
+    for (i, lap) in laps.iter().enumerate() {
+        let shares = (0..6).map(|s| format!("{:5.1}", 100.0 * lap.share(Some(s))));
+        println!(
+            "{}{} | {:8.1} | {:11.2} | {:10.2} | {}",
+            i + 1,
+            if i + 1 == HEARD_LAPS { "+" } else { " " },
+            lap.wave_steps as f32 / 3600.0,
+            lap.changes_per_minute(),
+            lap.losses as f32 * 3600.0 / lap.wave_steps.max(1) as f32,
+            shares.collect::<Vec<_>>().join(" ")
+        );
+    }
+    for (i, lap) in laps.iter().enumerate().skip(1) {
+        let floor = TEMPO_LAP_MIN[i.min(2)];
+        let under: f32 = (0..floor).map(|s| lap.share(Some(s))).sum();
+        assert_eq!(under, 0.0, "lap {}: under the floor", i + 1);
     }
 }
 

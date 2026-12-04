@@ -1173,3 +1173,38 @@ fn render_cost() {
         println!("{name:<12} {ns:5.1} ns a sample");
     }
 }
+
+#[test]
+fn the_filter_stays_stable_at_its_limits() {
+    // QA music v3: every pass at the highest resonance (asked over 0.98,
+    // held there), its cutoff jumping every frame between 20 Hz and the
+    // clamp under Nyquist, full key tracking over the whole keyboard and
+    // a sweep flinging it further, on the richest waves at full gain:
+    // always finite and under 1.
+    const JUMPS: [f32; 8] = [20.0, 1e6, 20.0, 15_000.0, 40.0, 9_000.0, 1e5, 20.0];
+    let text = "C1 . . . C9 . . . E4 . G#7 . A0 . . . C1 . . . C9 . . . E4 . G#7 . A0 . . .";
+    for pass in [Pass::Low, Pass::Band, Pass::High] {
+        for wave in [Wave::Saw, Wave::Square { duty: 0.125 }, Wave::Noise] {
+            for cutoff in [&JUMPS[..], &[MAX_CUTOFF_HZ][..], &[20.0][..]] {
+                let filter = Filter {
+                    pass,
+                    cutoff,
+                    track: 1.0,
+                    resonance: 1.5,
+                };
+                let instrument = Instrument {
+                    filter: Some(filter),
+                    ..Instrument::new(wave)
+                };
+                let flung = VoiceMix {
+                    sweep: vec![(0, 0.05), (8, 6.0), (16, 0.05), (24, 6.0)],
+                    ..VoiceMix::default()
+                };
+                let x = desk_solo(instrument, text, 1.0, flung);
+                let what = format!("{pass:?} {wave:?} {cutoff:?}");
+                assert!(x.iter().all(|s| s.is_finite()), "{what}");
+                assert!(peak(&x) < 1.0, "{what}: {}", peak(&x));
+            }
+        }
+    }
+}
