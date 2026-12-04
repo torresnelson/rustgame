@@ -216,8 +216,8 @@ https://torresnelson.github.io/rustgame/
   lost ship, and a boss nearly down rages one level harder. A boss pays
   a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, your pace against
   your best run), or escapes after 50 s. The eighth sector is the final,
-  whose fall wins the lap; the run flies on, three danger levels harder
-  a lap, and from lap 2 every boss returns in its second form (CORE II,
+  whose fall wins the lap; the run flies on, lap 2 opening as hot as
+  lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, a third attack) among new mixed
   squadrons; lap 3 adds REVENGE FIRE (shot-down fliers fire back unless
   you kill them up close), lap 4 an ELITE TIDE, laps 5 and 6 a SHORT

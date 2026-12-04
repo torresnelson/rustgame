@@ -169,10 +169,13 @@ pub const GEAR_MAX: f32 = 2.0;
 /// `BOSS_TIMEOUT`.
 pub const GEAR_HP_DIV: u32 = 10;
 pub const GEAR_HP_OVER_MAX: u32 = 5;
-/// Each lap after the first starts this many levels higher.
-pub const LAP_STEP: u32 = 3;
+/// Levels added to every sector's base on lap 1, lap 2, and lap 3 and
+/// later: lap 2 opens at lap 1's final base (`MAX_DIFFICULTY`), so the
+/// run never cools between laps, and reaches the top by its sector 5;
+/// lap 3 on opens at 9, then the top.
+pub const LAP_BASE: [u32; 3] = [0, 6, 9];
 /// Heat levels, earned by winning: each starts every sector this many
-/// levels higher, so the top one starts lap 1 where lap 2 starts.
+/// levels higher, so the top one starts lap 1 half way to lap 2.
 pub const HEAT_LEVELS: u32 = 3;
 pub const HEAT_STEP: u32 = 1;
 /// A boss under this fraction of its hit points rages: its volleys come
@@ -1579,10 +1582,12 @@ impl Field {
     }
 
     /// The base danger of sector `stage` holding `node` on this lap and
-    /// heat: one more on a hard node or a nest, `LAP_STEP` more each lap.
+    /// heat: one more on a hard node or a nest, and the lap's
+    /// [`LAP_BASE`].
     pub fn base_for(&self, stage: u32, node: Node) -> u32 {
         let harder = u32::from(matches!(node, Node::Hard | Node::Nest));
-        let lap = LAP_STEP * self.lap.saturating_sub(1);
+        let laps = self.lap.saturating_sub(1) as usize;
+        let lap = LAP_BASE[laps.min(LAP_BASE.len() - 1)];
         (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
     }
 
@@ -2053,7 +2058,7 @@ impl Field {
     }
 
     /// The run goes on: the next lap's sector 1, on a route of its own
-    /// (the same docks open), every base `LAP_STEP` higher; the ship keeps
+    /// (the same docks open), every base higher ([`LAP_BASE`]); the ship keeps
     /// its items, scrap, ships, bombs and chain.
     fn next_lap(&mut self) -> Event {
         self.lap += 1;

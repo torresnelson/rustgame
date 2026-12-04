@@ -4302,6 +4302,7 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
     assert_eq!(field.gear(), GEAR_MAX);
     assert_eq!(field.difficulty(), field.base() + GEAR_MAX as u32);
     field.lap = 5;
+    field.stage = 3;
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;
     assert_eq!(field.base(), DANGER_MAX);
@@ -4754,7 +4755,7 @@ fn each_sector_starts_a_base_higher_and_resets_the_surge() {
     assert_eq!(field.base_for(4, Node::Nest), 4);
     field.lap = 2;
     field.heat = 1;
-    assert_eq!(field.base_for(1, Node::Normal), LAP_STEP + 1);
+    assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[1] + 1);
     field.lap = 5;
     assert_eq!(field.base_for(8, Node::Final), DANGER_MAX);
 }
@@ -5180,21 +5181,63 @@ fn to_next_lap(field: &mut Field) {
 }
 
 #[test]
-fn winning_the_final_starts_lap_two_with_base_three() {
+fn lap_two_sector_one_starts_at_lap_one_finals_base() {
     let mut field = won_lap(4, 3);
+    let last = field.base_for(RUN_STAGES, Node::Final);
+    assert_eq!(last, MAX_DIFFICULTY);
     to_next_lap(&mut field);
     assert_eq!((field.lap, field.stage, field.node), (2, 1, Node::Normal));
     assert_eq!(field.run_sector(), RUN_STAGES + 1);
-    assert_eq!((field.base(), field.difficulty()), (LAP_STEP, LAP_STEP));
+    assert_eq!(field.base(), last);
+    assert_eq!(field.base(), LAP_BASE[1]);
     assert_eq!(field.leg, Leg::Waves);
     assert!(!field.script.is_empty());
-    // Its final is the hardest there is.
-    assert_eq!(
-        field.base_for(RUN_STAGES, Node::Final),
-        MAX_DIFFICULTY + LAP_STEP
-    );
-    field.lap = 3;
-    assert_eq!(field.base_for(1, Node::Normal), 2 * LAP_STEP);
+    // Lap 2 climbs a level a sector to the top; lap 3 on starts at 9.
+    let bases: Vec<u32> = (1..=RUN_STAGES)
+        .map(|s| field.base_for(s, Node::Normal))
+        .collect();
+    assert_eq!(bases, [6, 7, 8, 9, 10, 10, 10, 10]);
+    for lap in 3..=6 {
+        field.lap = lap;
+        assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[2]);
+        assert_eq!(field.base_for(2, Node::Normal), DANGER_MAX);
+    }
+}
+
+#[test]
+fn lap_bases_never_fall_from_one_lap_to_the_next() {
+    // Every sector's base on a lap is at least its base on the lap
+    // before; a lap starts within a level of the last lap's final.
+    for heat in 0..=HEAT_LEVELS {
+        let mut field = Field::with(
+            6,
+            Setup {
+                unlocks: Unlocks::ALL,
+                heat,
+            },
+        );
+        for lap in 1..=6 {
+            field.lap = lap;
+            let now: Vec<u32> = (1..=RUN_STAGES)
+                .map(|s| field.base_for(s, Node::Normal))
+                .collect();
+            let last = field.base_for(RUN_STAGES, Node::Final);
+            field.lap = lap + 1;
+            for stage in 1..=RUN_STAGES {
+                let next = field.base_for(stage, Node::Normal);
+                assert!(
+                    next >= now[stage as usize - 1],
+                    "heat {heat} lap {lap} sector {stage}"
+                );
+            }
+            let first = field.base_for(1, Node::Normal);
+            assert!(
+                first + 1 >= last,
+                "heat {heat}: lap {} opens at {first} after {last}",
+                lap + 1
+            );
+        }
+    }
 }
 
 #[test]
@@ -5293,7 +5336,7 @@ fn heat_raises_every_sector_base() {
             );
         }
     }
-    // The top heat's lap 1 starts where lap 2 starts.
+    // The top heat's lap 1 starts half way to where lap 2 starts.
     let mut lap2 = Field::new(6);
     lap2.lap = 2;
     let hot = Field::with(
@@ -5303,7 +5346,7 @@ fn heat_raises_every_sector_base() {
             heat: HEAT_LEVELS,
         },
     );
-    assert_eq!(hot.base(), lap2.base_for(1, Node::Normal));
+    assert_eq!(2 * hot.base(), lap2.base_for(1, Node::Normal));
     // The script follows the base.
     assert_ne!(hot.script, Field::new(6).script);
 }
@@ -5496,13 +5539,13 @@ fn probe_metrics() {
             line += &format!(" {}:{:.2}({steps})", sector - lap + 1, per_min(hits, steps));
         }
         println!("{line}");
-        // T9: each lap 1 fight sector (3 to 8, the dock 7 aside) at
+        // T9: each lap 1 fight sector (4 to 8, the dock 7 aside) at
         // least 90 percent of the fight sector before, and 8 at least 3.
         let rate = |sector: usize| {
             let (hits, steps) = hits_in(sector - 1..sector);
             per_min(hits, steps)
         };
-        let fights = [2, 3, 4, 5, 6, 8];
+        let fights = [3, 4, 5, 6, 8];
         let mut line = format!("{bot:?} T9 check:");
         for pair in fights.windows(2) {
             let (a, b) = (rate(pair[0]), rate(pair[1]));

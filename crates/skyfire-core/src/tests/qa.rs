@@ -690,7 +690,7 @@ fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
 
 #[test]
 fn dying_over_and_over_never_takes_the_danger_below_the_base() {
-    // Lap 2 at heat 1, sector 4: a pilot who loses a ship whenever one
+    // Lap 2 at heat 1, sector 2: a pilot who loses a ship whenever one
     // can be hit (ships topped up) never sees the danger under the
     // sector's base, and the run's ramp still climbs between losses.
     let mut field = Field::with(
@@ -701,10 +701,10 @@ fn dying_over_and_over_never_takes_the_danger_below_the_base() {
         },
     );
     field.lap = 2;
-    field.stage = 4;
+    field.stage = 2;
     field.script.clear();
     let base = field.base();
-    assert_eq!(base, 3 + LAP_STEP + HEAT_STEP);
+    assert_eq!(base, 1 + LAP_BASE[1] + HEAT_STEP);
     let mut losses = 0;
     for _ in 0..7_200 {
         field.clock = 0;

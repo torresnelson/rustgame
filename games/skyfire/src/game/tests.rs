@@ -2806,9 +2806,10 @@ fn lap_two_starts_the_stage_at_level_two() {
     let mut game = playing();
     game.field.lap = 2;
     game.field.start_stage(1);
-    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_STEP);
-    assert_eq!(stage_level(skyfire_core::LAP_STEP, 1), 1);
-    assert_eq!(game.music().level, LAP_LEVEL_MIN);
+    assert_eq!(game.field.danger_peak(), skyfire_core::LAP_BASE[1]);
+    assert!(game.music().level >= LAP_LEVEL_MIN);
+    // A calm lap 2 sector would still play level two.
+    assert_eq!(stage_level(0, 2), LAP_LEVEL_MIN);
 }
 
 /// Skyfire's music, rendered once for all the tests.
