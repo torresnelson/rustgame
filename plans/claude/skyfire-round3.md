@@ -1171,3 +1171,91 @@ Screenshots (`shots.sh skyfire`, looked at): `late-lap3` and
 `late-lap5` in both layouts, danger 10, the fury sky, a vee and a
 sweep coming in, the ship firing and revenge fire flying back; the vee
 fits the field, the bullets read.
+
+### Shields scarce (`skyfire-round3-shields`)
+
+The user's decision on runs that still do not end: "Fewer shields
+later". Where a late lap's shields came from (the probe now counts
+them by source, 240 seeds, 1246622): of the greedy bot's 175 shields
+on lap 3, 131 came at a sector's start (the deflector rim's fresh
+shield) and 44 from the sector's shield drop; none from pods or docks
+(the bot never bought a refit late). From lap 4 to 8, 75 percent of
+greedy hits landed on a shield. So the rule rations every free shield,
+the rim's as well as the drop's; a shield bought at a repair dock and
+spare parts' (paid or one-off) are not rationed.
+
+The rule: from `SHIELD_LAP` 3 a lap gives at most `shield_supply(lap)`
+free shields, `SHIELD_SUPPLY` less `SHIELD_SUPPLY_STEP` a lap after,
+at least `SHIELD_SUPPLY_MIN`; `Field::free_shields` counts them and
+resets each lap; once they are gone the rim gives none and a wave's
+shield drop comes as scrap (decided as the wave comes in, so what the
+marked enemy shows is what it drops). Laps 1 and 2 are untouched: the
+200-seed script hash test passes, and every lap 1 and lap 2 line of
+the probe is identical in each step below (diffed).
+
+One step at a time on 240 seeds (`SKYFIRE_PROBE_SEEDS=240`, release):
+
+| Step | Commit | Greedy at the cap | Safe at the cap | Greedy winners' run, median min | Safe winners', median min | Greedy alive at lap 3 |
+|---|---|---|---|---|---|---|
+| before (late branch) | 276c7d6 | 22 | 7 | 34.2 | 16.7 | 82 of 94 |
+| 1. supply 4 a lap, 1 fewer a lap, floor 1 | 49ec99b | 4 | 2 | 25.5 | 16.7 | 82 of 94 |
+| 2. supply 3 (lap 3 3, lap 4 2, then 1) | a6248db | 4 | 2 | 23.6 | 15.9 | 82 of 94 |
+| diagnostic: step 2 with floor 0 (not kept) | | 0 | 1 | 23.6 | 15.9 | 82 of 94 |
+
+Hits a minute by lap, laps 3 to 8 (and the shields: drops + pods +
+sector starts / hits a shield took, summed over the runs that reached
+the lap):
+
+| Step | Greedy, laps 3 to 8 | Safe, laps 3 to 8 |
+|---|---|---|
+| before | 0.72 0.81 0.76 0.64 0.65 0.72 | 0.89 0.88 0.97 0.84 0.69 0.66 |
+| 1 | 0.72 0.85 0.70 0.72 0.57 0.64 | 0.86 0.87 0.84 0.77 0.47 0.45 |
+| 2 | 0.71 0.84 0.67 0.76 0.53 0.40 | 0.87 0.83 0.76 0.54 0.69 0.30 |
+
+| Step | Greedy shields, lap 3 / 4 / 5 / 6 | Greedy ships lost, lap 3 / 4 / 5 / 6+ |
+|---|---|---|
+| before | 44+0+131/187, 51+0+126/182, 37+0+117/160, 26+0+83/115 | 88, 83, 50, 147 |
+| 1 | 43+0+126/182, 44+0+106/161, 21+0+66/101, 7+0+24/48 | 93, 104, 62, 122 |
+| 2 | 41+0+119/173, 37+0+77/130, 13+0+21/57, 6+0+10/28 | 97, 129, 72, 70 |
+
+Notes.
+
+- The hits a minute do not jump: the late laps stay between 0.4 and
+  0.85 for both bots (lap 1 opens at 1.24 for the greedy bot, the
+  lap 1 back half 0.54 to 0.93), so no lap is a wall; what changes is
+  where a hit lands. Greedy hits on a shield, laps 4 to 8: 75 percent
+  before, 46 percent after step 2 (231 of about 500).
+- Greedy runs now end over laps 4 to 6 (runs ending in lap 3 to 8: 9,
+  21, 24, 15, 7, 6; before 8, 12, 8, 7, 6, 41).
+- The 4 greedy runs still at the cap (seeds 32, 95, 183, 224) reach
+  lap 11 or 12 having taken very few hits: they are at the floor (one
+  free shield a lap) from lap 5 on, so only the floor reaches them.
+  Floor 0 (no free shield at all from lap 6) clears them and leaves the
+  median where it is; kept at 1, for the user to decide.
+- Step 1 already met T3; step 2 brings T2 inside the target without a
+  deeper cut (winners still reach lap 3: 82 of 94, unchanged).
+
+Against the targets (240 seeds, a6248db):
+
+| # | Target | Before (late branch) | After | Met? |
+|---|---|---|---|---|
+| T1 | greedy lap 1 winners alive at lap 3, at most half | 82 of 94 | 82 of 94 | no: the ration starts on lap 3, after the count |
+| T2 | greedy winners' run, median 15 to 25 min | 34.2 | 23.6 | yes (safe 15.9) |
+| T3 | no run at the hour cap (a handful at most) | 22 / 7 / 0 | 4 / 2 / 0 (greedy, safe, random) | yes, a handful |
+| T4, T5 | risk pays | 1.74, 1.78 | 1.74, 1.78 | as before (laps 1 and 2 only) |
+
+Fairness: the dodge oracle (`every_seed_can_be_dodged`, 20 seeds,
+laps 3 to 8 firing at danger 10, release) takes no hit, at most
+`BULLETS_READABLE` bullets; QA's `qa_soak_hunt` (200 seeds, 200 000
+steps, ships kept) passes at heats 0 and 3: 600 runs each, up to lap
+11, danger at most 10, at most 45 and 44 bullets at once. The ration
+changes no enemy and no bullet, only which pickup a marked enemy
+carries and whether the rim's shield comes.
+
+Readable: lap 3 queues SHIELDS SCARCE after ELITE TIDE; from lap 3 the
+field's foot shows the lap's free shields as pips after the shield
+icon (lit while left, dark once taken), and the empty slot dark.
+Screenshots (`shots.sh skyfire`, looked at): `late-lap3` (two of three
+pips left, shield held) and `late-lap5` (one pip), `shields-scarce`
+(the banner open, none held, three dark pips), in both layouts; every
+other screen is byte for byte as before.
