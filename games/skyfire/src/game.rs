@@ -205,6 +205,11 @@ impl Game {
 
 /// The QUICK line's ticks on the field's edges (width, height).
 pub const QUICK_TICK: (i32, i32) = (2, 1);
+/// The QUICK line across the field: dashes this long with gaps this
+/// long, 1 px tall: it reads as a line at a glance and is too sparse to
+/// hide a 4 px bullet.
+pub const QUICK_DASH: i32 = 3;
+pub const QUICK_GAP: i32 = 5;
 
 /// The route cards on the field, left then right (field pixels: left,
 /// top, width, height).

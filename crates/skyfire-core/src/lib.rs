@@ -3127,7 +3127,7 @@ impl Field {
     /// its first enemy has come on screen, and in a boss fight while the
     /// boss is not coming down; never in the warning, the salvage, the
     /// route, the jump, a dock or the victory.
-    fn chain_drains(&self) -> bool {
+    pub fn chain_draining(&self) -> bool {
         match self.leg {
             Leg::Waves => self.engaged,
             Leg::Boss => self.boss.is_some_and(|b| !b.entering()),
@@ -3145,13 +3145,19 @@ impl Field {
         }
     }
 
+    /// The gauge burns: a chain is on and draining at the low rate (the
+    /// ship below `QUICK_LINE`).
+    pub fn gauge_burning(&self) -> bool {
+        self.chain.links > 0 && self.chain_draining() && self.chain_drain() > 1
+    }
+
     /// The chain's gauge drains a step ([`Field::chain_drain`]); empty,
     /// the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
         if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
             self.engaged = true;
         }
-        if self.chain.links == 0 || !self.chain_drains() {
+        if self.chain.links == 0 || !self.chain_draining() {
             return;
         }
         self.chain.gauge = self.chain.gauge.saturating_sub(self.chain_drain());

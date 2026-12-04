@@ -1579,6 +1579,22 @@ fn screenshots() {
         }
         shot(&tallied, "tally-done");
         shot(&escaping(), "escaped");
+        // The title's chain page; the QUICK line under and over the
+        // ship, the gauge burning below it.
+        let mut page = game_on_ready();
+        page.steps = draw::LEGEND_PAGE_STEPS;
+        shot(&page, "ready-page2");
+        for (name, dy) in [("line-below", 40.0), ("line-above", -10.0)] {
+            let mut line = playing();
+            line.banner = None;
+            line.field.chain.links = 12;
+            line.field.chain.gauge = 50;
+            line.field.start_boss();
+            line.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+            line.field.ship.y = skyfire_core::QUICK_LINE + dy;
+            line.steps = 1_000;
+            shot(&line, name);
+        }
         // The sky at danger 0, 4, 7 and 10, a busy field over it, and a
         // boss at the top.
         for (d, lap, stage) in [(0, 1, 1), (4, 1, 5), (7, 2, 2), (10, 2, 6)] {
@@ -3132,6 +3148,23 @@ fn the_quick_line_ticks_sit_on_the_field_edges() {
     }
 }
 
+/// The QUICK line's row on `layout`'s canvas after `game` draws: how
+/// many field pixels are each of `colors`.
+fn quick_row(game: &Game, layout: &Layout, colors: &[Rgb]) -> Vec<usize> {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    let area = layout.field_rect();
+    let (_, y) = layout.to_canvas((0.0, skyfire_core::QUICK_LINE));
+    colors
+        .iter()
+        .map(|&c| {
+            (area.x..area.x + area.w)
+                .filter(|&x| canvas.get(x, y) == Some(c))
+                .count()
+        })
+        .collect()
+}
+
 // The warming sky.
 
 #[test]
@@ -3229,6 +3262,157 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
             assert!(gap(front, &backs) >= floor, "{front:?} on {sky:?}");
         }
     }
+}
+
+#[test]
+fn the_quick_line_crosses_the_field() {
+    use sandbox_ui::pixel::palette::{BROWN, NIGHT};
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.banner = None;
+        game.field.leg = Leg::Waves;
+        let width = layout.field_rect().w as usize;
+        let lit = quick_row(&game, &layout, &[NIGHT, BROWN]);
+        assert!(100 * (lit[0] + lit[1]) >= 35 * width, "{lit:?} of {width}");
+        // Not on the title, nor at a dock or on the route.
+        assert_eq!(
+            quick_row(&game_on_ready(), &layout, &[NIGHT, BROWN]),
+            [0, 0]
+        );
+        for leg in [
+            Leg::Route(0),
+            Leg::Dock(100),
+            Leg::Salvage,
+            Leg::Victory(10),
+        ] {
+            game.field.leg = leg;
+            assert_eq!(
+                quick_row(&game, &layout, &[NIGHT, BROWN]),
+                [0, 0],
+                "{leg:?}"
+            );
+        }
+        // In pause too.
+        game.field.leg = Leg::Boss;
+        key(&mut game, Key::Pause);
+        let lit = quick_row(&game, &layout, &[NIGHT, BROWN]);
+        assert!(lit[0] + lit[1] > 0);
+    }
+}
+
+#[test]
+fn the_quick_line_lights_above_it() {
+    use sandbox_ui::pixel::palette::{BROWN, NIGHT};
+    let layout = landscape();
+    let mut game = playing();
+    game.banner = None;
+    game.field.ship.y = skyfire_core::QUICK_LINE + 20.0;
+    let low = quick_row(&game, &layout, &[NIGHT, BROWN]);
+    assert!(low[0] > 50 && low[1] == 0, "{low:?}");
+    // On the line counts as above.
+    game.field.ship.y = skyfire_core::QUICK_LINE;
+    let high = quick_row(&game, &layout, &[NIGHT, BROWN]);
+    assert!(high[1] > 50 && high[0] == 0, "{high:?}");
+}
+
+#[test]
+fn the_gauge_burns_below_the_line() {
+    let layout = landscape();
+    let area = layout.field_rect();
+    let foot = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        canvas.get(area.x + 2, area.y + area.h - 1)
+    };
+    let mut game = playing();
+    game.banner = None;
+    game.field.chain.links = 12;
+    game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+    // A boss fight with the boss down: the gauge drains.
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    game.field.ship.y = skyfire_core::QUICK_LINE + 30.0;
+    assert!(game.field.gauge_burning());
+    let scarlet = Some(sandbox_ui::pixel::palette::SCARLET);
+    let green = Some(sandbox_ui::pixel::palette::GREEN);
+    game.steps = 0;
+    assert_eq!(foot(&game), scarlet);
+    game.steps = draw::GAUGE_BURN_STEPS;
+    assert_eq!(foot(&game), green);
+    // Above the line it never burns.
+    game.field.ship.y = skyfire_core::QUICK_LINE;
+    assert!(!game.field.gauge_burning());
+    game.steps = 0;
+    assert_eq!(foot(&game), green);
+}
+
+#[test]
+fn the_title_legend_turns_its_page() {
+    assert_eq!(draw::legend_page(0), 0);
+    assert_eq!(draw::legend_page(draw::LEGEND_PAGE_STEPS - 1), 0);
+    assert_eq!(draw::legend_page(draw::LEGEND_PAGE_STEPS), 1);
+    assert_eq!(draw::legend_page(2 * draw::LEGEND_PAGE_STEPS), 0);
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let legend = Rect::new(area.x, area.y + draw::LEGEND_Y, area.w, 80);
+        let page = |steps: u64| {
+            let mut game = game_on_ready();
+            game.steps = steps;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            (legend.y..legend.y + legend.h)
+                .flat_map(|y| (legend.x..legend.x + legend.w).map(move |x| (x, y)))
+                .map(|(x, y)| canvas.get(x, y))
+                .collect::<Vec<_>>()
+        };
+        // (Steps a multiple of 30 keep the blinking prompt the same.)
+        let (one, two) = (page(0), page(draw::LEGEND_PAGE_STEPS));
+        assert_ne!(one, two);
+        // The chain page shows the fury sky's colours, its swatch.
+        let ember = Some(palette::SKIES[3].core);
+        assert!(two.contains(&ember) && !one.contains(&ember));
+    }
+}
+
+#[test]
+fn every_legend_line_fits_in_both_layouts() {
+    assert!(draw::chain_legend()[1].ends_with(&format!("X{}", skyfire_core::QUICK_MUL)));
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let x = area.x + area.w / 2 - draw::LEGEND_INDENT;
+        for line in draw::chain_legend() {
+            assert!(line.len() <= 24, "{line}");
+            assert!(sandbox_ui::pixel::text::drawable(&line), "{line}");
+            let right = x + 22 + pixelfont::text_size(&line, 1).0;
+            assert!(right <= area.x + area.w - 2, "{line}: {right}");
+        }
+        // Four lines fit above the field's foot.
+        assert!(draw::LEGEND_Y + 22 + 3 * 18 + 12 <= area.h);
+    }
+}
+
+#[test]
+fn the_quick_line_never_covers_a_bullet() {
+    let layout = landscape();
+    let mut game = playing();
+    game.banner = None;
+    game.field.ship.y = skyfire_core::QUICK_LINE;
+    // A bullet centred on the line, on a dash.
+    let x = 1.0 + QUICK_DASH as f32 / 2.0;
+    game.field.bullets.push(Bullet {
+        x,
+        y: skyfire_core::QUICK_LINE,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+        revenge: false,
+    });
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (cx, cy) = layout.to_canvas((x, skyfire_core::QUICK_LINE));
+    let core = canvas.get(cx, cy).unwrap();
+    assert_ne!(core, sandbox_ui::pixel::palette::BROWN);
+    assert_ne!(core, sandbox_ui::pixel::palette::NIGHT);
 }
 
 #[test]

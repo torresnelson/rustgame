@@ -25,7 +25,9 @@ use crate::sprites::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{Burst, Look, Sprite, banner, fill, hash, logo, outlined, ring};
+use sandbox_ui::pixel::{
+    Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, outlined, ring,
+};
 use sandbox_ui::widgets::{
     BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
     label_right, title,
@@ -34,7 +36,7 @@ use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy, FULL_STOCK_POINTS,
     ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal,
-    Pickup, QUICK_LINE, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
+    Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -66,6 +68,9 @@ const BUILD_ROWS: usize = 8;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 36;
+/// A burning gauge turns scarlet for this many steps, then its tier's
+/// colour for as many.
+pub const GAUGE_BURN_STEPS: u64 = 4;
 /// A spite enemy's blinking core is this many px square.
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
@@ -985,7 +990,16 @@ impl Game {
             width,
             FIELD_GAUGE_H,
         );
-        fill(canvas, bar, area, tier_color(chain.mul(), self.steps));
+        // Below the QUICK line it drains twice as fast: it burns,
+        // scarlet and its tier's colour in turn.
+        let burning =
+            self.field.gauge_burning() && (self.steps / GAUGE_BURN_STEPS).is_multiple_of(2);
+        let color = if burning {
+            master::SCARLET
+        } else {
+            tier_color(chain.mul(), self.steps)
+        };
+        fill(canvas, bar, area, color);
     }
 
     /// A change of tier over the ship: a gold `X3` rising, or a red `X2`
@@ -1010,14 +1024,27 @@ impl Game {
         outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
     }
 
-    /// Small gold ticks on both edges of the field mark `QUICK_LINE`:
-    /// above it, kills can be QUICK.
+    /// The QUICK line: dashed across the field in a fight (dim below it,
+    /// warm above it, where kills can be QUICK and the gauge drains at
+    /// the plain rate), and small gold ticks on both edges.
     fn draw_quick_line(&self, canvas: &mut Canvas, layout: &Layout) {
         if self.phase == Phase::Ready {
             return;
         }
         let area = layout.field_rect();
         let (_, y) = layout.to_canvas((0.0, QUICK_LINE));
+        // Dashed across the field while the chain can run (waves, the
+        // warning, the boss): faint below, warm while the ship is above.
+        if matches!(self.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss) {
+            let color = if self.field.ship.y > QUICK_LINE {
+                master::NIGHT
+            } else {
+                master::BROWN
+            };
+            for x in (area.x..area.x + area.w).step_by((QUICK_DASH + QUICK_GAP) as usize) {
+                fill(canvas, Rect::new(x, y, QUICK_DASH, 1), area, color);
+            }
+        }
         for x in [area.x, area.x + area.w - QUICK_TICK.0] {
             let tick = Rect::new(x, y, QUICK_TICK.0, QUICK_TICK.1);
             fill(canvas, tick, area, master::GOLD);
@@ -1579,8 +1606,17 @@ impl Game {
             let color = if self.heat > 0 { master::SALMON } else { WHITE };
             centered(canvas, &text, center(chip), color, 1);
         }
-        let x = middle - 56;
-        let mut y = area.y + 168;
+        let x = middle - LEGEND_INDENT;
+        let y = area.y + LEGEND_Y;
+        if legend_page(self.steps) == 0 {
+            self.draw_drops_legend(canvas, area, (x, y));
+        } else {
+            draw_chain_legend(canvas, area, (x, y));
+        }
+    }
+
+    /// The legend's first page: what marked enemies drop.
+    fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
@@ -1596,6 +1632,68 @@ impl Game {
             label(canvas, text, (x + 22, y + 3), WHITE, 1);
             y += 18;
         }
+    }
+}
+
+/// The title's legend shows its first line this far down the field,
+/// its icons this far left of the middle.
+pub const LEGEND_Y: i32 = 168;
+pub const LEGEND_INDENT: i32 = 56;
+/// The legend turns its page every this many steps (4 s): drops and
+/// pickups, then the chain.
+pub const LEGEND_PAGE_STEPS: u64 = 240;
+
+/// The legend's page at step `steps`: 0 the drops, 1 the chain.
+pub fn legend_page(steps: u64) -> usize {
+    ((steps / LEGEND_PAGE_STEPS) % 2) as usize
+}
+
+/// The chain page's lines, each after its icon.
+pub fn chain_legend() -> [String; 4] {
+    [
+        "KEEP KILLING: X2 X3 X5".to_string(),
+        format!("FLY ABOVE IT: QUICK X{QUICK_MUL}"),
+        "BELOW IT THE GAUGE BURNS".to_string(),
+        "RED SKY: DANGER UP".to_string(),
+    ]
+}
+
+/// The legend's second page: the chain's tiers, the QUICK line, the
+/// burning gauge and the fury sky, an icon each (16 px wide).
+fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
+    for (i, text) in chain_legend().iter().enumerate() {
+        let mid = y + 6;
+        match i {
+            0 => {
+                for (k, color) in [master::GREEN, GOLD, master::RED].into_iter().enumerate() {
+                    fill(
+                        canvas,
+                        Rect::new(x + 6 * k as i32, mid - 1, 5, 3),
+                        area,
+                        color,
+                    );
+                }
+            }
+            1 => {
+                for dx in (0..16).step_by((QUICK_DASH + QUICK_GAP) as usize) {
+                    fill(
+                        canvas,
+                        Rect::new(x + dx, mid, QUICK_DASH, 1),
+                        area,
+                        master::BROWN,
+                    );
+                }
+                fill(canvas, Rect::new(x - 3, mid, 2, 1), area, GOLD);
+            }
+            2 => fill(canvas, Rect::new(x, mid - 1, 16, 3), area, master::SCARLET),
+            _ => {
+                let swatch = Rect::new(x, mid - 5, 16, 10);
+                fill(canvas, swatch, area, palette::SKIES[3].core);
+                dither(canvas, swatch, Dither::Half, palette::SKIES[3].edge, area);
+            }
+        }
+        label(canvas, text, (x + 22, y + 3), WHITE, 1);
+        y += if i == 0 { 22 } else { 18 };
     }
 }
 
