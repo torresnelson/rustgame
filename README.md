@@ -207,7 +207,7 @@ https://torresnelson.github.io/rustgame/
   meet each wave: 8, 20 and 40 links score x2, x3 and x5
   (shown big in the tier's colour, called out over the ship, and as a
   thin gauge along the field's foot), an empty gauge, a shield hit or a
-  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores double
+  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
   (QUICK) when it leads its group and your ship flies above the gold
   ticks on the field's edges (its flame turns gold). The DANGER meter
   (0 to 10) rises with each sector, with time in combat and with your

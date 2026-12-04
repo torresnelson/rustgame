@@ -4100,14 +4100,14 @@ fn minion_kills_never_refill_the_gauge() {
 }
 
 #[test]
-fn a_kill_younger_than_quick_age_scores_double() {
+fn a_kill_younger_than_quick_age_scores_triple() {
     let mut field = empty();
     field.ship.y = QUICK_LINE;
     let mut young = parked(Kind::Gunship, 60.0, 40.0);
     young.age = QUICK_AGE - 1;
     field.enemies.push(young);
     assert!(field.damage(0, u32::MAX, 0));
-    assert_eq!(field.score, QUICK_MUL * Kind::Gunship.points());
+    assert_eq!(field.score, 3 * Kind::Gunship.points());
     let pop = field.pops.last().unwrap();
     assert!(pop.quick && pop.points == field.score);
 }

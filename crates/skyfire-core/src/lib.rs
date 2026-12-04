@@ -22,7 +22,7 @@
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
 //! fights (twice as fast with the ship low); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
-//! x2, x3 and x5; quick kills score double. A danger level (0 to
+//! x2, x3 and x5; quick kills score triple. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -507,9 +507,11 @@ pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// `QUICK_MUL` times as much. Only a group's leader can be quick (not
 /// the ones that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
-/// in a column's path.
+/// in a column's path. Three times (was two): the timid pilot earns no
+/// quick kills, so it is pure pay for flying high (probed: risk pays
+/// 1.91 -> 2.13 in score a minute).
 pub const QUICK_AGE: u32 = 45;
-pub const QUICK_MUL: u32 = 2;
+pub const QUICK_MUL: u32 = 3;
 /// The ship's centre must be this high (field y, at most) for a quick
 /// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
 /// top danger is still 30 to 40 steps away, over `REACTION_STEPS`.
