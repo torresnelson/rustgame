@@ -49,6 +49,16 @@ fn music() -> Music {
     ])
 }
 
+/// The frame in which the platform gets a new song: it moves nothing, as
+/// nothing of it has sounded yet (QA music v2 M3; before, this frame
+/// skipped the song's first 17 ms). Timings in the tests count from the
+/// next frame.
+fn hand_over(music: &mut Music) {
+    music.advance(FRAME);
+    let player = music.players().last().expect("a new song");
+    assert_eq!(player.position, 0.0, "handed over at its first sample");
+}
+
 /// Runs `seconds` of frames.
 fn run(music: &mut Music, seconds: f32) {
     for _ in 0..(seconds / FRAME).round() as usize {
@@ -82,6 +92,7 @@ fn want_starts_a_song_once_and_switches_on_change() {
     music.want(Some("title"), 1);
     let (id, _, gains, running) = the_loop(&music);
     assert!(running && close(&gains, &[1.0]), "starts at once, at full");
+    hand_over(&mut music);
     run(&mut music, 0.3);
     music.want(Some("title"), 1);
     let (same, position, ..) = the_loop(&music);
@@ -114,6 +125,7 @@ fn want_none_stops() {
 fn a_loop_wraps_at_its_length() {
     let mut music = music();
     music.want(Some("title"), 1);
+    hand_over(&mut music);
     run(&mut music, 1.25);
     let (_, position, ..) = the_loop(&music);
     assert!((position as f32 - 0.25 * RATE).abs() < 2.0, "{position}");
@@ -266,6 +278,7 @@ fn the_platform_takes_the_samples_once() {
     assert!(music.take_samples().is_empty());
     // The player still knows the tracks.
     music.want(Some("stage"), 1);
+    hand_over(&mut music);
     run(&mut music, 2.5);
     assert!((the_loop(&music).1 as f32 - 0.5 * RATE).abs() < 2.0);
 }
@@ -360,6 +373,14 @@ fn pulse(tempo: u8) -> Music {
     music
 }
 
+/// `pulse` at `tempo`, handed over to the platform: timings count from
+/// here.
+fn started(tempo: u8) -> Music {
+    let mut music = pulse(tempo);
+    hand_over(&mut music);
+    music
+}
+
 #[test]
 fn set_tempo_picks_the_highest_label_at_or_under_it() {
     // Labels 1, 3 and 5: exact, between two, under the lowest, over the
@@ -391,7 +412,7 @@ fn a_tempo_asked_before_the_loop_moves_takes_at_once() {
 
 #[test]
 fn a_tempo_change_lands_on_the_next_bar_keeping_the_bar_index() {
-    let mut music = pulse(1);
+    let mut music = started(1);
     let id = the_loop(&music).0;
     run(&mut music, 0.6);
     // 0.1 s into bar 1 of 0.5 s bars: tempo 3 waits for bar line 2.
@@ -421,7 +442,7 @@ fn a_tempo_change_lands_on_the_next_bar_keeping_the_bar_index() {
 
 #[test]
 fn a_tempo_change_down_lands_the_same_way() {
-    let mut music = pulse(5);
+    let mut music = started(5);
     run(&mut music, 0.3);
     // 0.1 s into bar 1 of 0.2 s bars.
     music.set_tempo(2);
@@ -436,7 +457,7 @@ fn a_tempo_change_down_lands_the_same_way() {
 
 #[test]
 fn a_tempo_change_at_the_loop_end_lands_on_bar_zero() {
-    let mut music = pulse(1);
+    let mut music = started(1);
     run(&mut music, 1.9);
     music.set_tempo(3);
     run(&mut music, 0.15);
@@ -447,7 +468,7 @@ fn a_tempo_change_at_the_loop_end_lands_on_bar_zero() {
 
 #[test]
 fn a_long_frame_lands_a_tempo_on_the_first_bar_line_it_crosses() {
-    let mut music = pulse(1);
+    let mut music = started(1);
     run(&mut music, 0.6);
     music.set_tempo(3);
     // A stalled tab: 1.5 s at once. Bar line 2 is crossed at 1.0 s; the
@@ -460,7 +481,7 @@ fn a_long_frame_lands_a_tempo_on_the_first_bar_line_it_crosses() {
 
 #[test]
 fn asking_back_the_tempo_before_the_bar_line_changes_nothing() {
-    let mut music = pulse(1);
+    let mut music = started(1);
     run(&mut music, 0.6);
     music.set_tempo(5);
     run(&mut music, 0.2);
@@ -496,7 +517,7 @@ fn a_level_and_a_tempo_asked_in_one_bar_land_together() {
 
 #[test]
 fn pause_holds_a_pending_tempo_until_the_loop_runs_again() {
-    let mut music = pulse(1);
+    let mut music = started(1);
     run(&mut music, 0.6);
     music.set_tempo(3);
     run(&mut music, 0.2);
@@ -509,7 +530,10 @@ fn pause_holds_a_pending_tempo_until_the_loop_runs_again() {
     music.set_paused(false);
     run(&mut music, 0.25);
     assert_eq!(music.tempo(), Some(3), "on the first bar line after");
-    let expected = samples(0.8) + held + samples(0.25) - samples(1.0);
+    // The frame it is let go moves nothing: the platform held it until
+    // then (QA music v2 M3; before, the state ran a frame ahead).
+    let played = samples(0.25 - f64::from(FRAME));
+    let expected = samples(0.8) + held + played - samples(1.0);
     assert!((exact(&music) - expected).abs() < 3.0);
 }
 
@@ -561,6 +585,7 @@ fn a_one_variant_track_ignores_the_tempo() {
     music.set_tempo(4);
     music.want(Some("title"), 1);
     assert_eq!(music.tempo(), Some(0));
+    hand_over(&mut music);
     run(&mut music, 0.3);
     music.set_tempo(9);
     assert!(music.players()[0].pending_variant.is_none());
@@ -585,22 +610,91 @@ fn a_new_loop_starts_on_the_tempo_asked() {
 
 #[test]
 fn a_switch_the_platform_heard_first_lands_in_the_state() {
+    // QA music v2 M2: the desktop source reports its variant and place
+    // and the next `advance` takes them as the truth, instead of `heard`
+    // landing the pending tempo at the nearest bar line of the state's
+    // own place (which drifted).
     let mut music = pulse(1);
     run(&mut music, 0.6);
     music.set_tempo(3);
     run(&mut music, 0.38);
     let id = the_loop(&music).0;
-    // Another variant than the pending one: nothing.
-    music.heard(id, 2);
-    assert_eq!(music.tempo(), Some(1));
-    // The desktop source took bar line 2 a few ms before the state.
-    let before = exact(&music);
-    music.heard(id, 1);
+    // The source took bar line 2 (sample 22 050) and is 300 samples into
+    // bar 2 of the new tempo; the state's clock is a few ms short of it.
+    music.heard(id, 1, 17_640 + 300);
+    assert_eq!(music.tempo(), Some(1), "only the next advance takes it");
+    music.advance(FRAME);
     assert_eq!(music.tempo(), Some(3));
-    let expected = samples(0.8) - (samples(1.0) - before);
-    assert!((exact(&music) - expected).abs() < 3.0);
+    assert_eq!(exact(&music), 17_940.0, "where the source is");
+    assert_eq!(music.players()[0].pending_variant, None);
     run(&mut music, 0.1);
     assert_eq!(music.tempo(), Some(3), "and it stays");
+}
+
+#[test]
+fn the_state_follows_its_source_over_the_clock() {
+    let mut music = pulse(1);
+    music.want(Some("pulse"), 1);
+    run(&mut music, 0.6);
+    let id = the_loop(&music).0;
+    // A source behind the clock (it started late): the state goes back.
+    music.heard(id, 0, 1_000);
+    music.advance(FRAME);
+    assert_eq!(exact(&music), 1_000.0);
+    // A tempo the source was not told before it passed a bar line: the
+    // source stays, so the state keeps it pending, and the level asked
+    // with it waits with it.
+    music.set_tempo(3);
+    music.want(Some("pulse"), 2);
+    music.heard(id, 0, 11_025 + 10);
+    music.advance(FRAME);
+    let player = &music.players()[0];
+    assert_eq!((player.variant, player.pending_variant), (0, Some(1)));
+    assert_eq!((player.mask, player.pending), (0b01, Some(0b11)));
+    // The source takes it on the next bar line: both land together.
+    music.heard(id, 1, 2 * 8_820 + 5);
+    music.advance(FRAME);
+    let player = &music.players()[0];
+    assert_eq!((player.variant, player.pending_variant), (1, None));
+    assert_eq!((player.mask, player.pending), (0b11, None));
+    assert_eq!(exact(&music), (2 * 8_820 + 5) as f64);
+    // A level alone lands on the next bar line the source passes, and a
+    // source past the loop's end wraps.
+    music.want(Some("pulse"), 1);
+    music.heard(id, 1, 3 * 8_820 - 1);
+    music.advance(FRAME);
+    assert_eq!(music.players()[0].pending, Some(0b01), "not yet");
+    music.heard(id, 1, 4 * 8_820);
+    music.advance(FRAME);
+    assert_eq!(music.players()[0].pending, None, "the loop's end");
+    assert_eq!(exact(&music), 0.0);
+}
+
+#[test]
+fn a_source_that_switched_against_the_state_is_the_truth() {
+    // The source was told tempo 3 and took it; this frame the game asked
+    // back tempo 1: the state plays 3 with 1 pending, as the source does.
+    let mut music = pulse(1);
+    run(&mut music, 0.6);
+    music.set_tempo(3);
+    music.advance(FRAME);
+    let id = the_loop(&music).0;
+    music.set_tempo(1);
+    music.heard(id, 1, 2 * 8_820 + 50);
+    music.advance(FRAME);
+    let player = &music.players()[0];
+    assert_eq!((player.variant, player.pending_variant), (1, Some(0)));
+}
+
+#[test]
+fn a_report_from_a_source_not_started_is_ignored() {
+    // A new loop: its place stays 0 whatever the clock, until it sounds.
+    let mut music = pulse(5);
+    let id = the_loop(&music).0;
+    music.heard(id, 0, 0);
+    assert_eq!(music.players()[0].reported, None);
+    music.advance(FRAME);
+    assert_eq!(music.tempo(), Some(5), "the state's tempo at once stays");
 }
 
 /// The variant of player `id`, while it is there.
@@ -641,12 +735,9 @@ fn a_loop_going_away_keeps_its_tempo_through_its_fade() {
 }
 
 #[test]
-#[ignore = "QA music v2 m3: `advance` moves a player over the frame before the platform \
-            started it, so a new loop or jingle starts a frame into its song (its first \
-            downbeat cut, a hard start on the web) and a resumed loop's state runs a \
-            frame ahead of the desktop source; the fix shifts every timing test by a \
-            frame, see the report"]
 fn the_platform_gets_a_song_and_a_resumed_loop_where_they_start() {
+    // QA music v2 M3 (was ignored): a player moves only over time the
+    // platform had it sounding.
     // The platform makes a player's nodes or source after `advance`,
     // at the player's position: nothing of it has sounded yet, so that
     // must be its first sample. Likewise a held loop played nothing in
@@ -789,6 +880,178 @@ fn the_web_schedules_a_switch_in_time_where_the_state_lands() {
     );
 }
 
+#[test]
+fn a_fade_ramp_is_linear_on_the_clock() {
+    assert_eq!(Ramp::FULL.value(0.0), 1.0);
+    assert_eq!(Ramp::FULL.value(1e6), 1.0);
+    let ramp = Ramp::new(2.0, 0.01, 0.0, 1.0);
+    assert_eq!(ramp.value(1.0), 0.0, "before it starts");
+    assert!((ramp.value(2.005) - 0.5).abs() < 1e-6);
+    assert_eq!(ramp.value(2.01), 1.0);
+    assert_eq!(ramp.value(3.0), 1.0, "after it ends");
+}
+
+#[test]
+fn the_web_lets_nodes_go_only_once_their_fade_is_at_zero() {
+    // QA music v2 S1: a pause or a jingle stopped the nodes at the gain
+    // they had (a third at 60 fps, full at 30). Now they ramp from it to
+    // zero and stop at the ramp's end on the clock.
+    let now = 5.0;
+    // Playing at full: down over the release time.
+    let ramp = release(now, Ramp::FULL);
+    assert_eq!(ramp, Ramp::new(now, RELEASE_SECONDS, 1.0, 0.0));
+    const { assert!(RELEASE_SECONDS >= 0.005 && RELEASE_SECONDS <= 0.02) };
+    // Halfway into a switch's fade-in: from where it is, never above.
+    let fading_in = Ramp::new(now - 0.0025, 0.005, 0.0, 1.0);
+    let ramp = release(now, fading_in);
+    assert!((ramp.from - 0.5).abs() < 1e-6 && ramp.at == now, "{ramp:?}");
+    // A switch's fade-out that gets there first is kept; one scheduled
+    // for a bar line still ahead is replaced from full now.
+    let fading_out = Ramp::new(now - 0.001, 0.005, 1.0, 0.0);
+    assert_eq!(release(now, fading_out), fading_out);
+    let ahead = Ramp::new(now + 0.1, 0.005, 1.0, 0.0);
+    assert_eq!(
+        release(now, ahead),
+        Ramp::new(now, RELEASE_SECONDS, 1.0, 0.0)
+    );
+    // Any fade at any time: no jump at `now`, zero at the stop, soon.
+    let mut dice = Dice(7);
+    for _ in 0..10_000 {
+        let at = now + (dice.below(400) as f64 - 200.0) / 10_000.0;
+        let seconds = 0.001 + dice.below(20) as f64 / 1000.0;
+        let gain = |d: &mut Dice| d.below(101) as f32 / 100.0;
+        let fade = Ramp::new(at, seconds, gain(&mut dice), gain(&mut dice));
+        let ramp = release(now, fade);
+        assert!((ramp.value(now) - fade.value(now)).abs() < 1e-6, "{fade:?}");
+        assert_eq!(ramp.value(ramp.end), 0.0, "{fade:?}");
+        assert!(ramp.end <= now + RELEASE_SECONDS + 1e-12, "{fade:?}");
+        assert!(ramp.from >= ramp.to, "{fade:?}: it only falls");
+    }
+}
+
+/// `pulse` at tempo 1 with tempo 3 asked, moved on until the browser
+/// schedules the switch: the music, the clock and the switch.
+fn scheduled() -> (Music, f64, (usize, f64)) {
+    let mut music = pulse(1);
+    run(&mut music, 0.6);
+    music.set_tempo(3);
+    let mut now = 10.0;
+    loop {
+        music.advance(FRAME);
+        now += f64::from(FRAME);
+        let player = &music.players()[0];
+        if let Some((variant, switch)) = plan_tempo(now, 0, None, &music, player).schedule {
+            return (music, now, (variant, switch.at));
+        }
+    }
+}
+
+/// `plan_tempo` for `music`'s loop after `seconds` more, a switch to
+/// `next` scheduled.
+fn plan_after(music: &mut Music, now: f64, seconds: f64, next: (usize, f64)) -> TempoPlan {
+    music.advance(seconds as f32);
+    plan_tempo(now + seconds, 0, Some(next), music, &music.players()[0])
+}
+
+#[test]
+fn the_web_adopts_a_switch_that_sounded_even_if_the_state_went_elsewhere() {
+    // QA music v2 S2: in the frame whose time holds a scheduled switch's
+    // bar line the game asks another tempo (the state lands it on that
+    // line) or asks back the one playing (nothing lands). The new nodes
+    // have sounded since the line: they used to be stopped dead and the
+    // old ones, faded to 0, set back to full at once (two hard edges).
+    // Now the switch is adopted, then the loop restarts in the state's
+    // tempo with one cross-fade.
+    let (mut music, now, next) = scheduled();
+    let past = next.1 - now + 0.005;
+    let plan = plan_after(&mut music, now, past, next);
+    let normal = TempoPlan {
+        adopt: true,
+        ..TempoPlan::default()
+    };
+    assert_eq!(plan, normal, "landed as scheduled");
+    assert_eq!(music.tempo(), Some(3));
+    for (asked, heard) in [(5, Some(5)), (1, Some(1))] {
+        let (mut music, now, next) = scheduled();
+        music.set_tempo(asked);
+        let plan = plan_after(&mut music, now, past, next);
+        assert_eq!(music.tempo(), heard, "asked {asked}");
+        let restart = TempoPlan {
+            adopt: true,
+            restart: true,
+            ..TempoPlan::default()
+        };
+        assert_eq!(plan, restart, "asked {asked}");
+    }
+    // Asked back before the line: the switch never sounded, it goes.
+    let (mut music, now, next) = scheduled();
+    music.set_tempo(1);
+    let plan = plan_after(&mut music, now, (next.1 - now) / 2.0, next);
+    let cancel = TempoPlan {
+        cancel: true,
+        ..TempoPlan::default()
+    };
+    assert_eq!(plan, cancel);
+    // The clock a hair past the line, the state a hair short of it: the
+    // switch is due, kept for the next frame.
+    let (mut music, now, next) = scheduled();
+    music.advance((next.1 - now - 1e-4) as f32);
+    let plan = plan_tempo(next.1 + 1e-9, 0, Some(next), &music, &music.players()[0]);
+    assert_eq!(plan, TempoPlan::default());
+}
+
+#[test]
+fn the_web_nodes_follow_the_state_and_never_drop_a_switch_that_sounded() {
+    // The browser's nodes modelled through `plan_tempo` in
+    // `platform::play`'s order, over uneven frames and tempos asked at
+    // random: after every frame the nodes play the state's tempo (or a
+    // switch to it is due), the scheduled switch is the pending one, and
+    // a switch is cancelled only before its bar line.
+    let mut sounded_then_moved = 0;
+    for seed in 1..=40u64 {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut music = pulse(1);
+        let mut now = 100.0f64;
+        let (mut nodes, mut next) = (0usize, None::<(usize, f64)>);
+        for frame in 0..3_000 {
+            let at = format!("seed {seed} frame {frame}");
+            if dice.below(12) == 0 {
+                music.set_tempo([1, 3, 5][dice.below(3) as usize]);
+            }
+            let seconds = (1 + dice.below(60)) as f32 / 1000.0;
+            music.advance(seconds);
+            now += f64::from(seconds);
+            let player = &music.players()[0];
+            let plan = plan_tempo(now, nodes, next, &music, player);
+            if plan.adopt {
+                let (variant, when) = next.take().expect("a switch to adopt");
+                assert!(when <= now + 1e-9 || player.variant == variant, "{at}");
+                nodes = variant;
+                sounded_then_moved += usize::from(plan.restart);
+            }
+            if plan.cancel {
+                let (variant, when) = next.take().expect("a switch to cancel");
+                let due = player.pending_variant == Some(variant);
+                assert!(when > now || due, "{at}: cancelled after its line");
+            }
+            if plan.restart {
+                nodes = player.variant;
+            }
+            if let Some((variant, switch)) = plan.schedule {
+                assert!(next.is_none(), "{at}: two switches");
+                next = Some((variant, switch.at));
+            }
+            let due =
+                next.is_some_and(|(v, when)| when <= now && player.pending_variant == Some(v));
+            assert!(nodes == player.variant || due, "{at}: {plan:?}");
+            if let Some((variant, _)) = next {
+                assert_eq!(player.pending_variant, Some(variant), "{at}");
+            }
+        }
+    }
+    assert!(sounded_then_moved > 0, "the S2 case ran");
+}
+
 /// The desktop source, sample by sample.
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
@@ -829,6 +1092,22 @@ mod desktop {
     #[test]
     fn the_fade_is_110_samples() {
         assert_eq!(fade_samples(), 110);
+    }
+
+    #[test]
+    fn a_song_from_its_first_sample_starts_at_its_gains_and_reports_its_place() {
+        // QA music v2 M3: the first downbeat keeps its attack (no 110
+        // sample ramp from silence at sample 0); the source says where it
+        // is once it has been pulled.
+        let (mut fresh, control) = decoder(ramps(), (1, 0), 1);
+        assert_eq!(control.place(), None, "not started");
+        let first = pull(&mut fresh, 3);
+        assert_eq!(first, [0.0, 1e-5, 2e-5], "at full from sample 0");
+        assert_eq!(control.place(), Some((1, 3)));
+        // Mid-song (a resume) it still ramps up from silence.
+        let (mut resumed, _) = decoder(ramps(), (1, 1000), 1);
+        let first = pull(&mut resumed, 2);
+        assert!(first[1] < 0.02 * 1001e-5, "{first:?}");
     }
 
     #[test]
@@ -1041,20 +1320,18 @@ mod desktop_fuzz {
 
 /// The desktop platform's loop, modelled: per frame the source plays the
 /// frame's time under the last frame's controls (give or take a little
-/// of the audio thread's buffering), then the state moves on, hears the
-/// source's variant and sets the controls, as `platform::play` does.
+/// of the audio thread's buffering), then the state hears where the
+/// source is, moves on and sets the controls, as `platform::play` does.
+/// QA music v2 M2 (was ignored: the state drifted a bar from a switch
+/// asked in a frame that held a bar line, and a frame from every resume).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-#[ignore = "QA music v2 m2: on the desktop the state's place drifts from its source's: \
-            a switch asked in a frame whose time held a bar line lands there in the state \
-            but a bar later in the source, and a resume moves the state a frame the source \
-            was held; harmless while every track has one stem, see the report"]
 fn the_desktop_state_stays_with_its_source() {
     use std::sync::Arc;
 
     use bevy::audio::Decodable;
 
-    use super::platform::{Control, MusicSource, Tune};
+    use super::platform::{Control, MusicSource, Tune, fade_samples};
 
     let bars = [11_025usize, 8_820, 4_410];
     for seed in 1..=10u64 {
@@ -1089,6 +1366,10 @@ fn the_desktop_state_stays_with_its_source() {
         let mut decoder = source.decoder();
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (mut clock, mut pulled) = (0.0f64, 0i64);
+        // Samples pulled since the source last changed variant.
+        let (mut playing, mut since_switch) = (player.variant, 0usize);
+        // The source played this frame under the last frame's gains.
+        let mut was_full = false;
         for frame in 0..5_000 {
             let seconds = (10 + dice.below(34)) as f32 / 1000.0;
             clock += f64::from(seconds);
@@ -1096,6 +1377,10 @@ fn the_desktop_state_stays_with_its_source() {
             let mut last = 0.0;
             for _ in pulled..due.max(pulled) {
                 last = decoder.next().expect("a loop");
+                since_switch += 1;
+                if control.playing() != playing {
+                    (playing, since_switch) = (control.playing(), 0);
+                }
             }
             pulled = pulled.max(due);
             match dice.below(100) {
@@ -1104,15 +1389,27 @@ fn the_desktop_state_stays_with_its_source() {
                 _ => {}
             }
             let id = music.players()[0].id;
+            if let Some((variant, position)) = control.place() {
+                music.heard(id, variant, position);
+            }
             music.advance(seconds);
-            music.heard(id, control.playing());
             let player = &music.players()[0];
+            // Exactly where the source is, at its tempo: a switch lands on
+            // the same bar line in both, and a hold moves neither.
+            let (variant, position) = control.place().expect("started");
+            assert_eq!(
+                (player.variant, player.exact_position()),
+                (variant, (position % (4 * bars[variant])) as f64),
+                "seed {seed} frame {frame}"
+            );
             let gains = music.gains(player);
             let wanted = player.pending_variant.unwrap_or(player.variant);
             control.set(&gains, music.running(player), wanted);
-            // Compare where both are when the loop plays at full.
-            let steady = music.running(player) && gains == [1.0] && player.stems == [1.0];
-            if !steady || last == 0.0 || player.pending_variant.is_some() {
+            // What was heard last is the sample before that place, when
+            // the loop played at full and out of a switch's cross-fade.
+            let full = music.running(player) && gains == [1.0] && player.stems == [1.0];
+            let steady = std::mem::replace(&mut was_full, full);
+            if !steady || last == 0.0 || since_switch <= fade_samples() {
                 continue;
             }
             let v = last.floor() as usize;
@@ -1125,12 +1422,7 @@ fn the_desktop_state_stays_with_its_source() {
             if apart > len / 2.0 {
                 apart -= len;
             }
-            // The source plays the frame before the state moves on: at
-            // most a frame and the buffering apart.
-            assert!(
-                apart.abs() <= 1_300.0,
-                "seed {seed} frame {frame}: {apart:.0} samples apart"
-            );
+            assert_eq!(apart, -1.0, "seed {seed} frame {frame}: samples apart");
         }
     }
 }
@@ -1249,7 +1541,9 @@ fn the_music_never_gets_stuck_whatever_the_game_asks() {
                     assert!(age <= jingle + seconds + 0.01, "{at}: a jingle stuck");
                     jingle_at = Some((id, age));
                 }
-                (Some(j), _) => jingle_at = Some((j.id, played)),
+                // A new jingle has not moved in the frame it came in: the
+                // platform gets it at its first sample (QA music v2 M3).
+                (Some(j), _) => jingle_at = Some((j.id, 0.0)),
                 (None, _) => jingle_at = None,
             }
             // A level change lands within a bar of the loop playing.
