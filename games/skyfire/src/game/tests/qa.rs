@@ -3,7 +3,7 @@
 //! saves), with the edge cases found while testing PRs 69 and 70.
 
 use super::*;
-use skyfire_core::{BOSS_Y, CHAIN_STEPS, Shot, Stats};
+use skyfire_core::{BOSS_Y, CHAIN_DROP_GAUGE, CHAIN_STEPS, QUICK_LINE, Shot, Stats};
 
 /// A game in play whose boss is at its height with one hit point left
 /// and a field-wide shot about to reach it on the step's second
@@ -641,6 +641,11 @@ struct Heard {
     jingles: Vec<&'static str>,
     levels: [u32; 4],
     boss_cues: u32,
+    /// Round three: boss steps at the final layer, stage B steps, and
+    /// steps of each song on laps 3 and later (A, B).
+    boss_final: u32,
+    stage_b: u32,
+    late_songs: [u32; 2],
     mutes: u32,
     pauses: u32,
     clears: u32,
@@ -714,6 +719,15 @@ fn music_session(seed: u64, steps: u32, keep: bool) -> Heard {
             heard.levels[usize::from(cue.level)] += 1;
         }
         heard.boss_cues += u32::from(cue.song == Some(SONG_BOSS));
+        heard.boss_final += u32::from(cue.song == Some(SONG_BOSS) && cue.level == BOSS_LEVEL_FINAL);
+        heard.stage_b += u32::from(cue.song == Some(SONG_STAGE_B));
+        if game.field.lap >= 3 && game.phase == Phase::Playing {
+            if cue.song == Some(SONG_STAGE) {
+                heard.late_songs[0] += 1;
+            } else if cue.song == Some(SONG_STAGE_B) {
+                heard.late_songs[1] += 1;
+            }
+        }
         // Each jingle only with its event; the game over one last.
         let jingles = game.jingles.clone();
         for (i, &jingle) in jingles.iter().enumerate() {
@@ -802,14 +816,21 @@ fn qa_music_hunt() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(20);
     for seed in 1..=seeds {
-        let heard = music_session(seed, 120_000, seed % 2 == 0);
+        let steps = std::env::var("SKYFIRE_QA_STEPS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(120_000);
+        let heard = music_session(seed, steps, seed % 2 == 0);
         let count = |name| heard.jingles.iter().filter(|&&j| j == name).count();
         println!(
-            "seed {seed}: runs {} laps {} levels {:?} boss {} clear {} best {} victory {} over {} mutes {} pauses {}",
+            "seed {seed}: runs {} laps {} levels {:?} boss {} final {} stage b {} late a/b {:?} clear {} best {} victory {} over {} mutes {} pauses {}",
             heard.runs,
             heard.laps,
             heard.levels,
             heard.boss_cues,
+            heard.boss_final,
+            heard.stage_b,
+            heard.late_songs,
             count(JINGLE_CLEAR),
             count(JINGLE_BEST),
             count(JINGLE_VICTORY),
@@ -873,4 +894,124 @@ fn a_boss_downed_by_a_bomb_leaves_its_wreck() {
     assert!(game.field.cleared());
     let wreck = game.wreck.expect("no wreck after a bomb kill");
     assert_eq!((wreck.x, wreck.y), at);
+}
+
+// Round three (skyfire-qa3).
+
+/// The CHAIN box's rect in `layout`.
+fn chain_rect(layout: &Layout) -> Rect {
+    layout
+        .stat_boxes
+        .iter()
+        .find(|(n, _)| *n == "CHAIN")
+        .unwrap()
+        .1
+}
+
+#[test]
+fn every_chain_tier_and_length_stays_inside_its_box() {
+    // X1 to X5 with chains up to four digits (a run's best is about
+    // 100; five spill 14 px in landscape), gauge full, empty and
+    // burning: nothing changes outside the CHAIN box but the field (the
+    // field's own gauge), so the sound and pause buttons and the other
+    // boxes are never touched.
+    for layout in [landscape(), portrait()] {
+        let rect = chain_rect(&layout);
+        let draw = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
+            canvas
+        };
+        let base = draw(&playing());
+        for links in [0, 7, 8, 19, 20, 39, 40, 99, 999, 9_999] {
+            for gauge in [0, CHAIN_DROP_GAUGE, CHAIN_STEPS] {
+                for low in [false, true] {
+                    let mut game = playing();
+                    game.field.chain.links = links;
+                    game.field.chain.best = links;
+                    game.field.chain.gauge = gauge;
+                    if low {
+                        game.field.ship.y = QUICK_LINE + 40.0;
+                    }
+                    let n = changed_outside(&base, &draw(&game), rect);
+                    assert_eq!(
+                        n, 0,
+                        "links {links} gauge {gauge} low {low} in {:?}",
+                        layout.size
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "QA3 M1: the portrait strip draws its scale-2 multiplier over its own frame (by design, 'on black over the frame's lines'); the look needs a decision, see the round three report"]
+fn the_chain_strips_multiplier_never_cuts_its_frame() {
+    // Every pixel of the CHAIN box's two frame lines shows as drawn by
+    // `draw_box`, whatever the tier, in both layouts.
+    use sandbox_ui::widgets::draw_box;
+    let mut cuts = Vec::new();
+    for layout in [landscape(), portrait()] {
+        let rect = chain_rect(&layout);
+        let mut frame = Canvas::new(layout.size.0, layout.size.1);
+        let title = (rect.h >= 30).then_some("CHAIN");
+        draw_box(&mut frame, rect, title);
+        for links in [0, 4, 8, 20, 40, 99, 999, 1_057] {
+            let mut game = playing();
+            game.field.chain.links = links;
+            game.field.chain.gauge = CHAIN_DROP_GAUGE;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let mut cut = 0;
+            for y in rect.y..rect.y + rect.h {
+                for x in rect.x..rect.x + rect.w {
+                    let line = frame.get(x, y);
+                    let on_line = line != Some(sandbox_ui::pixel::palette::BLACK)
+                        && (x < rect.x + 3
+                            || x >= rect.x + rect.w - 3
+                            || y < rect.y + 3
+                            || y >= rect.y + rect.h - 3);
+                    cut += usize::from(on_line && canvas.get(x, y) != line);
+                }
+            }
+            if cut > 0 {
+                cuts.push((layout.size, links, cut));
+            }
+        }
+    }
+    assert!(
+        cuts.is_empty(),
+        "frame pixels cut (layout, links, pixels): {cuts:?}"
+    );
+}
+
+#[test]
+fn the_boss_bar_never_draws_past_the_field() {
+    // Hit points over the boss's most (only a test can set them, as the
+    // MK II screenshots did) once lit cells past the bar, over the
+    // field's frame: the bar holds whatever it is told.
+    for layout in [landscape(), portrait()] {
+        let draw = |hp: Option<u32>| {
+            let mut game = playing();
+            game.banner = None;
+            game.field.lap = 2;
+            game.field.stage = 6;
+            game.field.script.clear();
+            game.field.start_boss();
+            let boss = game.field.boss.as_mut().unwrap();
+            boss.y = BOSS_Y;
+            if let Some(hp) = hp {
+                boss.hp = hp;
+            }
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            canvas
+        };
+        let area = layout.field_rect();
+        let inside = Rect::new(area.x + 1, area.y + 1, area.w - 2, area.h - 2);
+        let n = changed_outside(&draw(None), &draw(Some(u32::MAX)), inside);
+        assert_eq!(n, 0, "the bar spills in {:?}", layout.size);
+    }
 }
