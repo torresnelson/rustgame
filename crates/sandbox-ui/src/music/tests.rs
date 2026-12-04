@@ -1726,6 +1726,15 @@ fn later_renders_bit_for_bit_what_mixed_renders_in_any_slices() {
     }
 }
 
+#[test]
+fn a_later_track_rendered_now_is_the_mixed_track() {
+    let mixed = Track::mixed("acid", &desk_songs(), vec![0b11], true);
+    let later = Track::later("acid", desk_songs(), vec![0b11], true);
+    assert_ne!(later, mixed, "nothing rendered yet");
+    assert_eq!(later.render_now(), mixed);
+    assert_eq!(mixed.clone().render_now(), mixed, "nothing to do");
+}
+
 /// `pulse` at labels 1, 3 and 5 (bars of 128, 96 and 64 frames) rendered
 /// later (one plain voice of one note each, so a variant's work is one
 /// row), and a jingle rendered at once.

@@ -271,6 +271,16 @@ impl Track {
         track
     }
 
+    /// Renders now every variant still waiting: a [`Track::later`] track
+    /// becomes the one [`Track::mixed`] gives, bit for bit. For tests and
+    /// tools that need the samples without a [`Music`].
+    pub fn render_now(mut self) -> Self {
+        for later in std::mem::take(&mut self.later) {
+            self.variants[later.variant].stems = later.render.finish();
+        }
+        self
+    }
+
     /// Samples in variant `variant`, rendered or not.
     fn len_of(&self, variant: usize) -> usize {
         self.later
