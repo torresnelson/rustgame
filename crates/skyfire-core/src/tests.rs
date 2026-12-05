@@ -1018,6 +1018,47 @@ fn cadet_bosses_have_half_their_hit_points() {
     }
 }
 
+/// A field at `pace` whose lap 1 final has just fallen: the step after
+/// reports the victory.
+fn final_fallen(pace: Pace) -> Field {
+    let mut field = Field::new(5);
+    field.set_pace(pace);
+    field.start_stage(RUN_STAGES);
+    field.enemies.clear();
+    field.pending.clear();
+    field.leg = Leg::Clear(1);
+    field
+}
+
+#[test]
+fn a_cadet_run_ends_at_its_first_victory() {
+    let mut field = final_fallen(Pace::Cadet);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    assert!(!field.cadet_clear(), "not before the victory's pause");
+    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert!(
+        pause[..VICTORY_STEPS as usize - 1]
+            .iter()
+            .all(|e| *e == Event::Nothing)
+    );
+    assert_eq!(pause.last(), Some(&Event::GameOver));
+    assert!(field.cadet_clear());
+    assert!(field.lives > 0);
+    assert_eq!((field.lap, field.stage), (1, RUN_STAGES), "no lap 2");
+    // Over once: the field stays as it is.
+    let after = run(&mut field, NOTHING, 100);
+    assert!(after.iter().all(|e| *e == Event::Nothing), "{after:?}");
+    assert!(field.cadet_clear());
+    assert_eq!(field.lap, 1);
+    // At full pace the run goes on to lap 2.
+    let mut field = final_fallen(Pace::Full);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert_eq!(pause.last(), Some(&Event::LapStart));
+    assert!(!field.cadet_clear());
+    assert_eq!(field.lap, 2);
+}
+
 #[test]
 fn cadet_slows_threats_not_the_ship() {
     for (pace, rate) in [(Pace::Full, 1.0), (Pace::Cadet, CADET_RATE)] {

@@ -314,6 +314,8 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
         let lives = field.lives;
         let shield = field.ship.shield;
         let event = field.step(held);
+        // A ship lost (a CADET clear ends the run with ships left).
+        let lost = matches!(event, Event::ShipLost | Event::GameOver) && !field.cadet_clear();
         let shields = &mut stats.lap_shields[lap as usize - 1];
         if !shield && field.ship.shield {
             match leg {
@@ -368,7 +370,7 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
             stats.sector_losses.resize(index + 1, 0);
             stats.sector_power.resize(index + 1, field.power());
         }
-        stats.sector_losses[index] += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        stats.sector_losses[index] += u32::from(lost);
         stats.sector_hits[index].0 += field.hits - hits;
         stats.sector_hits[index].1 += u32::from(fight);
         // Ships granted by the score (one a step; not with the stock
@@ -377,7 +379,7 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
         stats.extra_lives += u32::from(gained);
         let ships = &mut stats.lap_ships[lap as usize - 1];
         ships.0 += u32::from(gained);
-        ships.1 += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        ships.1 += u32::from(lost);
         if event == Event::LapStart {
             stats.lap_starts.push(step + 1);
             stats.lap_scores.push(field.score);
@@ -407,11 +409,8 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
                 stats.sources.victory += field.score - score;
             }
         }
-        match event {
-            Event::ShipLost | Event::GameOver => {
-                stats.first_loss.get_or_insert(step + 1);
-            }
-            _ => {}
+        if lost {
+            stats.first_loss.get_or_insert(step + 1);
         }
         if event == Event::Victory && field.lap == 1 {
             stats.won = true;

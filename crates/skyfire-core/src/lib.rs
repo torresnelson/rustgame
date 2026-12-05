@@ -1716,6 +1716,8 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
+    cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
     /// the share of a beat (guns, the boss) and of a world step (waiting
     /// enemies, combat time) gathered so far, and the steps of this
@@ -1809,6 +1811,7 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
             world: 0.0,
@@ -1886,6 +1889,12 @@ impl Field {
 
     pub fn pace(&self) -> Pace {
         self.pace
+    }
+
+    /// A CADET run whose lap 1 final fell: over (its last step reported
+    /// [`Event::GameOver`] with ships left), and won.
+    pub fn cadet_clear(&self) -> bool {
+        self.cadet_won
     }
 
     /// Steps left before a salvage left alone ends, once all its pods are
@@ -2311,7 +2320,8 @@ impl Field {
     }
 
     /// Run the stage's script, the warning, the boss and the pause after,
-    /// the route, a dock's clock and the victory.
+    /// the route, a dock's clock and the victory (then the next lap, or
+    /// in CADET the run's end).
     fn advance_stage(&mut self, from: usize) -> Event {
         match self.leg {
             Leg::Waves => {
@@ -2364,6 +2374,13 @@ impl Field {
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
             Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
+            // CADET is one lap: its victory ends the run, once.
+            Leg::Victory(_) if self.pace == Pace::Cadet => {
+                if !self.cadet_won {
+                    self.cadet_won = true;
+                    return Event::GameOver;
+                }
+            }
             Leg::Victory(_) => return self.next_lap(from),
         }
         Event::Nothing
