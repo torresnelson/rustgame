@@ -1414,6 +1414,51 @@ fn every_item_has_its_own_letter_and_colour() {
     }
 }
 
+/// A fight over the stage's station where its hull covers the most of
+/// the field: darts diving and pellets flying over the plates.
+fn over_hull(stage: u32) -> Game {
+    let mut game = playing();
+    game.banner = None;
+    game.field.start_stage(stage);
+    game.field.script.clear();
+    game.field.leg = Leg::Waves;
+    game.field.ship.invulnerable = u32::MAX;
+    let tile = skyfire_core::TILE as i64;
+    let hull = |field: &skyfire_core::Field| {
+        let scroll = field.scroll.floor() as i64;
+        let rows = (scroll - FIELD_H as i64).div_euclid(tile)..=scroll.div_euclid(tile);
+        rows.flat_map(|row| (0..(FIELD_W / skyfire_core::TILE) as i32).map(move |c| (c, row)))
+            .filter(|&(c, row)| field.tile_at(c, row).is_hull())
+            .count()
+    };
+    let start = game.field.scroll;
+    let best = (0..240)
+        .map(|k| start + k as f32 * skyfire_core::TILE)
+        .max_by_key(|&scroll| {
+            game.field.scroll = scroll;
+            hull(&game.field)
+        })
+        .unwrap();
+    // The darts come in from the top while the station scrolls on.
+    game.field.scroll = best - 60.0 * skyfire_core::SCROLL_SPEED;
+    game.field.spawn(Wave::Vee { x: 120.0, arm: 3 }, None);
+    for _ in 0..60 {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    for i in 0..6 {
+        game.field.bullets.push(Bullet {
+            x: 30.0 + 36.0 * i as f32,
+            y: 150.0 + 12.0 * (i % 2) as f32,
+            vx: 0.0,
+            vy: 0.0,
+            ttl: None,
+            revenge: false,
+        });
+    }
+    game
+}
+
 /// Screenshots of every screen in both layouts, written only when
 /// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
 /// `shots.sh`).
@@ -1732,6 +1777,9 @@ fn screenshots() {
                 late.banner = Some(("SHIELDS SCARCE".into(), late.steps + BANNER_STEPS - 30));
                 shot(&late, "shields-scarce");
             }
+        }
+        for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
+            shot(&over_hull(stage), &format!("hull-{theme}"));
         }
         let mut full = game_on_ready();
         full.fullscreen = true;
