@@ -21,7 +21,7 @@
 
 use crate::{backdrop, palette};
 use pixelfont::Rect;
-use sandbox_ui::widgets::{SOUND, sound_button};
+use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
@@ -255,7 +255,7 @@ pub fn route_cards(layout: &Layout) -> [Rect; 2] {
     ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
 }
 
-/// Whether `pos` is on the FULL button at `rect`.
+/// Whether `pos` is on `rect` (the FULL button, a chip).
 fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
     rect.x <= x && x < rect.x + rect.w && rect.y <= y && y < rect.y + rect.h
 }
@@ -334,8 +334,21 @@ pub struct Layout {
 }
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
-/// field): a tap picks the next heat open.
+/// field): a tap on its left half picks the mode before, on its right
+/// half the next.
 pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
+
+/// The mode chip takes taps this far beside it (sideways, up and down):
+/// a near miss changes the mode rather than starting a run. With it the
+/// title chip is 44 px tall, 51 CSS px on a phone held sideways.
+pub const CHIP_SLOP: (i32, i32) = (4, 6);
+
+/// The area of the mode chip drawn at `chip` that takes taps: the chip
+/// and its slop.
+pub fn chip_target(chip: Rect) -> Rect {
+    let (sx, sy) = CHIP_SLOP;
+    Rect::new(chip.x - sx, chip.y - sy, chip.w + 2 * sx, chip.h + 2 * sy)
+}
 
 /// The storage key of `key` (the best or the splits) for record `slot`:
 /// a heat's, or CADET's.
@@ -726,6 +739,11 @@ impl Game {
             Phase::Over => self.summary_chip(layout.field_rect()),
             _ => heat_chip(layout),
         }
+    }
+
+    /// Where the mode chip takes taps now: the chip and its slop.
+    pub fn heat_target_at(&self, layout: &Layout) -> Rect {
+        chip_target(self.heat_chip_at(layout))
     }
 
     /// The game over screen takes a new press now.
@@ -1344,8 +1362,10 @@ impl Game {
                     self.step_music();
                     return self.outcome();
                 }
-                if self.heat_offered() && full_hit(self.heat_chip_at(layout), pos) {
-                    self.next_heat(1);
+                if self.heat_offered() && full_hit(self.heat_target_at(layout), pos) {
+                    // The left half steps back, the right half on.
+                    let (middle, _) = center(self.heat_chip_at(layout));
+                    self.next_heat(if pos.0 < middle { -1 } else { 1 });
                     return self.outcome();
                 }
                 match button_at(&layout.buttons, pos) {

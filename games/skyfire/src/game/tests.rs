@@ -5014,3 +5014,157 @@ fn the_mode_chips_are_thumb_targets() {
         assert!(chip.w as f32 * css >= 44.0, "{chip:?}");
     }
 }
+
+// The mode chip's halves and slop (round five, finding 3).
+
+/// A game whose mode chip is up, `over` on the game over screen once it
+/// takes taps (else the ready screen), with heats 1 and 2 open and
+/// NORMAL picked.
+fn chip_up(over: bool) -> Game {
+    let mut game = if over {
+        let mut game = over_with(3, 1_000, 500);
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        game
+    } else {
+        game_on_ready()
+    };
+    game.progress.heat = 2;
+    assert!(game.heat_offered());
+    assert_eq!(game.mode_label(), "< NORMAL >");
+    game
+}
+
+/// Tap at `pos` and lift: the mode picked after, and whether the screen
+/// stayed (no run started).
+fn tap_chip(game: &mut Game, layout: &Layout, pos: (i32, i32)) -> (String, bool) {
+    let phase = game.phase;
+    press(game, layout, FINGER, pos);
+    game.handle(Event::Release { id: FINGER }, layout);
+    (game.mode_label(), game.phase == phase)
+}
+
+#[test]
+fn the_mode_chip_steps_back_on_its_left_half() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let mut game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (_, y) = center(chip);
+            for x in [chip.x, chip.x + chip.w / 2 - 1] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, (x, y));
+                assert_eq!(tapped, ("< CADET >".to_string(), true), "{over} {x}");
+            }
+            // Back again: from CADET round to the last heat open.
+            tap_chip(&mut game, &layout, (chip.x + 2, y));
+            let tapped = tap_chip(&mut game, &layout, (chip.x + 2, y));
+            assert_eq!(tapped, ("< HEAT 2 >".to_string(), true));
+        }
+    }
+}
+
+#[test]
+fn the_mode_chip_steps_forward_on_its_right_half() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let mut game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (_, y) = center(chip);
+            for x in [chip.x + chip.w / 2, chip.x + chip.w - 1] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, (x, y));
+                assert_eq!(tapped, ("< HEAT 1 >".to_string(), true), "{over} {x}");
+            }
+            tap_chip(&mut game, &layout, (chip.x + chip.w - 2, y));
+            let tapped = tap_chip(&mut game, &layout, (chip.x + chip.w - 2, y));
+            assert_eq!(tapped, ("< HEAT 2 >".to_string(), true));
+        }
+    }
+}
+
+#[test]
+fn a_tap_beside_the_mode_chip_does_not_start_a_run() {
+    let (sx, sy) = CHIP_SLOP;
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (mx, my) = center(chip);
+            let (left, right) = (chip.x - sx, chip.x + chip.w - 1 + sx);
+            let (top, bottom) = (chip.y - sy, chip.y + chip.h - 1 + sy);
+            // The slop's edges and corners, by the half they are on.
+            for (pos, mode) in [
+                ((left, my), "< CADET >"),
+                ((left, top), "< CADET >"),
+                ((mx - 1, top), "< CADET >"),
+                ((left, bottom), "< CADET >"),
+                ((right, my), "< HEAT 1 >"),
+                ((mx, bottom), "< HEAT 1 >"),
+                ((right, top), "< HEAT 1 >"),
+                ((right, bottom), "< HEAT 1 >"),
+            ] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, pos);
+                assert_eq!(tapped, (mode.to_string(), true), "{over} {pos:?}");
+            }
+            assert_eq!(game.heat_target_at(&layout), chip_target(chip));
+        }
+    }
+}
+
+#[test]
+fn a_tap_just_outside_the_chip_slop_starts() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let game = chip_up(over);
+            let target = game.heat_target_at(&layout);
+            let (mx, my) = center(target);
+            for pos in [
+                (target.x - 1, my),
+                (target.x + target.w, my),
+                (mx, target.y - 1),
+                (mx, target.y + target.h),
+            ] {
+                let mut game = chip_up(over);
+                press(&mut game, &layout, FINGER, pos);
+                assert_eq!(game.phase, Phase::Playing, "{over} {pos:?}");
+                assert_eq!(game.field.heat, 0, "NORMAL, as picked");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_mode_chips_are_thumb_targets_sideways() {
+    // With the slop, at least 44 CSS px tall and wide sideways on an
+    // 844 x 390 phone (R11).
+    let layout = landscape();
+    let css = (844.0 / layout.size.0 as f32).min(390.0 / layout.size.1 as f32);
+    for over in [false, true] {
+        let target = chip_up(over).heat_target_at(&layout);
+        assert!(target.h as f32 * css >= 44.0, "{over} {target:?}");
+        assert!(target.w as f32 * css >= 44.0, "{over} {target:?}");
+    }
+}
+
+#[test]
+fn the_chip_slop_covers_no_button() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let target = chip_up(over).heat_target_at(&layout);
+            let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
+            rects.push(layout.full);
+            for rect in rects {
+                assert!(!overlaps(target, rect), "{over} {target:?} {rect:?}");
+            }
+            let field = layout.field_rect();
+            let far = (target.x + target.w - 1, target.y + target.h - 1);
+            assert!(
+                contains(field, (target.x, target.y)) && contains(field, far),
+                "the slop stays on the field: {target:?}"
+            );
+        }
+    }
+}
