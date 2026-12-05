@@ -4465,14 +4465,33 @@ fn lines_of(game: &Game) -> Vec<String> {
 #[test]
 fn the_summary_shows_the_gap_to_the_best_or_the_margin_of_a_new_best() {
     let short = over_with(3, 412_300, 498_650);
-    assert!(lines_of(&short).contains(&"TO BEAT: 86350".to_string()));
+    assert!(lines_of(&short).contains(&"MISSED BY 86350".to_string()));
     let beaten = over_with(3, 510_950, 498_650);
     assert!(beaten.new_best);
     assert!(lines_of(&beaten).contains(&"BEATEN BY 12300".to_string()));
     // No best yet: no gap line at all.
     let first = over_with(3, 1_000, 0);
     let lines = lines_of(&first);
-    assert!(lines.iter().all(|l| !l.contains("BEAT")), "{lines:?}");
+    let gap = |l: &String| l.contains("BEAT") || l.contains("MISSED");
+    assert!(!lines.iter().any(gap), "{lines:?}");
+}
+
+#[test]
+fn the_gap_line_says_missed_by() {
+    // A twin of BEATEN BY, in gold, under the best: how close the run
+    // came, never a second record to read (round five, R13).
+    let game = over_with(3, 412_300, 498_650);
+    let page = game.summary_page(0);
+    let best = page.iter().position(|l| l.0 == "BEST 498650").unwrap();
+    assert_eq!(page[best + 1], ("MISSED BY 86350".to_string(), GOLD));
+    assert!(page.iter().all(|l| !l.0.contains("TO BEAT")), "{page:?}");
+    // A gap too long for the box goes in thousands.
+    let far = over_with(3, 123_456_789, 987_654_321);
+    let lines = lines_of(&far);
+    assert!(
+        lines.contains(&"MISSED BY 864197K".to_string()),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -5012,5 +5031,269 @@ fn the_mode_chips_are_thumb_targets() {
     ] {
         assert!(chip.h as f32 * css >= 44.0, "{chip:?}");
         assert!(chip.w as f32 * css >= 44.0, "{chip:?}");
+    }
+}
+
+// The mode chip's halves and slop (round five, finding 3).
+
+/// A game whose mode chip is up, `over` on the game over screen once it
+/// takes taps (else the ready screen), with heats 1 and 2 open and
+/// NORMAL picked.
+fn chip_up(over: bool) -> Game {
+    let mut game = if over {
+        let mut game = over_with(3, 1_000, 500);
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        game
+    } else {
+        game_on_ready()
+    };
+    game.progress.heat = 2;
+    assert!(game.heat_offered());
+    assert_eq!(game.mode_label(), "< NORMAL >");
+    game
+}
+
+/// Tap at `pos` and lift: the mode picked after, and whether the screen
+/// stayed (no run started).
+fn tap_chip(game: &mut Game, layout: &Layout, pos: (i32, i32)) -> (String, bool) {
+    let phase = game.phase;
+    press(game, layout, FINGER, pos);
+    game.handle(Event::Release { id: FINGER }, layout);
+    (game.mode_label(), game.phase == phase)
+}
+
+#[test]
+fn the_mode_chip_steps_back_on_its_left_half() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let mut game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (_, y) = center(chip);
+            for x in [chip.x, chip.x + chip.w / 2 - 1] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, (x, y));
+                assert_eq!(tapped, ("< CADET >".to_string(), true), "{over} {x}");
+            }
+            // Back again: from CADET round to the last heat open.
+            tap_chip(&mut game, &layout, (chip.x + 2, y));
+            let tapped = tap_chip(&mut game, &layout, (chip.x + 2, y));
+            assert_eq!(tapped, ("< HEAT 2 >".to_string(), true));
+        }
+    }
+}
+
+#[test]
+fn the_mode_chip_steps_forward_on_its_right_half() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let mut game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (_, y) = center(chip);
+            for x in [chip.x + chip.w / 2, chip.x + chip.w - 1] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, (x, y));
+                assert_eq!(tapped, ("< HEAT 1 >".to_string(), true), "{over} {x}");
+            }
+            tap_chip(&mut game, &layout, (chip.x + chip.w - 2, y));
+            let tapped = tap_chip(&mut game, &layout, (chip.x + chip.w - 2, y));
+            assert_eq!(tapped, ("< HEAT 2 >".to_string(), true));
+        }
+    }
+}
+
+#[test]
+fn a_tap_beside_the_mode_chip_does_not_start_a_run() {
+    let (sx, sy) = CHIP_SLOP;
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let game = chip_up(over);
+            let chip = game.heat_chip_at(&layout);
+            let (mx, my) = center(chip);
+            let (left, right) = (chip.x - sx, chip.x + chip.w - 1 + sx);
+            let (top, bottom) = (chip.y - sy, chip.y + chip.h - 1 + sy);
+            // The slop's edges and corners, by the half they are on.
+            for (pos, mode) in [
+                ((left, my), "< CADET >"),
+                ((left, top), "< CADET >"),
+                ((mx - 1, top), "< CADET >"),
+                ((left, bottom), "< CADET >"),
+                ((right, my), "< HEAT 1 >"),
+                ((mx, bottom), "< HEAT 1 >"),
+                ((right, top), "< HEAT 1 >"),
+                ((right, bottom), "< HEAT 1 >"),
+            ] {
+                let mut game = chip_up(over);
+                let tapped = tap_chip(&mut game, &layout, pos);
+                assert_eq!(tapped, (mode.to_string(), true), "{over} {pos:?}");
+            }
+            assert_eq!(game.heat_target_at(&layout), chip_target(chip));
+        }
+    }
+}
+
+#[test]
+fn a_tap_just_outside_the_chip_slop_starts() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let game = chip_up(over);
+            let target = game.heat_target_at(&layout);
+            let (mx, my) = center(target);
+            for pos in [
+                (target.x - 1, my),
+                (target.x + target.w, my),
+                (mx, target.y - 1),
+                (mx, target.y + target.h),
+            ] {
+                let mut game = chip_up(over);
+                press(&mut game, &layout, FINGER, pos);
+                assert_eq!(game.phase, Phase::Playing, "{over} {pos:?}");
+                assert_eq!(game.field.heat, 0, "NORMAL, as picked");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_mode_chips_are_thumb_targets_sideways() {
+    // With the slop, at least 44 CSS px tall and wide sideways on an
+    // 844 x 390 phone (R11).
+    let layout = landscape();
+    let css = (844.0 / layout.size.0 as f32).min(390.0 / layout.size.1 as f32);
+    for over in [false, true] {
+        let target = chip_up(over).heat_target_at(&layout);
+        assert!(target.h as f32 * css >= 44.0, "{over} {target:?}");
+        assert!(target.w as f32 * css >= 44.0, "{over} {target:?}");
+    }
+}
+
+#[test]
+fn the_chip_slop_covers_no_button() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let target = chip_up(over).heat_target_at(&layout);
+            let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
+            rects.push(layout.full);
+            for rect in rects {
+                assert!(!overlaps(target, rect), "{over} {target:?} {rect:?}");
+            }
+            let field = layout.field_rect();
+            let far = (target.x + target.w - 1, target.y + target.h - 1);
+            assert!(
+                contains(field, (target.x, target.y)) && contains(field, far),
+                "the slop stays on the field: {target:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_half_tapped_flashes_for_a_moment() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            for left in [true, false] {
+                let mut game = chip_up(over);
+                let chip = game.heat_chip_at(&layout);
+                let (mx, my) = center(chip);
+                let (near, far) = ((chip.x + 5, my), (chip.x + chip.w - 6, my));
+                let (tapped, other) = if left { (near, far) } else { (far, near) };
+                let lit = |game: &Game, at: (i32, i32)| {
+                    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                    game.draw(&mut canvas, &layout);
+                    canvas.get(at.0, at.1) == Some(CHIP_FLASH)
+                };
+                assert!(!lit(&game, tapped));
+                tap_chip(&mut game, &layout, (if left { mx - 1 } else { mx }, my));
+                for _ in 0..CHIP_FLASH_STEPS {
+                    assert!(lit(&game, tapped), "{over} {left}");
+                    assert!(!lit(&game, other), "{over} {left}");
+                    game.step(NOTHING);
+                }
+                assert!(!lit(&game, tapped), "{over} {left}: over after the flash");
+            }
+        }
+    }
+}
+
+// Small readings (round five, finding 5).
+
+#[test]
+fn the_title_planet_clears_the_title_text() {
+    // Over the title's first 20 s the planet's disc covers none of the
+    // title's words, the medal pips or the mode chip (R14).
+    let r = backdrop::PLANET_R;
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let mut game = game_on_ready();
+        let mut shown = 0;
+        for step in 0..=1_200 {
+            if step > 0 {
+                game.step(NOTHING);
+            }
+            if step % 10 != 0 {
+                continue;
+            }
+            let Some(((cx, cy), _)) = backdrop::planet_at(game.travel, true) else {
+                continue;
+            };
+            shown += 1;
+            let disc = Rect::new(area.x + cx - r, area.y + cy - r, 2 * r + 1, 2 * r + 1);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            let mut keep: Vec<Rect> = log.said.iter().map(|s| s.rect).collect();
+            // The logo, the medal pips, the chip, the FULL button and the
+            // waiting fighter (its keyline, flame and shadow).
+            keep.push(Rect::new(area.x, area.y, area.w, 56));
+            keep.push(Rect::new(area.x, area.y + 138, area.w, 5));
+            keep.push(game.heat_chip_at(&layout));
+            keep.push(layout.full);
+            let (sx, sy) = layout.to_canvas(game.field.ship.pos());
+            keep.push(Rect::new(sx - 10, sy - 10, 24, 30));
+            for rect in keep {
+                assert!(!overlaps(disc, rect), "step {step}: {disc:?} {rect:?}");
+            }
+        }
+        assert!(shown > 100, "the planet shows on the title: {shown}");
+    }
+}
+
+#[test]
+fn the_leave_label_never_covers_the_ship() {
+    // The ship anywhere round the beacon: LEAVE stands on its far side,
+    // clear of the ship's sprite and keyline (R15).
+    let (ex, ey) = skyfire_core::EXIT;
+    for layout in [landscape(), portrait()] {
+        let mut game = salvaging();
+        let mut sides = (0, 0);
+        for dx in (-40..=40).step_by(4) {
+            for y in ((ey - 60.0) as i32..=SHIP_BOTTOM as i32).step_by(2) {
+                game.field.ship.x = ex + dx as f32;
+                game.field.ship.y = y as f32;
+                let (sx, sy) = layout.to_canvas(game.field.ship.pos());
+                let ship = Rect::new(sx - 9, sy - 9, 18, 18);
+                let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+                let leave = log.said.iter().find(|l| l.text == "LEAVE").unwrap();
+                assert!(
+                    !overlaps(leave.rect, ship),
+                    "ship at ({dx}, {y}): {:?} {ship:?}",
+                    leave.rect
+                );
+                assert!(contains(layout.field_rect(), (leave.rect.x, leave.rect.y)));
+                let field_bottom = layout.field_rect().y + layout.field_rect().h;
+                assert!(
+                    leave.rect.y + leave.rect.h <= field_bottom,
+                    "{:?}",
+                    leave.rect
+                );
+                if leave.rect.y > sy {
+                    sides.1 += 1;
+                } else {
+                    sides.0 += 1;
+                }
+            }
+        }
+        assert!(sides.0 > 0 && sides.1 > 0, "both sides: {sides:?}");
     }
 }

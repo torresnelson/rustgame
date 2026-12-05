@@ -880,7 +880,8 @@ impl Game {
         let warp = backdrop::warp(field);
         let planet = palette::planet(field.theme());
         let flight = (self.travel, warp, self.steps);
-        backdrop::draw(canvas, area, flight, planet, self.skies());
+        let title = self.phase == Phase::Ready;
+        backdrop::draw(canvas, area, flight, planet, self.skies(), title);
         self.draw_station(canvas, layout);
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
@@ -1744,10 +1745,7 @@ impl Game {
         }
         if self.heat_offered() {
             let chip = self.summary_chip(area);
-            draw_box(canvas, chip, None);
-            let text = self.mode_label();
-            let color = self.mode_color();
-            centered(canvas, &text, center(chip), color, 2);
+            self.draw_mode_chip(canvas, chip);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
                 label(canvas, "NEW", at, GREEN, Small::New);
@@ -1763,6 +1761,26 @@ impl Game {
             let lit = i as usize == page;
             canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
         }
+    }
+
+    /// The mode chip at `chip`: the mode picked, and the half just
+    /// tapped lit for `CHIP_FLASH_STEPS`.
+    fn draw_mode_chip(&self, canvas: &mut Canvas, chip: Rect) {
+        draw_box(canvas, chip, None);
+        if let Some((left, at)) = self.chip_tap
+            && self.steps < at + CHIP_FLASH_STEPS
+        {
+            // Inside the frame's two lines.
+            let half = chip.w / 2 - 3;
+            let x = if left {
+                chip.x + 3
+            } else {
+                chip.x + chip.w / 2
+            };
+            canvas.fill_rect(Rect::new(x, chip.y + 3, half, chip.h - 6), CHIP_FLASH);
+        }
+        let text = self.mode_label();
+        centered(canvas, &text, center(chip), self.mode_color(), 2);
     }
 
     /// The scale 2 lines of game over page `page`. Page 0: the best (or
@@ -1782,10 +1800,10 @@ impl Game {
             }
             if self.new_best && self.old_best > 0 {
                 let margin = field.score - self.old_best;
-                lines.push((format!("BEATEN BY {margin}"), GREEN));
+                lines.push((by("BEATEN", margin), GREEN));
             } else if !self.new_best && self.best > 0 {
                 let gap = self.best.saturating_sub(field.score);
-                lines.push((format!("TO BEAT: {gap}"), GOLD));
+                lines.push((by("MISSED", gap), GOLD));
             }
             let reached = match field.lap {
                 1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
@@ -1925,8 +1943,10 @@ impl Game {
         }
     }
 
-    /// The exit beacon of a dock or a salvage, blinking, with LEAVE over
-    /// it.
+    /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
+    /// its side away from the ship: under it while the ship is above (as
+    /// after a boss), over it otherwise, so the label never hides the
+    /// ship.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
         if !self.field.exit_open() {
             return;
@@ -1935,10 +1955,11 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
+        let side = if self.field.ship.y < EXIT.1 { 17 } else { -17 };
         outlined(
             canvas,
             "LEAVE",
-            (x, y - 17),
+            (x, y + side),
             master::LIME,
             master::BLACK,
             2,
@@ -2072,12 +2093,8 @@ impl Game {
             canvas.fill_rect(Rect::new(pip.x, pip.y, pip.w, 1), edge);
         }
         if self.heat_offered() {
-            // The heat to fly at: a chip to tap, or left and right.
-            let chip = heat_chip(layout);
-            draw_box(canvas, chip, None);
-            let text = self.mode_label();
-            let color = self.mode_color();
-            centered(canvas, &text, center(chip), color, 2);
+            // The mode to fly at: a chip to tap, or left and right.
+            self.draw_mode_chip(canvas, heat_chip(layout));
         }
         let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
         if legend_page(self.steps) == 0 {
@@ -2109,6 +2126,15 @@ fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) 
     let width = pixelfont::text_size(text, 2).0;
     let at = (x + LEGEND_TEXT + width / 2, y + 6);
     outlined(canvas, text, at, WHITE, master::BLACK, 2, area);
+}
+
+/// A game over margin line, `BEATEN BY 12300` or `MISSED BY 86350`; in
+/// thousands (`MISSED BY 864197K`) when the points would not fit the box.
+fn by(words: &str, points: u32) -> String {
+    match points {
+        0..100_000_000 => format!("{words} BY {points}"),
+        _ => format!("{words} BY {}K", points / 1_000),
+    }
 }
 
 /// How to pick a route card, under the cards.

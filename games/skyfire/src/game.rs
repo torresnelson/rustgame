@@ -21,7 +21,7 @@
 
 use crate::{backdrop, palette};
 use pixelfont::Rect;
-use sandbox_ui::widgets::{SOUND, sound_button};
+use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
@@ -255,7 +255,7 @@ pub fn route_cards(layout: &Layout) -> [Rect; 2] {
     ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
 }
 
-/// Whether `pos` is on the FULL button at `rect`.
+/// Whether `pos` is on `rect` (the FULL button, a chip).
 fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
     rect.x <= x && x < rect.x + rect.w && rect.y <= y && y < rect.y + rect.h
 }
@@ -334,8 +334,26 @@ pub struct Layout {
 }
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
-/// field): a tap picks the next heat open.
+/// field): a tap on its left half picks the mode before, on its right
+/// half the next.
 pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
+
+/// The mode chip takes taps this far beside it (sideways, up and down):
+/// a near miss changes the mode rather than starting a run. With it the
+/// title chip is 44 px tall, 51 CSS px on a phone held sideways.
+pub const CHIP_SLOP: (i32, i32) = (4, 6);
+
+/// The half of the mode chip tapped lights in this colour for this many
+/// steps, so the thumb sees which way it stepped.
+pub const CHIP_FLASH: Rgb = sandbox_ui::pixel::palette::NAVY;
+pub const CHIP_FLASH_STEPS: u64 = 6;
+
+/// The area of the mode chip drawn at `chip` that takes taps: the chip
+/// and its slop.
+pub fn chip_target(chip: Rect) -> Rect {
+    let (sx, sy) = CHIP_SLOP;
+    Rect::new(chip.x - sx, chip.y - sy, chip.w + 2 * sx, chip.h + 2 * sy)
+}
 
 /// The storage key of `key` (the best or the splits) for record `slot`:
 /// a heat's, or CADET's.
@@ -607,6 +625,9 @@ pub struct Game {
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
+    /// The mode chip's half last tapped (`true` the left) and the step
+    /// it was tapped on, for its flash.
+    chip_tap: Option<(bool, u64)>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -669,6 +690,7 @@ impl Game {
             heat: 0,
             cadet: false,
             short_runs: 0,
+            chip_tap: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -726,6 +748,11 @@ impl Game {
             Phase::Over => self.summary_chip(layout.field_rect()),
             _ => heat_chip(layout),
         }
+    }
+
+    /// Where the mode chip takes taps now: the chip and its slop.
+    pub fn heat_target_at(&self, layout: &Layout) -> Rect {
+        chip_target(self.heat_chip_at(layout))
     }
 
     /// The game over screen takes a new press now.
@@ -1344,8 +1371,12 @@ impl Game {
                     self.step_music();
                     return self.outcome();
                 }
-                if self.heat_offered() && full_hit(self.heat_chip_at(layout), pos) {
-                    self.next_heat(1);
+                if self.heat_offered() && full_hit(self.heat_target_at(layout), pos) {
+                    // The left half steps back, the right half on.
+                    let (middle, _) = center(self.heat_chip_at(layout));
+                    let left = pos.0 < middle;
+                    self.next_heat(if left { -1 } else { 1 });
+                    self.chip_tap = Some((left, self.steps));
                     return self.outcome();
                 }
                 match button_at(&layout.buttons, pos) {
