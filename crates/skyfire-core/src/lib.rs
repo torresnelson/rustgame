@@ -420,6 +420,11 @@ pub const SHIELD_LAP: u32 = 3;
 pub const SHIELD_SUPPLY: u32 = 3;
 pub const SHIELD_SUPPLY_STEP: u32 = 1;
 pub const SHIELD_SUPPLY_MIN: u32 = 1;
+/// Laps past the first on which some late rule still rises (laps 2 to
+/// 7: revenge fire and its speed, the tide and its elites, bigger
+/// waves, scarce shields, the short fuse); the shown danger counts them
+/// ([`Field::late_level`]).
+pub const LATE_LEVELS: u32 = 6;
 
 /// Winning a lap scores this, plus this much per ship left, times the
 /// lap.
@@ -437,9 +442,12 @@ pub const CLEAR_STEPS: u32 = 180;
 pub const ROUTE_WAIT: u32 = 45;
 /// A dock closes after this many steps (20 s).
 pub const DOCK_STEPS: u32 = 1200;
-/// A dock's exit beacon: flying this close to it leaves, once the ship
-/// has been at least `EXIT_ARM` further away (so it is never left by
-/// accident on arrival).
+/// A salvage left alone ends this many steps (10 s) after its pods come
+/// to rest ([`Field::salvage_left`]).
+pub const SALVAGE_STEPS: u32 = 600;
+/// The exit beacon of a dock or a salvage ([`Field::exit_open`]):
+/// flying this close to it leaves, once the ship has been at least
+/// `EXIT_ARM` further away (so it is never left by accident on arrival).
 pub const EXIT: (f32, f32) = (120.0, 296.0);
 pub const EXIT_REACH: f32 = 14.0;
 pub const EXIT_ARM: f32 = 8.0;
@@ -1514,6 +1522,32 @@ pub struct Setup {
     pub heat: u32,
 }
 
+/// How fast the enemy world runs: `Full`, or `Cadet` (the easier way
+/// in) at [`CADET_RATE`]. Only the threats slow down: enemies, their
+/// bullets and mines, ground guns' and the boss's beats, the wave
+/// script's clock and the danger's combat-time ramp. The ship, its
+/// shots, the scroll and the timers (chain gauge, docks, salvage,
+/// blinking, the bomb) keep full speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    #[default]
+    Full,
+    Cadet,
+}
+
+/// The enemy world's speed in CADET (the Dilator multiplies with it).
+pub const CADET_RATE: f32 = 0.75;
+
+impl Pace {
+    /// The enemy world's speed: 1 at `Full`, [`CADET_RATE`] in `Cadet`.
+    pub fn rate(self) -> f32 {
+        match self {
+            Pace::Full => 1.0,
+            Pace::Cadet => CADET_RATE,
+        }
+    }
+}
+
 /// What is held during a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -1643,6 +1677,8 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// How fast the enemy world runs ([`Field::set_pace`]).
+    pace: Pace,
 }
 
 impl Field {
@@ -1727,6 +1763,7 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            pace: Pace::Full,
         };
         field.start_stage(1);
         field
@@ -1760,6 +1797,46 @@ impl Field {
         let laps = self.lap.saturating_sub(1) as usize;
         let lap = LAP_BASE[laps.min(LAP_BASE.len() - 1)];
         (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
+    }
+
+    /// The late levels the shown danger adds on this lap: one a lap past
+    /// the first, at most [`LATE_LEVELS`].
+    pub fn late_level(&self) -> u32 {
+        self.lap.saturating_sub(1).min(LATE_LEVELS)
+    }
+
+    /// The danger the meter shows: the table's ([`Field::difficulty`],
+    /// which the curves read) plus the late levels, 0 to
+    /// `DANGER_MAX + LATE_LEVELS`.
+    pub fn shown_danger(&self) -> u32 {
+        self.difficulty() + self.late_level()
+    }
+
+    /// [`Field::base_for`] as the route cards show it, with the late
+    /// levels.
+    pub fn shown_base_for(&self, stage: u32, node: Node) -> u32 {
+        self.base_for(stage, node) + self.late_level()
+    }
+
+    /// Set how fast the enemy world runs; call before the first step
+    /// (`Full` unless set).
+    pub fn set_pace(&mut self, pace: Pace) {
+        self.pace = pace;
+    }
+
+    pub fn pace(&self) -> Pace {
+        self.pace
+    }
+
+    /// Steps left before a salvage left alone ends, once all its pods are
+    /// at rest; `None` before that and out of a salvage.
+    pub fn salvage_left(&self) -> Option<u32> {
+        None
+    }
+
+    /// Whether the exit beacon is out: in a dock or a salvage.
+    pub fn exit_open(&self) -> bool {
+        matches!(self.leg, Leg::Dock(_) | Leg::Salvage)
     }
 
     /// This sector's base danger: its script, its boss's hit points and

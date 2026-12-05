@@ -830,6 +830,60 @@ fn lap_one_scripts_are_unchanged_on_200_seeds() {
 /// [`lap_one_scripts_hash`] before round two's lap blocks.
 const LAP_ONE_SCRIPTS: u64 = 11_932_636_037_655_352_469;
 
+/// The hash of fights played by keys alone (no drag, no salvage), each
+/// set up by `setup` first: seeds 1 to 12, a random way held 15 steps,
+/// fire held, the ship stock topped up, the Dilator fired at step 900;
+/// every step's enemies, bullets, boss, ship, score, clock and danger,
+/// until the fight ends or 4 000 steps pass.
+fn fights_hash(setup: fn(&mut Field)) -> u64 {
+    let mut hash = 0xCBF2_9CE4_8422_2325;
+    for seed in 1..=12 {
+        let mut field = Field::new(seed);
+        setup(&mut field);
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let mut way = (0, 0);
+        for step in 0..4_000u32 {
+            if !matches!(field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss) {
+                break;
+            }
+            if step.is_multiple_of(15) {
+                way = WAYS[rng.usize(..WAYS.len())];
+            }
+            if step == 900 {
+                field.active = Some(Item::Dilator);
+                field.charge = field.full_charge().unwrap_or(0);
+                field.use_active();
+            }
+            field.lives = START_LIVES;
+            let event = field.step(Held {
+                fire: true,
+                ..keys(way)
+            });
+            let state = format!(
+                "{event:?}{:?}{:?}{:?}{:?}{} {} {} {}",
+                field.enemies,
+                field.bullets,
+                field.boss,
+                field.ship,
+                field.score,
+                field.clock,
+                field.combat,
+                field.difficulty()
+            );
+            hash = fnv(hash, &state);
+        }
+    }
+    hash
+}
+
+/// [`fights_hash`] on master before round four's pace.
+const FULL_PACE_FIGHTS: u64 = 1_552_950_675_887_181_478;
+
+#[test]
+fn full_pace_is_unchanged() {
+    assert_eq!(fights_hash(|_| {}), FULL_PACE_FIGHTS);
+}
+
 #[test]
 fn every_block_comes_in_at_its_difficulty() {
     for (stage, blocks) in [(1, 11), (2, 13), (3, 16)] {
