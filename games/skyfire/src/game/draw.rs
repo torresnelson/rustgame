@@ -1943,8 +1943,10 @@ impl Game {
         }
     }
 
-    /// The exit beacon of a dock or a salvage, blinking, with LEAVE over
-    /// it.
+    /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
+    /// its side away from the ship: under it while the ship is above (as
+    /// after a boss), over it otherwise, so the label never hides the
+    /// ship.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
         if !self.field.exit_open() {
             return;
@@ -1953,10 +1955,11 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
+        let side = if self.field.ship.y < EXIT.1 { 17 } else { -17 };
         outlined(
             canvas,
             "LEAVE",
-            (x, y - 17),
+            (x, y + side),
             master::LIME,
             master::BLACK,
             2,

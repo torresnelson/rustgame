@@ -5257,3 +5257,43 @@ fn the_title_planet_clears_the_title_text() {
         assert!(shown > 100, "the planet shows on the title: {shown}");
     }
 }
+
+#[test]
+fn the_leave_label_never_covers_the_ship() {
+    // The ship anywhere round the beacon: LEAVE stands on its far side,
+    // clear of the ship's sprite and keyline (R15).
+    let (ex, ey) = skyfire_core::EXIT;
+    for layout in [landscape(), portrait()] {
+        let mut game = salvaging();
+        let mut sides = (0, 0);
+        for dx in (-40..=40).step_by(4) {
+            for y in ((ey - 60.0) as i32..=SHIP_BOTTOM as i32).step_by(2) {
+                game.field.ship.x = ex + dx as f32;
+                game.field.ship.y = y as f32;
+                let (sx, sy) = layout.to_canvas(game.field.ship.pos());
+                let ship = Rect::new(sx - 9, sy - 9, 18, 18);
+                let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+                let leave = log.said.iter().find(|l| l.text == "LEAVE").unwrap();
+                assert!(
+                    !overlaps(leave.rect, ship),
+                    "ship at ({dx}, {y}): {:?} {ship:?}",
+                    leave.rect
+                );
+                assert!(contains(layout.field_rect(), (leave.rect.x, leave.rect.y)));
+                let field_bottom = layout.field_rect().y + layout.field_rect().h;
+                assert!(
+                    leave.rect.y + leave.rect.h <= field_bottom,
+                    "{:?}",
+                    leave.rect
+                );
+                if leave.rect.y > sy {
+                    sides.1 += 1;
+                } else {
+                    sides.0 += 1;
+                }
+            }
+        }
+        assert!(sides.0 > 0 && sides.1 > 0, "both sides: {sides:?}");
+    }
+}
