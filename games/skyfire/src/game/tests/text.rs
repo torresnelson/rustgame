@@ -439,3 +439,20 @@ fn a_banner_on_the_route_covers_no_text() {
         }
     }
 }
+
+#[test]
+fn every_item_banner_reads_at_scale_two() {
+    // Every item's name and flavour fit the banner's band big.
+    for layout in [landscape(), portrait()] {
+        for item in Item::ALL.into_iter().chain(Item::SERVICES) {
+            let mut game = playing();
+            game.show(item.info().name.to_string());
+            game.steps += BANNER_GROW_STEPS;
+            let log = said(&game, &layout);
+            let band = log.bands[0];
+            let lines: Vec<&Said> = log.said.iter().filter(|l| within(band, l.rect)).collect();
+            assert_eq!(lines.len(), 2, "{item:?}: {lines:#?}");
+            assert!(lines.iter().all(|l| l.size == Size::Scale(2)), "{item:?}");
+        }
+    }
+}

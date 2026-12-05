@@ -59,9 +59,6 @@ pub enum Small {
     /// A value too long for its box at scale 2 (a seven-digit score in
     /// the upright SCORE box, a four-digit chain in the CHAIN box).
     Overflow,
-    /// An item's flavour too long for its banner at scale 2, until the
-    /// rules crate cuts every flavour to 18 characters.
-    Flavour,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -1856,8 +1853,7 @@ impl Game {
         }
         if let Some(item) = item {
             let flavour = item.info().flavour;
-            let size = fit(flavour, band.w - 8, Small::Flavour);
-            centered(canvas, flavour, (middle, band.y + 32), WHITE, size);
+            centered(canvas, flavour, (middle, band.y + 32), WHITE, 2);
         }
     }
 
