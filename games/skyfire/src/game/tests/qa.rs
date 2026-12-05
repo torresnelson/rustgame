@@ -522,7 +522,8 @@ fn a_long_chain_count_is_never_hidden_by_its_gauge() {
     };
     for links in [9, 99, 999, 1_057, 9_999] {
         let mut alone = Canvas::new(layout.size.0, layout.size.1);
-        label(&mut alone, &links.to_string(), (0, 0), DIM, 1);
+        // At scale 2 since round four's taller strip.
+        label(&mut alone, &links.to_string(), (0, 0), DIM, 2);
         let (w, h) = alone.size();
         let mut glyph = 0;
         for y in 0..h {
@@ -1456,7 +1457,6 @@ fn every_chain_tier_and_length_stays_inside_its_box() {
 }
 
 #[test]
-#[ignore = "QA3 M1: the portrait strip draws its scale-2 multiplier over its own frame (by design, 'on black over the frame's lines'); the look needs a decision, see the round three report"]
 fn the_chain_strips_multiplier_never_cuts_its_frame() {
     // Every pixel of the CHAIN box's two frame lines shows as drawn by
     // `draw_box`, whatever the tier, in both layouts.

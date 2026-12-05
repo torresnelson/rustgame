@@ -396,21 +396,25 @@ pub fn landscape() -> Layout {
     }
 }
 
+/// The upright CHAIN and DANGER strips' height: scale 2 text (14 px)
+/// between the frame's lines (3 px each side).
+pub const STRIP_H: i32 = 20;
+
 /// Upright: scores on top, the field, ACTIVE and BOMB side by side under
 /// it.
 pub fn portrait() -> Layout {
     Layout {
         size: (256, 460),
-        field: (8, 60),
+        field: (8, 64),
         title_pos: None,
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 3, 70, 36)),
             ("SECTOR", Rect::new(78, 3, 46, 36)),
             ("LIVES", Rect::new(128, 3, 36, 36)),
-            // A strip of meters between the boxes and the field, tall
-            // enough for the multiplier at scale 2.
-            ("CHAIN", Rect::new(4, 40, 124, 15)),
-            ("DANGER", Rect::new(128, 40, 124, 15)),
+            // A strip of meters between the boxes and the field: 14 px
+            // of scale 2 text inside the frame's two lines.
+            ("CHAIN", Rect::new(4, 40, 124, STRIP_H)),
+            ("DANGER", Rect::new(128, 40, 124, STRIP_H)),
         ],
         buttons: vec![
             // Touch targets keep `SOUND_MIN` (40): from the top edge, so
@@ -423,7 +427,7 @@ pub fn portrait() -> Layout {
         help: &[],
         help_pos: (0, 0),
         cargo: None,
-        full: full_button((8, 60)),
+        full: full_button((8, 64)),
     }
 }
 

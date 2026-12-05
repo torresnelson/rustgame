@@ -447,23 +447,34 @@ impl Game {
         };
         let mul_text = format!("X{mul}");
         let links = chain.links.to_string();
-        let (x, y) = center(rect);
+        let (_, y) = center(rect);
         let bar = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            // The multiplier at scale 2, on black over the frame's lines.
-            let (w, h) = pixelfont::text_size(&mul_text, 2);
-            let at = (rect.x + 4, rect.y + (rect.h - h) / 2);
-            canvas.fill_rect(Rect::new(at.0 - 1, at.1, w + 2, h), master::BLACK);
+            // The multiplier and the links at scale 2, inside the frame.
+            let top = rect.y + (rect.h - 14) / 2;
+            let at = (rect.x + 4, top);
+            let (w, _) = pixelfont::text_size(&mul_text, 2);
             label(canvas, &mul_text, at, color, 2);
-            let links_x = at.0 + w + 4;
-            label(canvas, &links, (links_x, rect.y + 4), DIM, 1);
+            let links_x = at.0 + w + 6;
+            label(canvas, &links, (links_x, top), DIM, 2);
             // A four-digit chain pushes the gauge right, never over it.
-            let left = links_x - rect.x + pixelfont::text_size(&links, 1).0 + 4;
-            Rect::new(rect.x + left, rect.y + 6, rect.w - left - 6, 3)
+            let left = links_x - rect.x + pixelfont::text_size(&links, 2).0 + 4;
+            Rect::new(rect.x + left, rect.y + rect.h / 2 - 1, rect.w - left - 6, 3)
         } else {
             draw_box(canvas, rect, Some("CHAIN"));
-            centered(canvas, &mul_text, (x - 10, y - 1), color, 2);
-            label(canvas, &links, (x + 10, y - 2), DIM, 1);
+            let at = (rect.x + 5, y - 8);
+            let (w, _) = pixelfont::text_size(&mul_text, 2);
+            label(canvas, &mul_text, at, color, 2);
+            // The links right of it: small only when four digits would
+            // run into the frame.
+            let right = rect.x + rect.w - 5;
+            let scale = if pixelfont::text_size(&links, 2).0 <= right - (at.0 + w + 4) {
+                2
+            } else {
+                1
+            };
+            let top = if scale == 2 { y - 8 } else { y - 4 };
+            label_right(canvas, &links, (right, top), DIM, scale);
             Rect::new(rect.x + 6, rect.y + rect.h - 10, rect.w - 12, 3)
         };
         canvas.fill_rect(bar, master::DUSK);
@@ -489,9 +500,10 @@ impl Game {
         let (x, y) = center(rect);
         let cells = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            label(canvas, "DANGER", (rect.x + 5, rect.y + 3), WHITE, 1);
-            label(canvas, &level, (rect.x + 46, rect.y + 3), color, 1);
-            (rect.x + 64, rect.y + 4, 5)
+            let middle = rect.y + rect.h / 2;
+            label(canvas, "DANGER", (rect.x + 5, middle - 3), WHITE, 1);
+            label(canvas, &level, (rect.x + 44, middle - 7), color, 2);
+            (rect.x + 72, middle - 2, 5)
         } else {
             draw_box(canvas, rect, Some("DANGER"));
             centered(canvas, &level, (x, y - 4), color, 2);
