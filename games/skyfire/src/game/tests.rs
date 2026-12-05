@@ -4465,14 +4465,33 @@ fn lines_of(game: &Game) -> Vec<String> {
 #[test]
 fn the_summary_shows_the_gap_to_the_best_or_the_margin_of_a_new_best() {
     let short = over_with(3, 412_300, 498_650);
-    assert!(lines_of(&short).contains(&"TO BEAT: 86350".to_string()));
+    assert!(lines_of(&short).contains(&"MISSED BY 86350".to_string()));
     let beaten = over_with(3, 510_950, 498_650);
     assert!(beaten.new_best);
     assert!(lines_of(&beaten).contains(&"BEATEN BY 12300".to_string()));
     // No best yet: no gap line at all.
     let first = over_with(3, 1_000, 0);
     let lines = lines_of(&first);
-    assert!(lines.iter().all(|l| !l.contains("BEAT")), "{lines:?}");
+    let gap = |l: &String| l.contains("BEAT") || l.contains("MISSED");
+    assert!(!lines.iter().any(gap), "{lines:?}");
+}
+
+#[test]
+fn the_gap_line_says_missed_by() {
+    // A twin of BEATEN BY, in gold, under the best: how close the run
+    // came, never a second record to read (round five, R13).
+    let game = over_with(3, 412_300, 498_650);
+    let page = game.summary_page(0);
+    let best = page.iter().position(|l| l.0 == "BEST 498650").unwrap();
+    assert_eq!(page[best + 1], ("MISSED BY 86350".to_string(), GOLD));
+    assert!(page.iter().all(|l| !l.0.contains("TO BEAT")), "{page:?}");
+    // A gap too long for the box goes in thousands.
+    let far = over_with(3, 123_456_789, 987_654_321);
+    let lines = lines_of(&far);
+    assert!(
+        lines.contains(&"MISSED BY 864197K".to_string()),
+        "{lines:?}"
+    );
 }
 
 #[test]

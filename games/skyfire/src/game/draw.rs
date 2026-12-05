@@ -1799,10 +1799,10 @@ impl Game {
             }
             if self.new_best && self.old_best > 0 {
                 let margin = field.score - self.old_best;
-                lines.push((format!("BEATEN BY {margin}"), GREEN));
+                lines.push((by("BEATEN", margin), GREEN));
             } else if !self.new_best && self.best > 0 {
                 let gap = self.best.saturating_sub(field.score);
-                lines.push((format!("TO BEAT: {gap}"), GOLD));
+                lines.push((by("MISSED", gap), GOLD));
             }
             let reached = match field.lap {
                 1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
@@ -2122,6 +2122,15 @@ fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) 
     let width = pixelfont::text_size(text, 2).0;
     let at = (x + LEGEND_TEXT + width / 2, y + 6);
     outlined(canvas, text, at, WHITE, master::BLACK, 2, area);
+}
+
+/// A game over margin line, `BEATEN BY 12300` or `MISSED BY 86350`; in
+/// thousands (`MISSED BY 864197K`) when the points would not fit the box.
+fn by(words: &str, points: u32) -> String {
+    match points {
+        0..100_000_000 => format!("{words} BY {points}"),
+        _ => format!("{words} BY {}K", points / 1_000),
+    }
 }
 
 /// How to pick a route card, under the cards.
