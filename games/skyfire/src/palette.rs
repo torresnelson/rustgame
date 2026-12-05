@@ -15,9 +15,6 @@ pub use sandbox_ui::pixel::palette::flash;
 /// The thin dark outline round every threat, pickup and the ship, so
 /// they read over any station plate: no hull tone sits where both a
 /// sprite's body and this line fall under 3:1 against it.
-// Drawn once the game keylines its sprites (round four, wiring); until
-// then only the palette tests use it.
-#[allow(dead_code)]
 pub const KEYLINE: Rgb = BLACK;
 
 pub const SHIP: Palette = [BLUE, SILVER, WHITE];

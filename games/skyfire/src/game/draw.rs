@@ -31,7 +31,7 @@ use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash,
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy,
+    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
     PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
@@ -59,9 +59,6 @@ pub enum Small {
     /// A value too long for its box at scale 2 (a seven-digit score in
     /// the upright SCORE box, a four-digit chain in the CHAIN box).
     Overflow,
-    /// An item's flavour too long for its banner at scale 2, until the
-    /// rules crate cuts every flavour to 18 characters.
-    Flavour,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -254,12 +251,14 @@ const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
 const DANGER_CELLS: i32 = 5;
 
-/// The colour of danger level `d`: green, gold from 4, red from 7.
+/// The colour of danger level `d` (as shown, late levels included):
+/// green, gold from 4, scarlet from 7, magenta past the table's 10.
 fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
-        _ => master::SCARLET,
+        7..=DANGER_MAX => master::SCARLET,
+        _ => master::MAGENTA,
     }
 }
 
@@ -276,7 +275,7 @@ const SUMMARY_MEDALS: usize = 1;
 const SUMMARY_H: i32 = 236;
 const SUMMARY_PITCH: i32 = 20;
 /// The HEAT chip on the game over screen (width, height).
-const SUMMARY_CHIP: (i32, i32) = (132, 24);
+const SUMMARY_CHIP: (i32, i32) = (132, 30);
 /// The game over screen turns its page every this many steps (4 s): the
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
@@ -656,11 +655,14 @@ impl Game {
         }
     }
 
-    /// The DANGER box: the level, flashing white then red as it rises,
-    /// and five cells filling towards the next (green to 3, gold to 6,
-    /// red above); a one-line strip when short.
+    /// The DANGER box: the level shown, flashing white then scarlet as it
+    /// rises, and five cells filling towards the next (green to 3, gold
+    /// to 6, scarlet to 10, magenta past it; full at the table's cap); a
+    /// one-line strip when short.
     fn draw_danger(&self, canvas: &mut Canvas, rect: Rect) {
-        let d = self.field.difficulty();
+        // The table's danger plus a level for each late lap: past 10 on
+        // laps 2 to 7, where the late rules keep rising.
+        let d = self.field.shown_danger();
         let flash = self.danger_flash;
         let color = match flash {
             f if f > DANGER_FLASH - DANGER_WHITE => WHITE,
@@ -936,9 +938,23 @@ impl Game {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
             if bullet.ttl.is_some() {
                 let blink = ((self.steps / 12) % 2) as usize;
-                Sprite::new(&MINE[blink]).draw(canvas, (x - 3, y - 3), &palette::MINE, area);
+                let mine = Sprite::new(&MINE[blink]);
+                mine.draw_keyed(
+                    canvas,
+                    (x - 3, y - 3),
+                    &palette::MINE,
+                    palette::KEYLINE,
+                    area,
+                );
             } else {
-                Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
+                let pellet = Sprite::new(&PELLET[pulse]);
+                pellet.draw_keyed(
+                    canvas,
+                    (x - 3, y - 3),
+                    &palette::PELLET,
+                    palette::KEYLINE,
+                    area,
+                );
             }
         }
         for pop in field.pops.iter().filter(|p| !p.full) {
@@ -1031,14 +1047,12 @@ impl Game {
         };
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
+        let sprite = Sprite::new(frames[frame]);
         if enemy.elite.is_some() {
-            // An elite stands out with a light outline.
-            let rim = [palette::ELITE[1]; 3];
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                Sprite::new(frames[frame]).draw(canvas, (at.0 + dx, at.1 + dy), &rim, area);
-            }
+            // An elite stands out with a light rim outside its keyline.
+            sprite.outline(canvas, at, palette::ELITE[1], Look::PLAIN, 2, area);
         }
-        Sprite::new(frames[frame]).draw(canvas, at, &colors, area);
+        sprite.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
         if enemy.spite {
             // A spite enemy's hot core pulses gold and scarlet on its
             // beat, inside its sprite (silhouette and hit box unchanged;
@@ -1186,7 +1200,15 @@ impl Game {
     fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Pickup, (cx, cy): (i32, i32)) {
         let (frames, colors) = item_art(item);
         let pulse = ((self.steps / 8) % 2) as usize;
-        centred(canvas, frames[pulse], (cx, cy), &colors, area);
+        let sprite = Sprite::new(frames[pulse]);
+        let (w, h) = sprite.size();
+        sprite.draw_keyed(
+            canvas,
+            (cx - w / 2, cy - h / 2),
+            &colors,
+            palette::KEYLINE,
+            area,
+        );
     }
 
     /// What the actives and the escort make: the lance's beam, the pulse's
@@ -1232,15 +1254,19 @@ impl Game {
     }
 
     /// An item pod: the cradle lit in its quality's colour, the item's
-    /// icon bobbing in it, and a hint once the pods have come to rest.
+    /// icon bobbing in it, and a hint once the pods have come to rest;
+    /// in the last seconds of a salvage or dock the pods blink.
     fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
-        let colors = palette::pod(pod.item.info().quality);
-        Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
-        let bob = ((self.steps / 16) % 2) as i32;
-        draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
         let field = &self.field;
+        let ending = self.countdown().is_some_and(|left| left <= COUNTDOWN_STEPS);
+        if !ending || (self.steps / 6).is_multiple_of(2) {
+            let colors = palette::pod(pod.item.info().quality);
+            Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
+            let bob = ((self.steps / 16) % 2) as i32;
+            draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
+        }
         if pod.price > 0 {
             let color = if field.scrap >= pod.price {
                 GOLD
@@ -1250,24 +1276,42 @@ impl Game {
             let price = pod.price.to_string();
             outlined(canvas, &price, (x, y + 16), color, master::BLACK, 2, area);
         }
+        if pod != &field.pedestals[0] {
+            return;
+        }
+        if let Some(text) = self.pod_hint()
+            && (ending || (self.steps / 20) % 3 != 2)
+        {
+            let middle = area.x + area.w / 2;
+            let below = area.y + PEDESTAL_Y as i32 + 20;
+            outlined(canvas, &text, (middle, below), GOLD, master::BLACK, 2, area);
+        }
+    }
+
+    /// The hint under resting pods that are free to take: `TAKE ONE`
+    /// (`TAKE IT` for one pod), with the seconds left in the last three.
+    pub fn pod_hint(&self) -> Option<String> {
+        let field = &self.field;
         let resting = field.pedestals.iter().all(Pedestal::stopped);
         let choose = match field.leg {
             Leg::Salvage => true,
             Leg::Dock(_) => field.node != Node::Shop,
             _ => false,
         };
-        if choose && resting && pod == &field.pedestals[0] {
-            let text = if field.pedestals.len() == 1 {
-                "TAKE IT"
-            } else {
-                "TAKE ONE"
-            };
-            if (self.steps / 20) % 3 != 2 {
-                let middle = area.x + area.w / 2;
-                let below = area.y + PEDESTAL_Y as i32 + 20;
-                outlined(canvas, text, (middle, below), GOLD, master::BLACK, 2, area);
-            }
+        if !choose || !resting || field.pedestals.is_empty() {
+            return None;
         }
+        let text = if field.pedestals.len() == 1 {
+            "TAKE IT"
+        } else {
+            "TAKE ONE"
+        };
+        Some(match self.countdown() {
+            Some(left) if left <= COUNTDOWN_STEPS => {
+                format!("{text} {}", left.div_ceil(60))
+            }
+            _ => text.to_string(),
+        })
     }
 
     /// The chain's gauge as a thin bar along the field's bottom rows,
@@ -1367,7 +1411,8 @@ impl Game {
         // top left).
         let shadow = [master::BLACK; 3];
         Sprite::new(rows).draw(canvas, (x - 8 + SHADOW.0, y - 8 + SHADOW.1), &shadow, area);
-        Sprite::new(rows).draw(canvas, (x - 8, y - 8), &palette::SHIP, area);
+        let at = (x - 8, y - 8);
+        Sprite::new(rows).draw_keyed(canvas, at, &palette::SHIP, palette::KEYLINE, area);
         // The flame burns gold while the ship is high enough for QUICK.
         let flame = ((self.steps / 3) % 2) as usize;
         let colors = if ship.y <= QUICK_LINE {
@@ -1540,7 +1585,12 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
-        for (i, (text, color)) in [("PAUSED", GOLD), ("TAP TO GO ON", WHITE)]
+        let paused = if self.cadet_run() {
+            "CADET PAUSED"
+        } else {
+            "PAUSED"
+        };
+        for (i, (text, color)) in [(paused, GOLD), ("TAP TO GO ON", WHITE)]
             .into_iter()
             .enumerate()
         {
@@ -1695,8 +1745,8 @@ impl Game {
         if self.heat_offered() {
             let chip = self.summary_chip(area);
             draw_box(canvas, chip, None);
-            let text = format!("< HEAT {} >", self.heat);
-            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            let text = self.mode_label();
+            let color = self.mode_color();
             centered(canvas, &text, center(chip), color, 2);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
@@ -1727,7 +1777,8 @@ impl Game {
             if self.new_best {
                 lines.push(("NEW BEST!".to_string(), GREEN));
             } else {
-                lines.push((format!("BEST {}", self.best), DIM));
+                let mode = if self.cadet_run() { "CADET " } else { "" };
+                lines.push((format!("{mode}BEST {}", self.best), DIM));
             }
             if self.new_best && self.old_best > 0 {
                 let margin = field.score - self.old_best;
@@ -1779,11 +1830,25 @@ impl Game {
         lines
     }
 
-    /// One thing to try next, the first that applies: use the bombs the
-    /// last ship died holding, keep a chain going, fly high for QUICK
-    /// kills, or the nearest medal's hint.
+    /// The mode chip's colour: CADET sky blue, NORMAL white, a heat
+    /// salmon.
+    fn mode_color(&self) -> Rgb {
+        match (self.cadet, self.heat) {
+            (true, _) => master::SKY,
+            (false, 0) => WHITE,
+            _ => master::SALMON,
+        }
+    }
+
+    /// One thing to try next, the first that applies: CADET after two
+    /// short runs at the normal pace, use the bombs the last ship died
+    /// holding, keep a chain going, fly high for QUICK kills, or the
+    /// nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if self.short_runs >= CADET_TIP_RUNS && !self.cadet_run() {
+            return "TRY CADET".to_string();
+        }
         if field.bombs > 0 {
             return "BOMBS CLEAR SHOTS".to_string();
         }
@@ -1856,14 +1921,14 @@ impl Game {
         }
         if let Some(item) = item {
             let flavour = item.info().flavour;
-            let size = fit(flavour, band.w - 8, Small::Flavour);
-            centered(canvas, flavour, (middle, band.y + 32), WHITE, size);
+            centered(canvas, flavour, (middle, band.y + 32), WHITE, 2);
         }
     }
 
-    /// A dock's exit beacon, blinking, with LEAVE over it.
+    /// The exit beacon of a dock or a salvage, blinking, with LEAVE over
+    /// it.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
-        if !matches!(self.field.leg, Leg::Dock(_)) {
+        if !self.field.exit_open() {
             return;
         }
         let area = layout.field_rect();
@@ -1929,7 +1994,7 @@ impl Game {
             centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
             if node.fights() {
                 // The danger on two lines: its name, then its number.
-                let d = field.base_for(field.stage + 1, node);
+                let d = field.shown_base_for(field.stage + 1, node);
                 let color = if open { danger_color(d) } else { DIM };
                 centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
                 centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
@@ -2010,8 +2075,8 @@ impl Game {
             // The heat to fly at: a chip to tap, or left and right.
             let chip = heat_chip(layout);
             draw_box(canvas, chip, None);
-            let text = format!("< HEAT {} >", self.heat);
-            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            let text = self.mode_label();
+            let color = self.mode_color();
             centered(canvas, &text, center(chip), color, 2);
         }
         let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
@@ -2052,7 +2117,7 @@ pub const ROUTE_HELP: &str = "TAP OR FIRE";
 /// The title's legend shows its first line this far down the field,
 /// its icons this far from the field's left and its text this far right
 /// of them.
-pub const LEGEND_Y: i32 = 176;
+pub const LEGEND_Y: i32 = 178;
 pub const LEGEND_X: i32 = 8;
 pub const LEGEND_TEXT: i32 = 22;
 /// The legend turns its page every this many steps (4 s): drops and

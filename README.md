@@ -197,7 +197,9 @@ https://torresnelson.github.io/rustgame/
   passive changes your gun for the run (damage, rate, piercing,
   shattering or seeking shots, wing guns, drones, and they combine), an
   active charges with kills and fires a pulse, a time dilator, a lance,
-  a decoy or missiles. Kills drop scrap; a freighter carries more. Then
+  a decoy or missiles (or fly into the LEAVE beacon to take none; left
+  alone, the pods drift off 10 s after they settle, counting down the
+  last three). Kills drop scrap; a freighter carries more. Then
   pick the next sector from two route cards (a patrol, a hard fight, a
   nest of elites, or a dock: treasure, a shop, a cursed derelict, a
   repair yard); the first pick is always a patrol or a hard fight, the
@@ -211,7 +213,8 @@ https://torresnelson.github.io/rustgame/
   (QUICK) when it leads its group and your ship flies above the dashed
   QUICK line across the field (it lights up, and your flame turns gold;
   below it the gauge burns red). The DANGER meter
-  (0 to 10) rises with each sector, with time in combat and with your
+  (0 to 10, and past it from lap 2: one level more a lap, in magenta,
+  up to 16 on lap 7) rises with each sector, with time in combat and with your
   gear (each item past a full spread gun adds 3/4 of a level, at most
   2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
   under the short fuse), eases for a moment after a
@@ -231,11 +234,17 @@ https://torresnelson.github.io/rustgame/
   waves, more elites and faster revenge fire, and SHIELDS SCARCE: free
   shields (drops, the deflector rim) are rationed, 3 on lap 3, 2 on lap
   4, then 1, shown as pips beside the shield, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
-  with its own best. Eight medals (chains, a clean sector, a fast boss,
+  with its own best; CADET, offered from the first run, slows the enemy
+  world (fliers, bullets, guns, bosses, the wave clock) to three
+  quarters while your ship keeps full speed, with its own best and no
+  medals or heats. Every threat, pickup and your ship carry a black
+  keyline over the calm station decks, and everything the game tells
+  you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
   legend turns to a page on the chain and the QUICK line; the
-  game over screen shows how far you were from your best, every medal
-  the run earned and the one you came nearest to, with your number. Three ships, four at most;
+  game over screen turns two pages every 4 s: your score against your
+  best, how far you got and a tip, then the medals earned, the one you
+  came nearest to with your number, the next ship and your best chain. Three ships, four at most;
   the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
   million...; one earned with four in hand pays 20 000), and the pause
   box and game over say when the next comes,
@@ -247,10 +256,12 @@ https://torresnelson.github.io/rustgame/
   opening as the tempo climbs, a lost ship holding the lift off; a
   heavier boss theme in B flat up to 180 BPM in its final stretch; a
   calm title and jingles; the loops render a slice a frame after
-  start-up; muted with the sound; plans: `plans/claude/music-engine.md`,
+  start-up; muted with the sound, with its own level (3, 2, 1, OFF);
+  plans: `plans/claude/music-engine.md`,
   `plans/claude/skyfire-music-v3.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
-  `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`).
+  `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
+  `plans/claude/skyfire-round4.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other
@@ -534,17 +545,19 @@ Dive also keep S as a second mute key.
   auto-fire), B or K drops a bomb, L or E fires the charged active; enter
   or space starts, p pauses and
   goes on (and starts from the ready screen), m turns the sound off and
-  on, esc quits on the desktop (keeping a new best) and pauses in the
-  browser. On a phone drag anywhere to fly: the fighter follows the finger's
+  on, n turns the music down a step (3, 2, 1, OFF, then 3 again; the
+  pause box's MUSIC chip does the same), esc quits on the desktop
+  (keeping a new best) and pauses in the browser. On a phone drag
+  anywhere to fly: the fighter follows the finger's
   motion and keeps its distance from it, so the finger never covers it,
   and fires while the finger is down; BOMB drops a bomb and ACTIVE fires
   the active (upright they sit under the field, sideways right of it). A
   left click and drag works the same. On the route screen left and right
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
-  scrap), or into the exit beacon to leave. Once a heat is open, left and
-  right (or a tap on the HEAT chip) pick it on the title screen or the
-  game over screen. After a
+  scrap), or into the exit beacon to leave (a boss's pods have one too).
+  Left and right (or a tap on the mode chip) pick CADET, NORMAL or a
+  heat once open, on the title screen or the game over screen. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
   button (on the ready and pause screens) turns it on and off. A game in

@@ -25,7 +25,7 @@ use sandbox_ui::widgets::{SOUND, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
-    PLAYER_TOP, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
+    PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
     WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
@@ -63,6 +63,15 @@ pub const STORAGE_KEY: &str = "skyfire.best";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
 pub const SPLITS_KEY: &str = "skyfire.splits";
+/// Where CADET's best score and best run's splits are saved: its own
+/// table, apart from the normal pace's and the heats'.
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet";
+/// CADET's record sits after the heats' in [`Game`]'s table.
+const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
+/// Two runs in a row lost in the first sector at the normal pace bring
+/// the TRY CADET tip.
+pub const CADET_TIP_RUNS: u32 = 2;
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -75,6 +84,10 @@ pub const MUSIC_VOLUMES: [f32; MUSIC_LEVELS as usize] = [0.0, 0.25, 0.5, 1.0];
 pub const MUSIC_NOTE_STEPS: u64 = 90;
 /// The MUSIC chip in the pause box (width, height): a thumb's target.
 pub const MUSIC_CHIP: (i32, i32) = (120, 40);
+/// A salvage or dock counts down its last this many steps (3 s): a
+/// `countdown` blip each second, the time on the pods' hint, the pods
+/// blinking.
+pub const COUNTDOWN_STEPS: u32 = 180;
 /// Banners ("SECTOR 2", "WARNING") show this many steps.
 pub const BANNER_STEPS: u64 = 120;
 /// The game over screen ignores taps this many steps: half a second (a
@@ -322,7 +335,17 @@ pub struct Layout {
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
 /// field): a tap picks the next heat open.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 146, 132, 28);
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
+
+/// The storage key of `key` (the best or the splits) for record `slot`:
+/// a heat's, or CADET's.
+fn slot_key(key: &str, slot: usize) -> String {
+    match (slot, key) {
+        (CADET_SLOT, STORAGE_KEY) => CADET_BEST_KEY.to_string(),
+        (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
+        (heat, _) => heat_key(key, heat as u32),
+    }
+}
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
 /// (so no best from before heat is lost), heat 1 adds `.h1` and so on.
@@ -575,8 +598,14 @@ pub struct Game {
     /// is NEW on the game over screen).
     heat_before: u32,
     /// The heat picked for the next run, and each heat's best score and
-    /// splits (the picked one's mirror `best` and `best_splits`).
+    /// splits, then CADET's (the picked one's mirror `best` and
+    /// `best_splits`).
     pub heat: u32,
+    /// CADET is picked for the next run (the enemy world at
+    /// `CADET_RATE`, its own best, no medals, no heat opened).
+    pub cadet: bool,
+    /// Runs in a row lost in the first sector at the normal pace.
+    short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
@@ -638,15 +667,51 @@ impl Game {
             facts: RunFacts::default(),
             heat_before: 0,
             heat: 0,
-            records: vec![(0, Vec::new()); HEAT_LEVELS as usize + 1],
+            cadet: false,
+            short_runs: 0,
+            records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
 
     /// Whether the HEAT chip is offered: a heat has been opened, on the
     /// ready screen, or on the game over screen once taps fly again.
+    /// The mode chip (CADET, NORMAL, the heats open) is up: on the
+    /// ready screen, and on the game over screen once it takes taps.
     pub fn heat_offered(&self) -> bool {
         let over = self.phase == Phase::Over && self.restart_open();
-        self.progress.heat >= 1 && (self.phase == Phase::Ready || over)
+        self.phase == Phase::Ready || over
+    }
+
+    /// The mode chip's text: `< CADET >`, `< NORMAL >` or `< HEAT 2 >`.
+    pub fn mode_label(&self) -> String {
+        match (self.cadet, self.heat) {
+            (true, _) => "< CADET >".to_string(),
+            (false, 0) => "< NORMAL >".to_string(),
+            (false, heat) => format!("< HEAT {heat} >"),
+        }
+    }
+
+    /// The run under way (or just over) is a CADET run.
+    pub fn cadet_run(&self) -> bool {
+        self.field.pace() == Pace::Cadet
+    }
+
+    /// The record picked for the next run.
+    fn slot(&self) -> usize {
+        if self.cadet {
+            CADET_SLOT
+        } else {
+            self.heat as usize
+        }
+    }
+
+    /// The record of the run under way (or just over).
+    fn run_slot(&self) -> usize {
+        if self.cadet_run() {
+            CADET_SLOT
+        } else {
+            self.field.heat as usize
+        }
     }
 
     /// A heat was opened in this run.
@@ -668,27 +733,49 @@ impl Game {
         self.steps >= self.over_step + RESTART_STEPS
     }
 
-    /// Pick heat `heat` (within those open) for the next run: its own
-    /// best and pace. On the game over screen the run's numbers stay up;
-    /// the heat's best comes in when the next run starts.
+    /// Pick heat `heat` (within those open) for the next run at the
+    /// normal pace.
+    #[cfg(test)]
     pub fn pick_heat(&mut self, heat: u32) {
-        let heat = heat.min(self.progress.heat);
+        self.pick_mode(false, heat);
+    }
+
+    /// Pick CADET, or heat `heat` (within those open), for the next run:
+    /// its own best and pace. On the game over screen the run's numbers
+    /// stay up; the mode's best comes in when the next run starts.
+    pub fn pick_mode(&mut self, cadet: bool, heat: u32) {
+        let heat = if cadet {
+            0
+        } else {
+            heat.min(self.progress.heat)
+        };
         self.progress.pick = heat;
+        self.progress.cadet = cadet;
         if self.phase == Phase::Over {
-            self.heat = heat;
+            (self.cadet, self.heat) = (cadet, heat);
             self.saving = true;
             return;
         }
-        self.records[self.heat as usize] = (self.best, self.best_splits.clone());
-        self.heat = heat;
+        let slot = self.slot();
+        self.records[slot] = (self.best, self.best_splits.clone());
+        (self.cadet, self.heat) = (cadet, heat);
         self.load_heat();
-        // The waiting field shows the heat's danger.
-        self.field = Field::with(self.seed, self.setup());
+        // The waiting field shows the mode's danger and pace.
+        self.field = self.new_field();
     }
 
-    /// Take the picked heat's best and pace as the ones to beat.
+    /// A field for the next run, at the mode picked.
+    fn new_field(&self) -> Field {
+        let mut field = Field::with(self.seed, self.setup());
+        if self.cadet {
+            field.set_pace(Pace::Cadet);
+        }
+        field
+    }
+
+    /// Take the picked mode's best and pace as the ones to beat.
     fn load_heat(&mut self) {
-        (self.best, self.best_splits) = self.records[self.heat as usize].clone();
+        (self.best, self.best_splits) = self.records[self.slot()].clone();
         self.old_best = self.best;
         self.rival = self.best_splits.clone();
     }
@@ -702,11 +789,15 @@ impl Game {
         }
     }
 
-    /// The next heat open, round to 0 after the highest.
+    /// The next mode on the chip, `step` along CADET, NORMAL and the
+    /// heats open, round to the other end.
     fn next_heat(&mut self, step: i32) {
-        let count = self.progress.heat as i32 + 1;
-        let heat = (self.heat as i32 + step).rem_euclid(count) as u32;
-        self.pick_heat(heat);
+        let count = self.progress.heat as i32 + 2;
+        let at = if self.cadet { 0 } else { self.heat as i32 + 1 };
+        match (at + step).rem_euclid(count) {
+            0 => self.pick_mode(true, 0),
+            n => self.pick_mode(false, n as u32 - 1),
+        }
     }
 
     /// Whether the FULL button shows: full screen is offered and the
@@ -827,6 +918,13 @@ impl Game {
             self.sounds.push("tally");
         }
         self.gather_facts(event);
+        if let Some(left) = self.countdown()
+            && left > 0
+            && left <= COUNTDOWN_STEPS
+            && left.is_multiple_of(60)
+        {
+            self.sounds.push("countdown");
+        }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
         self.juice(&sounds);
@@ -872,7 +970,7 @@ impl Game {
                 // A won lap is kept at once: the best, the splits, a win.
                 self.show("VICTORY".to_string());
                 self.jingles.push(JINGLE_VICTORY);
-                if self.field.lap == 1 {
+                if self.field.lap == 1 && !self.cadet_run() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -987,6 +1085,10 @@ impl Game {
     /// Medals the field now shows earned for the first time: a banner and
     /// a jingle each, kept in the progress (and saved).
     fn award(&mut self, event: FieldEvent) {
+        // CADET earns none: the medals mean the normal pace.
+        if self.cadet_run() {
+            return;
+        }
         let new = medals::earned(&self.field, event) & !self.progress.medals;
         if new == 0 {
             return;
@@ -1061,12 +1163,12 @@ impl Game {
     /// What to keep, as storage keys and texts: the best score and the
     /// best run's splits.
     pub fn saves(&self) -> Vec<(String, String)> {
-        // The best held is the field's heat's (a heat picked on the game
+        // The best held is the run's mode's (a mode picked on the game
         // over screen takes over when the next run starts).
-        let heat = self.field.heat;
+        let slot = self.run_slot();
         vec![
-            (heat_key(STORAGE_KEY, heat), self.best.to_string()),
-            (heat_key(SPLITS_KEY, heat), splits_text(&self.best_splits)),
+            (slot_key(STORAGE_KEY, slot), self.best.to_string()),
+            (slot_key(SPLITS_KEY, slot), splits_text(&self.best_splits)),
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
             (MUSIC_KEY.to_string(), self.music_level.to_string()),
         ]
@@ -1083,19 +1185,27 @@ impl Game {
             .and_then(|t| t.trim().parse().ok())
             .filter(|&level| level < MUSIC_LEVELS)
             .unwrap_or(MUSIC_LEVELS - 1);
-        for (heat, record) in self.records.iter_mut().enumerate() {
-            let heat = heat as u32;
-            let best = load(&heat_key(STORAGE_KEY, heat))
+        for (slot, record) in self.records.iter_mut().enumerate() {
+            let best = load(&slot_key(STORAGE_KEY, slot))
                 .and_then(|t| t.trim().parse().ok())
                 .unwrap_or(0);
-            let splits = load(&heat_key(SPLITS_KEY, heat))
+            let splits = load(&slot_key(SPLITS_KEY, slot))
                 .map(|t| parse_splits(&t))
                 .unwrap_or_default();
             *record = (best, splits);
         }
         (self.best, self.best_splits) = self.records[0].clone();
-        self.heat = 0;
-        self.pick_heat(self.progress.pick);
+        (self.cadet, self.heat) = (false, 0);
+        self.pick_mode(self.progress.cadet, self.progress.pick);
+    }
+
+    /// Steps left before a salvage (once its pods rest) or a dock
+    /// closes, if one is open.
+    pub fn countdown(&self) -> Option<u32> {
+        match self.field.leg {
+            Leg::Dock(left) => Some(left),
+            _ => self.field.salvage_left(),
+        }
     }
 
     /// Steps since the last tally came, while it shows (not once the
@@ -1280,7 +1390,8 @@ impl Game {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
                 self.new_best = false;
                 // The run's heat keeps its best; the picked heat's comes in.
-                self.records[self.field.heat as usize] = (self.best, self.best_splits.clone());
+                let slot = self.run_slot();
+                self.records[slot] = (self.best, self.best_splits.clone());
                 self.load_heat();
                 self.splits.clear();
                 self.wreck = None;
@@ -1303,7 +1414,8 @@ impl Game {
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
         self.progress.pick = self.heat;
-        self.field = Field::with(self.seed, self.setup());
+        self.progress.cadet = self.cadet;
+        self.field = self.new_field();
         self.run_medals = 0;
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
@@ -1366,6 +1478,13 @@ impl Game {
             .retain(|&j| j != JINGLE_BEST && j != JINGLE_CLEAR);
         self.jingles.push(JINGLE_OVER);
         self.reach();
+        // Lost in the first sector at the normal pace, again: CADET is
+        // suggested.
+        if !self.cadet_run() && self.field.run_sector() <= 1 {
+            self.short_runs = self.short_runs.saturating_add(1);
+        } else {
+            self.short_runs = 0;
+        }
         if self.new_best {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();

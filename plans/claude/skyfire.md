@@ -110,6 +110,29 @@ name, ship, enemy, sound or stage layout from any commercial game.
   `EMBER` in the master palette), and each MK II boss has a new part
   that opens before its third attack.
 
+### Round four (`plans/claude/skyfire-round4.md`)
+
+- Stations are scenery: decks in `GUNMETAL`, `BRONZE` and dark violet
+  (no tone in the 0.024 to 0.10 luminance band), and every enemy,
+  bullet, mine, pickup, scrap drop and the ship drawn with a black
+  `KEYLINE`; an elite's rim sits 2 px out.
+- Text: anything read to decide or learn a result is at scale 2 or
+  more (`draw::Small` names the exceptions), red text is scarlet, text
+  over the field is outlined; the game over screen is two pages of at
+  most seven lines turning every 4 s, with a tip.
+- Drag: `DRAG_SPEED` 7 (`items::DRAG_MAX` 8), 40 px in 6 steps.
+- CADET: `Pace::Cadet` runs the enemy world at `CADET_RATE` 0.75; own
+  best (`skyfire.best.cadet`), no medals, wins or heats; offered on the
+  mode chip below NORMAL; `TRY CADET` after two first-sector losses.
+- Music level: N or the pause chip, 0, -6, -12 dB and OFF, saved under
+  `skyfire.music`.
+- DANGER shown: the table's danger plus `late_level` (one per lap from
+  lap 2, `LATE_LEVELS` 6), magenta past 10; the sky follows the table.
+- Salvage: the LEAVE beacon, and `SALVAGE_STEPS` 600 after the pods
+  rest; a salvage or dock counts down its last 3 s with the
+  `countdown` blip.
+- Portrait strips are 20 px tall; the field starts at (8, 64).
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
@@ -149,7 +172,7 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
   left of the field, PAUSE and a big BOMB button right of it.
 - Keys: arrows or WASD move; space or J fire (and start); B or K bomb;
   enter starts; P pauses and goes on (starts from the ready screen, with
-  the start sound); M sound on/off; Esc quits on the desktop keeping a
+  the start sound); M sound on/off; N music level; Esc quits on the desktop keeping a
   new best, pauses in the browser. A left click and drag works like a
   finger.
 - Best under `skyfire.best`.

@@ -127,7 +127,8 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
     }
     let mut game = Game::new(true, 1, 0);
     let layout = portrait();
-    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    // Anywhere off the mode chip (always up since CADET).
+    press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
     assert_eq!(game.phase, Phase::Playing);
     // The tap that starts does not fly or fire.
     assert_eq!(game.held(NOTHING), NOTHING);
@@ -1322,7 +1323,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     assert_eq!(sound_name(Sound::Victory), None);
     for name in played
         .iter()
-        .chain(&["start", "pause", "resume", "tally", "medal"])
+        .chain(&["start", "pause", "resume", "tally", "medal", "countdown"])
     {
         assert!(names.contains(name), "no sound called {name}");
     }
@@ -1781,6 +1782,27 @@ fn screenshots() {
         for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
             shot(&over_hull(stage), &format!("hull-{theme}"));
         }
+        // Round four: the CADET chip, the meter past 10 on lap 3, a
+        // salvage counting down with its beacon, the second game over
+        // page.
+        let mut cadet = game_on_ready();
+        key(&mut cadet, Key::Left);
+        shot(&cadet, "ready-cadet");
+        let mut late = playing();
+        late.banner = None;
+        late.field.lap = 3;
+        late.field.start_stage(8);
+        shot(&late, "meter-late");
+        let mut ending = salvaging();
+        while ending.field.salvage_left().is_some_and(|left| left > 150) {
+            ending.step(NOTHING);
+        }
+        ending.steps -= ending.steps % 12;
+        shot(&ending, "salvage-countdown");
+        let mut page = over_with(3, 412_300, 498_650);
+        page.run_medals = 0b1001;
+        page.steps = page.over_step + draw::SUMMARY_PAGE_STEPS + RESTART_STEPS;
+        shot(&page, "over-page2");
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");
@@ -2551,6 +2573,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         heat: 1,
         medals: 37,
         pick: 1,
+        cadet: true,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2725,12 +2748,15 @@ fn the_full_button_shows_only_on_ready_and_pause_when_available() {
 fn heat_is_offered_only_once_unlocked() {
     let layout = landscape();
     let chip = center(heat_chip(&layout));
-    // A new pilot sees nothing to choose: the tap starts at heat 0.
+    // A new pilot chooses only CADET or NORMAL; a tap elsewhere starts
+    // at heat 0.
     let mut game = game_on_ready();
-    assert!(!game.heat_offered());
+    assert!(game.heat_offered());
     key(&mut game, Key::Right);
-    assert_eq!(game.heat, 0);
-    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.cadet, game.heat), (true, 0));
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0));
+    press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
     assert_eq!((game.phase, game.field.heat), (Phase::Playing, 0));
     // A win opens heat 1, once.
     let won = won();
@@ -2744,7 +2770,10 @@ fn heat_is_offered_only_once_unlocked() {
     assert_eq!((game.phase, game.heat), (Phase::Ready, 1));
     key(&mut game, Key::Right);
     key(&mut game, Key::Right);
-    assert_eq!(game.heat, 0, "round after the highest open");
+    assert!(game.cadet, "CADET after the highest open");
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0), "then round");
+    key(&mut game, Key::Left);
     key(&mut game, Key::Left);
     assert_eq!(game.heat, 2);
     key(&mut game, Key::Start);
@@ -4712,4 +4741,276 @@ fn the_music_level_is_saved() {
     assert_eq!(fresh.music_level, 3);
     fresh.load(|_| None);
     assert_eq!(fresh.music_level, 3);
+}
+
+#[test]
+fn a_dart_over_a_hull_is_keylined() {
+    // A dart over the outpost's plates, in both layouts: every field
+    // pixel 1 px outside its art (up, down, left, right), and not inside
+    // another sprite, is the keyline.
+    for layout in [landscape(), portrait()] {
+        let mut game = over_hull(1);
+        game.field.bullets.clear();
+        game.field.drops.clear();
+        game.field.enemies.retain(|e| e.kind == Kind::Dart);
+        game.field.enemies.truncate(1);
+        let dart = game.field.enemies[0];
+        game.field.ship.y = 300.0;
+        game.field.ship.x = 20.0;
+        game.callout = None;
+        game.field.pops.clear();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let rect = dart.rect();
+        let at = layout.to_canvas((rect.x, rect.y));
+        let rows = &DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
+        let art = |x: i32, y: i32| {
+            let (c, r) = (x - at.0, y - at.1);
+            r >= 0
+                && c >= 0
+                && rows
+                    .get(r as usize)
+                    .is_some_and(|row| row.as_bytes().get(c as usize).is_some_and(|&b| b != b'.'))
+        };
+        let area = layout.field_rect();
+        let mut keyed = 0;
+        for y in at.1 - 1..=at.1 + rect.h as i32 {
+            for x in at.0 - 1..=at.0 + rect.w as i32 {
+                let near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .iter()
+                    .any(|&(dx, dy)| art(x + dx, y + dy));
+                if art(x, y) || !near || !contains(area, (x, y)) {
+                    continue;
+                }
+                assert_eq!(
+                    canvas.get(x, y),
+                    Some(palette::KEYLINE),
+                    "({x}, {y}) {:?}",
+                    layout.size
+                );
+                keyed += 1;
+            }
+        }
+        assert!(keyed > 20, "{keyed}");
+    }
+}
+
+/// A game in a salvage after a boss, its pods at rest.
+fn salvaging() -> Game {
+    let mut game = cleared();
+    for _ in 0..2_000 {
+        if game.field.salvage_left().is_some() {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert!(game.field.salvage_left().is_some(), "{:?}", game.field.leg);
+    game.take_sounds();
+    game
+}
+
+#[test]
+fn a_salvage_shows_the_leave_beacon() {
+    for layout in [landscape(), portrait()] {
+        let game = salvaging();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        assert!(
+            log.said.iter().any(|l| l.text == "LEAVE"),
+            "{:?}",
+            layout.size
+        );
+        // Where the beacon blinks.
+        let (x, y) = layout.to_canvas(skyfire_core::EXIT);
+        let near: Vec<Rgb> = (x - 8..x + 8)
+            .flat_map(|cx| (y - 8..y + 8).map(move |cy| (cx, cy)))
+            .filter_map(|(cx, cy)| canvas.get(cx, cy))
+            .collect();
+        assert!(near.iter().any(|c| palette::BEACON.contains(c)));
+    }
+}
+
+#[test]
+fn a_salvage_counts_down_its_last_three_seconds() {
+    let mut game = salvaging();
+    let mut blips = Vec::new();
+    let mut shown = Vec::new();
+    while let Some(left) = game.field.salvage_left() {
+        if left == 150 || left == 300 {
+            shown.extend(game.pod_hint());
+        }
+        game.step(NOTHING);
+        if game.take_sounds().contains(&"countdown") {
+            blips.push(game.field.salvage_left().unwrap_or(0));
+        }
+    }
+    // A blip at 3, 2 and 1 seconds left, and the time on the hint.
+    assert_eq!(blips, [180, 120, 60]);
+    assert_eq!(shown, ["TAKE ONE", "TAKE ONE 3"]);
+    // Then the run goes on with no item.
+    assert!(!matches!(game.field.leg, Leg::Salvage));
+}
+
+#[test]
+fn a_dock_counts_down_too() {
+    let mut game = docked(Node::Repair);
+    let mut blips = 0;
+    while matches!(game.field.leg, Leg::Dock(_)) {
+        game.step(NOTHING);
+        blips += game
+            .take_sounds()
+            .iter()
+            .filter(|&&s| s == "countdown")
+            .count();
+    }
+    assert_eq!(blips, 3);
+}
+
+// CADET (round four, finding 4).
+
+#[test]
+fn the_mode_chip_cycles_cadet_normal_and_open_heats() {
+    use skyfire_core::Pace;
+    // CADET is offered from the first run, below NORMAL.
+    let mut game = game_on_ready();
+    assert!(game.heat_offered());
+    assert_eq!(game.mode_label(), "< NORMAL >");
+    key(&mut game, Key::Left);
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (true, "< CADET >")
+    );
+    assert_eq!(game.field.pace(), Pace::Cadet, "the waiting field is CADET");
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0));
+    // With heats open: NORMAL, HEAT 1, HEAT 2, then round to CADET.
+    let mut game = game_on_ready();
+    game.progress.heat = 2;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        key(&mut game, Key::Right);
+        seen.push(game.mode_label());
+    }
+    assert_eq!(
+        seen,
+        ["< HEAT 1 >", "< HEAT 2 >", "< CADET >", "< NORMAL >"]
+    );
+    // A tap on the chip steps like right, in both layouts.
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        let chip = center(game.heat_chip_at(&layout));
+        press(&mut game, &layout, FINGER, chip);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        assert!(game.cadet, "{:?}", layout.size);
+        assert_eq!(game.phase, Phase::Ready);
+    }
+}
+
+#[test]
+fn one_tap_still_starts() {
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
+        assert_eq!(game.phase, Phase::Playing, "{:?}", layout.size);
+        assert_eq!(game.field.pace(), skyfire_core::Pace::Full);
+    }
+}
+
+#[test]
+fn cadet_has_its_own_best() {
+    let mut game = Game::new(false, 1, 0);
+    game.load(|key| (key == STORAGE_KEY).then(|| "5000".to_string()));
+    key(&mut game, Key::Left);
+    assert!(game.cadet);
+    assert_eq!(game.best, 0, "CADET's own best");
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
+    game.field.leg = Leg::Boss;
+    game.field.score = 7_000;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let saves = game.saves();
+    assert!(
+        saves.contains(&(CADET_BEST_KEY.to_string(), "7000".to_string())),
+        "{saves:?}"
+    );
+    assert!(saves.iter().all(|(k, _)| k != STORAGE_KEY), "{saves:?}");
+    // The game over box says it was CADET.
+    let lines: Vec<String> = game.summary_page(0).into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"CADET BEST 7000".to_string()) || game.new_best);
+    // Loaded back: each mode keeps its own best, and CADET stays picked.
+    let mut back = Game::new(false, 1, 0);
+    let mut all = saves.clone();
+    all.push((STORAGE_KEY.to_string(), "5000".to_string()));
+    back.load(|key| all.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert!(back.cadet);
+    assert_eq!(back.best, 7_000);
+    key(&mut back, Key::Right);
+    assert_eq!(back.best, 5_000);
+}
+
+#[test]
+fn cadet_earns_no_medal_and_opens_no_heat() {
+    let mut game = game_on_ready();
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    game.take_sounds();
+    game.banner = None;
+    game.field.leg = Leg::Boss;
+    game.field.chain.best = 30;
+    game.step(NOTHING);
+    assert_eq!(game.run_medals, 0);
+    assert!(!game.take_sounds().contains(&"medal"));
+    // A CADET win opens no heat.
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    for _ in 0..VICTORY_STEPS as usize + 10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.progress.heat, 0);
+    assert!(game.next_banners.iter().all(|b| !b.starts_with("HEAT")));
+}
+
+#[test]
+fn two_short_runs_suggest_cadet() {
+    let mut game = game_on_ready();
+    for run in 0..2 {
+        key(&mut game, Key::Start);
+        game.field.leg = Leg::Boss;
+        game.field.lives = 1;
+        game.field.bombs = 0;
+        shoot_ship(&mut game);
+        let tip = game.summary_tip();
+        assert_eq!(tip == "TRY CADET", run == 1, "run {run}: {tip}");
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+    }
+    // Never to a CADET pilot.
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    game.field.leg = Leg::Boss;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_ne!(game.summary_tip(), "TRY CADET");
+}
+
+#[test]
+fn the_mode_chips_are_thumb_targets() {
+    // At least 44 CSS px tall upright on a 390 x 844 phone (T21).
+    let layout = portrait();
+    let css = (390.0 / layout.size.0 as f32).min(844.0 / layout.size.1 as f32);
+    let mut over = over_with(3, 1_000, 500);
+    for _ in 0..RESTART_STEPS {
+        over.step(NOTHING);
+    }
+    for chip in [
+        heat_chip(&layout),
+        over.summary_chip(layout.field_rect()),
+        Game::music_chip(layout.field_rect()),
+    ] {
+        assert!(chip.h as f32 * css >= 44.0, "{chip:?}");
+        assert!(chip.w as f32 * css >= 44.0, "{chip:?}");
+    }
 }
