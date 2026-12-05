@@ -933,9 +933,23 @@ impl Game {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
             if bullet.ttl.is_some() {
                 let blink = ((self.steps / 12) % 2) as usize;
-                Sprite::new(&MINE[blink]).draw(canvas, (x - 3, y - 3), &palette::MINE, area);
+                let mine = Sprite::new(&MINE[blink]);
+                mine.draw_keyed(
+                    canvas,
+                    (x - 3, y - 3),
+                    &palette::MINE,
+                    palette::KEYLINE,
+                    area,
+                );
             } else {
-                Sprite::new(&PELLET[pulse]).draw(canvas, (x - 3, y - 3), &palette::PELLET, area);
+                let pellet = Sprite::new(&PELLET[pulse]);
+                pellet.draw_keyed(
+                    canvas,
+                    (x - 3, y - 3),
+                    &palette::PELLET,
+                    palette::KEYLINE,
+                    area,
+                );
             }
         }
         for pop in field.pops.iter().filter(|p| !p.full) {
@@ -1028,14 +1042,12 @@ impl Game {
         };
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
+        let sprite = Sprite::new(frames[frame]);
         if enemy.elite.is_some() {
-            // An elite stands out with a light outline.
-            let rim = [palette::ELITE[1]; 3];
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                Sprite::new(frames[frame]).draw(canvas, (at.0 + dx, at.1 + dy), &rim, area);
-            }
+            // An elite stands out with a light rim outside its keyline.
+            sprite.outline(canvas, at, palette::ELITE[1], Look::PLAIN, 2, area);
         }
-        Sprite::new(frames[frame]).draw(canvas, at, &colors, area);
+        sprite.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
         if enemy.spite {
             // A spite enemy's hot core pulses gold and scarlet on its
             // beat, inside its sprite (silhouette and hit box unchanged;
@@ -1183,7 +1195,15 @@ impl Game {
     fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Pickup, (cx, cy): (i32, i32)) {
         let (frames, colors) = item_art(item);
         let pulse = ((self.steps / 8) % 2) as usize;
-        centred(canvas, frames[pulse], (cx, cy), &colors, area);
+        let sprite = Sprite::new(frames[pulse]);
+        let (w, h) = sprite.size();
+        sprite.draw_keyed(
+            canvas,
+            (cx - w / 2, cy - h / 2),
+            &colors,
+            palette::KEYLINE,
+            area,
+        );
     }
 
     /// What the actives and the escort make: the lance's beam, the pulse's
@@ -1364,7 +1384,8 @@ impl Game {
         // top left).
         let shadow = [master::BLACK; 3];
         Sprite::new(rows).draw(canvas, (x - 8 + SHADOW.0, y - 8 + SHADOW.1), &shadow, area);
-        Sprite::new(rows).draw(canvas, (x - 8, y - 8), &palette::SHIP, area);
+        let at = (x - 8, y - 8);
+        Sprite::new(rows).draw_keyed(canvas, at, &palette::SHIP, palette::KEYLINE, area);
         // The flame burns gold while the ship is high enough for QUICK.
         let flame = ((self.steps / 3) % 2) as usize;
         let colors = if ship.y <= QUICK_LINE {

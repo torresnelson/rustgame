@@ -4713,3 +4713,55 @@ fn the_music_level_is_saved() {
     fresh.load(|_| None);
     assert_eq!(fresh.music_level, 3);
 }
+
+#[test]
+fn a_dart_over_a_hull_is_keylined() {
+    // A dart over the outpost's plates, in both layouts: every field
+    // pixel 1 px outside its art (up, down, left, right), and not inside
+    // another sprite, is the keyline.
+    for layout in [landscape(), portrait()] {
+        let mut game = over_hull(1);
+        game.field.bullets.clear();
+        game.field.drops.clear();
+        game.field.enemies.retain(|e| e.kind == Kind::Dart);
+        game.field.enemies.truncate(1);
+        let dart = game.field.enemies[0];
+        game.field.ship.y = 300.0;
+        game.field.ship.x = 20.0;
+        game.callout = None;
+        game.field.pops.clear();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let rect = dart.rect();
+        let at = layout.to_canvas((rect.x, rect.y));
+        let rows = &DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
+        let art = |x: i32, y: i32| {
+            let (c, r) = (x - at.0, y - at.1);
+            r >= 0
+                && c >= 0
+                && rows
+                    .get(r as usize)
+                    .is_some_and(|row| row.as_bytes().get(c as usize).is_some_and(|&b| b != b'.'))
+        };
+        let area = layout.field_rect();
+        let mut keyed = 0;
+        for y in at.1 - 1..=at.1 + rect.h as i32 {
+            for x in at.0 - 1..=at.0 + rect.w as i32 {
+                let near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .iter()
+                    .any(|&(dx, dy)| art(x + dx, y + dy));
+                if art(x, y) || !near || !contains(area, (x, y)) {
+                    continue;
+                }
+                assert_eq!(
+                    canvas.get(x, y),
+                    Some(palette::KEYLINE),
+                    "({x}, {y}) {:?}",
+                    layout.size
+                );
+                keyed += 1;
+            }
+        }
+        assert!(keyed > 20, "{keyed}");
+    }
+}
