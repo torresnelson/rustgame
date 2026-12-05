@@ -3936,18 +3936,23 @@ fn the_title_legend_turns_its_page() {
 #[test]
 fn every_legend_line_fits_in_both_layouts() {
     assert!(draw::chain_legend()[1].ends_with(&format!("X{}", skyfire_core::QUICK_MUL)));
+    let lines: Vec<String> = draw::chain_legend()
+        .into_iter()
+        .chain(draw::drops_legend().map(str::to_string))
+        .collect();
     for layout in [landscape(), portrait()] {
         let area = layout.field_rect();
-        let x = area.x + area.w / 2 - draw::LEGEND_INDENT;
-        for line in draw::chain_legend() {
-            assert!(line.len() <= 24, "{line}");
-            assert!(sandbox_ui::pixel::text::drawable(&line), "{line}");
-            let right = x + 22 + pixelfont::text_size(&line, 1).0;
+        let x = area.x + draw::LEGEND_X + draw::LEGEND_TEXT;
+        // At scale 2 since round four: 17 characters at most.
+        for line in &lines {
+            assert!(line.len() <= 17, "{line}");
+            assert!(sandbox_ui::pixel::text::drawable(line), "{line}");
+            let right = x + pixelfont::text_size(line, 2).0;
             assert!(right <= area.x + area.w - 2, "{line}: {right}");
         }
-        // Four lines fit above the field's foot.
-        assert!(draw::LEGEND_Y + 22 + 3 * 18 + 12 <= area.h);
     }
+    // Four lines end above the FULL button's top.
+    assert!(draw::LEGEND_Y + 22 + 2 * 18 + 6 + 7 <= FULL_BUTTON.1);
 }
 
 #[test]

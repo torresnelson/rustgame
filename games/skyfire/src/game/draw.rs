@@ -1937,7 +1937,8 @@ impl Game {
     }
 
     /// The ready screen: the logo, how to start, the best score and what
-    /// the items do, over the starfield with the fighter waiting.
+    /// the items do, over the starfield with the fighter waiting; every
+    /// line big and outlined, the sky behind it.
     fn draw_title(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let middle = area.x + area.w / 2;
@@ -1949,30 +1950,28 @@ impl Game {
             &palette::LOGO,
             area,
         );
-        centered(
-            canvas,
-            "DEEP SPACE STRIKE",
-            (middle, area.y + 78),
-            master::SKY,
-            1,
-        );
-        if (self.steps / 30) % 3 != 2 {
-            centered(
+        let say = |canvas: &mut Canvas, text: &str, y: i32, color: Rgb| {
+            outlined(
                 canvas,
-                "TAP OR PRESS SPACE",
-                (middle, area.y + 104),
-                WHITE,
-                1,
+                text,
+                (middle, area.y + y),
+                color,
+                master::BLACK,
+                2,
+                area,
             );
+        };
+        say(canvas, "DEEP SPACE STRIKE", 78, master::SKY);
+        if (self.steps / 30) % 3 != 2 {
+            say(canvas, "TAP OR PRESS SPACE", 100, WHITE);
         }
-        let best = format!("BEST {}", self.best);
-        centered(canvas, &best, (middle, area.y + 116), DIM, 1);
+        say(canvas, &format!("BEST {}", self.best), 120, DIM);
         // The medals: a pip each, gold once earned.
         let pips = MEDALS.len() as i32;
         let left = middle - (pips * MEDAL_PITCH - 3) / 2;
         for i in 0..pips {
             let earned = self.progress.medals & (1 << i) != 0;
-            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 126, 7, 5);
+            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 138, 7, 5);
             let (body, edge) = if earned {
                 (master::GOLD, master::CREAM)
             } else {
@@ -1987,14 +1986,13 @@ impl Game {
             draw_box(canvas, chip, None);
             let text = format!("< HEAT {} >", self.heat);
             let color = if self.heat > 0 { master::SALMON } else { WHITE };
-            centered(canvas, &text, center(chip), color, 1);
+            centered(canvas, &text, center(chip), color, 2);
         }
-        let x = middle - LEGEND_INDENT;
-        let y = area.y + LEGEND_Y;
+        let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
         if legend_page(self.steps) == 0 {
-            self.draw_drops_legend(canvas, area, (x, y));
+            self.draw_drops_legend(canvas, area, at);
         } else {
-            draw_chain_legend(canvas, area, (x, y));
+            draw_chain_legend(canvas, area, at);
         }
     }
 
@@ -2003,28 +2001,34 @@ impl Game {
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
-        label(canvas, "GOLD ONES DROP", (x + 22, y + 3), WHITE, 1);
-        y += 22;
-        for (item, text) in [
-            (Pickup::Spread, "WIDER SHOT"),
-            (Pickup::Shield, "TAKES A HIT"),
-            (Pickup::Bomb, "ONE MORE BOMB"),
-        ] {
-            let half = ITEM_SIZE as i32 / 2;
-            self.draw_item(canvas, area, item, (x + half, y + half));
-            label(canvas, text, (x + 22, y + 3), WHITE, 1);
-            y += 18;
+        for (i, text) in drops_legend().iter().enumerate() {
+            if i > 0 {
+                let item = [Pickup::Spread, Pickup::Shield, Pickup::Bomb][i - 1];
+                let half = ITEM_SIZE as i32 / 2;
+                self.draw_item(canvas, area, item, (x + half, y + half));
+            }
+            legend_line(canvas, text, (x, y), area);
+            y += if i == 0 { 22 } else { 18 };
         }
     }
+}
+
+/// A legend line after its icon (16 px wide at `at`), big and outlined.
+fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) {
+    let width = pixelfont::text_size(text, 2).0;
+    let at = (x + LEGEND_TEXT + width / 2, y + 6);
+    outlined(canvas, text, at, WHITE, master::BLACK, 2, area);
 }
 
 /// How to pick a route card, under the cards.
 pub const ROUTE_HELP: &str = "TAP OR FIRE";
 
 /// The title's legend shows its first line this far down the field,
-/// its icons this far left of the middle.
-pub const LEGEND_Y: i32 = 168;
-pub const LEGEND_INDENT: i32 = 56;
+/// its icons this far from the field's left and its text this far right
+/// of them.
+pub const LEGEND_Y: i32 = 176;
+pub const LEGEND_X: i32 = 8;
+pub const LEGEND_TEXT: i32 = 22;
 /// The legend turns its page every this many steps (4 s): drops and
 /// pickups, then the chain.
 pub const LEGEND_PAGE_STEPS: u64 = 240;
@@ -2034,13 +2038,24 @@ pub fn legend_page(steps: u64) -> usize {
     ((steps / LEGEND_PAGE_STEPS) % 2) as usize
 }
 
+/// The drops page's lines, each after its icon: a marked enemy, then
+/// the three pickups.
+pub fn drops_legend() -> [&'static str; 4] {
+    [
+        "GOLD ONES DROP",
+        "WIDER SHOT",
+        "TAKES A HIT",
+        "ONE MORE BOMB",
+    ]
+}
+
 /// The chain page's lines, each after its icon.
 pub fn chain_legend() -> [String; 4] {
     [
-        "KEEP KILLING: X2 X3 X5".to_string(),
-        format!("FLY ABOVE IT: QUICK X{QUICK_MUL}"),
-        "BELOW IT THE GAUGE BURNS".to_string(),
-        "RED SKY: DANGER UP".to_string(),
+        "CHAIN: X2 X3 X5".to_string(),
+        format!("HIGH: QUICK X{QUICK_MUL}"),
+        "LOW: GAUGE BURNS".to_string(),
+        "RED SKY: DANGER".to_string(),
     ]
 }
 
@@ -2051,7 +2066,10 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
         let mid = y + 6;
         match i {
             0 => {
-                for (k, color) in [master::GREEN, GOLD, master::RED].into_iter().enumerate() {
+                for (k, color) in [master::GREEN, GOLD, master::SCARLET]
+                    .into_iter()
+                    .enumerate()
+                {
                     fill(
                         canvas,
                         Rect::new(x + 6 * k as i32, mid - 1, 5, 3),
@@ -2078,7 +2096,7 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
                 dither(canvas, swatch, Dither::Half, palette::SKIES[3].edge, area);
             }
         }
-        label(canvas, text, (x + 22, y + 3), WHITE, 1);
+        legend_line(canvas, text, (x, y), area);
         y += if i == 0 { 22 } else { 18 };
     }
 }

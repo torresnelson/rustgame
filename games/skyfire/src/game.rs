@@ -322,7 +322,7 @@ pub struct Layout {
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
 /// field): a tap picks the next heat open.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (64, 136, 112, 24);
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 146, 132, 28);
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
 /// (so no best from before heat is lost), heat 1 adds `.h1` and so on.

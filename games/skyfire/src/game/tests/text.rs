@@ -319,3 +319,27 @@ fn every_medal_hint_fits() {
         assert!(medal.hint.len() <= 16, "{}", medal.hint);
     }
 }
+
+#[test]
+fn the_title_is_big_and_outlined() {
+    for name in ["ready", "ready-legend"] {
+        let game = screen(name);
+        for layout in [landscape(), portrait()] {
+            let field = layout.field_rect();
+            let log = said(&game, &layout);
+            let mut on_field = 0;
+            // (The foot status line may stay small.)
+            let read = log
+                .said
+                .iter()
+                .filter(|l| within(field, l.rect) && matches!(l.size, Size::Scale(_)));
+            for line in read {
+                on_field += 1;
+                assert!(line.size.scale() >= 2, "{name}: {line:?}");
+                let on_box = log.boxes.iter().any(|&b| within(b, line.rect));
+                assert!(line.outlined || on_box, "{name}: {line:?}");
+            }
+            assert!(on_field >= 6, "{name}: {on_field}");
+        }
+    }
+}
