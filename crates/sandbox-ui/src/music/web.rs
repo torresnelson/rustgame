@@ -1,6 +1,11 @@
 //! One looping `AudioBufferSourceNode` per stem, through a fade
 //! `GainNode` and the stem's `GainNode`, all of a player started at the
-//! same `when`.
+//! same `when`, into one music bus `GainNode`.
+//!
+//! The bus carries the music's volume: a change becomes a linear ramp on
+//! the audio clock over [`VOLUME_SECONDS`], from the value the bus has
+//! then ([`on_clock`] of the state's ramp), so it never steps; the stems'
+//! own gains (levels, ducking, the mute) are untouched by it.
 //!
 //! A pending tempo switch is scheduled on the `AudioContext` clock once
 //! its bar line is a fifth of a second away (`plan_switch`): the new
@@ -32,7 +37,9 @@ use web_sys::{
     AudioBuffer, AudioBufferSourceNode, AudioContext, AudioScheduledSourceNode, GainNode,
 };
 
-use super::{Music, Player, RELEASE_SECONDS, Ramp, TEMPO_FADE_SECONDS, plan_tempo, release};
+use super::{
+    Music, Player, RELEASE_SECONDS, Ramp, TEMPO_FADE_SECONDS, on_clock, plan_tempo, release,
+};
 use crate::audio::WEB_AUDIO_CONTEXT;
 
 /// Seconds for a gain node to follow a new value (a time constant).
@@ -79,6 +86,11 @@ type Retiring = Vec<(f64, Nodes)>;
 
 struct State {
     context: AudioContext,
+    /// The music bus: the volume.
+    bus: GainNode,
+    /// The state's volume ramp the bus last took (on the state's clock);
+    /// `None` until the first frame.
+    volume: Option<Ramp>,
     /// Per track, variant and stem.
     buffers: Vec<Vec<Vec<AudioBuffer>>>,
     sounding: Vec<Sounding>,
@@ -111,9 +123,15 @@ fn seconds(position: usize) -> f64 {
     position as f64 / f64::from(sfx::SAMPLE_RATE)
 }
 
-/// Nodes for `buffers` (source, fade, gain, destination), not started.
+/// The audio context and the music bus every stem plays into.
+struct Out<'a> {
+    context: &'a AudioContext,
+    bus: &'a GainNode,
+}
+
+/// Nodes for `buffers` (source, fade, gain, the bus), not started.
 fn make(
-    context: &AudioContext,
+    Out { context, bus }: &Out,
     buffers: &[AudioBuffer],
     looping: bool,
     gains: &[f32],
@@ -128,7 +146,7 @@ fn make(
         gain.gain().set_value(level);
         source.connect_with_audio_node(&fade)?;
         fade.connect_with_audio_node(&gain)?;
-        gain.connect_with_audio_node(&context.destination())?;
+        gain.connect_with_audio_node(bus)?;
         stems.push(Stem { source, fade, gain });
     }
     Ok(Nodes {
@@ -247,7 +265,7 @@ impl Sounding {
     /// Makes the nodes match `player` at clock time `now`.
     fn update(
         &mut self,
-        context: &AudioContext,
+        out: &Out,
         buffers: &[Vec<AudioBuffer>],
         (music, player): (&Music, &Player),
         now: f64,
@@ -264,7 +282,7 @@ impl Sounding {
         }
         let Some(mut playing) = self.nodes.take() else {
             self.end(now, retiring);
-            let mut nodes = make(context, &buffers[player.variant], looping, &gains)?;
+            let mut nodes = make(out, &buffers[player.variant], looping, &gains)?;
             if player.position() > 0 {
                 // Resumed mid-song: faded in, not cut in.
                 set_fade(&mut nodes, Ramp::new(now, RELEASE_SECONDS, 0.0, 1.0))?;
@@ -301,14 +319,14 @@ impl Sounding {
                 fade_to(&mut old, now, 0.0, fade);
                 let_go(old, now, retiring);
             }
-            let mut nodes = make(context, &buffers[player.variant], looping, &self.gains)?;
+            let mut nodes = make(out, &buffers[player.variant], looping, &self.gains)?;
             set_fade(&mut nodes, Ramp::new(now, fade, 0.0, 1.0))?;
             begin(&nodes, now, seconds(player.position()))?;
             self.nodes = Some(nodes);
             self.variant = player.variant;
         }
         if let Some((variant, switch)) = plan.schedule {
-            let mut nodes = make(context, &buffers[variant], looping, &self.gains)?;
+            let mut nodes = make(out, &buffers[variant], looping, &self.gains)?;
             let started = set_fade(&mut nodes, Ramp::new(switch.at, fade, 0.0, 1.0))
                 .and_then(|()| begin(&nodes, switch.at, switch.offset));
             if let Err(error) = started {
@@ -327,6 +345,24 @@ impl Sounding {
         }
         Ok(())
     }
+}
+
+/// The music bus at `volume`, into the speakers.
+fn bus(context: &AudioContext, volume: f32) -> Result<GainNode, JsValue> {
+    let bus = context.create_gain()?;
+    bus.gain().set_value(volume);
+    bus.connect_with_audio_node(&context.destination())?;
+    Ok(bus)
+}
+
+/// Sets the bus to follow `ramp` from its start (dropping what was
+/// scheduled from then on, so a ramp asked mid-ramp goes on from where
+/// the bus is).
+fn set_volume(bus: &GainNode, ramp: Ramp) {
+    let gain = bus.gain();
+    let _ = gain.cancel_scheduled_values(ramp.at);
+    let _ = gain.set_value_at_time(ramp.from, ramp.at);
+    let _ = gain.linear_ramp_to_value_at_time(ramp.to, ramp.end);
 }
 
 pub fn setup(_app: &mut App) {}
@@ -361,7 +397,16 @@ pub fn play(music: Option<ResMut<Music>>) {
             match buffers {
                 Ok(buffers) => {
                     let clock = context.current_time();
+                    let bus = match bus(&context, music.volume_target()) {
+                        Ok(bus) => bus,
+                        Err(error) => {
+                            warn!("could not make the music: {error:?}");
+                            return;
+                        }
+                    };
                     *state = Some(State {
+                        bus,
+                        volume: None,
                         context,
                         buffers,
                         sounding: Vec::new(),
@@ -393,6 +438,11 @@ pub fn play(music: Option<ResMut<Music>>) {
         // page), and so does the music, and a scheduled switch waits.
         music.advance((now - state.clock) as f32);
         state.clock = now;
+        let (ramp, clock) = music.volume_ramp();
+        if state.volume != Some(ramp) {
+            set_volume(&state.bus, on_clock(ramp, clock, now));
+            state.volume = Some(ramp);
+        }
         let retiring = &mut state.retiring;
         state.sounding.retain_mut(|sounding| {
             let keep = music.players().iter().any(|p| p.id == sounding.id);
@@ -412,9 +462,11 @@ pub fn play(music: Option<ResMut<Music>>) {
             let sounding = &mut state.sounding[index];
             let buffers = &state.buffers[player.track];
             let played = (&*music, player);
-            if let Err(error) =
-                sounding.update(&state.context, buffers, played, now, &mut state.retiring)
-            {
+            let out = Out {
+                context: &state.context,
+                bus: &state.bus,
+            };
+            if let Err(error) = sounding.update(&out, buffers, played, now, &mut state.retiring) {
                 warn!("could not play the music: {error:?}");
             }
         }

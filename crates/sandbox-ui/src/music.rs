@@ -7,7 +7,9 @@
 //! and at what level ([`Music::want`]), plays jingles ([`Music::jingle`]),
 //! ducks the music under loud effects ([`Music::duck`]), holds it while
 //! paused ([`Music::set_paused`]) and mutes it with the effects
-//! ([`Music::muted`]). [`music_plugin`] (added by
+//! ([`Music::muted`]). [`Music::volume`] sets the music's own level apart
+//! from the effects; a change ramps over [`VOLUME_SECONDS`] on both
+//! platforms, so stepping it never clicks. [`music_plugin`] (added by
 //! `sandbox_ui::audio::plugin`) runs it.
 //!
 //! A track may be rendered at several tempos ([`Track::tempos`]), each a
@@ -96,6 +98,10 @@ const SWITCH_MARGIN: f64 = 0.02;
 /// in a loop resumed mid-song.
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 pub(crate) const RELEASE_SECONDS: f64 = 0.01;
+/// Seconds a change of [`Music::volume`] takes to reach its new level,
+/// whatever its size: twice the 25 ms under which a step of gain is heard
+/// as a click, and still quicker than a tap's sound.
+pub const VOLUME_SECONDS: f32 = 0.05;
 /// Seconds of a frame [`music_plugin`] spends rendering [`Track::later`]
 /// variants: a quarter of a 60 fps frame, so rendering never makes a
 /// frame miss.
@@ -441,6 +447,80 @@ pub(crate) fn release(now: f64, fade: Ramp) -> Ramp {
     Ramp::new(now, RELEASE_SECONDS, fade.value(now), 0.0)
 }
 
+/// The ramp the music's volume follows once `target` is asked at clock
+/// time `now`, where it followed `ramp`: from where it is now to `target`
+/// over [`VOLUME_SECONDS`]. The same target keeps its ramp.
+pub(crate) fn volume_ramp(now: f64, ramp: Ramp, target: f32) -> Ramp {
+    if target == ramp.to {
+        return ramp;
+    }
+    Ramp::new(now, f64::from(VOLUME_SECONDS), ramp.value(now), target)
+}
+
+/// `ramp`, timed on a clock that reads `clock` now, moved to a clock that
+/// reads `now`, and starting no earlier than now (from the value it has
+/// then): what the browser schedules on its audio clock.
+#[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+pub(crate) fn on_clock(ramp: Ramp, clock: f64, now: f64) -> Ramp {
+    let shift = now - clock;
+    let at = ramp.at.max(clock);
+    Ramp {
+        at: at + shift,
+        end: ramp.end.max(at) + shift,
+        from: ramp.value(at),
+        to: ramp.to,
+    }
+}
+
+/// A gain ramped sample by sample: a new target is reached in a set
+/// number of samples, from where the gain is, whatever the distance. The
+/// desktop source runs the volume through it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) struct Glide {
+    value: f32,
+    target: f32,
+    step: f32,
+}
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+impl Glide {
+    /// Resting at `value`.
+    pub(crate) fn new(value: f32) -> Self {
+        Self {
+            value,
+            target: value,
+            step: 0.0,
+        }
+    }
+
+    /// Heads for `target` over `samples` samples from where it is; the
+    /// target it already heads for keeps its ramp.
+    pub(crate) fn aim(&mut self, target: f32, samples: usize) {
+        if target == self.target {
+            return;
+        }
+        self.target = target;
+        self.step = (target - self.value) / samples.max(1) as f32;
+    }
+
+    /// The gain for the next sample.
+    pub(crate) fn next(&mut self) -> f32 {
+        self.value = if (self.target - self.value).abs() <= self.step.abs() {
+            self.target
+        } else {
+            self.value + self.step
+        };
+        self.value
+    }
+}
+
+/// Samples of a [`VOLUME_SECONDS`] ramp.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn volume_samples() -> usize {
+    (VOLUME_SECONDS * sfx::SAMPLE_RATE as f32).round() as usize
+}
+
 /// What the browser does about a loop's tempo in one frame; see
 /// [`plan_tempo`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -669,7 +749,10 @@ pub struct Music {
     /// Silences the music (and holds the loop where it is); tie it to
     /// the game's sound switch with the effects.
     pub muted: bool,
-    /// The music's master volume, 0 to 1.
+    /// The music's own volume, 0 to 1, apart from the effects; a change
+    /// ramps over [`VOLUME_SECONDS`] (at once while nothing has sounded),
+    /// and holds through song changes and jingles. [`Music::muted`] still
+    /// silences everything.
     pub volume: f32,
     tracks: Vec<Shape>,
     /// The samples, per track, variant and stem, until the platform
@@ -689,6 +772,10 @@ pub struct Music {
     /// Seconds of ducking left.
     duck: f32,
     next_id: u64,
+    /// Seconds of the platform's audio clock advanced so far.
+    clock: f64,
+    /// The ramp the volume follows on that clock.
+    volume_ramp: Ramp,
 }
 
 impl Music {
@@ -769,6 +856,8 @@ impl Music {
             paused: false,
             duck: 0.0,
             next_id: 0,
+            clock: 0.0,
+            volume_ramp: Ramp::FULL,
         }
     }
 
@@ -1032,6 +1121,10 @@ impl Music {
     /// call it to follow the music without a platform.
     pub fn advance(&mut self, seconds: f32) {
         let seconds = seconds.max(0.0);
+        // Before anything has sounded a volume takes at once (a saved
+        // level at start-up does not fade in).
+        let silent = self.players.iter().all(Player::fresh);
+        self.clock += f64::from(seconds);
         if self.muted {
             // A muted jingle is not worth hearing later.
             for player in &mut self.players {
@@ -1092,6 +1185,36 @@ impl Music {
         for (player, sounding) in self.players.iter_mut().zip(sounding) {
             player.sounding = sounding;
         }
+        // A new volume ramps from now on the clock, as the platform hears
+        // it from now.
+        let target = self.volume_target();
+        self.volume_ramp = if silent {
+            Ramp::new(self.clock, 0.0, target, target)
+        } else {
+            volume_ramp(self.clock, self.volume_ramp, target)
+        };
+    }
+
+    /// [`Music::volume`], clamped to 0 to 1 (not a number is silence).
+    pub(crate) fn volume_target(&self) -> f32 {
+        if self.volume.is_nan() {
+            0.0
+        } else {
+            self.volume.clamp(0.0, 1.0)
+        }
+    }
+
+    /// The volume now, on its ramp: where a new desktop source starts.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn level(&self) -> f32 {
+        self.volume_ramp.value(self.clock)
+    }
+
+    /// The ramp the volume follows and the clock it is timed on (the time
+    /// of the last [`Music::advance`]), for the browser to schedule.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    pub(crate) fn volume_ramp(&self) -> (Ramp, f64) {
+        (self.volume_ramp, self.clock)
     }
 
     /// The platform's source for player `id` is `position` samples into
@@ -1128,10 +1251,12 @@ impl Music {
         player.gain > 0.0 || self.target(player) > 0.0
     }
 
-    /// Each stem's gain now, with the volume.
+    /// Each stem's gain now: its level, ducking, fades and the mute. The
+    /// volume is not in it: the platform ramps it on its own, after the
+    /// stems ([`Music::level`], [`Music::volume_ramp`]), so a step of it
+    /// never rides the stems' quicker smoothing.
     pub(crate) fn gains(&self, player: &Player) -> Vec<f32> {
-        let volume = self.volume.clamp(0.0, 1.0) * player.gain;
-        player.stems.iter().map(|g| g * volume).collect()
+        player.stems.iter().map(|g| g * player.gain).collect()
     }
 
     /// The samples per track, variant and stem, handed to the platform
