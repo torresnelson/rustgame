@@ -70,7 +70,7 @@ fn run(music: &mut Music, seconds: f32) {
     }
 }
 
-/// The loop player and its stem gains with the volume.
+/// The loop player and its stem gains (the volume is applied after them).
 fn the_loop(music: &Music) -> (u64, usize, Vec<f32>, bool) {
     let player = music
         .players()
@@ -192,12 +192,163 @@ fn the_default_has_no_songs_at_full_volume() {
     assert!(!music.muted && music.players().is_empty());
 }
 
+/// A game's music volume steps: 0, -6 and -12 dB (Skyfire's MUSIC 3, 2
+/// and 1; OFF is [`Music::muted`]).
+const LEVELS: [(f32, f32); 3] = [(1.0, 0.0), (0.5, -6.0), (0.25, -12.0)];
+
+/// Every change between two of [`LEVELS`], both ways.
+fn level_changes() -> Vec<(f32, f32)> {
+    let mut changes = Vec::new();
+    for (from, _) in LEVELS {
+        for (to, _) in LEVELS {
+            if from != to {
+                changes.push((from, to));
+            }
+        }
+    }
+    changes
+}
+
 #[test]
-fn the_volume_scales_every_stem() {
+fn the_levels_are_0_6_and_12_db_down() {
+    for (gain, db) in LEVELS {
+        let measured = 20.0 * gain.log10();
+        assert!((measured - db).abs() < 0.05, "{gain}: {measured} dB");
+    }
+}
+
+#[test]
+fn the_volume_is_applied_after_the_stems() {
+    // The stems keep their own gains; the platform applies the volume on
+    // its own ramp (it used to be multiplied into the stems, so a change
+    // stepped with them in a frame).
     let mut music = music();
     music.volume = 0.5;
     music.want(Some("stage"), 2);
-    assert!(close(&the_loop(&music).2, &[0.5, 0.5, 0.0]));
+    hand_over(&mut music);
+    assert!(close(&the_loop(&music).2, &[1.0, 1.0, 0.0]));
+    assert_eq!(music.level(), 0.5, "at once, before anything sounded");
+    music.volume = f32::NAN;
+    assert_eq!(music.volume_target(), 0.0, "not a number is silence");
+    music.volume = 3.0;
+    assert_eq!(music.volume_target(), 1.0, "clamped");
+}
+
+#[test]
+fn a_volume_change_ramps() {
+    // The state's ramp, which the browser schedules on its bus: from a
+    // level to any other, never a step, over at least 25 ms.
+    const MS: f32 = 0.001;
+    for (from, to) in level_changes() {
+        let mut music = music();
+        music.volume = from;
+        music.want(Some("stage"), 1);
+        hand_over(&mut music);
+        run(&mut music, 0.2);
+        assert_eq!(music.level(), from);
+        music.volume = to;
+        let most = (to - from).abs() * MS / VOLUME_SECONDS + 1e-5;
+        let (mut last, mut reached) = (from, None);
+        for ms in 1..=100 {
+            music.advance(MS);
+            let level = music.level();
+            let step = (level - last).abs();
+            assert!(step <= most, "{from} -> {to}: {step} in a ms at {ms}");
+            if reached.is_none() && (level - to).abs() < 1e-6 {
+                reached = Some(ms);
+            }
+            last = level;
+        }
+        let reached = reached.unwrap_or_else(|| panic!("{from} -> {to} never got there"));
+        assert!(
+            (25..=52).contains(&reached),
+            "{from} -> {to} in {reached} ms"
+        );
+    }
+}
+
+#[test]
+fn a_volume_asked_mid_ramp_goes_on_from_where_it_is() {
+    let ramp = volume_ramp(1.0, Ramp::FULL, 0.5);
+    assert_eq!(ramp, Ramp::new(1.0, f64::from(VOLUME_SECONDS), 1.0, 0.5));
+    let half = 1.0 + f64::from(VOLUME_SECONDS) / 2.0;
+    let again = volume_ramp(half, ramp, 0.25);
+    assert!((again.from - 0.75).abs() < 1e-6, "{again:?}");
+    assert_eq!((again.at, again.to), (half, 0.25));
+    assert_eq!(volume_ramp(half + 0.01, again, 0.25), again, "same target");
+}
+
+#[test]
+fn the_browser_schedules_the_volume_ramp_from_now() {
+    // The state's clock reads 2 s where the audio clock reads 7 s.
+    let seconds = f64::from(VOLUME_SECONDS);
+    let ramp = Ramp::new(2.0, seconds, 1.0, 0.5);
+    let on = on_clock(ramp, 2.0, 7.0);
+    assert_eq!(on, Ramp::new(7.0, seconds, 1.0, 0.5));
+    assert!(on.end - on.at >= 0.025, "at least 25 ms on the clock");
+    // Taken a frame late: the rest of it, from where it is.
+    let on = on_clock(ramp, 2.02, 7.02);
+    assert!((on.from - ramp.value(2.02)).abs() < 1e-6);
+    assert!((on.at - 7.02).abs() < 1e-9 && (on.end - 7.05).abs() < 1e-9);
+    assert_eq!(on.to, 0.5);
+    // Long over: held at its level.
+    let on = on_clock(ramp, 3.0, 8.0);
+    assert_eq!((on.from, on.to, on.at, on.end), (0.5, 0.5, 8.0, 8.0));
+}
+
+#[test]
+fn muting_silences_everything_at_any_volume() {
+    for (volume, _) in LEVELS {
+        let mut music = music();
+        music.volume = volume;
+        music.want(Some("stage"), 1);
+        hand_over(&mut music);
+        run(&mut music, 0.2);
+        music.muted = true;
+        music.jingle("clear");
+        run(&mut music, 0.05);
+        let (.., gains, running) = the_loop(&music);
+        assert!(!running && close(&gains, &[0.0, 0.0, 0.0]), "{volume}");
+        assert_eq!(music.jingle_playing(), None, "no jingle while muted");
+        assert_eq!(music.level(), volume, "the mute leaves the volume");
+        music.muted = false;
+        run(&mut music, 0.25);
+        let (.., gains, running) = the_loop(&music);
+        assert!(running && close(&gains, &[1.0, 0.0, 0.0]), "{volume}");
+        assert_eq!(music.level(), volume, "back at its volume");
+    }
+}
+
+#[test]
+fn the_volume_holds_through_song_changes_and_jingles() {
+    let mut music = music();
+    music.volume = 0.5;
+    music.want(Some("stage"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.2);
+    music.volume = 0.25;
+    run(&mut music, 0.1);
+    let steady = |music: &Music, when: &str| {
+        assert_eq!(music.level(), 0.25, "{when}");
+        assert_eq!(music.volume_ramp().0.to, 0.25, "{when}");
+    };
+    steady(&music, "settled");
+    music.jingle("clear");
+    for frame in 0..40 {
+        music.advance(FRAME);
+        steady(&music, "through the jingle");
+        if frame == 10 {
+            let jingle = music.players().iter().find(|p| p.role == Role::Jingle);
+            let jingle = jingle.expect("a jingle");
+            assert!(close(&music.gains(jingle), &[1.0]), "the stems at full");
+        }
+    }
+    music.want(Some("title"), 1);
+    for _ in 0..60 {
+        music.advance(FRAME);
+        steady(&music, "through the song change");
+    }
+    assert_eq!(music.playing(), Some(("title", 1)));
 }
 
 #[test]
@@ -1064,6 +1215,8 @@ mod desktop {
     use bevy::audio::Decodable;
 
     use super::super::platform::{Control, MusicDecoder, MusicSource, Tune, fade_samples};
+    use super::super::{Glide, volume_samples};
+    use super::{LEVELS, RATE, level_changes};
 
     /// A decoder of one stem per variant (samples, bar), playing
     /// `variant` from `start` with the gains already at 1 and `wanted` as
@@ -1091,6 +1244,66 @@ mod desktop {
 
     fn pull(decoder: &mut MusicDecoder, count: usize) -> Vec<f32> {
         decoder.take(count).collect()
+    }
+
+    #[test]
+    fn a_volume_change_ramps_on_the_source() {
+        // At least 25 ms (551 samples) to a new level, at most a volume
+        // ramp plus a read of the controls; never a step on the way.
+        let stem = 0.5;
+        let (mut decoder, control) = decoder(vec![(vec![stem; 40_000], 10_000)], (0, 0), 0);
+        assert!(pull(&mut decoder, 64).iter().all(|&s| s == stem));
+        let mut level = 1.0;
+        for (from, to) in [(1.0, 1.0)].into_iter().chain(level_changes()) {
+            if from != level {
+                control.set_volume(from);
+                pull(&mut decoder, 2 * volume_samples());
+            }
+            control.set_volume(to);
+            let out = pull(&mut decoder, 2 * volume_samples());
+            let at = |s: f32| (s - stem * to).abs() < 1e-5;
+            let first = out.iter().position(|&s| at(s)).expect("gets there");
+            if from != to {
+                let shortest = (0.025 * RATE) as usize;
+                assert!(
+                    (shortest..=volume_samples() + 32).contains(&first),
+                    "{from} -> {to} in {first} samples"
+                );
+            }
+            assert!(out[first..].iter().all(|&s| at(s)), "stays at {to}");
+            let most = stem * (to - from).abs() / volume_samples() as f32 + 1e-6;
+            let worst = out
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max);
+            assert!(worst <= most, "{from} -> {to}: a step of {worst}");
+            level = to;
+        }
+        assert_eq!(LEVELS.len(), 3);
+    }
+
+    #[test]
+    fn a_new_source_starts_at_the_states_level() {
+        // A new song or jingle comes in at the volume, not from full.
+        let tunes: Arc<[Tune]> = vec![Tune::new(vec![vec![0.5; 4_000]], 1_000)].into();
+        let control = Arc::new(Control::new(&[1.0], true, 0, 0));
+        control.set_volume(0.25);
+        let source = MusicSource::new(tunes, false, (0, 0), control).starting_at(0.25);
+        let mut decoder = source.decoder();
+        assert!(pull(&mut decoder, 2_000).iter().all(|&s| s == 0.125));
+    }
+
+    #[test]
+    fn a_glide_reaches_a_new_target_in_its_samples_from_where_it_is() {
+        let mut glide = Glide::new(1.0);
+        glide.aim(0.0, 4);
+        let steps: Vec<f32> = (0..2).map(|_| glide.next()).collect();
+        assert_eq!(steps, [0.75, 0.5]);
+        glide.aim(0.0, 100);
+        assert_eq!(glide.next(), 0.25, "the same target keeps its ramp");
+        glide.aim(1.0, 3);
+        assert_eq!(glide.next(), 0.5, "from where it is, over 3 samples");
+        assert_eq!((glide.next(), glide.next(), glide.next()), (0.75, 1.0, 1.0));
     }
 
     #[test]

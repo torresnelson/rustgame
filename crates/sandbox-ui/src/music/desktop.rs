@@ -12,6 +12,13 @@
 //! A source made at its song's first sample starts at its gains (the song
 //! starts at zero by itself, so its first downbeat keeps its attack); one
 //! that resumes mid-song ramps its gains up from zero.
+//!
+//! The music's volume is a target of its own: the source multiplies its
+//! mix by a [`Glide`] that reaches a new target in [`VOLUME_SECONDS`],
+//! sample by sample, starting from the level the state had when the
+//! source was made, so a new song or a jingle comes in at the volume.
+//!
+//! [`VOLUME_SECONDS`]: super::VOLUME_SECONDS
 use std::num::NonZero;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -21,7 +28,7 @@ use bevy::audio::{
 };
 use bevy::prelude::*;
 
-use super::{Music, TEMPO_FADE_SECONDS};
+use super::{Glide, Music, TEMPO_FADE_SECONDS, volume_samples};
 
 /// A variant's stems and its samples per bar, shared with the audio
 /// thread without copying. A variant still rendering ([`Track::later`])
@@ -91,6 +98,8 @@ pub(super) struct Control {
     tempo: AtomicU8,
     /// Where the source is: see [`place`].
     place: AtomicU64,
+    /// The music's volume to ramp to, as `f32` bits.
+    volume: AtomicU32,
 }
 
 /// Set in [`Control::place`] once the source has been pulled.
@@ -110,7 +119,13 @@ impl Control {
             running: AtomicBool::new(running),
             tempo: AtomicU8::new(index(wanted)),
             place: AtomicU64::new(place(false, variant, 0)),
+            volume: AtomicU32::new(1.0f32.to_bits()),
         }
+    }
+
+    /// The music's volume the source ramps to.
+    pub(super) fn set_volume(&self, volume: f32) {
+        self.volume.store(volume.to_bits(), Ordering::Relaxed);
     }
 
     pub(super) fn set(&self, gains: &[f32], running: bool, wanted: usize) {
@@ -154,6 +169,8 @@ pub struct MusicSource {
     start: usize,
     variant: usize,
     control: Arc<Control>,
+    /// The volume the source starts at, before ramping to the target.
+    volume: f32,
 }
 
 impl MusicSource {
@@ -169,7 +186,14 @@ impl MusicSource {
             start,
             variant,
             control,
+            volume: 1.0,
         }
+    }
+
+    /// Starts at `volume` (the state's level now) rather than full.
+    pub(super) fn starting_at(mut self, volume: f32) -> Self {
+        self.volume = volume;
+        self
     }
 }
 
@@ -196,6 +220,7 @@ impl Decodable for MusicSource {
             position: self.start,
             gains,
             targets,
+            volume: Glide::new(self.volume),
             tick: 0,
             fade: None,
         }
@@ -217,6 +242,8 @@ pub struct MusicDecoder {
     position: usize,
     gains: Vec<f32>,
     targets: Vec<f32>,
+    /// The music's volume, ramped.
+    volume: Glide,
     tick: u32,
     fade: Option<Fade>,
 }
@@ -283,8 +310,12 @@ impl Iterator for MusicDecoder {
             for (target, gain) in self.targets.iter_mut().zip(&control.gains) {
                 *target = f32::from_bits(gain.load(Ordering::Relaxed));
             }
+            let volume = f32::from_bits(control.volume.load(Ordering::Relaxed));
+            self.volume.aim(volume, volume_samples());
         }
         self.tick = (self.tick + 1) % READ_EVERY;
+        // Time passes for the volume even while held.
+        let volume = self.volume.next();
         if !control.running.load(Ordering::Relaxed) {
             // Held: silent, keeping the place (and any tempo switch).
             self.gains.iter_mut().for_each(|g| *g = 0.0);
@@ -308,7 +339,7 @@ impl Iterator for MusicDecoder {
         }
         self.position += 1;
         self.source.control.report(self.variant, self.position);
-        Some(sample)
+        Some(sample * volume)
     }
 }
 
@@ -393,20 +424,28 @@ pub fn play(
             commands.entity(entity).despawn();
         }
     }
+    let (volume, level) = (music.volume_target(), music.level());
     for player in music.players() {
         let gains = music.gains(player);
         let running = music.running(player);
         let wanted = player.pending_variant.unwrap_or(player.variant);
         match playing.iter().find(|(_, p)| p.id == player.id) {
-            Some((_, p)) => p.control.set(&gains, running, wanted),
+            Some((_, p)) => {
+                p.control.set(&gains, running, wanted);
+                p.control.set_volume(volume);
+            }
             None => {
                 let control = Arc::new(Control::new(&gains, running, player.variant, wanted));
-                let source = sources.add(MusicSource::new(
-                    tracks[player.track].clone(),
-                    music.looping(player.track),
-                    (player.variant, player.position()),
-                    control.clone(),
-                ));
+                control.set_volume(volume);
+                let source = sources.add(
+                    MusicSource::new(
+                        tracks[player.track].clone(),
+                        music.looping(player.track),
+                        (player.variant, player.position()),
+                        control.clone(),
+                    )
+                    .starting_at(level),
+                );
                 commands.spawn((
                     AudioPlayer(source),
                     PlaybackSettings::ONCE,

@@ -174,7 +174,129 @@ fn update_pointers(
 
 #[cfg(test)]
 mod tests {
+    use bevy::input::ButtonState;
+    use bevy::input::InputPlugin;
+    use bevy::input::mouse::MouseButtonInput;
+    use bevy::input::touch::{TouchInput, TouchPhase};
+    use bevy::time::TimePlugin;
+
     use super::*;
+    use crate::canvas::Canvas;
+
+    /// What a game's `Update` system saw of the pointers in the last frame.
+    #[derive(Resource, Default)]
+    struct Seen(Vec<(PointerId, (i32, i32))>);
+
+    fn see(pointers: Res<Pointers>, mut seen: ResMut<Seen>) {
+        seen.0 = pointers.down.iter().map(|p| (p.id, p.pos)).collect();
+    }
+
+    /// The input path of a game: bevy's input systems, the pointers, and a
+    /// game reading them in `Update`, as every game's `play` does.
+    fn app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, InputPlugin))
+            .add_message::<CursorMoved>()
+            .insert_resource(PixelCanvas {
+                canvas: Canvas::new(400, 350),
+                scanlines: false,
+            })
+            .init_resource::<Seen>()
+            .add_plugins(plugin)
+            .add_systems(Update, see);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.update();
+        (app, window)
+    }
+
+    fn touch(app: &mut App, window: Entity, phase: TouchPhase, at: Vec2) {
+        let (id, force) = (7, None);
+        let input = TouchInput {
+            phase,
+            position: at,
+            window,
+            force,
+            id,
+        };
+        app.world_mut().write_message(input);
+    }
+
+    /// `at` in the canvas pixels of the test window.
+    fn canvas(app: &mut App, at: Vec2) -> (i32, i32) {
+        let world = app.world_mut();
+        let size = world
+            .query::<&Window>()
+            .single(world)
+            .expect("a window")
+            .size();
+        window_to_canvas(at, size, (400, 350))
+    }
+
+    #[test]
+    fn a_drag_reaches_the_game_in_the_frame_it_moved() {
+        // Round 4 audit: an input that arrives before a frame is in the
+        // pointers that frame's `Update` reads (bevy's input systems, then
+        // `update_pointers`, both in `PreUpdate`), never a frame later.
+        let (mut app, window) = app();
+        let finger = PointerId::Touch(7);
+        let start = Vec2::new(600.0, 300.0);
+        touch(&mut app, window, TouchPhase::Started, start);
+        app.update();
+        let seen = app.world().resource::<Seen>().0.clone();
+        assert_eq!(seen, [(finger, canvas(&mut app, start))], "pressed");
+        for step in 1..=5 {
+            let at = start + Vec2::new(25.0 * step as f32, -10.0 * step as f32);
+            touch(&mut app, window, TouchPhase::Moved, at);
+            app.update();
+            let seen = app.world().resource::<Seen>().0.clone();
+            assert_eq!(seen, [(finger, canvas(&mut app, at))], "move {step}");
+        }
+        // Several moves in one frame: the game gets the latest.
+        let (a, b) = (Vec2::new(700.0, 200.0), Vec2::new(720.0, 180.0));
+        touch(&mut app, window, TouchPhase::Moved, a);
+        touch(&mut app, window, TouchPhase::Moved, b);
+        app.update();
+        let seen = app.world().resource::<Seen>().0.clone();
+        assert_eq!(seen, [(finger, canvas(&mut app, b))], "the latest move");
+    }
+
+    #[test]
+    fn a_mouse_drag_reaches_the_game_in_the_frame_it_moved() {
+        let (mut app, window) = app();
+        let mouse = |app: &mut App, state: ButtonState| {
+            let button = MouseButton::Left;
+            let input = MouseButtonInput {
+                button,
+                state,
+                window,
+            };
+            app.world_mut().write_message(input);
+        };
+        let cursor = |app: &mut App, position: Vec2| {
+            let delta = None;
+            let moved = CursorMoved {
+                window,
+                position,
+                delta,
+            };
+            app.world_mut().write_message(moved);
+        };
+        let start = Vec2::new(640.0, 360.0);
+        cursor(&mut app, start);
+        mouse(&mut app, ButtonState::Pressed);
+        app.update();
+        let seen = app.world().resource::<Seen>().0.clone();
+        let left = PointerId::MouseLeft;
+        assert_eq!(seen, [(left, canvas(&mut app, start))], "pressed");
+        let at = Vec2::new(700.0, 300.0);
+        cursor(&mut app, at);
+        app.update();
+        let seen = app.world().resource::<Seen>().0.clone();
+        assert_eq!(seen, [(left, canvas(&mut app, at))], "moved");
+    }
 
     #[test]
     fn window_to_canvas_undoes_the_letterbox() {
