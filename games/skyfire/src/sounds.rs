@@ -93,12 +93,16 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (660.0, 330.0), 0.14, (0.4, 0.0)),
             ]),
         ),
-        // A deep, long blast with a low growl under it.
+        // The biggest blast in the game: a bright crack, a pulse falling
+        // through the band a phone speaker plays, then the low growl for
+        // headphones. Round five: 1.5 dB over every other impact above
+        // 300 Hz (-19.8 dB before, mostly under 120 Hz).
         (
             "bomb",
             render(&[
-                note(Wave::Noise, (900.0, 120.0), 0.12, (0.45, 0.4)),
-                note(Wave::Noise, (300.0, 50.0), 0.45, (0.4, 0.0)),
+                note(Wave::Noise, (3200.0, 900.0), 0.09, (0.45, 0.43)),
+                note(PULSE, (560.0, 120.0), 0.2, (0.43, 0.4)),
+                note(Wave::Noise, (300.0, 50.0), 0.27, (0.4, 0.0)),
             ]),
         ),
         // A siren going up and down three times before a boss.
@@ -203,4 +207,35 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use sfx::{SAMPLE_RATE, band_rms, db, peak};
+
+    /// A sound's phone band (RMS above 300 Hz, what a phone speaker
+    /// plays), in dBFS.
+    fn phone(name: &str) -> f32 {
+        let sounds = super::sounds();
+        let (_, samples) = sounds.iter().find(|(n, _)| *n == name).unwrap();
+        db(band_rms(samples, 300.0))
+    }
+
+    #[test]
+    fn the_bomb_is_the_loudest_impact_on_a_phone() {
+        let bomb = phone("bomb");
+        assert!(bomb >= -14.0, "bomb phone band {bomb:.1} dB, under -14.0");
+        for other in ["explosion", "elitedown", "playerhit"] {
+            let level = phone(other);
+            assert!(
+                bomb >= level + 1.5,
+                "bomb {bomb:.1} dB, not 1.5 dB over {other} {level:.1} dB"
+            );
+        }
+        let sounds = super::sounds();
+        let (_, samples) = sounds.iter().find(|(n, _)| *n == "bomb").unwrap();
+        assert!(peak(samples) <= 0.45, "bomb peak {}", peak(samples));
+        let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
+        assert!(seconds <= 0.6, "bomb lasts {seconds} s");
+    }
 }
