@@ -66,6 +66,9 @@ pub struct RunStats {
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
     pub danger: Vec<(u32, u32, u32, u32)>,
+    /// At each boss: (run sector, lap, the table's danger, the shown
+    /// danger).
+    pub shown: Vec<(u32, u32, u32, u32)>,
     /// The step each lap started (lap 1 at 0) and the score then.
     pub lap_starts: Vec<u32>,
     pub lap_scores: Vec<u32>,
@@ -335,6 +338,8 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
                 if let Some(last) = stats.danger.last_mut() {
                     last.2 = field.difficulty();
                 }
+                let (d, shown) = (field.difficulty(), field.shown_danger());
+                stats.shown.push((run_sector(&field), field.lap, d, shown));
             }
             _ => {}
         }

@@ -688,7 +688,9 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
         let ups = sounds.iter().filter(|&&s| s == Sound::DangerUp).count() as u32;
         assert!(ups <= 1, "seed {seed} step {step}: {ups} danger-up sounds");
         // (A ship lost later in the same step may ease it back at once.)
-        if ups == 1 {
+        // A lap start that brings a new late level sounds it too.
+        let late_up = field.late_level() > before.late_level();
+        if ups == 1 && !late_up {
             assert!(
                 field.danger_peak > before.danger_peak.max(before.difficulty())
                     && (field.difficulty() == field.danger_peak || field.ease == EASE_STEPS),

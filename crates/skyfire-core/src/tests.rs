@@ -2869,7 +2869,7 @@ fn each_late_lap_brings_its_own_smaller_supply_down_to_the_floor() {
             given += u32::from(shield_drop_taken(&mut field));
         }
         assert_eq!(given, supply, "lap {lap}");
-        field.next_lap();
+        field.next_lap(0);
     }
 }
 
@@ -6808,4 +6808,91 @@ fn probe_metrics() {
         greedy_min / safe_min.max(1.0),
         greedy_win as f32 / safe_win.max(1) as f32
     );
+}
+
+// Round four: the shown danger counts the late laps.
+
+/// How hard lap `lap`'s late rules are, each as a number that grows
+/// with danger: revenge fire on, its top speed, the tide's elite chance,
+/// the tide's extra elites, the bigger waves, the scarcity of free
+/// shields, and the boss's fuse (as steps taken off it).
+fn late_rules(lap: u32) -> Vec<f32> {
+    let mut field = Field::new(1);
+    field.lap = lap;
+    field.start_stage(2);
+    let elites = field.elites_cap() - stages::elites_max(field.base());
+    let scarce = shield_supply(lap).map_or(0, |n| SHIELD_SUPPLY + 1 - n);
+    vec![
+        f32::from(u8::from(lap >= REVENGE_LAP)),
+        revenge_speed_max(lap),
+        tide_elite_chance(lap),
+        elites as f32,
+        late_extra(lap) as f32,
+        scarce as f32,
+        (BOSS_TIMEOUT - field.boss_timeout()) as f32,
+    ]
+}
+
+#[test]
+fn each_late_level_raises_a_late_rule() {
+    for lap in 2..=1 + LATE_LEVELS {
+        let (before, now) = (late_rules(lap - 1), late_rules(lap));
+        assert!(
+            before.iter().zip(&now).all(|(b, n)| n >= b),
+            "lap {lap}: {before:?} -> {now:?}"
+        );
+        assert_ne!(before, now, "lap {lap}: nothing rose");
+    }
+}
+
+#[test]
+fn no_late_rule_rises_after_the_last_late_level() {
+    let last = late_rules(1 + LATE_LEVELS);
+    for lap in 2 + LATE_LEVELS..=12 {
+        assert_eq!(late_rules(lap), last, "lap {lap}");
+    }
+}
+
+#[test]
+fn the_shown_danger_rises_each_lap_on_seed_18() {
+    // The critic's seed: a greedy run whose table danger sits at its cap
+    // from lap 2 on; the shown danger still climbs lap by lap.
+    let run = bots::bot_run_to(18, bots::Bot::Greedy, 24);
+    let late: Vec<_> = run.shown.iter().filter(|s| s.1 >= 2).collect();
+    assert!(run.sector >= 20, "{} {:?}", run.sector, run.shown);
+    assert!(late.iter().all(|s| s.2 == DANGER_MAX), "{late:?}");
+    for pair in run.shown.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        assert!(b.3 >= a.3 || b.1 == a.1, "falls between laps: {pair:?}");
+        if b.1 > a.1 {
+            assert!(b.3 > a.3, "rises at lap {}: {pair:?}", b.1);
+        }
+    }
+    for s in late {
+        assert_eq!(s.3, DANGER_MAX + s.1 - 1, "{s:?}");
+    }
+}
+
+#[test]
+fn the_danger_up_sounds_when_a_late_level_starts() {
+    for lap in 2..=9 {
+        let mut field = Field::new(18);
+        field.lap = lap - 1;
+        field.danger_peak = field.difficulty();
+        field.leg = Leg::Victory(1);
+        field.take_sounds();
+        assert_eq!(field.step(NOTHING), Event::LapStart);
+        assert_eq!(field.lap, lap);
+        let rose = lap <= 1 + LATE_LEVELS;
+        assert_eq!(
+            field.take_sounds().contains(&Sound::DangerUp),
+            rose,
+            "lap {lap}"
+        );
+        // The shown base on the route cards counts the late levels too.
+        assert_eq!(
+            field.shown_base_for(2, Node::Hard),
+            field.base_for(2, Node::Hard) + field.late_level()
+        );
+    }
 }

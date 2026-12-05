@@ -1456,7 +1456,8 @@ pub enum Sound {
     ChainBreak,
     /// The chain dropped a tier: its multiplier now (1 to 3).
     ChainDrop(u32),
-    /// The danger rose past its highest this sector.
+    /// The danger rose past its highest this sector, or a lap started a
+    /// new late level ([`Field::late_level`]).
     DangerUp,
     /// The boss got away.
     BossEscaped,
@@ -2341,7 +2342,7 @@ impl Field {
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
             Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
-            Leg::Victory(_) => return self.next_lap(),
+            Leg::Victory(_) => return self.next_lap(from),
         }
         Event::Nothing
     }
@@ -2464,9 +2465,14 @@ impl Field {
 
     /// The run goes on: the next lap's sector 1, on a route of its own
     /// (the same docks open), every base higher ([`LAP_BASE`]); the ship keeps
-    /// its items, scrap, ships, bombs and chain.
-    fn next_lap(&mut self) -> Event {
+    /// its items, scrap, ships, bombs and chain. A new late level sounds
+    /// the danger up.
+    fn next_lap(&mut self, from: usize) -> Event {
+        let late = self.late_level();
         self.lap += 1;
+        if self.late_level() > late {
+            self.sound(Sound::DangerUp, from);
+        }
         self.free_shields = 0;
         self.route = Route::with(self.course_seed(), self.unlocks);
         self.node = Node::Normal;
