@@ -135,6 +135,53 @@ fn a_drag_target_pulls_the_ship_at_drag_speed_and_keys_win() {
     assert_eq!(field.ship.x, x + SHIP_SPEED);
 }
 
+/// Steps a drag takes to bring the ship `dx` px across from its start.
+fn drag_steps(dx: f32) -> u32 {
+    let mut field = empty();
+    let goal = (SHIP_START.0 + dx, SHIP_START.1);
+    let held = Held {
+        target: Some(goal),
+        ..NOTHING
+    };
+    (1..=100)
+        .find(|_| {
+            field.step(held);
+            field.ship.pos() == goal
+        })
+        .unwrap_or(u32::MAX)
+}
+
+#[test]
+fn a_fast_drag_lands_in_six_steps() {
+    // A quick 40 px dodge in a tenth of a second, a 120 px flick in
+    // under a third.
+    assert!(drag_steps(-40.0) <= 6, "{}", drag_steps(-40.0));
+    assert!(drag_steps(110.0) <= 18, "{}", drag_steps(110.0));
+    assert!(drag_steps(-112.0) <= 18, "{}", drag_steps(-112.0));
+    let mut field = empty();
+    field.ship.x = SHIP_LEFT;
+    let goal = (SHIP_LEFT + 120.0, SHIP_START.1);
+    let held = Held {
+        target: Some(goal),
+        ..NOTHING
+    };
+    run(&mut field, held, 18);
+    assert_eq!(field.ship.pos(), goal);
+}
+
+#[test]
+fn keys_still_move_at_ship_speed() {
+    let mut field = empty();
+    let (x, y) = field.ship.pos();
+    field.step(Held {
+        left: true,
+        up: true,
+        ..NOTHING
+    });
+    assert_eq!(field.ship.pos(), (x - SHIP_SPEED, y - SHIP_SPEED));
+    const { assert!(SHIP_SPEED < DRAG_SPEED) };
+}
+
 #[test]
 fn held_fire_shoots_ten_volleys_a_second_with_one_sound_each() {
     let mut field = empty();
@@ -587,9 +634,12 @@ fn per_part_motion_is_well_under_the_thinnest_contact() {
     assert!(shot < (items::SHOT_H_MIN + dart_h) / 2.0, "{shot}");
     assert!(sideways < (items::SHOT_W_MIN + dart_w) / 2.0, "{sideways}");
     assert!(ship < (SHIP_HIT + BULLET_R), "{ship}");
-    // The fastest ship the items make, with the smallest core.
+    // The fastest ship the items make, with the smallest core, into the
+    // fastest bullet (a late lap's revenge bullet).
     let fastest = (items::DRAG_MAX * 2f32.sqrt() + BULLET_SPEED_MAX) / part;
     assert!(fastest < items::HIT_MIN + BULLET_R, "{fastest}");
+    let late = (items::DRAG_MAX * 2f32.sqrt() + REVENGE_SPEED_LATE_MAX) / part;
+    assert!(late < items::HIT_MIN + BULLET_R, "{late}");
     const { assert!(items::SPEED_MAX <= items::DRAG_MAX) };
     // The smallest new kind, a hunter, at its fastest down and sideways;
     // it stays slower than a dart, its turn slower than the slowest ship
