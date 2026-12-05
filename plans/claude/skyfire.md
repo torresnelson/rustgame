@@ -146,7 +146,8 @@ name, ship, enemy, sound or stage layout from any commercial game.
   120 in 24: twice the keys, not 2.8 times.
 - Mode chip: the left half steps back, the right half forward, the
   half tapped lit for 6 steps; `CHIP_SLOP` (4, 6) takes near misses
-  without starting a run (51 and 49 CSS px tall sideways).
+  without starting a run (both chips 32 px tall, 44 with the slop: 51
+  CSS px sideways, 44.5 with the browser bars showing).
 - Game over: `MISSED BY n` (gold) for the gap to the best.
 - The title's planet starts under the legend (`TITLE_PLANET_START`),
   clear of every line; LEAVE stands on the beacon's side away from the

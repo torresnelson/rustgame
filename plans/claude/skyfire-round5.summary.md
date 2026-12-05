@@ -48,12 +48,29 @@ Answer Skyfire's round four critique in round five
 | R8 | normal pace unchanged but for the drag | met: `full_pace_is_unchanged` hash holds; random bot medians unchanged (855 and 3 355 steps) |
 | R9 | a drag lands 40 px in 8 steps and 120 px in 24 | met: 8 and 24 (was 6 and 18; keys 16 and 48) |
 | R10 | left half of the chip previous, right half next, title and game over | met, both layouts; the half tapped lights for 6 steps |
-| R11 | mode chip target at least 44 CSS px sideways, slop over no button | met: title 140 x 44 canvas px, 51 CSS px tall (was 37); game over 140 x 42, 49 CSS px (was 35); 67 and 64 upright; the slop overlaps no button or FULL and stays on the field |
+| R11 | mode chip target at least 44 CSS px sideways, slop over no button | met after the browser check: both targets 140 x 44 canvas px (the game over chip 30 -> 32 px tall), 51.1 CSS px tall at 844 x 390 (were 37 and 35 in round four), 44.5 at 844 x 340 with the bars showing, 67.0 upright; the slop overlaps no button or FULL and stays on the field |
 | R12 | bomb in the phone band at least -14.0 dB and 1.5 dB over the impacts | met: -13.0 dB (was -19.8), 2.5 to 3.4 dB over playerhit, elitedown and explosion |
 | R13 | `MISSED BY n` | met: `MISSED BY 86350` in gold under `BEST 498650` |
 | R14 | title planet covers no title text, both layouts, first 20 s | met: 0 overlaps every 10 steps over 1 200 steps, both legend pages, also clear of the logo, pips, chip, FULL and the waiting fighter |
 | R15 | LEAVE never over the ship | met: ship on a grid round the beacon (dx -40 to 40, y 236 to 310), both layouts, 0 overlaps; under the beacon at y 306 to 319 |
 | R16 | death to the next run and one tap off the chip | unchanged: a tap 1 px outside the slop starts, on both screens and in both layouts |
+
+Browser check (F): eead1c5 built for the web, headless Firefox driven
+with real touch events at 844 x 390, 844 x 340 (landscape, bars
+showing) and 390 x 844. The chip halves, the slop, a start 1 px
+outside the slop and `SHIELD EVERY SHIP` all passed. The CADET CLEAR
+page was not reached in the browser. Mode chip target heights, title /
+game over, in CSS px:
+
+| Viewport | Before the fix (F, eead1c5) | After (`SUMMARY_CHIP` 32 px tall) |
+|---|---|---|
+| 844 x 390 | 51.1 / 48.8 | 51.1 / 51.1 |
+| 844 x 340 | 44.5 / 42.5 (under 44) | 44.5 / 44.5 |
+| 390 x 844 | 67.0 / 64.0 | 67.0 / 67.0 |
+
+The after figures are arithmetic (44 canvas px times 1.161, 1.012 and
+1.523), pinned by `the_mode_chips_are_thumb_targets_sideways` at both
+landscape viewports; F has not re-run the browser on the fix.
 
 Bot rows (A's `probe_metrics`, medians; CADET with the lap 1 end):
 
@@ -96,8 +113,10 @@ with its medians unchanged.
   4. Phone speaker, MUSIC 3, boss in rage: is the bomb the biggest
      sound, and can the shot still be heard?
   5. Phone sideways at arm's length, a tally and a game over.
-- F's headless browser check of the chip and its slop in CSS px, the
-  game-tester pass on this branch and the game-critic re-critique.
+- The CADET CLEAR page in the browser, a browser re-run on the 32 px
+  game over chip (44.5 CSS px at 844 x 340 leaves 0.5 px of margin;
+  `CHIP_SLOP` 7 is the fallback), the game-tester pass on this branch
+  and the game-critic re-critique.
 - At the normal pace the safe bot gains more from drag 5 than the
   greedy one (risk pays 2.23 -> 1.56). Faster pod errands help it most.
   This needs the designer's view.
@@ -110,7 +129,8 @@ with its medians unchanged.
 - Branches: `skyfire-round5-bomb` (M, 8721498, merged separately),
   `skyfire-round5-screens` (B1, 5 commits), `skyfire-round5-core` (A,
   7), `skyfire-round5-cadet` (B2: B1 and A merged, 5 commits before this
-  record)
+  record, then the 32 px game over chip and doc fixes after the browser
+  check)
 - Checks on `skyfire-round5-cadet` (`checks.sh`): fmt, clippy, test,
   docs, clippy-wasm32 and build-wasm32 pass; 2218 tests passed, 0
   failed
