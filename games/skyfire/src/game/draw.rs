@@ -27,13 +27,8 @@ use crate::sprites::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{
-    Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, outlined, ring,
-};
-use sandbox_ui::widgets::{
-    BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
-    label_right, title,
-};
+use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
+use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy,
@@ -41,6 +36,173 @@ use skyfire_core::{
     PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
+
+/// Text the player reads to decide or to learn a result is drawn at
+/// scale 2 or more. Scale 1 is allowed only for these reasons (frame
+/// titles cut into box edges are `draw_box`'s own and never come here).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Small {
+    /// A name beside its value (a bar's name, the DANGER strip's name):
+    /// labels small, values big.
+    Label,
+    /// The keyboard help column (landscape).
+    KeyHelp,
+    /// Kill points rising over a blast: juice, not information.
+    Points,
+    /// The CARGO box beside the field (the pause box lists items big).
+    Cargo,
+    /// The NEW tag by a heat chip.
+    New,
+    /// The foot status line and button states: `PWR`, scrap, `SOUND OFF`,
+    /// `MUSIC 2`, an empty ACTIVE, a count of ships.
+    Status,
+    /// A value too long for its box at scale 2 (a seven-digit score in
+    /// the upright SCORE box, a four-digit chain in the CHAIN box).
+    Overflow,
+}
+
+/// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
+/// reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Scale(i32),
+    Small(Small),
+}
+
+impl From<i32> for Size {
+    fn from(scale: i32) -> Self {
+        Size::Scale(scale)
+    }
+}
+
+impl From<Small> for Size {
+    fn from(why: Small) -> Self {
+        Size::Small(why)
+    }
+}
+
+impl Size {
+    pub fn scale(self) -> i32 {
+        match self {
+            Size::Scale(scale) => scale,
+            Size::Small(_) => 1,
+        }
+    }
+}
+
+/// Scale 2 if `text` is at most `width` px wide there, else small for
+/// `why`.
+fn fit(text: &str, width: i32, why: Small) -> Size {
+    if pixelfont::text_size(text, 2).0 <= width {
+        Size::Scale(2)
+    } else {
+        Size::Small(why)
+    }
+}
+
+/// Notes a line of text for the tests.
+fn said(text: &str, size: Size, color: Rgb, outlined: bool, rect: Rect) {
+    #[cfg(test)]
+    log::with(|log| {
+        log.said.push(log::Said {
+            text: text.to_string(),
+            size,
+            color,
+            outlined,
+            rect,
+        })
+    });
+    #[cfg(not(test))]
+    let _ = (text, size, color, outlined, rect);
+}
+
+/// Notes a banner band for the tests.
+fn band_said(band: Rect) {
+    #[cfg(test)]
+    log::with(|log| log.bands.push(band));
+    #[cfg(not(test))]
+    let _ = band;
+}
+
+/// `widgets::draw_box`, noted.
+fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
+    widgets::draw_box(canvas, rect, name);
+    #[cfg(test)]
+    log::with(|log| log.boxes.push(rect));
+}
+
+/// Text from its top left (`widgets::label`), noted.
+fn label(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::label(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text from its top right (`widgets::label_right`), noted.
+fn label_right(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::label_right(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text centred on `at` (`widgets::centered`), noted.
+fn centered(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::centered(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text with a shadow centred on `at` (`widgets::title`), noted.
+fn title(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::title(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text outlined in `outline` centred on `at`, clipped to `area`
+/// (`pixel::outlined`), noted.
+fn outlined(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    outline: Rgb,
+    size: impl Into<Size>,
+    area: Rect,
+) -> Rect {
+    let size = size.into();
+    let rect = sandbox_ui::pixel::outlined(canvas, text, at, color, outline, size.scale(), area);
+    said(text, size, color, true, rect);
+    rect
+}
 
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
@@ -93,7 +255,7 @@ fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
-        _ => master::RED,
+        _ => master::SCARLET,
     }
 }
 
@@ -118,7 +280,7 @@ pub fn tier_color(mul: u32, steps: u64) -> Rgb {
         2 => master::GREEN,
         3 => GOLD,
         _ if (steps / TOP_TIER_FLASH).is_multiple_of(2) => WHITE,
-        _ => RED,
+        _ => master::SCARLET,
     }
 }
 
@@ -372,11 +534,7 @@ impl Game {
             };
             // A score too wide for a narrow box drops to the small font;
             // past the best it turns gold.
-            let scale = if pixelfont::text_size(&value, 2).0 > rect.w - 8 {
-                1
-            } else {
-                2
-            };
+            let scale = fit(&value, rect.w - 8, Small::Overflow);
             let passed = self.new_best && self.old_best > 0;
             let color = if passed && matches!(name, "SCORE" | "BEST") {
                 GOLD
@@ -390,7 +548,7 @@ impl Game {
             _ => {
                 for (i, line) in layout.help.iter().enumerate() {
                     let (x, y) = layout.help_pos;
-                    label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
+                    label(canvas, line, (x, y + i as i32 * 14), DIM, Small::KeyHelp);
                 }
             }
         }
@@ -415,7 +573,7 @@ impl Game {
         draw_box(canvas, rect, Some("CARGO"));
         if self.field.items.is_empty() {
             let (x, y) = center(rect);
-            centered(canvas, "EMPTY", (x, y), DIM, 1);
+            centered(canvas, "EMPTY", (x, y), DIM, Small::Cargo);
             return;
         }
         let columns = ((rect.w - 12) / ICON_PITCH) as usize;
@@ -468,12 +626,8 @@ impl Game {
             // The links right of it: small only when four digits would
             // run into the frame.
             let right = rect.x + rect.w - 5;
-            let scale = if pixelfont::text_size(&links, 2).0 <= right - (at.0 + w + 4) {
-                2
-            } else {
-                1
-            };
-            let top = if scale == 2 { y - 8 } else { y - 4 };
+            let scale = fit(&links, right - (at.0 + w + 4), Small::Overflow);
+            let top = if scale.scale() == 2 { y - 8 } else { y - 4 };
             label_right(canvas, &links, (right, top), DIM, scale);
             Rect::new(rect.x + 6, rect.y + rect.h - 10, rect.w - 12, 3)
         };
@@ -493,7 +647,7 @@ impl Game {
         let flash = self.danger_flash;
         let color = match flash {
             f if f > DANGER_FLASH - DANGER_WHITE => WHITE,
-            f if f > 0 => RED,
+            f if f > 0 => master::SCARLET,
             _ => danger_color(d),
         };
         let level = d.to_string();
@@ -501,7 +655,13 @@ impl Game {
         let cells = if rect.h < 30 {
             draw_box(canvas, rect, None);
             let middle = rect.y + rect.h / 2;
-            label(canvas, "DANGER", (rect.x + 5, middle - 3), WHITE, 1);
+            label(
+                canvas,
+                "DANGER",
+                (rect.x + 5, middle - 3),
+                WHITE,
+                Small::Label,
+            );
             label(canvas, &level, (rect.x + 44, middle - 7), color, 2);
             (rect.x + 72, middle - 2, 5)
         } else {
@@ -537,11 +697,19 @@ impl Game {
                     (x, y - 9),
                     master::SKY,
                     master::BLACK,
-                    1,
+                    Small::Points,
                     area,
                 );
                 let text = format!("+{FULL_STOCK_POINTS}");
-                outlined(canvas, &text, (x, y), GOLD, master::BLACK, 1, area);
+                outlined(
+                    canvas,
+                    &text,
+                    (x, y),
+                    GOLD,
+                    master::BLACK,
+                    Small::Points,
+                    area,
+                );
                 continue;
             }
             let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
@@ -553,7 +721,15 @@ impl Game {
             let y = y - 12 - (POINTS_RISE * age / POP_STEPS) as i32;
             let color = if pop.mul >= 2 { GOLD } else { WHITE };
             let text = pop.points.to_string();
-            outlined(canvas, &text, (x, y), color, master::BLACK, 1, area);
+            outlined(
+                canvas,
+                &text,
+                (x, y),
+                color,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
             if pop.quick {
                 outlined(
                     canvas,
@@ -561,7 +737,7 @@ impl Game {
                     (x, y - 9),
                     master::LIME,
                     master::BLACK,
-                    1,
+                    Small::Points,
                     area,
                 );
             }
@@ -581,7 +757,13 @@ impl Game {
             }
         } else {
             Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
-            label(canvas, &format!("X{lives}"), (x - 4, y - 1), WHITE, 1);
+            label(
+                canvas,
+                &format!("X{lives}"),
+                (x - 4, y - 1),
+                WHITE,
+                Small::Status,
+            );
         }
     }
 
@@ -621,7 +803,7 @@ impl Game {
         let field = &self.field;
         let (Some(item), Some(full)) = (field.active, field.full_charge()) else {
             centered(canvas, button.label, (x, y - 9), DIM, 2);
-            centered(canvas, "EMPTY", (x, y + 8), DIM, 1);
+            centered(canvas, "EMPTY", (x, y + 8), DIM, Small::Status);
             return;
         };
         let ready = field.charge >= full;
@@ -1043,7 +1225,11 @@ impl Game {
         draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
         let field = &self.field;
         if pod.price > 0 {
-            let color = if field.scrap >= pod.price { GOLD } else { RED };
+            let color = if field.scrap >= pod.price {
+                GOLD
+            } else {
+                master::SCARLET
+            };
             centered(canvas, &pod.price.to_string(), (x, y + 14), color, 1);
         }
         let resting = field.pedestals.iter().all(Pedestal::stopped);
@@ -1110,7 +1296,10 @@ impl Game {
         let (color, y) = if callout.up {
             (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
         } else {
-            (RED, y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32)
+            (
+                master::SCARLET,
+                y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32,
+            )
         };
         let text = format!("X{}", callout.mul);
         outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
@@ -1189,7 +1378,7 @@ impl Game {
         (part, whole): (u32, u32),
         colors: (Rgb, Rgb),
     ) {
-        label(canvas, name, (area.x + 6, area.y + 4), WHITE, 1);
+        label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
         // The bar starts at x 56, or after a longer name (CARRIER II).
         let (name_w, _) = pixelfont::text_size(name, 1);
         let left = (6 + name_w + 3).max(56);
@@ -1225,7 +1414,7 @@ impl Game {
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
         let bottom = area.y + area.h - 10;
-        label(canvas, "PWR", (area.x + 4, bottom), WHITE, 1);
+        label(canvas, "PWR", (area.x + 4, bottom), WHITE, Small::Status);
         for level in 0..MAX_LEVEL {
             let lit = level < self.field.ship.level;
             let pip = Rect::new(area.x + 24 + level as i32 * 7, bottom, 5, 7);
@@ -1251,7 +1440,13 @@ impl Game {
             let at = (area.x + 62 + shift, bottom);
             Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
             let scrap = self.field.scrap.to_string();
-            label(canvas, &scrap, (area.x + 70 + shift, bottom), WHITE, 1);
+            label(
+                canvas,
+                &scrap,
+                (area.x + 70 + shift, bottom),
+                WHITE,
+                Small::Status,
+            );
             let items = &self.field.items;
             let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
             for (i, &item) in latest.iter().enumerate() {
@@ -1268,7 +1463,13 @@ impl Game {
             Some("SOUND OFF".to_string())
         };
         if let Some(note) = note {
-            label(canvas, &note, (area.x + area.w - 58, bottom), DIM, 1);
+            label(
+                canvas,
+                &note,
+                (area.x + area.w - 58, bottom),
+                DIM,
+                Small::Status,
+            );
         }
     }
 
@@ -1384,7 +1585,7 @@ impl Game {
             let (text, color) = if pace >= 0 {
                 (format!("+{pace}"), GREEN)
             } else {
-                (pace.to_string(), RED)
+                (pace.to_string(), master::SCARLET)
             };
             lines.push(("PACE".to_string(), text, color));
         }
@@ -1481,7 +1682,7 @@ impl Game {
             centered(canvas, &text, center(chip), color, 1);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
-                label(canvas, "NEW", at, GREEN, 1);
+                label(canvas, "NEW", at, GREEN, Small::New);
             }
         }
         if (self.steps / 30) % 3 != 2 {
@@ -1564,6 +1765,7 @@ impl Game {
             .find(|i| i.info().name == text);
         let height = if sector || item.is_some() { 36 } else { 26 };
         let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
+        band_said(band);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
@@ -1639,11 +1841,7 @@ impl Game {
             let icon = Sprite::new(node_icon(node));
             icon.draw_as(canvas, (x - 16, rect.y + 14), &colors, look, area);
             let name = node.name();
-            let scale = if pixelfont::text_size(name, 2).0 <= rect.w - 12 {
-                2
-            } else {
-                1
-            };
+            let scale = fit(name, rect.w - 12, Small::Overflow);
             centered(canvas, name, (x, rect.y + 64), bright, scale);
             centered(canvas, node_hint(node), (x, rect.y + 84), plain, 1);
             if node.fights() {
@@ -1907,4 +2105,51 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         all.push(("enemy", enemy_art(kind).0));
     }
     all
+}
+
+/// What a draw said, for the tests: every line of text and the boxes
+/// it was said on ([`log::record`]).
+#[cfg(test)]
+pub mod log {
+    use super::{Rect, Rgb, Size};
+    use std::cell::RefCell;
+
+    /// A line of text as drawn.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Said {
+        pub text: String,
+        pub size: Size,
+        pub color: Rgb,
+        /// Drawn with a black outline (over the field).
+        pub outlined: bool,
+        pub rect: Rect,
+    }
+
+    /// Everything a draw said, and the boxes (black inside) and banner
+    /// bands it said it on.
+    #[derive(Clone, Debug, Default)]
+    pub struct Log {
+        pub said: Vec<Said>,
+        pub boxes: Vec<Rect>,
+        pub bands: Vec<Rect>,
+    }
+
+    thread_local! {
+        static LOG: RefCell<Option<Log>> = const { RefCell::new(None) };
+    }
+
+    /// What `draw` says while it runs.
+    pub fn record(draw: impl FnOnce()) -> Log {
+        LOG.with(|log| *log.borrow_mut() = Some(Log::default()));
+        draw();
+        LOG.with(|log| log.borrow_mut().take()).unwrap_or_default()
+    }
+
+    pub(super) fn with(add: impl FnOnce(&mut Log)) {
+        LOG.with(|log| {
+            if let Some(log) = log.borrow_mut().as_mut() {
+                add(log);
+            }
+        });
+    }
 }

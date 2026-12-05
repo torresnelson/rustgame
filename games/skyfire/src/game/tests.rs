@@ -2063,7 +2063,8 @@ fn a_shop_price_is_red_while_the_scrap_is_short() {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
             let (x, y) = layout.to_canvas((pod.x, pod.y));
-            let red = sandbox_ui::widgets::RED;
+            // Scarlet: red text is under 4.5:1 on black.
+            let red = sandbox_ui::pixel::palette::SCARLET;
             (x - 10..x + 10)
                 .flat_map(|cx| (y + 10..y + 19).map(move |cy| (cx, cy)))
                 .filter(|&(cx, cy)| canvas.get(cx, cy) == Some(red))
@@ -2190,8 +2191,8 @@ fn a_danger_rise_flashes_the_meter_white_then_red() {
     };
     let calm = colors(&game);
     assert!(
-        calm.contains(&sandbox_ui::pixel::palette::RED),
-        "level 7 reads red"
+        calm.contains(&sandbox_ui::pixel::palette::SCARLET),
+        "level 7 reads scarlet (red text is under 4.5:1 on black)"
     );
     game.juice(&[Sound::DangerUp]);
     assert!(colors(&game).contains(&master_white()), "white first");
@@ -2899,6 +2900,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 }
 
 mod qa;
+mod text;
 
 // Music cues.
 
@@ -4204,9 +4206,10 @@ fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
 
 #[test]
 fn the_hud_shows_x5_in_the_top_tiers_colour() {
-    // At the top tier the multiplier reads X5, flashing white and red:
-    // on a red beat, the box's red pixels are exactly the X5 glyphs.
-    let red = sandbox_ui::pixel::palette::RED;
+    // At the top tier the multiplier reads X5, flashing white and
+    // scarlet (red text is under 4.5:1 on black): on a scarlet beat, the
+    // box's scarlet pixels are exactly the X5 glyphs.
+    let red = sandbox_ui::pixel::palette::SCARLET;
     let reds = |canvas: &Canvas, rect: Rect| {
         let mut n = 0;
         for y in rect.y..rect.y + rect.h {
