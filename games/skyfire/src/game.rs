@@ -343,6 +343,11 @@ pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
 /// title chip is 44 px tall, 51 CSS px on a phone held sideways.
 pub const CHIP_SLOP: (i32, i32) = (4, 6);
 
+/// The half of the mode chip tapped lights in this colour for this many
+/// steps, so the thumb sees which way it stepped.
+pub const CHIP_FLASH: Rgb = sandbox_ui::pixel::palette::NAVY;
+pub const CHIP_FLASH_STEPS: u64 = 6;
+
 /// The area of the mode chip drawn at `chip` that takes taps: the chip
 /// and its slop.
 pub fn chip_target(chip: Rect) -> Rect {
@@ -620,6 +625,9 @@ pub struct Game {
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
+    /// The mode chip's half last tapped (`true` the left) and the step
+    /// it was tapped on, for its flash.
+    chip_tap: Option<(bool, u64)>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -682,6 +690,7 @@ impl Game {
             heat: 0,
             cadet: false,
             short_runs: 0,
+            chip_tap: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -1365,7 +1374,9 @@ impl Game {
                 if self.heat_offered() && full_hit(self.heat_target_at(layout), pos) {
                     // The left half steps back, the right half on.
                     let (middle, _) = center(self.heat_chip_at(layout));
-                    self.next_heat(if pos.0 < middle { -1 } else { 1 });
+                    let left = pos.0 < middle;
+                    self.next_heat(if left { -1 } else { 1 });
+                    self.chip_tap = Some((left, self.steps));
                     return self.outcome();
                 }
                 match button_at(&layout.buttons, pos) {

@@ -5168,3 +5168,31 @@ fn the_chip_slop_covers_no_button() {
         }
     }
 }
+
+#[test]
+fn the_half_tapped_flashes_for_a_moment() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            for left in [true, false] {
+                let mut game = chip_up(over);
+                let chip = game.heat_chip_at(&layout);
+                let (mx, my) = center(chip);
+                let (near, far) = ((chip.x + 5, my), (chip.x + chip.w - 6, my));
+                let (tapped, other) = if left { (near, far) } else { (far, near) };
+                let lit = |game: &Game, at: (i32, i32)| {
+                    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                    game.draw(&mut canvas, &layout);
+                    canvas.get(at.0, at.1) == Some(CHIP_FLASH)
+                };
+                assert!(!lit(&game, tapped));
+                tap_chip(&mut game, &layout, (if left { mx - 1 } else { mx }, my));
+                for _ in 0..CHIP_FLASH_STEPS {
+                    assert!(lit(&game, tapped), "{over} {left}");
+                    assert!(!lit(&game, other), "{over} {left}");
+                    game.step(NOTHING);
+                }
+                assert!(!lit(&game, tapped), "{over} {left}: over after the flash");
+            }
+        }
+    }
+}

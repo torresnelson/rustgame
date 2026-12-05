@@ -1744,10 +1744,7 @@ impl Game {
         }
         if self.heat_offered() {
             let chip = self.summary_chip(area);
-            draw_box(canvas, chip, None);
-            let text = self.mode_label();
-            let color = self.mode_color();
-            centered(canvas, &text, center(chip), color, 2);
+            self.draw_mode_chip(canvas, chip);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
                 label(canvas, "NEW", at, GREEN, Small::New);
@@ -1763,6 +1760,26 @@ impl Game {
             let lit = i as usize == page;
             canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
         }
+    }
+
+    /// The mode chip at `chip`: the mode picked, and the half just
+    /// tapped lit for `CHIP_FLASH_STEPS`.
+    fn draw_mode_chip(&self, canvas: &mut Canvas, chip: Rect) {
+        draw_box(canvas, chip, None);
+        if let Some((left, at)) = self.chip_tap
+            && self.steps < at + CHIP_FLASH_STEPS
+        {
+            // Inside the frame's two lines.
+            let half = chip.w / 2 - 3;
+            let x = if left {
+                chip.x + 3
+            } else {
+                chip.x + chip.w / 2
+            };
+            canvas.fill_rect(Rect::new(x, chip.y + 3, half, chip.h - 6), CHIP_FLASH);
+        }
+        let text = self.mode_label();
+        centered(canvas, &text, center(chip), self.mode_color(), 2);
     }
 
     /// The scale 2 lines of game over page `page`. Page 0: the best (or
@@ -2072,12 +2089,8 @@ impl Game {
             canvas.fill_rect(Rect::new(pip.x, pip.y, pip.w, 1), edge);
         }
         if self.heat_offered() {
-            // The heat to fly at: a chip to tap, or left and right.
-            let chip = heat_chip(layout);
-            draw_box(canvas, chip, None);
-            let text = self.mode_label();
-            let color = self.mode_color();
-            centered(canvas, &text, center(chip), color, 2);
+            // The mode to fly at: a chip to tap, or left and right.
+            self.draw_mode_chip(canvas, heat_chip(layout));
         }
         let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
         if legend_page(self.steps) == 0 {
