@@ -475,6 +475,8 @@ fn the_bass_is_deep() {
 
 #[test]
 fn the_music_reaches_a_phone_speaker() {
+    // The round three floors, moved down by the bus trim (round four):
+    // the shares are relative and do not move.
     for v in loops() {
         let (band, share) = (phone(&v.samples), phone_share(&v.samples));
         let (least, least_share) = match (v.family, v.step) {
@@ -485,6 +487,7 @@ fn the_music_reaches_a_phone_speaker() {
             ("boss", _) => (-27.0, -10.0),
             _ => (-28.0, -6.0),
         };
+        let least = least + MUSIC_TRIM_DB;
         assert!(band >= least, "{}: phone band {band:.1} dBFS", v.name());
         assert!(
             share >= least_share,
@@ -494,7 +497,7 @@ fn the_music_reaches_a_phone_speaker() {
         // Even the breakdown is heard.
         let quiet = quietest_phone(&v.samples);
         assert!(
-            quiet >= -40.0,
+            quiet >= -40.0 + MUSIC_TRIM_DB,
             "{}: quietest phone window {quiet:.1} dBFS",
             v.name()
         );
@@ -573,9 +576,10 @@ fn the_loudness_climbs_and_breathes() {
 fn every_variant_peaks_near_its_level() {
     for v in loops() {
         let level = peak(&v.samples);
+        // Round three's window, moved down by the bus trim.
         let least = if v.family == "title" { 0.20 } else { 0.28 };
         assert!(
-            (least..=PEAK).contains(&level),
+            (least * trim()..=PEAK * trim()).contains(&level),
             "{}: peak {level:.3}",
             v.name()
         );
@@ -720,6 +724,54 @@ fn the_hook_sits_under_800_hz() {
                     assert!(hz < 800.0, "{}: {note} + {offset}", v.name());
                 }
             }
+        }
+    }
+}
+
+/// A game effect's samples, by its name in `sounds()`.
+fn effect(name: &str) -> Vec<f32> {
+    crate::sounds::sounds()
+        .into_iter()
+        .find(|&(n, _)| n == name)
+        .map(|(_, samples)| samples)
+        .unwrap_or_else(|| panic!("no effect {name}"))
+}
+
+/// The effects that must stand out of every loop, with the least lead
+/// of their phone band (`phone`) over the loop's, in dB: the shot by 3
+/// (it fires ten times a second and must stay a tick), the gameplay cues
+/// by 6 (round four's T15 and T16).
+const OVER_THE_MUSIC: [(&str, f32); 5] = [
+    ("shot", 3.0),
+    ("hit", 6.0),
+    ("explosion", 6.0),
+    ("playerhit", 6.0),
+    ("warning", 6.0),
+];
+
+#[test]
+fn the_effects_sit_over_every_loop() {
+    // Every loop at its full volume (MUSIC 3), before any ducking: the
+    // hit's full-band RMS at least 1 dB over the loop's (T14, the boss
+    // final the closest), and each effect's phone band (over 300 Hz) over
+    // the loop's by its lead (T15, T16). Each effect is measured over its
+    // own length, the loop over the whole loop, as the critique did.
+    let hit = db(rms(&effect("hit")));
+    for v in loops() {
+        let full = db(rms(&v.samples));
+        assert!(
+            hit - full >= 1.0,
+            "{}: hit {hit:.1} dBFS against the loop's {full:.1}",
+            v.name()
+        );
+        let band = phone(&v.samples);
+        for (name, lead) in OVER_THE_MUSIC {
+            let over = phone(&effect(name)) - band;
+            assert!(
+                over >= lead,
+                "{}: {name} {over:+.1} dB over the loop above 300 Hz, at least {lead}",
+                v.name()
+            );
         }
     }
 }
@@ -914,6 +966,34 @@ fn print_the_mix() {
         kick(KICK),
         kick(BOSS_KICK)
     );
+    // Each effect over each loop: the full band, then the phone band.
+    let effects: Vec<(&str, Vec<f32>)> = OVER_THE_MUSIC
+        .iter()
+        .map(|&(name, _)| (name, effect(name)))
+        .collect();
+    let names: Vec<&str> = effects.iter().map(|e| e.0).collect();
+    println!(
+        "\n| Loop | Full dBFS | Phone dBFS | {} (full / phone dB over) |",
+        names.join(" | ")
+    );
+    println!("|---|---|---|{}", "---|".repeat(names.len()));
+    let levels: Vec<String> = effects
+        .iter()
+        .map(|(_, x)| format!("{:.1} / {:.1}", db(rms(x)), phone(x)))
+        .collect();
+    println!("| (effect dBFS) | | | {} |", levels.join(" | "));
+    for v in loops() {
+        let (full, band) = (db(rms(&v.samples)), phone(&v.samples));
+        let leads: Vec<String> = effects
+            .iter()
+            .map(|(_, x)| format!("{:+.1} / {:+.1}", db(rms(x)) - full, phone(x) - band))
+            .collect();
+        println!(
+            "| `{}` | {full:.1} | {band:.1} | {} |",
+            v.name(),
+            leads.join(" | ")
+        );
+    }
 }
 
 /// Renders every cue to WAV in `SKYFIRE_MUSIC_WAVS` (a folder): every

@@ -23,17 +23,20 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         render(&notes)
     };
     vec![
-        // A soft, quick tick for every volley: it plays ten times a second.
+        // A quick tick for every volley: it plays ten times a second, so
+        // it stays short and thin, but 3 dB over every music loop above
+        // 300 Hz (round four's mix; 0.12 before).
         (
             "shot",
-            render(&[note(THIN, (1800.0, 900.0), 0.035, (0.12, 0.0))]),
+            render(&[note(THIN, (1800.0, 900.0), 0.035, (0.17, 0.0))]),
         ),
-        // A tinny knock on armour that holds.
+        // A tinny knock on armour that holds, 2 dB up in round four so
+        // it sits over the boss's final loop.
         (
             "hit",
             render(&[
-                note(Wave::Noise, (3000.0, 1800.0), 0.03, (0.2, 0.1)),
-                note(PULSE, (700.0, 500.0), 0.03, (0.15, 0.0)),
+                note(Wave::Noise, (3000.0, 1800.0), 0.03, (0.25, 0.126)),
+                note(PULSE, (700.0, 500.0), 0.03, (0.19, 0.0)),
             ]),
         ),
         // A short burst of noise falling away.
