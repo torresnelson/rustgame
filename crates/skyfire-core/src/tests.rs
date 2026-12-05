@@ -945,6 +945,43 @@ fn full_pace_is_unchanged() {
     );
 }
 
+#[test]
+fn every_cadet_ship_comes_shielded() {
+    for pace in [Pace::Full, Pace::Cadet] {
+        let cadet = pace == Pace::Cadet;
+        let mut field = Field::new(3);
+        field.set_pace(pace);
+        assert_eq!(field.ship.shield, cadet, "{pace:?}: the first ship");
+        field.enemies.clear();
+        field.pending.clear();
+        let mut lost = 0;
+        for hit in 0..2 {
+            field.ship.invulnerable = 0;
+            field.bullets.push(bullet_at(field.ship.x, field.ship.y));
+            let event = field.step(NOTHING);
+            // CADET's shield takes the first hit of every ship.
+            let expected = if cadet && hit == 0 {
+                Event::Nothing
+            } else {
+                Event::ShipLost
+            };
+            assert_eq!(event, expected, "{pace:?} hit {hit}");
+            lost += u32::from(event == Event::ShipLost);
+            if event == Event::ShipLost {
+                break;
+            }
+        }
+        assert_eq!(lost, 1, "{pace:?}");
+        assert!(!field.ship.shield);
+        for _ in 0..RESPAWN_STEPS {
+            field.bullets.clear();
+            field.step(NOTHING);
+        }
+        assert!(field.ship.in_play(), "{pace:?}");
+        assert_eq!(field.ship.shield, cadet, "{pace:?}: the next ship");
+    }
+}
+
 /// An empty field at `pace`.
 fn paced(pace: Pace) -> Field {
     let mut field = empty();

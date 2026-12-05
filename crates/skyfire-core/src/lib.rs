@@ -1866,12 +1866,16 @@ impl Field {
     /// Set how fast the enemy world runs; call before the first step
     /// (`Full` unless set). The waiting stage's script is planned again
     /// for the pace's budget ([`CADET_BUDGET`]), from the seed, setup and
-    /// pace alone, and its station laid again, so its gun emplacements
+    /// pace alone; in CADET the ship comes shielded (every new ship
+    /// does); and the station is laid again, so its gun emplacements
     /// meet the turrets at this pace's wave clock.
     pub fn set_pace(&mut self, pace: Pace) {
         if pace != self.pace {
             self.pace = pace;
             self.script = self.plan_script();
+            if pace == Pace::Cadet {
+                self.shield_on();
+            }
             self.station = self.plan_station(self.scroll);
         }
     }
@@ -2248,7 +2252,8 @@ impl Field {
         step
     }
 
-    /// Count down timers; bring in a new ship and, on a `world` step,
+    /// Count down timers; bring in a new ship (shielded in CADET) and, on
+    /// a `world` step,
     /// waiting enemies.
     fn tick(&mut self, world: bool) {
         for pop in &mut self.pops {
@@ -2275,6 +2280,7 @@ impl Field {
             *timed = timed.filter(|t| t.2 > 0);
         }
         let grace = self.stats.grace;
+        let shielded = self.pace == Pace::Cadet && !self.stats.no_shield;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
         if ship.respawn > 0 && self.lives > 0 {
@@ -2282,6 +2288,8 @@ impl Field {
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
                 ship.invulnerable = INVULNERABLE_STEPS + grace;
+                // A CADET ship comes shielded.
+                ship.shield |= shielded;
             }
         }
         if !world {
