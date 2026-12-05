@@ -4,7 +4,10 @@
 //! while. All fire all the time, take the left route card and the first
 //! pod they can afford; `Greedy` and `Safe` look a short horizon ahead
 //! (about a human's reaction), drop a bomb when no way is clear and fire
-//! the active once it is charged.
+//! the active once it is charged. A lapsing pilot is the greedy bot
+//! with a bigger lapse ([`LAPSING`], [`bot_run_lapsing`]); the greedy
+//! and safe bots can also steer by drag target instead of keys
+//! ([`Steering`], [`bot_run_steered`]).
 
 use super::*;
 
@@ -27,6 +30,9 @@ pub const HUNT_Y: f32 = PLAYER_TOP + 40.0;
 /// this chance and head for their goal unchecked: a human's lapses, so
 /// that their runs end (a bot that always looks never gets hit).
 pub const LAPSE: f32 = 0.2;
+/// The lapsing pilot's lapse: a newcomer who does not yet see what is
+/// coming on most replans (round five's second newcomer proxy).
+pub const LAPSING: f32 = 0.6;
 /// A run stops here if it has not ended (an hour).
 pub const RUN_CAP: u32 = 216_000;
 /// Steps a minute, for the probe's rates and run lengths.
@@ -155,12 +161,43 @@ impl Kills {
     }
 }
 
-/// Steps holding `way` before the ship is hit (`horizon` if never).
-pub fn clear_for(field: &Field, way: (i8, i8), horizon: u32) -> u32 {
+/// How the greedy and safe bots move in a fight (the random bot keeps
+/// keys).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Steering {
+    /// Hold the keys of the way chosen.
+    Keys,
+    /// At each replan, drag to a target this many px along the way
+    /// chosen from the ship's place, and hold it to the next replan (a
+    /// short stroke about 20, a long flick about 60).
+    Drag(f32),
+}
+
+/// What to hold for `way` steering by `steering`, from the ship's place
+/// now.
+pub fn held_for(field: &Field, way: (i8, i8), steering: Steering) -> Held {
+    match steering {
+        Steering::Keys => keys(way),
+        Steering::Drag(reach) => {
+            let (x, y) = field.ship.pos();
+            let target = (
+                (x + f32::from(way.0) * reach).clamp(SHIP_LEFT, SHIP_RIGHT),
+                (y + f32::from(way.1) * reach).clamp(PLAYER_TOP, SHIP_BOTTOM),
+            );
+            Held {
+                target: Some(target),
+                ..NOTHING
+            }
+        }
+    }
+}
+
+/// Steps holding `held` before the ship is hit (`horizon` if never).
+pub fn clear_by(field: &Field, held: Held, horizon: u32) -> u32 {
     let mut field = field.clone();
     let hits = field.hits;
     for step in 0..horizon {
-        field.step(keys(way));
+        field.step(held);
         if field.hits != hits {
             return step;
         }
@@ -183,8 +220,9 @@ fn hunt_point(field: &Field) -> (f32, f32) {
 }
 
 /// The way to hold for the next `REPLAN` steps, and whether none was
-/// clear (time for a bomb).
-fn steer(field: &Field, goal: (f32, f32), lapse: bool) -> ((i8, i8), bool) {
+/// clear (time for a bomb); each way tried as `steering` would fly it.
+fn steer(field: &Field, goal: (f32, f32), lapse: bool, steering: Steering) -> ((i8, i8), bool) {
+    let clear = |w| clear_by(field, held_for(field, w, steering), SHORT_HORIZON);
     let ends = |(x, y): (i8, i8)| {
         let far = SHIP_SPEED * SHORT_HORIZON as f32;
         let end = (
@@ -198,16 +236,10 @@ fn steer(field: &Field, goal: (f32, f32), lapse: bool) -> ((i8, i8), bool) {
     if lapse {
         return (ways[0], false);
     }
-    if let Some(way) = ways
-        .into_iter()
-        .find(|&w| clear_for(field, w, SHORT_HORIZON) == SHORT_HORIZON)
-    {
+    if let Some(way) = ways.into_iter().find(|&w| clear(w) == SHORT_HORIZON) {
         return (way, false);
     }
-    let best = ways
-        .into_iter()
-        .max_by_key(|&w| clear_for(field, w, SHORT_HORIZON))
-        .unwrap();
+    let best = ways.into_iter().max_by_key(|&w| clear(w)).unwrap();
     (best, true)
 }
 
@@ -258,6 +290,33 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
 
 /// [`bot_run_for`] at `pace`.
 pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> RunStats {
+    bot_run_lapsing(seed, bot, LAPSE, last, cap, pace)
+}
+
+/// [`bot_run_paced`] with the greedy or safe bot's lapse at `lapse`
+/// instead of [`LAPSE`] (the lapsing pilot: [`LAPSING`]).
+pub fn bot_run_lapsing(
+    seed: u64,
+    bot: Bot,
+    lapse: f32,
+    last: u32,
+    cap: u32,
+    pace: Pace,
+) -> RunStats {
+    bot_run_steered(seed, bot, lapse, Steering::Keys, last, cap, pace)
+}
+
+/// [`bot_run_lapsing`] with the greedy and safe bots steering by
+/// `steering`.
+pub fn bot_run_steered(
+    seed: u64,
+    bot: Bot,
+    lapse: f32,
+    steering: Steering,
+    last: u32,
+    cap: u32,
+    pace: Pace,
+) -> RunStats {
     let mut field = Field::new(seed);
     field.set_pace(pace);
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
@@ -269,6 +328,7 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
         ..RunStats::default()
     };
     let mut way = (0, 0);
+    let mut planned = keys(way);
     let mut salvage = 0;
     for step in 0..cap {
         let sector = run_sector(&field);
@@ -289,9 +349,10 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
                         } else {
                             HOME
                         };
-                        let lapse = rng.f32() < LAPSE;
-                        let (best, cornered) = steer(&field, goal, lapse);
+                        let missed = rng.f32() < lapse;
+                        let (best, cornered) = steer(&field, goal, missed, steering);
                         way = best;
+                        planned = held_for(&field, way, steering);
                         if cornered {
                             field.bomb();
                         }
@@ -301,10 +362,12 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
                     }
                 }
             }
-            Held {
-                fire: true,
-                ..keys(way)
-            }
+            let base = if bot == Bot::Random {
+                keys(way)
+            } else {
+                planned
+            };
+            Held { fire: true, ..base }
         };
         let hits = field.hits;
         let leg = field.leg;
@@ -314,6 +377,8 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
         let lives = field.lives;
         let shield = field.ship.shield;
         let event = field.step(held);
+        // A ship lost (a CADET clear ends the run with ships left).
+        let lost = matches!(event, Event::ShipLost | Event::GameOver) && !field.cadet_clear();
         let shields = &mut stats.lap_shields[lap as usize - 1];
         if !shield && field.ship.shield {
             match leg {
@@ -368,7 +433,7 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
             stats.sector_losses.resize(index + 1, 0);
             stats.sector_power.resize(index + 1, field.power());
         }
-        stats.sector_losses[index] += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        stats.sector_losses[index] += u32::from(lost);
         stats.sector_hits[index].0 += field.hits - hits;
         stats.sector_hits[index].1 += u32::from(fight);
         // Ships granted by the score (one a step; not with the stock
@@ -377,7 +442,7 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
         stats.extra_lives += u32::from(gained);
         let ships = &mut stats.lap_ships[lap as usize - 1];
         ships.0 += u32::from(gained);
-        ships.1 += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+        ships.1 += u32::from(lost);
         if event == Event::LapStart {
             stats.lap_starts.push(step + 1);
             stats.lap_scores.push(field.score);
@@ -407,11 +472,8 @@ pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> Ru
                 stats.sources.victory += field.score - score;
             }
         }
-        match event {
-            Event::ShipLost | Event::GameOver => {
-                stats.first_loss.get_or_insert(step + 1);
-            }
-            _ => {}
+        if lost {
+            stats.first_loss.get_or_insert(step + 1);
         }
         if event == Event::Victory && field.lap == 1 {
             stats.won = true;

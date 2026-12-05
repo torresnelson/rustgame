@@ -234,10 +234,14 @@ https://torresnelson.github.io/rustgame/
   waves, more elites and faster revenge fire, and SHIELDS SCARCE: free
   shields (drops, the deflector rim) are rationed, 3 on lap 3, 2 on lap
   4, then 1, shown as pips beside the shield, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
-  with its own best; CADET, offered from the first run, slows the enemy
-  world (fliers, bullets, guns, bosses, the wave clock) to three
-  quarters while your ship keeps full speed, with its own best and no
-  medals or heats. Every threat, pickup and your ship carry a black
+  with its own best; CADET, offered from the first run, is a training
+  lap: the enemy world (fliers, bullets, guns, bosses, the wave clock)
+  at three quarters speed while your ship keeps full speed, half as
+  many enemy waves, every ship you fly shielded (the first hit breaks
+  the shield, not the ship) and bosses at half their hit points;
+  clearing the lap's final ends the run with CADET CLEAR and turns the
+  mode chip to NORMAL. CADET has its own best and earns no medals or
+  heats. Every threat, pickup and your ship carry a black
   keyline over the calm station decks, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
@@ -261,7 +265,7 @@ https://torresnelson.github.io/rustgame/
   `plans/claude/skyfire-music-v3.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
-  `plans/claude/skyfire-round4.md`).
+  `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other
@@ -549,15 +553,18 @@ Dive also keep S as a second mute key.
   pause box's MUSIC chip does the same), esc quits on the desktop
   (keeping a new best) and pauses in the browser. On a phone drag
   anywhere to fly: the fighter follows the finger's
-  motion and keeps its distance from it, so the finger never covers it,
+  motion (at up to 5 px a step, twice the keys' speed) and keeps its
+  distance from it, so the finger never covers it,
   and fires while the finger is down; BOMB drops a bomb and ACTIVE fires
   the active (upright they sit under the field, sideways right of it). A
   left click and drag works the same. On the route screen left and right
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
   scrap), or into the exit beacon to leave (a boss's pods have one too).
-  Left and right (or a tap on the mode chip) pick CADET, NORMAL or a
-  heat once open, on the title screen or the game over screen. After a
+  Left and right pick CADET, NORMAL or a heat once open, on the title
+  screen or the game over screen; on the mode chip a tap on the left
+  half steps back and on the right half forward, and a tap just beside
+  the chip changes the mode rather than starting a run. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
   button (on the ready and pause screens) turns it on and off. A game in

@@ -29,9 +29,14 @@
 //! pace against the best run); a boss not beaten in 50 s escapes. A lap
 //! is eight sectors; the eighth is the final against the boss kind the
 //! route shows, and its fall starts a harder second lap: the run ends on
-//! the last ship. Winning opens HEAT levels (left and right or a tap on
-//! the HEAT chip on the title screen), each starting every sector a
-//! danger level higher, with its own best. Eight medals for feats (long
+//! the last ship. Winning opens HEAT levels, each starting every sector
+//! a danger level higher, with its own best. CADET, offered from the
+//! first run, is a training lap: a slower enemy world, half the waves,
+//! every ship shielded, bosses at half strength, and the run ends at the
+//! lap's final with CADET CLEAR. The mode chip on the title and game
+//! over screens picks CADET, NORMAL or a heat: left and right, or a tap
+//! on its left half (back) or right half (on); a tap just beside it
+//! changes the mode rather than starting a run. Eight medals for feats (long
 //! chains, a clean sector, a fast boss, a hard sector, a nest, the
 //! victory, the second lap) show as pips on the title screen.
 //! Three ships, a spare at 80 000 points and then at gaps that double

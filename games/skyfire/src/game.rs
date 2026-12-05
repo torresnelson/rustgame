@@ -338,6 +338,9 @@ pub struct Layout {
 /// half the next.
 pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
 
+/// The title's tagline while the chip shows CADET: what CADET does.
+pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
+
 /// The mode chip takes taps this far beside it (sideways, up and down):
 /// a near miss changes the mode rather than starting a run. With it the
 /// title chip is 44 px tall, 51 CSS px on a phone held sideways.
@@ -695,8 +698,6 @@ impl Game {
         }
     }
 
-    /// Whether the HEAT chip is offered: a heat has been opened, on the
-    /// ready screen, or on the game over screen once taps fly again.
     /// The mode chip (CADET, NORMAL, the heats open) is up: on the
     /// ready screen, and on the game over screen once it takes taps.
     pub fn heat_offered(&self) -> bool {
@@ -1504,10 +1505,13 @@ impl Game {
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);
         self.pass_best();
-        // The game over jingle, whatever came before it this step.
+        // The game over jingle, whatever came before it this step; a
+        // CADET clear has had its victory jingle.
         self.jingles
             .retain(|&j| j != JINGLE_BEST && j != JINGLE_CLEAR);
-        self.jingles.push(JINGLE_OVER);
+        if !self.field.cadet_clear() {
+            self.jingles.push(JINGLE_OVER);
+        }
         self.reach();
         // Lost in the first sector at the normal pace, again: CADET is
         // suggested.
@@ -1519,6 +1523,10 @@ impl Game {
         if self.new_best {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
+        }
+        if self.field.cadet_clear() {
+            // CADET is cleared: the chip offers NORMAL next.
+            self.pick_mode(false, 0);
         }
         Outcome::Save
     }

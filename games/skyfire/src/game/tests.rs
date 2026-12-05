@@ -1788,6 +1788,18 @@ fn screenshots() {
         let mut cadet = game_on_ready();
         key(&mut cadet, Key::Left);
         shot(&cadet, "ready-cadet");
+        // Round five: a CADET clear with the chip on NORMAL, the chip's
+        // left half lit by a tap, LEAVE under the beacon after a boss.
+        let mut clear = cadet_cleared();
+        clear.steps += RESTART_STEPS;
+        shot(&clear, "over-cadet-clear");
+        let mut halves = chip_up(false);
+        let chip = halves.heat_chip_at(&layout);
+        press(&mut halves, &layout, FINGER, (chip.x + 8, chip.y + 8));
+        shot(&halves, "chip-halves");
+        let mut leave = salvaging();
+        (leave.field.ship.x, leave.field.ship.y) = (120.0, 280.0);
+        shot(&leave, "salvage-leave");
         let mut late = playing();
         late.banner = None;
         late.field.lap = 3;
@@ -4991,6 +5003,107 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     assert!(game.next_banners.iter().all(|b| !b.starts_with("HEAT")));
 }
 
+/// A CADET run whose final has just fallen, stepped to its end.
+fn cadet_cleared() -> Game {
+    let mut game = game_on_ready();
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    for _ in 0..VICTORY_STEPS as usize + 10 {
+        if game.phase == Phase::Over {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.phase, Phase::Over);
+    assert!(game.field.cadet_clear());
+    game
+}
+
+#[test]
+fn a_cadet_clear_says_so_and_offers_normal() {
+    // Round five, finding 1: the clear ends the run as a win, and the
+    // chip has already turned to NORMAL; its left half takes it back.
+    let mut game = cadet_cleared();
+    assert!(game.field.lives > 0, "won with ships left");
+    let green = sandbox_ui::widgets::GREEN;
+    assert_eq!(game.summary_big()[0], ("CADET CLEAR!".to_string(), green));
+    let box_w = game.summary_rect(landscape().field_rect()).w;
+    assert!(pixelfont::text_size("CADET CLEAR!", 3).0 <= box_w - 8);
+    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+    let jingles = game.take_jingles();
+    assert!(
+        !jingles.contains(&JINGLE_OVER),
+        "no sad jingle: {jingles:?}"
+    );
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (false, "< NORMAL >")
+    );
+    // No medal and nothing opened.
+    assert_eq!((game.run_medals, game.progress.heat), (0, 0));
+    let open = || {
+        let mut game = cadet_cleared();
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        game
+    };
+    for layout in [landscape(), portrait()] {
+        // A tap anywhere else flies NORMAL.
+        let mut normal = open();
+        press(
+            &mut normal,
+            &layout,
+            FINGER,
+            layout.to_canvas((120.0, 20.0)),
+        );
+        assert_eq!(normal.phase, Phase::Playing);
+        assert_eq!(normal.field.pace(), skyfire_core::Pace::Full);
+        // The chip's left half: CADET again.
+        let mut again = open();
+        let chip = again.heat_chip_at(&layout);
+        let (x, y) = (chip.x + 4, chip.y + chip.h / 2);
+        press(&mut again, &layout, FINGER, (x, y));
+        assert_eq!(again.mode_label(), "< CADET >");
+    }
+    // A plain CADET loss says GAME OVER and keeps CADET picked.
+    let mut lost = game_on_ready();
+    key(&mut lost, Key::Left);
+    key(&mut lost, Key::Start);
+    lost.field.leg = Leg::Boss;
+    lost.field.lives = 1;
+    shoot_ship(&mut lost);
+    assert!(!lost.field.cadet_clear());
+    assert_eq!(lost.summary_big()[0].0, "GAME OVER");
+    assert!(lost.cadet);
+}
+
+#[test]
+fn the_cadet_line_shows_with_the_chip() {
+    // While the chip shows CADET the tagline says what CADET does.
+    assert!(CADET_LINE.len() <= 17, "{CADET_LINE}");
+    assert!(sandbox_ui::pixel::text::drawable(CADET_LINE));
+    for layout in [landscape(), portrait()] {
+        let says = |game: &Game, text: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            log.said.iter().any(|l| l.text == text)
+        };
+        let mut game = game_on_ready();
+        assert!(says(&game, "DEEP SPACE STRIKE"));
+        assert!(!says(&game, CADET_LINE));
+        key(&mut game, Key::Left);
+        assert!(says(&game, CADET_LINE));
+        assert!(!says(&game, "DEEP SPACE STRIKE"));
+        key(&mut game, Key::Right);
+        assert!(says(&game, "DEEP SPACE STRIKE"));
+    }
+}
+
 #[test]
 fn two_short_runs_suggest_cadet() {
     let mut game = game_on_ready();
@@ -5158,13 +5271,17 @@ fn a_tap_just_outside_the_chip_slop_starts() {
 #[test]
 fn the_mode_chips_are_thumb_targets_sideways() {
     // With the slop, at least 44 CSS px tall and wide sideways on an
-    // 844 x 390 phone (R11).
+    // 844 x 390 phone, and at 844 x 340 with the browser's bars showing
+    // (R11; the bars case found by the headless browser check).
     let layout = landscape();
-    let css = (844.0 / layout.size.0 as f32).min(390.0 / layout.size.1 as f32);
-    for over in [false, true] {
-        let target = chip_up(over).heat_target_at(&layout);
-        assert!(target.h as f32 * css >= 44.0, "{over} {target:?}");
-        assert!(target.w as f32 * css >= 44.0, "{over} {target:?}");
+    for (w, h) in [(844.0, 390.0), (844.0, 340.0)] {
+        let css = (w / layout.size.0 as f32).min(h / layout.size.1 as f32);
+        for over in [false, true] {
+            let target = chip_up(over).heat_target_at(&layout);
+            let (tw, th) = (target.w as f32 * css, target.h as f32 * css);
+            assert!(th >= 44.0, "{w}x{h} {over}: {th} tall");
+            assert!(tw >= 44.0, "{w}x{h} {over}: {tw} wide");
+        }
     }
 }
 
