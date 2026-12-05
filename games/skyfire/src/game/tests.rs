@@ -1788,6 +1788,18 @@ fn screenshots() {
         let mut cadet = game_on_ready();
         key(&mut cadet, Key::Left);
         shot(&cadet, "ready-cadet");
+        // Round five: a CADET clear with the chip on NORMAL, the chip's
+        // left half lit by a tap, LEAVE under the beacon after a boss.
+        let mut clear = cadet_cleared();
+        clear.steps += RESTART_STEPS;
+        shot(&clear, "over-cadet-clear");
+        let mut halves = chip_up(false);
+        let chip = halves.heat_chip_at(&layout);
+        press(&mut halves, &layout, FINGER, (chip.x + 8, chip.y + 8));
+        shot(&halves, "chip-halves");
+        let mut leave = salvaging();
+        (leave.field.ship.x, leave.field.ship.y) = (120.0, 280.0);
+        shot(&leave, "salvage-leave");
         let mut late = playing();
         late.banner = None;
         late.field.lap = 3;
