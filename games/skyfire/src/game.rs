@@ -63,6 +63,18 @@ pub const STORAGE_KEY: &str = "skyfire.best";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
 pub const SPLITS_KEY: &str = "skyfire.splits";
+/// Where the music's level is saved (`0` to `3`).
+pub const MUSIC_KEY: &str = "skyfire.music";
+/// The music's levels: OFF, then 1 to 3 (full).
+pub const MUSIC_LEVELS: u8 = 4;
+/// The music's volume at each level: OFF (muted, the loop held), -12,
+/// -6 and 0 dB.
+pub const MUSIC_VOLUMES: [f32; MUSIC_LEVELS as usize] = [0.0, 0.25, 0.5, 1.0];
+/// A change of the music's level shows on the foot status line this
+/// many steps.
+pub const MUSIC_NOTE_STEPS: u64 = 90;
+/// The MUSIC chip in the pause box (width, height): a thumb's target.
+pub const MUSIC_CHIP: (i32, i32) = (120, 40);
 /// Banners ("SECTOR 2", "WARNING") show this many steps.
 pub const BANNER_STEPS: u64 = 120;
 /// The game over screen ignores taps this many steps: half a second (a
@@ -119,6 +131,8 @@ pub enum Key {
     Sound,
     /// Full screen on or off, where the page offers it.
     Full,
+    /// The music a step quieter (OFF back to full).
+    Music,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
     Left,
@@ -384,9 +398,9 @@ pub fn landscape() -> Layout {
         help: &[
             "ARROWS, WASD: MOVE",
             "SPACE, J: FIRE",
-            "B, K: BOMB",
+            "B, K: BOMB  P: PAUSE",
             "L, E: ACTIVE",
-            "P: PAUSE  M: SOUND",
+            "M: SOUND  N: MUSIC",
             "TOUCH: DRAG TO FLY,",
             "FIRES WHILE HELD",
         ],
@@ -513,6 +527,10 @@ pub struct Game {
     /// Messages waiting for the banner to end, first first.
     pub next_banners: Vec<String>,
     pub sound_on: bool,
+    /// The music's level, 0 (OFF) to 3 (full); saved.
+    pub music_level: u8,
+    /// The step the music's level last changed, for its note.
+    music_changed: Option<u64>,
     /// Seeds the next game's field.
     seed: u64,
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
@@ -590,6 +608,8 @@ impl Game {
             banner: None,
             next_banners: Vec::new(),
             sound_on: true,
+            music_level: MUSIC_LEVELS - 1,
+            music_changed: None,
             seed,
             sounds: Vec::new(),
             jingles: Vec::new(),
@@ -1047,6 +1067,7 @@ impl Game {
             (heat_key(STORAGE_KEY, heat), self.best.to_string()),
             (heat_key(SPLITS_KEY, heat), splits_text(&self.best_splits)),
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
+            (MUSIC_KEY.to_string(), self.music_level.to_string()),
         ]
     }
 
@@ -1057,6 +1078,10 @@ impl Game {
             .map(|t| Progress::parse(&t))
             .unwrap_or_default();
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
+        self.music_level = load(MUSIC_KEY)
+            .and_then(|t| t.trim().parse().ok())
+            .filter(|&level| level < MUSIC_LEVELS)
+            .unwrap_or(MUSIC_LEVELS - 1);
         for (heat, record) in self.records.iter_mut().enumerate() {
             let heat = heat as u32;
             let best = load(&heat_key(STORAGE_KEY, heat))
@@ -1146,12 +1171,44 @@ impl Game {
         }
     }
 
+    /// N or the MUSIC chip: the music a step quieter, OFF back to full;
+    /// kept at once.
+    fn step_music(&mut self) {
+        self.music_level = match self.music_level {
+            0 => MUSIC_LEVELS - 1,
+            level => level - 1,
+        };
+        self.music_changed = Some(self.steps);
+        self.saving = true;
+    }
+
+    /// The music's level on the foot status line: `MUSIC 2` for a while
+    /// after a change, `MUSIC OFF` while off.
+    pub fn music_note(&self) -> Option<String> {
+        let fresh = self
+            .music_changed
+            .is_some_and(|step| self.steps < step + MUSIC_NOTE_STEPS);
+        match self.music_level {
+            0 => Some("MUSIC OFF".to_string()),
+            level if fresh => Some(format!("MUSIC {level}")),
+            _ => None,
+        }
+    }
+
+    /// The MUSIC chip in the pause box on the field `area`.
+    pub fn music_chip(area: Rect) -> Rect {
+        let pause = Self::pause_rect(area);
+        let (w, h) = MUSIC_CHIP;
+        Rect::new(pause.x + (pause.w - w) / 2, pause.y + pause.h - h - 8, w, h)
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Music) => self.step_music(),
             Event::Key(Key::Full) => self.full_asked = self.fullscreen,
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
@@ -1169,6 +1226,11 @@ impl Game {
                 self.drags.retain(|d| d.id != id);
                 if self.full_shown() && full_hit(layout.full, pos) {
                     self.full_asked = true;
+                    return self.outcome();
+                }
+                let paused = self.phase == Phase::Paused;
+                if paused && full_hit(Self::music_chip(layout.field_rect()), pos) {
+                    self.step_music();
                     return self.outcome();
                 }
                 if self.heat_offered() && full_hit(self.heat_chip_at(layout), pos) {

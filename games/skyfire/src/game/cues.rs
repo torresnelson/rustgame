@@ -8,7 +8,7 @@ use sandbox_ui::audio::Music;
 
 use skyfire_core::{FUSE_LAP, Field};
 
-use super::{Game, Leg, Phase};
+use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
 use crate::music::{DUCK_SECONDS, DUCK_UNDER};
 use crate::palette;
 
@@ -206,11 +206,12 @@ pub struct MusicLoop {
 
 impl Game {
     /// Tells `music` what to do this frame, after the steps: mute it
-    /// with the effects, hold it in a pause, play the loop of
+    /// with the effects or at MUSIC OFF, set its level, hold it in a pause, play the loop of
     /// [`Game::music`] at its tempo, the jingles due in order, and duck
     /// it if one of `sounds` (this frame's effects) is loud.
     pub fn cue_music(&mut self, music: &mut Music, sounds: &[&str]) {
-        music.muted = !self.sound_on;
+        music.muted = !self.sound_on || self.music_level == 0;
+        music.volume = MUSIC_VOLUMES[self.music_level.min(MUSIC_LEVELS - 1) as usize];
         let cue = self.music();
         music.set_paused(cue.paused);
         music.set_tempo(cue.tempo);

@@ -2424,11 +2424,12 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
         assert!(inside_rect(area, rect), "{rect:?}");
         let width = pixelfont::text_size("NEXT SHIP 2480000", 1).0;
         assert!(width <= rect.w - 8);
-        // The line shows inside the box.
+        // The line shows inside the box, above the MUSIC chip.
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
         let sky = sandbox_ui::pixel::palette::SKY;
-        let lit = (rect.y + rect.h - 14..rect.y + rect.h - 4)
+        let chip = Game::music_chip(area);
+        let lit = (rect.y..chip.y)
             .flat_map(|y| (rect.x..rect.x + rect.w).map(move |x| (x, y)))
             .filter(|&(x, y)| canvas.get(x, y) == Some(sky))
             .count();
@@ -4559,4 +4560,109 @@ fn the_summary_fits_the_field_in_both_layouts() {
         let last_line_y = rect.y + 22 + 3 * 24 + (lines.len() as i32 - 1) * 12;
         assert!(last_line_y + 4 < chip.y, "{last_line_y} {chip:?}");
     }
+}
+
+#[test]
+fn n_steps_the_music_level() {
+    let mut game = playing();
+    assert_eq!(game.music_level, MUSIC_LEVELS - 1, "full by default");
+    let mut heard = Vec::new();
+    for _ in 0..4 {
+        key(&mut game, Key::Music);
+        heard.push(game.music_level);
+    }
+    // Down a step each press, OFF back to full; play goes on.
+    assert_eq!(heard, [2, 1, 0, 3]);
+    assert_eq!(game.phase, Phase::Playing);
+    // A short note on the foot status line says the level.
+    key(&mut game, Key::Music);
+    assert_eq!(game.music_note().as_deref(), Some("MUSIC 2"));
+    for _ in 0..MUSIC_NOTE_STEPS {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.music_note(), None);
+    // OFF stays on the line while it is off.
+    game.music_level = 0;
+    assert_eq!(game.music_note().as_deref(), Some("MUSIC OFF"));
+    // The key works on every screen.
+    let mut ready = game_on_ready();
+    key(&mut ready, Key::Music);
+    assert_eq!((ready.phase, ready.music_level), (Phase::Ready, 2));
+}
+
+#[test]
+fn the_music_chip_steps_on_a_tap() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        key(&mut game, Key::Pause);
+        let chip = Game::music_chip(layout.field_rect());
+        // A touch target big enough for a thumb, inside the field.
+        assert!(chip.w >= 120 && chip.h >= 40, "{chip:?}");
+        assert!(inside_rect(layout.field_rect(), chip), "{chip:?}");
+        let pause = Game::pause_rect(layout.field_rect());
+        assert!(inside_rect(pause, chip), "{chip:?} in {pause:?}");
+        press(&mut game, &layout, FINGER, center(chip));
+        assert_eq!(game.music_level, 2);
+        // It does not resume the game.
+        assert_eq!(game.phase, Phase::Paused);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        // A tap elsewhere still goes on.
+        press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 20.0)));
+        assert_eq!(game.phase, Phase::Playing);
+        assert_eq!(game.music_level, 2);
+        // In play the chip's place is the field: the tap flies the ship.
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, center(chip));
+        assert_eq!(game.music_level, 2);
+    }
+}
+
+#[test]
+fn music_off_holds_and_sound_off_silences_both() {
+    let mut music = skyfire_music();
+    let mut game = in_waves(1, 0);
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+    assert_eq!(music.volume, 1.0);
+    // Each level a step quieter (6 dB), OFF mutes (holding the loop).
+    for (level, volume) in [(2, 0.5), (1, 0.25)] {
+        game.music_level = level;
+        frame(&mut game, &mut music);
+        assert!(!music.muted);
+        assert_eq!(music.volume, volume, "level {level}");
+    }
+    game.music_level = 0;
+    frame(&mut game, &mut music);
+    assert!(music.muted);
+    assert!(music.playing().is_some(), "the loop is held, not dropped");
+    // Sound off silences the music at any level, and the effects too.
+    game.music_level = 3;
+    key(&mut game, Key::Sound);
+    frame(&mut game, &mut music);
+    assert!(music.muted && !game.sound_on);
+    key(&mut game, Key::Sound);
+    frame(&mut game, &mut music);
+    assert!(!music.muted);
+}
+
+#[test]
+fn the_music_level_is_saved() {
+    let mut game = playing();
+    key(&mut game, Key::Music);
+    // A change is kept at once.
+    assert_eq!(key(&mut game, Key::Music), Outcome::Save);
+    let saves = game.saves();
+    assert!(
+        saves.contains(&(MUSIC_KEY.to_string(), "1".to_string())),
+        "{saves:?}"
+    );
+    let mut back = Game::new(false, 1, 0);
+    back.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert_eq!(back.music_level, 1);
+    // Nothing saved, or nonsense: full.
+    let mut fresh = Game::new(false, 1, 0);
+    fresh.load(|key| (key == MUSIC_KEY).then(|| "9".to_string()));
+    assert_eq!(fresh.music_level, 3);
+    fresh.load(|_| None);
+    assert_eq!(fresh.music_level, 3);
 }

@@ -1262,8 +1262,13 @@ impl Game {
                 draw_icon(canvas, item, at, area);
             }
         }
-        if !self.sound_on {
-            label(canvas, "SOUND OFF", (area.x + area.w - 58, bottom), DIM, 1);
+        let note = if self.sound_on {
+            self.music_note()
+        } else {
+            Some("SOUND OFF".to_string())
+        };
+        if let Some(note) = note {
+            label(canvas, &note, (area.x + area.w - 58, bottom), DIM, 1);
         }
     }
 
@@ -1310,8 +1315,8 @@ impl Game {
         }
     }
 
-    /// The pause box: PAUSED, how to go on and when the next ship comes;
-    /// the items held under it.
+    /// The pause box: PAUSED, how to go on, when the next ship comes and
+    /// the MUSIC chip; the items held under it.
     fn draw_paused(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
@@ -1323,26 +1328,28 @@ impl Game {
             centered(
                 canvas,
                 text,
-                (middle, rect.y + 23 + i as i32 * 26),
+                (middle, rect.y + 20 + i as i32 * 24),
                 color,
                 2,
             );
         }
         let next = self.next_ship_line();
-        centered(
-            canvas,
-            &next,
-            (middle, rect.y + rect.h - 12),
-            master::SKY,
-            1,
-        );
+        centered(canvas, &next, (middle, rect.y + 66), master::SKY, 1);
+        let chip = Self::music_chip(area);
+        draw_box(canvas, chip, None);
+        let (text, color) = match self.music_level {
+            0 => ("MUSIC OFF".to_string(), DIM),
+            level => (format!("MUSIC {level}"), WHITE),
+        };
+        centered(canvas, &text, center(chip), color, 2);
         self.draw_build(canvas, area);
     }
 
-    /// The pause box on the field `area`.
+    /// The pause box on the field `area`: its lines and the MUSIC chip,
+    /// above the CARGO list.
     pub(crate) fn pause_rect(area: Rect) -> Rect {
-        let height = 20 + 2 * 26 + 14;
-        Rect::new(area.x + 16, area.y + 100 - height / 2, area.w - 32, height)
+        let height = 80 + MUSIC_CHIP.1 + 8;
+        Rect::new(area.x + 16, area.y + 12, area.w - 32, height)
     }
 
     /// When the next ship comes: `NEXT SHIP 560000`.

@@ -41,7 +41,8 @@
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
 //! drops a bomb, L or E fires the charged active; enter (or space)
 //! starts, p pauses and goes on (and starts
-//! from the ready screen), m turns the sound on or off, esc quits on the
+//! from the ready screen), m turns the sound on or off, n turns the
+//! music down a step (3, 2, 1, OFF, then back to 3), esc quits on the
 //! desktop (keeping a new best) and pauses in the browser, f turns full
 //! screen on and off where the page offers it (so does the FULL button on
 //! the ready and pause screens). On the route
@@ -52,7 +53,8 @@
 //! keeps its distance from it, so the finger never covers it, and fires
 //! while the finger is down; the BOMB button drops a bomb, the ACTIVE
 //! button fires the active and the speaker button beside pause turns the
-//! sound off and on. A left click and drag works the same. A
+//! sound off and on; the pause box's MUSIC chip steps the music like n.
+//! A left click and drag works the same. A
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
 //! The game runs at 60 steps per second whatever the screen's frame rate.
@@ -63,7 +65,8 @@
 //! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`), and so is the music (`music`: "Acid Drive", chip techno
 //! loops for the title, the stage and the boss whose tempo and filter
-//! rise with the danger, and jingles), muted with the sound.
+//! rise with the danger, and jingles), muted with the sound; its level
+//! is kept too.
 
 mod backdrop;
 mod game;
@@ -119,6 +122,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
+        KeyCode::KeyN => Some(Key::Music),
         KeyCode::KeyF => Some(Key::Full),
         KeyCode::Escape => Some(Key::Escape),
         // Also held to move; the press picks a route card.
@@ -318,6 +322,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyN), Some(Key::Music));
         assert_eq!(key_for(KeyCode::KeyF), Some(Key::Full));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         // Left and right pick route cards; moving up and down is held only.
