@@ -960,6 +960,7 @@ impl Game {
         facts.best_chain = field.chain.best;
         facts.run_sector = field.run_sector();
         facts.lap = field.lap;
+        facts.quick |= field.pops.iter().any(|pop| pop.quick);
         if event == FieldEvent::StageStart {
             facts.hard_fought |= field.node == Node::Hard;
             facts.nest_fought |= field.node == Node::Nest;

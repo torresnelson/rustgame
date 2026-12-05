@@ -266,11 +266,24 @@ const FIELD_GAUGE_H: i32 = 2;
 const CALLOUT_ABOVE: i32 = 20;
 
 /// The game over screen lists this many medals, then how many more.
-const SUMMARY_MEDALS: usize = 3;
-/// The HEAT chip on the game over screen (width, height), and the room
-/// its row takes.
-const SUMMARY_CHIP: (i32, i32) = (96, 18);
-const SUMMARY_CHIP_ROW: i32 = 26;
+const SUMMARY_MEDALS: usize = 1;
+/// The game over box's height (the same on both pages, so the chip and
+/// the call to fly again stay put), and its lines' pitch at scale 2.
+const SUMMARY_H: i32 = 236;
+const SUMMARY_PITCH: i32 = 20;
+/// The HEAT chip on the game over screen (width, height).
+const SUMMARY_CHIP: (i32, i32) = (132, 24);
+/// The game over screen turns its page every this many steps (4 s): the
+/// run, then the medals and the next ship.
+pub const SUMMARY_PAGE_STEPS: u64 = 240;
+/// A game over page holds at most this many lines (the big ones count).
+#[cfg(test)]
+pub const SUMMARY_LINES: usize = 7;
+/// The longest line on a page: 18 characters at scale 2 fill the box.
+#[cfg(test)]
+pub const SUMMARY_CHARS: usize = 18;
+/// A run whose best chain stayed under this gets the chain tip.
+pub const CHAIN_TIP: u32 = 8;
 
 /// The chain's multiplier in its tier's colour: dim at x1, green x2,
 /// gold x3, and the top tier (x5) flashing white and red.
@@ -1615,104 +1628,116 @@ impl Game {
         }
     }
 
-    /// The game over screen's big lines: GAME OVER, the score, and the
-    /// best (or NEW BEST!).
-    pub(crate) fn summary_big(&self) -> [(String, Rgb); 3] {
+    /// The game over screen's big lines (scale 3): GAME OVER and the
+    /// score, gold once it beat the best.
+    pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
+        let score = if self.new_best { GOLD } else { WHITE };
         [
             ("GAME OVER".to_string(), GOLD),
-            (format!("SCORE {}", self.field.score), WHITE),
-            if self.new_best {
-                ("NEW BEST!".to_string(), GREEN)
-            } else {
-                (format!("BEST {}", self.best), DIM)
-            },
+            (self.field.score.to_string(), score),
         ]
     }
 
-    /// The game over box on the field `area`: the big lines, the small
-    /// ones, room for the HEAT chip once a heat is open, and the call to
-    /// fly again; centred on the field.
+    /// The game over box on the field `area`, centred on it.
     pub fn summary_rect(&self, area: Rect) -> Rect {
-        let small = self.summary_lines().len() as i32;
-        let chip = if self.progress.heat >= 1 {
-            SUMMARY_CHIP_ROW
-        } else {
-            0
-        };
-        let height = 20 + 3 * 24 + small * 12 + chip + 18;
         Rect::new(
-            area.x + 16,
-            area.y + (area.h - height) / 2,
-            area.w - 32,
-            height,
+            area.x + 8,
+            area.y + (area.h - SUMMARY_H) / 2,
+            area.w - 16,
+            SUMMARY_H,
         )
     }
 
     /// The HEAT chip in the game over box, above the call to fly again.
     pub fn summary_chip(&self, area: Rect) -> Rect {
         let rect = self.summary_rect(area);
-        let (w, h) = (SUMMARY_CHIP.0, SUMMARY_CHIP.1);
+        let (w, h) = SUMMARY_CHIP;
         Rect::new(
             rect.x + (rect.w - w) / 2,
-            rect.y + rect.h - 18 - h - 4,
+            rect.y + rect.h - 30 - h - 6,
             w,
             h,
         )
     }
 
-    /// The game over screen: the score against the best, how far the run
-    /// got, every medal it earned, the medal it came nearest to, the HEAT
-    /// to fly at next, and how to fly again.
+    /// The game over page showing now: 0 the run, 1 the medals.
+    pub fn summary_page_shown(&self) -> usize {
+        let age = self.steps.saturating_sub(self.over_step);
+        ((age / SUMMARY_PAGE_STEPS) % 2) as usize
+    }
+
+    /// The game over screen, a page at a time: the run (GAME OVER, the
+    /// score against the best, how far, a tip), then the medals and the
+    /// next ship; the HEAT to fly at next, how to fly again and which
+    /// page this is.
     fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
-        let mut y = rect.y + 22;
-        for (text, color) in &self.summary_big() {
-            centered(canvas, text, (middle, y), *color, 2);
-            y += 24;
+        let page = self.summary_page_shown();
+        let mut y = rect.y + 20;
+        if page == 0 {
+            for (text, color) in &self.summary_big() {
+                centered(canvas, text, (middle, y), *color, 3);
+                y += 28;
+            }
         }
-        for (text, color) in &self.summary_lines() {
-            centered(canvas, text, (middle, y), *color, 1);
-            y += 12;
+        for (text, color) in &self.summary_page(page) {
+            centered(canvas, text, (middle, y), *color, 2);
+            y += SUMMARY_PITCH;
         }
         if self.heat_offered() {
             let chip = self.summary_chip(area);
             draw_box(canvas, chip, None);
             let text = format!("< HEAT {} >", self.heat);
             let color = if self.heat > 0 { master::SALMON } else { WHITE };
-            centered(canvas, &text, center(chip), color, 1);
+            centered(canvas, &text, center(chip), color, 2);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
                 label(canvas, "NEW", at, GREEN, Small::New);
             }
         }
         if (self.steps / 30) % 3 != 2 {
-            let y = rect.y + rect.h - 12;
-            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 1);
+            let y = rect.y + rect.h - 18;
+            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 2);
+        }
+        // The page pips: the one shown lit.
+        for i in 0..2 {
+            let pip = Rect::new(middle - 8 + i * 10, rect.y + rect.h - 7, 6, 3);
+            let lit = i as usize == page;
+            canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
         }
     }
 
-    /// The game over screen's small lines: the heat, the gap to the best
-    /// (or the margin of a new one), where the run got and its chain,
-    /// every medal it earned (three, then how many more), and the medal
-    /// it came nearest to with the pilot's number for it.
-    pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
+    /// The scale 2 lines of game over page `page`. Page 0: the best (or
+    /// NEW BEST!), the gap to it (or the margin over it), how far the run
+    /// got and a tip. Page 1: a medal earned (and how many more), the
+    /// medal it came nearest to with the pilot's number for it, the next
+    /// ship and the run's best chain.
+    pub fn summary_page(&self, page: usize) -> Vec<(String, Rgb)> {
         let field = &self.field;
         let mut lines = Vec::new();
-        if field.heat > 0 {
-            lines.push((format!("HEAT {}", field.heat), master::SALMON));
+        if page == 0 {
+            if self.new_best {
+                lines.push(("NEW BEST!".to_string(), GREEN));
+            } else {
+                lines.push((format!("BEST {}", self.best), DIM));
+            }
+            if self.new_best && self.old_best > 0 {
+                let margin = field.score - self.old_best;
+                lines.push((format!("BEATEN BY {margin}"), GREEN));
+            } else if !self.new_best && self.best > 0 {
+                let gap = self.best.saturating_sub(field.score);
+                lines.push((format!("TO BEAT: {gap}"), GOLD));
+            }
+            let reached = match field.lap {
+                1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
+                lap => format!("LAP {lap} SECTOR {}", field.stage),
+            };
+            lines.push((reached, WHITE));
+            lines.push((self.summary_tip(), master::SKY));
+            return lines;
         }
-        if self.new_best && self.old_best > 0 {
-            let margin = field.score - self.old_best;
-            lines.push((format!("BEST BEATEN BY {margin}"), GREEN));
-        } else if !self.new_best && self.best > 0 {
-            let gap = self.best.saturating_sub(field.score);
-            lines.push((format!("{gap} TO BEAT YOUR BEST"), GOLD));
-        }
-        let reached = format!("REACHED {}-{}", field.lap, field.stage);
-        lines.push((format!("{reached}   CHAIN {}", field.chain.best), WHITE));
-        lines.push((self.next_ship_line(), master::SKY));
         let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()
@@ -1720,7 +1745,7 @@ impl Game {
             .map(|(_, medal)| medal)
             .collect();
         for medal in earned.iter().take(SUMMARY_MEDALS) {
-            lines.push((format!("MEDAL: {}", medal.name), GOLD));
+            lines.push((format!("MEDAL {}", medal.name), GOLD));
         }
         match earned.len().saturating_sub(SUMMARY_MEDALS) {
             0 => {}
@@ -1728,13 +1753,43 @@ impl Game {
             more => lines.push((format!("+{more} MORE MEDALS"), GOLD)),
         }
         if let Some((medal, number)) = medals::nearest(&self.facts, self.progress.medals) {
-            lines.push((format!("NEXT: {}", medal.hint), master::SKY));
+            lines.push(("NEXT MEDAL:".to_string(), master::SKY));
+            lines.push((medal.hint.to_string(), master::SKY));
             if let Some((you, of)) = number {
                 let unit = if medal.name == "FAST BOSS" { " S" } else { "" };
                 lines.push((format!("YOU: {you}{unit} OF {of}{unit}"), master::SKY));
             }
         }
+        lines.push((self.next_ship_line(), master::SKY));
+        lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
         lines
+    }
+
+    /// Both game over pages' scale 2 lines, the run's first.
+    #[cfg(test)]
+    pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
+        let mut lines = self.summary_page(0);
+        lines.extend(self.summary_page(1));
+        lines
+    }
+
+    /// One thing to try next, the first that applies: use the bombs the
+    /// last ship died holding, keep a chain going, fly high for QUICK
+    /// kills, or the nearest medal's hint.
+    pub fn summary_tip(&self) -> String {
+        let field = &self.field;
+        if field.bombs > 0 {
+            return "BOMBS CLEAR SHOTS".to_string();
+        }
+        if field.chain.best < CHAIN_TIP {
+            return "KEEP KILLING: X2".to_string();
+        }
+        if !self.facts.quick {
+            return format!("FLY HIGH: X{QUICK_MUL}");
+        }
+        medals::nearest(&self.facts, self.progress.medals)
+            .map_or("BEAT YOUR BEST", |(medal, _)| medal.hint)
+            .to_string()
     }
 
     /// The pause screen's list of the items held, icon and name.

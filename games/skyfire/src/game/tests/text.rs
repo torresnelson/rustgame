@@ -3,8 +3,8 @@
 //! ground and inside its box. Every line comes from `draw::log`.
 
 use super::*;
-use crate::game::draw::Size;
 use crate::game::draw::log::{self, Log, Said};
+use crate::game::draw::{SUMMARY_CHARS, SUMMARY_LINES, SUMMARY_PAGE_STEPS, Size, Small};
 use sandbox_ui::pixel::palette::{BLACK, contrast};
 
 /// Text on black (WCAG 1.4.3).
@@ -112,6 +112,12 @@ pub(super) fn screens() -> Vec<(String, Game)> {
         over.step(NOTHING);
     }
     over.steps -= over.steps % 30;
+    let mut medals = over_with(3, 412_300, 498_650);
+    medals.run_medals = 0b1001;
+    medals.field.chain.best = 41;
+    medals.steps = medals.over_step + SUMMARY_PAGE_STEPS + RESTART_STEPS;
+    medals.steps -= medals.steps % 30;
+    add("over-medals", medals);
     add("over", over);
     all
 }
@@ -218,5 +224,98 @@ fn route_hints_fit_a_card() {
             let width = pixelfont::text_size(&text, 2).0;
             assert!(width <= FIELD_W as i32 - 32 - 8, "{text}");
         }
+    }
+}
+
+#[test]
+fn the_game_over_is_big() {
+    for name in ["over", "over-medals"] {
+        let game = screen(name);
+        for layout in [landscape(), portrait()] {
+            let rect = game.summary_rect(layout.field_rect());
+            let log = said(&game, &layout);
+            let inside: Vec<&Said> = log.said.iter().filter(|l| within(rect, l.rect)).collect();
+            assert!(inside.len() >= 5, "{name}: {inside:#?}");
+            for line in inside {
+                let ok = line.size.scale() >= 2 || line.size == Size::Small(Small::New);
+                assert!(ok, "{name}: {line:?}");
+            }
+            // GAME OVER and the score are the biggest of all.
+            if name == "over" {
+                let big: Vec<&str> = log
+                    .said
+                    .iter()
+                    .filter(|l| l.size == Size::Scale(3))
+                    .map(|l| l.text.as_str())
+                    .collect();
+                assert_eq!(big, ["GAME OVER", "1234567"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_game_over_pages_hold_seven_lines() {
+    let mut most = [0; 2];
+    for (_, game) in screens().into_iter().filter(|(n, _)| n.starts_with("over")) {
+        for (page, most) in most.iter_mut().enumerate() {
+            let big = if page == 0 {
+                game.summary_big().len()
+            } else {
+                0
+            };
+            let lines = big + game.summary_page(page).len();
+            *most = (*most).max(lines);
+            assert!(lines <= SUMMARY_LINES, "page {page}: {lines}");
+            for (text, _) in game.summary_page(page) {
+                assert!(text.len() <= SUMMARY_CHARS, "{text}");
+            }
+        }
+    }
+    // Both pages hold something worth a page.
+    assert!(most.iter().all(|&n| n >= 5), "{most:?}");
+    // The page turns every four seconds.
+    let mut game = screen("over");
+    let first = game.summary_page_shown();
+    game.steps += SUMMARY_PAGE_STEPS;
+    assert_ne!(game.summary_page_shown(), first);
+}
+
+#[test]
+fn every_tip_fits() {
+    // Each tip in its turn: bombs held, a short chain, no QUICK kill,
+    // then the nearest medal.
+    let mut game = over_with(2, 1_000, 5_000);
+    let mut tips = Vec::new();
+    game.field.bombs = 1;
+    tips.push(game.summary_tip());
+    game.field.bombs = 0;
+    game.field.chain.best = 3;
+    tips.push(game.summary_tip());
+    game.field.chain.best = 30;
+    game.facts.quick = false;
+    tips.push(game.summary_tip());
+    game.facts.quick = true;
+    tips.push(game.summary_tip());
+    game.progress.medals = u32::MAX;
+    tips.push(game.summary_tip());
+    assert_eq!(
+        tips[..3],
+        ["BOMBS CLEAR SHOTS", "KEEP KILLING: X2", "FLY HIGH: X3"]
+    );
+    let all: Vec<String> = tips
+        .into_iter()
+        .chain(MEDALS.iter().map(|m| m.hint.to_string()))
+        .collect();
+    for tip in all {
+        assert!(tip.len() <= 17, "{tip}");
+        assert!(sandbox_ui::pixel::text::drawable(&tip), "{tip}");
+    }
+}
+
+#[test]
+fn every_medal_hint_fits() {
+    for medal in &MEDALS {
+        assert!(medal.hint.len() <= 16, "{}", medal.hint);
     }
 }

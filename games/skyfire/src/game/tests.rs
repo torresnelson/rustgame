@@ -2480,12 +2480,11 @@ fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(
-        lines.contains(&"REACHED 1-5   CHAIN 27".to_string()),
-        "{lines:?}"
-    );
+    for line in ["SECTOR 5 OF 8", "BEST CHAIN 27"] {
+        assert!(lines.contains(&line.to_string()), "{lines:?}");
+    }
     // Five sectors of eight is nearer VICTORY than 27 links are CHAIN 60.
-    assert!(lines.contains(&"NEXT: WIN THE FINAL".to_string()));
+    assert!(lines.contains(&"WIN THE FINAL".to_string()));
     assert!(lines.contains(&"YOU: 5 OF 8".to_string()));
     for layout in [landscape(), portrait()] {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -2853,11 +2852,8 @@ fn a_medal_is_announced_once() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(lines.contains(&"MEDAL: CHAIN 25".to_string()), "{lines:?}");
-    assert!(
-        lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
-        "{lines:?}"
-    );
+    assert!(lines.contains(&"MEDAL CHAIN 25".to_string()), "{lines:?}");
+    assert!(lines.contains(&"A CHAIN OF 60".to_string()), "{lines:?}");
     assert!(lines.contains(&"YOU: 30 OF 60".to_string()), "{lines:?}");
     // A medal earned before is not new.
     let mut again = playing();
@@ -2877,12 +2873,11 @@ fn every_medal_name_and_hint_can_be_written_and_fits() {
             pixelfont::text_size(&banner, 2).0 <= FIELD_W as i32 - 8,
             "{banner}"
         );
-        let next = format!("NEXT: {}", medal.hint);
-        assert!(sandbox_ui::pixel::text::drawable(&next), "{next}");
-        assert!(
-            pixelfont::text_size(&next, 1).0 <= FIELD_W as i32 - 48,
-            "{next}"
-        );
+        // The game over box's lines, at scale 2 (round four).
+        for line in [format!("MEDAL {}", medal.name), medal.hint.to_string()] {
+            assert!(sandbox_ui::pixel::text::drawable(&line), "{line}");
+            assert!(line.len() <= draw::SUMMARY_CHARS, "{line}");
+        }
     }
 }
 
@@ -4388,14 +4383,14 @@ fn lines_of(game: &Game) -> Vec<String> {
 #[test]
 fn the_summary_shows_the_gap_to_the_best_or_the_margin_of_a_new_best() {
     let short = over_with(3, 412_300, 498_650);
-    assert!(lines_of(&short).contains(&"86350 TO BEAT YOUR BEST".to_string()));
+    assert!(lines_of(&short).contains(&"TO BEAT: 86350".to_string()));
     let beaten = over_with(3, 510_950, 498_650);
     assert!(beaten.new_best);
-    assert!(lines_of(&beaten).contains(&"BEST BEATEN BY 12300".to_string()));
+    assert!(lines_of(&beaten).contains(&"BEATEN BY 12300".to_string()));
     // No best yet: no gap line at all.
     let first = over_with(3, 1_000, 0);
     let lines = lines_of(&first);
-    assert!(lines.iter().all(|l| !l.contains("BEST")), "{lines:?}");
+    assert!(lines.iter().all(|l| !l.contains("BEAT")), "{lines:?}");
 }
 
 #[test]
@@ -4405,18 +4400,15 @@ fn the_summary_lists_every_medal_the_run_earned() {
     game.run_medals = 0b0000_0011;
     shoot_ship(&mut game);
     let lines = lines_of(&game);
-    for name in ["MEDAL: CHAIN 25", "MEDAL: CHAIN 60"] {
+    for name in ["MEDAL CHAIN 25", "+1 MORE MEDAL"] {
         assert!(lines.contains(&name.to_string()), "{lines:?}");
     }
-    // Three at most, then how many more.
+    // One by name (a page holds seven lines), then how many more.
     game.run_medals = 0b0011_1101;
     let lines = lines_of(&game);
-    let medals: Vec<&String> = lines.iter().filter(|l| l.starts_with("MEDAL:")).collect();
-    assert_eq!(
-        medals,
-        ["MEDAL: CHAIN 25", "MEDAL: CLEAN SECTOR", "MEDAL: FAST BOSS"]
-    );
-    assert!(lines.contains(&"+2 MORE MEDALS".to_string()), "{lines:?}");
+    let medals: Vec<&String> = lines.iter().filter(|l| l.starts_with("MEDAL ")).collect();
+    assert_eq!(medals, ["MEDAL CHAIN 25"]);
+    assert!(lines.contains(&"+4 MORE MEDALS".to_string()), "{lines:?}");
 }
 
 #[test]
@@ -4439,10 +4431,7 @@ fn the_nearest_medal_is_the_closest_not_the_first() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines = lines_of(&game);
-    assert!(
-        lines.contains(&"NEXT: A CHAIN OF 60".to_string()),
-        "{lines:?}"
-    );
+    assert!(lines.contains(&"A CHAIN OF 60".to_string()), "{lines:?}");
     assert!(lines.contains(&"YOU: 55 OF 60".to_string()), "{lines:?}");
     // A fast boss nearly made: its seconds against fifteen.
     let facts = RunFacts {
@@ -4534,31 +4523,36 @@ fn the_summary_fits_the_field_in_both_layouts() {
         for _ in 0..RESTART_STEPS {
             game.step(NOTHING);
         }
-        let lines = lines_of(&game);
-        assert!(lines.len() <= 10, "{lines:?}");
         let area = layout.field_rect();
         let rect = game.summary_rect(area);
         assert!(
             rect.y >= area.y && rect.y + rect.h <= area.y + area.h,
             "{rect:?}"
         );
-        for (text, scale) in lines
-            .iter()
-            .map(|l| (l.as_str(), 1))
-            .chain(game.summary_big().iter().map(|l| (l.0.as_str(), 2)))
-        {
-            assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
-            let width = pixelfont::text_size(text, scale).0;
-            assert!(width <= rect.w - 8, "{text}: {width} in {}", rect.w);
-        }
         let chip = game.summary_chip(area);
+        for page in 0..2 {
+            let lines = game.summary_page(page);
+            let big = if page == 0 {
+                game.summary_big().len()
+            } else {
+                0
+            };
+            for (text, scale) in lines
+                .iter()
+                .map(|l| (l.0.as_str(), 2))
+                .chain(game.summary_big().iter().map(|l| (l.0.as_str(), 3)))
+            {
+                assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+                let width = pixelfont::text_size(text, scale).0;
+                assert!(width <= rect.w - 8, "{text}: {width} in {}", rect.w);
+            }
+            // The last line ends above the heat chip.
+            let last = rect.y + 20 + 28 * big as i32 + 20 * (lines.len() as i32 - 1) + 7;
+            assert!(last < chip.y, "page {page}: {last} {chip:?}");
+        }
         assert!(contains(rect, (chip.x, chip.y)) && contains(rect, (chip.x + chip.w + 24, chip.y)));
-        // NEW beside the chip stays in the box too.
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
-        // The heat chip and the last small line do not overlap.
-        let last_line_y = rect.y + 22 + 3 * 24 + (lines.len() as i32 - 1) * 12;
-        assert!(last_line_y + 4 < chip.y, "{last_line_y} {chip:?}");
     }
 }
 
