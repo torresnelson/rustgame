@@ -17,8 +17,8 @@ before restyling anything.
 
 | Module | What it gives you |
 | --- | --- |
-| `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows |
-| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of` |
+| `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows, `contrast(a, b)` (WCAG ratio) |
+| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of` |
 | `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither`, `gradient`, `hash` (steady placement), `overlaps` |
 | `stars` | `Starfield { width, height, layers, drift }` with `Layer`s; `.draw`, `.draw_layer`, `.stars` |
 | `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
@@ -73,6 +73,14 @@ Rules crates (`crates/*-core`) never draw.
 
 - Backgrounds stay darker and less saturated than sprites; things you can
   touch are brighter than things you cannot.
+- Terrain under the action (station decks, floors) is scenery: draw every
+  threat, pickup and the player over it with a 1 px keyline
+  (`Sprite::draw_keyed`, `BLACK`), and keep every terrain tone out of the
+  dead band where neither the sprite's body nor the keyline reaches 3:1
+  against it (`palette::contrast`; plates like `GUNMETAL` and `BRONZE`
+  take the keyline, near-black ones take bright bodies). A test checks
+  every threat on every terrain tone (Skyfire:
+  `threats_stand_out_on_every_hull`).
 - Dither only with `Dither` (ordered 2 x 2) anchored to the field, never
   random noise; use it for edges of soft things (nebulae, shadows,
   gradients between two bands, the terminator of a sphere). No more than

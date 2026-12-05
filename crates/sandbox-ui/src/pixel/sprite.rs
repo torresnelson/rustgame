@@ -181,6 +181,59 @@ impl<'a> Sprite<'a> {
         }
     }
 
+    /// Draw a 1 px outline of `key` round the opaque pixels, then the
+    /// sprite, clipped to `area` like [`Sprite::draw`]: the 8-bit keyline
+    /// that keeps a sprite off a busy background whatever its colours.
+    pub fn draw_keyed(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        palette: &Palette,
+        key: Rgb,
+        area: Rect,
+    ) {
+        self.draw_keyed_as(canvas, at, palette, Look::PLAIN, key, area);
+    }
+
+    /// [`Sprite::draw_keyed`] mirrored or scaled (the keyline stays 1 px).
+    pub fn draw_keyed_as(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        palette: &Palette,
+        look: Look,
+        key: Rgb,
+        area: Rect,
+    ) {
+        self.outline(canvas, at, key, look, 1, area);
+        self.draw_as(canvas, at, palette, look, area);
+    }
+
+    /// The sprite's silhouette in `color`, moved by every offset of at
+    /// most `reach` px (up, down, left, right and between): drawn before
+    /// the sprite it leaves a rim `reach` px wide round it. A keyline is
+    /// `reach` 1; a wider rim drawn first and a keyline over it give a
+    /// coloured ring outside the keyline (an elite's).
+    pub fn outline(
+        &self,
+        canvas: &mut Canvas,
+        (x, y): (i32, i32),
+        color: Rgb,
+        look: Look,
+        reach: i32,
+        area: Rect,
+    ) {
+        let silhouette = [color; 3];
+        for dy in -reach..=reach {
+            let left = reach - dy.abs();
+            for dx in -left..=left {
+                if (dx, dy) != (0, 0) {
+                    self.draw_as(canvas, (x + dx, y + dy), &silhouette, look, area);
+                }
+            }
+        }
+    }
+
     /// Draw `self` centred on `(cx, cy)`.
     pub fn draw_centered(
         &self,
@@ -207,7 +260,7 @@ pub fn frame(steps: u64, hold: u64, count: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pixel::palette::{BLUE, GOLD, NAVY, WHITE};
+    use crate::pixel::palette::{BLACK, BLUE, GOLD, NAVY, WHITE};
 
     #[rustfmt::skip]
     const ARROW: [&str; 3] = [
@@ -287,6 +340,60 @@ mod tests {
         let mut canvas = Canvas::new(20, 20);
         Sprite::new(&ARROW).draw(&mut canvas, (-50, 70), &COLORS, ALL);
         assert!(lit(&canvas).is_empty());
+    }
+
+    /// Whether the art at `(x, y)` of a sprite drawn at `at` is opaque.
+    fn opaque(rows: &[&str], at: (i32, i32), (x, y): (i32, i32)) -> bool {
+        let (c, r) = (x - at.0, y - at.1);
+        r >= 0
+            && c >= 0
+            && rows
+                .get(r as usize)
+                .is_some_and(|row| row.as_bytes().get(c as usize).is_some_and(|&b| b != b'.'))
+    }
+
+    #[test]
+    fn a_keyed_sprite_has_its_outline_and_nothing_more() {
+        let mut canvas = Canvas::new(20, 20);
+        canvas.fill_rect(ALL, GOLD);
+        let at = (5, 6);
+        Sprite::new(&ARROW).draw_keyed(&mut canvas, at, &COLORS, BLACK, ALL);
+        for y in 0..20 {
+            for x in 0..20 {
+                let near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .iter()
+                    .any(|&(dx, dy)| opaque(&ARROW, at, (x + dx, y + dy)));
+                let want = match (opaque(&ARROW, at, (x, y)), near) {
+                    (true, _) => canvas.get(x, y).filter(|&c| c != BLACK && c != GOLD),
+                    (false, true) => Some(BLACK),
+                    (false, false) => Some(GOLD),
+                };
+                assert_eq!(canvas.get(x, y), want, "({x}, {y})");
+            }
+        }
+        // The art itself is untouched.
+        assert_eq!(canvas.get(5, 6), Some(NAVY));
+        assert_eq!(canvas.get(7, 7), Some(WHITE));
+    }
+
+    #[test]
+    fn an_outline_of_reach_two_rings_a_keyline() {
+        let mut canvas = Canvas::new(20, 20);
+        let dot = Sprite::new(&["b"]);
+        dot.outline(&mut canvas, (10, 10), GOLD, Look::PLAIN, 2, ALL);
+        dot.draw_keyed(&mut canvas, (10, 10), &COLORS, BLACK, ALL);
+        assert_eq!(canvas.get(10, 10), Some(BLUE));
+        assert_eq!(canvas.get(11, 10), Some(BLACK));
+        assert_eq!(canvas.get(12, 10), Some(GOLD));
+        assert_eq!(canvas.get(11, 11), Some(GOLD));
+        assert_eq!(canvas.get(13, 10), Some(BLACK), "nothing past the reach");
+        // A diamond: 1 + 4 + 8 pixels.
+        let gold = lit(&canvas).iter().filter(|p| p.2 == GOLD).count();
+        assert_eq!(gold, 8);
+        // Clipped like any drawing.
+        let mut canvas = Canvas::new(20, 20);
+        dot.draw_keyed(&mut canvas, (0, 0), &COLORS, GOLD, Rect::new(0, 0, 1, 1));
+        assert_eq!(lit(&canvas), [(0, 0, BLUE)]);
     }
 
     #[test]

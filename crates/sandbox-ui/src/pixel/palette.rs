@@ -13,6 +13,9 @@
 //! - text: [`WHITE`] for values, [`GOLD`] for headings, [`DIM`] for help,
 //!   [`GREEN`] for good news, [`RED`] for danger;
 //! - frames: [`WHITE`] outer line, [`BLUE`] inner line (`widgets::draw_box`);
+//! - terrain under the action (decks, plates): [`GUNMETAL`], [`BRONZE`],
+//!   kept out of the band where neither a sprite's body nor its black
+//!   keyline reaches 3:1 ([`contrast`]);
 //! - the player: blues and silvers; enemies: reds, greens, teals;
 //!   pickups: golds with [`WHITE`] glints; fire: scarlet, gold, white.
 
@@ -67,9 +70,15 @@ pub const DIM: Rgb = (120, 120, 150);
 pub const WINE: Rgb = (68, 16, 40);
 /// The hottest sky.
 pub const EMBER: Rgb = (56, 12, 20);
+/// Terrain plates under the action (station decks): mid-tone and low in
+/// saturation, so a black keyline reads on them (4:1) and white on them
+/// (over 5:1), and they sit below the sprites in brightness.
+pub const GUNMETAL: Rgb = (100, 108, 124);
+/// A warm terrain plate: muted copper (see [`GUNMETAL`]).
+pub const BRONZE: Rgb = (152, 84, 40);
 
 /// Every colour of the master palette.
-pub const MASTER: [Rgb; 41] = [
+pub const MASTER: [Rgb; 43] = [
     BLACK,
     GREY,
     SILVER,
@@ -111,12 +120,36 @@ pub const MASTER: [Rgb; 41] = [
     DIM,
     WINE,
     EMBER,
+    GUNMETAL,
+    BRONZE,
 ];
 
 /// How bright `color` looks, 0 to 255 (Rec. 709 weights on the stored
 /// values): for contrast checks between a sprite and what it flies over.
 pub fn luminance((r, g, b): Rgb) -> f32 {
     0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32
+}
+
+/// The WCAG 2 contrast ratio of two colours, 1.0 (the same) to 21.0
+/// (black on white), in either order: their relative luminances on
+/// linearised sRGB, `(lighter + 0.05) / (darker + 0.05)`. Graphics need
+/// 3.0 against what they sit on, text 4.5 (WCAG 1.4.11 and 1.4.3).
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// WCAG relative luminance, 0.0 to 1.0.
+fn relative_luminance((r, g, b): Rgb) -> f32 {
+    let linear = |c: u8| {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
 /// Whether `color` is in the master palette.
@@ -158,6 +191,34 @@ mod tests {
         }
         assert!(luminance(EMBER) < luminance(WINE));
         assert!(luminance(WINE) <= luminance(MIDNIGHT));
+    }
+
+    #[test]
+    fn contrast_matches_the_wcag_figures() {
+        let close = |a: Rgb, b: Rgb, want: f32| {
+            let got = contrast(a, b);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{a:?} on {b:?}: {got}, not {want}"
+            );
+            assert_eq!(got, contrast(b, a), "order does not matter");
+        };
+        // Pure black on pure white is the top of the scale; a colour on
+        // itself the bottom.
+        close((0, 0, 0), (255, 255, 255), 21.0);
+        close(GREY, GREY, 1.0);
+        // Known pairs (WebAIM's checker): #777777 on white 4.48, and
+        // pure red on black 5.25.
+        close((119, 119, 119), (255, 255, 255), 4.48);
+        close((255, 0, 0), (0, 0, 0), 5.25);
+    }
+
+    #[test]
+    fn terrain_plates_take_a_keyline_and_white() {
+        for plate in [GUNMETAL, BRONZE] {
+            assert!(contrast(plate, BLACK) >= 3.5, "{plate:?}");
+            assert!(contrast(plate, WHITE) >= 4.5, "{plate:?}");
+        }
     }
 
     #[test]

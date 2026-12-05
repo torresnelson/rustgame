@@ -12,6 +12,14 @@ use skyfire_core::{BossKind, Elite, Node, SECOND_FORM_LAP, Theme};
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
 
+/// The thin dark outline round every threat, pickup and the ship, so
+/// they read over any station plate: no hull tone sits where both a
+/// sprite's body and this line fall under 3:1 against it.
+// Drawn once the game keylines its sprites (round four, wiring); until
+// then only the palette tests use it.
+#[allow(dead_code)]
+pub const KEYLINE: Rgb = BLACK;
+
 pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
 /// The flame above the QUICK line: all gold and white.
@@ -20,7 +28,8 @@ pub const DART: Palette = [MAROON, RED, SALMON];
 pub const SWEEPER: Palette = [FOREST, LEAF, LIME];
 pub const GUNSHIP: Palette = [SLATE, TEAL, MINT];
 pub const TURRET: Palette = [BLACK, SCARLET, CREAM];
-pub const LAYER: Palette = [UMBER, RUST, SAND];
+/// A mine layer: copper, so its body stands off its black keyline.
+pub const LAYER: Palette = [RUST, COPPER, SAND];
 pub const HUNTER: Palette = [BLACK, MAGENTA, ORCHID];
 /// A mine: hot red spikes round a white core.
 pub const MINE: Palette = [MAROON, SCARLET, WHITE];
@@ -124,23 +133,27 @@ pub struct Tiles {
     pub glow: Palette,
 }
 
-/// The tile palette of each kind of station.
+/// The tile palette of each kind of station. A station is scenery far
+/// below: quiet mid-tone decks, never in the brightness band where
+/// neither a threat's body nor its [`KEYLINE`] stands 3:1 off the plate
+/// (about 0.024 to 0.10 WCAG luminance: `SLATE`, `RUST`, `UMBER`,
+/// `INDIGO`, `NAVY`), and never as bright as the threats themselves.
 pub fn tiles(theme: Theme) -> Tiles {
     match theme {
-        // Grey plates, blue shadows, cyan windows.
+        // Gunmetal plates, dark seams, cyan windows.
         Theme::Outpost => Tiles {
-            hull: [SLATE, GREY, SILVER],
-            glow: [NAVY, AZURE, SKY],
+            hull: [MIDNIGHT, GUNMETAL, GREY],
+            glow: [MIDNIGHT, AZURE, SKY],
         },
-        // Copper plates, amber lights.
+        // Bronze plates, amber lights.
         Theme::Refinery => Tiles {
-            hull: [UMBER, RUST, COPPER],
-            glow: [UMBER, BROWN, GOLD],
+            hull: [WINE, BRONZE, COPPER],
+            glow: [WINE, BROWN, GOLD],
         },
-        // Dark violet armour, cold cyan core light.
+        // Dark violet armour, lavender rims, cold cyan core light.
         Theme::Fortress => Tiles {
-            hull: [BLACK, DEEP_VIOLET, INDIGO],
-            glow: [NAVY, SKY, ICE],
+            hull: [BLACK, DEEP_VIOLET, LAVENDER],
+            glow: [MIDNIGHT, SKY, ICE],
         },
     }
 }
@@ -253,3 +266,6 @@ pub fn mood(d: u32) -> usize {
         _ => 3,
     }
 }
+
+#[cfg(test)]
+mod tests;
