@@ -64,8 +64,11 @@ pub const SHIP_HIT: f32 = 3.0;
 /// 1.6 s).
 pub const SHIP_SPEED: f32 = 2.5;
 /// A dragging finger moves the ship towards its target at most this far
-/// on each axis.
-pub const DRAG_SPEED: f32 = 4.0;
+/// on each axis: a 40 px dodge in 6 steps, a 120 px flick in 18. The
+/// cap keeps dodging fair (no jump through a bullet between substeps):
+/// with `items::DRAG_MAX` it stays under the thinnest contact
+/// (`per_part_motion_is_well_under_the_thinnest_contact`).
+pub const DRAG_SPEED: f32 = 7.0;
 /// The ship's centre stays inside these bounds: the lower part of the
 /// field.
 pub const SHIP_LEFT: f32 = 8.0;
@@ -420,6 +423,11 @@ pub const SHIELD_LAP: u32 = 3;
 pub const SHIELD_SUPPLY: u32 = 3;
 pub const SHIELD_SUPPLY_STEP: u32 = 1;
 pub const SHIELD_SUPPLY_MIN: u32 = 1;
+/// Laps past the first on which some late rule still rises (laps 2 to
+/// 7: revenge fire and its speed, the tide and its elites, bigger
+/// waves, scarce shields, the short fuse); the shown danger counts them
+/// ([`Field::late_level`]).
+pub const LATE_LEVELS: u32 = 6;
 
 /// Winning a lap scores this, plus this much per ship left, times the
 /// lap.
@@ -437,9 +445,12 @@ pub const CLEAR_STEPS: u32 = 180;
 pub const ROUTE_WAIT: u32 = 45;
 /// A dock closes after this many steps (20 s).
 pub const DOCK_STEPS: u32 = 1200;
-/// A dock's exit beacon: flying this close to it leaves, once the ship
-/// has been at least `EXIT_ARM` further away (so it is never left by
-/// accident on arrival).
+/// A salvage left alone ends this many steps (10 s) after its pods come
+/// to rest ([`Field::salvage_left`]).
+pub const SALVAGE_STEPS: u32 = 600;
+/// The exit beacon of a dock or a salvage ([`Field::exit_open`]):
+/// flying this close to it leaves, once the ship has been at least
+/// `EXIT_ARM` further away (so it is never left by accident on arrival).
 pub const EXIT: (f32, f32) = (120.0, 296.0);
 pub const EXIT_REACH: f32 = 14.0;
 pub const EXIT_ARM: f32 = 8.0;
@@ -1393,7 +1404,7 @@ pub enum Leg {
     Warning(u32),
     Boss,
     /// The boss fell and left item pods: the stage goes on once one is
-    /// taken.
+    /// taken, by the exit beacon, or `SALVAGE_STEPS` after the pods rest.
     Salvage,
     /// Picking the next sector on the route, with the steps shown.
     Route(u32),
@@ -1445,7 +1456,8 @@ pub enum Sound {
     ChainBreak,
     /// The chain dropped a tier: its multiplier now (1 to 3).
     ChainDrop(u32),
-    /// The danger rose past its highest this sector.
+    /// The danger rose past its highest this sector, or a lap started a
+    /// new late level ([`Field::late_level`]).
     DangerUp,
     /// The boss got away.
     BossEscaped,
@@ -1514,6 +1526,54 @@ pub struct Setup {
     pub heat: u32,
 }
 
+/// How fast the enemy world runs: `Full`, or `Cadet` (the easier way
+/// in) at [`CADET_RATE`]. Only the threats slow down: enemies, their
+/// bullets and mines, ground guns' and the boss's beats, the wave
+/// script's clock and the danger's combat-time ramp. The ship, its
+/// shots, the scroll and the timers (chain gauge, docks, salvage,
+/// blinking, the bomb) keep full speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pace {
+    #[default]
+    Full,
+    Cadet,
+}
+
+/// The enemy world's speed in CADET (the Dilator multiplies with it).
+pub const CADET_RATE: f32 = 0.75;
+
+impl Pace {
+    /// The enemy world's speed: 1 at `Full`, [`CADET_RATE`] in `Cadet`.
+    pub fn rate(self) -> f32 {
+        match self {
+            Pace::Full => 1.0,
+            Pace::Cadet => CADET_RATE,
+        }
+    }
+
+    /// The wave clock after `steps` steps of a stage's waves: `steps` at
+    /// `Full`, whole steps of the slower world in `Cadet`.
+    pub fn clock_at(self, steps: u32) -> u32 {
+        match self {
+            Pace::Full => steps,
+            Pace::Cadet => (steps as f32 * CADET_RATE) as u32,
+        }
+    }
+
+    /// The step of a stage's waves on which the wave clock reaches
+    /// `clock` (the first `s` with `clock_at(s) >= clock`).
+    pub fn steps_to(self, clock: u32) -> u32 {
+        let mut s = (clock as f32 / self.rate()).ceil() as u32;
+        while self.clock_at(s) < clock {
+            s += 1;
+        }
+        while s > 0 && self.clock_at(s - 1) >= clock {
+            s -= 1;
+        }
+        s
+    }
+}
+
 /// What is held during a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -1563,8 +1623,10 @@ pub struct Field {
     /// that sector starts, so the danger moves with the jump, not the
     /// pick.
     pub next_node: Option<Node>,
-    /// The dock's exit beacon takes the ship (it has been away from it).
+    /// The exit beacon takes the ship (it has been away from it).
     exit_armed: bool,
+    /// Steps the salvage's pods have been at rest.
+    salvage_rest: u32,
     pub stats: Stats,
     /// The active held, and its charge (full at its [`Slot::Active`]).
     pub active: Option<Item>,
@@ -1643,6 +1705,14 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
+    /// the share of a beat (guns, the boss) and of a world step (waiting
+    /// enemies, combat time) gathered so far, and the steps of this
+    /// stage's waves (the wave clock runs from them).
+    pace: Pace,
+    beats: f32,
+    world: f32,
+    wave_steps: u32,
 }
 
 impl Field {
@@ -1685,6 +1755,7 @@ impl Field {
             node: Node::Normal,
             next_node: None,
             exit_armed: false,
+            salvage_rest: 0,
             stats: Stats::default(),
             active: None,
             charge: 0,
@@ -1727,6 +1798,10 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            pace: Pace::Full,
+            beats: 0.0,
+            world: 0.0,
+            wave_steps: 0,
         };
         field.start_stage(1);
         field
@@ -1760,6 +1835,66 @@ impl Field {
         let laps = self.lap.saturating_sub(1) as usize;
         let lap = LAP_BASE[laps.min(LAP_BASE.len() - 1)];
         (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
+    }
+
+    /// The late levels the shown danger adds on this lap: one a lap past
+    /// the first, at most [`LATE_LEVELS`].
+    pub fn late_level(&self) -> u32 {
+        self.lap.saturating_sub(1).min(LATE_LEVELS)
+    }
+
+    /// The danger the meter shows: the table's ([`Field::difficulty`],
+    /// which the curves read) plus the late levels, 0 to
+    /// `DANGER_MAX + LATE_LEVELS`.
+    pub fn shown_danger(&self) -> u32 {
+        self.difficulty() + self.late_level()
+    }
+
+    /// [`Field::base_for`] as the route cards show it, with the late
+    /// levels.
+    pub fn shown_base_for(&self, stage: u32, node: Node) -> u32 {
+        self.base_for(stage, node) + self.late_level()
+    }
+
+    /// Set how fast the enemy world runs; call before the first step
+    /// (`Full` unless set). The stage's station is laid again, so its
+    /// gun emplacements meet the turrets at this pace's wave clock.
+    pub fn set_pace(&mut self, pace: Pace) {
+        if pace != self.pace {
+            self.pace = pace;
+            self.station = self.plan_station(self.scroll);
+        }
+    }
+
+    pub fn pace(&self) -> Pace {
+        self.pace
+    }
+
+    /// Steps left before a salvage left alone ends, once all its pods are
+    /// at rest; `None` before that and out of a salvage.
+    pub fn salvage_left(&self) -> Option<u32> {
+        (self.leg == Leg::Salvage && self.salvage_resting())
+            .then(|| SALVAGE_STEPS.saturating_sub(self.salvage_rest))
+    }
+
+    /// Whether the salvage's own pods have all come to rest.
+    fn salvage_resting(&self) -> bool {
+        self.pedestals
+            .iter()
+            .filter(|p| p.set == self.closing_set)
+            .all(Pedestal::stopped)
+    }
+
+    /// The boss left pods: the salvage starts, its beacon unarmed.
+    fn open_salvage(&mut self) {
+        self.leg = Leg::Salvage;
+        self.salvage_rest = 0;
+        self.exit_armed = false;
+    }
+
+    /// Whether the exit beacon is out: in a dock or a salvage.
+    pub fn exit_open(&self) -> bool {
+        matches!(self.leg, Leg::Dock(_) | Leg::Salvage)
     }
 
     /// This sector's base danger: its script, its boss's hit points and
@@ -1828,9 +1963,9 @@ impl Field {
     /// Count combat time and easing; a danger past the sector's highest
     /// sounds, in a fight or out of one (an ease can wear off in the
     /// salvage or on the route).
-    fn ramp_danger(&mut self, from: usize) {
+    fn ramp_danger(&mut self, from: usize, world: bool) {
         self.ease = self.ease.saturating_sub(1);
-        if self.in_combat() {
+        if world && self.in_combat() {
             self.combat += 1;
             self.sector_combat += 1;
         }
@@ -1963,28 +2098,7 @@ impl Field {
     fn lay_station(&mut self) {
         let start = self.scroll;
         self.origin = (start / TILE).ceil() as i64;
-        let base = self.origin as f32 * TILE;
-        // A turret coming in at step `at` rides at world y
-        // `start + SCROLL_SPEED * (at - 1) + ENTRY` (see `spawn`).
-        let guns: Vec<(f32, f32)> = self
-            .script
-            .iter()
-            .filter_map(|cue| match cue.wave {
-                Wave::Turrets(guns) => Some((cue.at, guns)),
-                _ => None,
-            })
-            .flat_map(|(at, guns)| {
-                let y = start + SCROLL_SPEED * (at as f32 - 1.0) + ENTRY - base;
-                (0..guns.len as usize).map(move |i| (guns.xs[i], y))
-            })
-            .collect();
-        let seed = self.course_seed() ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
-        let theme = if self.is_final() {
-            Theme::Fortress
-        } else {
-            Theme::of_stage(self.stage)
-        };
-        self.station = Station::new(theme, seed, &guns);
+        self.station = self.plan_station(start);
         let freighter = self
             .script
             .iter()
@@ -1996,19 +2110,63 @@ impl Field {
         };
     }
 
+    /// This stage's station from `start` (the scroll at the stage's
+    /// clock 0, its row 0 at `origin`), with an emplacement under every
+    /// turret its script sends.
+    fn plan_station(&self, start: f32) -> Station {
+        let base = self.origin as f32 * TILE;
+        // A turret coming in at clock `at` does so on step
+        // `steps_to(at)` (`at` at full pace) and rides at world y
+        // `start + SCROLL_SPEED * (step - 1) + ENTRY` (see `spawn`).
+        let pace = self.pace;
+        let guns: Vec<(f32, f32)> = self
+            .script
+            .iter()
+            .filter_map(|cue| match cue.wave {
+                Wave::Turrets(guns) => Some((cue.at, guns)),
+                _ => None,
+            })
+            .flat_map(|(at, guns)| {
+                let step = pace.steps_to(at) as f32;
+                let y = start + SCROLL_SPEED * (step - 1.0) + ENTRY - base;
+                (0..guns.len as usize).map(move |i| (guns.xs[i], y))
+            })
+            .collect();
+        let seed = self.course_seed() ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
+        let theme = if self.is_final() {
+            Theme::Fortress
+        } else {
+            Theme::of_stage(self.stage)
+        };
+        Station::new(theme, seed, &guns)
+    }
+
     /// One 1/60 s step.
     pub fn step(&mut self, held: Held) -> Event {
         let from = self.sounds.len();
         // A fall between steps (a bomb, an active) counts for this one.
         self.cleared = self.queued == Event::StageClear;
         // Enemies in the air and bullets run at this rate (slow while
-        // dilated); ground guns and the boss act on every other step.
-        let rate = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
+        // dilated, and in CADET); ground guns and the boss act on beats:
+        // every step at full rate, every other one while dilated.
+        let dilated = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
+        let rate = dilated * self.pace.rate();
         self.scroll += SCROLL_SPEED;
-        self.tick();
-        self.ramp_danger(from);
+        let world = self.world_step();
+        self.tick(world);
+        self.ramp_danger(from, world);
         self.drain_chain(from);
-        let beat = rate == 1.0 || self.dilate.is_multiple_of(2);
+        let beat = match self.pace {
+            Pace::Full => rate == 1.0 || self.dilate.is_multiple_of(2),
+            Pace::Cadet => {
+                self.beats += rate;
+                let beat = self.beats >= 1.0;
+                if beat {
+                    self.beats -= 1.0;
+                }
+                beat
+            }
+        };
         let mut event = std::mem::replace(&mut self.queued, Event::Nothing);
         event = event.max(self.advance_stage(from));
         self.cooldown = self.cooldown.saturating_sub(1);
@@ -2066,8 +2224,23 @@ impl Field {
         event.max(self.check_extra_life(from))
     }
 
-    /// Count down timers; bring in a new ship and waiting enemies.
-    fn tick(&mut self) {
+    /// Whether the enemy world takes a whole step now: always at full
+    /// pace, `CADET_RATE` of the steps in CADET.
+    fn world_step(&mut self) -> bool {
+        if self.pace == Pace::Full {
+            return true;
+        }
+        self.world += self.pace.rate();
+        let step = self.world >= 1.0;
+        if step {
+            self.world -= 1.0;
+        }
+        step
+    }
+
+    /// Count down timers; bring in a new ship and, on a `world` step,
+    /// waiting enemies.
+    fn tick(&mut self, world: bool) {
         for pop in &mut self.pops {
             pop.steps -= 1;
         }
@@ -2101,6 +2274,9 @@ impl Field {
                 ship.invulnerable = INVULNERABLE_STEPS + grace;
             }
         }
+        if !world {
+            return;
+        }
         let mut waiting = std::mem::take(&mut self.pending);
         for (steps, enemy) in &mut waiting {
             *steps = steps.saturating_sub(1);
@@ -2117,7 +2293,9 @@ impl Field {
     fn advance_stage(&mut self, from: usize) -> Event {
         match self.leg {
             Leg::Waves => {
-                self.clock += 1;
+                self.wave_steps += 1;
+                let pace = self.pace;
+                self.clock += pace.clock_at(self.wave_steps) - pace.clock_at(self.wave_steps - 1);
                 while let Some(&cue) = self
                     .script
                     .get(self.next_cue)
@@ -2138,7 +2316,15 @@ impl Field {
             }
             Leg::Warning(steps) if steps > 1 => self.leg = Leg::Warning(steps - 1),
             Leg::Warning(_) => self.start_boss(),
-            Leg::Boss | Leg::Salvage => {}
+            Leg::Boss => {}
+            Leg::Salvage => {
+                if self.salvage_resting() {
+                    self.salvage_rest += 1;
+                    if self.salvage_rest >= SALVAGE_STEPS {
+                        self.leave_stage();
+                    }
+                }
+            }
             Leg::Route(steps) => {
                 let shown = steps.saturating_add(1);
                 self.leg = Leg::Route(shown);
@@ -2156,7 +2342,7 @@ impl Field {
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
             Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
-            Leg::Victory(_) => return self.next_lap(),
+            Leg::Victory(_) => return self.next_lap(from),
         }
         Event::Nothing
     }
@@ -2279,9 +2465,14 @@ impl Field {
 
     /// The run goes on: the next lap's sector 1, on a route of its own
     /// (the same docks open), every base higher ([`LAP_BASE`]); the ship keeps
-    /// its items, scrap, ships, bombs and chain.
-    fn next_lap(&mut self) -> Event {
+    /// its items, scrap, ships, bombs and chain. A new late level sounds
+    /// the danger up.
+    fn next_lap(&mut self, from: usize) -> Event {
+        let late = self.late_level();
         self.lap += 1;
+        if self.late_level() > late {
+            self.sound(Sound::DangerUp, from);
+        }
         self.free_shields = 0;
         self.route = Route::with(self.course_seed(), self.unlocks);
         self.node = Node::Normal;
@@ -2316,6 +2507,7 @@ impl Field {
         self.sector_bombs = 0;
         self.danger_peak = self.difficulty();
         self.clock = 0;
+        self.wave_steps = 0;
         self.next_cue = 0;
         self.pedestals.clear();
         if self.stats.mantle {
@@ -2908,7 +3100,7 @@ impl Field {
         self.boss = None;
         self.tally = None;
         if self.offer_pods(1) {
-            self.leg = Leg::Salvage;
+            self.open_salvage();
         } else {
             self.leave_stage();
         }
@@ -3378,7 +3570,7 @@ impl Field {
         if self.is_final() {
             self.leg = Leg::Clear(CLEAR_STEPS);
         } else if self.offer_items() {
-            self.leg = Leg::Salvage;
+            self.open_salvage();
         } else {
             // Every item has been offered: a wider shot instead.
             self.drops.push(Drop {
@@ -3624,7 +3816,7 @@ impl Field {
         for pod in &mut self.pedestals {
             pod.armed |= distance((pod.x, pod.y), ship) > items::PEDESTAL_ARM;
         }
-        if let Leg::Dock(_) = self.leg {
+        if self.exit_open() {
             let away = distance(ship, EXIT);
             if away > EXIT_REACH + EXIT_ARM {
                 self.exit_armed = true;

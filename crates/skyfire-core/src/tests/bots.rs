@@ -66,6 +66,9 @@ pub struct RunStats {
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
     pub danger: Vec<(u32, u32, u32, u32)>,
+    /// At each boss: (run sector, lap, the table's danger, the shown
+    /// danger).
+    pub shown: Vec<(u32, u32, u32, u32)>,
     /// The step each lap started (lap 1 at 0) and the score then.
     pub lap_starts: Vec<u32>,
     pub lap_scores: Vec<u32>,
@@ -242,20 +245,21 @@ fn run_sector(field: &Field) -> u32 {
     field.run_sector()
 }
 
-/// Play one run with `bot` from `seed`, lap after lap, until game over
-/// or `RUN_CAP`.
-pub fn bot_run(seed: u64, bot: Bot) -> RunStats {
-    bot_run_to(seed, bot, u32::MAX)
-}
-
-/// [`bot_run`], stopping as sector `last + 1` starts.
+/// Play one run with `bot` from `seed`, lap after lap, until game over,
+/// `RUN_CAP`, or as sector `last + 1` starts.
 pub fn bot_run_to(seed: u64, bot: Bot, last: u32) -> RunStats {
     bot_run_for(seed, bot, last, RUN_CAP)
 }
 
 /// [`bot_run_to`], stopping after `cap` steps at most.
 pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
+    bot_run_paced(seed, bot, last, cap, Pace::Full)
+}
+
+/// [`bot_run_for`] at `pace`.
+pub fn bot_run_paced(seed: u64, bot: Bot, last: u32, cap: u32, pace: Pace) -> RunStats {
     let mut field = Field::new(seed);
+    field.set_pace(pace);
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
     let mut stats = RunStats {
         lap_starts: vec![0],
@@ -334,6 +338,8 @@ pub fn bot_run_for(seed: u64, bot: Bot, last: u32, cap: u32) -> RunStats {
                 if let Some(last) = stats.danger.last_mut() {
                     last.2 = field.difficulty();
                 }
+                let (d, shown) = (field.difficulty(), field.shown_danger());
+                stats.shown.push((run_sector(&field), field.lap, d, shown));
             }
             _ => {}
         }
