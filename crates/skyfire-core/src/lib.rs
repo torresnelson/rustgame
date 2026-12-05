@@ -1533,6 +1533,10 @@ pub struct Setup {
 /// script's clock and the danger's combat-time ramp. The ship, its
 /// shots, the scroll and the timers (chain gauge, docks, salvage,
 /// blinking, the bomb) keep full speed.
+///
+/// CADET is also a training lap: half the waves ([`CADET_BUDGET`]),
+/// every ship shielded, bosses at [`CADET_BOSS_HP`], and the run ends at
+/// the lap 1 victory ([`Field::cadet_clear`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pace {
     #[default]

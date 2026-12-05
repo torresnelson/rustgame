@@ -6592,33 +6592,63 @@ fn the_probe_bot_never_waits_on_an_unarmed_pod() {
     assert!(run.sector > 3 || run.first_loss.is_some(), "{}", run.sector);
 }
 
-/// Medians over seeds 1 to 20 of the random bot's runs at `pace`:
-/// steps to its first lost ship, and run length.
-fn random_runs(pace: Pace) -> (u32, u32) {
-    let runs: Vec<bots::RunStats> = (1..=20)
-        .map(|seed| bots::bot_run_paced(seed, bots::Bot::Random, u32::MAX, 20_000, pace))
-        .collect();
+/// How a newcomer proxy's runs went: median steps to the first lost
+/// ship and of the run, and the runs that ended in sector 1.
+#[derive(Clone, Copy, Debug)]
+struct Newcomer {
+    first: u32,
+    run: u32,
+    in_sector_1: usize,
+}
+
+/// [`Newcomer`] over seeds 1 to 20 of `bot` at lapse `lapse` and
+/// `pace`, each run stopped after `cap` steps.
+fn newcomer(bot: bots::Bot, lapse: f32, pace: Pace, cap: u32) -> Newcomer {
+    let runs: Vec<bots::RunStats> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..=20)
+            .map(|seed| {
+                scope.spawn(move || bots::bot_run_lapsing(seed, bot, lapse, u32::MAX, cap, pace))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let mut first: Vec<u32> = runs
         .iter()
         .map(|r| r.first_loss.unwrap_or(r.steps))
         .collect();
     let mut steps: Vec<u32> = runs.iter().map(|r| r.steps).collect();
-    (bots::median(&mut first), bots::median(&mut steps))
+    Newcomer {
+        first: bots::median(&mut first),
+        run: bots::median(&mut steps),
+        in_sector_1: runs.iter().filter(|r| !r.won && r.sector <= 1).count(),
+    }
 }
 
 #[test]
 fn cadet_gives_a_newcomer_more_time() {
-    // The random bot (T10, T11 of round four). At full pace it loses its
-    // first ship at 855 steps (14 s) and its run at 3 355 (56 s); in
-    // CADET at 1 052 (18 s) and 4 398 (73 s). The plan's 30 s and 120 s
-    // are out of reach of the pace alone (0.6 gives 20 s and 89 s): the
-    // bot meets the same enemies at the same point of the script, only
-    // later.
-    let (full_first, full_run) = random_runs(Pace::Full);
-    let (first, run) = random_runs(Pace::Cadet);
-    assert_eq!((full_first, full_run), (855, 3_355), "full pace moved");
-    assert!(first * 100 >= full_first * 120, "{full_first} -> {first}");
-    assert!(run * 100 >= full_run * 125, "{full_run} -> {run}");
+    // The random bot (R1 to R3 of round five, T10 and T11 of round
+    // four). At full pace it loses its first ship at 855 steps (14 s),
+    // its run at 3 355 (56 s), and 19 of 20 runs end in sector 1. In
+    // CADET (half the waves, every ship shielded, half bosses) 3 941
+    // (66 s), 8 339 (139 s) and 2.
+    let random = |pace| newcomer(bots::Bot::Random, bots::LAPSE, pace, 20_000);
+    let full = random(Pace::Full);
+    assert_eq!((full.first, full.run), (855, 3_355), "full pace moved");
+    let cadet = random(Pace::Cadet);
+    assert!(cadet.first >= 30 * 60, "first loss {cadet:?}");
+    assert!(cadet.run >= 120 * 60, "run {cadet:?}");
+    assert!(cadet.in_sector_1 <= 5, "{cadet:?}");
+}
+
+#[test]
+fn cadet_rescues_a_lapsing_pilot() {
+    // R4, R5: the lapsing pilot (it misses what is coming on 60 % of
+    // its replans) ends 6 of 20 runs in sector 1 at full pace, after
+    // 80 s; in CADET none, after 376 s.
+    let lapsing = |pace| newcomer(bots::Bot::Greedy, bots::LAPSING, pace, 40_000);
+    let (full, cadet) = (lapsing(Pace::Full), lapsing(Pace::Cadet));
+    assert!(cadet.in_sector_1 <= 2, "{cadet:?}");
+    assert!(cadet.run >= 2 * full.run, "{full:?} -> {cadet:?}");
 }
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
