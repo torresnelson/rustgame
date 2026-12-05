@@ -64,11 +64,12 @@ pub const SHIP_HIT: f32 = 3.0;
 /// 1.6 s).
 pub const SHIP_SPEED: f32 = 2.5;
 /// A dragging finger moves the ship towards its target at most this far
-/// on each axis: a 40 px dodge in 6 steps, a 120 px flick in 18. The
-/// cap keeps dodging fair (no jump through a bullet between substeps):
+/// on each axis: a 40 px dodge in 8 steps, a 120 px flick in 24, twice
+/// the keys' pace. The cap keeps a flick from overshooting into
+/// bullets and dodging fair (no jump through a bullet between substeps):
 /// with `items::DRAG_MAX` it stays under the thinnest contact
 /// (`per_part_motion_is_well_under_the_thinnest_contact`).
-pub const DRAG_SPEED: f32 = 7.0;
+pub const DRAG_SPEED: f32 = 5.0;
 /// The ship's centre stays inside these bounds: the lower part of the
 /// field.
 pub const SHIP_LEFT: f32 = 8.0;
@@ -1532,6 +1533,10 @@ pub struct Setup {
 /// script's clock and the danger's combat-time ramp. The ship, its
 /// shots, the scroll and the timers (chain gauge, docks, salvage,
 /// blinking, the bomb) keep full speed.
+///
+/// CADET is also a training lap: half the waves ([`CADET_BUDGET`]),
+/// every ship shielded, bosses at [`CADET_BOSS_HP`], and the run ends at
+/// the lap 1 victory ([`Field::cadet_clear`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pace {
     #[default]
@@ -1541,6 +1546,16 @@ pub enum Pace {
 
 /// The enemy world's speed in CADET (the Dilator multiplies with it).
 pub const CADET_RATE: f32 = 0.75;
+/// A CADET sector plans on this share (numerator, denominator) of the
+/// budget its full pace plan spends, at least 1: half the waves, spaced
+/// twice as far apart. (From sector 3 a full pace plan runs out of
+/// stage before it spends all of [`stages::budget`], so a share of the
+/// table's budget would leave CADET more than half the waves there.)
+pub const CADET_BUDGET: (u32, u32) = (1, 2);
+/// A CADET boss (the final too) has this share of its hit points
+/// (numerator, denominator), after the gear's: with half the waves the
+/// boss's bullets became a newcomer's main killer.
+pub const CADET_BOSS_HP: (u32, u32) = (1, 2);
 
 impl Pace {
     /// The enemy world's speed: 1 at `Full`, [`CADET_RATE`] in `Cadet`.
@@ -1705,6 +1720,8 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
+    cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
     /// the share of a beat (guns, the boss) and of a world step (waiting
     /// enemies, combat time) gathered so far, and the steps of this
@@ -1798,6 +1815,7 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
             world: 0.0,
@@ -1857,17 +1875,30 @@ impl Field {
     }
 
     /// Set how fast the enemy world runs; call before the first step
-    /// (`Full` unless set). The stage's station is laid again, so its
-    /// gun emplacements meet the turrets at this pace's wave clock.
+    /// (`Full` unless set). The waiting stage's script is planned again
+    /// for the pace's budget ([`CADET_BUDGET`]), from the seed, setup and
+    /// pace alone; in CADET the ship comes shielded (every new ship
+    /// does); and the station is laid again, so its gun emplacements
+    /// meet the turrets at this pace's wave clock.
     pub fn set_pace(&mut self, pace: Pace) {
         if pace != self.pace {
             self.pace = pace;
+            self.script = self.plan_script();
+            if pace == Pace::Cadet {
+                self.shield_on();
+            }
             self.station = self.plan_station(self.scroll);
         }
     }
 
     pub fn pace(&self) -> Pace {
         self.pace
+    }
+
+    /// A CADET run whose lap 1 final fell: over (its last step reported
+    /// [`Event::GameOver`] with ships left), and won.
+    pub fn cadet_clear(&self) -> bool {
+        self.cadet_won
     }
 
     /// Steps left before a salvage left alone ends, once all its pods are
@@ -2238,7 +2269,8 @@ impl Field {
         step
     }
 
-    /// Count down timers; bring in a new ship and, on a `world` step,
+    /// Count down timers; bring in a new ship (shielded in CADET) and, on
+    /// a `world` step,
     /// waiting enemies.
     fn tick(&mut self, world: bool) {
         for pop in &mut self.pops {
@@ -2265,6 +2297,7 @@ impl Field {
             *timed = timed.filter(|t| t.2 > 0);
         }
         let grace = self.stats.grace;
+        let shielded = self.pace == Pace::Cadet && !self.stats.no_shield;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
         if ship.respawn > 0 && self.lives > 0 {
@@ -2272,6 +2305,8 @@ impl Field {
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
                 ship.invulnerable = INVULNERABLE_STEPS + grace;
+                // A CADET ship comes shielded.
+                ship.shield |= shielded;
             }
         }
         if !world {
@@ -2289,7 +2324,8 @@ impl Field {
     }
 
     /// Run the stage's script, the warning, the boss and the pause after,
-    /// the route, a dock's clock and the victory.
+    /// the route, a dock's clock and the victory (then the next lap, or
+    /// in CADET the run's end).
     fn advance_stage(&mut self, from: usize) -> Event {
         match self.leg {
             Leg::Waves => {
@@ -2342,6 +2378,13 @@ impl Field {
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
             Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
+            // CADET is one lap: its victory ends the run, once.
+            Leg::Victory(_) if self.pace == Pace::Cadet => {
+                if !self.cadet_won {
+                    self.cadet_won = true;
+                    return Event::GameOver;
+                }
+            }
             Leg::Victory(_) => return self.next_lap(from),
         }
         Event::Nothing
@@ -2386,7 +2429,8 @@ impl Field {
 
     /// Bring the stage's boss in now, its hit points from the sector's
     /// base (the final's is tougher), and more for a strong ship
-    /// (`GEAR_HP_DIV`; less of it under the short fuse).
+    /// (`GEAR_HP_DIV`; less of it under the short fuse); in CADET
+    /// [`CADET_BOSS_HP`] of that.
     pub fn start_boss(&mut self) {
         let mut boss = if self.is_final() {
             // The route's kind, tougher.
@@ -2403,6 +2447,9 @@ impl Field {
         };
         let over = self.power().saturating_sub(GEAR_FREE).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        if self.pace == Pace::Cadet {
+            boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
+        }
         boss.max_hp = boss.hp;
         self.boss = Some(boss);
         self.leg = Leg::Boss;
@@ -2493,13 +2540,7 @@ impl Field {
         if self.is_final() {
             self.node = Node::Final;
         }
-        self.script = if self.node.fights() {
-            let nest = self.node == Node::Nest;
-            let rng = &mut plan_rng(self.course_seed(), stage);
-            stages::generate_lap(self.base(), rng, nest, self.lap)
-        } else {
-            Vec::new()
-        };
+        self.script = self.plan_script();
         self.sector_combat = 0;
         self.engaged = false;
         self.sector_elites = 0;
@@ -2522,6 +2563,27 @@ impl Field {
             self.leg = Leg::Dock(DOCK_STEPS);
             self.open_dock();
         }
+    }
+
+    /// The script of the stage at hand: its waves on the pace's budget
+    /// (from the seed, the stage, its base danger and the pace alone), or
+    /// none for a dock.
+    fn plan_script(&self) -> Vec<Cue> {
+        if !self.node.fights() {
+            return Vec::new();
+        }
+        let nest = self.node == Node::Nest;
+        let rng = || plan_rng(self.course_seed(), self.stage);
+        let d = self.base();
+        let budget = match self.pace {
+            Pace::Full => stages::budget(d),
+            Pace::Cadet => {
+                let full = stages::plan_lap(d, &mut rng(), self.lap);
+                let spent: u32 = full.iter().map(|p| p.block.cost).sum();
+                (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
+            }
+        };
+        stages::generate_budget(d, &mut rng(), nest, self.lap, budget)
     }
 
     /// Bring in a dock's pods: a free pair to choose from (treasure from

@@ -152,12 +152,13 @@ fn drag_steps(dx: f32) -> u32 {
 }
 
 #[test]
-fn a_fast_drag_lands_in_six_steps() {
-    // A quick 40 px dodge in a tenth of a second, a 120 px flick in
-    // under a third.
-    assert!(drag_steps(-40.0) <= 6, "{}", drag_steps(-40.0));
-    assert!(drag_steps(110.0) <= 18, "{}", drag_steps(110.0));
-    assert!(drag_steps(-112.0) <= 18, "{}", drag_steps(-112.0));
+fn a_fast_drag_lands_in_eight_steps() {
+    // A 40 px dodge in 8 steps, a 120 px flick in 24: twice the keys'
+    // pace (16 and 48), no longer 2.8 times.
+    assert!(drag_steps(-40.0) <= 8, "{}", drag_steps(-40.0));
+    assert!(drag_steps(40.0) > 6, "{}", drag_steps(40.0));
+    assert!(drag_steps(110.0) <= 24, "{}", drag_steps(110.0));
+    assert!(drag_steps(-112.0) <= 24, "{}", drag_steps(-112.0));
     let mut field = empty();
     field.ship.x = SHIP_LEFT;
     let goal = (SHIP_LEFT + 120.0, SHIP_START.1);
@@ -165,7 +166,9 @@ fn a_fast_drag_lands_in_six_steps() {
         target: Some(goal),
         ..NOTHING
     };
-    run(&mut field, held, 18);
+    run(&mut field, held, 23);
+    assert_ne!(field.ship.pos(), goal, "not before step 24");
+    field.step(held);
     assert_eq!(field.ship.pos(), goal);
 }
 
@@ -942,11 +945,118 @@ fn full_pace_is_unchanged() {
     );
 }
 
+#[test]
+fn every_cadet_ship_comes_shielded() {
+    for pace in [Pace::Full, Pace::Cadet] {
+        let cadet = pace == Pace::Cadet;
+        let mut field = Field::new(3);
+        field.set_pace(pace);
+        assert_eq!(field.ship.shield, cadet, "{pace:?}: the first ship");
+        field.enemies.clear();
+        field.pending.clear();
+        let mut lost = 0;
+        for hit in 0..2 {
+            field.ship.invulnerable = 0;
+            field.bullets.push(bullet_at(field.ship.x, field.ship.y));
+            let event = field.step(NOTHING);
+            // CADET's shield takes the first hit of every ship.
+            let expected = if cadet && hit == 0 {
+                Event::Nothing
+            } else {
+                Event::ShipLost
+            };
+            assert_eq!(event, expected, "{pace:?} hit {hit}");
+            lost += u32::from(event == Event::ShipLost);
+            if event == Event::ShipLost {
+                break;
+            }
+        }
+        assert_eq!(lost, 1, "{pace:?}");
+        assert!(!field.ship.shield);
+        for _ in 0..RESPAWN_STEPS {
+            field.bullets.clear();
+            field.step(NOTHING);
+        }
+        assert!(field.ship.in_play(), "{pace:?}");
+        assert_eq!(field.ship.shield, cadet, "{pace:?}: the next ship");
+    }
+}
+
 /// An empty field at `pace`.
 fn paced(pace: Pace) -> Field {
     let mut field = empty();
     field.set_pace(pace);
     field
+}
+
+/// The boss of sector `stage` of seed `seed`'s run at `pace`, on a ship
+/// of power `power`.
+fn boss_paced(seed: u64, stage: u32, pace: Pace, power: u32) -> Boss {
+    let mut field = Field::new(seed);
+    field.set_pace(pace);
+    field.start_stage(stage);
+    field.ship.level = power;
+    field.start_boss();
+    field.boss.unwrap()
+}
+
+#[test]
+fn cadet_bosses_have_half_their_hit_points() {
+    for seed in 1..=4 {
+        // Sector 1, a middle one, and the final (tougher), with and
+        // without gear.
+        for stage in [1, 4, RUN_STAGES] {
+            for power in [0, 6] {
+                let full = boss_paced(seed, stage, Pace::Full, power);
+                let cadet = boss_paced(seed, stage, Pace::Cadet, power);
+                assert_eq!(cadet.kind, full.kind);
+                let half = full.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1;
+                assert_eq!(cadet.hp, half, "seed {seed} stage {stage} power {power}");
+                assert_eq!(cadet.max_hp, cadet.hp);
+            }
+        }
+    }
+}
+
+/// A field at `pace` whose lap 1 final has just fallen: the step after
+/// reports the victory.
+fn final_fallen(pace: Pace) -> Field {
+    let mut field = Field::new(5);
+    field.set_pace(pace);
+    field.start_stage(RUN_STAGES);
+    field.enemies.clear();
+    field.pending.clear();
+    field.leg = Leg::Clear(1);
+    field
+}
+
+#[test]
+fn a_cadet_run_ends_at_its_first_victory() {
+    let mut field = final_fallen(Pace::Cadet);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    assert!(!field.cadet_clear(), "not before the victory's pause");
+    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert!(
+        pause[..VICTORY_STEPS as usize - 1]
+            .iter()
+            .all(|e| *e == Event::Nothing)
+    );
+    assert_eq!(pause.last(), Some(&Event::GameOver));
+    assert!(field.cadet_clear());
+    assert!(field.lives > 0);
+    assert_eq!((field.lap, field.stage), (1, RUN_STAGES), "no lap 2");
+    // Over once: the field stays as it is.
+    let after = run(&mut field, NOTHING, 100);
+    assert!(after.iter().all(|e| *e == Event::Nothing), "{after:?}");
+    assert!(field.cadet_clear());
+    assert_eq!(field.lap, 1);
+    // At full pace the run goes on to lap 2.
+    let mut field = final_fallen(Pace::Full);
+    assert_eq!(field.step(NOTHING), Event::Victory);
+    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
+    assert_eq!(pause.last(), Some(&Event::LapStart));
+    assert!(!field.cadet_clear());
+    assert_eq!(field.lap, 2);
 }
 
 #[test]
@@ -1045,9 +1155,8 @@ fn the_wave_clock_meets_every_cue_on_its_step() {
 }
 
 /// The mean count of enemies on the field over seed `seed`'s sector 1
-/// waves at `pace`, an untouchable ship holding still, firing nothing;
-/// and the enemies that came in.
-fn wave_count(seed: u64, pace: Pace) -> (f32, u32) {
+/// waves at `pace`, an untouchable ship holding still, firing nothing.
+fn wave_count(seed: u64, pace: Pace) -> f32 {
     let mut field = Field::new(seed);
     field.set_pace(pace);
     let (mut sum, mut steps) = (0, 0);
@@ -1057,20 +1166,81 @@ fn wave_count(seed: u64, pace: Pace) -> (f32, u32) {
         sum += field.enemies.iter().filter(|e| e.on_screen()).count();
         steps += 1;
     }
-    (sum as f32 / steps as f32, field.next_id)
+    sum as f32 / steps as f32
 }
 
 #[test]
-fn cadet_keeps_the_wave_count_on_screen() {
-    for seed in 1..=4 {
-        let (full, full_ids) = wave_count(seed, Pace::Full);
-        let (cadet, ids) = wave_count(seed, Pace::Cadet);
-        assert_eq!(ids, full_ids, "seed {seed}: the same script");
-        let ratio = cadet / full;
-        assert!(
-            (0.85..=1.2).contains(&ratio),
-            "seed {seed}: {full} -> {cadet}"
-        );
+fn cadet_halves_the_enemies_on_screen() {
+    // R7: half the waves over a wave clock a third longer, each enemy
+    // on screen a third longer: 0.5 of full pace's crowd.
+    let (mut full, mut cadet) = (0.0, 0.0);
+    for seed in 1..=8 {
+        full += wave_count(seed, Pace::Full);
+        cadet += wave_count(seed, Pace::Cadet);
+    }
+    assert!(cadet <= 0.55 * full, "{full} -> {cadet}");
+}
+
+/// The enemies a scripted wave brings (before the danger's extras).
+fn wave_size(wave: Wave) -> u32 {
+    match wave {
+        Wave::Column { count, .. }
+        | Wave::Sweep { count, .. }
+        | Wave::Layers { count, .. }
+        | Wave::Hunters { count, .. } => count,
+        Wave::Vee { arm, .. } => 2 * arm + 1,
+        Wave::Turrets(guns) => guns.xs().len() as u32,
+        Wave::Gunship { .. } | Wave::Freighter { .. } => 1,
+    }
+}
+
+/// The script of sector `stage` of seed `seed`'s run at `pace`.
+fn script_at(seed: u64, stage: u32, pace: Pace) -> Vec<stages::Cue> {
+    let mut field = Field::new(seed);
+    field.set_pace(pace);
+    field.start_stage(stage);
+    field.script
+}
+
+#[test]
+fn cadet_flies_half_the_waves() {
+    for stage in 1..=RUN_STAGES {
+        let (mut full, mut cadet) = (0, 0);
+        for seed in 1..=50 {
+            let (f, c) = (
+                script_at(seed, stage, Pace::Full),
+                script_at(seed, stage, Pace::Cadet),
+            );
+            let at = |s: &[stages::Cue]| s.first().map(|c| c.at);
+            assert_eq!(at(&c), at(&f), "seed {seed} stage {stage}: first cue");
+            let drops = |s: &[stages::Cue]| s.iter().filter(|c| c.drop.is_some()).count();
+            assert_eq!(drops(&c), stages::DROPS.len(), "seed {seed} stage {stage}");
+            full += f.iter().map(|c| wave_size(c.wave)).sum::<u32>();
+            cadet += c.iter().map(|c| wave_size(c.wave)).sum::<u32>();
+        }
+        assert!(cadet * 100 <= full * 55, "stage {stage}: {full} -> {cadet}");
+    }
+}
+
+#[test]
+fn set_pace_plans_the_stage_for_the_pace() {
+    for seed in 1..=5 {
+        let full = Field::new(seed);
+        let cadet = |seed| {
+            let mut field = Field::new(seed);
+            field.set_pace(Pace::Cadet);
+            field
+        };
+        let (a, b) = (cadet(seed), cadet(seed));
+        assert_ne!(a.script, full.script, "seed {seed}");
+        assert_eq!(a.script, b.script, "seed {seed}: from seed and pace alone");
+        // The same plan as a CADET sector 1 started afresh.
+        let mut again = a.clone();
+        again.start_stage(1);
+        assert_eq!(again.script, a.script, "seed {seed}");
+        let mut back = Field::new(seed);
+        back.set_pace(Pace::Full);
+        assert_eq!(back.script, full.script, "seed {seed}");
     }
 }
 
@@ -6422,39 +6592,73 @@ fn the_probe_bot_never_waits_on_an_unarmed_pod() {
     assert!(run.sector > 3 || run.first_loss.is_some(), "{}", run.sector);
 }
 
-/// Medians over seeds 1 to 20 of the random bot's runs at `pace`:
-/// steps to its first lost ship, and run length.
-fn random_runs(pace: Pace) -> (u32, u32) {
-    let runs: Vec<bots::RunStats> = (1..=20)
-        .map(|seed| bots::bot_run_paced(seed, bots::Bot::Random, u32::MAX, 20_000, pace))
-        .collect();
+/// How a newcomer proxy's runs went: median steps to the first lost
+/// ship and of the run, and the runs that ended in sector 1.
+#[derive(Clone, Copy, Debug)]
+struct Newcomer {
+    first: u32,
+    run: u32,
+    in_sector_1: usize,
+}
+
+/// [`Newcomer`] over seeds 1 to 20 of `bot` at lapse `lapse` and
+/// `pace`, each run stopped after `cap` steps.
+fn newcomer(bot: bots::Bot, lapse: f32, pace: Pace, cap: u32) -> Newcomer {
+    let runs: Vec<bots::RunStats> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..=20)
+            .map(|seed| {
+                scope.spawn(move || bots::bot_run_lapsing(seed, bot, lapse, u32::MAX, cap, pace))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let mut first: Vec<u32> = runs
         .iter()
         .map(|r| r.first_loss.unwrap_or(r.steps))
         .collect();
     let mut steps: Vec<u32> = runs.iter().map(|r| r.steps).collect();
-    (bots::median(&mut first), bots::median(&mut steps))
+    Newcomer {
+        first: bots::median(&mut first),
+        run: bots::median(&mut steps),
+        in_sector_1: runs.iter().filter(|r| !r.won && r.sector <= 1).count(),
+    }
 }
 
 #[test]
 fn cadet_gives_a_newcomer_more_time() {
-    // The random bot (T10, T11 of round four). At full pace it loses its
-    // first ship at 855 steps (14 s) and its run at 3 355 (56 s); in
-    // CADET at 1 052 (18 s) and 4 398 (73 s). The plan's 30 s and 120 s
-    // are out of reach of the pace alone (0.6 gives 20 s and 89 s): the
-    // bot meets the same enemies at the same point of the script, only
-    // later.
-    let (full_first, full_run) = random_runs(Pace::Full);
-    let (first, run) = random_runs(Pace::Cadet);
-    assert_eq!((full_first, full_run), (855, 3_355), "full pace moved");
-    assert!(first * 100 >= full_first * 120, "{full_first} -> {first}");
-    assert!(run * 100 >= full_run * 125, "{full_run} -> {run}");
+    // The random bot (R1 to R3 of round five, T10 and T11 of round
+    // four). At full pace it loses its first ship at 855 steps (14 s),
+    // its run at 3 355 (56 s), and 19 of 20 runs end in sector 1. In
+    // CADET (half the waves, every ship shielded, half bosses) 3 941
+    // (66 s), 8 339 (139 s) and 2.
+    let random = |pace| newcomer(bots::Bot::Random, bots::LAPSE, pace, 20_000);
+    let full = random(Pace::Full);
+    assert_eq!((full.first, full.run), (855, 3_355), "full pace moved");
+    let cadet = random(Pace::Cadet);
+    assert!(cadet.first >= 30 * 60, "first loss {cadet:?}");
+    assert!(cadet.run >= 120 * 60, "run {cadet:?}");
+    assert!(cadet.in_sector_1 <= 5, "{cadet:?}");
+}
+
+#[test]
+fn cadet_rescues_a_lapsing_pilot() {
+    // R4, R5: the lapsing pilot (it misses what is coming on 60 % of
+    // its replans) ends 6 of 20 runs in sector 1 at full pace, after
+    // 80 s; in CADET none, after 376 s.
+    let lapsing = |pace| newcomer(bots::Bot::Greedy, bots::LAPSING, pace, 40_000);
+    let (full, cadet) = (lapsing(Pace::Full), lapsing(Pace::Cadet));
+    assert!(cadet.in_sector_1 <= 2, "{cadet:?}");
+    assert!(cadet.run >= 2 * full.run, "{full:?} -> {cadet:?}");
 }
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
 /// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), at full pace (or in CADET
-/// with `SKYFIRE_PROBE_PACE=cadet`), printed (CSV rows, then a
-/// summary); slow, so run by hand:
+/// with `SKYFIRE_PROBE_PACE=cadet`), for the greedy, safe and random
+/// bots and the lapsing pilot (the greedy bot at `bots::LAPSING`), the
+/// greedy and safe ones steering by keys (or by drag targets that many
+/// px away with `SKYFIRE_PROBE_DRAG=20`), printed (CSV rows, then a
+/// summary and each bot's newcomer row: first loss, run length, runs
+/// ending in sector 1, lap 1 clears); slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -6468,25 +6672,37 @@ fn probe_metrics() {
         Ok("cadet") => Pace::Cadet,
         _ => Pace::Full,
     };
-    println!("pace {pace:?}");
-    let bot_run = |seed, bot| bots::bot_run_paced(seed, bot, u32::MAX, bots::RUN_CAP, pace);
+    let steering = match std::env::var("SKYFIRE_PROBE_DRAG").map(|r| r.parse()) {
+        Ok(Ok(reach)) => bots::Steering::Drag(reach),
+        _ => bots::Steering::Keys,
+    };
+    println!("pace {pace:?}, steering {steering:?}");
+    let bot_run = |seed, (_, bot, lapse): (&str, Bot, f32)| {
+        bots::bot_run_steered(seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP, pace)
+    };
     let seeds: Vec<u64> = (1..=count).collect();
-    let bots = [Bot::Greedy, Bot::Safe, Bot::Random];
-    let all: Vec<(Bot, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = bots
+    let pilots = [
+        ("Greedy", Bot::Greedy, bots::LAPSE),
+        ("Safe", Bot::Safe, bots::LAPSE),
+        ("Random", Bot::Random, bots::LAPSE),
+        ("Lapsing", Bot::Greedy, bots::LAPSING),
+    ];
+    let all: Vec<(&str, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = pilots
             .iter()
-            .flat_map(|&bot| seeds.iter().map(move |&seed| (bot, seed)))
-            .map(|(bot, seed)| scope.spawn(move || (bot, seed, bot_run(seed, bot))))
+            .flat_map(|&pilot| seeds.iter().map(move |&seed| (pilot, seed)))
+            .map(|(pilot, seed)| scope.spawn(move || (pilot.0, seed, bot_run(seed, pilot))))
             .collect();
         let done: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-        bots.iter()
-            .map(|&bot| {
+        pilots
+            .iter()
+            .map(|&(name, _, _)| {
                 let runs = done
                     .iter()
-                    .filter(|(b, _, _)| *b == bot)
+                    .filter(|(b, _, _)| *b == name)
                     .map(|(_, seed, run)| (*seed, run.clone()))
                     .collect();
-                (bot, runs)
+                (name, runs)
             })
             .collect()
     });
@@ -6496,7 +6712,7 @@ fn probe_metrics() {
     for (bot, runs) in &all {
         for (seed, r) in runs {
             println!(
-                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{bot},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.steps,
                 r.first_loss.unwrap_or(0),
                 r.sector,
@@ -6550,7 +6766,7 @@ fn probe_metrics() {
             let mut drops: Vec<u32> = runs.iter().map(|(_, r)| get(r).drops).collect();
             let mut breaks: Vec<u32> = runs.iter().map(|(_, r)| get(r).breaks).collect();
             println!(
-                "{bot:?} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
+                "{bot} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
                 total(&|k| k.kills),
                 total(&|k| k.quick) as f32 / total(&|k| k.kills).max(1) as f32,
                 total(&|k| k.points_x2) as f32 / kp,
@@ -6564,13 +6780,29 @@ fn probe_metrics() {
             );
         };
         println!(
-            "{bot:?}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
+            "{bot}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
             pick(&|r| r.sector),
             pick(&|r| r.laps),
             pick(&|r| r.score),
             pick(&|r| r.first_loss.unwrap_or(r.steps)),
             pick(&|r| r.steps),
             pick(&|r| r.extra_lives),
+        );
+        // Round five's newcomer row (R1 to R6): seconds to the first lost
+        // ship and of the run, runs that end in sector 1, lap 1 clears
+        // and the median time to one.
+        let seconds = |steps: u32| steps as f32 / 60.0;
+        let in_sector_1 = runs.iter().filter(|(_, r)| !r.won && r.sector <= 1).count();
+        let mut clears: Vec<u32> = runs
+            .iter()
+            .filter(|(_, r)| r.won)
+            .map(|(_, r)| r.lap1_steps)
+            .collect();
+        println!(
+            "{bot} newcomer: first loss {:.1} s, run {:.1} s, runs ending in sector 1 {in_sector_1}/{n}, lap 1 cleared {wins}/{n} (median {:.0} s)",
+            seconds(pick(&|r| r.first_loss.unwrap_or(r.steps))),
+            seconds(pick(&|r| r.steps)),
+            seconds(median(&mut clears)),
         );
         shares("lap 1", &|r| r.lap1);
         shares("whole run", &|r| r.all);
@@ -6580,10 +6812,10 @@ fn probe_metrics() {
         for (_, r) in runs.iter().filter(|(_, r)| !r.won) {
             ends[(r.sector.clamp(1, RUN_STAGES) - 1) as usize] += 1;
         }
-        println!("{bot:?} run ends by lap 1 sector {ends:?}, won {wins}");
+        println!("{bot} run ends by lap 1 sector {ends:?}, won {wins}");
         let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
-        println!("{bot:?} lap 1 winners alive at lap 3: {lap3} of {wins}");
-        let mut line = format!("{bot:?} hits/min by lap 1 sector:");
+        println!("{bot} lap 1 winners alive at lap 3: {lap3} of {wins}");
+        let mut line = format!("{bot} hits/min by lap 1 sector:");
         let hits_in = |range: std::ops::Range<usize>| {
             runs.iter()
                 .flat_map(|(_, r)| {
@@ -6609,7 +6841,7 @@ fn probe_metrics() {
             line += &format!(" {name}:{:.2}({steps})", per_min(hits, steps));
         }
         println!("{line}");
-        let mut line = format!("{bot:?} hits/min by lap 2 sector:");
+        let mut line = format!("{bot} hits/min by lap 2 sector:");
         for sector in lap..2 * lap {
             let (hits, steps) = hits_in(sector..sector + 1);
             line += &format!(" {}:{:.2}({steps})", sector - lap + 1, per_min(hits, steps));
@@ -6622,7 +6854,7 @@ fn probe_metrics() {
             per_min(hits, steps)
         };
         let fights = [3, 4, 5, 6, 8];
-        let mut line = format!("{bot:?} T9 check:");
+        let mut line = format!("{bot} T9 check:");
         for pair in fights.windows(2) {
             let (a, b) = (rate(pair[0]), rate(pair[1]));
             let ok = b >= 0.9 * a;
@@ -6672,7 +6904,7 @@ fn probe_metrics() {
         };
         let ((lap2, at2), (lap3, at3)) = (lap_start(2), lap_start(3));
         println!(
-            "{bot:?} runs at the cap {capped}/{n}; winners' run minutes min {:.1} median {:.1} max {:.1}; runs ending in lap 1..8 {laps:?}; lap 2 starts at {lap2:.1} min ({at2} runs), lap 3 at {lap3:.1} min ({at3} runs)",
+            "{bot} runs at the cap {capped}/{n}; winners' run minutes min {:.1} median {:.1} max {:.1}; runs ending in lap 1..8 {laps:?}; lap 2 starts at {lap2:.1} min ({at2} runs), lap 3 at {lap3:.1} min ({at3} runs)",
             minutes(low),
             minutes(mid),
             minutes(high),
@@ -6686,12 +6918,11 @@ fn probe_metrics() {
                 slot.1 += lost;
             }
         }
-        println!("{bot:?} ships earned/lost by lap 1..5, 6+: {ships:?}");
+        println!("{bot} ships earned/lost by lap 1..5, 6+: {ships:?}");
         // Laps 3 to 8: hits a minute; shields taken (drops, pods and
         // docks, sector starts) and hits they took, a run that reached
         // the lap.
-        let mut line =
-            format!("{bot:?} late laps, hits/min and shields drops+pods+starts/absorbed:");
+        let mut line = format!("{bot} late laps, hits/min and shields drops+pods+starts/absorbed:");
         for late in 3..=8 {
             let (hits, steps) = hits_in((late - 1) * lap..late * lap);
             let mut sum = bots::Shields::default();
@@ -6735,7 +6966,7 @@ fn probe_metrics() {
             .filter_map(|(_, r)| r.lap_scores.get(2).copied())
             .collect();
         println!(
-            "{bot:?} median score at lap 2 start {}, lap 3 start {}",
+            "{bot} median score at lap 2 start {}, lap 3 start {}",
             median(&mut scores),
             median(&mut scores3)
         );
@@ -6756,12 +6987,12 @@ fn probe_metrics() {
             ("victory", sum(&|r| r.sources.victory)),
         ];
         let other = all - parts.iter().map(|p| p.1).sum::<f32>();
-        let mut line = format!("{bot:?} lap 1 score by source:");
+        let mut line = format!("{bot} lap 1 score by source:");
         for (name, part) in parts.iter().chain([("other", other)].iter()) {
             line += &format!(" {name} {:.3}", part / all);
         }
         println!("{line}");
-        let mut line = format!("{bot:?} median power at sector start:");
+        let mut line = format!("{bot} median power at sector start:");
         for sector in 0..lap + 4 {
             let mut v: Vec<u32> = runs
                 .iter()
@@ -6773,7 +7004,7 @@ fn probe_metrics() {
         }
         println!("{line}");
         // The danger curve of the longest run, its first two laps.
-        if *bot == Bot::Greedy
+        if *bot == "Greedy"
             && let Some((seed, run)) = runs.iter().max_by_key(|(_, r)| r.steps)
         {
             let laps = &run.danger[..run.danger.len().min(16)];
@@ -6782,7 +7013,7 @@ fn probe_metrics() {
         // T13: the danger at each lap 2 sector's start, and lap 1 sector
         // 8's end, medians over the lap 1 winners.
         let mut line =
-            format!("{bot:?} winners' danger at lap 1 sector 8 end, then lap 2 sector starts:");
+            format!("{bot} winners' danger at lap 1 sector 8 end, then lap 2 sector starts:");
         let mut ends: Vec<u32> = runs
             .iter()
             .filter(|(_, r)| r.won)
