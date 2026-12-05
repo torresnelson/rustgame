@@ -4991,6 +4991,85 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     assert!(game.next_banners.iter().all(|b| !b.starts_with("HEAT")));
 }
 
+/// A CADET run whose final has just fallen, stepped to its end.
+fn cadet_cleared() -> Game {
+    let mut game = game_on_ready();
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    for _ in 0..VICTORY_STEPS as usize + 10 {
+        if game.phase == Phase::Over {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.phase, Phase::Over);
+    assert!(game.field.cadet_clear());
+    game
+}
+
+#[test]
+fn a_cadet_clear_says_so_and_offers_normal() {
+    // Round five, finding 1: the clear ends the run as a win, and the
+    // chip has already turned to NORMAL; its left half takes it back.
+    let mut game = cadet_cleared();
+    assert!(game.field.lives > 0, "won with ships left");
+    let green = sandbox_ui::widgets::GREEN;
+    assert_eq!(game.summary_big()[0], ("CADET CLEAR!".to_string(), green));
+    let box_w = game.summary_rect(landscape().field_rect()).w;
+    assert!(pixelfont::text_size("CADET CLEAR!", 3).0 <= box_w - 8);
+    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+    let jingles = game.take_jingles();
+    assert!(
+        !jingles.contains(&JINGLE_OVER),
+        "no sad jingle: {jingles:?}"
+    );
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (false, "< NORMAL >")
+    );
+    // No medal and nothing opened.
+    assert_eq!((game.run_medals, game.progress.heat), (0, 0));
+    let open = || {
+        let mut game = cadet_cleared();
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        game
+    };
+    for layout in [landscape(), portrait()] {
+        // A tap anywhere else flies NORMAL.
+        let mut normal = open();
+        press(
+            &mut normal,
+            &layout,
+            FINGER,
+            layout.to_canvas((120.0, 20.0)),
+        );
+        assert_eq!(normal.phase, Phase::Playing);
+        assert_eq!(normal.field.pace(), skyfire_core::Pace::Full);
+        // The chip's left half: CADET again.
+        let mut again = open();
+        let chip = again.heat_chip_at(&layout);
+        let (x, y) = (chip.x + 4, chip.y + chip.h / 2);
+        press(&mut again, &layout, FINGER, (x, y));
+        assert_eq!(again.mode_label(), "< CADET >");
+    }
+    // A plain CADET loss says GAME OVER and keeps CADET picked.
+    let mut lost = game_on_ready();
+    key(&mut lost, Key::Left);
+    key(&mut lost, Key::Start);
+    lost.field.leg = Leg::Boss;
+    lost.field.lives = 1;
+    shoot_ship(&mut lost);
+    assert!(!lost.field.cadet_clear());
+    assert_eq!(lost.summary_big()[0].0, "GAME OVER");
+    assert!(lost.cadet);
+}
+
 #[test]
 fn two_short_runs_suggest_cadet() {
     let mut game = game_on_ready();

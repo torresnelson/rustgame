@@ -1504,10 +1504,13 @@ impl Game {
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);
         self.pass_best();
-        // The game over jingle, whatever came before it this step.
+        // The game over jingle, whatever came before it this step; a
+        // CADET clear has had its victory jingle.
         self.jingles
             .retain(|&j| j != JINGLE_BEST && j != JINGLE_CLEAR);
-        self.jingles.push(JINGLE_OVER);
+        if !self.field.cadet_clear() {
+            self.jingles.push(JINGLE_OVER);
+        }
         self.reach();
         // Lost in the first sector at the normal pace, again: CADET is
         // suggested.
@@ -1519,6 +1522,10 @@ impl Game {
         if self.new_best {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
+        }
+        if self.field.cadet_clear() {
+            // CADET is cleared: the chip offers NORMAL next.
+            self.pick_mode(false, 0);
         }
         Outcome::Save
     }

@@ -1689,10 +1689,12 @@ impl Game {
     /// score, gold once it beat the best.
     pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
         let score = if self.new_best { GOLD } else { WHITE };
-        [
-            ("GAME OVER".to_string(), GOLD),
-            (self.field.score.to_string(), score),
-        ]
+        let head = if self.field.cadet_clear() {
+            ("CADET CLEAR!".to_string(), GREEN)
+        } else {
+            ("GAME OVER".to_string(), GOLD)
+        };
+        [head, (self.field.score.to_string(), score)]
     }
 
     /// The game over box on the field `area`, centred on it.
@@ -1864,6 +1866,9 @@ impl Game {
     /// nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if field.cadet_clear() {
+            return "NOW TRY NORMAL".to_string();
+        }
         if self.short_runs >= CADET_TIP_RUNS && !self.cadet_run() {
             return "TRY CADET".to_string();
         }
