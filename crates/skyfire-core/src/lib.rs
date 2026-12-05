@@ -64,11 +64,12 @@ pub const SHIP_HIT: f32 = 3.0;
 /// 1.6 s).
 pub const SHIP_SPEED: f32 = 2.5;
 /// A dragging finger moves the ship towards its target at most this far
-/// on each axis: a 40 px dodge in 6 steps, a 120 px flick in 18. The
-/// cap keeps dodging fair (no jump through a bullet between substeps):
+/// on each axis: a 40 px dodge in 8 steps, a 120 px flick in 24, twice
+/// the keys' pace. The cap keeps a flick from overshooting into
+/// bullets and dodging fair (no jump through a bullet between substeps):
 /// with `items::DRAG_MAX` it stays under the thinnest contact
 /// (`per_part_motion_is_well_under_the_thinnest_contact`).
-pub const DRAG_SPEED: f32 = 7.0;
+pub const DRAG_SPEED: f32 = 5.0;
 /// The ship's centre stays inside these bounds: the lower part of the
 /// field.
 pub const SHIP_LEFT: f32 = 8.0;

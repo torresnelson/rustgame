@@ -152,12 +152,13 @@ fn drag_steps(dx: f32) -> u32 {
 }
 
 #[test]
-fn a_fast_drag_lands_in_six_steps() {
-    // A quick 40 px dodge in a tenth of a second, a 120 px flick in
-    // under a third.
-    assert!(drag_steps(-40.0) <= 6, "{}", drag_steps(-40.0));
-    assert!(drag_steps(110.0) <= 18, "{}", drag_steps(110.0));
-    assert!(drag_steps(-112.0) <= 18, "{}", drag_steps(-112.0));
+fn a_fast_drag_lands_in_eight_steps() {
+    // A 40 px dodge in 8 steps, a 120 px flick in 24: twice the keys'
+    // pace (16 and 48), no longer 2.8 times.
+    assert!(drag_steps(-40.0) <= 8, "{}", drag_steps(-40.0));
+    assert!(drag_steps(40.0) > 6, "{}", drag_steps(40.0));
+    assert!(drag_steps(110.0) <= 24, "{}", drag_steps(110.0));
+    assert!(drag_steps(-112.0) <= 24, "{}", drag_steps(-112.0));
     let mut field = empty();
     field.ship.x = SHIP_LEFT;
     let goal = (SHIP_LEFT + 120.0, SHIP_START.1);
@@ -165,7 +166,9 @@ fn a_fast_drag_lands_in_six_steps() {
         target: Some(goal),
         ..NOTHING
     };
-    run(&mut field, held, 18);
+    run(&mut field, held, 23);
+    assert_ne!(field.ship.pos(), goal, "not before step 24");
+    field.step(held);
     assert_eq!(field.ship.pos(), goal);
 }
 
