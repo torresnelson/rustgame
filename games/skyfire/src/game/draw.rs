@@ -27,13 +27,8 @@ use crate::sprites::{
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{
-    Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, outlined, ring,
-};
-use sandbox_ui::widgets::{
-    BOX_BLUE, DIM, GOLD, GREEN, RED, WHITE, center, centered, draw_box, draw_sound_button, label,
-    label_right, title,
-};
+use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
+use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy,
@@ -41,6 +36,176 @@ use skyfire_core::{
     PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
 use std::f32::consts::TAU;
+
+/// Text the player reads to decide or to learn a result is drawn at
+/// scale 2 or more. Scale 1 is allowed only for these reasons (frame
+/// titles cut into box edges are `draw_box`'s own and never come here).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Small {
+    /// A name beside its value (a bar's name, the DANGER strip's name):
+    /// labels small, values big.
+    Label,
+    /// The keyboard help column (landscape).
+    KeyHelp,
+    /// Kill points rising over a blast: juice, not information.
+    Points,
+    /// The CARGO box beside the field (the pause box lists items big).
+    Cargo,
+    /// The NEW tag by a heat chip.
+    New,
+    /// The foot status line and button states: `PWR`, scrap, `SOUND OFF`,
+    /// `MUSIC 2`, an empty ACTIVE, a count of ships.
+    Status,
+    /// A value too long for its box at scale 2 (a seven-digit score in
+    /// the upright SCORE box, a four-digit chain in the CHAIN box).
+    Overflow,
+    /// An item's flavour too long for its banner at scale 2, until the
+    /// rules crate cuts every flavour to 18 characters.
+    Flavour,
+}
+
+/// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
+/// reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Scale(i32),
+    Small(Small),
+}
+
+impl From<i32> for Size {
+    fn from(scale: i32) -> Self {
+        Size::Scale(scale)
+    }
+}
+
+impl From<Small> for Size {
+    fn from(why: Small) -> Self {
+        Size::Small(why)
+    }
+}
+
+impl Size {
+    pub fn scale(self) -> i32 {
+        match self {
+            Size::Scale(scale) => scale,
+            Size::Small(_) => 1,
+        }
+    }
+}
+
+/// Scale 2 if `text` is at most `width` px wide there, else small for
+/// `why`.
+fn fit(text: &str, width: i32, why: Small) -> Size {
+    if pixelfont::text_size(text, 2).0 <= width {
+        Size::Scale(2)
+    } else {
+        Size::Small(why)
+    }
+}
+
+/// Notes a line of text for the tests.
+fn said(text: &str, size: Size, color: Rgb, outlined: bool, rect: Rect) {
+    #[cfg(test)]
+    log::with(|log| {
+        log.said.push(log::Said {
+            text: text.to_string(),
+            size,
+            color,
+            outlined,
+            rect,
+        })
+    });
+    #[cfg(not(test))]
+    let _ = (text, size, color, outlined, rect);
+}
+
+/// Notes a banner band for the tests.
+fn band_said(band: Rect) {
+    #[cfg(test)]
+    log::with(|log| log.bands.push(band));
+    #[cfg(not(test))]
+    let _ = band;
+}
+
+/// `widgets::draw_box`, noted.
+fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
+    widgets::draw_box(canvas, rect, name);
+    #[cfg(test)]
+    log::with(|log| log.boxes.push(rect));
+}
+
+/// Text from its top left (`widgets::label`), noted.
+fn label(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::label(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text from its top right (`widgets::label_right`), noted.
+fn label_right(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::label_right(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text centred on `at` (`widgets::centered`), noted.
+fn centered(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::centered(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text with a shadow centred on `at` (`widgets::title`), noted.
+fn title(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    size: impl Into<Size>,
+) -> Rect {
+    let size = size.into();
+    let rect = widgets::title(canvas, text, at, color, size.scale());
+    said(text, size, color, false, rect);
+    rect
+}
+
+/// Text outlined in `outline` centred on `at`, clipped to `area`
+/// (`pixel::outlined`), noted.
+fn outlined(
+    canvas: &mut Canvas,
+    text: &str,
+    at: (i32, i32),
+    color: Rgb,
+    outline: Rgb,
+    size: impl Into<Size>,
+    area: Rect,
+) -> Rect {
+    let size = size.into();
+    let rect = sandbox_ui::pixel::outlined(canvas, text, at, color, outline, size.scale(), area);
+    said(text, size, color, true, rect);
+    rect
+}
 
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
@@ -69,12 +234,13 @@ pub(super) const STRIP_ITEMS: usize = 6;
 /// SOUND OFF label, the item strip shifted after them).
 pub(super) const RATION_X: i32 = 59;
 pub(super) const RATION_PITCH: i32 = 4;
-/// The pause screen lists at most this many items.
+/// The pause screen lists at most this many items, this far apart.
 const BUILD_ROWS: usize = 8;
+const BUILD_PITCH: i32 = 18;
 /// Banners show this far down the field, or higher while the route cards
 /// are up.
 const BANNER_Y: i32 = 96;
-const ROUTE_BANNER_Y: i32 = 36;
+const ROUTE_BANNER_Y: i32 = 26;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -82,7 +248,7 @@ pub const GAUGE_BURN_STEPS: u64 = 4;
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
-const TALLY_PITCH: i32 = 9;
+const TALLY_PITCH: i32 = 18;
 /// The medal pips on the title are this far apart.
 const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
@@ -93,7 +259,7 @@ fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
-        _ => master::RED,
+        _ => master::SCARLET,
     }
 }
 
@@ -104,11 +270,24 @@ const FIELD_GAUGE_H: i32 = 2;
 const CALLOUT_ABOVE: i32 = 20;
 
 /// The game over screen lists this many medals, then how many more.
-const SUMMARY_MEDALS: usize = 3;
-/// The HEAT chip on the game over screen (width, height), and the room
-/// its row takes.
-const SUMMARY_CHIP: (i32, i32) = (96, 18);
-const SUMMARY_CHIP_ROW: i32 = 26;
+const SUMMARY_MEDALS: usize = 1;
+/// The game over box's height (the same on both pages, so the chip and
+/// the call to fly again stay put), and its lines' pitch at scale 2.
+const SUMMARY_H: i32 = 236;
+const SUMMARY_PITCH: i32 = 20;
+/// The HEAT chip on the game over screen (width, height).
+const SUMMARY_CHIP: (i32, i32) = (132, 24);
+/// The game over screen turns its page every this many steps (4 s): the
+/// run, then the medals and the next ship.
+pub const SUMMARY_PAGE_STEPS: u64 = 240;
+/// A game over page holds at most this many lines (the big ones count).
+#[cfg(test)]
+pub const SUMMARY_LINES: usize = 7;
+/// The longest line on a page: 18 characters at scale 2 fill the box.
+#[cfg(test)]
+pub const SUMMARY_CHARS: usize = 18;
+/// A run whose best chain stayed under this gets the chain tip.
+pub const CHAIN_TIP: u32 = 8;
 
 /// The chain's multiplier in its tier's colour: dim at x1, green x2,
 /// gold x3, and the top tier (x5) flashing white and red.
@@ -118,7 +297,7 @@ pub fn tier_color(mul: u32, steps: u64) -> Rgb {
         2 => master::GREEN,
         3 => GOLD,
         _ if (steps / TOP_TIER_FLASH).is_multiple_of(2) => WHITE,
-        _ => RED,
+        _ => master::SCARLET,
     }
 }
 
@@ -204,8 +383,8 @@ pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
 pub fn node_hint(node: Node) -> &'static str {
     match node {
         Node::Normal => "A FIGHT",
-        Node::Hard => "+1 DANGER",
-        Node::Nest => "RARE PODS",
+        Node::Hard => "HARDER",
+        Node::Nest => "RARE POD",
         Node::Treasure => "FREE POD",
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
@@ -372,11 +551,7 @@ impl Game {
             };
             // A score too wide for a narrow box drops to the small font;
             // past the best it turns gold.
-            let scale = if pixelfont::text_size(&value, 2).0 > rect.w - 8 {
-                1
-            } else {
-                2
-            };
+            let scale = fit(&value, rect.w - 8, Small::Overflow);
             let passed = self.new_best && self.old_best > 0;
             let color = if passed && matches!(name, "SCORE" | "BEST") {
                 GOLD
@@ -390,7 +565,7 @@ impl Game {
             _ => {
                 for (i, line) in layout.help.iter().enumerate() {
                     let (x, y) = layout.help_pos;
-                    label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
+                    label(canvas, line, (x, y + i as i32 * 14), DIM, Small::KeyHelp);
                 }
             }
         }
@@ -415,7 +590,7 @@ impl Game {
         draw_box(canvas, rect, Some("CARGO"));
         if self.field.items.is_empty() {
             let (x, y) = center(rect);
-            centered(canvas, "EMPTY", (x, y), DIM, 1);
+            centered(canvas, "EMPTY", (x, y), DIM, Small::Cargo);
             return;
         }
         let columns = ((rect.w - 12) / ICON_PITCH) as usize;
@@ -447,23 +622,30 @@ impl Game {
         };
         let mul_text = format!("X{mul}");
         let links = chain.links.to_string();
-        let (x, y) = center(rect);
+        let (_, y) = center(rect);
         let bar = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            // The multiplier at scale 2, on black over the frame's lines.
-            let (w, h) = pixelfont::text_size(&mul_text, 2);
-            let at = (rect.x + 4, rect.y + (rect.h - h) / 2);
-            canvas.fill_rect(Rect::new(at.0 - 1, at.1, w + 2, h), master::BLACK);
+            // The multiplier and the links at scale 2, inside the frame.
+            let top = rect.y + (rect.h - 14) / 2;
+            let at = (rect.x + 4, top);
+            let (w, _) = pixelfont::text_size(&mul_text, 2);
             label(canvas, &mul_text, at, color, 2);
-            let links_x = at.0 + w + 4;
-            label(canvas, &links, (links_x, rect.y + 4), DIM, 1);
+            let links_x = at.0 + w + 6;
+            label(canvas, &links, (links_x, top), DIM, 2);
             // A four-digit chain pushes the gauge right, never over it.
-            let left = links_x - rect.x + pixelfont::text_size(&links, 1).0 + 4;
-            Rect::new(rect.x + left, rect.y + 6, rect.w - left - 6, 3)
+            let left = links_x - rect.x + pixelfont::text_size(&links, 2).0 + 4;
+            Rect::new(rect.x + left, rect.y + rect.h / 2 - 1, rect.w - left - 6, 3)
         } else {
             draw_box(canvas, rect, Some("CHAIN"));
-            centered(canvas, &mul_text, (x - 10, y - 1), color, 2);
-            label(canvas, &links, (x + 10, y - 2), DIM, 1);
+            let at = (rect.x + 5, y - 8);
+            let (w, _) = pixelfont::text_size(&mul_text, 2);
+            label(canvas, &mul_text, at, color, 2);
+            // The links right of it: small only when four digits would
+            // run into the frame.
+            let right = rect.x + rect.w - 5;
+            let scale = fit(&links, right - (at.0 + w + 4), Small::Overflow);
+            let top = if scale.scale() == 2 { y - 8 } else { y - 4 };
+            label_right(canvas, &links, (right, top), DIM, scale);
             Rect::new(rect.x + 6, rect.y + rect.h - 10, rect.w - 12, 3)
         };
         canvas.fill_rect(bar, master::DUSK);
@@ -482,16 +664,23 @@ impl Game {
         let flash = self.danger_flash;
         let color = match flash {
             f if f > DANGER_FLASH - DANGER_WHITE => WHITE,
-            f if f > 0 => RED,
+            f if f > 0 => master::SCARLET,
             _ => danger_color(d),
         };
         let level = d.to_string();
         let (x, y) = center(rect);
         let cells = if rect.h < 30 {
             draw_box(canvas, rect, None);
-            label(canvas, "DANGER", (rect.x + 5, rect.y + 3), WHITE, 1);
-            label(canvas, &level, (rect.x + 46, rect.y + 3), color, 1);
-            (rect.x + 64, rect.y + 4, 5)
+            let middle = rect.y + rect.h / 2;
+            label(
+                canvas,
+                "DANGER",
+                (rect.x + 5, middle - 3),
+                WHITE,
+                Small::Label,
+            );
+            label(canvas, &level, (rect.x + 44, middle - 7), color, 2);
+            (rect.x + 72, middle - 2, 5)
         } else {
             draw_box(canvas, rect, Some("DANGER"));
             centered(canvas, &level, (x, y - 4), color, 2);
@@ -525,11 +714,19 @@ impl Game {
                     (x, y - 9),
                     master::SKY,
                     master::BLACK,
-                    1,
+                    Small::Points,
                     area,
                 );
                 let text = format!("+{FULL_STOCK_POINTS}");
-                outlined(canvas, &text, (x, y), GOLD, master::BLACK, 1, area);
+                outlined(
+                    canvas,
+                    &text,
+                    (x, y),
+                    GOLD,
+                    master::BLACK,
+                    Small::Points,
+                    area,
+                );
                 continue;
             }
             let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
@@ -541,7 +738,15 @@ impl Game {
             let y = y - 12 - (POINTS_RISE * age / POP_STEPS) as i32;
             let color = if pop.mul >= 2 { GOLD } else { WHITE };
             let text = pop.points.to_string();
-            outlined(canvas, &text, (x, y), color, master::BLACK, 1, area);
+            outlined(
+                canvas,
+                &text,
+                (x, y),
+                color,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
             if pop.quick {
                 outlined(
                     canvas,
@@ -549,7 +754,7 @@ impl Game {
                     (x, y - 9),
                     master::LIME,
                     master::BLACK,
-                    1,
+                    Small::Points,
                     area,
                 );
             }
@@ -569,7 +774,13 @@ impl Game {
             }
         } else {
             Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
-            label(canvas, &format!("X{lives}"), (x - 4, y - 1), WHITE, 1);
+            label(
+                canvas,
+                &format!("X{lives}"),
+                (x - 4, y - 1),
+                WHITE,
+                Small::Status,
+            );
         }
     }
 
@@ -609,7 +820,7 @@ impl Game {
         let field = &self.field;
         let (Some(item), Some(full)) = (field.active, field.full_charge()) else {
             centered(canvas, button.label, (x, y - 9), DIM, 2);
-            centered(canvas, "EMPTY", (x, y + 8), DIM, 1);
+            centered(canvas, "EMPTY", (x, y + 8), DIM, Small::Status);
             return;
         };
         let ready = field.charge >= full;
@@ -1031,8 +1242,13 @@ impl Game {
         draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
         let field = &self.field;
         if pod.price > 0 {
-            let color = if field.scrap >= pod.price { GOLD } else { RED };
-            centered(canvas, &pod.price.to_string(), (x, y + 14), color, 1);
+            let color = if field.scrap >= pod.price {
+                GOLD
+            } else {
+                master::SCARLET
+            };
+            let price = pod.price.to_string();
+            outlined(canvas, &price, (x, y + 16), color, master::BLACK, 2, area);
         }
         let resting = field.pedestals.iter().all(Pedestal::stopped);
         let choose = match field.leg {
@@ -1049,7 +1265,7 @@ impl Game {
             if (self.steps / 20) % 3 != 2 {
                 let middle = area.x + area.w / 2;
                 let below = area.y + PEDESTAL_Y as i32 + 20;
-                centered(canvas, text, (middle, below), GOLD, 1);
+                outlined(canvas, text, (middle, below), GOLD, master::BLACK, 2, area);
             }
         }
     }
@@ -1098,7 +1314,10 @@ impl Game {
         let (color, y) = if callout.up {
             (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
         } else {
-            (RED, y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32)
+            (
+                master::SCARLET,
+                y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32,
+            )
         };
         let text = format!("X{}", callout.mul);
         outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
@@ -1177,7 +1396,7 @@ impl Game {
         (part, whole): (u32, u32),
         colors: (Rgb, Rgb),
     ) {
-        label(canvas, name, (area.x + 6, area.y + 4), WHITE, 1);
+        label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
         // The bar starts at x 56, or after a longer name (CARRIER II).
         let (name_w, _) = pixelfont::text_size(name, 1);
         let left = (6 + name_w + 3).max(56);
@@ -1213,7 +1432,7 @@ impl Game {
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
         let bottom = area.y + area.h - 10;
-        label(canvas, "PWR", (area.x + 4, bottom), WHITE, 1);
+        label(canvas, "PWR", (area.x + 4, bottom), WHITE, Small::Status);
         for level in 0..MAX_LEVEL {
             let lit = level < self.field.ship.level;
             let pip = Rect::new(area.x + 24 + level as i32 * 7, bottom, 5, 7);
@@ -1239,7 +1458,13 @@ impl Game {
             let at = (area.x + 62 + shift, bottom);
             Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
             let scrap = self.field.scrap.to_string();
-            label(canvas, &scrap, (area.x + 70 + shift, bottom), WHITE, 1);
+            label(
+                canvas,
+                &scrap,
+                (area.x + 70 + shift, bottom),
+                WHITE,
+                Small::Status,
+            );
             let items = &self.field.items;
             let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
             for (i, &item) in latest.iter().enumerate() {
@@ -1250,8 +1475,19 @@ impl Game {
                 draw_icon(canvas, item, at, area);
             }
         }
-        if !self.sound_on {
-            label(canvas, "SOUND OFF", (area.x + area.w - 58, bottom), DIM, 1);
+        let note = if self.sound_on {
+            self.music_note()
+        } else {
+            Some("SOUND OFF".to_string())
+        };
+        if let Some(note) = note {
+            label(
+                canvas,
+                &note,
+                (area.x + area.w - 58, bottom),
+                DIM,
+                Small::Status,
+            );
         }
     }
 
@@ -1298,8 +1534,8 @@ impl Game {
         }
     }
 
-    /// The pause box: PAUSED, how to go on and when the next ship comes;
-    /// the items held under it.
+    /// The pause box: PAUSED, how to go on, when the next ship comes and
+    /// the MUSIC chip; the items held under it.
     fn draw_paused(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
@@ -1311,26 +1547,29 @@ impl Game {
             centered(
                 canvas,
                 text,
-                (middle, rect.y + 23 + i as i32 * 26),
+                (middle, rect.y + 20 + i as i32 * 24),
                 color,
                 2,
             );
         }
         let next = self.next_ship_line();
-        centered(
-            canvas,
-            &next,
-            (middle, rect.y + rect.h - 12),
-            master::SKY,
-            1,
-        );
+        let size = fit(&next, rect.w - 8, Small::Overflow);
+        centered(canvas, &next, (middle, rect.y + 66), master::SKY, size);
+        let chip = Self::music_chip(area);
+        draw_box(canvas, chip, None);
+        let (text, color) = match self.music_level {
+            0 => ("MUSIC OFF".to_string(), DIM),
+            level => (format!("MUSIC {level}"), WHITE),
+        };
+        centered(canvas, &text, center(chip), color, 2);
         self.draw_build(canvas, area);
     }
 
-    /// The pause box on the field `area`.
+    /// The pause box on the field `area`: its lines and the MUSIC chip,
+    /// above the CARGO list.
     pub(crate) fn pause_rect(area: Rect) -> Rect {
-        let height = 20 + 2 * 26 + 14;
-        Rect::new(area.x + 16, area.y + 100 - height / 2, area.w - 32, height)
+        let height = 80 + MUSIC_CHIP.1 + 8;
+        Rect::new(area.x + 16, area.y + 12, area.w - 32, height)
     }
 
     /// When the next ship comes: `NEXT SHIP 560000`.
@@ -1365,7 +1604,7 @@ impl Game {
             let (text, color) = if pace >= 0 {
                 (format!("+{pace}"), GREEN)
             } else {
-                (pace.to_string(), RED)
+                (pace.to_string(), master::SCARLET)
             };
             lines.push(("PACE".to_string(), text, color));
         }
@@ -1375,7 +1614,7 @@ impl Game {
     /// The tally box for `rows` rows on the field `area`.
     pub(crate) fn tally_rect(area: Rect, rows: usize) -> Rect {
         let height = 10 + rows as i32 * TALLY_PITCH;
-        Rect::new(area.x + 28, area.y + TALLY_Y, area.w - 56, height)
+        Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
     }
 
     /// The sector tally under the SECTOR CLEAR banner ([`Game::tally_rows`]).
@@ -1387,110 +1626,124 @@ impl Game {
         let rect = Self::tally_rect(area, lines.len());
         draw_box(canvas, rect, None);
         for (i, (name, value, color)) in lines.iter().enumerate() {
-            let y = rect.y + 6 + i as i32 * TALLY_PITCH;
-            label(canvas, name, (rect.x + 8, y), WHITE, 1);
-            label_right(canvas, value, (rect.x + rect.w - 8, y), *color, 1);
+            let y = rect.y + 7 + i as i32 * TALLY_PITCH;
+            // Big, unless a row's name and value cannot both fit.
+            let size = fit(&format!("{name} {value}"), rect.w - 16, Small::Overflow);
+            label(canvas, name, (rect.x + 8, y), WHITE, size);
+            label_right(canvas, value, (rect.x + rect.w - 8, y), *color, size);
         }
     }
 
-    /// The game over screen's big lines: GAME OVER, the score, and the
-    /// best (or NEW BEST!).
-    pub(crate) fn summary_big(&self) -> [(String, Rgb); 3] {
+    /// The game over screen's big lines (scale 3): GAME OVER and the
+    /// score, gold once it beat the best.
+    pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
+        let score = if self.new_best { GOLD } else { WHITE };
         [
             ("GAME OVER".to_string(), GOLD),
-            (format!("SCORE {}", self.field.score), WHITE),
-            if self.new_best {
-                ("NEW BEST!".to_string(), GREEN)
-            } else {
-                (format!("BEST {}", self.best), DIM)
-            },
+            (self.field.score.to_string(), score),
         ]
     }
 
-    /// The game over box on the field `area`: the big lines, the small
-    /// ones, room for the HEAT chip once a heat is open, and the call to
-    /// fly again; centred on the field.
+    /// The game over box on the field `area`, centred on it.
     pub fn summary_rect(&self, area: Rect) -> Rect {
-        let small = self.summary_lines().len() as i32;
-        let chip = if self.progress.heat >= 1 {
-            SUMMARY_CHIP_ROW
-        } else {
-            0
-        };
-        let height = 20 + 3 * 24 + small * 12 + chip + 18;
         Rect::new(
-            area.x + 16,
-            area.y + (area.h - height) / 2,
-            area.w - 32,
-            height,
+            area.x + 8,
+            area.y + (area.h - SUMMARY_H) / 2,
+            area.w - 16,
+            SUMMARY_H,
         )
     }
 
     /// The HEAT chip in the game over box, above the call to fly again.
     pub fn summary_chip(&self, area: Rect) -> Rect {
         let rect = self.summary_rect(area);
-        let (w, h) = (SUMMARY_CHIP.0, SUMMARY_CHIP.1);
+        let (w, h) = SUMMARY_CHIP;
         Rect::new(
             rect.x + (rect.w - w) / 2,
-            rect.y + rect.h - 18 - h - 4,
+            rect.y + rect.h - 30 - h - 6,
             w,
             h,
         )
     }
 
-    /// The game over screen: the score against the best, how far the run
-    /// got, every medal it earned, the medal it came nearest to, the HEAT
-    /// to fly at next, and how to fly again.
+    /// The game over page showing now: 0 the run, 1 the medals.
+    pub fn summary_page_shown(&self) -> usize {
+        let age = self.steps.saturating_sub(self.over_step);
+        ((age / SUMMARY_PAGE_STEPS) % 2) as usize
+    }
+
+    /// The game over screen, a page at a time: the run (GAME OVER, the
+    /// score against the best, how far, a tip), then the medals and the
+    /// next ship; the HEAT to fly at next, how to fly again and which
+    /// page this is.
     fn draw_summary(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
-        let mut y = rect.y + 22;
-        for (text, color) in &self.summary_big() {
-            centered(canvas, text, (middle, y), *color, 2);
-            y += 24;
+        let page = self.summary_page_shown();
+        let mut y = rect.y + 20;
+        if page == 0 {
+            for (text, color) in &self.summary_big() {
+                centered(canvas, text, (middle, y), *color, 3);
+                y += 28;
+            }
         }
-        for (text, color) in &self.summary_lines() {
-            centered(canvas, text, (middle, y), *color, 1);
-            y += 12;
+        for (text, color) in &self.summary_page(page) {
+            centered(canvas, text, (middle, y), *color, 2);
+            y += SUMMARY_PITCH;
         }
         if self.heat_offered() {
             let chip = self.summary_chip(area);
             draw_box(canvas, chip, None);
             let text = format!("< HEAT {} >", self.heat);
             let color = if self.heat > 0 { master::SALMON } else { WHITE };
-            centered(canvas, &text, center(chip), color, 1);
+            centered(canvas, &text, center(chip), color, 2);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
-                label(canvas, "NEW", at, GREEN, 1);
+                label(canvas, "NEW", at, GREEN, Small::New);
             }
         }
         if (self.steps / 30) % 3 != 2 {
-            let y = rect.y + rect.h - 12;
-            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 1);
+            let y = rect.y + rect.h - 18;
+            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 2);
+        }
+        // The page pips: the one shown lit.
+        for i in 0..2 {
+            let pip = Rect::new(middle - 8 + i * 10, rect.y + rect.h - 7, 6, 3);
+            let lit = i as usize == page;
+            canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
         }
     }
 
-    /// The game over screen's small lines: the heat, the gap to the best
-    /// (or the margin of a new one), where the run got and its chain,
-    /// every medal it earned (three, then how many more), and the medal
-    /// it came nearest to with the pilot's number for it.
-    pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
+    /// The scale 2 lines of game over page `page`. Page 0: the best (or
+    /// NEW BEST!), the gap to it (or the margin over it), how far the run
+    /// got and a tip. Page 1: a medal earned (and how many more), the
+    /// medal it came nearest to with the pilot's number for it, the next
+    /// ship and the run's best chain.
+    pub fn summary_page(&self, page: usize) -> Vec<(String, Rgb)> {
         let field = &self.field;
         let mut lines = Vec::new();
-        if field.heat > 0 {
-            lines.push((format!("HEAT {}", field.heat), master::SALMON));
+        if page == 0 {
+            if self.new_best {
+                lines.push(("NEW BEST!".to_string(), GREEN));
+            } else {
+                lines.push((format!("BEST {}", self.best), DIM));
+            }
+            if self.new_best && self.old_best > 0 {
+                let margin = field.score - self.old_best;
+                lines.push((format!("BEATEN BY {margin}"), GREEN));
+            } else if !self.new_best && self.best > 0 {
+                let gap = self.best.saturating_sub(field.score);
+                lines.push((format!("TO BEAT: {gap}"), GOLD));
+            }
+            let reached = match field.lap {
+                1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
+                lap => format!("LAP {lap} SECTOR {}", field.stage),
+            };
+            lines.push((reached, WHITE));
+            lines.push((self.summary_tip(), master::SKY));
+            return lines;
         }
-        if self.new_best && self.old_best > 0 {
-            let margin = field.score - self.old_best;
-            lines.push((format!("BEST BEATEN BY {margin}"), GREEN));
-        } else if !self.new_best && self.best > 0 {
-            let gap = self.best.saturating_sub(field.score);
-            lines.push((format!("{gap} TO BEAT YOUR BEST"), GOLD));
-        }
-        let reached = format!("REACHED {}-{}", field.lap, field.stage);
-        lines.push((format!("{reached}   CHAIN {}", field.chain.best), WHITE));
-        lines.push((self.next_ship_line(), master::SKY));
         let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()
@@ -1498,7 +1751,7 @@ impl Game {
             .map(|(_, medal)| medal)
             .collect();
         for medal in earned.iter().take(SUMMARY_MEDALS) {
-            lines.push((format!("MEDAL: {}", medal.name), GOLD));
+            lines.push((format!("MEDAL {}", medal.name), GOLD));
         }
         match earned.len().saturating_sub(SUMMARY_MEDALS) {
             0 => {}
@@ -1506,13 +1759,43 @@ impl Game {
             more => lines.push((format!("+{more} MORE MEDALS"), GOLD)),
         }
         if let Some((medal, number)) = medals::nearest(&self.facts, self.progress.medals) {
-            lines.push((format!("NEXT: {}", medal.hint), master::SKY));
+            lines.push(("NEXT MEDAL:".to_string(), master::SKY));
+            lines.push((medal.hint.to_string(), master::SKY));
             if let Some((you, of)) = number {
                 let unit = if medal.name == "FAST BOSS" { " S" } else { "" };
                 lines.push((format!("YOU: {you}{unit} OF {of}{unit}"), master::SKY));
             }
         }
+        lines.push((self.next_ship_line(), master::SKY));
+        lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
         lines
+    }
+
+    /// Both game over pages' scale 2 lines, the run's first.
+    #[cfg(test)]
+    pub fn summary_lines(&self) -> Vec<(String, Rgb)> {
+        let mut lines = self.summary_page(0);
+        lines.extend(self.summary_page(1));
+        lines
+    }
+
+    /// One thing to try next, the first that applies: use the bombs the
+    /// last ship died holding, keep a chain going, fly high for QUICK
+    /// kills, or the nearest medal's hint.
+    pub fn summary_tip(&self) -> String {
+        let field = &self.field;
+        if field.bombs > 0 {
+            return "BOMBS CLEAR SHOTS".to_string();
+        }
+        if field.chain.best < CHAIN_TIP {
+            return "KEEP KILLING: X2".to_string();
+        }
+        if !self.facts.quick {
+            return format!("FLY HIGH: X{QUICK_MUL}");
+        }
+        medals::nearest(&self.facts, self.progress.medals)
+            .map_or("BEAT YOUR BEST", |(medal, _)| medal.hint)
+            .to_string()
     }
 
     /// The pause screen's list of the items held, icon and name.
@@ -1522,13 +1805,15 @@ impl Game {
             return;
         }
         let rows = items.len().min(BUILD_ROWS);
-        let height = 18 + rows as i32 * ICON_PITCH;
+        let height = 18 + rows as i32 * BUILD_PITCH;
         let rect = Rect::new(area.x + 16, area.y + 150, area.w - 32, height);
         draw_box(canvas, rect, Some("CARGO"));
         for (i, &item) in items.iter().take(BUILD_ROWS).enumerate() {
-            let y = rect.y + 12 + i as i32 * ICON_PITCH;
-            draw_icon(canvas, item, (rect.x + 10, y), area);
-            label(canvas, item.info().name, (rect.x + 28, y + 3), WHITE, 1);
+            let y = rect.y + 10 + i as i32 * BUILD_PITCH;
+            draw_icon(canvas, item, (rect.x + 10, y + 1), area);
+            let name = item.info().name;
+            let size = fit(name, rect.w - 34, Small::Overflow);
+            label(canvas, name, (rect.x + 28, y), WHITE, size);
         }
     }
 
@@ -1543,8 +1828,9 @@ impl Game {
             .into_iter()
             .chain(Item::SERVICES)
             .find(|i| i.info().name == text);
-        let height = if sector || item.is_some() { 36 } else { 26 };
+        let height = if sector || item.is_some() { 44 } else { 26 };
         let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
+        band_said(band);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
@@ -1566,11 +1852,12 @@ impl Game {
                 Node::Normal => self.field.theme().name(),
                 node => node.name(),
             };
-            centered(canvas, name, (middle, band.y + 28), hull[2], 1);
+            centered(canvas, name, (middle, band.y + 32), WHITE, 2);
         }
         if let Some(item) = item {
             let flavour = item.info().flavour;
-            centered(canvas, flavour, (middle, band.y + 28), WHITE, 1);
+            let size = fit(flavour, band.w - 8, Small::Flavour);
+            centered(canvas, flavour, (middle, band.y + 32), WHITE, size);
         }
     }
 
@@ -1583,7 +1870,15 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
-        centered(canvas, "LEAVE", (x, y - 15), master::LIME, 1);
+        outlined(
+            canvas,
+            "LEAVE",
+            (x, y - 17),
+            master::LIME,
+            master::BLACK,
+            2,
+            area,
+        );
     }
 
     /// The route screen over the field: the next sector's two cards (icon,
@@ -1601,7 +1896,16 @@ impl Game {
         let open = shown >= ROUTE_WAIT;
         let middle = area.x + area.w / 2;
         let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
-        centered(canvas, "CHOOSE A ROUTE", (middle, area.y + 80), bright, 1);
+        let choose = (middle, area.y + 80);
+        outlined(
+            canvas,
+            "CHOOSE A ROUTE",
+            choose,
+            bright,
+            master::BLACK,
+            2,
+            area,
+        );
         for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
             draw_box(canvas, rect, None);
             if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {
@@ -1618,31 +1922,23 @@ impl Game {
                 ..Look::PLAIN
             };
             let icon = Sprite::new(node_icon(node));
-            icon.draw_as(canvas, (x - 16, rect.y + 14), &colors, look, area);
+            icon.draw_as(canvas, (x - 16, rect.y + 12), &colors, look, area);
             let name = node.name();
-            let scale = if pixelfont::text_size(name, 2).0 <= rect.w - 12 {
-                2
-            } else {
-                1
-            };
-            centered(canvas, name, (x, rect.y + 64), bright, scale);
-            centered(canvas, node_hint(node), (x, rect.y + 84), plain, 1);
+            let size = fit(name, rect.w - 12, Small::Overflow);
+            centered(canvas, name, (x, rect.y + 60), bright, size);
+            centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
             if node.fights() {
+                // The danger on two lines: its name, then its number.
                 let d = field.base_for(field.stage + 1, node);
-                let danger = format!("DANGER {d}");
                 let color = if open { danger_color(d) } else { DIM };
-                centered(canvas, &danger, (x, rect.y + 100), color, 1);
+                centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
+                centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
             }
-            let sector = format!("SECTOR {}", field.stage + 1);
-            centered(canvas, &sector, (x, rect.y + 116), DIM, 1);
         }
         // The run so far: sectors done in gold, the next blinking, the
-        // final in its own colour.
-        draw_box(
-            canvas,
-            Rect::new(area.x + 16, area.y + 228, area.w - 32, 48),
-            None,
-        );
+        // final in its own colour; the next sector's number under them.
+        let run = Rect::new(area.x + 16, area.y + 228, area.w - 32, 82);
+        draw_box(canvas, run, None);
         let pips = RUN_STAGES as i32;
         let left = middle - (pips * 12 - 4) / 2;
         for stage in 1..=RUN_STAGES {
@@ -1655,17 +1951,20 @@ impl Game {
             };
             canvas.fill_rect(pip, color);
         }
+        let sector = format!("SECTOR {} OF {RUN_STAGES}", field.stage + 1);
+        centered(canvas, &sector, (middle, area.y + 254), plain, 2);
         let last = format!(
-            "FINAL: {}",
+            "FINAL {}",
             self.field.route.final_boss.label(self.field.lap)
         );
-        centered(canvas, &last, (middle, area.y + 252), master::ORCHID, 1);
-        let help = "LEFT, RIGHT AND FIRE, OR TAP";
-        centered(canvas, help, (middle, area.y + 268), DIM, 1);
+        let size = fit(&last, run.w - 8, Small::Overflow);
+        centered(canvas, &last, (middle, area.y + 272), master::ORCHID, size);
+        centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
     }
 
     /// The ready screen: the logo, how to start, the best score and what
-    /// the items do, over the starfield with the fighter waiting.
+    /// the items do, over the starfield with the fighter waiting; every
+    /// line big and outlined, the sky behind it.
     fn draw_title(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let middle = area.x + area.w / 2;
@@ -1677,30 +1976,28 @@ impl Game {
             &palette::LOGO,
             area,
         );
-        centered(
-            canvas,
-            "DEEP SPACE STRIKE",
-            (middle, area.y + 78),
-            master::SKY,
-            1,
-        );
-        if (self.steps / 30) % 3 != 2 {
-            centered(
+        let say = |canvas: &mut Canvas, text: &str, y: i32, color: Rgb| {
+            outlined(
                 canvas,
-                "TAP OR PRESS SPACE",
-                (middle, area.y + 104),
-                WHITE,
-                1,
+                text,
+                (middle, area.y + y),
+                color,
+                master::BLACK,
+                2,
+                area,
             );
+        };
+        say(canvas, "DEEP SPACE STRIKE", 78, master::SKY);
+        if (self.steps / 30) % 3 != 2 {
+            say(canvas, "TAP OR PRESS SPACE", 100, WHITE);
         }
-        let best = format!("BEST {}", self.best);
-        centered(canvas, &best, (middle, area.y + 116), DIM, 1);
+        say(canvas, &format!("BEST {}", self.best), 120, DIM);
         // The medals: a pip each, gold once earned.
         let pips = MEDALS.len() as i32;
         let left = middle - (pips * MEDAL_PITCH - 3) / 2;
         for i in 0..pips {
             let earned = self.progress.medals & (1 << i) != 0;
-            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 126, 7, 5);
+            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 138, 7, 5);
             let (body, edge) = if earned {
                 (master::GOLD, master::CREAM)
             } else {
@@ -1715,14 +2012,13 @@ impl Game {
             draw_box(canvas, chip, None);
             let text = format!("< HEAT {} >", self.heat);
             let color = if self.heat > 0 { master::SALMON } else { WHITE };
-            centered(canvas, &text, center(chip), color, 1);
+            centered(canvas, &text, center(chip), color, 2);
         }
-        let x = middle - LEGEND_INDENT;
-        let y = area.y + LEGEND_Y;
+        let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
         if legend_page(self.steps) == 0 {
-            self.draw_drops_legend(canvas, area, (x, y));
+            self.draw_drops_legend(canvas, area, at);
         } else {
-            draw_chain_legend(canvas, area, (x, y));
+            draw_chain_legend(canvas, area, at);
         }
     }
 
@@ -1731,25 +2027,34 @@ impl Game {
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
-        label(canvas, "GOLD ONES DROP", (x + 22, y + 3), WHITE, 1);
-        y += 22;
-        for (item, text) in [
-            (Pickup::Spread, "WIDER SHOT"),
-            (Pickup::Shield, "TAKES A HIT"),
-            (Pickup::Bomb, "ONE MORE BOMB"),
-        ] {
-            let half = ITEM_SIZE as i32 / 2;
-            self.draw_item(canvas, area, item, (x + half, y + half));
-            label(canvas, text, (x + 22, y + 3), WHITE, 1);
-            y += 18;
+        for (i, text) in drops_legend().iter().enumerate() {
+            if i > 0 {
+                let item = [Pickup::Spread, Pickup::Shield, Pickup::Bomb][i - 1];
+                let half = ITEM_SIZE as i32 / 2;
+                self.draw_item(canvas, area, item, (x + half, y + half));
+            }
+            legend_line(canvas, text, (x, y), area);
+            y += if i == 0 { 22 } else { 18 };
         }
     }
 }
 
+/// A legend line after its icon (16 px wide at `at`), big and outlined.
+fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) {
+    let width = pixelfont::text_size(text, 2).0;
+    let at = (x + LEGEND_TEXT + width / 2, y + 6);
+    outlined(canvas, text, at, WHITE, master::BLACK, 2, area);
+}
+
+/// How to pick a route card, under the cards.
+pub const ROUTE_HELP: &str = "TAP OR FIRE";
+
 /// The title's legend shows its first line this far down the field,
-/// its icons this far left of the middle.
-pub const LEGEND_Y: i32 = 168;
-pub const LEGEND_INDENT: i32 = 56;
+/// its icons this far from the field's left and its text this far right
+/// of them.
+pub const LEGEND_Y: i32 = 176;
+pub const LEGEND_X: i32 = 8;
+pub const LEGEND_TEXT: i32 = 22;
 /// The legend turns its page every this many steps (4 s): drops and
 /// pickups, then the chain.
 pub const LEGEND_PAGE_STEPS: u64 = 240;
@@ -1759,13 +2064,24 @@ pub fn legend_page(steps: u64) -> usize {
     ((steps / LEGEND_PAGE_STEPS) % 2) as usize
 }
 
+/// The drops page's lines, each after its icon: a marked enemy, then
+/// the three pickups.
+pub fn drops_legend() -> [&'static str; 4] {
+    [
+        "GOLD ONES DROP",
+        "WIDER SHOT",
+        "TAKES A HIT",
+        "ONE MORE BOMB",
+    ]
+}
+
 /// The chain page's lines, each after its icon.
 pub fn chain_legend() -> [String; 4] {
     [
-        "KEEP KILLING: X2 X3 X5".to_string(),
-        format!("FLY ABOVE IT: QUICK X{QUICK_MUL}"),
-        "BELOW IT THE GAUGE BURNS".to_string(),
-        "RED SKY: DANGER UP".to_string(),
+        "CHAIN: X2 X3 X5".to_string(),
+        format!("HIGH: QUICK X{QUICK_MUL}"),
+        "LOW: GAUGE BURNS".to_string(),
+        "RED SKY: DANGER".to_string(),
     ]
 }
 
@@ -1776,7 +2092,10 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
         let mid = y + 6;
         match i {
             0 => {
-                for (k, color) in [master::GREEN, GOLD, master::RED].into_iter().enumerate() {
+                for (k, color) in [master::GREEN, GOLD, master::SCARLET]
+                    .into_iter()
+                    .enumerate()
+                {
                     fill(
                         canvas,
                         Rect::new(x + 6 * k as i32, mid - 1, 5, 3),
@@ -1803,7 +2122,7 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
                 dither(canvas, swatch, Dither::Half, palette::SKIES[3].edge, area);
             }
         }
-        label(canvas, text, (x + 22, y + 3), WHITE, 1);
+        legend_line(canvas, text, (x, y), area);
         y += if i == 0 { 22 } else { 18 };
     }
 }
@@ -1888,4 +2207,51 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         all.push(("enemy", enemy_art(kind).0));
     }
     all
+}
+
+/// What a draw said, for the tests: every line of text and the boxes
+/// it was said on ([`log::record`]).
+#[cfg(test)]
+pub mod log {
+    use super::{Rect, Rgb, Size};
+    use std::cell::RefCell;
+
+    /// A line of text as drawn.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Said {
+        pub text: String,
+        pub size: Size,
+        pub color: Rgb,
+        /// Drawn with a black outline (over the field).
+        pub outlined: bool,
+        pub rect: Rect,
+    }
+
+    /// Everything a draw said, and the boxes (black inside) and banner
+    /// bands it said it on.
+    #[derive(Clone, Debug, Default)]
+    pub struct Log {
+        pub said: Vec<Said>,
+        pub boxes: Vec<Rect>,
+        pub bands: Vec<Rect>,
+    }
+
+    thread_local! {
+        static LOG: RefCell<Option<Log>> = const { RefCell::new(None) };
+    }
+
+    /// What `draw` says while it runs.
+    pub fn record(draw: impl FnOnce()) -> Log {
+        LOG.with(|log| *log.borrow_mut() = Some(Log::default()));
+        draw();
+        LOG.with(|log| log.borrow_mut().take()).unwrap_or_default()
+    }
+
+    pub(super) fn with(add: impl FnOnce(&mut Log)) {
+        LOG.with(|log| {
+            if let Some(log) = log.borrow_mut().as_mut() {
+                add(log);
+            }
+        });
+    }
 }

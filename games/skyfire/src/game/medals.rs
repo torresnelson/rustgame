@@ -28,15 +28,15 @@ pub const MEDALS: [Medal; 8] = [
     },
     Medal {
         name: "CLEAN SECTOR",
-        hint: "A SECTOR, NO MISS, NO BOMB",
+        hint: "NO MISS, NO BOMB",
     },
     Medal {
         name: "FAST BOSS",
-        hint: "A BOSS DOWN IN 15 S",
+        hint: "A BOSS IN 15 S",
     },
     Medal {
         name: "HARD WON",
-        hint: "A HARD SECTOR, NO MISS",
+        hint: "HARD, NO MISS",
     },
     Medal {
         name: "NEST RAIDER",
@@ -48,7 +48,7 @@ pub const MEDALS: [Medal; 8] = [
     },
     Medal {
         name: "SECOND LAP",
-        hint: "CLEAR A LAP 2 SECTOR",
+        hint: "A LAP 2 SECTOR",
     },
 ];
 
@@ -99,6 +99,8 @@ pub struct RunFacts {
     /// The run's sector (lap 2 sector 1 is 9) and lap.
     pub run_sector: u32,
     pub lap: u32,
+    /// A kill was QUICK.
+    pub quick: bool,
 }
 
 /// The pilot's number for a medal against its target (41 of 60).
