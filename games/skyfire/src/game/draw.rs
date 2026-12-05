@@ -275,7 +275,7 @@ const SUMMARY_MEDALS: usize = 1;
 const SUMMARY_H: i32 = 236;
 const SUMMARY_PITCH: i32 = 20;
 /// The HEAT chip on the game over screen (width, height).
-const SUMMARY_CHIP: (i32, i32) = (132, 24);
+const SUMMARY_CHIP: (i32, i32) = (132, 30);
 /// The game over screen turns its page every this many steps (4 s): the
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
@@ -2117,7 +2117,7 @@ pub const ROUTE_HELP: &str = "TAP OR FIRE";
 /// The title's legend shows its first line this far down the field,
 /// its icons this far from the field's left and its text this far right
 /// of them.
-pub const LEGEND_Y: i32 = 176;
+pub const LEGEND_Y: i32 = 178;
 pub const LEGEND_X: i32 = 8;
 pub const LEGEND_TEXT: i32 = 22;
 /// The legend turns its page every this many steps (4 s): drops and

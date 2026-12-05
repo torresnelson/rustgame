@@ -4995,3 +4995,22 @@ fn two_short_runs_suggest_cadet() {
     shoot_ship(&mut game);
     assert_ne!(game.summary_tip(), "TRY CADET");
 }
+
+#[test]
+fn the_mode_chips_are_thumb_targets() {
+    // At least 44 CSS px tall upright on a 390 x 844 phone (T21).
+    let layout = portrait();
+    let css = (390.0 / layout.size.0 as f32).min(844.0 / layout.size.1 as f32);
+    let mut over = over_with(3, 1_000, 500);
+    for _ in 0..RESTART_STEPS {
+        over.step(NOTHING);
+    }
+    for chip in [
+        heat_chip(&layout),
+        over.summary_chip(layout.field_rect()),
+        Game::music_chip(layout.field_rect()),
+    ] {
+        assert!(chip.h as f32 * css >= 44.0, "{chip:?}");
+        assert!(chip.w as f32 * css >= 44.0, "{chip:?}");
+    }
+}
