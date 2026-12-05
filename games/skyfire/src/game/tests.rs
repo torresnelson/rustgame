@@ -1138,18 +1138,14 @@ fn every_route_node_has_its_own_icon_colours_and_a_line_that_fits() {
             assert_ne!(node_icon(*a), node_icon(*b), "{a:?} and {b:?}");
             assert_ne!(palette::node(*a), palette::node(*b), "{a:?} and {b:?}");
         }
-        for text in [a.name(), node_hint(*a)] {
+        // Name and hint at scale 2 inside a card (round four).
+        for text in [a.name(), node_hint(*a), "DANGER"] {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
-            let (w, _) = pixelfont::text_size(text, 1);
+            let (w, _) = pixelfont::text_size(text, 2);
             assert!(w <= ROUTE_CARDS[0].2 - 12, "{text}");
         }
     }
-    for text in [
-        "CHOOSE A ROUTE",
-        "LEFT, RIGHT AND FIRE, OR TAP",
-        "LEAVE",
-        "VICTORY",
-    ] {
+    for text in ["CHOOSE A ROUTE", draw::ROUTE_HELP, "LEAVE", "VICTORY"] {
         assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
     }
 }

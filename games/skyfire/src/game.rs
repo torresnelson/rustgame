@@ -235,7 +235,7 @@ pub const QUICK_GAP: i32 = 5;
 
 /// The route cards on the field, left then right (field pixels: left,
 /// top, width, height).
-pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(16, 92, 100, 132), (124, 92, 100, 132)];
+pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(4, 92, 112, 132), (124, 92, 112, 132)];
 
 /// The route cards in canvas pixels, left then right.
 pub fn route_cards(layout: &Layout) -> [Rect; 2] {

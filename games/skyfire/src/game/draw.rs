@@ -366,8 +366,8 @@ pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
 pub fn node_hint(node: Node) -> &'static str {
     match node {
         Node::Normal => "A FIGHT",
-        Node::Hard => "+1 DANGER",
-        Node::Nest => "RARE PODS",
+        Node::Hard => "HARDER",
+        Node::Nest => "RARE POD",
         Node::Treasure => "FREE POD",
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
@@ -1824,7 +1824,7 @@ impl Game {
         let open = shown >= ROUTE_WAIT;
         let middle = area.x + area.w / 2;
         let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
-        centered(canvas, "CHOOSE A ROUTE", (middle, area.y + 80), bright, 1);
+        centered(canvas, "CHOOSE A ROUTE", (middle, area.y + 80), bright, 2);
         for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
             draw_box(canvas, rect, None);
             if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {
@@ -1841,27 +1841,23 @@ impl Game {
                 ..Look::PLAIN
             };
             let icon = Sprite::new(node_icon(node));
-            icon.draw_as(canvas, (x - 16, rect.y + 14), &colors, look, area);
+            icon.draw_as(canvas, (x - 16, rect.y + 12), &colors, look, area);
             let name = node.name();
-            let scale = fit(name, rect.w - 12, Small::Overflow);
-            centered(canvas, name, (x, rect.y + 64), bright, scale);
-            centered(canvas, node_hint(node), (x, rect.y + 84), plain, 1);
+            let size = fit(name, rect.w - 12, Small::Overflow);
+            centered(canvas, name, (x, rect.y + 60), bright, size);
+            centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
             if node.fights() {
+                // The danger on two lines: its name, then its number.
                 let d = field.base_for(field.stage + 1, node);
-                let danger = format!("DANGER {d}");
                 let color = if open { danger_color(d) } else { DIM };
-                centered(canvas, &danger, (x, rect.y + 100), color, 1);
+                centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
+                centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
             }
-            let sector = format!("SECTOR {}", field.stage + 1);
-            centered(canvas, &sector, (x, rect.y + 116), DIM, 1);
         }
         // The run so far: sectors done in gold, the next blinking, the
-        // final in its own colour.
-        draw_box(
-            canvas,
-            Rect::new(area.x + 16, area.y + 228, area.w - 32, 48),
-            None,
-        );
+        // final in its own colour; the next sector's number under them.
+        let run = Rect::new(area.x + 16, area.y + 228, area.w - 32, 82);
+        draw_box(canvas, run, None);
         let pips = RUN_STAGES as i32;
         let left = middle - (pips * 12 - 4) / 2;
         for stage in 1..=RUN_STAGES {
@@ -1874,13 +1870,15 @@ impl Game {
             };
             canvas.fill_rect(pip, color);
         }
+        let sector = format!("SECTOR {} OF {RUN_STAGES}", field.stage + 1);
+        centered(canvas, &sector, (middle, area.y + 254), plain, 2);
         let last = format!(
-            "FINAL: {}",
+            "FINAL {}",
             self.field.route.final_boss.label(self.field.lap)
         );
-        centered(canvas, &last, (middle, area.y + 252), master::ORCHID, 1);
-        let help = "LEFT, RIGHT AND FIRE, OR TAP";
-        centered(canvas, help, (middle, area.y + 268), DIM, 1);
+        let size = fit(&last, run.w - 8, Small::Overflow);
+        centered(canvas, &last, (middle, area.y + 272), master::ORCHID, size);
+        centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
     }
 
     /// The ready screen: the logo, how to start, the best score and what
@@ -1964,6 +1962,9 @@ impl Game {
         }
     }
 }
+
+/// How to pick a route card, under the cards.
+pub const ROUTE_HELP: &str = "TAP OR FIRE";
 
 /// The title's legend shows its first line this far down the field,
 /// its icons this far left of the middle.

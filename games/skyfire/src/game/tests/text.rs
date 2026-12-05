@@ -179,3 +179,44 @@ fn the_tally_is_big() {
         assert!(rows.iter().all(|l| l.size == Size::Scale(2)), "{rows:#?}");
     }
 }
+
+#[test]
+fn the_route_is_big() {
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let mut route = screen("route");
+        route.banner = None;
+        let log = said(&route, &layout);
+        let small: Vec<&Said> = log
+            .said
+            .iter()
+            .filter(|l| within(field, l.rect) && l.size == Size::Scale(1))
+            .collect();
+        assert!(small.is_empty(), "{small:#?}");
+        // Every line inside the field, on a card or the run box.
+        for line in &log.said {
+            if within(field, line.rect) {
+                assert!(
+                    log.boxes.iter().any(|&b| within(b, line.rect))
+                        || line.text == "CHOOSE A ROUTE",
+                    "{line:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn route_hints_fit_a_card() {
+    use crate::game::draw::{NODES, node_hint};
+    for node in NODES {
+        assert!(node_hint(node).len() <= 8, "{node:?}");
+    }
+    for lap in 1..=3 {
+        for kind in BossKind::ALL {
+            let text = format!("FINAL {}", kind.label(lap));
+            let width = pixelfont::text_size(&text, 2).0;
+            assert!(width <= FIELD_W as i32 - 32 - 8, "{text}");
+        }
+    }
+}
