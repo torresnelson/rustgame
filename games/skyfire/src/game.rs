@@ -698,8 +698,6 @@ impl Game {
         }
     }
 
-    /// Whether the HEAT chip is offered: a heat has been opened, on the
-    /// ready screen, or on the game over screen once taps fly again.
     /// The mode chip (CADET, NORMAL, the heats open) is up: on the
     /// ready screen, and on the game over screen once it takes taps.
     pub fn heat_offered(&self) -> bool {
