@@ -59,6 +59,9 @@ pub enum Small {
     /// A value too long for its box at scale 2 (a seven-digit score in
     /// the upright SCORE box, a four-digit chain in the CHAIN box).
     Overflow,
+    /// An item's flavour too long for its banner at scale 2, until the
+    /// rules crate cuts every flavour to 18 characters.
+    Flavour,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -231,12 +234,13 @@ pub(super) const STRIP_ITEMS: usize = 6;
 /// SOUND OFF label, the item strip shifted after them).
 pub(super) const RATION_X: i32 = 59;
 pub(super) const RATION_PITCH: i32 = 4;
-/// The pause screen lists at most this many items.
+/// The pause screen lists at most this many items, this far apart.
 const BUILD_ROWS: usize = 8;
+const BUILD_PITCH: i32 = 18;
 /// Banners show this far down the field, or higher while the route cards
 /// are up.
 const BANNER_Y: i32 = 96;
-const ROUTE_BANNER_Y: i32 = 36;
+const ROUTE_BANNER_Y: i32 = 26;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -1243,7 +1247,8 @@ impl Game {
             } else {
                 master::SCARLET
             };
-            centered(canvas, &pod.price.to_string(), (x, y + 14), color, 1);
+            let price = pod.price.to_string();
+            outlined(canvas, &price, (x, y + 16), color, master::BLACK, 2, area);
         }
         let resting = field.pedestals.iter().all(Pedestal::stopped);
         let choose = match field.leg {
@@ -1260,7 +1265,7 @@ impl Game {
             if (self.steps / 20) % 3 != 2 {
                 let middle = area.x + area.w / 2;
                 let below = area.y + PEDESTAL_Y as i32 + 20;
-                centered(canvas, text, (middle, below), GOLD, 1);
+                outlined(canvas, text, (middle, below), GOLD, master::BLACK, 2, area);
             }
         }
     }
@@ -1548,7 +1553,8 @@ impl Game {
             );
         }
         let next = self.next_ship_line();
-        centered(canvas, &next, (middle, rect.y + 66), master::SKY, 1);
+        let size = fit(&next, rect.w - 8, Small::Overflow);
+        centered(canvas, &next, (middle, rect.y + 66), master::SKY, size);
         let chip = Self::music_chip(area);
         draw_box(canvas, chip, None);
         let (text, color) = match self.music_level {
@@ -1799,13 +1805,15 @@ impl Game {
             return;
         }
         let rows = items.len().min(BUILD_ROWS);
-        let height = 18 + rows as i32 * ICON_PITCH;
+        let height = 18 + rows as i32 * BUILD_PITCH;
         let rect = Rect::new(area.x + 16, area.y + 150, area.w - 32, height);
         draw_box(canvas, rect, Some("CARGO"));
         for (i, &item) in items.iter().take(BUILD_ROWS).enumerate() {
-            let y = rect.y + 12 + i as i32 * ICON_PITCH;
-            draw_icon(canvas, item, (rect.x + 10, y), area);
-            label(canvas, item.info().name, (rect.x + 28, y + 3), WHITE, 1);
+            let y = rect.y + 10 + i as i32 * BUILD_PITCH;
+            draw_icon(canvas, item, (rect.x + 10, y + 1), area);
+            let name = item.info().name;
+            let size = fit(name, rect.w - 34, Small::Overflow);
+            label(canvas, name, (rect.x + 28, y), WHITE, size);
         }
     }
 
@@ -1820,7 +1828,7 @@ impl Game {
             .into_iter()
             .chain(Item::SERVICES)
             .find(|i| i.info().name == text);
-        let height = if sector || item.is_some() { 36 } else { 26 };
+        let height = if sector || item.is_some() { 44 } else { 26 };
         let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
@@ -1844,11 +1852,12 @@ impl Game {
                 Node::Normal => self.field.theme().name(),
                 node => node.name(),
             };
-            centered(canvas, name, (middle, band.y + 28), hull[2], 1);
+            centered(canvas, name, (middle, band.y + 32), WHITE, 2);
         }
         if let Some(item) = item {
             let flavour = item.info().flavour;
-            centered(canvas, flavour, (middle, band.y + 28), WHITE, 1);
+            let size = fit(flavour, band.w - 8, Small::Flavour);
+            centered(canvas, flavour, (middle, band.y + 32), WHITE, size);
         }
     }
 
@@ -1861,7 +1870,15 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
-        centered(canvas, "LEAVE", (x, y - 15), master::LIME, 1);
+        outlined(
+            canvas,
+            "LEAVE",
+            (x, y - 17),
+            master::LIME,
+            master::BLACK,
+            2,
+            area,
+        );
     }
 
     /// The route screen over the field: the next sector's two cards (icon,
@@ -1879,7 +1896,16 @@ impl Game {
         let open = shown >= ROUTE_WAIT;
         let middle = area.x + area.w / 2;
         let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
-        centered(canvas, "CHOOSE A ROUTE", (middle, area.y + 80), bright, 2);
+        let choose = (middle, area.y + 80);
+        outlined(
+            canvas,
+            "CHOOSE A ROUTE",
+            choose,
+            bright,
+            master::BLACK,
+            2,
+            area,
+        );
         for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
             draw_box(canvas, rect, None);
             if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {

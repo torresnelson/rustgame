@@ -343,3 +343,99 @@ fn the_title_is_big_and_outlined() {
         }
     }
 }
+
+#[test]
+fn decision_text_is_scale_two_on_every_screen() {
+    let mut misses = Vec::new();
+    let mut lines = 0;
+    for layout in [landscape(), portrait()] {
+        for (name, game) in screens() {
+            for line in said(&game, &layout).said {
+                lines += 1;
+                // Small only for one of the `Small` reasons.
+                if let Size::Scale(scale) = line.size
+                    && scale < 2
+                {
+                    misses.push(format!("{name} {:?}: {:?}", layout.size, line.text));
+                }
+            }
+        }
+    }
+    assert!(lines > 300, "{lines}");
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn text_over_the_field_is_outlined() {
+    let mut misses = Vec::new();
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        for (name, game) in screens() {
+            let log = said(&game, &layout);
+            for line in &log.said {
+                // On the field, not on a box or a banner's band, and not
+                // one of the small status labels.
+                let grounded = log
+                    .boxes
+                    .iter()
+                    .chain(&log.bands)
+                    .any(|&b| within(b, line.rect));
+                let status = matches!(line.size, Size::Small(Small::Status | Small::Label));
+                if within(field, line.rect) && !grounded && !status && !line.outlined {
+                    misses.push(format!("{name}: {:?}", line.text));
+                }
+            }
+        }
+    }
+    misses.dedup();
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn no_text_leaves_its_box() {
+    // Each line lies inside the innermost box holding its centre, or else
+    // inside the field, or (the key help) on the canvas; the screens carry
+    // a seven-digit score, a four-digit chain and the longest strings.
+    let mut misses = Vec::new();
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let canvas = Rect::new(0, 0, layout.size.0, layout.size.1);
+        for (name, game) in screens() {
+            let log = said(&game, &layout);
+            for line in &log.said {
+                let (cx, cy) = center(line.rect);
+                let holder = log
+                    .boxes
+                    .iter()
+                    .filter(|b| contains(**b, (cx, cy)))
+                    .min_by_key(|b| b.w * b.h);
+                let ok = match holder {
+                    Some(&b) => within(b, line.rect),
+                    None => within(field, line.rect) || within(canvas, line.rect),
+                };
+                if !ok {
+                    misses.push(format!("{name} {:?}: {line:?}", layout.size));
+                }
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn a_banner_on_the_route_covers_no_text() {
+    // An item taken just before the route: its two-line banner sits
+    // above CHOOSE A ROUTE and the cards.
+    use sandbox_ui::pixel::paint::overlaps;
+    for layout in [landscape(), portrait()] {
+        let mut route = screen("route");
+        route.show(Item::Lance.info().name.to_string());
+        route.steps += BANNER_GROW_STEPS;
+        let log = said(&route, &layout);
+        assert_eq!(log.bands.len(), 1);
+        let band = log.bands[0];
+        for line in log.said.iter().filter(|l| !within(band, l.rect)) {
+            assert!(!overlaps(band, line.rect), "{line:?} under {band:?}");
+        }
+    }
+}
