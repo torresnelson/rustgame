@@ -127,7 +127,8 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
     }
     let mut game = Game::new(true, 1, 0);
     let layout = portrait();
-    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    // Anywhere off the mode chip (always up since CADET).
+    press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
     assert_eq!(game.phase, Phase::Playing);
     // The tap that starts does not fly or fire.
     assert_eq!(game.held(NOTHING), NOTHING);
@@ -2551,6 +2552,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         heat: 1,
         medals: 37,
         pick: 1,
+        cadet: true,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2725,12 +2727,15 @@ fn the_full_button_shows_only_on_ready_and_pause_when_available() {
 fn heat_is_offered_only_once_unlocked() {
     let layout = landscape();
     let chip = center(heat_chip(&layout));
-    // A new pilot sees nothing to choose: the tap starts at heat 0.
+    // A new pilot chooses only CADET or NORMAL; a tap elsewhere starts
+    // at heat 0.
     let mut game = game_on_ready();
-    assert!(!game.heat_offered());
+    assert!(game.heat_offered());
     key(&mut game, Key::Right);
-    assert_eq!(game.heat, 0);
-    press(&mut game, &layout, FINGER, chip);
+    assert_eq!((game.cadet, game.heat), (true, 0));
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0));
+    press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
     assert_eq!((game.phase, game.field.heat), (Phase::Playing, 0));
     // A win opens heat 1, once.
     let won = won();
@@ -2744,7 +2749,10 @@ fn heat_is_offered_only_once_unlocked() {
     assert_eq!((game.phase, game.heat), (Phase::Ready, 1));
     key(&mut game, Key::Right);
     key(&mut game, Key::Right);
-    assert_eq!(game.heat, 0, "round after the highest open");
+    assert!(game.cadet, "CADET after the highest open");
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0), "then round");
+    key(&mut game, Key::Left);
     key(&mut game, Key::Left);
     assert_eq!(game.heat, 2);
     key(&mut game, Key::Start);
@@ -4835,4 +4843,134 @@ fn a_dock_counts_down_too() {
             .count();
     }
     assert_eq!(blips, 3);
+}
+
+// CADET (round four, finding 4).
+
+#[test]
+fn the_mode_chip_cycles_cadet_normal_and_open_heats() {
+    use skyfire_core::Pace;
+    // CADET is offered from the first run, below NORMAL.
+    let mut game = game_on_ready();
+    assert!(game.heat_offered());
+    assert_eq!(game.mode_label(), "< NORMAL >");
+    key(&mut game, Key::Left);
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (true, "< CADET >")
+    );
+    assert_eq!(game.field.pace(), Pace::Cadet, "the waiting field is CADET");
+    key(&mut game, Key::Right);
+    assert_eq!((game.cadet, game.heat), (false, 0));
+    // With heats open: NORMAL, HEAT 1, HEAT 2, then round to CADET.
+    let mut game = game_on_ready();
+    game.progress.heat = 2;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        key(&mut game, Key::Right);
+        seen.push(game.mode_label());
+    }
+    assert_eq!(
+        seen,
+        ["< HEAT 1 >", "< HEAT 2 >", "< CADET >", "< NORMAL >"]
+    );
+    // A tap on the chip steps like right, in both layouts.
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        let chip = center(game.heat_chip_at(&layout));
+        press(&mut game, &layout, FINGER, chip);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        assert!(game.cadet, "{:?}", layout.size);
+        assert_eq!(game.phase, Phase::Ready);
+    }
+}
+
+#[test]
+fn one_tap_still_starts() {
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
+        assert_eq!(game.phase, Phase::Playing, "{:?}", layout.size);
+        assert_eq!(game.field.pace(), skyfire_core::Pace::Full);
+    }
+}
+
+#[test]
+fn cadet_has_its_own_best() {
+    let mut game = Game::new(false, 1, 0);
+    game.load(|key| (key == STORAGE_KEY).then(|| "5000".to_string()));
+    key(&mut game, Key::Left);
+    assert!(game.cadet);
+    assert_eq!(game.best, 0, "CADET's own best");
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
+    game.field.leg = Leg::Boss;
+    game.field.score = 7_000;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    let saves = game.saves();
+    assert!(
+        saves.contains(&(CADET_BEST_KEY.to_string(), "7000".to_string())),
+        "{saves:?}"
+    );
+    assert!(saves.iter().all(|(k, _)| k != STORAGE_KEY), "{saves:?}");
+    // The game over box says it was CADET.
+    let lines: Vec<String> = game.summary_page(0).into_iter().map(|l| l.0).collect();
+    assert!(lines.contains(&"CADET BEST 7000".to_string()) || game.new_best);
+    // Loaded back: each mode keeps its own best, and CADET stays picked.
+    let mut back = Game::new(false, 1, 0);
+    let mut all = saves.clone();
+    all.push((STORAGE_KEY.to_string(), "5000".to_string()));
+    back.load(|key| all.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    assert!(back.cadet);
+    assert_eq!(back.best, 7_000);
+    key(&mut back, Key::Right);
+    assert_eq!(back.best, 5_000);
+}
+
+#[test]
+fn cadet_earns_no_medal_and_opens_no_heat() {
+    let mut game = game_on_ready();
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    game.take_sounds();
+    game.banner = None;
+    game.field.leg = Leg::Boss;
+    game.field.chain.best = 30;
+    game.step(NOTHING);
+    assert_eq!(game.run_medals, 0);
+    assert!(!game.take_sounds().contains(&"medal"));
+    // A CADET win opens no heat.
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    for _ in 0..VICTORY_STEPS as usize + 10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.progress.heat, 0);
+    assert!(game.next_banners.iter().all(|b| !b.starts_with("HEAT")));
+}
+
+#[test]
+fn two_short_runs_suggest_cadet() {
+    let mut game = game_on_ready();
+    for run in 0..2 {
+        key(&mut game, Key::Start);
+        game.field.leg = Leg::Boss;
+        game.field.lives = 1;
+        game.field.bombs = 0;
+        shoot_ship(&mut game);
+        let tip = game.summary_tip();
+        assert_eq!(tip == "TRY CADET", run == 1, "run {run}: {tip}");
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+    }
+    // Never to a CADET pilot.
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    game.field.leg = Leg::Boss;
+    game.field.lives = 1;
+    shoot_ship(&mut game);
+    assert_ne!(game.summary_tip(), "TRY CADET");
 }

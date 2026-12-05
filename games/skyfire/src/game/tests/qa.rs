@@ -130,7 +130,8 @@ fn a_missing_or_garbage_save_loads_as_a_first_run() {
         game.load(|key| text.filter(|_| key == PROGRESS_KEY).map(str::to_string));
         assert_eq!(game.progress, Progress::default(), "{text:?}");
         assert_eq!((game.best, game.heat), (0, 0));
-        assert!(!game.heat_offered());
+        // The chip offers only NORMAL, picked, and CADET.
+        assert_eq!(game.mode_label(), "< NORMAL >");
     }
     // A best that is not a number reads as none; its splits too.
     let mut game = Game::new(false, 1, 0);

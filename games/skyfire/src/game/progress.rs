@@ -1,5 +1,5 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1`): the docks and
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0`): the docks and
 //! heat levels it opens, and the medals earned. Missing or unreadable
 //! fields read as 0, so old saves (with none) load as a first run.
 
@@ -31,6 +31,8 @@ pub struct Progress {
     pub medals: u32,
     /// The heat picked last.
     pub pick: u32,
+    /// CADET was picked last.
+    pub cadet: bool,
 }
 
 impl Progress {
@@ -44,6 +46,10 @@ impl Progress {
             let Ok(value) = value.trim().parse::<u32>() else {
                 continue;
             };
+            if name.trim() == "cadet" {
+                progress.cadet = value != 0;
+                continue;
+            }
             let field = match name.trim() {
                 "runs" => &mut progress.runs,
                 "wins" => &mut progress.wins,
@@ -61,8 +67,14 @@ impl Progress {
     /// The save's text.
     pub fn to_text(self) -> String {
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={}",
-            self.runs, self.wins, self.sector, self.heat, self.medals, self.pick
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={}",
+            self.runs,
+            self.wins,
+            self.sector,
+            self.heat,
+            self.medals,
+            self.pick,
+            u32::from(self.cadet)
         )
     }
 

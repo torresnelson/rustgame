@@ -1585,7 +1585,12 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
-        for (i, (text, color)) in [("PAUSED", GOLD), ("TAP TO GO ON", WHITE)]
+        let paused = if self.cadet_run() {
+            "CADET PAUSED"
+        } else {
+            "PAUSED"
+        };
+        for (i, (text, color)) in [(paused, GOLD), ("TAP TO GO ON", WHITE)]
             .into_iter()
             .enumerate()
         {
@@ -1740,8 +1745,8 @@ impl Game {
         if self.heat_offered() {
             let chip = self.summary_chip(area);
             draw_box(canvas, chip, None);
-            let text = format!("< HEAT {} >", self.heat);
-            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            let text = self.mode_label();
+            let color = self.mode_color();
             centered(canvas, &text, center(chip), color, 2);
             if self.heat_opened() && (self.steps / 15).is_multiple_of(2) {
                 let at = (chip.x + chip.w + 4, chip.y + (chip.h - 7) / 2);
@@ -1772,7 +1777,8 @@ impl Game {
             if self.new_best {
                 lines.push(("NEW BEST!".to_string(), GREEN));
             } else {
-                lines.push((format!("BEST {}", self.best), DIM));
+                let mode = if self.cadet_run() { "CADET " } else { "" };
+                lines.push((format!("{mode}BEST {}", self.best), DIM));
             }
             if self.new_best && self.old_best > 0 {
                 let margin = field.score - self.old_best;
@@ -1824,11 +1830,25 @@ impl Game {
         lines
     }
 
-    /// One thing to try next, the first that applies: use the bombs the
-    /// last ship died holding, keep a chain going, fly high for QUICK
-    /// kills, or the nearest medal's hint.
+    /// The mode chip's colour: CADET sky blue, NORMAL white, a heat
+    /// salmon.
+    fn mode_color(&self) -> Rgb {
+        match (self.cadet, self.heat) {
+            (true, _) => master::SKY,
+            (false, 0) => WHITE,
+            _ => master::SALMON,
+        }
+    }
+
+    /// One thing to try next, the first that applies: CADET after two
+    /// short runs at the normal pace, use the bombs the last ship died
+    /// holding, keep a chain going, fly high for QUICK kills, or the
+    /// nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if self.short_runs >= CADET_TIP_RUNS && !self.cadet_run() {
+            return "TRY CADET".to_string();
+        }
         if field.bombs > 0 {
             return "BOMBS CLEAR SHOTS".to_string();
         }
@@ -2055,8 +2075,8 @@ impl Game {
             // The heat to fly at: a chip to tap, or left and right.
             let chip = heat_chip(layout);
             draw_box(canvas, chip, None);
-            let text = format!("< HEAT {} >", self.heat);
-            let color = if self.heat > 0 { master::SALMON } else { WHITE };
+            let text = self.mode_label();
+            let color = self.mode_color();
             centered(canvas, &text, center(chip), color, 2);
         }
         let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
