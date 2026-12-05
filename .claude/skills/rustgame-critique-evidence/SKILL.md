@@ -1,0 +1,164 @@
+---
+name: rustgame-critique-evidence
+description: Gather observed evidence about a rustgame game before judging it, without editing the repo - screenshots in both layouts, frame sequences of the core action, input-to-response steps, bot runs and probes, phone text size, touch target size, contrast, colour-blind simulation, flash rate, sound effect and music measurements (loudness, phone band, deep share), and a headless-browser session - each with exact commands and the published thresholds to compare against. Use whenever the game-critic (or anyone critiquing a game) needs facts rather than impressions, before writing any verdict, or when the user asks how a game looks, feels, reads or sounds and wants evidence.
+---
+
+# Evidence for a critique
+
+The critic writes nothing evaluative until it has evidence, and every
+item is labelled as it is recorded:
+- **observed:** seen in a screenshot or frame, or measured or run;
+- **inferred:** worked out from code or numbers, about something not
+  perceived (feel, sound, a real phone).
+
+All work happens in the session scratchpad (`$S` below). Never edit,
+commit or push the repo. The standards cited here are sourced in
+`plans/claude/research/game-critic-standards.md`. Repo details are in
+`plans/claude/research/game-critic-tooling.md`.
+
+Gather in this order. **First contact** means the README entry only:
+do not read the plan or earlier critiques until the first impressions
+are written.
+
+## 1. Screenshots (all 31 games have a `screenshots` test)
+
+    SHOTS_SCALE=3 .claude/skills/rustgame-pixel-art/scripts/shots.sh <game> $S/shots-<game>
+
+The script writes PPM (1 pixel per canvas pixel) and PNG files, plus
+`@3x` copies, in both layouts. Open the PNGs with the Read tool. A cold
+debug build of bevy takes minutes, so run it in the background.
+
+## 2. Frame sequences and input-to-response (scratch copy of the repo)
+
+Game crates are binaries, so an outside crate cannot call
+`Game::draw`. Work on a copy instead:
+
+    mkdir -p $S/rg && git archive HEAD | tar -x -C $S/rg
+
+Append a `critic_frames` test to the copy's
+`games/<game>/src/game/tests.rs`. It can use that file's private helpers
+(`key`, `tap`, `landscape()`, `portrait()`). The test should:
+- step the game with its own input path (`game.handle(Event, &layout)`,
+  then `game.update(...)`; arena uses `step(keys, layout)`, pong
+  `step(&[Event], &Held)`);
+- save a shot every 2 to 4 steps for the core action, a death and a hit;
+- count the steps from an input to:
+  - the first state change;
+  - the first changed pixel;
+  - top speed;
+  - stopping.
+
+Then run it:
+
+    nix-shell $S/rg/shell.nix --run "cd $S/rg && CARGO_TARGET_DIR=$S/target RUSTGAME_SHOTS=$S/frames cargo test -q -p <game> critic_frames -- --exact game::tests::critic_frames --nocapture"
+    magick $S/frames/<game>-*.ppm +append $S/frames/strip.png
+
+Compare against these thresholds:
+- **Instant:** 0.1 s (6 frames) feels instant.
+- **Good 60 fps games:** respond in 3 to 4 frames from button to
+  screen, display included (West 2008).
+- **The code's own share:** the game adds 0 to 1 steps itself.
+  Display and device latency come on top: touch screens measured
+  65 to 120 ms. That part is inferred, never observed.
+- **Uneven response:** an action much slower than the others is a
+  finding.
+- **Movement references** are shipped examples, not standards: coyote
+  time about 6 frames, top speed in about 5 to 6 frames, air control
+  about 0.65 of ground.
+
+## 3. Bots and probes
+
+- **Skyfire** has probes that print results (all `#[ignore]`, release
+  builds):
+  - `SKYFIRE_PROBE_SEEDS=20 nix-shell --run "cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture"`
+    gives greedy, safe and random bots, a CSV per seed and medians;
+  - `qa_soak_hunt`, `qa_session_hunt`, `qa_music_hunt` and
+    `qa_music_laps_realistic`, in `games/skyfire/src/game/tests/qa.rs`.
+- **Other games** have bots that only pass or fail:
+  - flap, runner, rally, lander and hopper have autopilots;
+  - kick, hoops and pitch have computer-vs-computer matches;
+  - pinball has drain tests;
+  - bricks and crates have solvability tests.
+
+  Run them with `cargo test -p <game>-core --release`. For run length
+  and what ends a run, write a scratch bot in a throwaway crate against
+  the core crate's public API. Core crates only depend on `fastrand`,
+  so they build in seconds.
+- **Repeatability:** use the same seeds as last time so versions
+  compare like with like.
+
+## 4. Readability at phone size
+
+- **Text size:** the font is 5x7 pixels, upper case only. On a phone in
+  CSS px, cap height = 7 x text scale x min(390 / canvas width,
+  844 / canvas height). Scale-1 capitals measure about 6.8 to 10.7 CSS
+  px depending on the canvas (table in the tooling brief).
+- **Text size target:** Microsoft's Xbox guidelines for mobile (XAG 101)
+  ask for about 4.6 mm, roughly 29 CSS px, which is stricter than
+  Apple's 11 to 17 pt. Report both; never call one of them the rule.
+- **Touch targets:** measure each button rect in CSS px. WCAG 2.5.8
+  asks for 24 px or enough spacing, and 2.5.5 (AAA) for 44 px. Apple
+  says 44 pt, Material 48 dp with 8 dp gaps.
+- **Contrast:** compute it from the palette (`sandbox_ui::pixel`
+  palettes and the game's `palette.rs`) for text, player, bullets and
+  hazards against their backgrounds. Targets are 4.5:1 for normal text,
+  3:1 for large, and 7:1 in a high-contrast mode. On a busy background,
+  measure against its lowest-contrast area.
+- **Colour blindness:** simulate it on a busy frame (for example a
+  deuteranopia matrix with ImageMagick) and check that friend, foe,
+  pickup and hazard stay distinct. Red-green deficiency affects about
+  8 % of men.
+- **Flashing:** count flashes per second in a frame sequence; the
+  limit is 3 per second.
+
+## 5. Sound
+
+- **Effects:** `.claude/skills/rustgame-critique-evidence/scripts/sound_probe.sh <game> $S/sound-<game>`
+  writes every effect to WAV and prints peak, RMS, phone band (above
+  300 Hz) and deep share (below 120 Hz). Silent games: bricks,
+  game-of-life, merge, minesweeper, pong, sand-simulator, snake, tetris.
+- **Music (Skyfire):**
+  - `SKYFIRE_MUSIC_WAVS=$S/music nix-shell --run "cargo test -p skyfire --release write_the_music -- --ignored --nocapture"`
+    writes the WAVs;
+  - `print_the_mix` prints the mix table.
+- **Proxies:** loudness is the RMS in dBFS (the repo has no LUFS
+  meter). A phone speaker plays little below a few hundred Hz, so
+  report the share of energy above 300 and 500 Hz. Repo rule: music
+  sits at about half the loudness of the effects.
+- **Published norms:** portable games -18 LUFS, plus or minus 2 (one
+  handheld reference says -16), true peak -1 dBTP. Use them for
+  orientation only, since the repo measures RMS, not LUFS.
+- **Your ears:** you cannot hear any of this. Every judgement of tone
+  or mood is inferred, and becomes a human check.
+
+## 6. Browser session (optional)
+
+1. Build the site:
+
+       nix-shell --run "cargo xtask build-web <game> --site $S/site"
+
+   Site folder names drop hyphens: `fourinarow`, `sandsimulator`,
+   `gameoflife`.
+2. Serve it the way GitHub Pages does:
+
+       python3 -I .claude/skills/rustgame-critique-evidence/scripts/gzserve.py 8088 $S/site &
+
+3. Start Firefox:
+
+       firefox --headless --marionette --profile $S/ff &
+
+4. Drive the page:
+
+       python3 -I .claude/skills/rustgame-critique-evidence/scripts/browser_session.py 2828 http://127.0.0.1:8088/<game>/ $S/session.json
+
+   `scripts/page_probe.js` records audio starts and stops, frame times,
+   errors and visibility when injected into the page.
+5. Stop the server and Firefox afterwards.
+
+## 7. Context, last
+
+Only now read, per game:
+- the plan and summary in `plans/claude/`;
+- the test reports;
+- earlier critiques in `plans/claude/reviews/`;
+- the code that shapes the experience.
