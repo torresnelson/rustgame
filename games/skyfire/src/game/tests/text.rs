@@ -456,3 +456,65 @@ fn every_item_banner_reads_at_scale_two() {
         }
     }
 }
+
+#[test]
+fn the_meter_reads_past_ten() {
+    use sandbox_ui::pixel::palette::MAGENTA;
+    // Lap 7: the table's danger plus the six late levels, in magenta
+    // past 10, in the strip and the box alike.
+    let mut past = 0;
+    for stage in 1..=skyfire_core::RUN_STAGES {
+        let mut game = playing();
+        game.banner = None;
+        game.field.lap = 7;
+        game.field.start_stage(stage);
+        let shown = game.field.shown_danger();
+        assert_eq!(shown, game.field.difficulty() + 6);
+        for layout in [landscape(), portrait()] {
+            let rect = layout
+                .stat_boxes
+                .iter()
+                .find(|(n, _)| *n == "DANGER")
+                .unwrap()
+                .1;
+            let log = said(&game, &layout);
+            let level = log
+                .said
+                .iter()
+                .find(|l| within(rect, l.rect) && l.text != "DANGER")
+                .unwrap();
+            assert_eq!(level.text, shown.to_string());
+            assert_eq!(level.size, Size::Scale(2));
+            if shown > 10 {
+                assert_eq!(level.color, MAGENTA, "stage {stage}");
+                past += 1;
+            }
+        }
+    }
+    assert!(past > 0, "some sector reads past 10");
+    // Magenta reads on black.
+    assert!(contrast(MAGENTA, BLACK) >= TEXT);
+    // The route cards say the same number.
+    let mut route = screen("route");
+    route.banner = None;
+    route.field.lap = 3;
+    let log = said(&route, &portrait());
+    let node = route.field.route.choices(route.field.stage + 1).unwrap()[0];
+    let want = route.field.shown_base_for(route.field.stage + 1, node);
+    assert_eq!(want, route.field.base_for(route.field.stage + 1, node) + 2);
+    assert!(
+        log.said.iter().any(|l| l.text == want.to_string()),
+        "{want}"
+    );
+}
+
+#[test]
+fn the_sky_still_follows_the_table() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.lap = 7;
+    game.field.start_stage(1);
+    game.step(NOTHING);
+    assert!(game.field.shown_danger() > game.field.difficulty());
+    assert_eq!(game.sky.to, palette::mood(game.field.difficulty()));
+}

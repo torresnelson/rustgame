@@ -31,7 +31,7 @@ use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash,
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DOCK_STEPS, EXIT, Enemy,
+    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
     PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
 };
@@ -251,12 +251,14 @@ const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
 const DANGER_CELLS: i32 = 5;
 
-/// The colour of danger level `d`: green, gold from 4, red from 7.
+/// The colour of danger level `d` (as shown, late levels included):
+/// green, gold from 4, scarlet from 7, magenta past the table's 10.
 fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
-        _ => master::SCARLET,
+        7..=DANGER_MAX => master::SCARLET,
+        _ => master::MAGENTA,
     }
 }
 
@@ -653,11 +655,14 @@ impl Game {
         }
     }
 
-    /// The DANGER box: the level, flashing white then red as it rises,
-    /// and five cells filling towards the next (green to 3, gold to 6,
-    /// red above); a one-line strip when short.
+    /// The DANGER box: the level shown, flashing white then scarlet as it
+    /// rises, and five cells filling towards the next (green to 3, gold
+    /// to 6, scarlet to 10, magenta past it; full at the table's cap); a
+    /// one-line strip when short.
     fn draw_danger(&self, canvas: &mut Canvas, rect: Rect) {
-        let d = self.field.difficulty();
+        // The table's danger plus a level for each late lap: past 10 on
+        // laps 2 to 7, where the late rules keep rising.
+        let d = self.field.shown_danger();
         let flash = self.danger_flash;
         let color = match flash {
             f if f > DANGER_FLASH - DANGER_WHITE => WHITE,
@@ -1946,7 +1951,7 @@ impl Game {
             centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
             if node.fights() {
                 // The danger on two lines: its name, then its number.
-                let d = field.base_for(field.stage + 1, node);
+                let d = field.shown_base_for(field.stage + 1, node);
                 let color = if open { danger_color(d) } else { DIM };
                 centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
                 centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
