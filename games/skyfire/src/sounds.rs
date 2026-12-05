@@ -191,6 +191,14 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         // The danger rises: two low, quiet square notes going up a
         // fourth.
         ("dangerup", tune(SQUARE, &[196.0, 262.0], 0.1, 0.18)),
+        // The last three seconds of the salvage or the dock: one short,
+        // thin beep a second, cut off rather than faded, high over the
+        // music (B5, the fifth of the game's E) and apart from the scrap
+        // tick and the charged blips by its pitch and its blunt end.
+        (
+            "countdown",
+            render(&[note(THIN, (988.0, 988.0), 0.08, (0.3, 0.15))]),
+        ),
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),

@@ -741,12 +741,13 @@ fn effect(name: &str) -> Vec<f32> {
 /// of their phone band (`phone`) over the loop's, in dB: the shot by 3
 /// (it fires ten times a second and must stay a tick), the gameplay cues
 /// by 6 (round four's T15 and T16).
-const OVER_THE_MUSIC: [(&str, f32); 5] = [
+const OVER_THE_MUSIC: [(&str, f32); 6] = [
     ("shot", 3.0),
     ("hit", 6.0),
     ("explosion", 6.0),
     ("playerhit", 6.0),
     ("warning", 6.0),
+    ("countdown", 6.0),
 ];
 
 #[test]
@@ -774,6 +775,20 @@ fn the_effects_sit_over_every_loop() {
             );
         }
     }
+}
+
+#[test]
+fn the_countdown_is_a_short_blip_a_phone_plays() {
+    // One beep a second for the last three: short enough to leave the
+    // next second clear, within the effects' 0.45 peak, and most of it in
+    // the band a phone speaker plays.
+    let x = effect("countdown");
+    let seconds = x.len() as f32 / rate();
+    assert!((0.04..=0.15).contains(&seconds), "{seconds} s");
+    assert!((0.2..=0.45).contains(&peak(&x)), "peak {}", peak(&x));
+    let share = phone_share(&x);
+    assert!(share >= -4.0, "phone share {share:.1} dB");
+    assert!(x[x.len() - 1].abs() < 1e-3, "ends at rest");
 }
 
 #[test]
