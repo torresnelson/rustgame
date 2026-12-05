@@ -32,7 +32,9 @@
 //! `plans/claude/skyfire-music-v3.md` and the tests.
 //!
 //! Every variant is scaled to peak near `PEAK`, under the effects (0.1 to
-//! 0.45). The title and the jingles render at start-up; the stage and
+//! 0.45), and every loop is then trimmed by `MUSIC_TRIM_DB` so the shot
+//! and the hit stay on top of it (the tests hold the effects over every
+//! loop by band). The title and the jingles render at start-up; the stage and
 //! boss variants render progressively, a slice a frame ([`tracks`]).
 
 use sandbox_ui::audio::Track;
@@ -78,13 +80,24 @@ const TITLE_BARS: usize = 8;
 const SEED: u16 = 0xAC1D;
 
 /// Each stage step's level: every voice's gain times it, measured so the
-/// step peaks between 0.28 and `PEAK` and the steps climb in loudness
+/// step peaks between 0.28 and `PEAK` before the trim and the steps climb in loudness
 /// (the tests hold both).
 const STAGE_LEVEL: [f32; 5] = [0.5415, 0.5755, 0.5769, 0.582, 0.5785];
 /// The boss's levels by step (3, 4, 5).
 const BOSS_LEVEL: [f32; 3] = [0.5317, 0.5194, 0.5393];
 /// The title's level.
 const TITLE_LEVEL: f32 = 0.7674;
+/// The music bus trim in dB, on every loop (title, stage and boss) over
+/// its level: round four's mix, so the shot stays 3 dB and the gameplay
+/// cues 6 dB over every loop above 300 Hz, and the boss final 1 dB under
+/// the hit. The levels above still set each loop's shape against the
+/// others; this moves them all together. The jingles are left alone.
+const MUSIC_TRIM_DB: f32 = -3.0;
+
+/// [`MUSIC_TRIM_DB`] as a gain.
+fn trim() -> f32 {
+    10f32.powf(MUSIC_TRIM_DB / 20.0)
+}
 
 // ---------------------------------------------------------------------
 // Envelopes, one volume (or cutoff) per frame.
@@ -400,7 +413,7 @@ fn voice(instruments: &[Instrument], bars: &[String], gain: f32) -> Voice {
 }
 
 /// A loop of `bars` bars of `voices` at `frames_per_beat`, every gain
-/// times `level`.
+/// times `level` and the bus trim.
 fn looped(bars: usize, frames_per_beat: u32, voices: Vec<Voice>, level: f32) -> Song {
     let len = bars * BAR;
     for (i, v) in voices.iter().enumerate() {
@@ -414,7 +427,7 @@ fn looped(bars: usize, frames_per_beat: u32, voices: Vec<Voice>, level: f32) -> 
         seed: SEED,
     }
     .at_tempo(frames_per_beat)
-    .scaled(level)
+    .scaled(level * trim())
 }
 
 fn desk(echo: Option<Echo>, pump: f32, sweep: Vec<(usize, f32)>) -> VoiceMix {

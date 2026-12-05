@@ -23,17 +23,20 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         render(&notes)
     };
     vec![
-        // A soft, quick tick for every volley: it plays ten times a second.
+        // A quick tick for every volley: it plays ten times a second, so
+        // it stays short and thin, but 3 dB over every music loop above
+        // 300 Hz (round four's mix; 0.12 before).
         (
             "shot",
-            render(&[note(THIN, (1800.0, 900.0), 0.035, (0.12, 0.0))]),
+            render(&[note(THIN, (1800.0, 900.0), 0.035, (0.17, 0.0))]),
         ),
-        // A tinny knock on armour that holds.
+        // A tinny knock on armour that holds, 2 dB up in round four so
+        // it sits over the boss's final loop.
         (
             "hit",
             render(&[
-                note(Wave::Noise, (3000.0, 1800.0), 0.03, (0.2, 0.1)),
-                note(PULSE, (700.0, 500.0), 0.03, (0.15, 0.0)),
+                note(Wave::Noise, (3000.0, 1800.0), 0.03, (0.25, 0.126)),
+                note(PULSE, (700.0, 500.0), 0.03, (0.19, 0.0)),
             ]),
         ),
         // A short burst of noise falling away.
@@ -188,6 +191,14 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         // The danger rises: two low, quiet square notes going up a
         // fourth.
         ("dangerup", tune(SQUARE, &[196.0, 262.0], 0.1, 0.18)),
+        // The last three seconds of the salvage or the dock: one short,
+        // thin beep a second, cut off rather than faded, high over the
+        // music (B5, the fifth of the game's E) and apart from the scrap
+        // tick and the charged blips by its pitch and its blunt end.
+        (
+            "countdown",
+            render(&[note(THIN, (988.0, 988.0), 0.08, (0.3, 0.15))]),
+        ),
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),
