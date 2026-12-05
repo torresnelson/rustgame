@@ -1048,9 +1048,8 @@ fn the_wave_clock_meets_every_cue_on_its_step() {
 }
 
 /// The mean count of enemies on the field over seed `seed`'s sector 1
-/// waves at `pace`, an untouchable ship holding still, firing nothing;
-/// and the enemies that came in.
-fn wave_count(seed: u64, pace: Pace) -> (f32, u32) {
+/// waves at `pace`, an untouchable ship holding still, firing nothing.
+fn wave_count(seed: u64, pace: Pace) -> f32 {
     let mut field = Field::new(seed);
     field.set_pace(pace);
     let (mut sum, mut steps) = (0, 0);
@@ -1060,20 +1059,81 @@ fn wave_count(seed: u64, pace: Pace) -> (f32, u32) {
         sum += field.enemies.iter().filter(|e| e.on_screen()).count();
         steps += 1;
     }
-    (sum as f32 / steps as f32, field.next_id)
+    sum as f32 / steps as f32
 }
 
 #[test]
-fn cadet_keeps_the_wave_count_on_screen() {
-    for seed in 1..=4 {
-        let (full, full_ids) = wave_count(seed, Pace::Full);
-        let (cadet, ids) = wave_count(seed, Pace::Cadet);
-        assert_eq!(ids, full_ids, "seed {seed}: the same script");
-        let ratio = cadet / full;
-        assert!(
-            (0.85..=1.2).contains(&ratio),
-            "seed {seed}: {full} -> {cadet}"
-        );
+fn cadet_halves_the_enemies_on_screen() {
+    // R7: half the waves over a wave clock a third longer, each enemy
+    // on screen a third longer: 0.5 of full pace's crowd.
+    let (mut full, mut cadet) = (0.0, 0.0);
+    for seed in 1..=8 {
+        full += wave_count(seed, Pace::Full);
+        cadet += wave_count(seed, Pace::Cadet);
+    }
+    assert!(cadet <= 0.55 * full, "{full} -> {cadet}");
+}
+
+/// The enemies a scripted wave brings (before the danger's extras).
+fn wave_size(wave: Wave) -> u32 {
+    match wave {
+        Wave::Column { count, .. }
+        | Wave::Sweep { count, .. }
+        | Wave::Layers { count, .. }
+        | Wave::Hunters { count, .. } => count,
+        Wave::Vee { arm, .. } => 2 * arm + 1,
+        Wave::Turrets(guns) => guns.xs().len() as u32,
+        Wave::Gunship { .. } | Wave::Freighter { .. } => 1,
+    }
+}
+
+/// The script of sector `stage` of seed `seed`'s run at `pace`.
+fn script_at(seed: u64, stage: u32, pace: Pace) -> Vec<stages::Cue> {
+    let mut field = Field::new(seed);
+    field.set_pace(pace);
+    field.start_stage(stage);
+    field.script
+}
+
+#[test]
+fn cadet_flies_half_the_waves() {
+    for stage in 1..=RUN_STAGES {
+        let (mut full, mut cadet) = (0, 0);
+        for seed in 1..=50 {
+            let (f, c) = (
+                script_at(seed, stage, Pace::Full),
+                script_at(seed, stage, Pace::Cadet),
+            );
+            let at = |s: &[stages::Cue]| s.first().map(|c| c.at);
+            assert_eq!(at(&c), at(&f), "seed {seed} stage {stage}: first cue");
+            let drops = |s: &[stages::Cue]| s.iter().filter(|c| c.drop.is_some()).count();
+            assert_eq!(drops(&c), stages::DROPS.len(), "seed {seed} stage {stage}");
+            full += f.iter().map(|c| wave_size(c.wave)).sum::<u32>();
+            cadet += c.iter().map(|c| wave_size(c.wave)).sum::<u32>();
+        }
+        assert!(cadet * 100 <= full * 55, "stage {stage}: {full} -> {cadet}");
+    }
+}
+
+#[test]
+fn set_pace_plans_the_stage_for_the_pace() {
+    for seed in 1..=5 {
+        let full = Field::new(seed);
+        let cadet = |seed| {
+            let mut field = Field::new(seed);
+            field.set_pace(Pace::Cadet);
+            field
+        };
+        let (a, b) = (cadet(seed), cadet(seed));
+        assert_ne!(a.script, full.script, "seed {seed}");
+        assert_eq!(a.script, b.script, "seed {seed}: from seed and pace alone");
+        // The same plan as a CADET sector 1 started afresh.
+        let mut again = a.clone();
+        again.start_stage(1);
+        assert_eq!(again.script, a.script, "seed {seed}");
+        let mut back = Field::new(seed);
+        back.set_pace(Pace::Full);
+        assert_eq!(back.script, full.script, "seed {seed}");
     }
 }
 

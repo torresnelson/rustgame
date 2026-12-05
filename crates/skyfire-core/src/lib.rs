@@ -1542,6 +1542,12 @@ pub enum Pace {
 
 /// The enemy world's speed in CADET (the Dilator multiplies with it).
 pub const CADET_RATE: f32 = 0.75;
+/// A CADET sector plans on this share (numerator, denominator) of the
+/// budget its full pace plan spends, at least 1: half the waves, spaced
+/// twice as far apart. (From sector 3 a full pace plan runs out of
+/// stage before it spends all of [`stages::budget`], so a share of the
+/// table's budget would leave CADET more than half the waves there.)
+pub const CADET_BUDGET: (u32, u32) = (1, 2);
 
 impl Pace {
     /// The enemy world's speed: 1 at `Full`, [`CADET_RATE`] in `Cadet`.
@@ -1858,11 +1864,14 @@ impl Field {
     }
 
     /// Set how fast the enemy world runs; call before the first step
-    /// (`Full` unless set). The stage's station is laid again, so its
-    /// gun emplacements meet the turrets at this pace's wave clock.
+    /// (`Full` unless set). The waiting stage's script is planned again
+    /// for the pace's budget ([`CADET_BUDGET`]), from the seed, setup and
+    /// pace alone, and its station laid again, so its gun emplacements
+    /// meet the turrets at this pace's wave clock.
     pub fn set_pace(&mut self, pace: Pace) {
         if pace != self.pace {
             self.pace = pace;
+            self.script = self.plan_script();
             self.station = self.plan_station(self.scroll);
         }
     }
@@ -2494,13 +2503,7 @@ impl Field {
         if self.is_final() {
             self.node = Node::Final;
         }
-        self.script = if self.node.fights() {
-            let nest = self.node == Node::Nest;
-            let rng = &mut plan_rng(self.course_seed(), stage);
-            stages::generate_lap(self.base(), rng, nest, self.lap)
-        } else {
-            Vec::new()
-        };
+        self.script = self.plan_script();
         self.sector_combat = 0;
         self.engaged = false;
         self.sector_elites = 0;
@@ -2523,6 +2526,27 @@ impl Field {
             self.leg = Leg::Dock(DOCK_STEPS);
             self.open_dock();
         }
+    }
+
+    /// The script of the stage at hand: its waves on the pace's budget
+    /// (from the seed, the stage, its base danger and the pace alone), or
+    /// none for a dock.
+    fn plan_script(&self) -> Vec<Cue> {
+        if !self.node.fights() {
+            return Vec::new();
+        }
+        let nest = self.node == Node::Nest;
+        let rng = || plan_rng(self.course_seed(), self.stage);
+        let d = self.base();
+        let budget = match self.pace {
+            Pace::Full => stages::budget(d),
+            Pace::Cadet => {
+                let full = stages::plan_lap(d, &mut rng(), self.lap);
+                let spent: u32 = full.iter().map(|p| p.block.cost).sum();
+                (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
+            }
+        };
+        stages::generate_budget(d, &mut rng(), nest, self.lap, budget)
     }
 
     /// Bring in a dock's pods: a free pair to choose from (treasure from
