@@ -3,7 +3,8 @@
 //! ground and inside its box. Every line comes from `draw::log`.
 
 use super::*;
-use crate::game::draw::log::{self, Log};
+use crate::game::draw::Size;
+use crate::game::draw::log::{self, Log, Said};
 use sandbox_ui::pixel::palette::{BLACK, contrast};
 
 /// Text on black (WCAG 1.4.3).
@@ -150,4 +151,31 @@ fn text_colours_read_on_black() {
     }
     misses.dedup();
     assert!(misses.is_empty(), "{misses:#?}");
+}
+
+/// The screen named `name` of [`screens`].
+fn screen(name: &str) -> Game {
+    screens()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no screen {name}"))
+        .1
+}
+
+#[test]
+fn the_tally_is_big() {
+    let game = screen("tally");
+    for layout in [landscape(), portrait()] {
+        let rect = Game::tally_rect(layout.field_rect(), game.tally_rows().len());
+        let log = said(&game, &layout);
+        // (The salvage's TAKE ONE waits under the box.)
+        let rows: Vec<&Said> = log
+            .said
+            .iter()
+            .filter(|l| within(rect, l.rect) && !l.text.starts_with("TAKE"))
+            .collect();
+        // The bonuses, the chain and the pace, name and value, at scale 2.
+        assert_eq!(rows.len(), 10, "{rows:#?}");
+        assert!(rows.iter().all(|l| l.size == Size::Scale(2)), "{rows:#?}");
+    }
 }

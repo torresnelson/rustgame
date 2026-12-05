@@ -2256,9 +2256,10 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
         assert!(inside_rect(field, rect), "{rect:?} in {field:?}");
+        // At scale 2 since round four.
         for (name, value, _) in &rows {
-            let width = pixelfont::text_size(name, 1).0 + pixelfont::text_size(value, 1).0;
-            assert!(width + 16 + 6 <= rect.w, "{name} {value} in {}", rect.w);
+            let width = pixelfont::text_size(&format!("{name} {value}"), 2).0;
+            assert!(width + 16 <= rect.w, "{name} {value} in {}", rect.w);
         }
     }
 }

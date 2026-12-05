@@ -244,7 +244,7 @@ pub const GAUGE_BURN_STEPS: u64 = 4;
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
-const TALLY_PITCH: i32 = 9;
+const TALLY_PITCH: i32 = 18;
 /// The medal pips on the title are this far apart.
 const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
@@ -1595,7 +1595,7 @@ impl Game {
     /// The tally box for `rows` rows on the field `area`.
     pub(crate) fn tally_rect(area: Rect, rows: usize) -> Rect {
         let height = 10 + rows as i32 * TALLY_PITCH;
-        Rect::new(area.x + 28, area.y + TALLY_Y, area.w - 56, height)
+        Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
     }
 
     /// The sector tally under the SECTOR CLEAR banner ([`Game::tally_rows`]).
@@ -1607,9 +1607,11 @@ impl Game {
         let rect = Self::tally_rect(area, lines.len());
         draw_box(canvas, rect, None);
         for (i, (name, value, color)) in lines.iter().enumerate() {
-            let y = rect.y + 6 + i as i32 * TALLY_PITCH;
-            label(canvas, name, (rect.x + 8, y), WHITE, 1);
-            label_right(canvas, value, (rect.x + rect.w - 8, y), *color, 1);
+            let y = rect.y + 7 + i as i32 * TALLY_PITCH;
+            // Big, unless a row's name and value cannot both fit.
+            let size = fit(&format!("{name} {value}"), rect.w - 16, Small::Overflow);
+            label(canvas, name, (rect.x + 8, y), WHITE, size);
+            label_right(canvas, value, (rect.x + rect.w - 8, y), *color, size);
         }
     }
 
