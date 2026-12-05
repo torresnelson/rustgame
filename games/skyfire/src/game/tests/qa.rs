@@ -410,7 +410,9 @@ fn session(seed: u64, steps: u32) {
             );
             score = game.field.score;
         }
-        if before != Phase::Playing && game.phase == Phase::Playing && phase != Phase::Paused {
+        // From before this step's input (`phase`): a tap or key starts a
+        // run inside `handle`, so `before` already reads Playing.
+        if phase != Phase::Playing && game.phase == Phase::Playing && phase != Phase::Paused {
             runs += 1;
         }
         // A game over must allow a restart: tap once the wait is over.
@@ -427,6 +429,7 @@ fn session(seed: u64, steps: u32) {
         }
     }
     assert!(runs >= 1, "seed {seed}: never started");
+    assert_eq!(runs, game.progress.runs, "seed {seed}: every run counted");
 }
 
 #[test]
