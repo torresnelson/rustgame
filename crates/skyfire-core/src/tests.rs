@@ -6896,3 +6896,13 @@ fn the_danger_up_sounds_when_a_late_level_starts() {
         );
     }
 }
+
+#[test]
+fn every_item_flavour_fits_a_banner() {
+    // The banner's second line is drawn at scale 2: 18 characters.
+    assert_eq!(items::FLAVOUR_MAX, 18);
+    for item in Item::ALL {
+        let flavour = item.info().flavour;
+        assert!(flavour.len() <= items::FLAVOUR_MAX, "{item:?}: {flavour}");
+    }
+}

@@ -181,7 +181,7 @@ pub struct ItemInfo {
 
 /// The longest item name and flavour line that fit the banner.
 pub const NAME_MAX: usize = 14;
-pub const FLAVOUR_MAX: usize = 34;
+pub const FLAVOUR_MAX: usize = 18;
 
 impl Item {
     pub const ALL: [Item; 30] = [
@@ -254,36 +254,36 @@ impl Item {
 
     pub fn info(self) -> ItemInfo {
         let (name, flavour, quality) = match self {
-            Item::FusionCell => ("FUSION CELL", "HOTTER BOLTS. DAMAGE UP", 1),
-            Item::CoolantLoop => ("COOLANT LOOP", "COLD BARRELS. FIRE RATE UP", 1),
-            Item::HeavySlugs => ("HEAVY SLUGS", "BIG HARD SHOTS. SLOWER GUN", 2),
-            Item::NeedleRounds => ("NEEDLE ROUNDS", "THIN SHOTS PIERCE ONE ENEMY", 2),
-            Item::ShatterShells => ("SHATTER SHELLS", "SHOTS BURST INTO SHARDS", 2),
-            Item::SeekerChip => ("SEEKER CHIP", "SHOTS TURN TOWARDS ENEMIES", 3),
-            Item::PulseWave => ("PULSE WAVE", "A RING WIPES BULLETS NEARBY", 2),
-            Item::Dilator => ("DILATOR", "ENEMIES SLOW TO HALF SPEED", 3),
-            Item::Lance => ("LANCE", "A BEAM BURNS ALL ABOVE YOU", 2),
-            Item::Decoy => ("DECOY", "ENEMY GUNS AIM AT A DUMMY", 1),
-            Item::MissileRack => ("MISSILE RACK", "A FAN OF SEEKING MISSILES", 2),
-            Item::RailCoil => ("RAIL COIL", "FASTER, HARDER SHOTS", 2),
-            Item::DeflectorRim => ("DEFLECTOR RIM", "A FRESH SHIELD EVERY SECTOR", 3),
-            Item::WingPods => ("WING PODS", "TWO MORE GUNS ON THE WINGS", 2),
-            Item::EscortDrone => ("ESCORT DRONE", "A DRONE FIRES BESIDE YOU", 2),
+            Item::FusionCell => ("FUSION CELL", "DAMAGE UP", 1),
+            Item::CoolantLoop => ("COOLANT LOOP", "FIRE RATE UP", 1),
+            Item::HeavySlugs => ("HEAVY SLUGS", "BIGGER, SLOWER GUN", 2),
+            Item::NeedleRounds => ("NEEDLE ROUNDS", "PIERCES ONE ENEMY", 2),
+            Item::ShatterShells => ("SHATTER SHELLS", "SHOTS SPLIT ON HIT", 2),
+            Item::SeekerChip => ("SEEKER CHIP", "SHOTS SEEK ENEMIES", 3),
+            Item::PulseWave => ("PULSE WAVE", "WIPES NEAR BULLETS", 2),
+            Item::Dilator => ("DILATOR", "ENEMIES HALF SPEED", 3),
+            Item::Lance => ("LANCE", "A BEAM BURNS AHEAD", 2),
+            Item::Decoy => ("DECOY", "GUNS AIM AT DUMMY", 1),
+            Item::MissileRack => ("MISSILE RACK", "SEEKING MISSILES", 2),
+            Item::RailCoil => ("RAIL COIL", "FAST, HARD SHOTS", 2),
+            Item::DeflectorRim => ("DEFLECTOR RIM", "SHIELD EACH SECTOR", 3),
+            Item::WingPods => ("WING PODS", "TWO WING GUNS", 2),
+            Item::EscortDrone => ("ESCORT DRONE", "A DRONE FIRES TOO", 2),
             Item::Afterburner => ("AFTERBURNER", "A FASTER SHIP", 1),
-            Item::MicroHull => ("MICRO HULL", "SMALLER CORE. SLOWER SHIP", 2),
-            Item::ArcEmitter => ("ARC EMITTER", "HITS JUMP TO A NEIGHBOUR", 2),
-            Item::ThermiteTips => ("THERMITE TIPS", "HITS SET ENEMIES BURNING", 2),
-            Item::ReactivePlating => ("REACTIVE PLATE", "A FREE PULSE WHEN HIT", 2),
-            Item::Overclock => ("OVERCLOCK", "KILLS CHARGE THE ACTIVE FASTER", 1),
-            Item::PhaseShunt => ("PHASE SHUNT", "LONGER GRACE AFTER A HIT", 1),
-            Item::SalvageRig => ("SALVAGE RIG", "MORE SCRAP FROM KILLS", 1),
-            Item::SpareParts => ("SPARE PARTS", "TWO BOMBS AND A SHIELD", 1),
-            Item::ScrapMagnet => ("SCRAP MAGNET", "PULLS DROPS IN TO THE SHIP", 1),
-            Item::GlassReactor => ("GLASS REACTOR", "DOUBLE DAMAGE. NO SHIELD EVER", 3),
-            Item::HotCore => ("HOT CORE", "FASTER GUN. FASTER BULLETS", 3),
-            Item::BlackMarket => ("BLACK MARKET", "DOUBLE SCRAP. ONLY TWO BOMBS", 3),
+            Item::MicroHull => ("MICRO HULL", "SMALL CORE. SLOWER", 2),
+            Item::ArcEmitter => ("ARC EMITTER", "HITS JUMP TO NEXT", 2),
+            Item::ThermiteTips => ("THERMITE TIPS", "HITS BURN ENEMIES", 2),
+            Item::ReactivePlating => ("REACTIVE PLATE", "FREE PULSE IF HIT", 2),
+            Item::Overclock => ("OVERCLOCK", "FASTER CHARGE", 1),
+            Item::PhaseShunt => ("PHASE SHUNT", "LONGER GRACE", 1),
+            Item::SalvageRig => ("SALVAGE RIG", "MORE SCRAP", 1),
+            Item::SpareParts => ("SPARE PARTS", "TWO BOMBS, SHIELD", 1),
+            Item::ScrapMagnet => ("SCRAP MAGNET", "PULLS IN DROPS", 1),
+            Item::GlassReactor => ("GLASS REACTOR", "HITS X2. NO SHIELD", 3),
+            Item::HotCore => ("HOT CORE", "FASTER GUN+BULLETS", 3),
+            Item::BlackMarket => ("BLACK MARKET", "SCRAP X2. 2 BOMBS", 3),
             Item::ShieldRefit => ("SHIELD REFIT", "A FRESH SHIELD", 1),
-            Item::BombRefill => ("BOMB REFILL", "BOMB BAY RESTOCKED", 1),
+            Item::BombRefill => ("BOMB REFILL", "BOMBS RESTOCKED", 1),
         };
         let slot = match self {
             Item::PulseWave => Slot::Active { charge: 6 },
