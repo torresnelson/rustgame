@@ -5215,3 +5215,45 @@ fn the_half_tapped_flashes_for_a_moment() {
         }
     }
 }
+
+// Small readings (round five, finding 5).
+
+#[test]
+fn the_title_planet_clears_the_title_text() {
+    // Over the title's first 20 s the planet's disc covers none of the
+    // title's words, the medal pips or the mode chip (R14).
+    let r = backdrop::PLANET_R;
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let mut game = game_on_ready();
+        let mut shown = 0;
+        for step in 0..=1_200 {
+            if step > 0 {
+                game.step(NOTHING);
+            }
+            if step % 10 != 0 {
+                continue;
+            }
+            let Some(((cx, cy), _)) = backdrop::planet_at(game.travel, true) else {
+                continue;
+            };
+            shown += 1;
+            let disc = Rect::new(area.x + cx - r, area.y + cy - r, 2 * r + 1, 2 * r + 1);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            let mut keep: Vec<Rect> = log.said.iter().map(|s| s.rect).collect();
+            // The logo, the medal pips, the chip, the FULL button and the
+            // waiting fighter (its keyline, flame and shadow).
+            keep.push(Rect::new(area.x, area.y, area.w, 56));
+            keep.push(Rect::new(area.x, area.y + 138, area.w, 5));
+            keep.push(game.heat_chip_at(&layout));
+            keep.push(layout.full);
+            let (sx, sy) = layout.to_canvas(game.field.ship.pos());
+            keep.push(Rect::new(sx - 10, sy - 10, 24, 30));
+            for rect in keep {
+                assert!(!overlaps(disc, rect), "step {step}: {disc:?} {rect:?}");
+            }
+        }
+        assert!(shown > 100, "the planet shows on the title: {shown}");
+    }
+}

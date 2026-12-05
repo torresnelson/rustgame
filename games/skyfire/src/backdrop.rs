@@ -48,6 +48,15 @@ pub const STARS: Starfield<'static> = Starfield {
 pub const PLANET_SPEED: f32 = 0.04;
 pub const PLANET_EVERY: f32 = 900.0;
 pub const PLANET_R: i32 = 20;
+/// How far along its round the planet starts in play (`along` at travel
+/// 0): the first one passes the field's middle in the first sector.
+pub const PLANET_START: f32 = 140.0;
+/// The same on the title screen: the second planet (pass 1, centred at
+/// x 154) under the legend, its top at y 252, right of the waiting
+/// fighter and left of the FULL button, drifting off the foot between
+/// the scrap count and the music note, so it clears every line of the
+/// title for its first 20 s and more.
+pub const TITLE_PLANET_START: f32 = PLANET_EVERY + 292.0;
 /// Nebula bands drift this fast and come round every `NEBULA_EVERY` px.
 pub const NEBULA_SPEED: f32 = 0.06;
 pub const NEBULA_EVERY: f32 = 700.0;
@@ -119,13 +128,15 @@ pub struct Skies {
     pub blend: Option<Sky>,
 }
 
-/// Draw the whole backdrop on the field `area`, under `skies`.
+/// Draw the whole backdrop on the field `area`, under `skies`; `title`
+/// behind the title screen.
 pub fn draw(
     canvas: &mut Canvas,
     area: Rect,
     (travel, warp, steps): (f32, f32, u64),
     planet: Palette,
     skies: Skies,
+    title: bool,
 ) {
     for (sky, blend) in [(Some(skies.now), false), (skies.blend, true)] {
         let Some(sky) = sky else { continue };
@@ -149,7 +160,7 @@ pub fn draw(
     };
     stars.draw_layer(canvas, area, 0, travel, warp, steps);
     if warp < 1.0 {
-        draw_planet(canvas, area, travel, planet);
+        draw_planet(canvas, area, (travel, title), planet);
     }
     for layer in 1..LAYERS.len() {
         STARS.draw_layer(canvas, area, layer, travel, warp, steps);
@@ -157,10 +168,15 @@ pub fn draw(
 }
 
 /// Where the planet is now (its centre in field px) and which one it is,
-/// if one is passing.
-pub fn planet_at(travel: f32) -> Option<((i32, i32), i64)> {
-    // Offset so the first planet is in view on the title screen.
-    let along = travel * PLANET_SPEED + 140.0;
+/// if one is passing; on the title screen (`title`) it keeps clear of
+/// the words.
+pub fn planet_at(travel: f32, title: bool) -> Option<((i32, i32), i64)> {
+    let start = if title {
+        TITLE_PLANET_START
+    } else {
+        PLANET_START
+    };
+    let along = travel * PLANET_SPEED + start;
     let pass = (along / PLANET_EVERY).floor() as i64;
     let y = along.rem_euclid(PLANET_EVERY) as i32 - PLANET_R;
     let x = 30 + (hash(pass, 4, 9) * (FIELD_W - 60.0)) as i32;
@@ -168,8 +184,8 @@ pub fn planet_at(travel: f32) -> Option<((i32, i32), i64)> {
 }
 
 /// A planet lit from the top left, with bands on every other pass.
-fn draw_planet(canvas: &mut Canvas, area: Rect, travel: f32, palette: Palette) {
-    if let Some(((cx, cy), pass)) = planet_at(travel) {
+fn draw_planet(canvas: &mut Canvas, area: Rect, (travel, title): (f32, bool), palette: Palette) {
+    if let Some(((cx, cy), pass)) = planet_at(travel, title) {
         let at = (area.x + cx, area.y + cy);
         sphere(canvas, at, PLANET_R, palette, pass % 2 == 1, area);
     }

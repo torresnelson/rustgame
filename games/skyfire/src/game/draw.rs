@@ -880,7 +880,8 @@ impl Game {
         let warp = backdrop::warp(field);
         let planet = palette::planet(field.theme());
         let flight = (self.travel, warp, self.steps);
-        backdrop::draw(canvas, area, flight, planet, self.skies());
+        let title = self.phase == Phase::Ready;
+        backdrop::draw(canvas, area, flight, planet, self.skies(), title);
         self.draw_station(canvas, layout);
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
