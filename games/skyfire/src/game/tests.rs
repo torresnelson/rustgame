@@ -5271,13 +5271,17 @@ fn a_tap_just_outside_the_chip_slop_starts() {
 #[test]
 fn the_mode_chips_are_thumb_targets_sideways() {
     // With the slop, at least 44 CSS px tall and wide sideways on an
-    // 844 x 390 phone (R11).
+    // 844 x 390 phone, and at 844 x 340 with the browser's bars showing
+    // (R11; the bars case found by the headless browser check).
     let layout = landscape();
-    let css = (844.0 / layout.size.0 as f32).min(390.0 / layout.size.1 as f32);
-    for over in [false, true] {
-        let target = chip_up(over).heat_target_at(&layout);
-        assert!(target.h as f32 * css >= 44.0, "{over} {target:?}");
-        assert!(target.w as f32 * css >= 44.0, "{over} {target:?}");
+    for (w, h) in [(844.0, 390.0), (844.0, 340.0)] {
+        let css = (w / layout.size.0 as f32).min(h / layout.size.1 as f32);
+        for over in [false, true] {
+            let target = chip_up(over).heat_target_at(&layout);
+            let (tw, th) = (target.w as f32 * css, target.h as f32 * css);
+            assert!(th >= 44.0, "{w}x{h} {over}: {th} tall");
+            assert!(tw >= 44.0, "{w}x{h} {over}: {tw} wide");
+        }
     }
 }
 

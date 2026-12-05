@@ -274,8 +274,10 @@ const SUMMARY_MEDALS: usize = 1;
 /// the call to fly again stay put), and its lines' pitch at scale 2.
 const SUMMARY_H: i32 = 236;
 const SUMMARY_PITCH: i32 = 20;
-/// The HEAT chip on the game over screen (width, height).
-const SUMMARY_CHIP: (i32, i32) = (132, 30);
+/// The mode chip on the game over screen (width, height): as tall as
+/// the title's, so with its slop it is 44 px, 44.5 CSS px sideways even
+/// with the browser's bars showing (844 x 340).
+const SUMMARY_CHIP: (i32, i32) = (132, 32);
 /// The game over screen turns its page every this many steps (4 s): the
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
