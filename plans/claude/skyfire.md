@@ -133,12 +133,32 @@ name, ship, enemy, sound or stage layout from any commercial game.
   `countdown` blip.
 - Portrait strips are 20 px tall; the field starts at (8, 64).
 
+### Round five (`plans/claude/skyfire-round5.md`)
+
+- CADET is a training lap: `CADET_RATE` 0.75 as before, half the waves
+  (`CADET_BUDGET` (1, 2) of what the normal plan spends), every ship
+  shielded (at the start and on each respawn), bosses and the final at
+  `CADET_BOSS_HP` (1, 2); `set_pace` re-plans the waiting stage. The lap
+  1 final ends the run (`Field::cadet_clear`): `CADET CLEAR!`, the tip
+  `NOW TRY NORMAL`, the mode chip turned to NORMAL. The title's tagline
+  reads `SHIELD EVERY SHIP` while CADET is picked.
+- Drag: `DRAG_SPEED` 5 (`items::DRAG_MAX` 6), 40 px in 8 steps and
+  120 in 24: twice the keys, not 2.8 times.
+- Mode chip: the left half steps back, the right half forward, the
+  half tapped lit for 6 steps; `CHIP_SLOP` (4, 6) takes near misses
+  without starting a run (51 and 49 CSS px tall sideways).
+- Game over: `MISSED BY n` (gold) for the gap to the best.
+- The title's planet starts under the legend (`TITLE_PLANET_START`),
+  clear of every line; LEAVE stands on the beacon's side away from the
+  ship.
+- The bomb has a bright crack and a falling square in the phone band.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
 | --- | --- | --- |
 | `SHIP_SPEED` | 2.5 | 150 px/s: across the field in 1.6 s |
-| `DRAG_SPEED` | 4.0 | A finger moves faster, but still in steps the substeps cover |
+| `DRAG_SPEED` | 5.0 | Twice the keys (round five; 4 in round three, 7 in round four), in steps the substeps cover |
 | `SHIP_HIT` | 3 | A small core, the genre's fairness convention |
 | `SHOT_SPEED` | 8 | The field in 40 steps |
 | `FIRE_COOLDOWN` | 6 | Ten volleys a second while held |
@@ -149,9 +169,10 @@ name, ship, enemy, sound or stage layout from any commercial game.
 | `MAX_DIFFICULTY` | 6 | Stage 7 and later play the same |
 
 No tunnelling: the fastest relative motions per step are a shot (8) into
-a diving dart (2.6), 10.6 px, and the ship dragged (4 per axis, 5.7
-diagonal) into a bullet (2.8), 8.5 px. Over `SUBSTEPS` that is at most
-2.7 and 2.2 px per part, under half the thinnest contact: a shot and a
+a diving dart (2.6), 10.6 px, and the ship dragged (at most
+`items::DRAG_MAX` 6 per axis, 8.5 diagonal) into a bullet (3.4),
+11.9 px. Over `SUBSTEPS` that is at most 2.7 and 3.0 px per part,
+under half the thinnest contact: a shot and a
 dart overlap over 8 + 12 = 20 px, the ship's core and a bullet over
 2 (3 + 2) = 10 px. Tests sweep offsets and angles at those speeds.
 
