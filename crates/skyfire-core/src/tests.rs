@@ -6623,8 +6623,12 @@ fn cadet_gives_a_newcomer_more_time() {
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
 /// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), at full pace (or in CADET
-/// with `SKYFIRE_PROBE_PACE=cadet`), printed (CSV rows, then a
-/// summary); slow, so run by hand:
+/// with `SKYFIRE_PROBE_PACE=cadet`), for the greedy, safe and random
+/// bots and the lapsing pilot (the greedy bot at `bots::LAPSING`), the
+/// greedy and safe ones steering by keys (or by drag targets that many
+/// px away with `SKYFIRE_PROBE_DRAG=20`), printed (CSV rows, then a
+/// summary and each bot's newcomer row: first loss, run length, runs
+/// ending in sector 1, lap 1 clears); slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -6638,25 +6642,37 @@ fn probe_metrics() {
         Ok("cadet") => Pace::Cadet,
         _ => Pace::Full,
     };
-    println!("pace {pace:?}");
-    let bot_run = |seed, bot| bots::bot_run_paced(seed, bot, u32::MAX, bots::RUN_CAP, pace);
+    let steering = match std::env::var("SKYFIRE_PROBE_DRAG").map(|r| r.parse()) {
+        Ok(Ok(reach)) => bots::Steering::Drag(reach),
+        _ => bots::Steering::Keys,
+    };
+    println!("pace {pace:?}, steering {steering:?}");
+    let bot_run = |seed, (_, bot, lapse): (&str, Bot, f32)| {
+        bots::bot_run_steered(seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP, pace)
+    };
     let seeds: Vec<u64> = (1..=count).collect();
-    let bots = [Bot::Greedy, Bot::Safe, Bot::Random];
-    let all: Vec<(Bot, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = bots
+    let pilots = [
+        ("Greedy", Bot::Greedy, bots::LAPSE),
+        ("Safe", Bot::Safe, bots::LAPSE),
+        ("Random", Bot::Random, bots::LAPSE),
+        ("Lapsing", Bot::Greedy, bots::LAPSING),
+    ];
+    let all: Vec<(&str, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = pilots
             .iter()
-            .flat_map(|&bot| seeds.iter().map(move |&seed| (bot, seed)))
-            .map(|(bot, seed)| scope.spawn(move || (bot, seed, bot_run(seed, bot))))
+            .flat_map(|&pilot| seeds.iter().map(move |&seed| (pilot, seed)))
+            .map(|(pilot, seed)| scope.spawn(move || (pilot.0, seed, bot_run(seed, pilot))))
             .collect();
         let done: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
-        bots.iter()
-            .map(|&bot| {
+        pilots
+            .iter()
+            .map(|&(name, _, _)| {
                 let runs = done
                     .iter()
-                    .filter(|(b, _, _)| *b == bot)
+                    .filter(|(b, _, _)| *b == name)
                     .map(|(_, seed, run)| (*seed, run.clone()))
                     .collect();
-                (bot, runs)
+                (name, runs)
             })
             .collect()
     });
@@ -6666,7 +6682,7 @@ fn probe_metrics() {
     for (bot, runs) in &all {
         for (seed, r) in runs {
             println!(
-                "{bot:?},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{bot},{seed},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 r.steps,
                 r.first_loss.unwrap_or(0),
                 r.sector,
@@ -6720,7 +6736,7 @@ fn probe_metrics() {
             let mut drops: Vec<u32> = runs.iter().map(|(_, r)| get(r).drops).collect();
             let mut breaks: Vec<u32> = runs.iter().map(|(_, r)| get(r).breaks).collect();
             println!(
-                "{bot:?} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
+                "{bot} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
                 total(&|k| k.kills),
                 total(&|k| k.quick) as f32 / total(&|k| k.kills).max(1) as f32,
                 total(&|k| k.points_x2) as f32 / kp,
@@ -6734,13 +6750,29 @@ fn probe_metrics() {
             );
         };
         println!(
-            "{bot:?}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
+            "{bot}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
             pick(&|r| r.sector),
             pick(&|r| r.laps),
             pick(&|r| r.score),
             pick(&|r| r.first_loss.unwrap_or(r.steps)),
             pick(&|r| r.steps),
             pick(&|r| r.extra_lives),
+        );
+        // Round five's newcomer row (R1 to R6): seconds to the first lost
+        // ship and of the run, runs that end in sector 1, lap 1 clears
+        // and the median time to one.
+        let seconds = |steps: u32| steps as f32 / 60.0;
+        let in_sector_1 = runs.iter().filter(|(_, r)| !r.won && r.sector <= 1).count();
+        let mut clears: Vec<u32> = runs
+            .iter()
+            .filter(|(_, r)| r.won)
+            .map(|(_, r)| r.lap1_steps)
+            .collect();
+        println!(
+            "{bot} newcomer: first loss {:.1} s, run {:.1} s, runs ending in sector 1 {in_sector_1}/{n}, lap 1 cleared {wins}/{n} (median {:.0} s)",
+            seconds(pick(&|r| r.first_loss.unwrap_or(r.steps))),
+            seconds(pick(&|r| r.steps)),
+            seconds(median(&mut clears)),
         );
         shares("lap 1", &|r| r.lap1);
         shares("whole run", &|r| r.all);
@@ -6750,10 +6782,10 @@ fn probe_metrics() {
         for (_, r) in runs.iter().filter(|(_, r)| !r.won) {
             ends[(r.sector.clamp(1, RUN_STAGES) - 1) as usize] += 1;
         }
-        println!("{bot:?} run ends by lap 1 sector {ends:?}, won {wins}");
+        println!("{bot} run ends by lap 1 sector {ends:?}, won {wins}");
         let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
-        println!("{bot:?} lap 1 winners alive at lap 3: {lap3} of {wins}");
-        let mut line = format!("{bot:?} hits/min by lap 1 sector:");
+        println!("{bot} lap 1 winners alive at lap 3: {lap3} of {wins}");
+        let mut line = format!("{bot} hits/min by lap 1 sector:");
         let hits_in = |range: std::ops::Range<usize>| {
             runs.iter()
                 .flat_map(|(_, r)| {
@@ -6779,7 +6811,7 @@ fn probe_metrics() {
             line += &format!(" {name}:{:.2}({steps})", per_min(hits, steps));
         }
         println!("{line}");
-        let mut line = format!("{bot:?} hits/min by lap 2 sector:");
+        let mut line = format!("{bot} hits/min by lap 2 sector:");
         for sector in lap..2 * lap {
             let (hits, steps) = hits_in(sector..sector + 1);
             line += &format!(" {}:{:.2}({steps})", sector - lap + 1, per_min(hits, steps));
@@ -6792,7 +6824,7 @@ fn probe_metrics() {
             per_min(hits, steps)
         };
         let fights = [3, 4, 5, 6, 8];
-        let mut line = format!("{bot:?} T9 check:");
+        let mut line = format!("{bot} T9 check:");
         for pair in fights.windows(2) {
             let (a, b) = (rate(pair[0]), rate(pair[1]));
             let ok = b >= 0.9 * a;
@@ -6842,7 +6874,7 @@ fn probe_metrics() {
         };
         let ((lap2, at2), (lap3, at3)) = (lap_start(2), lap_start(3));
         println!(
-            "{bot:?} runs at the cap {capped}/{n}; winners' run minutes min {:.1} median {:.1} max {:.1}; runs ending in lap 1..8 {laps:?}; lap 2 starts at {lap2:.1} min ({at2} runs), lap 3 at {lap3:.1} min ({at3} runs)",
+            "{bot} runs at the cap {capped}/{n}; winners' run minutes min {:.1} median {:.1} max {:.1}; runs ending in lap 1..8 {laps:?}; lap 2 starts at {lap2:.1} min ({at2} runs), lap 3 at {lap3:.1} min ({at3} runs)",
             minutes(low),
             minutes(mid),
             minutes(high),
@@ -6856,12 +6888,11 @@ fn probe_metrics() {
                 slot.1 += lost;
             }
         }
-        println!("{bot:?} ships earned/lost by lap 1..5, 6+: {ships:?}");
+        println!("{bot} ships earned/lost by lap 1..5, 6+: {ships:?}");
         // Laps 3 to 8: hits a minute; shields taken (drops, pods and
         // docks, sector starts) and hits they took, a run that reached
         // the lap.
-        let mut line =
-            format!("{bot:?} late laps, hits/min and shields drops+pods+starts/absorbed:");
+        let mut line = format!("{bot} late laps, hits/min and shields drops+pods+starts/absorbed:");
         for late in 3..=8 {
             let (hits, steps) = hits_in((late - 1) * lap..late * lap);
             let mut sum = bots::Shields::default();
@@ -6905,7 +6936,7 @@ fn probe_metrics() {
             .filter_map(|(_, r)| r.lap_scores.get(2).copied())
             .collect();
         println!(
-            "{bot:?} median score at lap 2 start {}, lap 3 start {}",
+            "{bot} median score at lap 2 start {}, lap 3 start {}",
             median(&mut scores),
             median(&mut scores3)
         );
@@ -6926,12 +6957,12 @@ fn probe_metrics() {
             ("victory", sum(&|r| r.sources.victory)),
         ];
         let other = all - parts.iter().map(|p| p.1).sum::<f32>();
-        let mut line = format!("{bot:?} lap 1 score by source:");
+        let mut line = format!("{bot} lap 1 score by source:");
         for (name, part) in parts.iter().chain([("other", other)].iter()) {
             line += &format!(" {name} {:.3}", part / all);
         }
         println!("{line}");
-        let mut line = format!("{bot:?} median power at sector start:");
+        let mut line = format!("{bot} median power at sector start:");
         for sector in 0..lap + 4 {
             let mut v: Vec<u32> = runs
                 .iter()
@@ -6943,7 +6974,7 @@ fn probe_metrics() {
         }
         println!("{line}");
         // The danger curve of the longest run, its first two laps.
-        if *bot == Bot::Greedy
+        if *bot == "Greedy"
             && let Some((seed, run)) = runs.iter().max_by_key(|(_, r)| r.steps)
         {
             let laps = &run.danger[..run.danger.len().min(16)];
@@ -6952,7 +6983,7 @@ fn probe_metrics() {
         // T13: the danger at each lap 2 sector's start, and lap 1 sector
         // 8's end, medians over the lap 1 winners.
         let mut line =
-            format!("{bot:?} winners' danger at lap 1 sector 8 end, then lap 2 sector starts:");
+            format!("{bot} winners' danger at lap 1 sector 8 end, then lap 2 sector starts:");
         let mut ends: Vec<u32> = runs
             .iter()
             .filter(|(_, r)| r.won)
