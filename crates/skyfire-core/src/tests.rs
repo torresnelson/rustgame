@@ -932,6 +932,146 @@ const FULL_PACE_FIGHTS: u64 = 1_552_950_675_887_181_478;
 #[test]
 fn full_pace_is_unchanged() {
     assert_eq!(fights_hash(|_| {}), FULL_PACE_FIGHTS);
+    assert_eq!(
+        fights_hash(|field| field.set_pace(Pace::Full)),
+        FULL_PACE_FIGHTS
+    );
+    assert_ne!(
+        fights_hash(|field| field.set_pace(Pace::Cadet)),
+        FULL_PACE_FIGHTS
+    );
+}
+
+/// An empty field at `pace`.
+fn paced(pace: Pace) -> Field {
+    let mut field = empty();
+    field.set_pace(pace);
+    field
+}
+
+#[test]
+fn cadet_slows_threats_not_the_ship() {
+    for (pace, rate) in [(Pace::Full, 1.0), (Pace::Cadet, CADET_RATE)] {
+        let mut field = paced(pace);
+        let fall = Path::Line { vx: 0.0, vy: 2.0 };
+        field
+            .enemies
+            .push(Enemy::new(Kind::Dart, (40.0, 40.0), fall));
+        let mut bullet = bullet_at(200.0, 40.0);
+        bullet.vy = 2.0;
+        field.bullets.push(bullet);
+        field
+            .shots
+            .push(Shot::fired(&Stats::default(), (120.0, 200.0), 0.0));
+        field.ship.invulnerable = 10;
+        field.bomb_steps = 0;
+        let (x, y) = field.ship.pos();
+        field.step(Held {
+            left: true,
+            ..NOTHING
+        });
+        assert_eq!(field.enemies[0].y, 40.0 + 2.0 * rate, "{pace:?}");
+        assert_eq!(field.bullets[0].y, 40.0 + 2.0 * rate, "{pace:?}");
+        assert_eq!(field.shots[0].y, 200.0 - SHOT_SPEED, "{pace:?}");
+        assert_eq!(field.ship.pos(), (x - SHIP_SPEED, y), "{pace:?}");
+        assert_eq!(field.ship.invulnerable, 9, "timers keep full speed");
+    }
+    // Under the Dilator the rates multiply.
+    let mut field = paced(Pace::Cadet);
+    field.dilate = 100;
+    let fall = Path::Line { vx: 0.0, vy: 2.0 };
+    field
+        .enemies
+        .push(Enemy::new(Kind::Dart, (40.0, 40.0), fall));
+    field.step(NOTHING);
+    assert_eq!(field.enemies[0].y, 40.0 + 2.0 * DILATE_RATE * CADET_RATE);
+}
+
+/// Bullets a parked turret fires over `steps` at `pace`, and the boss's
+/// sway after as many steps.
+fn guns_over(pace: Pace, steps: u32) -> (usize, u32) {
+    let mut field = paced(pace);
+    field.enemies.push(parked(Kind::Turret, 120.0, 60.0));
+    let mut fired = 0;
+    for _ in 0..steps {
+        field.step(NOTHING);
+        fired += field.bullets.len();
+        field.bullets.clear();
+    }
+    let mut field = boss_at_height(BossKind::ALL[0], 1);
+    field.set_pace(pace);
+    for _ in 0..steps {
+        field.ship.invulnerable = 10;
+        field.step(NOTHING);
+    }
+    (fired, field.boss.unwrap().sway)
+}
+
+#[test]
+fn cadet_slows_guns_the_boss_and_the_wave_clock() {
+    let (full_fired, full_sway) = guns_over(Pace::Full, 1_200);
+    let (fired, sway) = guns_over(Pace::Cadet, 1_200);
+    assert_eq!(full_sway, 1_200);
+    assert_eq!(sway, 900);
+    // 12 volleys a minute at danger 0 become 9.
+    assert_eq!((full_fired, fired), (12, 9));
+    for (pace, clock) in [(Pace::Full, 400), (Pace::Cadet, 300)] {
+        let mut field = Field::new(3);
+        field.set_pace(pace);
+        for _ in 0..400 {
+            field.ship.invulnerable = 10;
+            field.step(NOTHING);
+        }
+        assert_eq!(field.clock, clock, "{pace:?}");
+        // Combat time (the danger's ramp) runs with the world.
+        assert_eq!(field.combat, clock, "{pace:?}");
+    }
+}
+
+#[test]
+fn the_wave_clock_meets_every_cue_on_its_step() {
+    for pace in [Pace::Full, Pace::Cadet] {
+        for clock in [0, 1, 2, 3, 4, 5, 100, 2_399, 2_400, 3_000] {
+            let s = pace.steps_to(clock);
+            assert!(pace.clock_at(s) >= clock, "{pace:?} {clock}");
+            assert!(s == 0 || pace.clock_at(s - 1) < clock, "{pace:?} {clock}");
+        }
+        // The clock rises at most one a step.
+        for s in 1..5_000 {
+            assert!(pace.clock_at(s) - pace.clock_at(s - 1) <= 1);
+        }
+    }
+    assert_eq!(Pace::Cadet.steps_to(STAGE_STEPS), 3_200);
+}
+
+/// The mean count of enemies on the field over seed `seed`'s sector 1
+/// waves at `pace`, an untouchable ship holding still, firing nothing;
+/// and the enemies that came in.
+fn wave_count(seed: u64, pace: Pace) -> (f32, u32) {
+    let mut field = Field::new(seed);
+    field.set_pace(pace);
+    let (mut sum, mut steps) = (0, 0);
+    while field.leg == Leg::Waves {
+        field.ship.invulnerable = 10;
+        field.step(NOTHING);
+        sum += field.enemies.iter().filter(|e| e.on_screen()).count();
+        steps += 1;
+    }
+    (sum as f32 / steps as f32, field.next_id)
+}
+
+#[test]
+fn cadet_keeps_the_wave_count_on_screen() {
+    for seed in 1..=4 {
+        let (full, full_ids) = wave_count(seed, Pace::Full);
+        let (cadet, ids) = wave_count(seed, Pace::Cadet);
+        assert_eq!(ids, full_ids, "seed {seed}: the same script");
+        let ratio = cadet / full;
+        assert!(
+            (0.85..=1.2).contains(&ratio),
+            "seed {seed}: {full} -> {cadet}"
+        );
+    }
 }
 
 #[test]
@@ -1184,8 +1324,20 @@ fn each_station_has_its_own_pieces() {
 
 #[test]
 fn every_turret_rides_on_station_hull() {
+    turrets_ride_on_hull(Pace::Full);
+}
+
+#[test]
+fn every_cadet_turret_rides_on_station_hull() {
+    turrets_ride_on_hull(Pace::Cadet);
+}
+
+/// Every turret of stages 1 to 3, seeds 1 to 10, at `pace`, sits on
+/// hull wherever it is on the field.
+fn turrets_ride_on_hull(pace: Pace) {
     for seed in 1..=10 {
         let mut field = Field::new(seed);
+        field.set_pace(pace);
         let mut seen = 0;
         for stage in 1..=3 {
             while field.stage == stage && field.leg == Leg::Waves {
@@ -1467,7 +1619,13 @@ fn every_seed_can_be_dodged() {
 /// [`dodge_stage`] on a lap high enough that `stage`'s base is
 /// `DANGER_MAX`, the in-sector ramp full.
 fn dodge_at_max(seed: u64, stage: u32) -> (u32, u32, usize) {
+    dodge_at_max_paced(seed, stage, Pace::Full)
+}
+
+/// [`dodge_at_max`] at `pace`.
+fn dodge_at_max_paced(seed: u64, stage: u32, pace: Pace) -> (u32, u32, usize) {
     let mut field = Field::new(seed);
+    field.set_pace(pace);
     field.lap = 3;
     field.start_stage(stage);
     assert_eq!(field.base(), DANGER_MAX);
@@ -1498,6 +1656,15 @@ fn every_wave_and_boss_attack_can_be_dodged_at_danger_max() {
                 "seed {seed} stage {stage}: {most} at once"
             );
         }
+    }
+}
+
+#[test]
+fn every_wave_and_boss_attack_can_be_dodged_at_danger_max_in_cadet() {
+    for stage in 5..=7 {
+        let (waves, boss, most) = dodge_at_max_paced(1, stage, Pace::Cadet);
+        assert_eq!((waves, boss), (0, 0), "stage {stage}");
+        assert!(most <= BULLETS_READABLE, "stage {stage}: {most} at once");
     }
 }
 
@@ -6192,18 +6359,54 @@ fn the_probe_bot_never_waits_on_an_unarmed_pod() {
     assert!(run.sector > 3 || run.first_loss.is_some(), "{}", run.sector);
 }
 
+/// Medians over seeds 1 to 20 of the random bot's runs at `pace`:
+/// steps to its first lost ship, and run length.
+fn random_runs(pace: Pace) -> (u32, u32) {
+    let runs: Vec<bots::RunStats> = (1..=20)
+        .map(|seed| bots::bot_run_paced(seed, bots::Bot::Random, u32::MAX, 20_000, pace))
+        .collect();
+    let mut first: Vec<u32> = runs
+        .iter()
+        .map(|r| r.first_loss.unwrap_or(r.steps))
+        .collect();
+    let mut steps: Vec<u32> = runs.iter().map(|r| r.steps).collect();
+    (bots::median(&mut first), bots::median(&mut steps))
+}
+
+#[test]
+fn cadet_gives_a_newcomer_more_time() {
+    // The random bot (T10, T11 of round four). At full pace it loses its
+    // first ship at 855 steps (14 s) and its run at 3 355 (56 s); in
+    // CADET at 1 052 (18 s) and 4 398 (73 s). The plan's 30 s and 120 s
+    // are out of reach of the pace alone (0.6 gives 20 s and 89 s): the
+    // bot meets the same enemies at the same point of the script, only
+    // later.
+    let (full_first, full_run) = random_runs(Pace::Full);
+    let (first, run) = random_runs(Pace::Cadet);
+    assert_eq!((full_first, full_run), (855, 3_355), "full pace moved");
+    assert!(first * 100 >= full_first * 120, "{full_first} -> {first}");
+    assert!(run * 100 >= full_run * 125, "{full_run} -> {run}");
+}
+
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
-/// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), printed (CSV rows, then a
+/// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), at full pace (or in CADET
+/// with `SKYFIRE_PROBE_PACE=cadet`), printed (CSV rows, then a
 /// summary); slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
 fn probe_metrics() {
-    use bots::{Bot, RunStats, bot_run, median};
+    use bots::{Bot, RunStats, median};
     let count = std::env::var("SKYFIRE_PROBE_SEEDS")
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(20u64);
+    let pace = match std::env::var("SKYFIRE_PROBE_PACE").as_deref() {
+        Ok("cadet") => Pace::Cadet,
+        _ => Pace::Full,
+    };
+    println!("pace {pace:?}");
+    let bot_run = |seed, bot| bots::bot_run_paced(seed, bot, u32::MAX, bots::RUN_CAP, pace);
     let seeds: Vec<u64> = (1..=count).collect();
     let bots = [Bot::Greedy, Bot::Safe, Bot::Random];
     let all: Vec<(Bot, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
