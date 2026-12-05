@@ -989,6 +989,35 @@ fn paced(pace: Pace) -> Field {
     field
 }
 
+/// The boss of sector `stage` of seed `seed`'s run at `pace`, on a ship
+/// of power `power`.
+fn boss_paced(seed: u64, stage: u32, pace: Pace, power: u32) -> Boss {
+    let mut field = Field::new(seed);
+    field.set_pace(pace);
+    field.start_stage(stage);
+    field.ship.level = power;
+    field.start_boss();
+    field.boss.unwrap()
+}
+
+#[test]
+fn cadet_bosses_have_half_their_hit_points() {
+    for seed in 1..=4 {
+        // Sector 1, a middle one, and the final (tougher), with and
+        // without gear.
+        for stage in [1, 4, RUN_STAGES] {
+            for power in [0, 6] {
+                let full = boss_paced(seed, stage, Pace::Full, power);
+                let cadet = boss_paced(seed, stage, Pace::Cadet, power);
+                assert_eq!(cadet.kind, full.kind);
+                let half = full.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1;
+                assert_eq!(cadet.hp, half, "seed {seed} stage {stage} power {power}");
+                assert_eq!(cadet.max_hp, cadet.hp);
+            }
+        }
+    }
+}
+
 #[test]
 fn cadet_slows_threats_not_the_ship() {
     for (pace, rate) in [(Pace::Full, 1.0), (Pace::Cadet, CADET_RATE)] {

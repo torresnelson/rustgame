@@ -1548,6 +1548,10 @@ pub const CADET_RATE: f32 = 0.75;
 /// stage before it spends all of [`stages::budget`], so a share of the
 /// table's budget would leave CADET more than half the waves there.)
 pub const CADET_BUDGET: (u32, u32) = (1, 2);
+/// A CADET boss (the final too) has this share of its hit points
+/// (numerator, denominator), after the gear's: with half the waves the
+/// boss's bullets became a newcomer's main killer.
+pub const CADET_BOSS_HP: (u32, u32) = (1, 2);
 
 impl Pace {
     /// The enemy world's speed: 1 at `Full`, [`CADET_RATE`] in `Cadet`.
@@ -2404,7 +2408,8 @@ impl Field {
 
     /// Bring the stage's boss in now, its hit points from the sector's
     /// base (the final's is tougher), and more for a strong ship
-    /// (`GEAR_HP_DIV`; less of it under the short fuse).
+    /// (`GEAR_HP_DIV`; less of it under the short fuse); in CADET
+    /// [`CADET_BOSS_HP`] of that.
     pub fn start_boss(&mut self) {
         let mut boss = if self.is_final() {
             // The route's kind, tougher.
@@ -2421,6 +2426,9 @@ impl Field {
         };
         let over = self.power().saturating_sub(GEAR_FREE).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        if self.pace == Pace::Cadet {
+            boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
+        }
         boss.max_hp = boss.hp;
         self.boss = Some(boss);
         self.leg = Leg::Boss;
