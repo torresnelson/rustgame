@@ -338,6 +338,9 @@ pub struct Layout {
 /// half the next.
 pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
 
+/// The title's tagline while the chip shows CADET: what CADET does.
+pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
+
 /// The mode chip takes taps this far beside it (sideways, up and down):
 /// a near miss changes the mode rather than starting a run. With it the
 /// title chip is 44 px tall, 51 CSS px on a phone held sideways.

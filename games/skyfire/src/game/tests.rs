@@ -5071,6 +5071,28 @@ fn a_cadet_clear_says_so_and_offers_normal() {
 }
 
 #[test]
+fn the_cadet_line_shows_with_the_chip() {
+    // While the chip shows CADET the tagline says what CADET does.
+    assert!(CADET_LINE.len() <= 17, "{CADET_LINE}");
+    assert!(sandbox_ui::pixel::text::drawable(CADET_LINE));
+    for layout in [landscape(), portrait()] {
+        let says = |game: &Game, text: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            log.said.iter().any(|l| l.text == text)
+        };
+        let mut game = game_on_ready();
+        assert!(says(&game, "DEEP SPACE STRIKE"));
+        assert!(!says(&game, CADET_LINE));
+        key(&mut game, Key::Left);
+        assert!(says(&game, CADET_LINE));
+        assert!(!says(&game, "DEEP SPACE STRIKE"));
+        key(&mut game, Key::Right);
+        assert!(says(&game, "DEEP SPACE STRIKE"));
+    }
+}
+
+#[test]
 fn two_short_runs_suggest_cadet() {
     let mut game = game_on_ready();
     for run in 0..2 {

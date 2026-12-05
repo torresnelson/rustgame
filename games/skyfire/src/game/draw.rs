@@ -2078,7 +2078,13 @@ impl Game {
                 area,
             );
         };
-        say(canvas, "DEEP SPACE STRIKE", 78, master::SKY);
+        // The tagline; while CADET is picked, what CADET does.
+        let tagline = if self.cadet && self.heat_offered() {
+            CADET_LINE
+        } else {
+            "DEEP SPACE STRIKE"
+        };
+        say(canvas, tagline, 78, master::SKY);
         if (self.steps / 30) % 3 != 2 {
             say(canvas, "TAP OR PRESS SPACE", 100, WHITE);
         }
