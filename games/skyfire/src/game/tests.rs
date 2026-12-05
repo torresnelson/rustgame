@@ -1782,6 +1782,27 @@ fn screenshots() {
         for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
             shot(&over_hull(stage), &format!("hull-{theme}"));
         }
+        // Round four: the CADET chip, the meter past 10 on lap 3, a
+        // salvage counting down with its beacon, the second game over
+        // page.
+        let mut cadet = game_on_ready();
+        key(&mut cadet, Key::Left);
+        shot(&cadet, "ready-cadet");
+        let mut late = playing();
+        late.banner = None;
+        late.field.lap = 3;
+        late.field.start_stage(8);
+        shot(&late, "meter-late");
+        let mut ending = salvaging();
+        while ending.field.salvage_left().is_some_and(|left| left > 150) {
+            ending.step(NOTHING);
+        }
+        ending.steps -= ending.steps % 12;
+        shot(&ending, "salvage-countdown");
+        let mut page = over_with(3, 412_300, 498_650);
+        page.run_medals = 0b1001;
+        page.steps = page.over_step + draw::SUMMARY_PAGE_STEPS + RESTART_STEPS;
+        shot(&page, "over-page2");
         let mut full = game_on_ready();
         full.fullscreen = true;
         shot(&full, "ready-full");
