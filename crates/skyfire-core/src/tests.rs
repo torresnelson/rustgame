@@ -2032,6 +2032,69 @@ fn settle(field: &mut Field) {
 }
 
 #[test]
+fn a_salvage_left_alone_ends_after_ten_seconds() {
+    let mut field = salvage(3);
+    assert_eq!(field.leg, Leg::Salvage);
+    assert!(field.exit_open(), "the beacon is out");
+    assert_eq!(field.salvage_left(), None, "not while the pods come down");
+    settle(&mut field);
+    let left = field.salvage_left().expect("the pods rest: the clock runs");
+    assert!(
+        (SALVAGE_STEPS - 1..=SALVAGE_STEPS).contains(&left),
+        "{left}"
+    );
+    for _ in 1..left {
+        field.step(NOTHING);
+        assert_eq!(field.leg, Leg::Salvage);
+    }
+    assert_eq!(field.salvage_left(), Some(1));
+    field.step(NOTHING);
+    assert_eq!(field.leg, Leg::Route(0), "the run goes on");
+    assert!(field.pedestals.is_empty(), "the pods drift off");
+    assert!(field.items.is_empty() && field.taken.is_none());
+    assert_eq!(field.salvage_left(), None);
+    assert!(!field.exit_open());
+}
+
+#[test]
+fn leaving_a_salvage_takes_nothing() {
+    let mut field = salvage(3);
+    field.ship.y = EXIT.1 - 40.0;
+    field.ship.x = EXIT.0;
+    field.step(NOTHING);
+    field.ship.y = EXIT.1;
+    field.step(NOTHING);
+    assert_eq!(field.leg, Leg::Route(0));
+    assert!(field.pedestals.is_empty());
+    assert!(field.items.is_empty() && field.taken.is_none());
+}
+
+#[test]
+fn a_ship_arriving_on_the_beacon_does_not_leave() {
+    let mut field = salvage(3);
+    (field.ship.x, field.ship.y) = EXIT;
+    run(&mut field, NOTHING, 10);
+    assert_eq!(field.leg, Leg::Salvage, "not on arrival");
+}
+
+#[test]
+fn an_escaped_boss_pod_times_out_too() {
+    let mut field = boss_after(Node::Normal, 2, BOSS_TIMEOUT);
+    for _ in 0..1_000 {
+        if field.leg == Leg::Salvage {
+            break;
+        }
+        field.step(NOTHING);
+    }
+    assert_eq!(field.leg, Leg::Salvage);
+    assert_eq!(field.pedestals.len(), 1);
+    settle(&mut field);
+    run(&mut field, NOTHING, SALVAGE_STEPS);
+    assert_eq!(field.leg, Leg::Route(0));
+    assert!(field.items.is_empty());
+}
+
+#[test]
 fn a_fallen_boss_leaves_two_pods_and_taking_one_takes_both() {
     let mut field = salvage(3);
     assert_eq!(field.leg, Leg::Salvage);

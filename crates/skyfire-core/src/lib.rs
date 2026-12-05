@@ -1404,7 +1404,7 @@ pub enum Leg {
     Warning(u32),
     Boss,
     /// The boss fell and left item pods: the stage goes on once one is
-    /// taken.
+    /// taken, by the exit beacon, or `SALVAGE_STEPS` after the pods rest.
     Salvage,
     /// Picking the next sector on the route, with the steps shown.
     Route(u32),
@@ -1622,8 +1622,10 @@ pub struct Field {
     /// that sector starts, so the danger moves with the jump, not the
     /// pick.
     pub next_node: Option<Node>,
-    /// The dock's exit beacon takes the ship (it has been away from it).
+    /// The exit beacon takes the ship (it has been away from it).
     exit_armed: bool,
+    /// Steps the salvage's pods have been at rest.
+    salvage_rest: u32,
     pub stats: Stats,
     /// The active held, and its charge (full at its [`Slot::Active`]).
     pub active: Option<Item>,
@@ -1752,6 +1754,7 @@ impl Field {
             node: Node::Normal,
             next_node: None,
             exit_armed: false,
+            salvage_rest: 0,
             stats: Stats::default(),
             active: None,
             charge: 0,
@@ -1869,7 +1872,23 @@ impl Field {
     /// Steps left before a salvage left alone ends, once all its pods are
     /// at rest; `None` before that and out of a salvage.
     pub fn salvage_left(&self) -> Option<u32> {
-        None
+        (self.leg == Leg::Salvage && self.salvage_resting())
+            .then(|| SALVAGE_STEPS.saturating_sub(self.salvage_rest))
+    }
+
+    /// Whether the salvage's own pods have all come to rest.
+    fn salvage_resting(&self) -> bool {
+        self.pedestals
+            .iter()
+            .filter(|p| p.set == self.closing_set)
+            .all(Pedestal::stopped)
+    }
+
+    /// The boss left pods: the salvage starts, its beacon unarmed.
+    fn open_salvage(&mut self) {
+        self.leg = Leg::Salvage;
+        self.salvage_rest = 0;
+        self.exit_armed = false;
     }
 
     /// Whether the exit beacon is out: in a dock or a salvage.
@@ -2296,7 +2315,15 @@ impl Field {
             }
             Leg::Warning(steps) if steps > 1 => self.leg = Leg::Warning(steps - 1),
             Leg::Warning(_) => self.start_boss(),
-            Leg::Boss | Leg::Salvage => {}
+            Leg::Boss => {}
+            Leg::Salvage => {
+                if self.salvage_resting() {
+                    self.salvage_rest += 1;
+                    if self.salvage_rest >= SALVAGE_STEPS {
+                        self.leave_stage();
+                    }
+                }
+            }
             Leg::Route(steps) => {
                 let shown = steps.saturating_add(1);
                 self.leg = Leg::Route(shown);
@@ -3067,7 +3094,7 @@ impl Field {
         self.boss = None;
         self.tally = None;
         if self.offer_pods(1) {
-            self.leg = Leg::Salvage;
+            self.open_salvage();
         } else {
             self.leave_stage();
         }
@@ -3537,7 +3564,7 @@ impl Field {
         if self.is_final() {
             self.leg = Leg::Clear(CLEAR_STEPS);
         } else if self.offer_items() {
-            self.leg = Leg::Salvage;
+            self.open_salvage();
         } else {
             // Every item has been offered: a wider shot instead.
             self.drops.push(Drop {
@@ -3783,7 +3810,7 @@ impl Field {
         for pod in &mut self.pedestals {
             pod.armed |= distance((pod.x, pod.y), ship) > items::PEDESTAL_ARM;
         }
-        if let Leg::Dock(_) = self.leg {
+        if self.exit_open() {
             let away = distance(ship, EXIT);
             if away > EXIT_REACH + EXIT_ARM {
                 self.exit_armed = true;
