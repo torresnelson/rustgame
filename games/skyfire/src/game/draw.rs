@@ -1254,15 +1254,19 @@ impl Game {
     }
 
     /// An item pod: the cradle lit in its quality's colour, the item's
-    /// icon bobbing in it, and a hint once the pods have come to rest.
+    /// icon bobbing in it, and a hint once the pods have come to rest;
+    /// in the last seconds of a salvage or dock the pods blink.
     fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
-        let colors = palette::pod(pod.item.info().quality);
-        Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
-        let bob = ((self.steps / 16) % 2) as i32;
-        draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
         let field = &self.field;
+        let ending = self.countdown().is_some_and(|left| left <= COUNTDOWN_STEPS);
+        if !ending || (self.steps / 6).is_multiple_of(2) {
+            let colors = palette::pod(pod.item.info().quality);
+            Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
+            let bob = ((self.steps / 16) % 2) as i32;
+            draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
+        }
         if pod.price > 0 {
             let color = if field.scrap >= pod.price {
                 GOLD
@@ -1272,24 +1276,42 @@ impl Game {
             let price = pod.price.to_string();
             outlined(canvas, &price, (x, y + 16), color, master::BLACK, 2, area);
         }
+        if pod != &field.pedestals[0] {
+            return;
+        }
+        if let Some(text) = self.pod_hint()
+            && (ending || (self.steps / 20) % 3 != 2)
+        {
+            let middle = area.x + area.w / 2;
+            let below = area.y + PEDESTAL_Y as i32 + 20;
+            outlined(canvas, &text, (middle, below), GOLD, master::BLACK, 2, area);
+        }
+    }
+
+    /// The hint under resting pods that are free to take: `TAKE ONE`
+    /// (`TAKE IT` for one pod), with the seconds left in the last three.
+    pub fn pod_hint(&self) -> Option<String> {
+        let field = &self.field;
         let resting = field.pedestals.iter().all(Pedestal::stopped);
         let choose = match field.leg {
             Leg::Salvage => true,
             Leg::Dock(_) => field.node != Node::Shop,
             _ => false,
         };
-        if choose && resting && pod == &field.pedestals[0] {
-            let text = if field.pedestals.len() == 1 {
-                "TAKE IT"
-            } else {
-                "TAKE ONE"
-            };
-            if (self.steps / 20) % 3 != 2 {
-                let middle = area.x + area.w / 2;
-                let below = area.y + PEDESTAL_Y as i32 + 20;
-                outlined(canvas, text, (middle, below), GOLD, master::BLACK, 2, area);
-            }
+        if !choose || !resting || field.pedestals.is_empty() {
+            return None;
         }
+        let text = if field.pedestals.len() == 1 {
+            "TAKE IT"
+        } else {
+            "TAKE ONE"
+        };
+        Some(match self.countdown() {
+            Some(left) if left <= COUNTDOWN_STEPS => {
+                format!("{text} {}", left.div_ceil(60))
+            }
+            _ => text.to_string(),
+        })
     }
 
     /// The chain's gauge as a thin bar along the field's bottom rows,
@@ -1883,9 +1905,10 @@ impl Game {
         }
     }
 
-    /// A dock's exit beacon, blinking, with LEAVE over it.
+    /// The exit beacon of a dock or a salvage, blinking, with LEAVE over
+    /// it.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
-        if !matches!(self.field.leg, Leg::Dock(_)) {
+        if !self.field.exit_open() {
             return;
         }
         let area = layout.field_rect();

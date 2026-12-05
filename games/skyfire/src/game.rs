@@ -75,6 +75,10 @@ pub const MUSIC_VOLUMES: [f32; MUSIC_LEVELS as usize] = [0.0, 0.25, 0.5, 1.0];
 pub const MUSIC_NOTE_STEPS: u64 = 90;
 /// The MUSIC chip in the pause box (width, height): a thumb's target.
 pub const MUSIC_CHIP: (i32, i32) = (120, 40);
+/// A salvage or dock counts down its last this many steps (3 s): a
+/// `countdown` blip each second, the time on the pods' hint, the pods
+/// blinking.
+pub const COUNTDOWN_STEPS: u32 = 180;
 /// Banners ("SECTOR 2", "WARNING") show this many steps.
 pub const BANNER_STEPS: u64 = 120;
 /// The game over screen ignores taps this many steps: half a second (a
@@ -827,6 +831,13 @@ impl Game {
             self.sounds.push("tally");
         }
         self.gather_facts(event);
+        if let Some(left) = self.countdown()
+            && left > 0
+            && left <= COUNTDOWN_STEPS
+            && left.is_multiple_of(60)
+        {
+            self.sounds.push("countdown");
+        }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
         self.juice(&sounds);
@@ -1096,6 +1107,15 @@ impl Game {
         (self.best, self.best_splits) = self.records[0].clone();
         self.heat = 0;
         self.pick_heat(self.progress.pick);
+    }
+
+    /// Steps left before a salvage (once its pods rest) or a dock
+    /// closes, if one is open.
+    pub fn countdown(&self) -> Option<u32> {
+        match self.field.leg {
+            Leg::Dock(left) => Some(left),
+            _ => self.field.salvage_left(),
+        }
     }
 
     /// Steps since the last tally came, while it shows (not once the

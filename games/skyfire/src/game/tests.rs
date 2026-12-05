@@ -1322,7 +1322,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     assert_eq!(sound_name(Sound::Victory), None);
     for name in played
         .iter()
-        .chain(&["start", "pause", "resume", "tally", "medal"])
+        .chain(&["start", "pause", "resume", "tally", "medal", "countdown"])
     {
         assert!(names.contains(name), "no sound called {name}");
     }
@@ -4764,4 +4764,75 @@ fn a_dart_over_a_hull_is_keylined() {
         }
         assert!(keyed > 20, "{keyed}");
     }
+}
+
+/// A game in a salvage after a boss, its pods at rest.
+fn salvaging() -> Game {
+    let mut game = cleared();
+    for _ in 0..2_000 {
+        if game.field.salvage_left().is_some() {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert!(game.field.salvage_left().is_some(), "{:?}", game.field.leg);
+    game.take_sounds();
+    game
+}
+
+#[test]
+fn a_salvage_shows_the_leave_beacon() {
+    for layout in [landscape(), portrait()] {
+        let game = salvaging();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        assert!(
+            log.said.iter().any(|l| l.text == "LEAVE"),
+            "{:?}",
+            layout.size
+        );
+        // Where the beacon blinks.
+        let (x, y) = layout.to_canvas(skyfire_core::EXIT);
+        let near: Vec<Rgb> = (x - 8..x + 8)
+            .flat_map(|cx| (y - 8..y + 8).map(move |cy| (cx, cy)))
+            .filter_map(|(cx, cy)| canvas.get(cx, cy))
+            .collect();
+        assert!(near.iter().any(|c| palette::BEACON.contains(c)));
+    }
+}
+
+#[test]
+fn a_salvage_counts_down_its_last_three_seconds() {
+    let mut game = salvaging();
+    let mut blips = Vec::new();
+    let mut shown = Vec::new();
+    while let Some(left) = game.field.salvage_left() {
+        if left == 150 || left == 300 {
+            shown.extend(game.pod_hint());
+        }
+        game.step(NOTHING);
+        if game.take_sounds().contains(&"countdown") {
+            blips.push(game.field.salvage_left().unwrap_or(0));
+        }
+    }
+    // A blip at 3, 2 and 1 seconds left, and the time on the hint.
+    assert_eq!(blips, [180, 120, 60]);
+    assert_eq!(shown, ["TAKE ONE", "TAKE ONE 3"]);
+    // Then the run goes on with no item.
+    assert!(!matches!(game.field.leg, Leg::Salvage));
+}
+
+#[test]
+fn a_dock_counts_down_too() {
+    let mut game = docked(Node::Repair);
+    let mut blips = 0;
+    while matches!(game.field.leg, Leg::Dock(_)) {
+        game.step(NOTHING);
+        blips += game
+            .take_sounds()
+            .iter()
+            .filter(|&&s| s == "countdown")
+            .count();
+    }
+    assert_eq!(blips, 3);
 }
