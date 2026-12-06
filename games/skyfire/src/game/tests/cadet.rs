@@ -203,7 +203,8 @@ fn a_new_pilot_launches_shielded() {
     let mut game = new_pilot();
     start(&mut game, false);
     assert!(game.field.ship.shield, "the first NORMAL ship");
-    // One hit takes it, as any shield; the next ship has none.
+    // One hit takes it, as any shield; in sector 1 the next ship comes
+    // shielded too (round seven's rookie shields).
     game.banner = None;
     game.field.leg = Leg::Boss;
     game.field.lives = 3;
@@ -216,7 +217,7 @@ fn a_new_pilot_launches_shielded() {
     while !game.field.ship.in_play() {
         game.step(NOTHING);
     }
-    assert!(!game.field.ship.shield, "only the first ship");
+    assert!(game.field.ship.shield, "a rookie's next ship in sector 1");
     // Sector 2 keeps it for the next run.
     reach_and_end(&mut game, 2);
     assert_eq!(game.progress.normal, 2);
