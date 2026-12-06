@@ -240,13 +240,19 @@ https://torresnelson.github.io/rustgame/
   many enemy waves, every ship you fly shielded (the first hit breaks
   the shield, not the ship) and bosses at half their hit points;
   between waves, flying at or above the QUICK line holds the chain (its
-  gauge drains five times slower and shows mint); clearing the lap's
-  final ends the run with CADET CLEAR, and a clear with no ship lost
-  turns the mode chip to NORMAL (otherwise the tip asks for a lap with
-  no ship lost). CADET has its own best and earns no medals or heats.
-  Until one of your NORMAL runs reaches sector 3, a NORMAL run's first
-  ship launches shielded. A broken shield shatters (and in CADET says
-  SHIELD GONE). Every threat, pickup and your ship carry a black
+  gauge drains five times slower and shows mint, and the game says
+  CHAIN WAITS UP HIGH the first time); clearing the lap's final ends
+  the run with CADET CLEAR, and a clear losing at most one ship turns
+  the mode chip to NORMAL (otherwise the tip says NEXT: 1 LOSS MAX).
+  CADET has its own best and earns no medals or heats. Until one of
+  your NORMAL runs reaches sector 3, the title says ROOKIE SHIELD ON
+  and every ship you fly in sectors 1 and 2 comes shielded; the
+  chain's gauge never waits at NORMAL (the game says so once a rookie
+  run), and the run that first reaches sector 3 ends with ROOKIE DAYS
+  OVER. A broken shield shatters with a jolt, and SHIELD GONE shows
+  under the play while the ship blinks. A tap beside the mode chip
+  starts nothing but lights the call to play in gold. Every threat,
+  pickup and your ship carry a black
   keyline over the calm station decks, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
