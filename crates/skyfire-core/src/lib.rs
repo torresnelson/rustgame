@@ -97,10 +97,13 @@ pub const HP_UNIT: u32 = 10;
 pub const BOSS_ID: u32 = u32::MAX;
 /// Steps between volleys while fire is held (ten a second).
 pub const FIRE_COOLDOWN: u32 = 6;
-/// The spread level's cap; level `n` fires `1 + 2n` shots.
-pub const MAX_LEVEL: u32 = 3;
-/// Sideways speed between neighbouring shots of a spread.
-pub const SPREAD_DX: f32 = 0.9;
+/// The gun level's cap (round eight: 3 -> 1); level `n` of the FAN fires
+/// `1 + 2n` shots.
+pub const MAX_LEVEL: u32 = 1;
+/// Sideways speed between neighbouring shots of the FAN (0.9 -> 0.6):
+/// its outer shots fly about 4.3 degrees off centre, about 42 px apart
+/// 280 px up.
+pub const SPREAD_DX: f32 = 0.6;
 /// Plating: each hit on a plated heavy ([`Kind::plated`]) does this many
 /// tenths less, at least 1 (a RAY bolt's hits are not plated).
 pub const PLATE: u32 = 5;
