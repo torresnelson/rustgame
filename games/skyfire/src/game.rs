@@ -347,6 +347,11 @@ pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
 /// down to a 308 CSS px tall view (48.6 at 844 x 340).
 pub const CHIP_SLOP: (i32, i32) = (4, 8);
 
+/// Round the mode chip's target, this far on every side (clipped to the
+/// field), a tap does nothing at all: a thumb that misses the chip taps
+/// again instead of starting a run. Beyond it any tap starts.
+pub const CHIP_MOAT: i32 = 12;
+
 /// The half of the mode chip tapped lights in this colour for this many
 /// steps, so the thumb sees which way it stepped.
 pub const CHIP_FLASH: Rgb = sandbox_ui::pixel::palette::NAVY;
@@ -755,6 +760,19 @@ impl Game {
     /// Where the mode chip takes taps now: the chip and its slop.
     pub fn heat_target_at(&self, layout: &Layout) -> Rect {
         chip_target(self.heat_chip_at(layout))
+    }
+
+    /// Where a tap near the mode chip does nothing now: `CHIP_MOAT`
+    /// round its target, on the field.
+    pub fn heat_moat_at(&self, layout: &Layout) -> Rect {
+        let target = self.heat_target_at(layout);
+        let m = CHIP_MOAT;
+        let field = layout.field_rect();
+        let left = (target.x - m).max(field.x);
+        let top = (target.y - m).max(field.y);
+        let right = (target.x + target.w + m).min(field.x + field.w);
+        let bottom = (target.y + target.h + m).min(field.y + field.h);
+        Rect::new(left, top, right - left, bottom - top)
     }
 
     /// The game over screen takes a new press now.
@@ -1386,6 +1404,8 @@ impl Game {
                     Some(SOUND) => self.toggle_sound(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
+                    // A near miss on the mode chip: nothing, tap again.
+                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {}
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),

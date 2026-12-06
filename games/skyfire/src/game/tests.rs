@@ -2981,6 +2981,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 }
 
 mod qa;
+mod screens;
 mod text;
 
 // Music cues.
@@ -5242,28 +5243,6 @@ fn a_tap_beside_the_mode_chip_does_not_start_a_run() {
                 assert_eq!(tapped, (mode.to_string(), true), "{over} {pos:?}");
             }
             assert_eq!(game.heat_target_at(&layout), chip_target(chip));
-        }
-    }
-}
-
-#[test]
-fn a_tap_just_outside_the_chip_slop_starts() {
-    for over in [false, true] {
-        for layout in [landscape(), portrait()] {
-            let game = chip_up(over);
-            let target = game.heat_target_at(&layout);
-            let (mx, my) = center(target);
-            for pos in [
-                (target.x - 1, my),
-                (target.x + target.w, my),
-                (mx, target.y - 1),
-                (mx, target.y + target.h),
-            ] {
-                let mut game = chip_up(over);
-                press(&mut game, &layout, FINGER, pos);
-                assert_eq!(game.phase, Phase::Playing, "{over} {pos:?}");
-                assert_eq!(game.field.heat, 0, "NORMAL, as picked");
-            }
         }
     }
 }
