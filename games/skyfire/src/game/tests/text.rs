@@ -119,6 +119,10 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     medals.steps -= medals.steps % 30;
     add("over-medals", medals);
     add("over", over);
+    // Round eight's: the guns, the plate, the pause's gun, NEW RULES.
+    for (name, game) in super::round8::screens() {
+        add(name, game);
+    }
     all
 }
 

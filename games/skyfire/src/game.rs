@@ -24,7 +24,7 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
+    BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
     PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
     WIDTH as FIELD_W,
 };
@@ -48,7 +48,7 @@ pub use medals::{MEDALS, Medal, RunFacts};
 
 #[cfg(test)]
 use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
-pub use progress::{PROGRESS_KEY, Progress};
+pub use progress::{PROGRESS_KEY, Progress, RULES};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
@@ -61,6 +61,41 @@ const HINT_DOCK: u8 = 2;
 const HINT_SHOP: u8 = 4;
 const HINT_HOLD: u8 = 8;
 const HINT_NO_HOLD: u8 = 16;
+/// Round eight's hints, once a run whatever the pilot's runs: the first
+/// gun swap's flavour, and the RAY's answer to the first plated hit.
+const HINT_SWAP: u8 = 32;
+const HINT_PLATE: u8 = 64;
+
+/// What a plated hit says, the first time in a run a shot that is not
+/// a RAY's is plated: how to answer the plate.
+pub const RAY_HINT: &str = "RAY CUTS ARMOUR";
+/// A gun swap calls out its family's name over the ship this many steps.
+pub const SWAP_STEPS: u64 = 30;
+/// A pod that pays points instead (a gun pod of the held family at the
+/// cap, or a shield or bomb with no room) shows `+500` this many steps.
+pub const BONUS_STEPS: u64 = 30;
+
+/// A plated hit throws sparks for this many steps (instead of the hit
+/// flash): `SPARK_COUNT` grey and white 2 x 2 sparks from the hit.
+pub const SPARK_STEPS: u64 = 6;
+pub const SPARK_COUNT: usize = 3;
+
+/// A plated hit: where (field px) and the step it came, for its sparks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spark {
+    pub x: f32,
+    pub y: f32,
+    pub step: u64,
+}
+
+/// What a family is for, said once a run on the first swap's banner.
+pub fn flavour(family: Family) -> &'static str {
+    match family {
+        Family::Fan => "WIDE BUT LIGHT",
+        Family::Ray => "PIERCES ARMOUR",
+        Family::Hound => "HOMES ON SMALL",
+    }
+}
 
 /// The chain hints (round seven, decision 2 A): CADET's gauge waits in
 /// a lull up high, NORMAL's never does. Both come in a lull, with
@@ -68,15 +103,21 @@ const HINT_NO_HOLD: u8 = 16;
 pub const CHAIN_WAITS_HINT: &str = "CHAIN WAITS UP HIGH";
 pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
-/// Where the best score is saved.
-pub const STORAGE_KEY: &str = "skyfire.best";
+/// Where the best score is saved. Round eight's rules score lower, so
+/// its bests start afresh under `.r8` keys (round eight, decision 5); the
+/// keys before it (`skyfire.best` and the rest) stay in storage
+/// untouched, for a revert to find.
+pub const STORAGE_KEY: &str = "skyfire.best.r8";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits";
+pub const SPLITS_KEY: &str = "skyfire.splits.r8";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r8";
+/// The title's tagline once for a pilot who flew before round eight:
+/// the guns and the bests are new.
+pub const NEW_RULES_LINE: &str = "NEW RULES";
 /// CADET's record sits after the heats' in [`Game`]'s table.
 const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
@@ -203,6 +244,9 @@ pub enum Key {
 pub fn sound_name(sound: Sound) -> Option<&'static str> {
     Some(match sound {
         Sound::Shot => "shot",
+        Sound::Ray => "ray",
+        Sound::Hound => "hound",
+        Sound::Clink => "clink",
         Sound::Hit => "hit",
         Sound::Explosion => "explosion",
         Sound::EliteDown => "elitedown",
@@ -674,6 +718,15 @@ pub struct Game {
     pub callout: Option<Callout>,
     /// The last shield break, for its shatter (and `SHIELD GONE`).
     pub shatter: Option<Shatter>,
+    /// The gun's family as last seen: a change is a swap.
+    held: Family,
+    /// The last gun swap: the new family and the step, for its callout.
+    pub swap: Option<(Family, u64)>,
+    /// The last pod that paid points instead: where the ship took it and
+    /// the step, for its `+500`.
+    pub bonus: Option<(f32, f32, u64)>,
+    /// Plated hits still throwing sparks.
+    pub sparks: Vec<Spark>,
     /// What the pilot has done over all runs.
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
@@ -757,6 +810,10 @@ impl Game {
             sky: SkyChange::default(),
             callout: None,
             shatter: None,
+            held: Family::Fan,
+            swap: None,
+            bonus: None,
+            sparks: Vec::new(),
             tally: None,
             tempo: None,
             stage_asked: None,
@@ -1009,6 +1066,8 @@ impl Game {
             self.field.use_active();
         }
         let x = self.field.ship.x;
+        let ship = &self.field.ship;
+        let gear = (ship.level, ship.shield, self.field.bombs);
         let event = self.field.step(self.held(keys));
         let dx = self.field.ship.x - x;
         self.bank = if dx < -BANK_SPEED {
@@ -1056,6 +1115,7 @@ impl Game {
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
         self.juice(&sounds);
+        self.gun_news(gear, &sounds);
         // The game over jingle stands in for the last ship's crash.
         let sounds = sounds
             .into_iter()
@@ -1242,6 +1302,12 @@ impl Game {
         }
     }
 
+    /// A pilot who flew before this round's rules has not yet flown a
+    /// run under them: the title says `NEW RULES`.
+    pub fn new_rules(&self) -> bool {
+        self.progress.runs > 0 && self.progress.rules < RULES
+    }
+
     /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
     /// reached `LAUNCH_SHIELD_SECTOR`) comes with rookie shields.
     pub fn launch_shielded(&self) -> bool {
@@ -1424,6 +1490,34 @@ impl Game {
                     left: shake.1,
                 };
             }
+        }
+    }
+
+    /// What the gun did this step: a swap calls out (and, the first in a
+    /// run, says its family's flavour); a pod that changed nothing of
+    /// `gear` before the step (level, shield, bombs) and kept the family
+    /// paid points; plated hits throw sparks, and the first off any gun
+    /// but the RAY says the RAY is the answer, once a run.
+    fn gun_news(&mut self, gear: (u32, bool, u32), sounds: &[Sound]) {
+        let ship = self.field.ship;
+        let family = ship.family;
+        let swapped = family != self.held;
+        if swapped {
+            self.held = family;
+            self.swap = Some((family, self.steps));
+            self.hint_once(HINT_SWAP, flavour(family));
+        }
+        let now = (ship.level, ship.shield, self.field.bombs);
+        if sounds.contains(&Sound::PowerUp) && !swapped && now == gear {
+            self.bonus = Some((ship.x, ship.y, self.steps));
+        }
+        let step = self.steps;
+        self.sparks.retain(|s| step - s.step < SPARK_STEPS);
+        let hits = self.field.plate_sparks();
+        self.sparks
+            .extend(hits.iter().map(|&(x, y)| Spark { x, y, step }));
+        if family != Family::Ray && !hits.is_empty() {
+            self.hint_once(HINT_PLATE, RAY_HINT);
         }
     }
 
@@ -1614,6 +1708,9 @@ impl Game {
                 self.danger_flash = 0;
                 self.callout = None;
                 self.shatter = None;
+                self.swap = None;
+                self.bonus = None;
+                self.sparks.clear();
                 self.tally = None;
                 self.next_banners.clear();
                 self.begin();
@@ -1627,9 +1724,11 @@ impl Game {
     fn begin(&mut self) {
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
+        self.progress.rules = RULES;
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
+        self.held = self.field.ship.family;
         self.rookie_run = self.launch_shielded();
         if self.rookie_run {
             self.field.launch_shield();

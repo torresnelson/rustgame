@@ -191,8 +191,18 @@ https://torresnelson.github.io/rustgame/
   by below (an outpost, a refinery, a fortress), and shoot down drones
   in lines and V shapes, sweeping discs, hovering gunships, hull guns,
   mine layers and hunter drones; some waves are led by an armoured,
-  shielded or extra-gun elite. Gold enemies drop a wider spread shot
-  (one level lost with each ship), a shield or a bomb. Each sector ends
+  shielded or extra-gun elite. Gold enemies drop a lettered gun pod, a
+  shield or a bomb. You hold one of three guns, at level 0 or 1: the
+  FAN (F, gold: one shot, then three narrow ones), the RAY (R, blue:
+  long bolts that pierce and pass plating, two at level 1) or the HOUND
+  (H, silver: darts that home on small targets, two at level 1). A pod
+  of another gun swaps to it and keeps the level, one of yours raises
+  the level (500 points once full), and a lost ship keeps its gun but
+  loses a level; the first pod is always the FAN, and from sector 3
+  each sector offers all three. From sector 3 the heavies (gunships,
+  hull guns, mine layers, freighters) are plated: a silver rim along
+  their underside, and every hit but a RAY bolt's does half a hit less,
+  with a clink and sparks. Each sector ends
   with a boss (a core, a carrier or a lancer) that leaves item pods: a
   passive changes your gun for the run (damage, rate, piercing,
   shattering or seeking shots, wing guns, drones, and they combine), an
@@ -212,10 +222,11 @@ https://torresnelson.github.io/rustgame/
   bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
   (QUICK) when it leads its group and your ship flies above the dashed
   QUICK line across the field (it lights up, and your flame turns gold;
-  below it the gauge burns red). The DANGER meter
+  below it the gauge burns red). A HOUND dart's kill is never QUICK:
+  it found its own mark. The DANGER meter
   (0 to 10, and past it from lap 2: one level more a lap, in magenta,
   up to 16 on lap 7) rises with each sector, with time in combat and with your
-  gear (each item past a full spread gun adds 3/4 of a level, at most
+  gear (each item past a full gun adds 3/4 of a level, at most
   2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
   under the short fuse), eases for a moment after a
   lost ship, and a boss nearly down rages one level harder; the sky
@@ -244,7 +255,10 @@ https://torresnelson.github.io/rustgame/
   CHAIN WAITS UP HIGH the first time); clearing the lap's final ends
   the run with CADET CLEAR, and a clear losing at most one ship turns
   the mode chip to NORMAL (otherwise the tip says NEXT: 1 LOSS MAX).
-  CADET has its own best and earns no medals or heats. Until one of
+  CADET flies the three guns too, with no plating and two more items
+  free of danger. CADET has its own best and earns no medals or heats.
+  Round eight's guns score lower, so its bests are kept apart from the
+  older ones (the title says NEW RULES once). Until one of
   your NORMAL runs reaches sector 3, the title says ROOKIE SHIELD ON
   and every ship you fly in sectors 1 and 2 comes shielded; the
   chain's gauge never waits at NORMAL (the game says so once a rookie
@@ -276,7 +290,8 @@ https://torresnelson.github.io/rustgame/
   `plans/claude/skyfire-music-v3.md`); all art drawn in code in an NES-like palette (plans:
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
-  `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`).
+  `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`,
+  `plans/claude/skyfire-round8.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other

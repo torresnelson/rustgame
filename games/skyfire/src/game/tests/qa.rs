@@ -667,12 +667,20 @@ struct LapHeard {
     changes: u32,
     tempos: [u32; 6],
     losses: u32,
+    /// Of `changes`, those a lost ship brought: the fall its ease made,
+    /// and the rise back after it.
+    eased: u32,
 }
 
 impl LapHeard {
     /// Tempo changes per minute of waves.
     fn changes_per_minute(&self) -> f32 {
         self.changes as f32 * 3600.0 / self.wave_steps.max(1) as f32
+    }
+
+    /// Tempo changes per minute of waves that no lost ship brought.
+    fn unforced_per_minute(&self) -> f32 {
+        (self.changes - self.eased) as f32 * 3600.0 / self.wave_steps.max(1) as f32
     }
 
     /// The share of wave time heard at tempo step `step` (0 below it).
@@ -685,6 +693,7 @@ impl LapHeard {
         self.wave_steps += other.wave_steps;
         self.changes += other.changes;
         self.losses += other.losses;
+        self.eased += other.eased;
         for (a, b) in self.tempos.iter_mut().zip(other.tempos) {
             *a += b;
         }
@@ -740,13 +749,15 @@ impl Heard {
 /// The loop a session hears and how its tempo has gone: the loop (its
 /// song in a run sector), the step heard, playing steps in a row a
 /// lower step has been wanted, and the ship's power when the step was
-/// reached.
+/// reached; and whether a lost ship's ease made the last fall (the
+/// next rise is its way back).
 #[derive(Clone, Copy, Debug, Default)]
 struct Follow {
     id: Option<(Option<&'static str>, u32)>,
     heard: u8,
     lower_for: u64,
     power: u32,
+    eased: bool,
 }
 
 /// A session of `steps` steps with a hunter on keys (ships topped up
@@ -972,11 +983,14 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
                 heard: cue.tempo,
                 lower_for: 0,
                 power: game.field.power(),
+                eased: false,
             };
         } else if cue.tempo > follow.heard {
             assert_eq!(cue.tempo, want.tempo, "{}", at("a rise short of its step"));
             heard.rises += u32::from(waves);
             lap.changes += u32::from(waves);
+            lap.eased += u32::from(waves && follow.eased);
+            follow.eased = false;
             follow.heard = cue.tempo;
             follow.lower_for = 0;
             follow.power = game.field.power();
@@ -1000,6 +1014,8 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
             assert!(eased || geared_down, "{}", at("a fall with no loss"));
             heard.falls += u32::from(waves);
             lap.changes += u32::from(waves);
+            lap.eased += u32::from(waves && eased);
+            follow.eased = eased;
             follow.heard = cue.tempo;
             follow.lower_for = 0;
             follow.power = game.field.power();
@@ -1152,7 +1168,8 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // A bot run with ships topped up to lap 1 sector 6 and on: it asks
     // for every stage step 0 to 3 by sector 6 (15 of 24 seeds do; the
     // rest reach step 3 in sector 8), and lap 1's tempo changes at most
-    // 4 times a minute of waves (bot sessions: 0.05 to 0.93). Later
+    // 4 times a minute of waves beside a lost ship's (bot sessions
+    // before round eight: 0.05 to 0.93 in all). Later
     // laps move by the sector arc and lost ships: `qa_music_laps`.
     // (Round seven's freeze on a shield break moved the bot's runs:
     // seed 23 no longer asks for step 3 in lap 1; 15 of seeds 1 to 30
@@ -1160,14 +1177,24 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     let heard = music_session(1, 20_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     assert_eq!(heard.lap_one_steps, 0b1111, "{heard:?}");
+    // Round eight's harsher rules: a bot with its ships topped up loses
+    // far more of them in lap 1 (seed 2: 13 in 4 minutes of waves), and
+    // each lost ship's ease is a fall and a rise back, by design. So the
+    // rule holds for the changes no lost ship brought; seeds 2 to 20
+    // with ships kept hear 2.2 to 5.7 changes a minute in all, 0.1 to
+    // 1.6 without.
     for (seed, steps, keep) in [(23, 12_000, true), (1, 12_000, false), (2, 40_000, true)] {
         let heard = music_session(seed, steps, keep);
         assert!(heard.wave_steps >= 3_600, "seed {seed}: {heard:?}");
-        let lap_one = heard.by_lap[0].changes_per_minute();
+        let lap_one = heard.by_lap[0].unforced_per_minute();
         assert!(
             lap_one <= 4.0,
             "seed {seed}: {lap_one:.2} a minute {heard:?}"
         );
+        if !keep {
+            let all = heard.by_lap[0].changes_per_minute();
+            assert!(all <= 4.0, "seed {seed}: {all:.2} a minute {heard:?}");
+        }
         // Steps 0 to 2 come in every lap 1 that gets past its sector 5.
         if heard.furthest > 5 {
             assert_eq!(heard.lap_one_steps & 0b0111, 0b0111, "seed {seed}");
@@ -1708,6 +1735,9 @@ fn clocked_session(seed: u64, steps: u32, lap: u32, pace: Option<f64>) -> Clocke
             clocked.rises += u32::from(to > from);
             clocked.to_step[usize::from(to)] += 1;
             clocked.past_line = clocked.past_line.max(past);
+            // The wait ends at the switch: the frame's samples played
+            // past it (on the new step) were heard, not waited.
+            let waited = waited - past;
             clocked.waits += 1;
             clocked.wait_seconds += waited / rate;
             clocked.longest_wait_bars = clocked.longest_wait_bars.max(waited / old);

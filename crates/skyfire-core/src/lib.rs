@@ -4,6 +4,11 @@
 //! the enemy waves each stage's script sends in (generated from the seed;
 //! see [`stages`]), picking up the items marked enemies drop, and meeting
 //! a boss at the end of every stage.
+//! The ship's gun is one of three families ([`Family`]: the FAN, the
+//! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
+//! fixed letter, and one of another family swaps the gun. From sector
+//! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
+//! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
 //! extra gun) that always drops a pickup or scrap. Bosses come in kinds
 //! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
@@ -23,7 +28,7 @@
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
-//! x2, x3 and x5; quick kills score triple. A danger level (0 to
+//! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -97,10 +102,62 @@ pub const HP_UNIT: u32 = 10;
 pub const BOSS_ID: u32 = u32::MAX;
 /// Steps between volleys while fire is held (ten a second).
 pub const FIRE_COOLDOWN: u32 = 6;
-/// The spread level's cap; level `n` fires `1 + 2n` shots.
-pub const MAX_LEVEL: u32 = 3;
-/// Sideways speed between neighbouring shots of a spread.
-pub const SPREAD_DX: f32 = 0.9;
+/// The gun level's cap (round eight: 3 -> 1); level `n` of the FAN fires
+/// `1 + 2n` shots.
+pub const MAX_LEVEL: u32 = 1;
+/// Sideways speed between neighbouring shots of the FAN (0.9 -> 0.6):
+/// its outer shots fly about 4.3 degrees off centre, about 42 px apart
+/// 280 px up.
+pub const SPREAD_DX: f32 = 0.6;
+/// The FAN's shots leave the nose this far apart.
+pub const FAN_GAP: f32 = 3.0;
+/// The RAY: each bolt does this many tenths of the gun's damage (x1.8;
+/// probed at 16, 18 and 20, 18 lands it at 0.88 to 1.00 of the FAN) ...
+pub const RAY_DAMAGE: u32 = 18;
+/// ... passes through this many more enemies than the items let it ...
+pub const RAY_PIERCE: u32 = 3;
+/// ... and at level 1 fires two bolts this far apart, straight up (8 px
+/// left it at 12 of 100 greedy wins).
+pub const RAY_GAP: f32 = 12.0;
+/// Its bolts fly this many times the gun's speed (at most
+/// `items::SHOT_SPEED_MAX`) and are this many times as long.
+pub const RAY_SPEED: f32 = 1.4;
+pub const RAY_LENGTH: f32 = 1.75;
+/// The HOUND: level 1's two darts each do this many tenths of the gun's
+/// damage (x0.6) ...
+pub const HOUND_DAMAGE: u32 = 6;
+/// ... and level 0's lone dart this many (x1.0), so it downs the
+/// toughest short-fuse boss as the plain gun does.
+pub const HOUND_LONE_DAMAGE: u32 = 10;
+/// Level 1's darts turn at least this far a step (radians) towards the
+/// nearest target within `HOMING_RANGE` (0.08 gave the hanging-back
+/// pilot 1.50 times the FAN's score; 0.06 gives 1.36) ...
+pub const HOUND_HOMING: f32 = 0.06;
+/// ... and the lone dart only this far: a full-damage dart that homes
+/// hard outclasses the FAN after every lost ship (probed on the real
+/// rules, a HOUND held from its first pod, 200 seeds, against the
+/// FAN's 45 greedy, 53 safe and 48 aiming wins: 0.06 gave 45, 81 and
+/// 62; 0.03 gave 52, 73 and 62; 0.01 gives 42, 61 and 53; 0 gave 34,
+/// 55 and 43). It also keeps the lone dart on a short-fuse carrier
+/// rather than on its launches.
+pub const HOUND_LONE_HOMING: f32 = 0.01;
+/// ... leave this far apart at the nose, at this sideways speed ...
+pub const HOUND_GAP: f32 = 10.0;
+pub const HOUND_SPREAD: f32 = 0.7;
+/// ... and fly this many times the gun's speed.
+pub const HOUND_SPEED: f32 = 0.75;
+/// Plating: each hit on a plated heavy ([`Kind::plated`]) does this many
+/// tenths less, at least 1 (a RAY bolt's hits are not plated).
+pub const PLATE: u32 = 5;
+/// Salts the shuffle of the gun pods' letters from sector 3
+/// ([`stages::PLAN_SALT`] too), apart from the plan's own draws.
+pub const GUN_SALT: u64 = 0x6A9E_F00D_F4A1_1E5D;
+/// Heavies are plated from this run sector on, at full pace (CADET has
+/// no plating): sectors 1 and 2 teach the guns first.
+pub const PLATE_FROM: u32 = 3;
+/// Plating clinks at most once in this many steps (the FAN can plate-hit
+/// 30 times a second).
+pub const CLINK_GAP: u32 = 4;
 
 /// Enemy bullets are circles this big.
 pub const BULLET_R: f32 = 2.0;
@@ -157,20 +214,23 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
-/// Gear draws danger: the ship's power ([`Field::power`]: spread level,
-/// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
+/// Gear draws danger: the ship's power ([`Field::power`]: gun level,
+/// passives held, one for an active) past the free power
+/// ([`Field::gear_free`]: `GEAR_FREE` at full pace) adds `GEAR_STEP`
 /// levels each to the live danger, at most `GEAR_MAX_BY_LAP` (lap 1,
 /// then lap 2 and later: a geared ship reaches the top in lap 2's
-/// first sector). A full spread
-/// gun, or a spread of two and one item, costs nothing; each item more
-/// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
-/// of 2: this pair keeps a hunting pilot under the most pressure in
-/// mid-lap). The meter shows it, so it is no hidden rank.
-pub const GEAR_FREE: u32 = 3;
+/// first sector). A level 1 gun costs nothing; each item is three
+/// quarters of a level (round eight: `GEAR_FREE` 3 -> 1, the harshest
+/// option, with the gun capped at level 1). The meter shows it, so it
+/// is no hidden rank.
+pub const GEAR_FREE: u32 = 1;
+/// CADET's free power: a level 1 gun and two items cost nothing
+/// (decision 1, C2: the training lap keeps round seven's gear).
+pub const CADET_GEAR_FREE: u32 = 3;
 pub const GEAR_STEP: f32 = 0.75;
 pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// A boss of a strong ship has this many tenths more hit points per
-/// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
+/// power past the free power, counting at most `GEAR_HP_OVER_MAX` of them
 /// (half again at most). The hardest boss so made (240 hits times 1.5)
 /// falls to the plain gun (10 hits a second) in 36 s, under
 /// `BOSS_TIMEOUT`.
@@ -602,8 +662,9 @@ pub const CHAIN_TALLY_POINTS: u32 = 100;
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
 /// spawn), while the ship flies at or above `QUICK_LINE`, is worth
-/// `QUICK_MUL` times as much. Only a group's leader can be quick (not
-/// the ones that follow it in single file, see [`Enemy::follower`]):
+/// `QUICK_MUL` times as much, unless a HOUND dart made it (it finds
+/// its own mark). Only a group's leader can be quick (not the ones
+/// that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
 /// in a column's path. Three times (was two): the timid pilot earns no
 /// quick kills, so it is pure pay for flying high (probed: risk pays
@@ -806,11 +867,101 @@ fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
+/// The gun the ship holds: one of three families, each at a level from
+/// 0 to `MAX_LEVEL`. A gun pod of another family swaps the gun and keeps
+/// the level; a lost ship keeps its family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// The fan: straight shots fanned out, the gun a run starts with.
+    Fan,
+    /// The ray: long fast bolts straight up that pierce and pass plating.
+    Ray,
+    /// The hound: slower darts that turn towards the nearest target.
+    Hound,
+}
+
+impl Family {
+    pub const ALL: [Family; 3] = [Family::Fan, Family::Ray, Family::Hound];
+
+    /// The pod letter: 'F', 'R', 'H'.
+    pub fn letter(self) -> char {
+        match self {
+            Family::Fan => 'F',
+            Family::Ray => 'R',
+            Family::Hound => 'H',
+        }
+    }
+
+    /// The name shown in the callout and the pause: "FAN", "RAY", "HOUND".
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Fan => "FAN",
+            Family::Ray => "RAY",
+            Family::Hound => "HOUND",
+        }
+    }
+
+    /// The gun this family makes at `level` from the items' `stats`: its
+    /// factors apply after the items' sums and clamps.
+    pub fn gun(self, stats: &Stats, level: u32) -> Stats {
+        let mut gun = *stats;
+        match self {
+            Family::Fan => {}
+            Family::Ray => {
+                gun.damage = stats.damage * RAY_DAMAGE / 10;
+                gun.mods.pierce += RAY_PIERCE;
+                gun.mods.keen = true;
+                gun.shot_speed = (stats.shot_speed * RAY_SPEED).min(items::SHOT_SPEED_MAX);
+                gun.shot_h = (stats.shot_h * RAY_LENGTH).min(items::SHOT_H_MAX);
+            }
+            Family::Hound => {
+                let (share, homing) = if level == 0 {
+                    (HOUND_LONE_DAMAGE, HOUND_LONE_HOMING)
+                } else {
+                    (HOUND_DAMAGE, HOUND_HOMING)
+                };
+                gun.damage = (stats.damage * share / 10).max(1);
+                gun.mods.homing = stats.mods.homing.max(homing).min(items::HOMING_MAX);
+                gun.shot_speed = (stats.shot_speed * HOUND_SPEED).max(items::SHOT_SPEED_MIN);
+            }
+        }
+        gun
+    }
+
+    /// The volley at `level`: each shot's offset from the ship's x at
+    /// the nose and its sideways speed.
+    pub fn volley(self, level: u32) -> Vec<(f32, f32)> {
+        match (self, level) {
+            (Family::Fan, _) => {
+                let n = level as i32;
+                (-n..=n)
+                    .map(|k| (k as f32 * FAN_GAP, k as f32 * SPREAD_DX))
+                    .collect()
+            }
+            (_, 0) => vec![(0.0, 0.0)],
+            (Family::Ray, _) => vec![(-RAY_GAP / 2.0, 0.0), (RAY_GAP / 2.0, 0.0)],
+            (Family::Hound, _) => vec![
+                (-HOUND_GAP / 2.0, -HOUND_SPREAD),
+                (HOUND_GAP / 2.0, HOUND_SPREAD),
+            ],
+        }
+    }
+
+    /// What its volley sounds like.
+    pub fn sound(self) -> Sound {
+        match self {
+            Family::Fan => Sound::Shot,
+            Family::Ray => Sound::Ray,
+            Family::Hound => Sound::Hound,
+        }
+    }
+}
+
 /// What a marked enemy drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pickup {
-    /// One more spread level, up to `MAX_LEVEL`.
-    Spread,
+    /// A gun pod of a family: one more level, up to `MAX_LEVEL`.
+    Gun(Family),
     /// Absorbs one hit.
     Shield,
     /// One more bomb, up to `MAX_BOMBS`.
@@ -878,6 +1029,15 @@ impl Kind {
     /// Ground targets cannot run into the ship.
     pub fn on_ground(self) -> bool {
         self == Kind::Turret
+    }
+
+    /// A heavy: plated from sector `PLATE_FROM` at full pace
+    /// ([`Field::is_plated`]).
+    pub fn plated(self) -> bool {
+        matches!(
+            self,
+            Kind::Gunship | Kind::Turret | Kind::Layer | Kind::Freighter
+        )
     }
 }
 
@@ -1072,7 +1232,7 @@ impl Enemy {
 pub struct Shot {
     pub x: f32,
     pub y: f32,
-    /// Its speed on each axis (spread shots fan out, seeking ones turn).
+    /// Its speed on each axis (a FAN's shots fan out, seeking ones turn).
     pub vx: f32,
     pub vy: f32,
     /// Its hit box.
@@ -1083,6 +1243,9 @@ pub struct Shot {
     pub mods: ShotMods,
     /// The enemy (or `BOSS_ID`) it last hit, which it passes through.
     pub last_hit: Option<u32>,
+    /// The gun family that fired it (`None` for wing, drone and
+    /// fragment shots).
+    pub from: Option<Family>,
 }
 
 impl Shot {
@@ -1099,6 +1262,7 @@ impl Shot {
             damage: stats.damage,
             mods: stats.mods,
             last_hit: None,
+            from: None,
         }
     }
 
@@ -1106,10 +1270,18 @@ impl Shot {
         FRect::centred((self.x, self.y), self.w, self.h)
     }
 
+    /// The gun family that fired it, for its look: `None` for wing,
+    /// drone and fragment shots.
+    pub fn family(&self) -> Option<Family> {
+        self.from
+    }
+
     /// The fragments it bursts into after hitting `hit`: half its size and
     /// damage, turned `SPLIT_ANGLE` either way, with its other behaviours
-    /// (a seeking shot throws seeking shards) but no further burst.
+    /// (a seeking shot throws seeking shards) but no further burst. A
+    /// RAY bolt's shards keep neither its pierce nor its plating pass.
     pub fn fragments(&self, hit: u32) -> Vec<Shot> {
+        let keen = self.mods.keen;
         let speed = self.vx.hypot(self.vy);
         let heading = self.vy.atan2(self.vx);
         (0..self.mods.split)
@@ -1124,9 +1296,12 @@ impl Shot {
                     damage: (self.damage / 2).max(1),
                     mods: ShotMods {
                         split: 0,
+                        pierce: if keen { 0 } else { self.mods.pierce },
+                        keen: false,
                         ..self.mods
                     },
                     last_hit: Some(hit),
+                    from: None,
                     ..*self
                 }
             })
@@ -1219,8 +1394,10 @@ impl Chain {
 pub struct Ship {
     pub x: f32,
     pub y: f32,
-    /// Spread level, 0 (one shot) to `MAX_LEVEL`.
+    /// The gun's level, 0 (one shot) to `MAX_LEVEL`.
     pub level: u32,
+    /// The gun's family ([`Family::Fan`] at a run's start).
+    pub family: Family,
     pub shield: bool,
     /// Steps it still blinks and cannot be hit.
     pub invulnerable: u32,
@@ -1435,7 +1612,14 @@ pub enum Leg {
 /// Things to hear, drained by [`Field::take_sounds`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
+    /// A volley of the FAN.
     Shot,
+    /// A volley of the RAY.
+    Ray,
+    /// A volley of the HOUND.
+    Hound,
+    /// Plating ate some of a hit's damage.
+    Clink,
     /// An enemy was hit but holds on.
     Hit,
     /// An enemy blew up.
@@ -1743,6 +1927,10 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// Plated hits this step, where they landed ([`Field::plate_sparks`]).
+    sparks: Vec<(f32, f32)>,
+    /// Steps before plating may clink again ([`CLINK_GAP`]).
+    clink_wait: u32,
     /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
     cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
@@ -1779,6 +1967,7 @@ impl Field {
                 x: SHIP_START.0,
                 y: SHIP_START.1,
                 level: 0,
+                family: Family::Fan,
                 shield: false,
                 invulnerable: 0,
                 respawn: 0,
@@ -1841,6 +2030,8 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            sparks: Vec::new(),
+            clink_wait: 0,
             cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
@@ -1856,6 +2047,18 @@ impl Field {
     /// outranks [`Event::StageClear`].
     pub fn cleared(&self) -> bool {
         self.cleared
+    }
+
+    /// The enemy is plated now: its kind ([`Kind::plated`]), at full
+    /// pace, and the run sector is at or past `PLATE_FROM`.
+    pub fn is_plated(&self, enemy: &Enemy) -> bool {
+        enemy.kind.plated() && self.pace == Pace::Full && self.run_sector() >= PLATE_FROM
+    }
+
+    /// Plated hits this step, as (x, y), for the sparks (cleared each
+    /// step).
+    pub fn plate_sparks(&self) -> &[(f32, f32)] {
+        &self.sparks
     }
 
     /// The sounds since the last call, oldest first.
@@ -1977,7 +2180,7 @@ impl Field {
         self.base_for(self.stage, self.node)
     }
 
-    /// The ship's power: its spread level, the passives it holds (not
+    /// The ship's power: its gun level, the passives it holds (not
     /// curses) and one for an active.
     pub fn power(&self) -> u32 {
         let passives = self
@@ -1988,12 +2191,23 @@ impl Field {
         self.ship.level + passives + u32::from(self.active.is_some())
     }
 
+    /// The power that costs no danger: `GEAR_FREE` at full pace,
+    /// `CADET_GEAR_FREE` in CADET.
+    pub fn gear_free(&self) -> u32 {
+        match self.pace {
+            Pace::Full => GEAR_FREE,
+            Pace::Cadet => CADET_GEAR_FREE,
+        }
+    }
+
     /// The levels the ship's power adds to the danger: `GEAR_STEP` a
-    /// power past `GEAR_FREE`, at most the lap's [`GEAR_MAX_BY_LAP`].
+    /// power past [`Field::gear_free`], at most the lap's
+    /// [`GEAR_MAX_BY_LAP`].
     pub fn gear(&self) -> f32 {
         let laps = self.lap.saturating_sub(1) as usize;
         let most = GEAR_MAX_BY_LAP[laps.min(GEAR_MAX_BY_LAP.len() - 1)];
-        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(most)
+        let over = self.power().saturating_sub(self.gear_free());
+        (GEAR_STEP * over as f32).min(most)
     }
 
     /// The danger before rounding: the base, the ramp of combat time and
@@ -2220,6 +2434,8 @@ impl Field {
         let from = self.sounds.len();
         // A fall between steps (a bomb, an active) counts for this one.
         self.cleared = self.queued == Event::StageClear;
+        self.sparks.clear();
+        self.clink_wait = self.clink_wait.saturating_sub(1);
         // Enemies in the air and bullets run at this rate (slow while
         // dilated, and in CADET); ground guns and the boss act on beats:
         // every step at full rate, every other one while dilated.
@@ -2489,7 +2705,7 @@ impl Field {
         } else {
             GEAR_HP_OVER_MAX
         };
-        let over = self.power().saturating_sub(GEAR_FREE).min(most);
+        let over = self.power().saturating_sub(self.gear_free()).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         if self.pace == Pace::Cadet {
             boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
@@ -2627,7 +2843,33 @@ impl Field {
                 (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
             }
         };
-        stages::generate_budget(d, &mut rng(), nest, self.lap, budget)
+        let mut cues = stages::generate_budget(d, &mut rng(), nest, self.lap, budget);
+        let guns = cues
+            .iter_mut()
+            .filter(|c| matches!(c.drop, Some(Pickup::Gun(_))));
+        for (cue, family) in guns.zip(self.gun_pods()) {
+            cue.drop = Some(Pickup::Gun(family));
+        }
+        cues
+    }
+
+    /// The letters of this sector's gun pods, in order, fixed from the
+    /// start: teach, test, twist. Run sector 1 has the FAN first (the
+    /// plain upgrade) and meets the RAY once; sector 2 meets the HOUND;
+    /// from sector 3 every family comes once, shuffled from the seed and
+    /// the sector alone ([`GUN_SALT`]).
+    fn gun_pods(&self) -> [Family; 3] {
+        use Family::{Fan, Hound, Ray};
+        match self.run_sector() {
+            1 => [Fan, Ray, Fan],
+            2 => [Fan, Hound, Ray],
+            sector => {
+                let mut all = Family::ALL;
+                let salt = u64::from(sector).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                Rng::with_seed(self.seed ^ stages::PLAN_SALT ^ GUN_SALT ^ salt).shuffle(&mut all);
+                all
+            }
+        }
     }
 
     /// Bring in a dock's pods: a free pair to choose from (treasure from
@@ -2836,30 +3078,34 @@ impl Field {
         )
     }
 
-    /// A volley when the gun is ready: `1 + 2 * level` shots fanned out,
-    /// then the wing shots straight up, at most `MAX_VOLLEY` in all, made
-    /// as the items say ([`Field::stats`]).
+    /// A volley when the gun is ready: the held family's shots at its
+    /// level ([`Family::volley`], made by [`Family::gun`] from the items'
+    /// [`Field::stats`]), then plain wing shots straight up, at most
+    /// `MAX_VOLLEY` in all.
     fn fire(&mut self, from: usize) {
         if self.cooldown > 0 || !self.ship.in_play() {
             return;
         }
         self.cooldown = self.stats.cooldown;
-        let level = self.ship.level as i32;
+        let (family, level) = (self.ship.family, self.ship.level);
+        let gun = family.gun(&self.stats, level);
+        let volley = family.volley(level);
         let nose = self.ship.y - SHIP_H / 2.0;
-        for k in -level..=level {
-            let at = (self.ship.x + k as f32 * 3.0, nose);
-            self.add_shot(Shot::fired(&self.stats, at, k as f32 * SPREAD_DX));
+        for &(dx, vx) in &volley {
+            let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
+            shot.from = Some(family);
+            self.add_shot(shot);
         }
         let wings = self
             .stats
             .wings
-            .min(items::MAX_VOLLEY.saturating_sub(1 + 2 * level as u32));
+            .min(items::MAX_VOLLEY.saturating_sub(volley.len() as u32));
         for i in 0..wings {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let x = self.ship.x + side * WING_DX * (i / 2 + 1) as f32;
             self.add_shot(Shot::fired(&self.stats, (x, nose + 4.0), 0.0));
         }
-        self.sound(Sound::Shot, from);
+        self.sound(family.sound(), from);
     }
 
     /// The escort drones fire with the gun, every `DRONE_COOLDOWN` steps.
@@ -3424,6 +3670,37 @@ impl Field {
 
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
+        self.damage_by(index, amount, from, None)
+    }
+
+    /// What `amount` leaves after plated enemy `index`'s plate: `PLATE`
+    /// less, at least 1. When the plate ate some, a spark at its bottom
+    /// edge (at `x`, or its middle) and a clink, at most one in
+    /// `CLINK_GAP` steps.
+    fn plate(&mut self, index: usize, amount: u32, x: Option<f32>, from: usize) -> u32 {
+        let eaten = PLATE.min(amount.saturating_sub(1));
+        if eaten > 0 {
+            let enemy = &self.enemies[index];
+            let rect = enemy.rect();
+            let x = x.unwrap_or(enemy.x).clamp(rect.x, rect.x + rect.w);
+            self.sparks.push((x, rect.y + rect.h));
+            if self.clink_wait == 0 {
+                self.clink_wait = CLINK_GAP;
+                self.sound(Sound::Clink, from);
+            }
+        }
+        amount - eaten
+    }
+
+    /// [`Field::damage`] by a shot `by` (it passes plating if keen; its
+    /// x places the sparks), or by anything else (`None`).
+    fn damage_by(&mut self, index: usize, amount: u32, from: usize, by: Option<&Shot>) -> bool {
+        let keen = by.is_some_and(|s| s.mods.keen);
+        let amount = if self.is_plated(&self.enemies[index]) && !keen {
+            self.plate(index, amount, by.map(|s| s.x), from)
+        } else {
+            amount
+        };
         let enemy = &mut self.enemies[index];
         let warded = amount.min(enemy.ward);
         enemy.ward -= warded;
@@ -3437,7 +3714,10 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        let quick = self.quick(&enemy);
+        // A HOUND dart finds its own mark, so its kills are never quick:
+        // quick pay is for meeting a wave by aim.
+        let homed = by.is_some_and(|s| s.family() == Some(Family::Hound));
+        let quick = self.quick(&enemy) && !homed;
         let points = if enemy.worthless {
             0
         } else {
@@ -3709,9 +3989,10 @@ impl Field {
         } else if self.offer_items() {
             self.open_salvage();
         } else {
-            // Every item has been offered: a wider shot instead.
+            // Every item has been offered: a gun pod of the held family
+            // instead.
             self.drops.push(Drop {
-                item: Pickup::Spread,
+                item: Pickup::Gun(self.ship.family),
                 x: boss.x,
                 y: boss.y,
             });
@@ -3878,7 +4159,7 @@ impl Field {
                 if shot.mods.burn {
                     self.enemies[j].burn = BURN_STEPS;
                 }
-                self.damage(j, shot.damage, from);
+                self.damage_by(j, shot.damage, from, Some(&shot));
                 if shot.mods.arc {
                     self.arc_from(&target, shot.damage, from);
                 }
@@ -3991,7 +4272,8 @@ impl Field {
         event
     }
 
-    /// Take an item.
+    /// Take a pickup: a gun pod, a shield, a bomb or scrap (one that
+    /// raises nothing pays `ITEM_POINTS`).
     fn collect(&mut self, item: Pickup, from: usize) {
         if item == Pickup::Scrap {
             if self.scrap < SCRAP_MAX {
@@ -4003,7 +4285,14 @@ impl Field {
             return;
         }
         let raised = match item {
-            Pickup::Spread if self.ship.level < MAX_LEVEL => {
+            // Another family swaps the gun, one level up (never down);
+            // the held one goes up a level, and at the cap pays points.
+            Pickup::Gun(family) if family != self.ship.family => {
+                self.ship.family = family;
+                self.ship.level = (self.ship.level + 1).min(MAX_LEVEL);
+                true
+            }
+            Pickup::Gun(_) if self.ship.level < MAX_LEVEL => {
                 self.ship.level += 1;
                 true
             }

@@ -766,10 +766,14 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::MARKED,
         palette::flash(palette::DART),
         palette::ITEM_SPREAD,
+        palette::GUN_RAY,
+        palette::GUN_HOUND,
         palette::ITEM_SHIELD,
         palette::ITEM_BOMB,
         palette::PELLET,
         palette::BOLT,
+        palette::RAY,
+        palette::HOUND,
         FIRE.hot,
         FIRE.cool,
         palette::LOGO.rows[..3].try_into().unwrap(),
@@ -961,7 +965,7 @@ fn busy(game: &mut Game) {
     );
     field.spawn_led(
         Wave::Gunship { x: 180.0 },
-        Some(Pickup::Spread),
+        Some(Pickup::Gun(skyfire_core::Family::Fan)),
         Some(Elite::Gunner),
     );
     field.spawn(
@@ -984,9 +988,13 @@ fn busy(game: &mut Game) {
         ttl: Some(MINE_STEPS),
         revenge: false,
     });
-    for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
-        .into_iter()
-        .enumerate()
+    for (i, item) in [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Shield,
+        Pickup::Bomb,
+    ]
+    .into_iter()
+    .enumerate()
     {
         field.drops.push(Drop {
             item,
@@ -1325,6 +1333,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainDrop(3),
         Sound::DangerUp,
         Sound::BossEscaped,
+        Sound::Ray,
+        Sound::Hound,
+        Sound::Clink,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
     // The victory jingle plays instead of an effect.
@@ -1353,6 +1364,15 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let shot = &sounds[names.iter().position(|&n| n == "shot").unwrap()].1;
     let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
     assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
+}
+
+#[test]
+fn each_gun_and_the_plate_have_their_own_sound() {
+    let names = [Sound::Shot, Sound::Ray, Sound::Hound, Sound::Clink].map(sound_name);
+    assert_eq!(
+        names,
+        [Some("shot"), Some("ray"), Some("hound"), Some("clink")]
+    );
 }
 
 #[test]
@@ -1420,10 +1440,25 @@ fn the_items_held_show_beside_the_field_or_at_its_foot() {
 
 #[test]
 fn every_item_has_its_own_letter_and_colour() {
-    let looks = [Pickup::Spread, Pickup::Shield, Pickup::Bomb].map(item_look);
-    for (i, a) in looks.iter().enumerate() {
-        for b in &looks[i + 1..] {
-            assert!(a.0 != b.0 && a.1 != b.1);
+    use skyfire_core::Family;
+    // Gun pods are diamonds and the others round: a gun pod may share a
+    // colour with a round pod (the RAY's blue, the shield's), never its
+    // letter, and pods of one shape never share either.
+    let gun = |item: &Pickup| matches!(item, Pickup::Gun(_));
+    let items = [
+        Pickup::Gun(Family::Fan),
+        Pickup::Gun(Family::Ray),
+        Pickup::Gun(Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+    ];
+    for (i, a) in items.iter().enumerate() {
+        for b in &items[i + 1..] {
+            let (look_a, look_b) = (item_look(*a), item_look(*b));
+            assert_ne!(look_a.0, look_b.0, "{a:?} {b:?}");
+            if gun(a) == gun(b) {
+                assert_ne!(look_a.1, look_b.1, "{a:?} {b:?}");
+            }
         }
     }
 }
@@ -1844,6 +1879,9 @@ fn screenshots() {
             best.step(NOTHING);
         }
         shot(&best, "new-best");
+        for (screen, r8) in round8::screens() {
+            shot(&r8, screen);
+        }
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);
@@ -1983,9 +2021,11 @@ fn screenshots() {
             (200.0, Elite::Gunner),
         ] {
             let wave = Wave::Vee { x, arm: 0 };
-            elites
-                .field
-                .spawn_led(wave, Some(Pickup::Spread), Some(elite));
+            elites.field.spawn_led(
+                wave,
+                Some(Pickup::Gun(skyfire_core::Family::Fan)),
+                Some(elite),
+            );
         }
         elites
             .field
@@ -2605,6 +2645,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         pick: 1,
         cadet: true,
         normal: 5,
+        rules: RULES,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2848,13 +2889,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r8.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r8.h2");
 }
 
 // Medals.
@@ -3002,6 +3043,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 mod cadet;
 mod qa;
 mod round7;
+mod round8;
 mod screens;
 mod text;
 
@@ -3907,6 +3949,8 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
         palette::MINE,
         palette::MARKED,
         palette::ITEM_SPREAD,
+        palette::GUN_RAY,
+        palette::GUN_HOUND,
         palette::ITEM_SHIELD,
         palette::ITEM_BOMB,
         palette::SCRAP,
@@ -4058,6 +4102,9 @@ fn every_legend_line_fits_in_both_layouts() {
         for line in &lines {
             assert!(line.len() <= 17, "{line}");
             assert!(sandbox_ui::pixel::text::drawable(line), "{line}");
+            // The gun pods' line starts after its three pods.
+            let gun = line == draw::drops_legend()[1];
+            let x = x + if gun { 2 * draw::LEGEND_POD_PITCH } else { 0 };
             let right = x + pixelfont::text_size(line, 2).0;
             assert!(right <= area.x + area.w - 2, "{line}: {right}");
         }

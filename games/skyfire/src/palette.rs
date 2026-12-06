@@ -7,7 +7,7 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
 use sandbox_ui::pixel::{Dither, Logo};
-use skyfire_core::{BossKind, Elite, Node, SECOND_FORM_LAP, Theme};
+use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_LAP, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -34,15 +34,55 @@ pub const MINE: Palette = [MAROON, SCARLET, WHITE];
 pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
 /// Marked enemies, which drop an item.
 pub const MARKED: Palette = [BROWN, GOLD, CREAM];
-pub const ITEM_SPREAD: Palette = [MAROON, SCARLET, WHITE];
+/// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
+/// the colours of their shots. (The FAN's keeps the spread pod's name,
+/// whose place it takes; its rim is umber, not the QUICK line's brown.)
+pub const ITEM_SPREAD: Palette = [UMBER, GOLD, CREAM];
+pub const GUN_RAY: Palette = [NAVY, SKY, WHITE];
+pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
 pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
 pub const ITEM_BOMB: Palette = [RUST, GOLD, WHITE];
 /// An enemy pellet: red rim, salmon body, white core. Salmon, not a
 /// pink, so it stays warm for deuteranopes and protanopes and apart
 /// from the cool escort drones.
 pub const PELLET: Palette = [RED, SALMON, WHITE];
-/// The ship's shots: twin bolts, gold edges round a white core.
+/// The ship's shots: twin bolts, gold edges round a white core. The
+/// FAN's, and every shot no gun family fired (wing pods, drones,
+/// shards).
 pub const BOLT: Palette = [SAND, GOLD, WHITE];
+/// The RAY's long bolts: a blue tail, a sky body, a white tip (the
+/// lance's beam colours: cool reads "passes through").
+pub const RAY: Palette = [BLUE, SKY, WHITE];
+/// The HOUND's darts: neutral silver, so the three guns read gold, blue
+/// and grey, apart under colour blindness and from the green sweepers.
+pub const HOUND: Palette = [GREY, SILVER, WHITE];
+/// A plated heavy's rim along its underside: a cool metal line that
+/// leaves the threat's own warm colours as they are.
+pub const PLATE_RIM: Rgb = SILVER;
+/// A plated hit's sparks: white, then silver and grey as they fade.
+pub const SPARK: Palette = [GREY, SILVER, WHITE];
+/// The enemy pellets' warm hues: no player shot is drawn in any of them
+/// (a test checks every shot palette).
+#[cfg(test)]
+pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
+
+/// A gun pod's colours by its family.
+pub fn gun_pod(family: Family) -> Palette {
+    match family {
+        Family::Fan => ITEM_SPREAD,
+        Family::Ray => GUN_RAY,
+        Family::Hound => GUN_HOUND,
+    }
+}
+
+/// The colours of a shot fired by `family` (`None`: not the gun's).
+pub fn shot(family: Option<Family>) -> Palette {
+    match family {
+        Some(Family::Ray) => RAY,
+        Some(Family::Hound) => HOUND,
+        Some(Family::Fan) | None => BOLT,
+    }
+}
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];

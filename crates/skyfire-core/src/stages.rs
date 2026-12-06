@@ -10,8 +10,8 @@
 //! run's route ([`crate::route`]) gets one (a hard node or a nest is
 //! planned one difficulty up); docks have none.
 
-use crate::Pickup::{self, Bomb, Shield, Spread};
-use crate::{Elite, LEVELS, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty, level};
+use crate::Pickup::{self, Bomb, Gun, Shield};
+use crate::{Elite, Family, LEVELS, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty, level};
 use fastrand::Rng;
 
 /// A group of enemies that comes in together.
@@ -178,8 +178,11 @@ pub const BUDGETS: [u32; LEVELS] = [18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48];
 /// own stretch of station hull.
 pub const TURRET_SPACING: u32 = 160;
 /// The pickups a stage carries, in order through the stage, each on its
-/// own wave.
-pub const DROPS: [Pickup; 5] = [Spread, Shield, Spread, Bomb, Spread];
+/// own wave. The gun pods' families here are placeholders: the field
+/// letters them by sector.
+pub const DROPS: [Pickup; 5] = [FAN, Shield, FAN, Bomb, FAN];
+/// A FAN gun pod.
+const FAN: Pickup = Gun(Family::Fan);
 /// Salts the plan generator, apart from the fight's and the loot's.
 pub const PLAN_SALT: u64 = 0x5EC7_0125_C819_7A11;
 /// A block is led by an elite with this chance by base danger (none on
