@@ -343,8 +343,9 @@ pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
 
 /// The mode chip takes taps this far beside it (sideways, up and down):
 /// a near miss changes the mode rather than starting a run. With it the
-/// title chip is 44 px tall, 51 CSS px on a phone held sideways.
-pub const CHIP_SLOP: (i32, i32) = (4, 6);
+/// chip (32 px) is a 48 px target: 44 CSS px on a phone held sideways
+/// down to a 308 CSS px tall view (48.6 at 844 x 340).
+pub const CHIP_SLOP: (i32, i32) = (4, 8);
 
 /// The half of the mode chip tapped lights in this colour for this many
 /// steps, so the thumb sees which way it stepped.

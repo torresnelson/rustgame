@@ -275,7 +275,7 @@ const SUMMARY_MEDALS: usize = 1;
 const SUMMARY_H: i32 = 236;
 const SUMMARY_PITCH: i32 = 20;
 /// The mode chip on the game over screen (width, height): as tall as
-/// the title's, so with its slop it is 44 px, 44.5 CSS px sideways even
+/// the title's, so with its slop it is 48 px, 48.6 CSS px sideways even
 /// with the browser's bars showing (844 x 340).
 const SUMMARY_CHIP: (i32, i32) = (132, 32);
 /// The game over screen turns its page every this many steps (4 s): the

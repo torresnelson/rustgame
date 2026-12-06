@@ -5271,16 +5271,20 @@ fn a_tap_just_outside_the_chip_slop_starts() {
 #[test]
 fn the_mode_chips_are_thumb_targets_sideways() {
     // With the slop, at least 44 CSS px tall and wide sideways on an
-    // 844 x 390 phone, and at 844 x 340 with the browser's bars showing
-    // (R11; the bars case found by the headless browser check).
+    // 844 x 390 phone, at 844 x 340 with the browser's bars showing
+    // (R11; the bars case found by the headless browser check), and on
+    // viewports down to 308 CSS px tall (round six, S10). Compared as
+    // `px * h >= 44 * canvas h`, exact at 308.
     let layout = landscape();
-    for (w, h) in [(844.0, 390.0), (844.0, 340.0)] {
-        let css = (w / layout.size.0 as f32).min(h / layout.size.1 as f32);
+    let (cw, ch) = layout.size;
+    for (w, h) in [(844, 390), (844, 340), (844, 308)] {
+        // Sideways the height sets the scale: h / ch CSS px a pixel.
+        assert!(w * ch >= h * cw, "{w}x{h}");
         for over in [false, true] {
             let target = chip_up(over).heat_target_at(&layout);
-            let (tw, th) = (target.w as f32 * css, target.h as f32 * css);
-            assert!(th >= 44.0, "{w}x{h} {over}: {th} tall");
-            assert!(tw >= 44.0, "{w}x{h} {over}: {tw} wide");
+            let (tw, th) = (target.w * h, target.h * h);
+            assert!(th >= 44 * ch, "{w}x{h} {over}: {} tall", th / ch);
+            assert!(tw >= 44 * ch, "{w}x{h} {over}: {} wide", tw / ch);
         }
     }
 }
