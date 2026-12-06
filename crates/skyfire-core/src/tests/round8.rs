@@ -80,7 +80,10 @@ fn the_first_gun_pod_of_a_run_is_the_fan() {
 fn every_sector_offers_each_family_from_sector_3() {
     let mut orders = std::collections::HashSet::new();
     for seed in 1..=20 {
-        for (lap, stage) in (3..=RUN_STAGES).map(|s| (1, s)).chain((1..=RUN_STAGES).map(|s| (2, s))) {
+        for (lap, stage) in (3..=RUN_STAGES)
+            .map(|s| (1, s))
+            .chain((1..=RUN_STAGES).map(|s| (2, s)))
+        {
             let pods = gun_pods(seed, lap, stage, Pace::Full);
             let mut sorted = pods.clone();
             sorted.sort_by_key(|f| f.letter());
@@ -108,7 +111,9 @@ fn hit_gunship(family: Family, lap: u32, stage: u32, pace: Pace) -> (u32, bool, 
     field.stage = stage;
     field.ship.family = family;
     field.ship.invulnerable = u32::MAX;
-    field.enemies.push(aged(parked(Kind::Gunship, SHIP_START.0, 100.0)));
+    field
+        .enemies
+        .push(aged(parked(Kind::Gunship, SHIP_START.0, 100.0)));
     field.take_sounds();
     field.step(FIRE);
     for _ in 0..120 {
@@ -139,7 +144,10 @@ fn plating_takes_five_tenths_but_not_from_a_ray() {
                 );
             }
             let (damage, sparked, clinked) = hit_gunship(Family::Ray, lap, stage, pace);
-            assert!(damage > HP_UNIT && !sparked && !clinked, "RAY {pace:?} {lap} {stage}");
+            assert!(
+                damage > HP_UNIT && !sparked && !clinked,
+                "RAY {pace:?} {lap} {stage}"
+            );
         }
     }
 }
@@ -187,7 +195,9 @@ fn a_plated_hit_clinks_at_most_once_in_clink_gap_steps() {
     // A hit the plate cannot eat (1 tenth) neither clinks nor sparks.
     let mut field = empty();
     field.stage = PLATE_FROM;
-    field.enemies.push(aged(parked(Kind::Freighter, 120.0, 60.0)));
+    field
+        .enemies
+        .push(aged(parked(Kind::Freighter, 120.0, 60.0)));
     field.take_sounds();
     field.damage(0, 1, 0);
     assert_eq!(count(&field.take_sounds(), Sound::Clink), 0);
@@ -236,7 +246,10 @@ fn each_family_fires_its_own_volley() {
     // The FAN: today's gun, narrowed.
     let (fan, sounds) = volley(Family::Fan, 1, &[]);
     assert_eq!(fan.len(), 3);
-    assert!(fan.iter().all(|s| s.damage == HP_UNIT && s.from == Some(Family::Fan)));
+    assert!(
+        fan.iter()
+            .all(|s| s.damage == HP_UNIT && s.from == Some(Family::Fan))
+    );
     assert!(!fan.iter().any(|s| s.mods.keen));
     assert_eq!(count(&sounds, Sound::Shot), 1);
     // The RAY: two long fast bolts straight up, RAY_GAP apart, piercing,
