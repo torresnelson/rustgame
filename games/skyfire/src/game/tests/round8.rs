@@ -343,3 +343,274 @@ fn the_pause_names_the_gun_and_its_level() {
     }
 }
 
+// The swap, the points a full gun pays, and the hints.
+
+/// What `game` says on the landscape layout now.
+fn texts(game: &Game) -> Vec<draw::log::Said> {
+    let layout = landscape();
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    draw::log::record(|| game.draw(&mut canvas, &layout)).said
+}
+
+/// Whether `text` is on a banner now or waiting for one.
+fn bannered(game: &Game, text: &str) -> bool {
+    let up = game.banner.as_ref().is_some_and(|b| b.0 == text);
+    up || game.next_banners.iter().any(|b| b == text)
+}
+
+#[test]
+fn a_gun_swap_calls_out_its_family_and_says_it_once() {
+    let mut game = playing();
+    game.banner = None;
+    game.field.ship.family = Family::Ray;
+    game.step(NOTHING);
+    assert_eq!(game.swap, Some((Family::Ray, game.steps)));
+    assert!(bannered(&game, flavour(Family::Ray)));
+    // RAY over the ship, in the RAY's colour, for `SWAP_STEPS`.
+    let said = texts(&game);
+    let call = said.iter().find(|s| s.text == "RAY").expect("the callout");
+    assert!(call.outlined);
+    assert_eq!(call.color, palette::GUN_RAY[1]);
+    let ship = landscape().to_canvas(game.field.ship.pos());
+    assert!(call.rect.y + call.rect.h <= ship.1 - 8, "{:?}", call.rect);
+    for _ in 1..SWAP_STEPS {
+        game.step(NOTHING);
+    }
+    assert!(texts(&game).iter().any(|s| s.text == "RAY"));
+    game.step(NOTHING);
+    assert!(texts(&game).iter().all(|s| s.text != "RAY"));
+    // The next swap calls out, but its flavour waits for another run.
+    game.next_banners.clear();
+    game.banner = None;
+    game.field.ship.family = Family::Hound;
+    game.step(NOTHING);
+    assert!(texts(&game).iter().any(|s| s.text == "HOUND"));
+    assert!(!bannered(&game, flavour(Family::Hound)));
+    // A lost ship keeps its gun: no swap.
+    let swap = game.swap;
+    shoot_ship(&mut game);
+    assert_eq!(game.swap, swap);
+}
+
+#[test]
+fn every_flavour_and_the_ray_hint_fit_a_banner() {
+    let width = skyfire_core::WIDTH as i32 - 16;
+    for text in Family::ALL.map(flavour).into_iter().chain([RAY_HINT]) {
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+        assert!(pixelfont::text_size(text, 2).0 <= width, "{text}");
+    }
+}
+
+#[test]
+fn a_full_gun_pod_pops_its_points_and_a_raise_does_not() {
+    for (level, paid) in [(0, false), (MAX_LEVEL, true)] {
+        let mut game = playing();
+        game.banner = None;
+        game.field.ship.level = level;
+        let (x, y) = game.field.ship.pos();
+        game.field.drops.push(Drop {
+            item: Pickup::Gun(Family::Fan),
+            x,
+            y,
+        });
+        let score = game.field.score;
+        game.step(NOTHING);
+        assert!(game.field.drops.is_empty(), "taken");
+        assert_eq!(game.bonus.is_some(), paid, "level {level}");
+        let points = game.field.score - score;
+        assert_eq!(points >= skyfire_core::ITEM_POINTS, paid, "{points}");
+        let popped = texts(&game).iter().any(|s| s.text == "+500");
+        assert_eq!(popped, paid, "level {level}");
+    }
+}
+
+// Plated heavies.
+
+/// A game at run sector `sector` (CADET if `cadet`) with one enemy of
+/// the wave's kind parked at field (120, 100), and nothing else.
+fn parked(wave: Wave, sector: u32, cadet: bool) -> Game {
+    let mut game = game_on_ready();
+    if cadet {
+        key(&mut game, Key::Left);
+    }
+    key(&mut game, Key::Start);
+    assert_eq!(game.cadet_run(), cadet);
+    game.field.leg = Leg::Boss;
+    game.banner = None;
+    game.field.stage = sector;
+    game.field.spawn(wave, None);
+    game.field.enemies.truncate(1);
+    let enemy = &mut game.field.enemies[0];
+    (enemy.x, enemy.y) = (120.0, 100.0);
+    game
+}
+
+/// Where `game`'s first enemy's sprite is drawn on `layout`, and its
+/// frame now.
+fn enemy_sprite(game: &Game, layout: &Layout) -> ((i32, i32), &'static [&'static str]) {
+    let enemy = &game.field.enemies[0];
+    let rect = enemy.rect();
+    let frame = ((game.steps + enemy.x as u64) / 8 % 2) as usize;
+    let at = layout.to_canvas((rect.x, rect.y));
+    (at, enemy_art(enemy.kind).0[frame])
+}
+
+/// The lowest drawn pixel of each column of `rows` drawn at `at`.
+fn underside(rows: &[&str], at: (i32, i32)) -> Vec<(i32, i32)> {
+    (0..rows[0].len())
+        .filter_map(|column| {
+            let row = rows.iter().rposition(|r| r.as_bytes()[column] != b'.')?;
+            Some((at.0 + column as i32, at.1 + row as i32))
+        })
+        .collect()
+}
+
+#[test]
+fn plated_heavies_wear_a_rim_from_their_sector_and_never_in_cadet() {
+    use skyfire_core::PLATE_FROM;
+    let layout = landscape();
+    let waves = [
+        Wave::Gunship { x: 120.0 },
+        Wave::Column { x: 120.0, count: 1 },
+    ];
+    for wave in waves {
+        for (sector, cadet) in [
+            (PLATE_FROM - 1, false),
+            (PLATE_FROM, false),
+            (PLATE_FROM, true),
+        ] {
+            let game = parked(wave, sector, cadet);
+            let enemy = game.field.enemies[0];
+            let rimmed = enemy.kind.plated() && sector >= PLATE_FROM && !cadet;
+            assert_eq!(game.field.is_plated(&enemy), rimmed, "{:?}", enemy.kind);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let (at, rows) = enemy_sprite(&game, &layout);
+            let under = underside(rows, at);
+            let rim = under
+                .iter()
+                .filter(|&&(x, y)| canvas.get(x, y) == Some(palette::PLATE_RIM))
+                .count();
+            let want = if rimmed { under.len() } else { 0 };
+            assert_eq!(rim, want, "{:?} sector {sector} cadet {cadet}", enemy.kind);
+            // Only the underside: the rest keeps its colours.
+            let silver = (0..rows.len() as i32)
+                .flat_map(|y| (0..rows[0].len() as i32).map(move |x| (x, y)))
+                .filter(|&(x, y)| canvas.get(at.0 + x, at.1 + y) == Some(palette::PLATE_RIM))
+                .count();
+            assert_eq!(silver, want, "{:?}", enemy.kind);
+        }
+    }
+    // Every plated kind's colours leave the rim apart.
+    for kind in KINDS.into_iter().filter(|k| k.plated()) {
+        assert!(!enemy_art(kind).1.contains(&palette::PLATE_RIM), "{kind:?}");
+    }
+}
+
+/// The pixels of `game` drawn on `layout` round field point `(x, y)`
+/// (8 px each way) in any of `colors`.
+fn lit_round(game: &Game, layout: &Layout, (x, y): (f32, f32), colors: &[Rgb]) -> usize {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    let (cx, cy) = layout.to_canvas((x, y));
+    (cy - 8..cy + 8)
+        .flat_map(|y| (cx - 8..cx + 8).map(move |x| (x, y)))
+        .filter(|&(x, y)| canvas.get(x, y).is_some_and(|c| colors.contains(&c)))
+        .count()
+}
+
+#[test]
+fn a_plated_hit_throws_sparks_instead_of_the_flash() {
+    use skyfire_core::PLATE_FROM;
+    let layout = landscape();
+    let canvas = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        canvas
+    };
+    let mut game = parked(Wave::Gunship { x: 120.0 }, PLATE_FROM, false);
+    let enemy = game.field.enemies[0];
+    let rect = enemy.rect();
+    game.field.enemies[0].flash = 2;
+    let spark = Spark {
+        x: enemy.x,
+        y: rect.y + rect.h + 2.0,
+        step: game.steps,
+    };
+    // No white flash on the gunship: its body keeps its teal.
+    game.sparks.push(spark);
+    let teal = palette::GUNSHIP[1];
+    assert!(lit_round(&game, &layout, (enemy.x, enemy.y), &[teal]) > 10);
+    // The sparks alone, the flash over.
+    game.field.enemies[0].flash = 0;
+    for age in 0..=SPARK_STEPS {
+        game.steps = spark.step + age;
+        let with = canvas(&game);
+        let sparks = std::mem::take(&mut game.sparks);
+        let without = canvas(&game);
+        game.sparks = sparks;
+        let mut changed = 0;
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                if with.get(x, y) != without.get(x, y) {
+                    let color = with.get(x, y).unwrap();
+                    assert!(palette::SPARK.contains(&color), "{color:?}");
+                    changed += 1;
+                }
+            }
+        }
+        // Three 2 x 2 sparks while they last, then none.
+        let live = age < SPARK_STEPS;
+        assert_eq!(changed > 0, live, "age {age}: {changed}");
+        assert!(changed <= 4 * SPARK_COUNT, "age {age}: {changed}");
+    }
+    // Unplated, the same hit flashes as before.
+    let mut flat = parked(Wave::Gunship { x: 120.0 }, PLATE_FROM - 1, false);
+    flat.field.enemies[0].flash = 2;
+    flat.sparks = vec![spark];
+    flat.steps = spark.step;
+    let flashed = palette::flash(palette::GUNSHIP)[1];
+    assert_ne!(flashed, teal);
+    assert!(lit_round(&flat, &layout, (enemy.x, enemy.y), &[flashed]) > 10);
+}
+
+/// A game at sector `PLATE_FROM` holding `family`, its ship under a
+/// parked gunship, firing for `steps` steps; and whether it threw
+/// sparks on the way.
+fn firing_at_plate(family: Family, steps: u32) -> (Game, bool) {
+    let mut game = parked(Wave::Gunship { x: 120.0 }, skyfire_core::PLATE_FROM, false);
+    game.field.ship.family = family;
+    game.field.ship.invulnerable = 10 * steps;
+    game.step(NOTHING);
+    game.next_banners.clear();
+    game.field.ship.x = 120.0;
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    let mut sparked = false;
+    for _ in 0..steps {
+        game.step(fire);
+        sparked |= !game.sparks.is_empty();
+    }
+    (game, sparked)
+}
+
+#[test]
+fn plated_hits_throw_sparks_and_the_fan_learns_the_ray_cuts_armour() {
+    let (mut fan, sparked) = firing_at_plate(Family::Fan, 60);
+    assert!(sparked);
+    assert!(bannered(&fan, RAY_HINT), "{:?}", fan.next_banners);
+    // Once a run.
+    fan.next_banners.clear();
+    fan.banner = None;
+    for _ in 0..60 {
+        fan.step(NOTHING);
+    }
+    assert!(!bannered(&fan, RAY_HINT));
+    // The RAY is not plated: no sparks, no hint.
+    let (ray, sparked) = firing_at_plate(Family::Ray, 60);
+    assert!(!sparked);
+    assert!(!bannered(&ray, RAY_HINT));
+}
+

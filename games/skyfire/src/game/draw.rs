@@ -32,8 +32,9 @@ use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
-    FULL_STOCK_POINTS, Family, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
-    PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, Shot, TILE, Tile,
+    FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
+    PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
+    Shot, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -620,6 +621,28 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
     }
 }
 
+/// A plated heavy's rim: its sprite's lowest pixel in each column (the
+/// side the shots hit) in `palette::PLATE_RIM`, inside its keyline.
+fn draw_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) {
+    let width = rows.first().map_or(0, |r| r.len());
+    for column in 0..width {
+        let lowest = rows
+            .iter()
+            .rposition(|row| row.as_bytes().get(column).is_some_and(|&c| c != b'.'));
+        if let Some(row) = lowest {
+            let pixel = Rect::new(x + column as i32, y + row as i32, 1, 1);
+            fill(canvas, pixel, area, palette::PLATE_RIM);
+        }
+    }
+}
+
+/// Whether field point `(x, y)` is on `rect` or within 4 px of it: a
+/// plated hit's spark lands on the enemy's edge.
+fn near(rect: skyfire_core::FRect, (x, y): (f32, f32)) -> bool {
+    let m = 4.0;
+    x >= rect.x - m && x <= rect.x + rect.w + m && y >= rect.y - m && y <= rect.y + rect.h + m
+}
+
 /// A HOUND dart's art and flips for its heading `(vx, vy)`: the nearest
 /// of eight directions.
 pub fn hound_look(vx: f32, vy: f32) -> (&'static [&'static str], Look) {
@@ -843,6 +866,17 @@ impl Game {
     /// none.
     fn draw_points(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
+        if let Some((x, y, step)) = self.bonus
+            && self.steps.saturating_sub(step) < BONUS_STEPS
+        {
+            // A pod that paid points instead: `+500` rising off the ship.
+            let age = (self.steps - step) as u32;
+            let (x, y) = layout.to_canvas((x, y));
+            let rise = (POINTS_RISE * age / BONUS_STEPS as u32) as i32;
+            let text = format!("+{ITEM_POINTS}");
+            let at = (x, y - 12 - rise);
+            outlined(canvas, &text, at, GOLD, master::BLACK, Small::Points, area);
+        }
         for pop in &self.field.pops {
             if pop.full {
                 // A ship earned with the stock full pays points instead.
@@ -1050,7 +1084,9 @@ impl Game {
         self.draw_ship(canvas, layout);
         self.draw_shatter(canvas, layout);
         self.draw_actives(canvas, layout);
-        // Points and callouts under the bullets, so a bullet always reads.
+        // Sparks, points and callouts under the bullets, so a bullet
+        // always reads.
+        self.draw_sparks(canvas, layout);
         self.draw_points(canvas, layout);
         self.draw_callout(canvas, layout);
         let pulse = ((self.steps / 5) % 2) as usize;
@@ -1160,8 +1196,11 @@ impl Game {
         let rect = enemy.rect();
         let at = layout.to_canvas((rect.x, rect.y));
         let (frames, colors) = enemy_art(enemy.kind);
+        let plated = self.field.is_plated(enemy);
+        // A plated hit throws sparks instead of the flash.
+        let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
         let colors = match enemy.carries {
-            _ if enemy.flash > 0 => palette::flash(colors),
+            _ if enemy.flash > 0 && !sparked => palette::flash(colors),
             Some(_) => palette::MARKED,
             None => colors,
         };
@@ -1173,6 +1212,9 @@ impl Game {
             sprite.outline(canvas, at, palette::ELITE[1], Look::PLAIN, 2, area);
         }
         sprite.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
+        if plated {
+            draw_rim(canvas, frames[frame], at, area);
+        }
         if enemy.spite {
             // A spite enemy's hot core pulses gold and scarlet on its
             // beat, inside its sprite (silhouette and hit box unchanged;
@@ -1207,6 +1249,33 @@ impl Game {
                 let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
                 let (x, y) = layout.to_canvas(point);
                 fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
+            }
+        }
+    }
+
+    /// Each plated hit's sparks: `SPARK_COUNT` 2 x 2 sparks flying out
+    /// from the hit over `SPARK_STEPS`, white, then grey.
+    fn draw_sparks(&self, canvas: &mut Canvas, layout: &Layout) {
+        let area = layout.field_rect();
+        for spark in &self.sparks {
+            let age = self.steps.saturating_sub(spark.step);
+            if age >= SPARK_STEPS {
+                continue;
+            }
+            let (x, y) = layout.to_canvas((spark.x, spark.y));
+            let seed = (spark.x * 7.0 + spark.y * 13.0) as i64;
+            let reach = 2.0 + 1.5 * age as f32;
+            for k in 0..SPARK_COUNT {
+                // Fanned round the hit, mostly back down the shot's way.
+                let angle = TAU * (k as f32 + hash(seed, k as i64, 31)) / SPARK_COUNT as f32;
+                let dx = (angle.cos() * reach).round() as i32;
+                let dy = (angle.sin() * reach).round() as i32;
+                let color = match (age < SPARK_STEPS / 2, k % 2) {
+                    (true, 0) => palette::SPARK[2],
+                    (true, _) => palette::SPARK[1],
+                    (false, _) => palette::SPARK[0],
+                };
+                fill(canvas, Rect::new(x + dx - 1, y + dy - 1, 2, 2), area, color);
             }
         }
     }
@@ -1470,18 +1539,31 @@ impl Game {
     }
 
     /// A change of tier over the ship: a gold `X3` rising, or a red `X2`
-    /// sinking, for `CALLOUT_STEPS`.
+    /// sinking, for `CALLOUT_STEPS`; a gun swap's family name, in its
+    /// colour, rising for `SWAP_STEPS` (over a tier's).
     fn draw_callout(&self, canvas: &mut Canvas, layout: &Layout) {
-        let Some(callout) = self.callout else {
-            return;
-        };
-        let age = self.steps.saturating_sub(callout.step);
-        if age >= CALLOUT_STEPS || self.phase != Phase::Playing && self.phase != Phase::Paused {
+        if self.phase != Phase::Playing && self.phase != Phase::Paused {
             return;
         }
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas(self.field.ship.pos());
         let y = y - CALLOUT_ABOVE;
+        if let Some((family, step)) = self.swap
+            && self.steps.saturating_sub(step) < SWAP_STEPS
+        {
+            let age = self.steps - step;
+            let y = y - CALLOUT_RISE * age as i32 / SWAP_STEPS as i32;
+            let color = palette::gun_pod(family)[1];
+            outlined(canvas, family.name(), (x, y), color, master::BLACK, 2, area);
+            return;
+        }
+        let Some(callout) = self.callout else {
+            return;
+        };
+        let age = self.steps.saturating_sub(callout.step);
+        if age >= CALLOUT_STEPS {
+            return;
+        }
         let (color, y) = if callout.up {
             (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
         } else {

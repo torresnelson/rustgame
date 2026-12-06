@@ -56,7 +56,14 @@ pub const RAY: Palette = [BLUE, SKY, WHITE];
 /// The HOUND's darts: neutral silver, so the three guns read gold, blue
 /// and grey, apart under colour blindness and from the green sweepers.
 pub const HOUND: Palette = [GREY, SILVER, WHITE];
-/// The enemy pellets' warm hues: no player shot is drawn in any of them.
+/// A plated heavy's rim along its underside: a cool metal line that
+/// leaves the threat's own warm colours as they are.
+pub const PLATE_RIM: Rgb = SILVER;
+/// A plated hit's sparks: white, then silver and grey as they fade.
+pub const SPARK: Palette = [GREY, SILVER, WHITE];
+/// The enemy pellets' warm hues: no player shot is drawn in any of them
+/// (a test checks every shot palette).
+#[cfg(test)]
 pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
 
 /// A gun pod's colours by its family.
