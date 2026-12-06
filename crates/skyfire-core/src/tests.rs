@@ -241,6 +241,21 @@ fn losing_a_life_drops_the_spread_level_by_one_never_below_zero() {
 }
 
 #[test]
+fn the_full_fan_is_three_narrow_shots() {
+    // Round eight: the gun stops at level 1, and its fan is about 42 px
+    // wide (plus the 6 px at the nose) 280 px up.
+    let mut field = empty();
+    field.ship.level = MAX_LEVEL;
+    field.step(FIRE);
+    assert_eq!(field.shots.len(), 3);
+    let steps = 280.0 / SHOT_SPEED;
+    let xs: Vec<f32> = field.shots.iter().map(|s| s.x + s.vx * steps).collect();
+    let width = xs.iter().copied().fold(f32::MIN, f32::max)
+        - xs.iter().copied().fold(f32::MAX, f32::min);
+    assert!((40.0..=50.0).contains(&width), "{width}");
+}
+
+#[test]
 fn the_shield_takes_one_hit_then_the_ship_blinks() {
     let mut field = empty();
     field.collect(Pickup::Shield, 0);
@@ -6757,6 +6772,7 @@ fn heat_raises_every_sector_base() {
 
 mod bots;
 mod qa;
+mod round8;
 
 #[test]
 fn greedy_bot_survives_the_first_sectors() {
