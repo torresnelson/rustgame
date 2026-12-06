@@ -20,7 +20,8 @@
 //! the last is the final fight against the route's boss kind, whose fall
 //! wins the run.
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
-//! fights (twice as fast with the ship low); an empty gauge, a shield
+//! fights (twice as fast with the ship low; in CADET's lulls, with the
+//! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
 //! x2, x3 and x5; quick kills score triple. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
@@ -612,6 +613,14 @@ pub const QUICK_LINE: f32 = 200.0;
 /// gauge drains this many steps a step: hanging back costs, as its
 /// 75-step window becomes 38, under a typical wave gap (40 to 90).
 pub const CHAIN_LOW_DRAIN: u32 = 2;
+/// In CADET, in a lull (a sector's waves with no enemy on screen) with
+/// the ship at or above `QUICK_LINE`, the chain's gauge drains on this
+/// share of steps (numerator, denominator): CADET's lulls are about
+/// twice NORMAL's, longer than any gauge, so waiting up high holds the
+/// chain for the next wave. Low, it burns as in NORMAL. (Probed, greedy
+/// bot: kill points at x2 or more 0.18 -> 0.64, NORMAL's 0.59; 1/4 gave
+/// 0.48, 1/6.7 0.81; the safe bot, hanging back, stays at 0.14.)
+pub const CADET_LULL_DRAIN: (u32, u32) = (1, 5);
 
 /// The stage's base danger from its number alone: 0 on stage 1, up to
 /// `MAX_DIFFICULTY`.
@@ -1532,7 +1541,8 @@ pub struct Setup {
 /// bullets and mines, ground guns' and the boss's beats, the wave
 /// script's clock and the danger's combat-time ramp. The ship, its
 /// shots, the scroll and the timers (chain gauge, docks, salvage,
-/// blinking, the bomb) keep full speed.
+/// blinking, the bomb) keep full speed; but between waves, with the
+/// ship up high, the chain's gauge holds ([`CADET_LULL_DRAIN`]).
 ///
 /// CADET is also a training lap: half the waves ([`CADET_BUDGET`]),
 /// every ship shielded, bosses at [`CADET_BOSS_HP`], and the run ends at
@@ -1712,6 +1722,11 @@ pub struct Field {
     sector_elites: usize,
     /// Ships lost and bombs dropped this sector.
     pub sector_losses: u32,
+    /// Ships lost this run ([`Field::ships_lost`]).
+    ships_lost: u32,
+    /// Shares of a gauge step gathered while held
+    /// ([`CADET_LULL_DRAIN`]); 0 out of a hold.
+    lull: u32,
     pub sector_bombs: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
@@ -1810,6 +1825,8 @@ impl Field {
             danger_peak: 0,
             sector_elites: 0,
             sector_losses: 0,
+            ships_lost: 0,
+            lull: 0,
             sector_bombs: 0,
             tally: None,
             cleared: false,
@@ -1891,6 +1908,16 @@ impl Field {
         }
     }
 
+    /// A launch shield for a new pilot: call before the first step at
+    /// full pace, and the first ship comes shielded (a curse that
+    /// forbids shields still does); later ships do not. The game decides
+    /// who is new (round six: until the pilot's NORMAL runs have reached
+    /// sector 3). (Probed, the lapsing pilot at 100 seeds: runs ending in
+    /// sector 1 51 -> 25, first loss 7.0 -> 21.5 s.)
+    pub fn launch_shield(&mut self) {
+        self.shield_on();
+    }
+
     pub fn pace(&self) -> Pace {
         self.pace
     }
@@ -1899,6 +1926,11 @@ impl Field {
     /// [`Event::GameOver`] with ships left), and won.
     pub fn cadet_clear(&self) -> bool {
         self.cadet_won
+    }
+
+    /// Ships lost so far this run (a shield's hit costs none).
+    pub fn ships_lost(&self) -> u32 {
+        self.ships_lost
     }
 
     /// Steps left before a salvage left alone ends, once all its pods are
@@ -3563,14 +3595,42 @@ impl Field {
         self.chain.links > 0 && self.chain_draining() && self.chain_drain() > 1
     }
 
-    /// The chain's gauge drains a step ([`Field::chain_drain`]); empty,
-    /// the chain drops a tier.
+    /// The chain is on and its gauge held by [`CADET_LULL_DRAIN`].
+    pub fn gauge_holding(&self) -> bool {
+        self.chain.links > 0 && self.chain_draining() && self.lull_hold()
+    }
+
+    /// Whether [`CADET_LULL_DRAIN`] holds the gauge now: in CADET, in
+    /// the sector's waves with no enemy on screen, the ship at or above
+    /// `QUICK_LINE`.
+    fn lull_hold(&self) -> bool {
+        self.pace == Pace::Cadet
+            && self.leg == Leg::Waves
+            && self.ship.y <= QUICK_LINE
+            && !self.enemies.iter().any(Enemy::on_screen)
+    }
+
+    /// The chain's gauge drains a step ([`Field::chain_drain`]; in a
+    /// CADET lull up high only on [`CADET_LULL_DRAIN`]'s share of steps);
+    /// empty, the chain drops a tier.
     fn drain_chain(&mut self, from: usize) {
         if !self.engaged && self.leg == Leg::Waves && self.enemies.iter().any(Enemy::on_screen) {
             self.engaged = true;
         }
         if self.chain.links == 0 || !self.chain_draining() {
+            self.lull = 0;
             return;
+        }
+        if self.lull_hold() {
+            // Drain on `n` steps in `d`: the `d`-th held step costs one.
+            let (n, d) = CADET_LULL_DRAIN;
+            self.lull += n;
+            if self.lull < d {
+                return;
+            }
+            self.lull -= d;
+        } else {
+            self.lull = 0;
         }
         self.chain.gauge = self.chain.gauge.saturating_sub(self.chain_drain());
         if self.chain.gauge == 0 {
@@ -3973,6 +4033,7 @@ impl Field {
         self.lives = self.lives.saturating_sub(1);
         self.ease = EASE_STEPS;
         self.sector_losses += 1;
+        self.ships_lost += 1;
         ship.level = ship.level.saturating_sub(1);
         ship.respawn = RESPAWN_STEPS;
         self.pops.push(Pop {

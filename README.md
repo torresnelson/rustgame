@@ -239,9 +239,14 @@ https://torresnelson.github.io/rustgame/
   at three quarters speed while your ship keeps full speed, half as
   many enemy waves, every ship you fly shielded (the first hit breaks
   the shield, not the ship) and bosses at half their hit points;
-  clearing the lap's final ends the run with CADET CLEAR and turns the
-  mode chip to NORMAL. CADET has its own best and earns no medals or
-  heats. Every threat, pickup and your ship carry a black
+  between waves, flying at or above the QUICK line holds the chain (its
+  gauge drains five times slower and shows mint); clearing the lap's
+  final ends the run with CADET CLEAR, and a clear with no ship lost
+  turns the mode chip to NORMAL (otherwise the tip asks for a lap with
+  no ship lost). CADET has its own best and earns no medals or heats.
+  Until one of your NORMAL runs reaches sector 3, a NORMAL run's first
+  ship launches shielded. A broken shield shatters (and in CADET says
+  SHIELD GONE). Every threat, pickup and your ship carry a black
   keyline over the calm station decks, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
@@ -550,8 +555,11 @@ Dive also keep S as a second mute key.
   or space starts, p pauses and
   goes on (and starts from the ready screen), m turns the sound off and
   on, n turns the music down a step (3, 2, 1, OFF, then 3 again; the
-  pause box's MUSIC chip does the same), esc quits on the desktop
-  (keeping a new best) and pauses in the browser. On a phone drag
+  pause box's MUSIC chip does the same), q twice within 2 s in the
+  pause ends the run as a game over, its best kept (so does the pause
+  box's END RUN chip, which reads SURE? after a first tap), esc quits
+  on the desktop (keeping a new best) and pauses in the browser. On a
+  phone drag
   anywhere to fly: the fighter follows the finger's
   motion (at up to 5 px a step, twice the keys' speed) and keeps its
   distance from it, so the finger never covers it,
@@ -563,8 +571,9 @@ Dive also keep S as a second mute key.
   scrap), or into the exit beacon to leave (a boss's pods have one too).
   Left and right pick CADET, NORMAL or a heat once open, on the title
   screen or the game over screen; on the mode chip a tap on the left
-  half steps back and on the right half forward, and a tap just beside
-  the chip changes the mode rather than starting a run. After a
+  half steps back and on the right half forward, a tap just beside the
+  chip changes the mode, and one a little further (12 px round it) does
+  nothing, rather than starting a run. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
   button (on the ready and pause screens) turns it on and off. A game in

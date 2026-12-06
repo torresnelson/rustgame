@@ -72,6 +72,13 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
+/// A new pilot's NORMAL runs launch their first ship shielded until one
+/// of them reaches this sector (`Progress::normal`). (Probed, the
+/// lapsing pilot, 100 seeds: runs ending in sector 1 51 -> 25.)
+pub const LAUNCH_SHIELD_SECTOR: u32 = 3;
+/// The game over tip after a CADET clear that lost a ship: the next
+/// step before NORMAL (which only a clear with no ship lost offers).
+pub const CADET_NEXT_TIP: &str = "NEXT: NO SHIP LOST";
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -162,12 +169,6 @@ pub enum Key {
     /// The music a step quieter (OFF back to full).
     Music,
     /// In the pause: arm END RUN, or end the run once armed (Q).
-    // Q is mapped in `main.rs`, which round six's screens part does not
-    // own; the expectation fails, and goes, once it is.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Q is not yet mapped in main.rs")
-    )]
     End,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
@@ -1192,7 +1193,17 @@ impl Game {
 
     /// The furthest sector reached over all runs moves on with this one.
     fn reach(&mut self) {
-        self.progress.sector = self.progress.sector.max(self.field.run_sector());
+        let sector = self.field.run_sector();
+        self.progress.sector = self.progress.sector.max(sector);
+        if !self.cadet_run() {
+            self.progress.normal = self.progress.normal.max(sector);
+        }
+    }
+
+    /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
+    /// reached `LAUNCH_SHIELD_SECTOR`) launches its first ship shielded.
+    pub fn launch_shielded(&self) -> bool {
+        !self.cadet && self.progress.normal < LAUNCH_SHIELD_SECTOR
     }
 
     /// A first-time hint (bit `which`), in the first runs only, after the
@@ -1540,6 +1551,9 @@ impl Game {
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
+        if self.launch_shielded() {
+            self.field.launch_shield();
+        }
         self.run_medals = 0;
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
@@ -1639,11 +1653,17 @@ impl Game {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
         }
-        if self.field.cadet_clear() {
-            // CADET is cleared: the chip offers NORMAL next.
+        if self.cadet_graduated() {
+            // CADET is cleared with no ship lost: the chip offers NORMAL
+            // next (after losses it stays on CADET).
             self.pick_mode(false, 0);
         }
         Outcome::Save
+    }
+
+    /// The run cleared CADET with no ship lost: ready for NORMAL.
+    pub fn cadet_graduated(&self) -> bool {
+        self.field.cadet_clear() && self.field.ships_lost() == 0
     }
 }
 

@@ -1,6 +1,7 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0`): the docks and
-//! heat levels it opens, and the medals earned. Missing or unreadable
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9`):
+//! the docks and heat levels it opens, the medals earned, and how far
+//! its NORMAL runs have got (the launch shield's end). Missing or unreadable
 //! fields read as 0, so old saves (with none) load as a first run.
 
 use skyfire_core::Unlocks;
@@ -33,6 +34,11 @@ pub struct Progress {
     pub pick: u32,
     /// CADET was picked last.
     pub cadet: bool,
+    /// The furthest run sector reached at the normal pace (CADET runs
+    /// do not count): under `LAUNCH_SHIELD_SECTOR` a NORMAL run's first
+    /// ship launches shielded. A save from before round six has none and
+    /// reads 0: at most one more shielded launch for a veteran.
+    pub normal: u32,
 }
 
 impl Progress {
@@ -57,6 +63,7 @@ impl Progress {
                 "heat" => &mut progress.heat,
                 "medals" => &mut progress.medals,
                 "pick" => &mut progress.pick,
+                "normal" => &mut progress.normal,
                 _ => continue,
             };
             *field = value;
@@ -67,14 +74,15 @@ impl Progress {
     /// The save's text.
     pub fn to_text(self) -> String {
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={}",
             self.runs,
             self.wins,
             self.sector,
             self.heat,
             self.medals,
             self.pick,
-            u32::from(self.cadet)
+            u32::from(self.cadet),
+            self.normal
         )
     }
 

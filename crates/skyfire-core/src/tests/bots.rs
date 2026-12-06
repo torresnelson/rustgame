@@ -319,6 +319,20 @@ pub fn bot_run_steered(
 ) -> RunStats {
     let mut field = Field::new(seed);
     field.set_pace(pace);
+    bot_run_field(field, seed, bot, lapse, steering, last, cap)
+}
+
+/// [`bot_run_steered`] on `field`, set up by the caller (its pace, a
+/// launch shield), from `seed`'s run.
+pub fn bot_run_field(
+    mut field: Field,
+    seed: u64,
+    bot: Bot,
+    lapse: f32,
+    steering: Steering,
+    last: u32,
+    cap: u32,
+) -> RunStats {
     let mut rng = fastrand::Rng::with_seed(seed ^ 0xB07_5EED);
     let mut stats = RunStats {
         lap_starts: vec![0],
@@ -483,6 +497,9 @@ pub fn bot_run_steered(
             break;
         }
     }
+    // The field counts the same ships the bot saw go.
+    let lost: u32 = stats.lap_ships.iter().map(|s| s.1).sum();
+    assert_eq!(field.ships_lost(), lost, "seed {seed}");
     stats.laps = field.lap;
     stats.sector = run_sector(&field);
     stats.score = field.score;

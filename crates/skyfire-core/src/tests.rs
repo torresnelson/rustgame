@@ -982,6 +982,62 @@ fn every_cadet_ship_comes_shielded() {
     }
 }
 
+#[test]
+fn launch_shield_shields_the_first_ship_only() {
+    let mut field = Field::new(3);
+    assert!(!field.ship.shield, "no launch shield unless asked");
+    field.launch_shield();
+    assert!(field.ship.shield, "the first ship");
+    field.enemies.clear();
+    field.pending.clear();
+    field.ship.invulnerable = 0;
+    // The shield takes the first hit; the next costs the ship.
+    assert_eq!(shoot_ship(&mut field), Event::Nothing);
+    assert!(!field.ship.shield);
+    field.ship.invulnerable = 0;
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    assert_eq!(field.ships_lost(), 1);
+    while !field.ship.in_play() {
+        field.bullets.clear();
+        field.step(NOTHING);
+    }
+    assert!(!field.ship.shield, "the next ship comes bare");
+    // A curse that forbids shields forbids this one too.
+    let mut field = Field::new(3);
+    field.stats.no_shield = true;
+    field.launch_shield();
+    assert!(!field.ship.shield);
+}
+
+#[test]
+fn ships_lost_counts_each_lost_ship() {
+    // A shield's hit costs no ship; each ship hit bare counts, the last
+    // one too, and the count runs over the whole run (not per sector).
+    for pace in [Pace::Full, Pace::Cadet] {
+        let mut field = empty();
+        field.set_pace(pace);
+        field.shield_on();
+        assert_eq!(field.ships_lost(), 0, "{pace:?}");
+        assert_eq!(shoot_ship(&mut field), Event::Nothing, "{pace:?}");
+        assert_eq!(field.ships_lost(), 0, "{pace:?}: the shield took it");
+        for lost in 1..=START_LIVES {
+            field.ship.shield = false;
+            field.ship.invulnerable = 0;
+            let event = shoot_ship(&mut field);
+            assert_eq!(field.ships_lost(), lost, "{pace:?}");
+            if lost == START_LIVES {
+                assert_eq!(event, Event::GameOver, "{pace:?}");
+                break;
+            }
+            assert_eq!(event, Event::ShipLost, "{pace:?}");
+            field.sector_losses = 0;
+            while !field.ship.in_play() {
+                field.step(NOTHING);
+            }
+        }
+    }
+}
+
 /// An empty field at `pace`.
 fn paced(pace: Pace) -> Field {
     let mut field = empty();
@@ -4652,6 +4708,61 @@ fn above_the_quick_line_the_gauge_drains_as_before() {
     }
 }
 
+/// [`chained`] in CADET, in a lull: the sector has met its first enemy
+/// and none is on screen.
+fn cadet_chained(links: u32) -> Field {
+    let mut field = chained(links);
+    field.set_pace(Pace::Cadet);
+    field.script.clear();
+    engage(&mut field);
+    field
+}
+
+#[test]
+fn cadet_holds_the_chain_between_waves_up_high() {
+    let (n, d) = CADET_LULL_DRAIN;
+    assert_eq!((n, d), (1, 5), "five steps cost one gauge step");
+    // On the QUICK line and above it, a lull costs `n` steps in `d`.
+    for y in [QUICK_LINE, PLAYER_TOP] {
+        let mut field = cadet_chained(5);
+        field.ship.y = y;
+        assert!(field.gauge_holding(), "y {y}");
+        assert!(!field.gauge_burning(), "y {y}");
+        hold(&mut field, d);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - n, "y {y}");
+        hold(&mut field, 9 * d);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * n, "y {y}");
+        assert!(field.gauge_holding(), "y {y}");
+    }
+    // Below it the gauge burns as at full pace.
+    let mut field = cadet_chained(5);
+    field.ship.y = QUICK_LINE + 1.0;
+    assert!(!field.gauge_holding() && field.gauge_burning());
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * CHAIN_LOW_DRAIN);
+    // With an enemy on screen, one a step.
+    let mut field = cadet_chained(5);
+    field.enemies.push(aged(parked(Kind::Turret, 60.0, 40.0)));
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10);
+    assert!(!field.gauge_holding());
+    // The same lull at full pace: one a step.
+    let mut field = chained(5);
+    engage(&mut field);
+    assert!(!field.gauge_holding());
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10);
+    // No chain, nothing held; nor before the sector's first enemy.
+    assert!(!cadet_chained(0).gauge_holding());
+    let mut field = chained(5);
+    field.set_pace(Pace::Cadet);
+    assert!(!field.gauge_holding());
+    // A held gauge still empties, and drops a tier as ever.
+    let mut field = cadet_chained(CHAIN_TIERS[0] + 2);
+    hold(&mut field, CHAIN_STEPS * d / n);
+    assert_eq!(field.chain.links, 0);
+}
+
 #[test]
 fn the_gauge_never_drains_in_the_warning_salvage_route_or_dock() {
     for leg in [
@@ -6651,14 +6762,51 @@ fn cadet_rescues_a_lapsing_pilot() {
     assert!(cadet.run >= 2 * full.run, "{full:?} -> {cadet:?}");
 }
 
+#[test]
+fn cadet_teaches_the_chain() {
+    // Round six's S1, S2, S4: with the gauge held in CADET's lulls up
+    // high, the greedy bot keeps its chain about as NORMAL does (x2 share
+    // 0.64 against NORMAL's 0.59; was 0.18) and reaches CHAIN 25 in 17
+    // of 20 runs (was 2); the safe bot, hanging back below the QUICK
+    // line, still burns its chain (0.14).
+    let runs = |bot| -> Vec<bots::RunStats> {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (1..=20)
+                .map(|seed| {
+                    scope.spawn(move || {
+                        bots::bot_run_paced(seed, bot, u32::MAX, bots::RUN_CAP, Pace::Cadet)
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let x2 = |runs: &[bots::RunStats]| {
+        let total = |f: fn(&bots::Kills) -> u32| runs.iter().map(|r| f(&r.lap1)).sum::<u32>();
+        total(|k| k.points_x2) as f32 / total(|k| k.points).max(1) as f32
+    };
+    let greedy = runs(bots::Bot::Greedy);
+    let share = x2(&greedy);
+    assert!((0.50..=0.75).contains(&share), "greedy x2 share {share:.2}");
+    let long = greedy.iter().filter(|r| r.lap1.best_chain >= 25).count();
+    assert!(long >= 8, "CHAIN 25 in {long} of 20");
+    let safe = x2(&runs(bots::Bot::Safe));
+    assert!(safe <= 0.20, "safe x2 share {safe:.2}");
+}
+
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
 /// 1 to 20 (or 1 to `SKYFIRE_PROBE_SEEDS`), at full pace (or in CADET
 /// with `SKYFIRE_PROBE_PACE=cadet`), for the greedy, safe and random
 /// bots and the lapsing pilot (the greedy bot at `bots::LAPSING`), the
 /// greedy and safe ones steering by keys (or by drag targets that many
-/// px away with `SKYFIRE_PROBE_DRAG=20`), printed (CSV rows, then a
-/// summary and each bot's newcomer row: first loss, run length, runs
-/// ending in sector 1, lap 1 clears); slow, so run by hand:
+/// px away with `SKYFIRE_PROBE_DRAG=20`), the lapsing pilot at
+/// `SKYFIRE_PROBE_LAPSE` (the ladder: 0.2 to 0.6), printed (CSV rows,
+/// then a summary, each bot's newcomer row: first loss, run length,
+/// runs ending in sector 1, lap 1 clears, and its clears by ships lost;
+/// then risk per run: greedy against safe seed by seed, and the best
+/// of 3 and of 10 runs); every run's first ship shielded with
+/// `SKYFIRE_PROBE_LAUNCH_SHIELD=1` ([`Field::launch_shield`]); slow, so
+/// run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -6676,16 +6824,28 @@ fn probe_metrics() {
         Ok(Ok(reach)) => bots::Steering::Drag(reach),
         _ => bots::Steering::Keys,
     };
-    println!("pace {pace:?}, steering {steering:?}");
+    let lapsing = std::env::var("SKYFIRE_PROBE_LAPSE")
+        .ok()
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(bots::LAPSING);
+    let launch = std::env::var("SKYFIRE_PROBE_LAUNCH_SHIELD").is_ok_and(|v| v == "1");
+    println!(
+        "pace {pace:?}, steering {steering:?}, lapsing pilot's lapse {lapsing}, launch shield {launch}"
+    );
     let bot_run = |seed, (_, bot, lapse): (&str, Bot, f32)| {
-        bots::bot_run_steered(seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP, pace)
+        let mut field = Field::new(seed);
+        field.set_pace(pace);
+        if launch {
+            field.launch_shield();
+        }
+        bots::bot_run_field(field, seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP)
     };
     let seeds: Vec<u64> = (1..=count).collect();
     let pilots = [
         ("Greedy", Bot::Greedy, bots::LAPSE),
         ("Safe", Bot::Safe, bots::LAPSE),
         ("Random", Bot::Random, bots::LAPSE),
-        ("Lapsing", Bot::Greedy, bots::LAPSING),
+        ("Lapsing", Bot::Greedy, lapsing),
     ];
     let all: Vec<(&str, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = pilots
@@ -6803,6 +6963,16 @@ fn probe_metrics() {
             seconds(pick(&|r| r.first_loss.unwrap_or(r.steps))),
             seconds(pick(&|r| r.steps)),
             seconds(median(&mut clears)),
+        );
+        // Round six's gate: lap 1 clears by the ships lost in lap 1.
+        let mut by_lost = [0; 4];
+        for (_, r) in runs.iter().filter(|(_, r)| r.won) {
+            by_lost[(r.lap_ships[0].1 as usize).min(3)] += 1;
+        }
+        println!(
+            "{bot} lap 1 clears by ships lost 0, 1, 2, 3+: {by_lost:?}; with no ship lost {}/{n}, at most 1 {}/{n}",
+            by_lost[0],
+            by_lost[0] + by_lost[1],
         );
         shares("lap 1", &|r| r.lap1);
         shares("whole run", &|r| r.all);
@@ -7038,6 +7208,49 @@ fn probe_metrics() {
         "risk pays: score/min greedy/safe {:.2}, winners' median greedy/safe {:.2}",
         greedy_min / safe_min.max(1.0),
         greedy_win as f32 / safe_win.max(1) as f32
+    );
+    // Round six: risk per run, same seed against same seed, and as the
+    // player keeps it (the best of a few runs).
+    let runs_of = |name: &str| {
+        all.iter()
+            .find(|(bot, _)| *bot == name)
+            .map(|(_, runs)| runs.iter().map(|(_, r)| r.score).collect::<Vec<u32>>())
+            .unwrap_or_default()
+    };
+    let (greedy, safe) = (runs_of("Greedy"), runs_of("Safe"));
+    let paired = greedy.iter().zip(&safe).filter(|(g, s)| g > s).count();
+    let geomean = |scores: &[u32]| {
+        let logs: f64 = scores.iter().map(|&s| f64::from(s.max(1)).ln()).sum();
+        (logs / scores.len().max(1) as f64).exp()
+    };
+    let (g, s) = (geomean(&greedy), geomean(&safe));
+    println!(
+        "risk per run: greedy higher on {paired} of {} seeds; geometric means greedy {g:.0}, safe {s:.0} ({:.2})",
+        greedy.len(),
+        g / s.max(1.0)
+    );
+    for block in [3, 10] {
+        let best = |scores: &[u32]| -> Vec<u32> {
+            scores
+                .chunks(block)
+                .map(|c| c.iter().copied().max().unwrap_or(0))
+                .collect()
+        };
+        let (gb, sb) = (best(&greedy), best(&safe));
+        let wins = gb.iter().zip(&sb).filter(|(g, s)| g > s).count();
+        println!(
+            "best of {block}: greedy higher in {wins} of {} blocks",
+            gb.len()
+        );
+    }
+    let over = |scores: &[u32], at: u32| scores.iter().filter(|&&s| s >= at).count();
+    let under = |scores: &[u32], at: u32| scores.iter().filter(|&&s| s < at).count();
+    println!(
+        "runs over a million greedy {}, safe {}; under 50 000 greedy {}, safe {}",
+        over(&greedy, 1_000_000),
+        over(&safe, 1_000_000),
+        under(&greedy, 50_000),
+        under(&safe, 50_000)
     );
 }
 

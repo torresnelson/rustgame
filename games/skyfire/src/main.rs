@@ -32,11 +32,15 @@
 //! the last ship. Winning opens HEAT levels, each starting every sector
 //! a danger level higher, with its own best. CADET, offered from the
 //! first run, is a training lap: a slower enemy world, half the waves,
-//! every ship shielded, bosses at half strength, and the run ends at the
-//! lap's final with CADET CLEAR. The mode chip on the title and game
+//! every ship shielded, bosses at half strength, the chain held between
+//! waves while the ship flies high, and the run ends at the lap's final
+//! with CADET CLEAR (NORMAL is offered next after a lap with no ship
+//! lost). A new pilot's NORMAL runs launch their first ship shielded
+//! until one reaches sector 3. The mode chip on the title and game
 //! over screens picks CADET, NORMAL or a heat: left and right, or a tap
 //! on its left half (back) or right half (on); a tap just beside it
-//! changes the mode rather than starting a run. Eight medals for feats (long
+//! changes the mode, and one a little further does nothing, rather than
+//! starting a run. Eight medals for feats (long
 //! chains, a clean sector, a fast boss, a hard sector, a nest, the
 //! victory, the second lap) show as pips on the title screen.
 //! Three ships, a spare at 80 000 points and then at gaps that double
@@ -47,7 +51,8 @@
 //! drops a bomb, L or E fires the charged active; enter (or space)
 //! starts, p pauses and goes on (and starts
 //! from the ready screen), m turns the sound on or off, n turns the
-//! music down a step (3, 2, 1, OFF, then back to 3), esc quits on the
+//! music down a step (3, 2, 1, OFF, then back to 3), q twice within 2 s
+//! in the pause ends the run (a game over, its best kept), esc quits on the
 //! desktop (keeping a new best) and pauses in the browser, f turns full
 //! screen on and off where the page offers it (so does the FULL button on
 //! the ready and pause screens). On the route
@@ -58,7 +63,8 @@
 //! keeps its distance from it, so the finger never covers it, and fires
 //! while the finger is down; the BOMB button drops a bomb, the ACTIVE
 //! button fires the active and the speaker button beside pause turns the
-//! sound off and on; the pause box's MUSIC chip steps the music like n.
+//! sound off and on; the pause box's MUSIC chip steps the music like n,
+//! and its END RUN chip ends the run like q (a first tap reads SURE?).
 //! A left click and drag works the same. A
 //! window (or phone) taller than wide gets the portrait layout, with
 //! ACTIVE and BOMB under the field; `--portrait` opens one.
@@ -128,6 +134,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
         KeyCode::KeyN => Some(Key::Music),
+        KeyCode::KeyQ => Some(Key::End),
         KeyCode::KeyF => Some(Key::Full),
         KeyCode::Escape => Some(Key::Escape),
         // Also held to move; the press picks a route card.
@@ -328,6 +335,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::KeyN), Some(Key::Music));
+        assert_eq!(key_for(KeyCode::KeyQ), Some(Key::End));
         assert_eq!(key_for(KeyCode::KeyF), Some(Key::Full));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         // Left and right pick route cards; moving up and down is held only.

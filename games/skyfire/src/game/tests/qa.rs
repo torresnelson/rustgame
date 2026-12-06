@@ -101,7 +101,7 @@ fn a_new_run_starts_with_a_still_danger_meter() {
 fn a_corrupt_progress_save_cannot_overflow_the_counts() {
     let text =
         "runs=4294967295;wins=4294967295;sector=4294967295;heat=99;medals=4294967295;pick=99";
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| (key == PROGRESS_KEY).then(|| text.to_string()));
     assert_eq!(game.progress.heat, HEAT_LEVELS);
     assert_eq!(game.heat, HEAT_LEVELS, "the pick is held to the heats open");
@@ -126,7 +126,7 @@ fn a_corrupt_progress_save_cannot_overflow_the_counts() {
 #[test]
 fn a_missing_or_garbage_save_loads_as_a_first_run() {
     for text in [None, Some(""), Some(";;;"), Some("runs=-3;wins=x;=5;heat")] {
-        let mut game = Game::new(false, 1, 0);
+        let mut game = veteran(Game::new(false, 1, 0));
         game.load(|key| text.filter(|_| key == PROGRESS_KEY).map(str::to_string));
         assert_eq!(game.progress, Progress::default(), "{text:?}");
         assert_eq!((game.best, game.heat), (0, 0));
@@ -134,7 +134,7 @@ fn a_missing_or_garbage_save_loads_as_a_first_run() {
         assert_eq!(game.mode_label(), "< NORMAL >");
     }
     // A best that is not a number reads as none; its splits too.
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| match key {
         STORAGE_KEY => Some("12abc".to_string()),
         SPLITS_KEY => Some("1,,two".to_string()),
@@ -145,12 +145,14 @@ fn a_missing_or_garbage_save_loads_as_a_first_run() {
 
 #[test]
 fn a_worse_run_never_overwrites_the_best_or_its_splits() {
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| match key {
         STORAGE_KEY => Some("50000".to_string()),
         SPLITS_KEY => Some("10000,20000".to_string()),
         _ => None,
     });
+    // The load brings a first run's progress: no launch shield here.
+    let mut game = veteran(game);
     key(&mut game, Key::Start);
     game.field.leg = Leg::Boss;
     game.field.score = 400;
@@ -341,7 +343,7 @@ impl Rng {
 /// legally, the score never falls inside a run and nothing panics.
 fn session(seed: u64, steps: u32) {
     let layouts = [landscape(), portrait()];
-    let mut game = Game::new(true, seed, 1_000);
+    let mut game = veteran(Game::new(true, seed, 1_000));
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut score = 0;
     let mut runs = 0;
@@ -865,7 +867,7 @@ fn ace_way(game: &Game, lapse: bool) -> ((i8, i8), bool) {
 fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) -> Heard {
     let keep = matches!(pilot, Pilot::Hunter { keep: true });
     let layout = landscape();
-    let mut game = Game::new(false, seed, 20_000);
+    let mut game = veteran(Game::new(false, seed, 20_000));
     let mut music = match pace {
         Some(_) => Music::new(crate::music::tracks()),
         None => skyfire_music(),
@@ -1588,7 +1590,7 @@ fn bar_of(song: &str, tempo: u8) -> f64 {
 /// being rendered.
 fn clocked_session(seed: u64, steps: u32, lap: u32, pace: Option<f64>) -> Clocked {
     let rate = f64::from(sfx::SAMPLE_RATE);
-    let mut game = Game::new(false, seed, 20_000);
+    let mut game = veteran(Game::new(false, seed, 20_000));
     let mut music = match pace {
         Some(_) => Music::new(crate::music::tracks()),
         None => skyfire_music(),

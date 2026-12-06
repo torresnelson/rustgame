@@ -1,0 +1,248 @@
+//! Round six's wiring: the CADET clear's gate (NOW TRY NORMAL only
+//! after a lap with no ship lost), the holding chain gauge, and the
+//! launch shield for new NORMAL pilots.
+
+use super::*;
+
+/// Round six's wiring screens for `screenshots`: both CADET clear
+/// pages (none lost: NOW TRY NORMAL, chip on NORMAL; one lost: NEXT: NO
+/// SHIP LOST, chip on CADET), the held gauge in a CADET lull, and a new
+/// pilot's shielded NORMAL launch.
+pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
+    for (lost, screen) in [(0, "over-cadet-graduated"), (1, "over-cadet-no-ship-lost")] {
+        let mut clear = cadet_cleared_losing(lost);
+        clear.steps += RESTART_STEPS;
+        shot(&clear, screen);
+    }
+    let mut held = in_lull(true);
+    held.field.ship.x = 120.0;
+    shot(&held, "cadet-gauge-held");
+    let mut launch = new_pilot();
+    key(&mut launch, Key::Start);
+    for _ in 0..30 {
+        launch.step(NOTHING);
+    }
+    shot(&launch, "launch-shield");
+}
+
+// The gate on NOW TRY NORMAL (decision 1 A).
+
+/// A CADET run that lost `lost` ships, then cleared its lap.
+fn cadet_cleared_losing(lost: u32) -> Game {
+    let mut game = game_on_ready();
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Start);
+    assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
+    game.banner = None;
+    game.field.leg = Leg::Boss;
+    for _ in 0..lost {
+        while !game.field.ship.in_play() || game.field.ship.invulnerable > 0 {
+            game.step(NOTHING);
+        }
+        game.field.ship.shield = false;
+        shoot_ship(&mut game);
+    }
+    assert_eq!(game.field.ships_lost(), lost);
+    assert_eq!(game.phase, Phase::Playing);
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    for _ in 0..VICTORY_STEPS as usize + 10 {
+        if game.phase == Phase::Over {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.phase, Phase::Over);
+    assert!(game.field.cadet_clear());
+    game
+}
+
+#[test]
+fn a_flawless_cadet_clear_says_try_normal() {
+    let game = cadet_cleared_losing(0);
+    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (false, "< NORMAL >")
+    );
+}
+
+#[test]
+fn a_cadet_clear_with_losses_asks_for_no_ship_lost() {
+    for lost in [1, 2] {
+        let mut game = cadet_cleared_losing(lost);
+        let tip = game.summary_tip();
+        assert_eq!(tip, CADET_NEXT_TIP, "{lost} lost");
+        assert!(tip.len() <= draw::SUMMARY_CHARS);
+        assert!(sandbox_ui::pixel::text::drawable(&tip));
+        // Still a clear, and still CADET on the chip: its right half
+        // reaches NORMAL.
+        assert_eq!(game.summary_big()[0].0, "CADET CLEAR!");
+        assert_eq!(
+            (game.cadet, game.mode_label().as_str()),
+            (true, "< CADET >")
+        );
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+        let layout = landscape();
+        let chip = game.heat_chip_at(&layout);
+        let at = (chip.x + chip.w - 4, chip.y + chip.h / 2);
+        press(&mut game, &layout, FINGER, at);
+        assert_eq!(game.mode_label(), "< NORMAL >");
+    }
+}
+
+// The holding gauge (finding 1a): calm while a CADET lull holds it.
+
+/// A game in a lull of sector 1's waves (CADET if `cadet`): engaged by
+/// a dart, which is then gone, with a chain of 12, a full gauge and the
+/// ship on the QUICK line.
+fn in_lull(cadet: bool) -> Game {
+    let mut game = game_on_ready();
+    if cadet {
+        key(&mut game, Key::Left);
+    }
+    key(&mut game, Key::Start);
+    game.banner = None;
+    game.field.script.clear();
+    game.field.leg = Leg::Waves;
+    incoming(&mut game, 120.0, None);
+    for _ in 0..300 {
+        if game.field.chain_draining() {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert!(game.field.chain_draining(), "engaged");
+    game.field.enemies.clear();
+    game.field.bullets.clear();
+    game.field.chain.links = 12;
+    game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+    game.field.ship.y = skyfire_core::QUICK_LINE;
+    game
+}
+
+/// Pixels of `color` on the field's gauge (its foot row) and in the
+/// CHAIN box, drawn in `layout`.
+fn gauge_pixels(game: &Game, layout: &Layout, color: Rgb) -> (usize, usize) {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    let area = layout.field_rect();
+    let foot = (area.x..area.x + area.w)
+        .filter(|&x| canvas.get(x, area.y + area.h - 1) == Some(color))
+        .count();
+    let (_, chain) = *layout.stat_boxes.iter().find(|b| b.0 == "CHAIN").unwrap();
+    let boxed = (chain.y..chain.y + chain.h)
+        .flat_map(|y| (chain.x..chain.x + chain.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| canvas.get(x, y) == Some(color))
+        .count();
+    (foot, boxed)
+}
+
+#[test]
+fn a_holding_gauge_looks_calm() {
+    for layout in [landscape(), portrait()] {
+        let mut game = in_lull(true);
+        assert!(game.field.gauge_holding());
+        let (foot, boxed) = gauge_pixels(&game, &layout, draw::GAUGE_HOLD);
+        assert!(foot > 100 && boxed > 10, "held: {foot} {boxed}");
+        // Below the line it burns as ever: no calm colour.
+        game.field.ship.y = skyfire_core::QUICK_LINE + 1.0;
+        assert!(!game.field.gauge_holding());
+        assert_eq!(gauge_pixels(&game, &layout, draw::GAUGE_HOLD), (0, 0));
+        // The same lull at the normal pace never holds.
+        let normal = in_lull(false);
+        assert!(!normal.field.gauge_holding());
+        assert_eq!(gauge_pixels(&normal, &layout, draw::GAUGE_HOLD), (0, 0));
+    }
+}
+
+// The launch shield for new pilots (decision 1 B).
+
+/// Start a run from the ready or game over screen (`cadet` picks
+/// CADET first).
+fn start(game: &mut Game, cadet: bool) {
+    if game.phase == Phase::Over {
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+    }
+    if game.cadet != cadet {
+        key(game, if cadet { Key::Left } else { Key::Right });
+    }
+    assert_eq!(game.cadet, cadet);
+    key(game, Key::Start);
+    assert_eq!(game.phase, Phase::Playing);
+}
+
+/// A first-time pilot on the ready screen: no NORMAL run has got
+/// anywhere yet.
+fn new_pilot() -> Game {
+    let mut game = game_on_ready();
+    game.progress.normal = 0;
+    game
+}
+
+/// Fly the run on to the start of sector `stage`, then end it.
+fn reach_and_end(game: &mut Game, stage: u32) {
+    while game.field.stage < stage {
+        game.field.leg = Leg::Clear(1);
+        game.stop = 0;
+        game.step(NOTHING);
+    }
+    key(game, Key::Pause);
+    key(game, Key::End);
+    key(game, Key::End);
+    assert_eq!(game.phase, Phase::Over);
+}
+
+#[test]
+fn a_new_pilot_launches_shielded() {
+    let mut game = new_pilot();
+    start(&mut game, false);
+    assert!(game.field.ship.shield, "the first NORMAL ship");
+    // One hit takes it, as any shield; the next ship has none.
+    game.banner = None;
+    game.field.leg = Leg::Boss;
+    game.field.lives = 3;
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.shield && game.field.ship.in_play());
+    while game.field.ship.invulnerable > 0 {
+        game.step(NOTHING);
+    }
+    shoot_ship(&mut game);
+    while !game.field.ship.in_play() {
+        game.step(NOTHING);
+    }
+    assert!(!game.field.ship.shield, "only the first ship");
+    // Sector 2 keeps it for the next run.
+    reach_and_end(&mut game, 2);
+    assert_eq!(game.progress.normal, 2);
+    start(&mut game, false);
+    assert!(game.field.ship.shield);
+}
+
+#[test]
+fn the_launch_shield_stops_at_sector_three() {
+    let mut game = new_pilot();
+    // A CADET run to sector 3 does not count.
+    start(&mut game, true);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.progress.normal, 0);
+    assert!(game.progress.sector >= LAUNCH_SHIELD_SECTOR);
+    start(&mut game, false);
+    assert!(game.field.ship.shield, "still new at NORMAL");
+    // A NORMAL run reaching sector 3 turns it off, saved for good.
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.progress.normal, LAUNCH_SHIELD_SECTOR);
+    let saved = game.progress.to_text();
+    start(&mut game, false);
+    assert!(!game.field.ship.shield, "no longer new");
+    let mut later = Game::new(false, 1, 0);
+    later.load(|k| (k == PROGRESS_KEY).then(|| saved.clone()));
+    key(&mut later, Key::Start);
+    assert!(!later.field.pace().eq(&skyfire_core::Pace::Cadet));
+    assert!(!later.field.ship.shield, "after a reload too");
+}

@@ -253,6 +253,10 @@ const SHIELD_GONE_Y: i32 = 148;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
+/// A chain gauge held in a CADET lull (`Field::gauge_holding`) is drawn
+/// in this calm, pale colour, steady, on the field's foot and in the
+/// CHAIN box: waiting up high keeps the chain.
+pub const GAUGE_HOLD: Rgb = master::MINT;
 /// A spite enemy's blinking core is this many px square.
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
@@ -620,7 +624,8 @@ impl Game {
     }
 
     /// The CHAIN box: the multiplier in its tier's colour, the links and
-    /// the gauge draining under them (gold at the top tier); a strip when
+    /// the gauge draining under them (gold at the top tier, mint while a
+    /// CADET lull holds it); a strip when
     /// short, the multiplier big at its left.
     fn draw_chain(&self, canvas: &mut Canvas, rect: Rect) {
         let chain = self.field.chain;
@@ -630,7 +635,9 @@ impl Game {
             0 => DIM,
             _ => tier_color(mul, self.steps),
         };
-        let (gauge_color, edge) = if top {
+        let (gauge_color, edge) = if self.field.gauge_holding() {
+            (GAUGE_HOLD, master::WHITE)
+        } else if top {
             (master::GOLD, master::CREAM)
         } else {
             (master::SKY, master::WHITE)
@@ -1352,8 +1359,11 @@ impl Game {
         // scarlet and its tier's colour in turn.
         let burning =
             self.field.gauge_burning() && (self.steps / GAUGE_BURN_STEPS).is_multiple_of(2);
+        // In a CADET lull up high it holds: calm and steady.
         let color = if burning {
             master::SCARLET
+        } else if self.field.gauge_holding() {
+            GAUGE_HOLD
         } else {
             tier_color(chain.mul(), self.steps)
         };
@@ -1931,14 +1941,18 @@ impl Game {
         }
     }
 
-    /// One thing to try next, the first that applies: CADET after two
+    /// One thing to try next, the first that applies: after a CADET
+    /// clear NORMAL (none lost) or a lap with no ship lost; CADET after two
     /// short runs at the normal pace, use the bombs the last ship died
     /// holding, keep a chain going, fly high for QUICK kills, or the
     /// nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
-        if field.cadet_clear() {
+        if self.cadet_graduated() {
             return "NOW TRY NORMAL".to_string();
+        }
+        if field.cadet_clear() {
+            return CADET_NEXT_TIP.to_string();
         }
         if self.short_runs >= CADET_TIP_RUNS && !self.cadet_run() {
             return "TRY CADET".to_string();
