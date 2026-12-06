@@ -72,6 +72,9 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
+/// The game over tip after a CADET clear that lost a ship: the next
+/// step before NORMAL (which only a clear with no ship lost offers).
+pub const CADET_NEXT_TIP: &str = "NEXT: NO SHIP LOST";
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -1633,11 +1636,17 @@ impl Game {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
         }
-        if self.field.cadet_clear() {
-            // CADET is cleared: the chip offers NORMAL next.
+        if self.cadet_graduated() {
+            // CADET is cleared with no ship lost: the chip offers NORMAL
+            // next (after losses it stays on CADET).
             self.pick_mode(false, 0);
         }
         Outcome::Save
+    }
+
+    /// The run cleared CADET with no ship lost: ready for NORMAL.
+    pub fn cadet_graduated(&self) -> bool {
+        self.field.cadet_clear() && self.field.ships_lost() == 0
     }
 }
 

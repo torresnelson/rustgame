@@ -1931,14 +1931,18 @@ impl Game {
         }
     }
 
-    /// One thing to try next, the first that applies: CADET after two
+    /// One thing to try next, the first that applies: after a CADET
+    /// clear NORMAL (none lost) or a lap with no ship lost; CADET after two
     /// short runs at the normal pace, use the bombs the last ship died
     /// holding, keep a chain going, fly high for QUICK kills, or the
     /// nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
-        if field.cadet_clear() {
+        if self.cadet_graduated() {
             return "NOW TRY NORMAL".to_string();
+        }
+        if field.cadet_clear() {
+            return CADET_NEXT_TIP.to_string();
         }
         if self.short_runs >= CADET_TIP_RUNS && !self.cadet_run() {
             return "TRY CADET".to_string();
