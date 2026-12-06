@@ -1879,6 +1879,9 @@ fn screenshots() {
             best.step(NOTHING);
         }
         shot(&best, "new-best");
+        for (screen, r8) in round8::screens() {
+            shot(&r8, screen);
+        }
         busy(&mut game);
         for _ in 0..60 {
             game.step(NOTHING);

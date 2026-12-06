@@ -575,7 +575,7 @@ fn a_plated_hit_throws_sparks_instead_of_the_flash() {
 }
 
 /// A game at sector `PLATE_FROM` holding `family`, its ship under a
-/// parked gunship, firing for `steps` steps; and whether it threw
+/// gunship held at (120, 100), firing for `steps` steps; and whether it threw
 /// sparks on the way.
 fn firing_at_plate(family: Family, steps: u32) -> (Game, bool) {
     let mut game = parked(Wave::Gunship { x: 120.0 }, skyfire_core::PLATE_FROM, false);
@@ -590,6 +590,10 @@ fn firing_at_plate(family: Family, steps: u32) -> (Game, bool) {
     };
     let mut sparked = false;
     for _ in 0..steps {
+        // Held in place: the gunship's path would fly it off.
+        if let Some(enemy) = game.field.enemies.first_mut() {
+            (enemy.x, enemy.y) = (120.0, 100.0);
+        }
         game.step(fire);
         sparked |= !game.sparks.is_empty();
     }
@@ -721,3 +725,99 @@ fn the_new_rules_keep_their_bests_apart_and_say_so_once() {
     assert!(!says_new_rules(&new));
 }
 
+// Screenshots.
+
+/// A busy fight with the ship holding `family` at `level`, firing for a
+/// while (it cannot be hit).
+fn flying(family: Family, level: u32) -> Game {
+    let mut game = playing();
+    busy(&mut game);
+    game.banner = None;
+    game.field.ship.family = family;
+    game.field.ship.level = level;
+    game.field.ship.invulnerable = u32::MAX;
+    game.step(NOTHING);
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    for _ in 0..24 {
+        game.step(fire);
+    }
+    // Steady frames: no swap callout, the ship drawn (not blinking).
+    game.swap = None;
+    game.field.ship.invulnerable = 0;
+    game
+}
+
+/// A plated gunship over the ship holding `family`, under its fire.
+fn plate_fight(family: Family) -> Game {
+    let (mut game, _) = firing_at_plate(family, 40);
+    game.banner = None;
+    game.next_banners.clear();
+    game.swap = None;
+    game.field.ship.invulnerable = 0;
+    game
+}
+
+/// Round eight's screens for the `screenshots` test, by name: each
+/// family on a busy field, the five pods side by side, a plated gunship
+/// under FAN and RAY fire, the HUD's gun at levels 0 and 1, the pause,
+/// a swap's callout, a full pod's points and the NEW RULES title.
+pub(super) fn screens() -> Vec<(&'static str, Game)> {
+    let mut all = vec![
+        ("r8-fan", flying(Family::Fan, 1)),
+        ("r8-ray", flying(Family::Ray, 1)),
+        ("r8-hound", flying(Family::Hound, 1)),
+    ];
+    let mut pods = playing();
+    pods.banner = None;
+    let items = Family::ALL
+        .map(Pickup::Gun)
+        .into_iter()
+        .chain([Pickup::Shield, Pickup::Bomb]);
+    for (i, item) in items.enumerate() {
+        let x = 40.0 + 40.0 * i as f32;
+        pods.field.drops.push(Drop { item, x, y: 150.0 });
+    }
+    all.push(("r8-pods", pods));
+    all.push(("r8-plate-fan", plate_fight(Family::Fan)));
+    all.push(("r8-plate-ray", plate_fight(Family::Ray)));
+    for (screen, level) in [("r8-hud-0", 0), ("r8-hud-1", 1)] {
+        let mut hud = playing();
+        hud.banner = None;
+        (hud.field.ship.family, hud.field.ship.level) = (Family::Ray, level);
+        all.push((screen, hud));
+    }
+    let mut paused = playing();
+    (paused.field.ship.family, paused.field.ship.level) = (Family::Hound, 1);
+    paused.field.take_item(Item::SeekerChip);
+    paused.field.take_item(Item::HeavySlugs);
+    key(&mut paused, Key::Pause);
+    all.push(("r8-paused", paused));
+    let mut swap = playing();
+    swap.banner = None;
+    swap.field.ship.family = Family::Ray;
+    for _ in 0..6 {
+        swap.step(NOTHING);
+    }
+    swap.next_banners.clear();
+    all.push(("r8-swap", swap));
+    let mut bonus = playing();
+    bonus.banner = None;
+    bonus.field.ship.level = MAX_LEVEL;
+    let (x, y) = bonus.field.ship.pos();
+    bonus.field.drops.push(Drop {
+        item: Pickup::Gun(Family::Fan),
+        x,
+        y,
+    });
+    for _ in 0..6 {
+        bonus.step(NOTHING);
+    }
+    all.push(("r8-bonus", bonus));
+    let mut news = loaded(&[(PROGRESS_KEY.to_string(), "runs=5;normal=4".to_string())]);
+    news.steps = 0;
+    all.push(("r8-new-rules", news));
+    all
+}
