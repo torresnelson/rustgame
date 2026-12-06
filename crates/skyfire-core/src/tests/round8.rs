@@ -188,3 +188,111 @@ fn gear_is_free_at_one_power() {
     assert_eq!(geared(Pace::Cadet, &two), 0.0);
     assert_eq!(geared(Pace::Cadet, &three), GEAR_STEP);
 }
+
+/// The shots one volley of `family` at `level` puts on an empty field,
+/// with `items` held, and the sounds.
+fn volley(family: Family, level: u32, items: &[Item]) -> (Vec<Shot>, Vec<Sound>) {
+    let mut field = empty();
+    for &item in items {
+        field.take_item(item);
+    }
+    field.ship.family = family;
+    field.ship.level = level;
+    field.take_sounds();
+    field.step(FIRE);
+    (field.shots.clone(), field.take_sounds())
+}
+
+#[test]
+fn each_family_fires_its_own_volley() {
+    // The FAN: today's gun, narrowed.
+    let (fan, sounds) = volley(Family::Fan, 1, &[]);
+    assert_eq!(fan.len(), 3);
+    assert!(fan.iter().all(|s| s.damage == HP_UNIT && s.from == Some(Family::Fan)));
+    assert!(!fan.iter().any(|s| s.mods.keen));
+    assert_eq!(count(&sounds, Sound::Shot), 1);
+    // The RAY: two long fast bolts straight up, RAY_GAP apart, piercing,
+    // passing plating.
+    let (ray, sounds) = volley(Family::Ray, 1, &[]);
+    assert_eq!(ray.len(), 2);
+    assert!((ray[1].x - ray[0].x - RAY_GAP).abs() < 1e-4);
+    for bolt in &ray {
+        assert_eq!(bolt.vx, 0.0);
+        assert_eq!(bolt.damage, HP_UNIT * RAY_DAMAGE / 10);
+        assert_eq!(bolt.mods.pierce, RAY_PIERCE);
+        assert!(bolt.mods.keen);
+        assert_eq!(-bolt.vy, SHOT_SPEED * RAY_SPEED);
+        assert_eq!(bolt.h, SHOT_H * RAY_LENGTH);
+        assert_eq!(bolt.family(), Some(Family::Ray));
+    }
+    let shot_sounds = (count(&sounds, Sound::Ray), count(&sounds, Sound::Shot));
+    assert_eq!(shot_sounds, (1, 0));
+    // The HOUND: two slower darts leaving apart, homing, x0.6 each.
+    let (hound, sounds) = volley(Family::Hound, 1, &[]);
+    assert_eq!(hound.len(), 2);
+    let mut vx: Vec<f32> = hound.iter().map(|s| s.vx).collect();
+    vx.sort_by(f32::total_cmp);
+    assert_eq!(vx, [-HOUND_SPREAD, HOUND_SPREAD]);
+    for dart in &hound {
+        assert_eq!(dart.damage, HP_UNIT * HOUND_DAMAGE / 10);
+        assert_eq!(dart.mods.homing, HOUND_HOMING);
+        assert!((dart.vx.hypot(dart.vy) - SHOT_SPEED * HOUND_SPEED).abs() < 0.05);
+    }
+    assert_eq!(count(&sounds, Sound::Hound), 1);
+    // Level 0: one shot each, the HOUND's at full damage.
+    for family in Family::ALL {
+        let (shots, _) = volley(family, 0, &[]);
+        assert_eq!(shots.len(), 1, "{family:?}");
+        assert_eq!(shots[0].vx, 0.0, "{family:?}");
+    }
+    assert_eq!(volley(Family::Hound, 0, &[]).0[0].damage, HP_UNIT);
+}
+
+#[test]
+fn the_items_shape_each_familys_shots_within_the_caps() {
+    // NEEDLE ROUNDS: the RAY's pierce adds on top of the items' cap.
+    let (ray, _) = volley(Family::Ray, 1, &[Item::NeedleRounds]);
+    let needle = Stats::from_items(&[Item::NeedleRounds]).mods.pierce;
+    assert_eq!(ray[0].mods.pierce, needle + RAY_PIERCE);
+    // SEEKER CHIP: a HOUND turns at the chip's rate when it is more,
+    // never past `HOMING_MAX`.
+    let (hound, _) = volley(Family::Hound, 1, &[Item::SeekerChip]);
+    let chip = Stats::from_items(&[Item::SeekerChip]).mods.homing;
+    assert_eq!(hound[0].mods.homing, chip.max(HOUND_HOMING));
+    assert!(hound[0].mods.homing <= items::HOMING_MAX);
+    // The RAY never outruns `SHOT_SPEED_MAX`.
+    let fast = Stats {
+        shot_speed: items::SHOT_SPEED_MAX,
+        ..Stats::default()
+    };
+    assert_eq!(Family::Ray.gun(&fast, 1).shot_speed, items::SHOT_SPEED_MAX);
+    // Wing shots stay plain, and the volley within `MAX_VOLLEY`.
+    for family in Family::ALL {
+        let (shots, _) = volley(family, MAX_LEVEL, &[Item::WingPods]);
+        assert!(shots.len() as u32 <= items::MAX_VOLLEY, "{family:?}");
+        let wings = shots.iter().filter(|s| s.from.is_none()).count();
+        assert_eq!(wings as u32, Stats::from_items(&[Item::WingPods]).wings);
+    }
+}
+
+#[test]
+fn a_ray_shard_is_plated() {
+    // SHATTER SHELLS on a RAY: the bolt passes plating and pierces, its
+    // shards neither.
+    let (ray, _) = volley(Family::Ray, 0, &[Item::ShatterShells]);
+    let bolt = ray[0];
+    assert!(bolt.mods.keen && bolt.mods.split > 0);
+    let shards = bolt.fragments(1);
+    assert!(!shards.is_empty());
+    for shard in shards {
+        assert!(!shard.mods.keen);
+        assert_eq!(shard.mods.pierce, 0);
+        assert_eq!(shard.family(), None);
+    }
+    // Another gun's shards keep the items' pierce, as before.
+    let both = [Item::ShatterShells, Item::NeedleRounds];
+    let (fan, _) = volley(Family::Fan, 0, &both);
+    let pierce = fan[0].mods.pierce;
+    assert!(pierce > 0);
+    assert!(fan[0].fragments(1).iter().all(|s| s.mods.pierce == pierce));
+}

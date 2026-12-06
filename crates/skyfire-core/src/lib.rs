@@ -104,6 +104,35 @@ pub const MAX_LEVEL: u32 = 1;
 /// its outer shots fly about 4.3 degrees off centre, about 42 px apart
 /// 280 px up.
 pub const SPREAD_DX: f32 = 0.6;
+/// The FAN's shots leave the nose this far apart.
+pub const FAN_GAP: f32 = 3.0;
+/// The RAY: each bolt does this many tenths of the gun's damage (x1.8;
+/// probed at 16, 18 and 20, 18 lands it at 0.88 to 1.00 of the FAN) ...
+pub const RAY_DAMAGE: u32 = 18;
+/// ... passes through this many more enemies than the items let it ...
+pub const RAY_PIERCE: u32 = 3;
+/// ... and at level 1 fires two bolts this far apart, straight up (8 px
+/// left it at 12 of 100 greedy wins).
+pub const RAY_GAP: f32 = 12.0;
+/// Its bolts fly this many times the gun's speed (at most
+/// `items::SHOT_SPEED_MAX`) and are this many times as long.
+pub const RAY_SPEED: f32 = 1.4;
+pub const RAY_LENGTH: f32 = 1.75;
+/// The HOUND: level 1's two darts each do this many tenths of the gun's
+/// damage (x0.6) ...
+pub const HOUND_DAMAGE: u32 = 6;
+/// ... and level 0's lone dart this many (x1.0), so it downs the
+/// toughest short-fuse boss as the plain gun does.
+pub const HOUND_LONE_DAMAGE: u32 = 10;
+/// Its darts turn at least this far a step (radians) towards the
+/// nearest target within `HOMING_RANGE` (0.08 gave the hanging-back
+/// pilot 1.50 times the FAN's score; 0.06 gives 1.36) ...
+pub const HOUND_HOMING: f32 = 0.06;
+/// ... leave this far apart at the nose, at this sideways speed ...
+pub const HOUND_GAP: f32 = 10.0;
+pub const HOUND_SPREAD: f32 = 0.7;
+/// ... and fly this many times the gun's speed.
+pub const HOUND_SPEED: f32 = 0.75;
 /// Plating: each hit on a plated heavy ([`Kind::plated`]) does this many
 /// tenths less, at least 1 (a RAY bolt's hits are not plated).
 pub const PLATE: u32 = 5;
@@ -851,6 +880,61 @@ impl Family {
             Family::Hound => "HOUND",
         }
     }
+
+    /// The gun this family makes at `level` from the items' `stats`: its
+    /// factors apply after the items' sums and clamps.
+    pub fn gun(self, stats: &Stats, level: u32) -> Stats {
+        let mut gun = *stats;
+        match self {
+            Family::Fan => {}
+            Family::Ray => {
+                gun.damage = stats.damage * RAY_DAMAGE / 10;
+                gun.mods.pierce += RAY_PIERCE;
+                gun.mods.keen = true;
+                gun.shot_speed = (stats.shot_speed * RAY_SPEED).min(items::SHOT_SPEED_MAX);
+                gun.shot_h = (stats.shot_h * RAY_LENGTH).min(items::SHOT_H_MAX);
+            }
+            Family::Hound => {
+                let share = if level == 0 {
+                    HOUND_LONE_DAMAGE
+                } else {
+                    HOUND_DAMAGE
+                };
+                gun.damage = (stats.damage * share / 10).max(1);
+                gun.mods.homing = stats.mods.homing.max(HOUND_HOMING).min(items::HOMING_MAX);
+                gun.shot_speed = (stats.shot_speed * HOUND_SPEED).max(items::SHOT_SPEED_MIN);
+            }
+        }
+        gun
+    }
+
+    /// The volley at `level`: each shot's offset from the ship's x at
+    /// the nose and its sideways speed.
+    pub fn volley(self, level: u32) -> Vec<(f32, f32)> {
+        match (self, level) {
+            (Family::Fan, _) => {
+                let n = level as i32;
+                (-n..=n)
+                    .map(|k| (k as f32 * FAN_GAP, k as f32 * SPREAD_DX))
+                    .collect()
+            }
+            (_, 0) => vec![(0.0, 0.0)],
+            (Family::Ray, _) => vec![(-RAY_GAP / 2.0, 0.0), (RAY_GAP / 2.0, 0.0)],
+            (Family::Hound, _) => vec![
+                (-HOUND_GAP / 2.0, -HOUND_SPREAD),
+                (HOUND_GAP / 2.0, HOUND_SPREAD),
+            ],
+        }
+    }
+
+    /// What its volley sounds like.
+    pub fn sound(self) -> Sound {
+        match self {
+            Family::Fan => Sound::Shot,
+            Family::Ray => Sound::Ray,
+            Family::Hound => Sound::Hound,
+        }
+    }
 }
 
 /// What a marked enemy drops.
@@ -1174,8 +1258,10 @@ impl Shot {
 
     /// The fragments it bursts into after hitting `hit`: half its size and
     /// damage, turned `SPLIT_ANGLE` either way, with its other behaviours
-    /// (a seeking shot throws seeking shards) but no further burst.
+    /// (a seeking shot throws seeking shards) but no further burst. A
+    /// RAY bolt's shards keep neither its pierce nor its plating pass.
     pub fn fragments(&self, hit: u32) -> Vec<Shot> {
+        let keen = self.mods.keen;
         let speed = self.vx.hypot(self.vy);
         let heading = self.vy.atan2(self.vx);
         (0..self.mods.split)
@@ -1190,6 +1276,8 @@ impl Shot {
                     damage: (self.damage / 2).max(1),
                     mods: ShotMods {
                         split: 0,
+                        pierce: if keen { 0 } else { self.mods.pierce },
+                        keen: false,
                         ..self.mods
                     },
                     last_hit: Some(hit),
@@ -2954,32 +3042,34 @@ impl Field {
         )
     }
 
-    /// A volley when the gun is ready: `1 + 2 * level` shots fanned out,
-    /// then the wing shots straight up, at most `MAX_VOLLEY` in all, made
-    /// as the items say ([`Field::stats`]).
+    /// A volley when the gun is ready: the held family's shots at its
+    /// level ([`Family::volley`], made by [`Family::gun`] from the items'
+    /// [`Field::stats`]), then plain wing shots straight up, at most
+    /// `MAX_VOLLEY` in all.
     fn fire(&mut self, from: usize) {
         if self.cooldown > 0 || !self.ship.in_play() {
             return;
         }
         self.cooldown = self.stats.cooldown;
-        let level = self.ship.level as i32;
+        let (family, level) = (self.ship.family, self.ship.level);
+        let gun = family.gun(&self.stats, level);
+        let volley = family.volley(level);
         let nose = self.ship.y - SHIP_H / 2.0;
-        for k in -level..=level {
-            let at = (self.ship.x + k as f32 * 3.0, nose);
-            let mut shot = Shot::fired(&self.stats, at, k as f32 * SPREAD_DX);
-            shot.from = Some(self.ship.family);
+        for &(dx, vx) in &volley {
+            let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
+            shot.from = Some(family);
             self.add_shot(shot);
         }
         let wings = self
             .stats
             .wings
-            .min(items::MAX_VOLLEY.saturating_sub(1 + 2 * level as u32));
+            .min(items::MAX_VOLLEY.saturating_sub(volley.len() as u32));
         for i in 0..wings {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let x = self.ship.x + side * WING_DX * (i / 2 + 1) as f32;
             self.add_shot(Shot::fired(&self.stats, (x, nose + 4.0), 0.0));
         }
-        self.sound(Sound::Shot, from);
+        self.sound(family.sound(), from);
     }
 
     /// The escort drones fire with the gun, every `DRONE_COOLDOWN` steps.

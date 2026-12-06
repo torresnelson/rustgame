@@ -501,6 +501,9 @@ pub struct ShotMods {
     pub arc: bool,
     /// A hit sets the target burning (`BURN_STEPS`).
     pub burn: bool,
+    /// Its hits pass plating (`PLATE`): a RAY bolt's, not its shards'.
+    /// No item sets it.
+    pub keen: bool,
 }
 
 /// The gun and the ship as the held items make them.
@@ -609,6 +612,7 @@ impl Stats {
                 homing: sum.homing.min(HOMING_MAX),
                 arc: sum.arc,
                 burn: sum.burn,
+                keen: false,
             },
             hit: (SHIP_HIT + sum.hit).clamp(HIT_MIN, HIT_MAX),
             speed: (SHIP_SPEED + sum.speed).clamp(SPEED_MIN, SPEED_MAX),

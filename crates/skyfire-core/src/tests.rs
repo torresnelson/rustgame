@@ -645,6 +645,16 @@ fn per_part_motion_is_well_under_the_thinnest_contact() {
     // fastest bullet.
     // The fastest and smallest shot the items can make, too, head on or
     // turned sideways by a seeker.
+    // (Round eight: the RAY's fastest bolt is capped there too.)
+    let fastest_gun = Stats {
+        shot_speed: items::SHOT_SPEED_MAX,
+        ..Stats::default()
+    };
+    for family in Family::ALL {
+        let gun = family.gun(&fastest_gun, MAX_LEVEL);
+        assert!(gun.shot_speed <= items::SHOT_SPEED_MAX, "{family:?}");
+        assert!(gun.shot_h >= items::SHOT_H_MIN, "{family:?}");
+    }
     let shot = (items::SHOT_SPEED_MAX + DART_SPEED * ENEMY_SPEED_MAX) / part;
     let sideways = (items::SHOT_SPEED_MAX + SWEEP_SPEED * ENEMY_SPEED_MAX) / part;
     let ship = (DRAG_SPEED * 2f32.sqrt() + BULLET_SPEED_MAX) / part;
