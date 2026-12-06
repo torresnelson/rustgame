@@ -162,12 +162,6 @@ pub enum Key {
     /// The music a step quieter (OFF back to full).
     Music,
     /// In the pause: arm END RUN, or end the run once armed (Q).
-    // Q is mapped in `main.rs`, which round six's screens part does not
-    // own; the expectation fails, and goes, once it is.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Q is not yet mapped in main.rs")
-    )]
     End,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
