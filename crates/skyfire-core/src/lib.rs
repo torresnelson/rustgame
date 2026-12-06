@@ -1712,6 +1712,8 @@ pub struct Field {
     sector_elites: usize,
     /// Ships lost and bombs dropped this sector.
     pub sector_losses: u32,
+    /// Ships lost this run ([`Field::ships_lost`]).
+    ships_lost: u32,
     pub sector_bombs: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
@@ -1810,6 +1812,7 @@ impl Field {
             danger_peak: 0,
             sector_elites: 0,
             sector_losses: 0,
+            ships_lost: 0,
             sector_bombs: 0,
             tally: None,
             cleared: false,
@@ -1899,6 +1902,11 @@ impl Field {
     /// [`Event::GameOver`] with ships left), and won.
     pub fn cadet_clear(&self) -> bool {
         self.cadet_won
+    }
+
+    /// Ships lost so far this run (a shield's hit costs none).
+    pub fn ships_lost(&self) -> u32 {
+        self.ships_lost
     }
 
     /// Steps left before a salvage left alone ends, once all its pods are
@@ -3973,6 +3981,7 @@ impl Field {
         self.lives = self.lives.saturating_sub(1);
         self.ease = EASE_STEPS;
         self.sector_losses += 1;
+        self.ships_lost += 1;
         ship.level = ship.level.saturating_sub(1);
         ship.respawn = RESPAWN_STEPS;
         self.pops.push(Pop {

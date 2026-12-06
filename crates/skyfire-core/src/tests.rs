@@ -982,6 +982,35 @@ fn every_cadet_ship_comes_shielded() {
     }
 }
 
+#[test]
+fn ships_lost_counts_each_lost_ship() {
+    // A shield's hit costs no ship; each ship hit bare counts, the last
+    // one too, and the count runs over the whole run (not per sector).
+    for pace in [Pace::Full, Pace::Cadet] {
+        let mut field = empty();
+        field.set_pace(pace);
+        field.shield_on();
+        assert_eq!(field.ships_lost(), 0, "{pace:?}");
+        assert_eq!(shoot_ship(&mut field), Event::Nothing, "{pace:?}");
+        assert_eq!(field.ships_lost(), 0, "{pace:?}: the shield took it");
+        for lost in 1..=START_LIVES {
+            field.ship.shield = false;
+            field.ship.invulnerable = 0;
+            let event = shoot_ship(&mut field);
+            assert_eq!(field.ships_lost(), lost, "{pace:?}");
+            if lost == START_LIVES {
+                assert_eq!(event, Event::GameOver, "{pace:?}");
+                break;
+            }
+            assert_eq!(event, Event::ShipLost, "{pace:?}");
+            field.sector_losses = 0;
+            while !field.ship.in_play() {
+                field.step(NOTHING);
+            }
+        }
+    }
+}
+
 /// An empty field at `pace`.
 fn paced(pace: Pace) -> Field {
     let mut field = empty();

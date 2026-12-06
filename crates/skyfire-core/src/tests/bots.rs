@@ -483,6 +483,9 @@ pub fn bot_run_steered(
             break;
         }
     }
+    // The field counts the same ships the bot saw go.
+    let lost: u32 = stats.lap_ships.iter().map(|s| s.1).sum();
+    assert_eq!(field.ships_lost(), lost, "seed {seed}");
     stats.laps = field.lap;
     stats.sector = run_sector(&field);
     stats.score = field.score;
