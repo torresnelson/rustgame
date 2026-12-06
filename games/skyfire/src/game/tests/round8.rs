@@ -744,15 +744,32 @@ fn flying(family: Family, level: u32) -> Game {
     for _ in 0..24 {
         game.step(fire);
     }
-    // Steady frames: no swap callout, the ship drawn (not blinking).
+    // Steady frames: no swap callout, no banner, no lance beam over
+    // the shots, the ship drawn (not blinking).
     game.swap = None;
+    game.banner = None;
+    game.next_banners.clear();
+    game.field.lance = 0;
     game.field.ship.invulnerable = 0;
     game
 }
 
 /// A plated gunship over the ship holding `family`, under its fire.
+/// Under FAN fire it stops while the plate throws sparks; the RAY's
+/// bolts throw none, so it stops once they hit (the gunship flashes).
 fn plate_fight(family: Family) -> Game {
-    let (mut game, _) = firing_at_plate(family, 40);
+    let (mut game, _) = firing_at_plate(family, 1);
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    for _ in 0..120 {
+        let hit = game.field.enemies.first().is_some_and(|e| e.flash > 0);
+        if game.sparks.len() >= 2 || (family == Family::Ray && hit) {
+            break;
+        }
+        game.step(fire);
+    }
     game.banner = None;
     game.next_banners.clear();
     game.swap = None;
