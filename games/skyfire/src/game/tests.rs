@@ -2055,6 +2055,7 @@ fn screenshots() {
         let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
         cadet::round_six_shots(&shot);
+        round7::round_seven_shots(&shot);
     }
 }
 
@@ -2994,6 +2995,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 
 mod cadet;
 mod qa;
+mod round7;
 mod screens;
 mod text;
 

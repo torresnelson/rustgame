@@ -148,10 +148,6 @@ pub const DANGER_FLASH: u32 = 30;
 pub const SHATTER_SHARDS: usize = 8;
 pub const SHATTER_REACH: i32 = 12;
 pub const SHATTER_STEPS: u64 = 12;
-/// In CADET, where the next hit costs a ship, `SHIELD GONE` stands over
-/// the field this many steps after the shield breaks (or until a new
-/// one comes).
-pub const SHIELD_GONE_STEPS: u64 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -1318,7 +1314,11 @@ impl Game {
     fn juice(&mut self, sounds: &[Sound]) {
         for &sound in sounds {
             let (stop, shake) = match sound {
-                Sound::PlayerHit => (HITSTOP_SHIP, SHAKE_SHIP),
+                Sound::PlayerHit => {
+                    // The next ship's blink is no shield's: no SHIELD GONE.
+                    self.shatter = None;
+                    (HITSTOP_SHIP, SHAKE_SHIP)
+                }
                 Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
                 Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
                 Sound::Bomb => (0, SHAKE_BOMB),

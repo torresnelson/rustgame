@@ -247,9 +247,9 @@ const BUILD_PITCH: i32 = 18;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
-/// CADET's `SHIELD GONE` plate shows this far down the field, under a
-/// tall banner's band (96 to 140).
-const SHIELD_GONE_Y: i32 = 148;
+/// `SHIELD GONE` is centred this far down the field, under a tall
+/// banner's band (96 to 140).
+const SHIELD_GONE_Y: i32 = 161;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -908,6 +908,9 @@ impl Game {
         self.draw_station(canvas, layout);
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
+        // Under everything that flies, so it never hides the ship or a
+        // bullet.
+        self.draw_shield_gone(canvas, area);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1628,27 +1631,21 @@ impl Game {
                     self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
                 self.draw_tally(canvas, area);
-                self.draw_shield_gone(canvas, area);
             }
         }
     }
 
-    /// In CADET, for `SHIELD_GONE_STEPS` after a shield breaks (and no
-    /// new one has come): `SHIELD GONE` in gold on a navy plate lit in
-    /// the shield's colours, under the banners' place.
+    /// While the ship blinks after its shield broke (and no new one has
+    /// come), in every mode: `SHIELD GONE`, outlined gold letters with
+    /// no plate, drawn under the play.
     fn draw_shield_gone(&self, canvas: &mut Canvas, area: Rect) {
-        let Some(shatter) = self.shatter else {
-            return;
-        };
-        let age = self.steps.saturating_sub(shatter.step);
-        if !self.cadet_run() || age >= SHIELD_GONE_STEPS || self.field.ship.shield {
+        let ship = &self.field.ship;
+        let blinking = ship.in_play() && ship.invulnerable > 0 && !ship.shield;
+        if self.shatter.is_none() || !blinking || self.phase != Phase::Playing {
             return;
         }
-        let band = Rect::new(area.x, area.y + SHIELD_GONE_Y, area.w, 26);
-        let colors = [master::NAVY, palette::SHIELD[1], palette::SHIELD[2]];
-        banner::plate(canvas, band, colors, None, area);
-        let middle = area.x + area.w / 2;
-        title(canvas, "SHIELD GONE", (middle, band.y + 13), GOLD, 2);
+        let at = (area.x + area.w / 2, area.y + SHIELD_GONE_Y);
+        outlined(canvas, "SHIELD GONE", at, GOLD, master::BLACK, 2, area);
     }
 
     /// The pause box: PAUSED, how to go on, when the next ship comes, the

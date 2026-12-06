@@ -1,5 +1,5 @@
 //! Round six's screens: the dead moat round the mode chip, END RUN in
-//! the pause box, and the shield's shatter (with `SHIELD GONE` in CADET).
+//! the pause box, and the shield's shatter.
 
 use super::*;
 
@@ -274,7 +274,7 @@ fn the_pause_box_fits_both_layouts() {
 
 /// Round six's screens for `screenshots` (`shot` draws a game, `save`
 /// keeps a canvas): the pause box with END RUN and armed, a shield's
-/// shatter at four ages, CADET's SHIELD GONE, and debug shots of the
+/// shatter at four ages, and debug shots of the
 /// chip's target (green) and moat (red) on the title and game over.
 pub(super) fn round_six_shots(
     shot: &dyn Fn(&Game, &str),
@@ -295,11 +295,6 @@ pub(super) fn round_six_shots(
         }
         broken.step(NOTHING);
     }
-    let mut cadet = shield_broken(true);
-    for _ in 0..4 {
-        cadet.step(NOTHING);
-    }
-    shot(&cadet, "cadet-shield-gone");
     for (over, screen) in [(false, "chip-moat-ready"), (true, "chip-moat-over")] {
         let game = chip_up(over);
         let mut canvas = frame(&game, layout);
@@ -393,33 +388,5 @@ fn the_shards_stay_on_the_field() {
                 "{corner:?}"
             );
         }
-    }
-}
-
-#[test]
-fn cadet_says_shield_gone() {
-    for layout in [landscape(), portrait()] {
-        let says = |game: &Game| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-            log.said
-                .iter()
-                .find(|l| l.text == "SHIELD GONE")
-                .map(|l| (l.size, l.color))
-        };
-        let mut normal = shield_broken(false);
-        let mut cadet = shield_broken(true);
-        for age in 0..SHIELD_GONE_STEPS {
-            let said = says(&cadet);
-            assert_eq!(said, Some((draw::Size::Scale(2), GOLD)), "age {age}");
-            assert_eq!(says(&normal), None, "only in CADET");
-            cadet.step(NOTHING);
-            normal.step(NOTHING);
-        }
-        assert_eq!(says(&cadet), None, "gone after {SHIELD_GONE_STEPS}");
-        // A new shield takes it down at once.
-        let mut back = shield_broken(true);
-        back.field.ship.shield = true;
-        assert_eq!(says(&back), None);
     }
 }

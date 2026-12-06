@@ -1,0 +1,185 @@
+//! Round seven's screens: `SHIELD GONE` under the play and as long as the
+//! blink, the call to fly again clear of the chip's moat (and a nudge
+//! for a tap in it), the pause list's newest items, and the bigger
+//! shatter.
+
+use super::*;
+use skyfire_core::SHIELD_GRACE;
+
+// SHIELD GONE (R1, R2, R14).
+
+/// A game in play (CADET if `cadet`) whose ship at field `y`, with a
+/// still pellet beside it at y 160, has just lost its shield.
+fn broken_at(cadet: bool, y: f32) -> Game {
+    let mut game = game_on_ready();
+    if cadet {
+        key(&mut game, Key::Left);
+    }
+    key(&mut game, Key::Start);
+    assert_eq!(game.cadet_run(), cadet);
+    game.field.leg = Leg::Boss;
+    game.banner = None;
+    game.field.ship.y = y;
+    game.field.ship.shield = true;
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.shield && game.field.ship.in_play());
+    game.field.bullets.push(Bullet {
+        x: game.field.ship.x + 24.0,
+        y: 160.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+        revenge: false,
+    });
+    game
+}
+
+/// How `SHIELD GONE` is said on `layout` now, if it is.
+fn shield_gone(game: &Game, layout: &Layout) -> Option<(draw::Size, Rgb, bool)> {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    log.said
+        .iter()
+        .find(|l| l.text == "SHIELD GONE")
+        .map(|l| (l.size, l.color, l.outlined))
+}
+
+fn frame(game: &Game, layout: &Layout) -> Canvas {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    canvas
+}
+
+#[test]
+fn shield_gone_never_hides_the_ship_or_a_bullet() {
+    for layout in [landscape(), portrait()] {
+        for cadet in [true, false] {
+            for ship_y in [150.0, 160.0, 200.0] {
+                let mut game = broken_at(cadet, ship_y);
+                let mut ship_seen = false;
+                let mut label_seen = false;
+                while shield_gone(&game, &layout).is_some() {
+                    // The label alone: the shards thrown off the field.
+                    let shatter = game.shatter.expect("broken");
+                    game.shatter = Some(Shatter {
+                        x: -1_000.0,
+                        y: -1_000.0,
+                        ..shatter
+                    });
+                    let labelled = frame(&game, &layout);
+                    game.shatter = None;
+                    let plain = frame(&game, &layout);
+                    // The pixels the ship (shadow and flame included) and
+                    // the pellets paint: those that go with them.
+                    let bullets = std::mem::take(&mut game.field.bullets);
+                    game.field.ship.respawn = 1;
+                    let bare = frame(&game, &layout);
+                    game.field.ship.respawn = 0;
+                    game.field.bullets = bullets;
+                    game.shatter = Some(shatter);
+                    let (w, h) = layout.size;
+                    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+                        if plain.get(x, y) == bare.get(x, y) {
+                            continue;
+                        }
+                        let near_ship = {
+                            let (sx, sy) = layout.to_canvas(game.field.ship.pos());
+                            (x - sx).abs() < 20 && (y - sy).abs() < 24
+                        };
+                        ship_seen |= near_ship;
+                        assert_eq!(
+                            labelled.get(x, y),
+                            plain.get(x, y),
+                            "{cadet} ship y {ship_y} age {}: ({x}, {y})",
+                            game.steps - shatter.step
+                        );
+                    }
+                    label_seen |= (0..h)
+                        .flat_map(|y| (0..w).map(move |x| (x, y)))
+                        .any(|(x, y)| labelled.get(x, y) != plain.get(x, y));
+                    game.step(NOTHING);
+                }
+                assert!(ship_seen && label_seen, "{cadet} {ship_y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shield_gone_lasts_the_blink() {
+    for layout in [landscape(), portrait()] {
+        for cadet in [true, false] {
+            let mut game = broken_at(cadet, 160.0);
+            assert_eq!(game.field.ship.invulnerable, SHIELD_GRACE);
+            // The blink lasts the grace, plus the break's freeze.
+            let frozen = game.stop as u64;
+            let mut age = 0;
+            while game.field.ship.invulnerable > 0 {
+                let said = shield_gone(&game, &layout);
+                assert_eq!(
+                    said,
+                    Some((draw::Size::Scale(2), GOLD, true)),
+                    "{cadet} age {age}"
+                );
+                game.step(NOTHING);
+                age += 1;
+            }
+            assert_eq!(age, SHIELD_GRACE as u64 + frozen, "{cadet}");
+            assert_eq!(shield_gone(&game, &layout), None, "{cadet}: gone");
+            // A new shield takes it down at once.
+            let mut back = broken_at(cadet, 160.0);
+            back.field.ship.shield = true;
+            assert_eq!(shield_gone(&back, &layout), None, "{cadet}");
+        }
+    }
+}
+
+#[test]
+fn shield_gone_shows_in_every_mode() {
+    let layout = landscape();
+    for heat in [0, 1] {
+        let mut game = game_on_ready();
+        game.progress.heat = 1;
+        game.pick_heat(heat);
+        key(&mut game, Key::Start);
+        assert_eq!(game.field.heat, heat);
+        game.field.leg = Leg::Boss;
+        game.banner = None;
+        game.field.ship.shield = true;
+        shoot_ship(&mut game);
+        assert!(shield_gone(&game, &layout).is_some(), "heat {heat}");
+    }
+    assert!(shield_gone(&broken_at(true, 200.0), &layout).is_some());
+}
+
+#[test]
+fn a_ship_lost_after_the_blink_never_says_shield_gone() {
+    let layout = landscape();
+    let mut game = broken_at(false, 200.0);
+    game.field.bullets.clear();
+    while game.field.ship.invulnerable > 0 {
+        game.step(NOTHING);
+    }
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.in_play(), "lost");
+    while game.field.ship.invulnerable == 0 {
+        game.step(NOTHING);
+    }
+    assert!(game.field.ship.in_play(), "the next ship blinks in");
+    assert_eq!(shield_gone(&game, &layout), None);
+}
+
+/// Round seven's screens for `screenshots` (`shot` draws a game):
+/// `SHIELD GONE` over a ship at y 160 with a pellet beside it, in CADET
+/// and NORMAL.
+pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
+    for (cadet, screen) in [(true, "cadet-shield-gone"), (false, "normal-shield-gone")] {
+        let mut game = broken_at(cadet, 160.0);
+        // On a frame the ship shows (it blinks 4 steps on, 4 off).
+        game.step(NOTHING);
+        while (game.steps / 4).is_multiple_of(2) {
+            game.step(NOTHING);
+        }
+        shot(&game, screen);
+    }
+}
