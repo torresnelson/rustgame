@@ -32,8 +32,11 @@
 //! the last ship. Winning opens HEAT levels, each starting every sector
 //! a danger level higher, with its own best. CADET, offered from the
 //! first run, is a training lap: a slower enemy world, half the waves,
-//! every ship shielded, bosses at half strength, and the run ends at the
-//! lap's final with CADET CLEAR. The mode chip on the title and game
+//! every ship shielded, bosses at half strength, the chain held between
+//! waves while the ship flies high, and the run ends at the lap's final
+//! with CADET CLEAR (NORMAL is offered next after a lap with no ship
+//! lost). A new pilot's NORMAL runs launch their first ship shielded
+//! until one reaches sector 3. The mode chip on the title and game
 //! over screens picks CADET, NORMAL or a heat: left and right, or a tap
 //! on its left half (back) or right half (on); a tap just beside it
 //! changes the mode, and one a little further does nothing, rather than

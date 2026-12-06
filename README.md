@@ -239,9 +239,14 @@ https://torresnelson.github.io/rustgame/
   at three quarters speed while your ship keeps full speed, half as
   many enemy waves, every ship you fly shielded (the first hit breaks
   the shield, not the ship) and bosses at half their hit points;
-  clearing the lap's final ends the run with CADET CLEAR and turns the
-  mode chip to NORMAL. CADET has its own best and earns no medals or
-  heats. Every threat, pickup and your ship carry a black
+  between waves, flying at or above the QUICK line holds the chain (its
+  gauge drains five times slower and shows mint); clearing the lap's
+  final ends the run with CADET CLEAR, and a clear with no ship lost
+  turns the mode chip to NORMAL (otherwise the tip asks for a lap with
+  no ship lost). CADET has its own best and earns no medals or heats.
+  Until one of your NORMAL runs reaches sector 3, a NORMAL run's first
+  ship launches shielded. A broken shield shatters (and in CADET says
+  SHIELD GONE). Every threat, pickup and your ship carry a black
   keyline over the calm station decks, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose

@@ -154,6 +154,28 @@ name, ship, enemy, sound or stage layout from any commercial game.
   ship.
 - The bomb has a bright crack and a falling square in the phone band.
 
+### Round six (`plans/claude/skyfire-round6.md`)
+
+- CADET's lulls: with the ship at or above `QUICK_LINE` and no enemy on
+  screen the chain's gauge drains on 1 step in 5 (`CADET_LULL_DRAIN`);
+  the gauge shows `GAUGE_HOLD` (MINT) while `Field::gauge_holding`.
+- The CADET clear's gate: `NOW TRY NORMAL` and the chip on NORMAL only
+  when no ship was lost (`Field::ships_lost`); otherwise the tip
+  `NEXT: NO SHIP LOST` and the chip stays on CADET.
+- Launch shield for new pilots: a NORMAL run's first ship is shielded
+  (`Field::launch_shield`) until a NORMAL run reaches sector 3
+  (`LAUNCH_SHIELD_SECTOR`, `Progress::normal`, saved as `normal=`).
+- Pellets lit SALMON (warm in a deuteranopia simulation).
+- Mode chip: `CHIP_SLOP` (4, 8), a 48 px target (44 CSS px sideways
+  down to 308 CSS px tall), and a 12 px dead moat (`CHIP_MOAT`) round
+  it where a tap does nothing.
+- Pause box: an END RUN chip under MUSIC (Q, or a second tap within
+  `END_RUN_STEPS` 120); an ended run is a game over that keeps its best
+  and is no TRY CADET loss; TAP TO GO ON sits between the chips, the
+  CARGO list under it shows 4 items.
+- A broken shield's ring shatters (8 shards, 12 px, 12 steps); in CADET
+  `SHIELD GONE` stands over the field for 90 steps.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
@@ -194,7 +216,8 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
   left of the field, PAUSE and a big BOMB button right of it.
 - Keys: arrows or WASD move; space or J fire (and start); B or K bomb;
   enter starts; P pauses and goes on (starts from the ready screen, with
-  the start sound); M sound on/off; N music level; Esc quits on the desktop keeping a
+  the start sound); M sound on/off; N music level; Q twice in the pause
+  ends the run; Esc quits on the desktop keeping a
   new best, pauses in the browser. A left click and drag works like a
   finger.
 - Best under `skyfire.best`.
