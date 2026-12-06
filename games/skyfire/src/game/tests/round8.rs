@@ -273,3 +273,37 @@ fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
     }
 }
 
+// The HUD's gun.
+
+#[test]
+fn the_hud_shows_the_gun() {
+    use crate::game::draw::{GUN_ICON_X, GUN_PIP_X, item_strip_y};
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let icon = (area.x + GUN_ICON_X + 6, item_strip_y(area) + 6);
+        let pip = (area.x + GUN_PIP_X + 2, area.y + area.h - 7);
+        for family in Family::ALL {
+            for level in [0, 1] {
+                let mut game = playing();
+                game.banner = None;
+                game.field.ship.family = family;
+                game.field.ship.level = level;
+                let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+                let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+                // The held family's pod, its body beside its letter.
+                let body = palette::gun_pod(family)[1];
+                assert_eq!(canvas.get(icon.0 - 4, icon.1), Some(body), "{family:?}");
+                assert_eq!(canvas.get(icon.0 - 1, icon.1 - 3), Some(master::WHITE));
+                // The first level's pip, lit once the gun is up.
+                let lit = if level > 0 {
+                    master::GOLD
+                } else {
+                    master::DUSK
+                };
+                assert_eq!(canvas.get(pip.0, pip.1), Some(lit), "level {level}");
+                assert!(log.said.iter().all(|s| s.text != "PWR"));
+            }
+        }
+    }
+}
+

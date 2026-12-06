@@ -53,7 +53,7 @@ pub enum Small {
     Cargo,
     /// The NEW tag by a heat chip.
     New,
-    /// The foot status line and button states: `PWR`, scrap, `SOUND OFF`,
+    /// The foot status line and button states: scrap, `SOUND OFF`,
     /// `MUSIC 2`, an empty ACTIVE, a count of ships.
     Status,
     /// A value too long for its box at scale 2 (a seven-digit score in
@@ -230,6 +230,11 @@ pub(super) const STRIP_ITEMS: usize = 6;
 /// far apart (`SHIELD_SUPPLY` of them end before the upright field's
 /// SOUND OFF label, the item strip shifted after them).
 pub(super) const RATION_X: i32 = 59;
+/// The gun held shows at the field's foot from here: its pod's icon,
+/// then a level pip each from `GUN_PIP_X`, 7 px apart (before the
+/// shield icon at 50).
+pub(super) const GUN_ICON_X: i32 = 4;
+pub(super) const GUN_PIP_X: i32 = 20;
 pub(super) const RATION_PITCH: i32 = 4;
 /// The pause box's PAUSED and NEXT SHIP lines take this much of its top,
 /// above the MUSIC chip; TAP TO GO ON stands in this gap between the
@@ -1605,8 +1610,8 @@ impl Game {
         }
     }
 
-    /// The boss's health bar (or a dock's time left) on top, the spread
-    /// level at the bottom.
+    /// The boss's health bar (or a dock's time left) on top; the gun held
+    /// and its level, the shield and the rest at the bottom.
     fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         if let Some(boss) = &self.field.boss {
@@ -1624,10 +1629,14 @@ impl Game {
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
         let bottom = area.y + area.h - 10;
-        label(canvas, "PWR", (area.x + 4, bottom), WHITE, Small::Status);
+        // The gun held: its pod (steady), and a pip a level, lit once up.
+        let half = ITEM_SIZE as i32 / 2;
+        let icon = (area.x + GUN_ICON_X + half, item_strip_y(area) + half);
+        draw_gun_pod(canvas, self.field.ship.family, 0, icon, area);
         for level in 0..MAX_LEVEL {
             let lit = level < self.field.ship.level;
-            let pip = Rect::new(area.x + 24 + level as i32 * 7, bottom, 5, 7);
+            let x = area.x + GUN_PIP_X + level as i32 * 7;
+            let pip = Rect::new(x, bottom, 5, 7);
             canvas.fill_rect(pip, if lit { master::GOLD } else { master::DUSK });
             let edge = if lit { master::CREAM } else { master::MIDNIGHT };
             canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
