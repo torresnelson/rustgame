@@ -4083,7 +4083,8 @@ impl Field {
         event
     }
 
-    /// Take an item.
+    /// Take a pickup: a gun pod, a shield, a bomb or scrap (one that
+    /// raises nothing pays `ITEM_POINTS`).
     fn collect(&mut self, item: Pickup, from: usize) {
         if item == Pickup::Scrap {
             if self.scrap < SCRAP_MAX {
@@ -4095,6 +4096,13 @@ impl Field {
             return;
         }
         let raised = match item {
+            // Another family swaps the gun, one level up (never down);
+            // the held one goes up a level, and at the cap pays points.
+            Pickup::Gun(family) if family != self.ship.family => {
+                self.ship.family = family;
+                self.ship.level = (self.ship.level + 1).min(MAX_LEVEL);
+                true
+            }
             Pickup::Gun(_) if self.ship.level < MAX_LEVEL => {
                 self.ship.level += 1;
                 true
