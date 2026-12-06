@@ -4764,6 +4764,49 @@ fn cadet_holds_the_chain_between_waves_up_high() {
 }
 
 #[test]
+fn in_lull_holds_whenever_the_cadet_gauge_holds() {
+    // CADET: every step the gauge holds is a lull, in whole runs.
+    let mut held = 0;
+    for seed in 1..=6 {
+        let mut field = Field::new(seed);
+        field.set_pace(Pace::Cadet);
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let mut way = (0, -1);
+        for step in 0..6_000u32 {
+            if step.is_multiple_of(30) {
+                way = (rng.i8(-1..=1), -1);
+            }
+            field.lives = START_LIVES;
+            field.step(Held {
+                fire: true,
+                ..keys(way)
+            });
+            if field.gauge_holding() {
+                held += 1;
+                assert!(field.in_lull(), "seed {seed} step {step}");
+            }
+        }
+    }
+    assert!(held > 0, "no held gauge to check");
+    // At full pace too: in the waves, engaged, nothing on screen; the
+    // ship's height and the chain do not matter.
+    let mut field = chained(0);
+    assert!(!field.in_lull(), "before the sector's first enemy");
+    engage(&mut field);
+    for y in [PLAYER_TOP, QUICK_LINE + 1.0] {
+        field.ship.y = y;
+        assert!(field.in_lull(), "y {y}");
+    }
+    field.enemies.push(aged(parked(Kind::Turret, 60.0, 40.0)));
+    assert!(!field.in_lull(), "an enemy on screen");
+    field.enemies.clear();
+    for leg in [Leg::Boss, Leg::Salvage, Leg::Route(0)] {
+        field.leg = leg;
+        assert!(!field.in_lull(), "{leg:?}");
+    }
+}
+
+#[test]
 fn the_gauge_never_drains_in_the_warning_salvage_route_or_dock() {
     for leg in [
         Leg::Warning(WARNING_STEPS * 10),

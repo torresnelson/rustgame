@@ -3600,14 +3600,17 @@ impl Field {
         self.chain.links > 0 && self.chain_draining() && self.lull_hold()
     }
 
-    /// Whether [`CADET_LULL_DRAIN`] holds the gauge now: in CADET, in
-    /// the sector's waves with no enemy on screen, the ship at or above
-    /// `QUICK_LINE`.
+    /// A lull: in the sector's waves, engaged (its first enemy has come
+    /// on screen), with no enemy on screen. At any pace and height, so
+    /// the game can say when CADET's gauge waits and NORMAL's does not.
+    pub fn in_lull(&self) -> bool {
+        self.leg == Leg::Waves && self.engaged && !self.enemies.iter().any(Enemy::on_screen)
+    }
+
+    /// Whether [`CADET_LULL_DRAIN`] holds the gauge now: in CADET, in a
+    /// lull ([`Field::in_lull`]), the ship at or above `QUICK_LINE`.
     fn lull_hold(&self) -> bool {
-        self.pace == Pace::Cadet
-            && self.leg == Leg::Waves
-            && self.ship.y <= QUICK_LINE
-            && !self.enemies.iter().any(Enemy::on_screen)
+        self.pace == Pace::Cadet && self.ship.y <= QUICK_LINE && self.in_lull()
     }
 
     /// The chain's gauge drains a step ([`Field::chain_drain`]; in a
