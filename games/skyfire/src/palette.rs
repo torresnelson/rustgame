@@ -34,7 +34,12 @@ pub const MINE: Palette = [MAROON, SCARLET, WHITE];
 pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
 /// Marked enemies, which drop an item.
 pub const MARKED: Palette = [BROWN, GOLD, CREAM];
-pub const ITEM_SPREAD: Palette = [MAROON, SCARLET, WHITE];
+/// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
+/// the colours of their shots. (The FAN's keeps the spread pod's name,
+/// whose place it takes; its rim is umber, not the QUICK line's brown.)
+pub const ITEM_SPREAD: Palette = [UMBER, GOLD, CREAM];
+pub const GUN_RAY: Palette = [NAVY, SKY, WHITE];
+pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
 pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
 pub const ITEM_BOMB: Palette = [RUST, GOLD, WHITE];
 /// An enemy pellet: red rim, salmon body, white core. Salmon, not a
@@ -53,6 +58,15 @@ pub const RAY: Palette = [BLUE, SKY, WHITE];
 pub const HOUND: Palette = [GREY, SILVER, WHITE];
 /// The enemy pellets' warm hues: no player shot is drawn in any of them.
 pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
+
+/// A gun pod's colours by its family.
+pub fn gun_pod(family: Family) -> Palette {
+    match family {
+        Family::Fan => ITEM_SPREAD,
+        Family::Ray => GUN_RAY,
+        Family::Hound => GUN_HOUND,
+    }
+}
 
 /// The colours of a shot fired by `family` (`None`: not the gun's).
 pub fn shot(family: Option<Family>) -> Palette {

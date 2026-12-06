@@ -766,6 +766,8 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::MARKED,
         palette::flash(palette::DART),
         palette::ITEM_SPREAD,
+        palette::GUN_RAY,
+        palette::GUN_HOUND,
         palette::ITEM_SHIELD,
         palette::ITEM_BOMB,
         palette::PELLET,
@@ -1438,15 +1440,25 @@ fn the_items_held_show_beside_the_field_or_at_its_foot() {
 
 #[test]
 fn every_item_has_its_own_letter_and_colour() {
-    let looks = [
-        Pickup::Gun(skyfire_core::Family::Fan),
+    use skyfire_core::Family;
+    // Gun pods are diamonds and the others round: a gun pod may share a
+    // colour with a round pod (the RAY's blue, the shield's), never its
+    // letter, and pods of one shape never share either.
+    let gun = |item: &Pickup| matches!(item, Pickup::Gun(_));
+    let items = [
+        Pickup::Gun(Family::Fan),
+        Pickup::Gun(Family::Ray),
+        Pickup::Gun(Family::Hound),
         Pickup::Shield,
         Pickup::Bomb,
-    ]
-    .map(item_look);
-    for (i, a) in looks.iter().enumerate() {
-        for b in &looks[i + 1..] {
-            assert!(a.0 != b.0 && a.1 != b.1);
+    ];
+    for (i, a) in items.iter().enumerate() {
+        for b in &items[i + 1..] {
+            let (look_a, look_b) = (item_look(*a), item_look(*b));
+            assert_ne!(look_a.0, look_b.0, "{a:?} {b:?}");
+            if gun(a) == gun(b) {
+                assert_ne!(look_a.1, look_b.1, "{a:?} {b:?}");
+            }
         }
     }
 }
@@ -3933,6 +3945,8 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
         palette::MINE,
         palette::MARKED,
         palette::ITEM_SPREAD,
+        palette::GUN_RAY,
+        palette::GUN_HOUND,
         palette::ITEM_SHIELD,
         palette::ITEM_BOMB,
         palette::SCRAP,

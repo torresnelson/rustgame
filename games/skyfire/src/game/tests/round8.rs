@@ -196,3 +196,80 @@ fn player_shots_draw_under_enemy_bullets() {
     }
 }
 
+// Gun pods.
+
+#[test]
+fn gun_pods_show_their_letter() {
+    use crate::sprites::{GUN_LETTER_AT, GUN_LETTERS};
+    let layout = landscape();
+    let mut seen = Vec::new();
+    for family in Family::ALL {
+        let mut game = playing();
+        game.banner = None;
+        game.steps = 0;
+        let at = (120.0, 150.0);
+        game.field.drops.push(Drop {
+            item: Pickup::Gun(family),
+            x: at.0,
+            y: at.1,
+        });
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (cx, cy) = layout.to_canvas(at);
+        let left = (cx - 6 + GUN_LETTER_AT.0, cy - 6 + GUN_LETTER_AT.1);
+        let letter = &GUN_LETTERS[draw::family_index(family)];
+        for (y, row) in letter.iter().enumerate() {
+            for (x, cell) in row.chars().enumerate() {
+                let p = canvas.get(left.0 + x as i32, left.1 + y as i32);
+                // The letter white, its gaps not.
+                let white = p == Some(master::WHITE);
+                assert_eq!(white, cell == 'c', "{family:?} ({x}, {y})");
+            }
+        }
+        let name = family.letter().to_string();
+        assert_eq!(item_look(Pickup::Gun(family)).0, name);
+        // The diamond's body in the family's colours, beside the letter.
+        let body = palette::gun_pod(family)[1];
+        assert_eq!(canvas.get(cx - 4, cy), Some(body), "{family:?}");
+        seen.push(letter);
+    }
+    seen.dedup();
+    assert_eq!(seen.len(), 3, "each family its own letter");
+}
+
+#[test]
+fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
+    use crate::sprites::{GUN_LETTER_AT, GUN_LETTERS, GUN_POD};
+    use sandbox_ui::pixel::palette::contrast;
+    for frame in &GUN_POD {
+        assert_eq!(frame.len() as f32, ITEM_SIZE);
+        assert!(frame.iter().all(|row| row.len() as f32 == ITEM_SIZE));
+    }
+    // A letter and its keyline sit inside the diamond.
+    for letter in &GUN_LETTERS {
+        for (y, row) in letter.iter().enumerate() {
+            for x in 0..row.len() {
+                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)] {
+                    let px = (GUN_LETTER_AT.0 + x as i32 + dx) as usize;
+                    let py = (GUN_LETTER_AT.1 + y as i32 + dy) as usize;
+                    assert_ne!(GUN_POD[0][py].as_bytes()[px], b'.', "({px}, {py})");
+                }
+            }
+        }
+    }
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        let tiles = palette::tiles(theme);
+        for tone in tiles.hull.into_iter().chain(tiles.glow) {
+            for family in Family::ALL {
+                let body = palette::gun_pod(family)[1];
+                let edge = contrast(body, tone).max(contrast(palette::KEYLINE, tone));
+                assert!(edge >= 3.0, "{family:?} on {theme:?} {tone:?}: {edge:.2}");
+            }
+        }
+    }
+    for family in Family::ALL {
+        let body = palette::gun_pod(family)[1];
+        assert!(contrast(body, palette::KEYLINE) >= 3.0, "{family:?}");
+    }
+}
+
