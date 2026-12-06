@@ -1329,10 +1329,15 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let played = table.map(|sound| sound_name(sound).unwrap());
     // The victory jingle plays instead of an effect.
     assert_eq!(sound_name(Sound::Victory), None);
-    for name in played
-        .iter()
-        .chain(&["start", "pause", "resume", "tally", "medal", "countdown"])
-    {
+    for name in played.iter().chain(&[
+        "start",
+        "pause",
+        "resume",
+        "tally",
+        "medal",
+        "countdown",
+        "nudge",
+    ]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {

@@ -372,6 +372,12 @@ pub const CHIP_SLOP: (i32, i32) = (4, 8);
 /// again instead of starting a run. Beyond it any tap starts.
 pub const CHIP_MOAT: i32 = 12;
 
+/// A tap in the moat lights the screen's call to start (`TAP TO FLY
+/// AGAIN`, or `TAP OR PRESS SPACE` on the title) gold and steady for
+/// this many steps, with the `nudge` blip: the tap was heard, and this
+/// is where to tap.
+pub const MOAT_NUDGE_STEPS: u64 = 20;
+
 /// The half of the mode chip tapped lights in this colour for this many
 /// steps, so the thumb sees which way it stepped.
 pub const CHIP_FLASH: Rgb = sandbox_ui::pixel::palette::NAVY;
@@ -668,6 +674,8 @@ pub struct Game {
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
+    /// The step of the last tap in the chip's moat, for the nudge.
+    nudge: Option<u64>,
     /// The step END RUN was armed on, while the pause waits for the
     /// second tap.
     end_armed: Option<u64>,
@@ -735,6 +743,7 @@ impl Game {
             cadet: false,
             short_runs: 0,
             chip_tap: None,
+            nudge: None,
             end_armed: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
@@ -809,6 +818,12 @@ impl Game {
         let right = (target.x + target.w + m).min(field.x + field.w);
         let bottom = (target.y + target.h + m).min(field.y + field.h);
         Rect::new(left, top, right - left, bottom - top)
+    }
+
+    /// A tap in the moat lit the call to start, for `MOAT_NUDGE_STEPS`.
+    pub fn nudged(&self) -> bool {
+        self.nudge
+            .is_some_and(|at| self.steps < at + MOAT_NUDGE_STEPS)
     }
 
     /// The game over screen takes a new press now.
@@ -1485,8 +1500,11 @@ impl Game {
                     Some(SOUND) => self.toggle_sound(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
-                    // A near miss on the mode chip: nothing, tap again.
-                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {}
+                    // A near miss on the mode chip: no start, a nudge.
+                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {
+                        self.nudge = Some(self.steps);
+                        self.sounds.push("nudge");
+                    }
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),

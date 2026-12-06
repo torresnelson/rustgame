@@ -231,10 +231,68 @@ fn a_tap_on_the_words_flies_again() {
     }
 }
 
+// A tap in the moat nudges (R10).
+
+/// The screen's call to start: on the title, or on the game over box.
+fn call(over: bool) -> &'static str {
+    if over {
+        "TAP TO FLY AGAIN"
+    } else {
+        "TAP OR PRESS SPACE"
+    }
+}
+
+/// The colour the call to start is said in now, if it shows.
+fn call_color(game: &Game, layout: &Layout, over: bool) -> Option<Rgb> {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    log.said
+        .iter()
+        .find(|l| l.text == call(over))
+        .map(|l| l.color)
+}
+
+#[test]
+fn a_tap_in_the_moat_nudges() {
+    for over in [false, true] {
+        for layout in [landscape(), portrait()] {
+            let mut game = chip_up(over);
+            game.take_sounds();
+            let target = game.heat_target_at(&layout);
+            let pos = (target.x - 2, center(target).1);
+            assert!(contains(game.heat_moat_at(&layout), pos));
+            let (mode, phase) = (game.mode_label(), game.phase);
+            press(&mut game, &layout, FINGER, pos);
+            game.handle(Event::Release { id: FINGER }, &layout);
+            assert_eq!(game.take_sounds(), ["nudge"], "{over}: once");
+            // The call lit gold and steady, whatever its blink.
+            for step in 0..MOAT_NUDGE_STEPS {
+                let color = call_color(&game, &layout, over);
+                assert_eq!(color, Some(GOLD), "{over} step {step}");
+                game.step(NOTHING);
+                assert!(game.take_sounds().is_empty());
+            }
+            assert_ne!(call_color(&game, &layout, over), Some(GOLD), "{over}");
+            assert_eq!((game.mode_label(), game.phase), (mode, phase));
+        }
+    }
+}
+
 /// Round seven's screens for `screenshots` (`shot` draws a game):
 /// `SHIELD GONE` over a ship at y 160 with a pellet beside it, in CADET
-/// and NORMAL.
+/// and NORMAL; a nudge on the title and on game over.
 pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
+    for (over, screen) in [(false, "nudge-ready"), (true, "nudge-over")] {
+        let mut game = chip_up(over);
+        // On the blink's dark third, so the steady gold shows.
+        while (game.steps / 30) % 3 != 2 {
+            game.step(NOTHING);
+        }
+        let layout = landscape();
+        let target = game.heat_target_at(&layout);
+        press(&mut game, &layout, FINGER, (target.x - 2, center(target).1));
+        shot(&game, screen);
+    }
     for (cadet, screen) in [(true, "cadet-shield-gone"), (false, "normal-shield-gone")] {
         let mut game = broken_at(cadet, 160.0);
         // On a frame the ship shows (it blinks 4 steps on, 4 off).

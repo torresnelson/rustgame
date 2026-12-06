@@ -1832,15 +1832,25 @@ impl Game {
                 label(canvas, "NEW", at, GREEN, Small::New);
             }
         }
-        if (self.steps / 30) % 3 != 2 {
+        if let Some(color) = self.call_color() {
             let y = rect.y + SUMMARY_CALL_Y;
-            centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 2);
+            centered(canvas, "TAP TO FLY AGAIN", (middle, y), color, 2);
         }
         // The page pips: the one shown lit.
         for i in 0..2 {
             let pip = Rect::new(middle - 8 + i * 10, rect.y + SUMMARY_PIPS_Y, 6, 3);
             let lit = i as usize == page;
             canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
+        }
+    }
+
+    /// The colour of the screen's call to start, if it shows now: white
+    /// two thirds of the time, or gold and steady after a nudge.
+    fn call_color(&self) -> Option<Rgb> {
+        if self.nudged() {
+            Some(GOLD)
+        } else {
+            ((self.steps / 30) % 3 != 2).then_some(WHITE)
         }
     }
 
@@ -2166,8 +2176,8 @@ impl Game {
             "DEEP SPACE STRIKE"
         };
         say(canvas, tagline, 78, master::SKY);
-        if (self.steps / 30) % 3 != 2 {
-            say(canvas, "TAP OR PRESS SPACE", 100, WHITE);
+        if let Some(color) = self.call_color() {
+            say(canvas, "TAP OR PRESS SPACE", 100, color);
         }
         say(canvas, &format!("BEST {}", self.best), 120, DIM);
         // The medals: a pip each, gold once earned.

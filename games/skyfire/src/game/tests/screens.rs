@@ -37,7 +37,7 @@ fn a_tap_in_the_chip_moat_does_nothing() {
                 game.take_sounds();
                 let tapped = tap_chip(&mut game, &layout, pos);
                 assert_eq!(tapped, ("< NORMAL >".to_string(), true), "{over} {pos:?}");
-                assert!(game.take_sounds().is_empty(), "{over} {pos:?}");
+                assert_eq!(game.take_sounds(), ["nudge"], "{over} {pos:?}");
                 // Nothing waits for the next step either.
                 game.step(NOTHING);
                 assert_eq!(game.phase, chip_up(over).phase, "{over} {pos:?}");
