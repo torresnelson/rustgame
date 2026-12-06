@@ -169,6 +169,68 @@ fn a_ship_lost_after_the_blink_never_says_shield_gone() {
     assert_eq!(shield_gone(&game, &layout), None);
 }
 
+// The call to fly again, clear of the chip's moat (R9).
+
+/// The game over screen with the mode chip up on page `page`, at a
+/// step its blinking call to fly again shows.
+fn over_on_page(page: u64) -> Game {
+    let mut game = chip_up(true);
+    game.steps += page * draw::SUMMARY_PAGE_STEPS;
+    while (game.steps / 30) % 3 == 2 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.summary_page_shown() as u64, page);
+    game
+}
+
+/// Where `text` is said on `layout` now, if it is.
+fn said_at(game: &Game, layout: &Layout, text: &str) -> Option<Rect> {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    log.said.iter().find(|l| l.text == text).map(|l| l.rect)
+}
+
+#[test]
+fn the_moat_never_covers_the_call_to_fly_again() {
+    for layout in [landscape(), portrait()] {
+        for page in 0..2 {
+            let game = over_on_page(page);
+            let words = said_at(&game, &layout, "TAP TO FLY AGAIN").expect("shown");
+            let moat = game.heat_moat_at(&layout);
+            // No lit pixel of the words inside the moat.
+            let canvas = frame(&game, &layout);
+            let lit = (moat.y..moat.y + moat.h)
+                .flat_map(|y| (moat.x..moat.x + moat.w).map(move |x| (x, y)))
+                .filter(|&(x, y)| contains(words, (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == Some(sandbox_ui::pixel::palette::WHITE))
+                .count();
+            assert_eq!(lit, 0, "page {page}: {words:?} {moat:?}");
+            assert!(!overlaps(words, moat), "page {page}: {words:?} {moat:?}");
+            // Inside the box, under the chip.
+            let rect = game.summary_rect(layout.field_rect());
+            assert!(inside_rect(rect, words), "{words:?} in {rect:?}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_on_the_words_flies_again() {
+    for layout in [landscape(), portrait()] {
+        let game = over_on_page(0);
+        let words = said_at(&game, &layout, "TAP TO FLY AGAIN").expect("shown");
+        for pos in [
+            center(words),
+            (words.x, words.y),
+            (words.x + words.w - 1, words.y + words.h - 1),
+        ] {
+            let mut tapped = over_on_page(0);
+            press(&mut tapped, &layout, FINGER, pos);
+            assert_eq!(tapped.phase, Phase::Playing, "{pos:?} in {words:?}");
+            assert_eq!(tapped.field.heat, 0, "NORMAL, as picked");
+        }
+    }
+}
+
 /// Round seven's screens for `screenshots` (`shot` draws a game):
 /// `SHIELD GONE` over a ship at y 160 with a pellet beside it, in CADET
 /// and NORMAL.

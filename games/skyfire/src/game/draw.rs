@@ -290,12 +290,18 @@ const CALLOUT_ABOVE: i32 = 20;
 const SUMMARY_MEDALS: usize = 1;
 /// The game over box's height (the same on both pages, so the chip and
 /// the call to fly again stay put), and its lines' pitch at scale 2.
-const SUMMARY_H: i32 = 236;
+const SUMMARY_H: i32 = 250;
 const SUMMARY_PITCH: i32 = 20;
 /// The mode chip on the game over screen (width, height): as tall as
 /// the title's, so with its slop it is 48 px, 48.6 CSS px sideways even
 /// with the browser's bars showing (844 x 340).
 const SUMMARY_CHIP: (i32, i32) = (132, 32);
+/// From the game over box's top: the mode chip's top (its moat ends at
+/// 220), the centre of `TAP TO FLY AGAIN` (rows 225 to 238, wholly
+/// below the moat, so a tap on the words flies) and the page pips.
+const SUMMARY_CHIP_Y: i32 = 168;
+const SUMMARY_CALL_Y: i32 = 232;
+const SUMMARY_PIPS_Y: i32 = 243;
 /// The game over screen turns its page every this many steps (4 s): the
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
@@ -1789,12 +1795,7 @@ impl Game {
     pub fn summary_chip(&self, area: Rect) -> Rect {
         let rect = self.summary_rect(area);
         let (w, h) = SUMMARY_CHIP;
-        Rect::new(
-            rect.x + (rect.w - w) / 2,
-            rect.y + rect.h - 30 - h - 6,
-            w,
-            h,
-        )
+        Rect::new(rect.x + (rect.w - w) / 2, rect.y + SUMMARY_CHIP_Y, w, h)
     }
 
     /// The game over page showing now: 0 the run, 1 the medals.
@@ -1832,12 +1833,12 @@ impl Game {
             }
         }
         if (self.steps / 30) % 3 != 2 {
-            let y = rect.y + rect.h - 18;
+            let y = rect.y + SUMMARY_CALL_Y;
             centered(canvas, "TAP TO FLY AGAIN", (middle, y), WHITE, 2);
         }
         // The page pips: the one shown lit.
         for i in 0..2 {
-            let pip = Rect::new(middle - 8 + i * 10, rect.y + rect.h - 7, 6, 3);
+            let pip = Rect::new(middle - 8 + i * 10, rect.y + SUMMARY_PIPS_Y, 6, 3);
             let lit = i as usize == page;
             canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
         }
