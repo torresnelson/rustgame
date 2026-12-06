@@ -280,13 +280,16 @@ fn each_family_fires_its_own_volley() {
         assert!((dart.vx.hypot(dart.vy) - SHOT_SPEED * HOUND_SPEED).abs() < 0.05);
     }
     assert_eq!(count(&sounds, Sound::Hound), 1);
-    // Level 0: one shot each, the HOUND's at full damage.
+    // Level 0: one shot each, the HOUND's at full damage, homing gently.
     for family in Family::ALL {
         let (shots, _) = volley(family, 0, &[]);
         assert_eq!(shots.len(), 1, "{family:?}");
         assert_eq!(shots[0].vx, 0.0, "{family:?}");
     }
-    assert_eq!(volley(Family::Hound, 0, &[]).0[0].damage, HP_UNIT);
+    let lone = volley(Family::Hound, 0, &[]).0[0];
+    assert_eq!(lone.damage, HP_UNIT * HOUND_LONE_DAMAGE / 10);
+    assert_eq!(lone.damage, HP_UNIT);
+    assert_eq!(lone.mods.homing, HOUND_LONE_HOMING);
 }
 
 #[test]

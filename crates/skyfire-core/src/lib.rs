@@ -124,10 +124,18 @@ pub const HOUND_DAMAGE: u32 = 6;
 /// ... and level 0's lone dart this many (x1.0), so it downs the
 /// toughest short-fuse boss as the plain gun does.
 pub const HOUND_LONE_DAMAGE: u32 = 10;
-/// Its darts turn at least this far a step (radians) towards the
+/// Level 1's darts turn at least this far a step (radians) towards the
 /// nearest target within `HOMING_RANGE` (0.08 gave the hanging-back
 /// pilot 1.50 times the FAN's score; 0.06 gives 1.36) ...
 pub const HOUND_HOMING: f32 = 0.06;
+/// ... and the lone dart only this far: a full-damage dart that homes
+/// hard outclasses the FAN after every lost ship (probed on the real
+/// rules, a HOUND held from its first pod, 200 seeds, against the
+/// FAN's 45 greedy, 53 safe and 48 aiming wins: 0.06 gave 45, 81 and
+/// 62; 0.03 gave 52, 73 and 62; 0.01 gives 42, 61 and 53; 0 gave 34,
+/// 55 and 43). It also keeps the lone dart on a short-fuse carrier
+/// rather than on its launches.
+pub const HOUND_LONE_HOMING: f32 = 0.01;
 /// ... leave this far apart at the nose, at this sideways speed ...
 pub const HOUND_GAP: f32 = 10.0;
 pub const HOUND_SPREAD: f32 = 0.7;
@@ -901,13 +909,13 @@ impl Family {
                 gun.shot_h = (stats.shot_h * RAY_LENGTH).min(items::SHOT_H_MAX);
             }
             Family::Hound => {
-                let share = if level == 0 {
-                    HOUND_LONE_DAMAGE
+                let (share, homing) = if level == 0 {
+                    (HOUND_LONE_DAMAGE, HOUND_LONE_HOMING)
                 } else {
-                    HOUND_DAMAGE
+                    (HOUND_DAMAGE, HOUND_HOMING)
                 };
                 gun.damage = (stats.damage * share / 10).max(1);
-                gun.mods.homing = stats.mods.homing.max(HOUND_HOMING).min(items::HOMING_MAX);
+                gun.mods.homing = stats.mods.homing.max(homing).min(items::HOMING_MAX);
                 gun.shot_speed = (stats.shot_speed * HOUND_SPEED).max(items::SHOT_SPEED_MIN);
             }
         }
