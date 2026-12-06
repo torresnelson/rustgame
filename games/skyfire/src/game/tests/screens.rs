@@ -271,3 +271,155 @@ fn the_pause_box_fits_both_layouts() {
         }
     }
 }
+
+/// Round six's screens for `screenshots` (`shot` draws a game, `save`
+/// keeps a canvas): the pause box with END RUN and armed, a shield's
+/// shatter at four ages, CADET's SHIELD GONE, and debug shots of the
+/// chip's target (green) and moat (red) on the title and game over.
+pub(super) fn round_six_shots(
+    shot: &dyn Fn(&Game, &str),
+    save: &dyn Fn(&str, &Canvas),
+    layout: &Layout,
+) {
+    let mut pause = paused_at(48_200);
+    for item in Item::ALL.into_iter().take(6) {
+        pause.field.take_item(item);
+    }
+    shot(&pause, "paused-end-run");
+    key(&mut pause, Key::End);
+    shot(&pause, "paused-end-armed");
+    let mut broken = shield_broken(false);
+    for age in 0..SHATTER_STEPS {
+        if age % 3 == 0 {
+            shot(&broken, &format!("shield-shatter-{age}"));
+        }
+        broken.step(NOTHING);
+    }
+    let mut cadet = shield_broken(true);
+    for _ in 0..4 {
+        cadet.step(NOTHING);
+    }
+    shot(&cadet, "cadet-shield-gone");
+    for (over, screen) in [(false, "chip-moat-ready"), (true, "chip-moat-over")] {
+        let game = chip_up(over);
+        let mut canvas = frame(&game, layout);
+        canvas.outline(
+            game.heat_moat_at(layout),
+            sandbox_ui::pixel::palette::RED,
+            1,
+        );
+        let target = game.heat_target_at(layout);
+        canvas.outline(target, sandbox_ui::pixel::palette::GREEN, 1);
+        save(screen, &canvas);
+    }
+}
+
+// The shield's break (S15).
+
+/// A game in play (CADET if `cadet`) whose ship's shield a bullet has
+/// just broken.
+fn shield_broken(cadet: bool) -> Game {
+    let mut game = game_on_ready();
+    if cadet {
+        key(&mut game, Key::Left);
+    }
+    key(&mut game, Key::Start);
+    assert_eq!(game.cadet_run(), cadet);
+    game.field.leg = Leg::Boss;
+    game.banner = None;
+    game.field.ship.shield = true;
+    game.take_sounds();
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.shield && game.field.ship.in_play());
+    assert!(game.take_sounds().contains(&"shield"), "the sound stays");
+    game
+}
+
+fn frame(game: &Game, layout: &Layout) -> Canvas {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    canvas
+}
+
+/// The pixels of `rect` that differ between two frames.
+fn changed(a: &Canvas, b: &Canvas, rect: Rect) -> usize {
+    (rect.y..rect.y + rect.h)
+        .flat_map(|y| (rect.x..rect.x + rect.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| a.get(x, y) != b.get(x, y))
+        .count()
+}
+
+#[test]
+fn a_shield_break_shatters() {
+    for layout in [landscape(), portrait()] {
+        let mut game = shield_broken(false);
+        let shatter = game.shatter.expect("the ring shatters");
+        let (x, y) = layout.to_canvas((shatter.x, shatter.y));
+        // The ring's box, out to the shards' reach.
+        let r = 14 + SHATTER_REACH;
+        let ring = Rect::new(x - r, y - r, 2 * r + 1, 2 * r + 1);
+        for age in 0..=SHATTER_STEPS {
+            let with = frame(&game, &layout);
+            let shards = game.shatter.take();
+            let plain = frame(&game, &layout);
+            game.shatter = shards;
+            let shown = changed(&with, &plain, ring);
+            assert_eq!(shown > 0, age < SHATTER_STEPS, "age {age}: {shown}");
+            game.step(NOTHING);
+        }
+    }
+}
+
+#[test]
+fn the_shards_stay_on_the_field() {
+    for layout in [landscape(), portrait()] {
+        let mut game = shield_broken(false);
+        let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
+        let area = layout.field_rect();
+        for corner in [(0.0, 0.0), (240.0, 320.0)] {
+            game.shatter = Some(Shatter {
+                x: corner.0,
+                y: corner.1,
+                step: game.steps,
+            });
+            let with = frame(&game, &layout);
+            let shards = game.shatter.take();
+            let plain = frame(&game, &layout);
+            game.shatter = shards;
+            assert!(changed(&with, &plain, area) > 0, "{corner:?}");
+            assert_eq!(
+                changed(&with, &plain, whole),
+                changed(&with, &plain, area),
+                "{corner:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn cadet_says_shield_gone() {
+    for layout in [landscape(), portrait()] {
+        let says = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            log.said
+                .iter()
+                .find(|l| l.text == "SHIELD GONE")
+                .map(|l| (l.size, l.color))
+        };
+        let mut normal = shield_broken(false);
+        let mut cadet = shield_broken(true);
+        for age in 0..SHIELD_GONE_STEPS {
+            let said = says(&cadet);
+            assert_eq!(said, Some((draw::Size::Scale(2), GOLD)), "age {age}");
+            assert_eq!(says(&normal), None, "only in CADET");
+            cadet.step(NOTHING);
+            normal.step(NOTHING);
+        }
+        assert_eq!(says(&cadet), None, "gone after {SHIELD_GONE_STEPS}");
+        // A new shield takes it down at once.
+        let mut back = shield_broken(true);
+        back.field.ship.shield = true;
+        assert_eq!(says(&back), None);
+    }
+}

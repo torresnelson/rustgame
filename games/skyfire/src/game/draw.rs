@@ -247,6 +247,9 @@ const BUILD_PITCH: i32 = 18;
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
+/// CADET's `SHIELD GONE` plate shows this far down the field, under a
+/// tall banner's band (96 to 140).
+const SHIELD_GONE_Y: i32 = 148;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -274,6 +277,8 @@ fn danger_color(d: u32) -> Rgb {
 /// The field's chain gauge is this many px tall (the field's bottom
 /// rows, under the ship's lowest reach).
 const FIELD_GAUGE_H: i32 = 2;
+/// The shield's ring (drawn at radii 12 and 13) shatters from here.
+const SHATTER_RING: i32 = 12;
 /// A callout starts this far above the ship's centre.
 const CALLOUT_ABOVE: i32 = 20;
 
@@ -941,6 +946,7 @@ impl Game {
             }
         }
         self.draw_ship(canvas, layout);
+        self.draw_shatter(canvas, layout);
         self.draw_actives(canvas, layout);
         // Points and callouts under the bullets, so a bullet always reads.
         self.draw_points(canvas, layout);
@@ -1444,6 +1450,31 @@ impl Game {
         }
     }
 
+    /// A broken shield's ring flying apart: `SHATTER_SHARDS` shards
+    /// leaving the ring's radius, `SHATTER_REACH` px out over
+    /// `SHATTER_STEPS`, white, then sky, then blue as they fade.
+    fn draw_shatter(&self, canvas: &mut Canvas, layout: &Layout) {
+        let Some(shatter) = self.shatter else {
+            return;
+        };
+        let age = self.steps.saturating_sub(shatter.step);
+        let shown = matches!(self.phase, Phase::Playing | Phase::Paused);
+        if age >= SHATTER_STEPS || !shown {
+            return;
+        }
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas((shatter.x, shatter.y));
+        let reach = SHATTER_REACH as f32 * age as f32 / SHATTER_STEPS as f32;
+        let radius = SHATTER_RING as f32 + reach;
+        let color = palette::SHIELD[2 - (age * 3 / SHATTER_STEPS) as usize];
+        for i in 0..SHATTER_SHARDS {
+            let angle = TAU * (i as f32 + 0.5) / SHATTER_SHARDS as f32;
+            let dx = (angle.cos() * radius).round() as i32;
+            let dy = (angle.sin() * radius).round() as i32;
+            fill(canvas, Rect::new(x + dx - 1, y + dy - 1, 2, 2), area, color);
+        }
+    }
+
     /// A bar along the top of the field: `name`, then `part` of `whole`
     /// in lit cells of `colors` (main, top edge).
     fn draw_bar(
@@ -1587,8 +1618,27 @@ impl Game {
                     self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
                 self.draw_tally(canvas, area);
+                self.draw_shield_gone(canvas, area);
             }
         }
+    }
+
+    /// In CADET, for `SHIELD_GONE_STEPS` after a shield breaks (and no
+    /// new one has come): `SHIELD GONE` in gold on a navy plate lit in
+    /// the shield's colours, under the banners' place.
+    fn draw_shield_gone(&self, canvas: &mut Canvas, area: Rect) {
+        let Some(shatter) = self.shatter else {
+            return;
+        };
+        let age = self.steps.saturating_sub(shatter.step);
+        if !self.cadet_run() || age >= SHIELD_GONE_STEPS || self.field.ship.shield {
+            return;
+        }
+        let band = Rect::new(area.x, area.y + SHIELD_GONE_Y, area.w, 26);
+        let colors = [master::NAVY, palette::SHIELD[1], palette::SHIELD[2]];
+        banner::plate(canvas, band, colors, None, area);
+        let middle = area.x + area.w / 2;
+        title(canvas, "SHIELD GONE", (middle, band.y + 13), GOLD, 2);
     }
 
     /// The pause box: PAUSED, how to go on, when the next ship comes, the

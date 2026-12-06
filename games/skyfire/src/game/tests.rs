@@ -2044,6 +2044,8 @@ fn screenshots() {
         assert_eq!(game.phase, Phase::Over);
         shot(&game, "over");
         actives_shots(&shot);
+        let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
+        screens::round_six_shots(&shot, &save, &layout);
     }
 }
 

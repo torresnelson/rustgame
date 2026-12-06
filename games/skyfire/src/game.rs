@@ -135,6 +135,16 @@ pub const TOP_TIER_FLASH: u64 = 8;
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
 pub const DANGER_FLASH: u32 = 30;
+/// A broken shield's ring shatters: `SHATTER_SHARDS` shards in the
+/// shield's colours fly `SHATTER_REACH` px out from it over
+/// `SHATTER_STEPS` (drawn only).
+pub const SHATTER_SHARDS: usize = 8;
+pub const SHATTER_REACH: i32 = 12;
+pub const SHATTER_STEPS: u64 = 12;
+/// In CADET, where the next hit costs a ship, `SHIELD GONE` stands over
+/// the field this many steps after the shield breaks (or until a new
+/// one comes).
+pub const SHIELD_GONE_STEPS: u64 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -549,6 +559,15 @@ pub struct Callout {
     pub step: u64,
 }
 
+/// A shield broke: where the ship was (field px) and the step it broke
+/// ([`Game::steps`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shatter {
+    pub x: f32,
+    pub y: f32,
+    pub step: u64,
+}
+
 /// A boss going up in explosions, from where it fell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wreck {
@@ -618,6 +637,8 @@ pub struct Game {
     pub sky: SkyChange,
     /// The last change of the chain's tier, called out over the ship.
     pub callout: Option<Callout>,
+    /// The last shield break, for its shatter (and `SHIELD GONE`).
+    pub shatter: Option<Shatter>,
     /// What the pilot has done over all runs.
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
@@ -695,6 +716,7 @@ impl Game {
             danger_flash: 0,
             sky: SkyChange::default(),
             callout: None,
+            shatter: None,
             tally: None,
             tempo: None,
             stage_asked: None,
@@ -1287,6 +1309,12 @@ impl Game {
                     self.danger_flash = DANGER_FLASH;
                     continue;
                 }
+                Sound::ShieldHit => {
+                    let (x, y) = self.field.ship.pos();
+                    let step = self.steps;
+                    self.shatter = Some(Shatter { x, y, step });
+                    continue;
+                }
                 Sound::ChainUp(mul) | Sound::ChainDrop(mul) => {
                     let up = matches!(sound, Sound::ChainUp(_));
                     let step = self.steps;
@@ -1489,6 +1517,7 @@ impl Game {
                 self.shake = Shake::default();
                 self.danger_flash = 0;
                 self.callout = None;
+                self.shatter = None;
                 self.tally = None;
                 self.next_banners.clear();
                 self.begin();
