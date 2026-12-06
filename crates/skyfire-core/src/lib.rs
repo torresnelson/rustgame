@@ -28,7 +28,7 @@
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
-//! x2, x3 and x5; quick kills score triple. A danger level (0 to
+//! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time
 //! ([`Field::difficulty`]).
@@ -662,8 +662,9 @@ pub const CHAIN_TALLY_POINTS: u32 = 100;
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
 /// spawn), while the ship flies at or above `QUICK_LINE`, is worth
-/// `QUICK_MUL` times as much. Only a group's leader can be quick (not
-/// the ones that follow it in single file, see [`Enemy::follower`]):
+/// `QUICK_MUL` times as much, unless a HOUND dart made it (it finds
+/// its own mark). Only a group's leader can be quick (not the ones
+/// that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
 /// in a column's path. Three times (was two): the timid pilot earns no
 /// quick kills, so it is pure pay for flying high (probed: risk pays
@@ -3713,7 +3714,10 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        let quick = self.quick(&enemy);
+        // A HOUND dart finds its own mark, so its kills are never quick:
+        // quick pay is for meeting a wave by aim.
+        let homed = by.is_some_and(|s| s.family() == Some(Family::Hound));
+        let quick = self.quick(&enemy) && !homed;
         let points = if enemy.worthless {
             0
         } else {

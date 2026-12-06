@@ -5,10 +5,10 @@
 C2, `PLATE_FROM` 3, new keys for the bests). Two changes from this
 plan, both from part A's probes: `HOUND_LONE_HOMING` 0.01 for the level
 0 dart, and the FAN pod's dark colour is `UMBER`, not `BROWN`. The
-numbers as built are in section 9. One open point goes back to the
-user: the HOUND's safe-bot score edge is 1.51 x the FAN's, over the
-1.36 assumed when decision 6 was accepted. Parts F and T are still to
-come.
+numbers as built are in section 9. The HOUND's safe-bot score edge
+is 1.51 x the FAN's; the user chose to make HOUND kills never QUICK,
+which leaves that edge as it is (section 9). Parts F and T are still
+to come.
 
 The user asked to make Skyfire harder, narrow the spread and keep it at
 power level 1, and add new kinds of bullets or cannons. The options
@@ -708,6 +708,13 @@ Families held from their first pod (FAN = 1.00):
   the HOUND is the easy score for a pilot who hangs back. It goes back
   to the user (decision 6's options stand: accept, no QUICK for HOUND
   kills, or `HOUND_HOMING` 0.05), with human check 3.
+- **Taken (2026-12-06, the user): HOUND kills are never QUICK.** Probed
+  again (200 seeds, HOUND held): greedy wins 42 -> 40, aiming 53 -> 50,
+  safe 61 unchanged; greedy winners' median score 363 300 -> 319 600,
+  aiming 357 800 -> 327 100; the safe median stays 120 200 (1.51 x),
+  because the safe bot flies under `QUICK_LINE` and makes no quick
+  kills. The rule trims the HOUND for a pilot who flies high, not for
+  one who hangs back; `HOUND_HOMING` 0.05 is the lever left for that.
 - `HOUND_LONE_HOMING` 0.01 (new): with the level 0 dart homing at 0.06
   the HOUND won 45, 81 and 62 (safe 1.53, aiming 1.29, out of the
   band), and its short-fuse kill took 1 924 of 2 400 steps (over F5's

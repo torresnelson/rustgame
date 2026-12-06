@@ -32,8 +32,11 @@ Skyfire round eight: three gun families, a narrow gun, plated heavies
   lapsing clears 102 -> 65; families held all run within 0.87 to 1.15
   of the FAN's wins for the greedy, safe and aiming bots
 - The HOUND's safe-bot median score is 1.51 x the FAN's (120 200
-  against 79 400), over the 1.36 assumed when decision 6 was accepted:
-  this goes back to the user
+  against 79 400), over the 1.36 assumed when decision 6 was accepted
+- HOUND kills are never QUICK (the user's call on decision 6): the
+  greedy and aiming HOUND winners score about a tenth less (363 300 ->
+  319 600, 357 800 -> 327 100); the safe bot's 1.51 x stays, since it
+  makes no quick kills
 - `HOUND_LONE_HOMING` 0.01 (new, from part A's probes): a lone dart
   homing at 0.06 put the HOUND out of the band (safe 1.53, aiming 1.29)
   and over the short fuse's clock
@@ -45,7 +48,8 @@ Skyfire round eight: three gun families, a narrow gun, plated heavies
 
 ## Deferred
 
-- Decision 6 again, on the 1.51 x HOUND score edge.
+- The safe bot's 1.51 x HOUND score edge (`HOUND_HOMING` 0.05 is the
+  lever left), pending human check 3.
 - The browser pass (F), the QA pass (T), the game-critic's re-critique
   and the human checks of section 6.
 - SEEKER CHIP and WING PODS dominance, plated bosses, the family's

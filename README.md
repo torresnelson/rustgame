@@ -222,7 +222,8 @@ https://torresnelson.github.io/rustgame/
   bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
   (QUICK) when it leads its group and your ship flies above the dashed
   QUICK line across the field (it lights up, and your flame turns gold;
-  below it the gauge burns red). The DANGER meter
+  below it the gauge burns red). A HOUND dart's kill is never QUICK:
+  it found its own mark. The DANGER meter
   (0 to 10, and past it from lap 2: one level more a lap, in magenta,
   up to 16 on lap 7) rises with each sector, with time in combat and with your
   gear (each item past a full gun adds 3/4 of a level, at most

@@ -73,7 +73,7 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - Chain: tiers at 8, 20 and 40 links pay `CHAIN_MULS` x2, x3 and x5;
   below `QUICK_LINE` the gauge drains `CHAIN_LOW_DRAIN` (2) steps a
   step; a boss's fall pays the chain held, `CHAIN_TALLY_POINTS` (100) a
-  link times its multiplier; quick kills pay `QUICK_MUL` 3.
+  link times its multiplier; quick kills pay `QUICK_MUL` 3 (never a HOUND dart's kill).
 - Laps: `LAP_BASE` `[0, 6, 9]` (lap 2 opens at lap 1's final base);
   revenge fire from lap 2 (with the MK II bosses), the elite tide from
   lap 3, the short fuse from lap 4; the gear ceiling is
