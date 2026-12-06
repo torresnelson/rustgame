@@ -53,10 +53,20 @@ pub use progress::{PROGRESS_KEY, Progress};
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
-/// First-time hints, a bit each: the route, a dock, a shop.
+/// First-time hints, a bit each: the route, a dock, a shop; and the
+/// chain hints, once a run whatever the pilot's runs: CADET's gauge
+/// waiting in a lull, and a rookie's NORMAL chain draining in one.
 const HINT_ROUTE: u8 = 1;
 const HINT_DOCK: u8 = 2;
 const HINT_SHOP: u8 = 4;
+const HINT_HOLD: u8 = 8;
+const HINT_NO_HOLD: u8 = 16;
+
+/// The chain hints (round seven, decision 2 A): CADET's gauge waits in
+/// a lull up high, NORMAL's never does. Both come in a lull, with
+/// nothing on screen.
+pub const CHAIN_WAITS_HINT: &str = "CHAIN WAITS UP HIGH";
+pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
@@ -1127,6 +1137,7 @@ impl Game {
             }
         }
         self.award(event);
+        self.chain_hint();
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
@@ -1246,9 +1257,33 @@ impl Game {
     /// A first-time hint (bit `which`), in the first runs only, after the
     /// banner up now.
     fn hint(&mut self, which: u8, text: &str) {
-        if self.progress.hints() && self.hints & which == 0 {
+        if self.progress.hints() {
+            self.hint_once(which, text);
+        }
+    }
+
+    /// A hint (bit `which`) once a run, after the banner up now.
+    fn hint_once(&mut self, which: u8, text: &str) {
+        if self.hints & which == 0 {
             self.hints |= which;
             self.next_banners.push(text.to_string());
+        }
+    }
+
+    /// The chain hints, the first time in a run the chain is on in a
+    /// lull: in CADET once its gauge holds, in a rookie's NORMAL run as
+    /// it drains.
+    fn chain_hint(&mut self) {
+        let field = &self.field;
+        if field.chain.links == 0 || !field.in_lull() {
+            return;
+        }
+        if self.cadet_run() {
+            if field.gauge_holding() {
+                self.hint_once(HINT_HOLD, CHAIN_WAITS_HINT);
+            }
+        } else if self.rookie_run {
+            self.hint_once(HINT_NO_HOLD, CHAIN_NEVER_WAITS_HINT);
         }
     }
 

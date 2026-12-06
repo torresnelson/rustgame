@@ -115,8 +115,12 @@ fn a_cadet_clear_losing_two_asks_for_one_loss_max() {
 /// a dart, which is then gone, with a chain of 12, a full gauge and the
 /// ship on the QUICK line.
 fn in_lull(cadet: bool) -> Game {
-    let mut game = game_on_ready();
-    if cadet {
+    in_lull_from(game_on_ready(), cadet)
+}
+
+/// `in_lull` for the pilot of `game`, on the ready screen.
+fn in_lull_from(mut game: Game, cadet: bool) -> Game {
+    if cadet && !game.cadet {
         key(&mut game, Key::Left);
     }
     key(&mut game, Key::Start);
@@ -261,6 +265,82 @@ fn the_launch_shield_stops_at_sector_three() {
     key(&mut later, Key::Start);
     assert!(!later.field.pace().eq(&skyfire_core::Pace::Cadet));
     assert!(!later.field.ship.shield, "after a reload too");
+}
+
+// The chain hints (round seven, decision 2 A).
+
+/// How many times `text` was put up as a banner over `steps` steps of
+/// `game` (the ship kept on the QUICK line, no enemy coming).
+fn banners_of(game: &mut Game, text: &str, steps: usize) -> usize {
+    let mut seen = 0;
+    let mut up = false;
+    for _ in 0..steps {
+        game.field.ship.y = skyfire_core::QUICK_LINE;
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        game.step(NOTHING);
+        let now = game
+            .banner
+            .as_ref()
+            .is_some_and(|(t, until)| t == text && game.steps < *until);
+        if now && !up {
+            seen += 1;
+        }
+        up = now;
+    }
+    seen
+}
+
+/// A pilot past the first-time hints (`HINT_RUNS`).
+fn seasoned(mut game: Game) -> Game {
+    game.progress.runs = 40;
+    game
+}
+
+#[test]
+fn cadet_says_the_chain_waits_once_a_run() {
+    for text in [CHAIN_WAITS_HINT, CHAIN_NEVER_WAITS_HINT] {
+        assert!(pixelfont::text_size(text, 2).0 <= 232, "{text}");
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+    }
+    let mut game = in_lull_from(seasoned(game_on_ready()), true);
+    assert!(game.field.gauge_holding());
+    assert_eq!(banners_of(&mut game, CHAIN_WAITS_HINT, 400), 1);
+    // Every CADET run says it once, however many runs the pilot has.
+    reach_and_end(&mut game, 1);
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    let mut again = in_lull_from(game, true);
+    assert_eq!(banners_of(&mut again, CHAIN_WAITS_HINT, 400), 1);
+    assert_eq!(banners_of(&mut again, CHAIN_NEVER_WAITS_HINT, 100), 0);
+}
+
+#[test]
+fn a_rookie_hears_the_chain_never_waits() {
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut game = in_lull_from(rookie, false);
+    assert!(game.rookie_run && game.field.in_lull());
+    assert_eq!(banners_of(&mut game, CHAIN_NEVER_WAITS_HINT, 400), 1);
+    assert_eq!(banners_of(&mut game, CHAIN_WAITS_HINT, 100), 0);
+}
+
+#[test]
+fn a_veteran_gets_no_chain_hint() {
+    let mut game = in_lull_from(seasoned(game_on_ready()), false);
+    assert!(!game.rookie_run && game.field.in_lull());
+    for text in [CHAIN_WAITS_HINT, CHAIN_NEVER_WAITS_HINT] {
+        assert_eq!(banners_of(&mut game, text, 300), 0, "{text}");
+    }
+    // Nor a rookie whose chain is out: no chain, no hint.
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut out = in_lull_from(rookie, false);
+    out.field.chain.links = 0;
+    out.step(NOTHING);
+    let said = |t: &String| t == CHAIN_NEVER_WAITS_HINT;
+    assert!(!out.next_banners.iter().any(said));
+    assert!(!out.banner.as_ref().is_some_and(|(t, _)| said(t)));
 }
 
 // Naming the rookie shield (round seven, finding 5).
