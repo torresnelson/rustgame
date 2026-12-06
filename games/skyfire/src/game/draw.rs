@@ -351,7 +351,7 @@ const POINTS_RISE: u32 = 8;
 #[cfg(test)]
 pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
     let (letter, palette) = match item {
-        Pickup::Spread => ("P", palette::ITEM_SPREAD),
+        Pickup::Gun(_) => ("P", palette::ITEM_SPREAD),
         Pickup::Shield => ("S", palette::ITEM_SHIELD),
         Pickup::Bomb => ("B", palette::ITEM_BOMB),
         Pickup::Scrap => ("", palette::SCRAP),
@@ -362,7 +362,7 @@ pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
 /// An item's two frames (the outline pulses, scrap glints) and palette.
 pub fn item_art(item: Pickup) -> ([&'static [&'static str]; 2], Palette) {
     let (frames, colors): (&'static [[&'static str; 12]; 2], Palette) = match item {
-        Pickup::Spread => (&ITEM_SPREAD, palette::ITEM_SPREAD),
+        Pickup::Gun(_) => (&ITEM_SPREAD, palette::ITEM_SPREAD),
         Pickup::Shield => (&ITEM_SHIELD, palette::ITEM_SHIELD),
         Pickup::Bomb => (&ITEM_BOMB, palette::ITEM_BOMB),
         Pickup::Scrap => return ([&SCRAP[0], &SCRAP[1]], palette::SCRAP),
@@ -2248,7 +2248,11 @@ impl Game {
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
         for (i, text) in drops_legend().iter().enumerate() {
             if i > 0 {
-                let item = [Pickup::Spread, Pickup::Shield, Pickup::Bomb][i - 1];
+                let item = [
+                    Pickup::Gun(skyfire_core::Family::Fan),
+                    Pickup::Shield,
+                    Pickup::Bomb,
+                ][i - 1];
                 let half = ITEM_SIZE as i32 / 2;
                 self.draw_item(canvas, area, item, (x + half, y + half));
             }

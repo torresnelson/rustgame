@@ -202,7 +202,9 @@ pub enum Key {
 /// has one (the victory has its jingle instead).
 pub fn sound_name(sound: Sound) -> Option<&'static str> {
     Some(match sound {
-        Sound::Shot => "shot",
+        // The RAY, HOUND and plating sounds come with their own names
+        // later; the FAN's shot stands in for now.
+        Sound::Shot | Sound::Ray | Sound::Hound | Sound::Clink => "shot",
         Sound::Hit => "hit",
         Sound::Explosion => "explosion",
         Sound::EliteDown => "elitedown",

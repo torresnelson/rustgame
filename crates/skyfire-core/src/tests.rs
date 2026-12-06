@@ -218,11 +218,11 @@ fn each_spread_level_adds_two_shots_fanned_out() {
 fn spread_items_raise_the_level_up_to_the_cap_then_score() {
     let mut field = empty();
     for level in 1..=MAX_LEVEL {
-        field.collect(Pickup::Spread, 0);
+        field.collect(Pickup::Gun(Family::Fan), 0);
         assert_eq!(field.ship.level, level);
     }
     assert_eq!(field.score, 0);
-    field.collect(Pickup::Spread, 0);
+    field.collect(Pickup::Gun(Family::Fan), 0);
     assert_eq!((field.ship.level, field.score), (MAX_LEVEL, ITEM_POINTS));
     assert!(field.take_sounds().iter().all(|&s| s == Sound::PowerUp));
 }
@@ -360,7 +360,7 @@ fn bomb_items_add_bombs_up_to_the_cap() {
 fn a_marked_enemy_drops_its_item_and_the_ship_picks_it_up() {
     let mut field = empty();
     let mut dart = aged(parked(Kind::Dart, SHIP_START.0, 100.0));
-    dart.carries = Some(Pickup::Spread);
+    dart.carries = Some(Pickup::Gun(Family::Fan));
     field.enemies.push(dart);
     for _ in 0..30 {
         field.step(FIRE);
@@ -2451,7 +2451,10 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
     }
     assert!(field.pedestals.is_empty());
     assert_eq!(field.leg, Leg::Route(0));
-    assert_eq!(field.drops.last().map(|d| d.item), Some(Pickup::Spread));
+    assert_eq!(
+        field.drops.last().map(|d| d.item),
+        Some(Pickup::Gun(Family::Fan))
+    );
 }
 
 #[test]

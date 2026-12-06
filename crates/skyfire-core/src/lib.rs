@@ -101,6 +101,12 @@ pub const FIRE_COOLDOWN: u32 = 6;
 pub const MAX_LEVEL: u32 = 3;
 /// Sideways speed between neighbouring shots of a spread.
 pub const SPREAD_DX: f32 = 0.9;
+/// Plating: each hit on a plated heavy ([`Kind::plated`]) does this many
+/// tenths less, at least 1 (a RAY bolt's hits are not plated).
+pub const PLATE: u32 = 5;
+/// Heavies are plated from this run sector on, at full pace (CADET has
+/// no plating): sectors 1 and 2 teach the guns first.
+pub const PLATE_FROM: u32 = 3;
 
 /// Enemy bullets are circles this big.
 pub const BULLET_R: f32 = 2.0;
@@ -806,11 +812,46 @@ fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
+/// The gun the ship holds: one of three families, each at a level from
+/// 0 to `MAX_LEVEL`. A gun pod of another family swaps the gun and keeps
+/// the level; a lost ship keeps its family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// The fan: straight shots fanned out, the gun a run starts with.
+    Fan,
+    /// The ray: long fast bolts straight up that pierce and pass plating.
+    Ray,
+    /// The hound: slower darts that turn towards the nearest target.
+    Hound,
+}
+
+impl Family {
+    pub const ALL: [Family; 3] = [Family::Fan, Family::Ray, Family::Hound];
+
+    /// The pod letter: 'F', 'R', 'H'.
+    pub fn letter(self) -> char {
+        match self {
+            Family::Fan => 'F',
+            Family::Ray => 'R',
+            Family::Hound => 'H',
+        }
+    }
+
+    /// The name shown in the callout and the pause: "FAN", "RAY", "HOUND".
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Fan => "FAN",
+            Family::Ray => "RAY",
+            Family::Hound => "HOUND",
+        }
+    }
+}
+
 /// What a marked enemy drops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pickup {
-    /// One more spread level, up to `MAX_LEVEL`.
-    Spread,
+    /// A gun pod of a family: one more level, up to `MAX_LEVEL`.
+    Gun(Family),
     /// Absorbs one hit.
     Shield,
     /// One more bomb, up to `MAX_BOMBS`.
@@ -878,6 +919,15 @@ impl Kind {
     /// Ground targets cannot run into the ship.
     pub fn on_ground(self) -> bool {
         self == Kind::Turret
+    }
+
+    /// A heavy: plated from sector `PLATE_FROM` at full pace
+    /// ([`Field::is_plated`]).
+    pub fn plated(self) -> bool {
+        matches!(
+            self,
+            Kind::Gunship | Kind::Turret | Kind::Layer | Kind::Freighter
+        )
     }
 }
 
@@ -1083,6 +1133,9 @@ pub struct Shot {
     pub mods: ShotMods,
     /// The enemy (or `BOSS_ID`) it last hit, which it passes through.
     pub last_hit: Option<u32>,
+    /// The gun family that fired it (`None` for wing, drone and
+    /// fragment shots).
+    pub from: Option<Family>,
 }
 
 impl Shot {
@@ -1099,11 +1152,18 @@ impl Shot {
             damage: stats.damage,
             mods: stats.mods,
             last_hit: None,
+            from: None,
         }
     }
 
     pub fn rect(&self) -> FRect {
         FRect::centred((self.x, self.y), self.w, self.h)
+    }
+
+    /// The gun family that fired it, for its look: `None` for wing,
+    /// drone and fragment shots.
+    pub fn family(&self) -> Option<Family> {
+        self.from
     }
 
     /// The fragments it bursts into after hitting `hit`: half its size and
@@ -1127,6 +1187,7 @@ impl Shot {
                         ..self.mods
                     },
                     last_hit: Some(hit),
+                    from: None,
                     ..*self
                 }
             })
@@ -1219,8 +1280,10 @@ impl Chain {
 pub struct Ship {
     pub x: f32,
     pub y: f32,
-    /// Spread level, 0 (one shot) to `MAX_LEVEL`.
+    /// The gun's level, 0 (one shot) to `MAX_LEVEL`.
     pub level: u32,
+    /// The gun's family ([`Family::Fan`] at a run's start).
+    pub family: Family,
     pub shield: bool,
     /// Steps it still blinks and cannot be hit.
     pub invulnerable: u32,
@@ -1435,7 +1498,14 @@ pub enum Leg {
 /// Things to hear, drained by [`Field::take_sounds`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
+    /// A volley of the FAN.
     Shot,
+    /// A volley of the RAY.
+    Ray,
+    /// A volley of the HOUND.
+    Hound,
+    /// Plating ate some of a hit's damage.
+    Clink,
     /// An enemy was hit but holds on.
     Hit,
     /// An enemy blew up.
@@ -1743,6 +1813,8 @@ pub struct Field {
     /// What a bomb between steps brought, reported by the next step.
     queued: Event,
     sounds: Vec<Sound>,
+    /// Plated hits this step, where they landed ([`Field::plate_sparks`]).
+    sparks: Vec<(f32, f32)>,
     /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
     cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
@@ -1779,6 +1851,7 @@ impl Field {
                 x: SHIP_START.0,
                 y: SHIP_START.1,
                 level: 0,
+                family: Family::Fan,
                 shield: false,
                 invulnerable: 0,
                 respawn: 0,
@@ -1841,6 +1914,7 @@ impl Field {
             cleared: false,
             queued: Event::Nothing,
             sounds: Vec::new(),
+            sparks: Vec::new(),
             cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
@@ -1856,6 +1930,18 @@ impl Field {
     /// outranks [`Event::StageClear`].
     pub fn cleared(&self) -> bool {
         self.cleared
+    }
+
+    /// The enemy is plated now: its kind ([`Kind::plated`]), at full
+    /// pace, and the run sector is at or past `PLATE_FROM`.
+    pub fn is_plated(&self, enemy: &Enemy) -> bool {
+        enemy.kind.plated() && self.pace == Pace::Full && self.run_sector() >= PLATE_FROM
+    }
+
+    /// Plated hits this step, as (x, y), for the sparks (cleared each
+    /// step).
+    pub fn plate_sparks(&self) -> &[(f32, f32)] {
+        &self.sparks
     }
 
     /// The sounds since the last call, oldest first.
@@ -2848,7 +2934,9 @@ impl Field {
         let nose = self.ship.y - SHIP_H / 2.0;
         for k in -level..=level {
             let at = (self.ship.x + k as f32 * 3.0, nose);
-            self.add_shot(Shot::fired(&self.stats, at, k as f32 * SPREAD_DX));
+            let mut shot = Shot::fired(&self.stats, at, k as f32 * SPREAD_DX);
+            shot.from = Some(self.ship.family);
+            self.add_shot(shot);
         }
         let wings = self
             .stats
@@ -3709,9 +3797,10 @@ impl Field {
         } else if self.offer_items() {
             self.open_salvage();
         } else {
-            // Every item has been offered: a wider shot instead.
+            // Every item has been offered: a gun pod of the held family
+            // instead.
             self.drops.push(Drop {
-                item: Pickup::Spread,
+                item: Pickup::Gun(self.ship.family),
                 x: boss.x,
                 y: boss.y,
             });
@@ -4003,7 +4092,7 @@ impl Field {
             return;
         }
         let raised = match item {
-            Pickup::Spread if self.ship.level < MAX_LEVEL => {
+            Pickup::Gun(_) if self.ship.level < MAX_LEVEL => {
                 self.ship.level += 1;
                 true
             }

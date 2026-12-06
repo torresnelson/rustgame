@@ -961,7 +961,7 @@ fn busy(game: &mut Game) {
     );
     field.spawn_led(
         Wave::Gunship { x: 180.0 },
-        Some(Pickup::Spread),
+        Some(Pickup::Gun(skyfire_core::Family::Fan)),
         Some(Elite::Gunner),
     );
     field.spawn(
@@ -984,9 +984,13 @@ fn busy(game: &mut Game) {
         ttl: Some(MINE_STEPS),
         revenge: false,
     });
-    for (i, item) in [Pickup::Spread, Pickup::Shield, Pickup::Bomb]
-        .into_iter()
-        .enumerate()
+    for (i, item) in [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Shield,
+        Pickup::Bomb,
+    ]
+    .into_iter()
+    .enumerate()
     {
         field.drops.push(Drop {
             item,
@@ -1420,7 +1424,12 @@ fn the_items_held_show_beside_the_field_or_at_its_foot() {
 
 #[test]
 fn every_item_has_its_own_letter_and_colour() {
-    let looks = [Pickup::Spread, Pickup::Shield, Pickup::Bomb].map(item_look);
+    let looks = [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Shield,
+        Pickup::Bomb,
+    ]
+    .map(item_look);
     for (i, a) in looks.iter().enumerate() {
         for b in &looks[i + 1..] {
             assert!(a.0 != b.0 && a.1 != b.1);
@@ -1983,9 +1992,11 @@ fn screenshots() {
             (200.0, Elite::Gunner),
         ] {
             let wave = Wave::Vee { x, arm: 0 };
-            elites
-                .field
-                .spawn_led(wave, Some(Pickup::Spread), Some(elite));
+            elites.field.spawn_led(
+                wave,
+                Some(Pickup::Gun(skyfire_core::Family::Fan)),
+                Some(elite),
+            );
         }
         elites
             .field
