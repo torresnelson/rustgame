@@ -1,5 +1,11 @@
 # Skyfire round six: a CADET that teaches the chain, a step up to NORMAL, a safe pause
 
+**Status (2026-12-05):** built. P merged (#105), B1 merged (#106), A
+and B2 on `skyfire-round6-cadet`; F, T and the re-critique to come.
+Results in `skyfire-round6.summary.md`. B1 placed TAP TO GO ON between
+the pause box's chips (END RUN kept off the field's middle) and cut the
+pause CARGO list to 4 rows; the Q key landed in B2 (`main.rs`).
+
 The game-critic's round five critique (`reviews/skyfire-critique-round5.md`,
 on master 84bfa41, verdict **Recommended**; branch
 `skyfire-critique-round5`, PR #104) finds CADET now carries a struggling
