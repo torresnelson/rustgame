@@ -110,11 +110,13 @@ pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
 pub const BANK_SPEED: f32 = 0.5;
 /// Hit-stop: the whole field freezes this many steps when the ship is
-/// lost (100 ms, felt but short), a boss falls (the biggest event) or an
-/// elite dies (a small crunch). Ordinary kills never freeze.
+/// lost (100 ms, felt but short), a boss falls (the biggest event), an
+/// elite dies (a small crunch) or a shield breaks (as an elite). Ordinary
+/// kills never freeze.
 pub const HITSTOP_SHIP: u32 = 6;
 pub const HITSTOP_BOSS: u32 = 8;
 pub const HITSTOP_ELITE: u32 = 3;
+pub const HITSTOP_SHIELD: u32 = 3;
 /// Two at once freeze for the larger, never the sum, and never longer
 /// than this.
 pub const HITSTOP_MAX: u32 = 8;
@@ -125,6 +127,7 @@ pub const SHAKE_SHIP: (u32, u32) = (2, 12);
 pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
+pub const SHAKE_SHIELD: (u32, u32) = (1, 6);
 /// The sector tally counts up over this many steps, ticking every
 /// `TALLY_TICK`, and shows until `TALLY_SHOW`.
 pub const TALLY_STEPS: u64 = 150;
@@ -142,12 +145,13 @@ pub const TOP_TIER_FLASH: u64 = 8;
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
 pub const DANGER_FLASH: u32 = 30;
-/// A broken shield's ring shatters: `SHATTER_SHARDS` shards in the
-/// shield's colours fly `SHATTER_REACH` px out from it over
-/// `SHATTER_STEPS` (drawn only).
-pub const SHATTER_SHARDS: usize = 8;
-pub const SHATTER_REACH: i32 = 12;
-pub const SHATTER_STEPS: u64 = 12;
+/// A broken shield's ring shatters: `SHATTER_SHARDS` shards of 2 x 2 px
+/// in the shield's colours fly `SHATTER_REACH` px out from it (clear of
+/// the blinking ship's 16 px sprite) over `SHATTER_STEPS` (0.3 s; drawn
+/// only), with `HITSTOP_SHIELD` and `SHAKE_SHIELD`.
+pub const SHATTER_SHARDS: usize = 12;
+pub const SHATTER_REACH: i32 = 20;
+pub const SHATTER_STEPS: u64 = 18;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -1345,7 +1349,7 @@ impl Game {
                     let (x, y) = self.field.ship.pos();
                     let step = self.steps;
                     self.shatter = Some(Shatter { x, y, step });
-                    continue;
+                    (HITSTOP_SHIELD, SHAKE_SHIELD)
                 }
                 Sound::ChainUp(mul) | Sound::ChainDrop(mul) => {
                     let up = matches!(sound, Sound::ChainUp(_));

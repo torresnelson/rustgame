@@ -353,15 +353,24 @@ fn a_shield_break_shatters() {
         // The ring's box, out to the shards' reach.
         let r = 14 + SHATTER_REACH;
         let ring = Rect::new(x - r, y - r, 2 * r + 1, 2 * r + 1);
+        let mut lit = 0;
         for age in 0..=SHATTER_STEPS {
             let with = frame(&game, &layout);
-            let shards = game.shatter.take();
+            // The shards thrown off the field (SHIELD GONE stays).
+            game.shatter = Some(Shatter {
+                x: -1_000.0,
+                y: -1_000.0,
+                ..shatter
+            });
             let plain = frame(&game, &layout);
-            game.shatter = shards;
+            game.shatter = Some(shatter);
             let shown = changed(&with, &plain, ring);
             assert_eq!(shown > 0, age < SHATTER_STEPS, "age {age}: {shown}");
+            lit += shown;
             game.step(NOTHING);
         }
+        // Round seven (R13): big enough to read on a phone (96 before).
+        assert!(lit >= 500, "{lit} shard pixels");
     }
 }
 

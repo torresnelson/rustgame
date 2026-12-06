@@ -339,6 +339,33 @@ fn the_pause_list_clears_the_icon_row() {
     }
 }
 
+// The bigger shatter (R13).
+
+#[test]
+fn a_shield_break_freezes_briefly() {
+    let game = broken_at(false, 200.0);
+    assert_eq!(game.stop, HITSTOP_SHIELD);
+    assert_eq!(HITSTOP_SHIELD, HITSTOP_ELITE, "an elite kill's freeze");
+    assert_eq!(game.shake.px, SHAKE_SHIELD.0);
+    assert_eq!(game.shake.left, SHAKE_SHIELD.1);
+    assert_eq!(SHAKE_SHIELD, SHAKE_ELITE, "and its shake");
+    // With a ship lost in the same step: the larger, within the cap.
+    let mut both = playing();
+    both.juice(&[Sound::ShieldHit, Sound::PlayerHit]);
+    assert_eq!(both.stop, HITSTOP_SHIP.max(HITSTOP_SHIELD));
+    assert!(both.stop <= HITSTOP_MAX);
+    assert_eq!(both.shake.px, SHAKE_SHIP.0);
+    // The field waits out the freeze, then goes on.
+    let mut game = broken_at(false, 200.0);
+    let blink = game.field.ship.invulnerable;
+    for _ in 0..HITSTOP_SHIELD {
+        game.step(NOTHING);
+        assert_eq!(game.field.ship.invulnerable, blink, "frozen");
+    }
+    game.step(NOTHING);
+    assert_eq!(game.field.ship.invulnerable, blink - 1);
+}
+
 /// Round seven's screens for `screenshots` (`shot` draws a game):
 /// `SHIELD GONE` over a ship at y 160 with a pellet beside it, in CADET
 /// and NORMAL; a nudge on the title and on game over; the pause with

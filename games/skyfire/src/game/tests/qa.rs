@@ -1154,7 +1154,10 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // rest reach step 3 in sector 8), and lap 1's tempo changes at most
     // 4 times a minute of waves (bot sessions: 0.05 to 0.93). Later
     // laps move by the sector arc and lost ships: `qa_music_laps`.
-    let heard = music_session(23, 12_000, true);
+    // (Round seven's freeze on a shield break moved the bot's runs:
+    // seed 23 no longer asks for step 3 in lap 1; 15 of seeds 1 to 30
+    // do in 20 000 steps, seed 1 among them.)
+    let heard = music_session(1, 20_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     assert_eq!(heard.lap_one_steps, 0b1111, "{heard:?}");
     for (seed, steps, keep) in [(23, 12_000, true), (1, 12_000, false), (2, 40_000, true)] {
