@@ -76,9 +76,13 @@ pub const CADET_TIP_RUNS: u32 = 2;
 /// of them reaches this sector (`Progress::normal`). (Probed, the
 /// lapsing pilot, 100 seeds: runs ending in sector 1 51 -> 25.)
 pub const LAUNCH_SHIELD_SECTOR: u32 = 3;
-/// The game over tip after a CADET clear that lost a ship: the next
-/// step before NORMAL (which only a clear with no ship lost offers).
-pub const CADET_NEXT_TIP: &str = "NEXT: NO SHIP LOST";
+/// A CADET clear losing at most this many ships says NOW TRY NORMAL and
+/// turns the chip to NORMAL. (Round seven, 30 careers of the lapsing
+/// pilot: at 0 a median of 8 CADET runs to graduate, at 1 a median of 3.)
+pub const CADET_GRADUATE_LOSSES: u32 = 1;
+/// The game over tip after a CADET clear that lost more ships: the next
+/// step before NORMAL.
+pub const CADET_NEXT_TIP: &str = "NEXT: 1 LOSS MAX";
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -1676,16 +1680,17 @@ impl Game {
             self.best_splits = self.splits.clone();
         }
         if self.cadet_graduated() {
-            // CADET is cleared with no ship lost: the chip offers NORMAL
-            // next (after losses it stays on CADET).
+            // CADET is cleared losing at most one ship: the chip offers
+            // NORMAL next (after more losses it stays on CADET).
             self.pick_mode(false, 0);
         }
         Outcome::Save
     }
 
-    /// The run cleared CADET with no ship lost: ready for NORMAL.
+    /// The run cleared CADET losing at most `CADET_GRADUATE_LOSSES`
+    /// ships: ready for NORMAL.
     pub fn cadet_graduated(&self) -> bool {
-        self.field.cadet_clear() && self.field.ships_lost() == 0
+        self.field.cadet_clear() && self.field.ships_lost() <= CADET_GRADUATE_LOSSES
     }
 }
 

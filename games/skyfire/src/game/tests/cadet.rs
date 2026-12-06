@@ -1,15 +1,15 @@
 //! Round six's wiring: the CADET clear's gate (NOW TRY NORMAL only
-//! after a lap with no ship lost), the holding chain gauge, and the
-//! launch shield for new NORMAL pilots.
+//! after a lap losing one ship at most, round seven), the holding chain
+//! gauge, and the launch shield for new NORMAL pilots.
 
 use super::*;
 
 /// Round six's wiring screens for `screenshots`: both CADET clear
-/// pages (none lost: NOW TRY NORMAL, chip on NORMAL; one lost: NEXT: NO
-/// SHIP LOST, chip on CADET), the held gauge in a CADET lull, and a new
-/// pilot's shielded NORMAL launch.
+/// pages (one lost: NOW TRY NORMAL, chip on NORMAL; two lost: NEXT: 1
+/// LOSS MAX, chip on CADET; round seven's gate), the held gauge in a
+/// CADET lull, and a new pilot's shielded NORMAL launch.
 pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
-    for (lost, screen) in [(0, "over-cadet-graduated"), (1, "over-cadet-no-ship-lost")] {
+    for (lost, screen) in [(1, "over-cadet-graduated"), (2, "over-cadet-one-loss-max")] {
         let mut clear = cadet_cleared_losing(lost);
         clear.steps += RESTART_STEPS;
         shot(&clear, screen);
@@ -25,7 +25,7 @@ pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
     shot(&launch, "launch-shield");
 }
 
-// The gate on NOW TRY NORMAL (decision 1 A).
+// The gate on NOW TRY NORMAL (round six decision 1 A, round seven 1 C).
 
 /// A CADET run that lost `lost` ships, then cleared its lap.
 fn cadet_cleared_losing(lost: u32) -> Game {
@@ -69,9 +69,24 @@ fn a_flawless_cadet_clear_says_try_normal() {
 }
 
 #[test]
-fn a_cadet_clear_with_losses_asks_for_no_ship_lost() {
-    for lost in [1, 2] {
+fn a_cadet_clear_losing_one_ship_says_try_normal() {
+    // Round seven, decision 1 C: one ship lost still graduates.
+    assert_eq!(CADET_GRADUATE_LOSSES, 1);
+    let game = cadet_cleared_losing(1);
+    assert!(game.cadet_graduated());
+    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (false, "< NORMAL >")
+    );
+}
+
+#[test]
+fn a_cadet_clear_losing_two_asks_for_one_loss_max() {
+    assert_eq!(CADET_NEXT_TIP, "NEXT: 1 LOSS MAX");
+    for lost in [2] {
         let mut game = cadet_cleared_losing(lost);
+        assert!(!game.cadet_graduated());
         let tip = game.summary_tip();
         assert_eq!(tip, CADET_NEXT_TIP, "{lost} lost");
         assert!(tip.len() <= draw::SUMMARY_CHARS);

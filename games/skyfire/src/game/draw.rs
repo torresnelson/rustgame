@@ -1967,10 +1967,10 @@ impl Game {
     }
 
     /// One thing to try next, the first that applies: after a CADET
-    /// clear NORMAL (none lost) or a lap with no ship lost; CADET after two
-    /// short runs at the normal pace, use the bombs the last ship died
-    /// holding, keep a chain going, fly high for QUICK kills, or the
-    /// nearest medal's hint.
+    /// clear NORMAL (at most one ship lost) or a lap losing one at most;
+    /// CADET after two short runs at the normal pace, use the bombs the
+    /// last ship died holding, keep a chain going, fly high for QUICK
+    /// kills, or the nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
         if self.cadet_graduated() {
