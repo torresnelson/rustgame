@@ -1,6 +1,6 @@
 # Skyfire round nine: a curve through sector 2, a HOUND that asks you to close in
 
-**Status (2026-12-06):** plan, waiting for the user's picks in section 5.
+**Status (2026-12-06):** planned; the user's picks are in section 5.
 Nothing is built. The numbers below come from throwaway probes on a
 scratch copy of the core at 5c8e208 (section 7).
 
@@ -360,6 +360,16 @@ keyline: they are problem 4.
 
 Three decisions. Everything else in section 2 is craft and follows the
 plan unless the user says otherwise.
+
+**Taken (2026-12-06, the user):** decision 1 A, the gear grace (3
+power free in lap 1 sectors 1 and 2); decision 2 A, a 25-step seek
+with small fliers first; decision 3 D, a lost CADET ship keeps its gun
+and the CADET gate allows 2 ships lost. **Section 2.4 (readability) is
+cut this round by the user:** the pod letters, the R and B pod colours,
+the dart keyline, the spent dart's look and the empty pip stay as they
+are, and the HOUND's flavour line stays `HOMES ON SMALL` (now true).
+Part B shrinks to the CADET gate (`CADET_GRADUATE_LOSSES`,
+`CADET_NEXT_TIP`) and its tests; part F is dropped.
 
 ### Decision 1: sector 2's spike
 
