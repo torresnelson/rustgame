@@ -267,6 +267,39 @@ fn the_launch_shield_stops_at_sector_three() {
     assert!(!later.field.ship.shield, "after a reload too");
 }
 
+/// Round seven's wiring screens for `screenshots`: a new pilot's title
+/// (`ROOKIE SHIELD ON`), the game over that ends the rookie days, and
+/// both chain hints up in their lulls.
+pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
+    let mut game = new_pilot();
+    shot(&game, "ready-rookie");
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    game.steps += RESTART_STEPS;
+    shot(&game, "over-rookie-days-over");
+    let mut cadet = in_lull_from(seasoned(game_on_ready()), true);
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut normal = in_lull_from(rookie, false);
+    for (game, text, screen) in [
+        (&mut cadet, CHAIN_WAITS_HINT, "hint-chain-waits"),
+        (
+            &mut normal,
+            CHAIN_NEVER_WAITS_HINT,
+            "hint-chain-never-waits",
+        ),
+    ] {
+        game.field.ship.x = 120.0;
+        let up = (0..400).any(|_| banners_of(game, text, 1) > 0);
+        assert!(up, "{text}");
+        // The band open.
+        for _ in 0..12 {
+            banners_of(game, text, 1);
+        }
+        shot(game, screen);
+    }
+}
+
 // The chain hints (round seven, decision 2 A).
 
 /// How many times `text` was put up as a banner over `steps` steps of
