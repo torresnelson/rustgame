@@ -2642,6 +2642,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         pick: 1,
         cadet: true,
         normal: 5,
+        rules: RULES,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2885,13 +2886,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r8.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r8.h2");
 }
 
 // Medals.

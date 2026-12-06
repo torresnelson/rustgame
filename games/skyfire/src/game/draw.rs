@@ -2372,9 +2372,11 @@ impl Game {
                 area,
             );
         };
-        // The tagline; while CADET is picked, what CADET does, and while a
-        // new pilot has NORMAL picked, that the rookie shields are on.
+        // The tagline; once for a pilot from before round eight, NEW
+        // RULES; while CADET is picked, what CADET does, and while a new
+        // pilot has NORMAL picked, that the rookie shields are on.
         let tagline = match self.heat_offered() {
+            true if self.new_rules() => NEW_RULES_LINE,
             true if self.cadet => CADET_LINE,
             true if self.launch_shielded() => ROOKIE_LINE,
             _ => "DEEP SPACE STRIKE",

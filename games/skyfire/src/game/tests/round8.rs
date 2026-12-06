@@ -644,3 +644,80 @@ fn the_legend_shows_the_three_gun_pods_on_one_line() {
     }
 }
 
+// The new rules' bests.
+
+/// The storage keys of the bests before round eight: read by nothing,
+/// written by nothing.
+const OLD_KEYS: [&str; 4] = [
+    "skyfire.best",
+    "skyfire.splits",
+    "skyfire.best.cadet",
+    "skyfire.splits.cadet",
+];
+
+/// A game loaded from `store`.
+fn loaded(store: &[(String, String)]) -> Game {
+    let mut game = Game::new(false, 1, 0);
+    game.load(|key| store.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
+    game
+}
+
+/// Whether the title says `NEW RULES`.
+fn says_new_rules(game: &Game) -> bool {
+    texts(game).iter().any(|s| s.text == NEW_RULES_LINE)
+}
+
+#[test]
+fn the_new_rules_keep_their_bests_apart_and_say_so_once() {
+    let old = |key: &str, text: &str| (key.to_string(), text.to_string());
+    let mut store = vec![
+        old("skyfire.best", "90000"),
+        old("skyfire.splits", "10000,20000"),
+        old("skyfire.best.cadet", "50000"),
+        old("skyfire.best.h1", "70000"),
+        old(PROGRESS_KEY, "runs=5;sector=4;normal=4;heat=1"),
+    ];
+    let mut game = loaded(&store);
+    // The old bests are not this round's to beat.
+    assert_eq!((game.best, game.rival.clone()), (0, vec![]));
+    game.pick_heat(1);
+    assert_eq!(game.best, 0);
+    game.pick_mode(true, 0);
+    assert_eq!(game.best, 0);
+    game.pick_mode(false, 0);
+    assert!(game.new_rules());
+    assert!(says_new_rules(&game));
+    // The first run under them ends the news, and keeps the round.
+    key(&mut game, Key::Start);
+    assert_eq!(game.progress.rules, RULES);
+    game.field.leg = Leg::Boss;
+    game.field.score = 1_000;
+    game.step(NOTHING);
+    let saves = game.saves();
+    assert!(saves.contains(&(STORAGE_KEY.to_string(), "1000".to_string())));
+    for (key, _) in &saves {
+        assert!(!OLD_KEYS.contains(&key.as_str()), "{key} written");
+        assert!(!key.starts_with("skyfire.best.h"), "{key} written");
+    }
+    store.retain(|(k, _)| saves.iter().all(|(s, _)| s != k));
+    store.extend(saves);
+    let mut again = loaded(&store);
+    assert_eq!(again.best, 1_000);
+    assert!(!again.new_rules());
+    assert!(!says_new_rules(&again));
+    // The old values are still there, untouched.
+    for (key, text) in [("skyfire.best", "90000"), ("skyfire.best.cadet", "50000")] {
+        let kept = store
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, t)| t.as_str());
+        assert_eq!(kept, Some(text));
+    }
+    again.pick_mode(true, 0);
+    assert_eq!(again.best, 0, "CADET's best starts afresh too");
+    // A new pilot is never told.
+    let new = loaded(&[]);
+    assert!(!new.new_rules());
+    assert!(!says_new_rules(&new));
+}
+

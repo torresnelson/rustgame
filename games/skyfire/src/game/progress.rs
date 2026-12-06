@@ -1,5 +1,5 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9`):
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8`):
 //! the docks and heat levels it opens, the medals earned, and how far
 //! its NORMAL runs have got (the launch shield's end). Missing or unreadable
 //! fields read as 0, so old saves (with none) load as a first run.
@@ -15,6 +15,9 @@ pub const SHOP_FROM_RUN: u32 = 2;
 /// sector, or from this run on, so nobody is locked out for ever.
 pub const DERELICT_FROM_SECTOR: u32 = 5;
 pub const DERELICT_FROM_RUN: u32 = 6;
+/// The rules round this build flies: a pilot whose last run was under
+/// older rules (a save without `rules`, read 0) is told `NEW RULES`.
+pub const RULES: u32 = 8;
 /// First-time hints show in this many first runs.
 pub const HINT_RUNS: u32 = 2;
 
@@ -39,6 +42,9 @@ pub struct Progress {
     /// with rookie shields. A save from before round six has none and
     /// reads 0: at most one more rookie run for a veteran.
     pub normal: u32,
+    /// The rules round of the last run started (`RULES`; 0 before round
+    /// eight).
+    pub rules: u32,
 }
 
 impl Progress {
@@ -64,6 +70,7 @@ impl Progress {
                 "medals" => &mut progress.medals,
                 "pick" => &mut progress.pick,
                 "normal" => &mut progress.normal,
+                "rules" => &mut progress.rules,
                 _ => continue,
             };
             *field = value;
@@ -74,7 +81,7 @@ impl Progress {
     /// The save's text.
     pub fn to_text(self) -> String {
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}",
             self.runs,
             self.wins,
             self.sector,
@@ -82,7 +89,8 @@ impl Progress {
             self.medals,
             self.pick,
             u32::from(self.cadet),
-            self.normal
+            self.normal,
+            self.rules
         )
     }
 

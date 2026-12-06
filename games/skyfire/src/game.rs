@@ -48,7 +48,7 @@ pub use medals::{MEDALS, Medal, RunFacts};
 
 #[cfg(test)]
 use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
-pub use progress::{PROGRESS_KEY, Progress};
+pub use progress::{PROGRESS_KEY, Progress, RULES};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
@@ -103,15 +103,21 @@ pub fn flavour(family: Family) -> &'static str {
 pub const CHAIN_WAITS_HINT: &str = "CHAIN WAITS UP HIGH";
 pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
-/// Where the best score is saved.
-pub const STORAGE_KEY: &str = "skyfire.best";
+/// Where the best score is saved. Round eight's rules score lower, so
+/// its bests start afresh under `.r8` keys (round eight, decision 5); the
+/// keys before it (`skyfire.best` and the rest) stay in storage
+/// untouched, for a revert to find.
+pub const STORAGE_KEY: &str = "skyfire.best.r8";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits";
+pub const SPLITS_KEY: &str = "skyfire.splits.r8";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r8";
+/// The title's tagline once for a pilot who flew before round eight:
+/// the guns and the bests are new.
+pub const NEW_RULES_LINE: &str = "NEW RULES";
 /// CADET's record sits after the heats' in [`Game`]'s table.
 const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
@@ -1296,6 +1302,12 @@ impl Game {
         }
     }
 
+    /// A pilot who flew before this round's rules has not yet flown a
+    /// run under them: the title says `NEW RULES`.
+    pub fn new_rules(&self) -> bool {
+        self.progress.runs > 0 && self.progress.rules < RULES
+    }
+
     /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
     /// reached `LAUNCH_SHIELD_SECTOR`) comes with rookie shields.
     pub fn launch_shielded(&self) -> bool {
@@ -1712,6 +1724,7 @@ impl Game {
     fn begin(&mut self) {
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
+        self.progress.rules = RULES;
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
