@@ -37,7 +37,10 @@ pub const MARKED: Palette = [BROWN, GOLD, CREAM];
 pub const ITEM_SPREAD: Palette = [MAROON, SCARLET, WHITE];
 pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
 pub const ITEM_BOMB: Palette = [RUST, GOLD, WHITE];
-pub const PELLET: Palette = [RED, ORCHID, WHITE];
+/// An enemy pellet: red rim, salmon body, white core. Salmon, not a
+/// pink, so it stays warm for deuteranopes and protanopes and apart
+/// from the cool escort drones.
+pub const PELLET: Palette = [RED, SALMON, WHITE];
 /// The ship's shots: twin bolts, gold edges round a white core.
 pub const BOLT: Palette = [SAND, GOLD, WHITE];
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
