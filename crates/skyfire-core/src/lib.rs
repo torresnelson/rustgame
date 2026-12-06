@@ -201,20 +201,23 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
-/// Gear draws danger: the ship's power ([`Field::power`]: spread level,
-/// passives held, one for an active) past `GEAR_FREE` adds `GEAR_STEP`
+/// Gear draws danger: the ship's power ([`Field::power`]: gun level,
+/// passives held, one for an active) past the free power
+/// ([`Field::gear_free`]: `GEAR_FREE` at full pace) adds `GEAR_STEP`
 /// levels each to the live danger, at most `GEAR_MAX_BY_LAP` (lap 1,
 /// then lap 2 and later: a geared ship reaches the top in lap 2's
-/// first sector). A full spread
-/// gun, or a spread of two and one item, costs nothing; each item more
-/// is three quarters of a level (probed against 0.5, and a `GEAR_FREE`
-/// of 2: this pair keeps a hunting pilot under the most pressure in
-/// mid-lap). The meter shows it, so it is no hidden rank.
-pub const GEAR_FREE: u32 = 3;
+/// first sector). A level 1 gun costs nothing; each item is three
+/// quarters of a level (round eight: `GEAR_FREE` 3 -> 1, the harshest
+/// option, with the gun capped at level 1). The meter shows it, so it
+/// is no hidden rank.
+pub const GEAR_FREE: u32 = 1;
+/// CADET's free power: a level 1 gun and two items cost nothing
+/// (decision 1, C2: the training lap keeps round seven's gear).
+pub const CADET_GEAR_FREE: u32 = 3;
 pub const GEAR_STEP: f32 = 0.75;
 pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// A boss of a strong ship has this many tenths more hit points per
-/// power past `GEAR_FREE`, counting at most `GEAR_HP_OVER_MAX` of them
+/// power past the free power, counting at most `GEAR_HP_OVER_MAX` of them
 /// (half again at most). The hardest boss so made (240 hits times 1.5)
 /// falls to the plain gun (10 hits a second) in 36 s, under
 /// `BOSS_TIMEOUT`.
@@ -2174,12 +2177,23 @@ impl Field {
         self.ship.level + passives + u32::from(self.active.is_some())
     }
 
+    /// The power that costs no danger: `GEAR_FREE` at full pace,
+    /// `CADET_GEAR_FREE` in CADET.
+    pub fn gear_free(&self) -> u32 {
+        match self.pace {
+            Pace::Full => GEAR_FREE,
+            Pace::Cadet => CADET_GEAR_FREE,
+        }
+    }
+
     /// The levels the ship's power adds to the danger: `GEAR_STEP` a
-    /// power past `GEAR_FREE`, at most the lap's [`GEAR_MAX_BY_LAP`].
+    /// power past [`Field::gear_free`], at most the lap's
+    /// [`GEAR_MAX_BY_LAP`].
     pub fn gear(&self) -> f32 {
         let laps = self.lap.saturating_sub(1) as usize;
         let most = GEAR_MAX_BY_LAP[laps.min(GEAR_MAX_BY_LAP.len() - 1)];
-        (GEAR_STEP * self.power().saturating_sub(GEAR_FREE) as f32).min(most)
+        let over = self.power().saturating_sub(self.gear_free());
+        (GEAR_STEP * over as f32).min(most)
     }
 
     /// The danger before rounding: the base, the ramp of combat time and
@@ -2677,7 +2691,7 @@ impl Field {
         } else {
             GEAR_HP_OVER_MAX
         };
-        let over = self.power().saturating_sub(GEAR_FREE).min(most);
+        let over = self.power().saturating_sub(self.gear_free()).min(most);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         if self.pace == Pace::Cadet {
             boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
