@@ -4,6 +4,11 @@
 //! the enemy waves each stage's script sends in (generated from the seed;
 //! see [`stages`]), picking up the items marked enemies drop, and meeting
 //! a boss at the end of every stage.
+//! The ship's gun is one of three families ([`Family`]: the FAN, the
+//! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
+//! fixed letter, and one of another family swaps the gun. From sector
+//! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
+//! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
 //! extra gun) that always drops a pickup or scrap. Bosses come in kinds
 //! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
@@ -1226,7 +1231,7 @@ impl Enemy {
 pub struct Shot {
     pub x: f32,
     pub y: f32,
-    /// Its speed on each axis (spread shots fan out, seeking ones turn).
+    /// Its speed on each axis (a FAN's shots fan out, seeking ones turn).
     pub vx: f32,
     pub vy: f32,
     /// Its hit box.
@@ -2174,7 +2179,7 @@ impl Field {
         self.base_for(self.stage, self.node)
     }
 
-    /// The ship's power: its spread level, the passives it holds (not
+    /// The ship's power: its gun level, the passives it holds (not
     /// curses) and one for an active.
     pub fn power(&self) -> u32 {
         let passives = self

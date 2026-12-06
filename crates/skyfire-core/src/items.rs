@@ -48,7 +48,7 @@ pub const HIT_MAX: f32 = 3.0;
 pub const SPEED_MIN: f32 = 2.0;
 pub const SPEED_MAX: f32 = 3.5;
 pub const DRAG_MAX: f32 = 6.0;
-/// At most this many shots in a volley, spread and wing shots together.
+/// At most this many shots in a volley, the gun's and the wing shots together.
 pub const MAX_VOLLEY: u32 = 9;
 /// Escort drones at most, charge a kill gives at most, and extra steps of
 /// blinking after a hit at most.
