@@ -35,9 +35,9 @@ pub struct Progress {
     /// CADET was picked last.
     pub cadet: bool,
     /// The furthest run sector reached at the normal pace (CADET runs
-    /// do not count): under `LAUNCH_SHIELD_SECTOR` a NORMAL run's first
-    /// ship launches shielded. A save from before round six has none and
-    /// reads 0: at most one more shielded launch for a veteran.
+    /// do not count): under `LAUNCH_SHIELD_SECTOR` a NORMAL run comes
+    /// with rookie shields. A save from before round six has none and
+    /// reads 0: at most one more rookie run for a veteran.
     pub normal: u32,
 }
 

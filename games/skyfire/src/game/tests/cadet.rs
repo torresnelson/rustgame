@@ -262,3 +262,61 @@ fn the_launch_shield_stops_at_sector_three() {
     assert!(!later.field.pace().eq(&skyfire_core::Pace::Cadet));
     assert!(!later.field.ship.shield, "after a reload too");
 }
+
+// Naming the rookie shield (round seven, finding 5).
+
+/// Whether `game` says `text` on `layout`.
+fn says(game: &Game, layout: &Layout, text: &str) -> bool {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    log.said.iter().any(|l| l.text == text)
+}
+
+#[test]
+fn the_title_names_the_rookie_shield() {
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::LAUNCH_SHIELD_UNTIL);
+    for text in [ROOKIE_LINE, ROOKIE_DONE_TIP] {
+        assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+    }
+    for layout in [landscape(), portrait()] {
+        let mut game = new_pilot();
+        assert!(says(&game, &layout, ROOKIE_LINE), "NORMAL, new pilot");
+        assert!(!says(&game, &layout, "DEEP SPACE STRIKE"));
+        key(&mut game, Key::Left);
+        assert!(says(&game, &layout, CADET_LINE), "CADET says its own");
+        assert!(!says(&game, &layout, ROOKIE_LINE));
+        // A veteran's title keeps the tagline.
+        let veteran = game_on_ready();
+        assert!(says(&veteran, &layout, "DEEP SPACE STRIKE"));
+        assert!(!says(&veteran, &layout, ROOKIE_LINE));
+    }
+}
+
+#[test]
+fn rookie_days_end_with_a_tip() {
+    let mut game = new_pilot();
+    start(&mut game, false);
+    reach_and_end(&mut game, 2);
+    assert_ne!(
+        game.summary_tip(),
+        ROOKIE_DONE_TIP,
+        "sector 2: still a rookie"
+    );
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.summary_tip(), ROOKIE_DONE_TIP);
+    // The next title has no rookie line, and no later run says it.
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    assert!(!says(&game, &landscape(), ROOKIE_LINE));
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_ne!(game.summary_tip(), ROOKIE_DONE_TIP);
+    // A CADET run to sector 3 ends no rookie days.
+    let mut cadet = new_pilot();
+    start(&mut cadet, true);
+    reach_and_end(&mut cadet, LAUNCH_SHIELD_SECTOR);
+    assert_ne!(cadet.summary_tip(), ROOKIE_DONE_TIP);
+}
