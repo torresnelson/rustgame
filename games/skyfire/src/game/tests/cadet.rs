@@ -72,3 +72,68 @@ fn a_cadet_clear_with_losses_asks_for_no_ship_lost() {
         assert_eq!(game.mode_label(), "< NORMAL >");
     }
 }
+
+// The holding gauge (finding 1a): calm while a CADET lull holds it.
+
+/// A game in a lull of sector 1's waves (CADET if `cadet`): engaged by
+/// a dart, which is then gone, with a chain of 12, a full gauge and the
+/// ship on the QUICK line.
+fn in_lull(cadet: bool) -> Game {
+    let mut game = game_on_ready();
+    if cadet {
+        key(&mut game, Key::Left);
+    }
+    key(&mut game, Key::Start);
+    game.banner = None;
+    game.field.script.clear();
+    game.field.leg = Leg::Waves;
+    incoming(&mut game, 120.0, None);
+    for _ in 0..300 {
+        if game.field.chain_draining() {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert!(game.field.chain_draining(), "engaged");
+    game.field.enemies.clear();
+    game.field.bullets.clear();
+    game.field.chain.links = 12;
+    game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+    game.field.ship.y = skyfire_core::QUICK_LINE;
+    game
+}
+
+/// Pixels of `color` on the field's gauge (its foot row) and in the
+/// CHAIN box, drawn in `layout`.
+fn gauge_pixels(game: &Game, layout: &Layout, color: Rgb) -> (usize, usize) {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    let area = layout.field_rect();
+    let foot = (area.x..area.x + area.w)
+        .filter(|&x| canvas.get(x, area.y + area.h - 1) == Some(color))
+        .count();
+    let (_, chain) = *layout.stat_boxes.iter().find(|b| b.0 == "CHAIN").unwrap();
+    let boxed = (chain.y..chain.y + chain.h)
+        .flat_map(|y| (chain.x..chain.x + chain.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| canvas.get(x, y) == Some(color))
+        .count();
+    (foot, boxed)
+}
+
+#[test]
+fn a_holding_gauge_looks_calm() {
+    for layout in [landscape(), portrait()] {
+        let mut game = in_lull(true);
+        assert!(game.field.gauge_holding());
+        let (foot, boxed) = gauge_pixels(&game, &layout, draw::GAUGE_HOLD);
+        assert!(foot > 100 && boxed > 10, "held: {foot} {boxed}");
+        // Below the line it burns as ever: no calm colour.
+        game.field.ship.y = skyfire_core::QUICK_LINE + 1.0;
+        assert!(!game.field.gauge_holding());
+        assert_eq!(gauge_pixels(&game, &layout, draw::GAUGE_HOLD), (0, 0));
+        // The same lull at the normal pace never holds.
+        let normal = in_lull(false);
+        assert!(!normal.field.gauge_holding());
+        assert_eq!(gauge_pixels(&normal, &layout, draw::GAUGE_HOLD), (0, 0));
+    }
+}
