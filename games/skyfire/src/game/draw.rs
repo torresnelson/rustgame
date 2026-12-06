@@ -10,7 +10,7 @@ use crate::palette::{self, Palette};
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC,
+    ELITE_PIP, FLAME, FREIGHTER, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, HUNTER, ICON_AFTERBURNER, ICON_ARC,
     ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
     ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
     ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
@@ -32,8 +32,8 @@ use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
-    FULL_STOCK_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
-    PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE, Tile,
+    FULL_STOCK_POINTS, Family, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS, PULSE_RADIUS,
+    PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, Shot, TILE, Tile,
 };
 use std::f32::consts::TAU;
 
@@ -548,6 +548,60 @@ fn blast_steps(big: bool) -> u32 {
     if big { 2 * POP_STEPS } else { POP_STEPS }
 }
 
+/// A player shot centred on `(x, y)`, in its gun's look: the FAN (and
+/// any shot no gun fired) twin gold bolts, or one bolt as wide as a wider
+/// shot; the RAY one long blue bolt; the HOUND a silver chevron pointing
+/// where it flies. None in a pellet's hues (`palette::PELLET_HUES`).
+pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rect) {
+    let family = shot.family();
+    let colors = palette::shot(family);
+    if family == Some(Family::Hound) {
+        let (rows, look) = hound_look(shot.vx, shot.vy);
+        let sprite = Sprite::new(rows);
+        let (w, h) = sprite.size();
+        sprite.draw_as(canvas, (x - w / 2, y - h / 2), &colors, look, area);
+        return;
+    }
+    let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
+    // Light tips, mid bodies, dark tails.
+    let bolts = if w == 2 && family != Some(Family::Ray) {
+        [(x - 1, 1), (x + 1, 1)]
+    } else {
+        [(x - w / 2, w), (x, 0)]
+    };
+    let (top, end) = (y - h / 2, h / 4);
+    let body = h - 2 * end;
+    for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
+        fill(canvas, Rect::new(left, top, width, end), area, colors[2]);
+        let middle = Rect::new(left, top + end, width, body);
+        fill(canvas, middle, area, colors[1]);
+        let tail = Rect::new(left, top + end + body, width, end);
+        fill(canvas, tail, area, colors[0]);
+    }
+}
+
+/// A HOUND dart's art and flips for its heading `(vx, vy)`: the nearest
+/// of eight directions.
+pub fn hound_look(vx: f32, vy: f32) -> (&'static [&'static str], Look) {
+    // 0 is straight up, then clockwise in eighths of a turn.
+    let eighth = ((vx.atan2(-vy) / (TAU / 8.0)).round() as i32).rem_euclid(8);
+    let look = |flip_x, flip_y| Look {
+        flip_x,
+        flip_y,
+        scale: 1,
+    };
+    match eighth {
+        0 => (&HOUND_UP[..], look(false, false)),
+        1 => (&HOUND_SLANT[..], look(false, false)),
+        2 => (&HOUND_SIDE[..], look(false, false)),
+        3 => (&HOUND_SLANT[..], look(false, true)),
+        4 => (&HOUND_UP[..], look(false, true)),
+        5 => (&HOUND_SLANT[..], look(true, true)),
+        6 => (&HOUND_SIDE[..], look(true, false)),
+        _ => (&HOUND_SLANT[..], look(true, false)),
+    }
+}
+
 /// An explosion `age` steps old centred on `at`: big ones twice the
 /// size, `seed` setting the debris angles.
 fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, area: Rect) {
@@ -948,34 +1002,10 @@ impl Game {
             self.draw_enemy(canvas, layout, enemy);
         }
         self.draw_boss(canvas, layout);
+        // Every player shot before the enemy bullets, so a pellet always
+        // reads on top.
         for shot in &field.shots {
-            let (x, y) = layout.to_canvas((shot.x, shot.y));
-            let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
-            // Twin bolts for a plain shot, one bolt as wide as the shot
-            // otherwise: white tips, gold bodies, sand tails.
-            let bolts = if w == 2 {
-                [(x - 1, 1), (x + 1, 1)]
-            } else {
-                [(x - w / 2, w), (x, 0)]
-            };
-            let (top, end) = (y - h / 2, h / 4);
-            for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
-                let body = h - 2 * end;
-                fill(
-                    canvas,
-                    Rect::new(left, top, width, end),
-                    area,
-                    palette::BOLT[2],
-                );
-                fill(
-                    canvas,
-                    Rect::new(left, top + end, width, body),
-                    area,
-                    palette::BOLT[1],
-                );
-                let tail = Rect::new(left, top + end + body, width, end);
-                fill(canvas, tail, area, palette::BOLT[0]);
-            }
+            draw_shot(canvas, shot, layout.to_canvas((shot.x, shot.y)), area);
         }
         self.draw_ship(canvas, layout);
         self.draw_shatter(canvas, layout);
@@ -2396,6 +2426,9 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("ITEM_SHIELD", ITEM_SHIELD.iter().map(|f| &f[..]).collect()),
         ("ITEM_BOMB", ITEM_BOMB.iter().map(|f| &f[..]).collect()),
         ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
+        ("HOUND_UP", vec![&HOUND_UP[..]]),
+        ("HOUND_SLANT", vec![&HOUND_SLANT[..]]),
+        ("HOUND_SIDE", vec![&HOUND_SIDE[..]]),
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST

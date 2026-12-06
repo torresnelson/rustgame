@@ -360,6 +360,41 @@ pub const PELLET: [[&str; 6]; 2] = [
     ],
 ];
 
+/// A HOUND dart flying up: a chevron head on a 2 px stem, as tall as
+/// its hit box and centred on it (the head is drawing only). Flipped top
+/// to bottom it flies down.
+#[rustfmt::skip]
+pub const HOUND_UP: [&str; 8] = [
+    ".cc.",
+    "cbba",
+    "b..a",
+    ".ba.",
+    ".ba.",
+    ".ba.",
+    ".ba.",
+    ".aa.",
+];
+
+/// A HOUND dart flying up and right (flipped for the other diagonals).
+#[rustfmt::skip]
+pub const HOUND_SLANT: [&str; 6] = [
+    "..cccc",
+    "...bca",
+    "..bb.a",
+    ".bba.a",
+    "bba...",
+    "ba....",
+];
+
+/// A HOUND dart flying right (flipped, it flies left).
+#[rustfmt::skip]
+pub const HOUND_SIDE: [&str; 4] = [
+    ".....cc.",
+    "bbbbb.bc",
+    "aaaaa.ba",
+    ".....aa.",
+];
+
 /// The boss: an armoured station core with a glass dome and gun pods.
 #[rustfmt::skip]
 pub const BOSS: [&str; 32] = [

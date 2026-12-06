@@ -7,7 +7,7 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
 use sandbox_ui::pixel::{Dither, Logo};
-use skyfire_core::{BossKind, Elite, Node, SECOND_FORM_LAP, Theme};
+use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_LAP, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -41,8 +41,27 @@ pub const ITEM_BOMB: Palette = [RUST, GOLD, WHITE];
 /// pink, so it stays warm for deuteranopes and protanopes and apart
 /// from the cool escort drones.
 pub const PELLET: Palette = [RED, SALMON, WHITE];
-/// The ship's shots: twin bolts, gold edges round a white core.
+/// The ship's shots: twin bolts, gold edges round a white core. The
+/// FAN's, and every shot no gun family fired (wing pods, drones,
+/// shards).
 pub const BOLT: Palette = [SAND, GOLD, WHITE];
+/// The RAY's long bolts: a blue tail, a sky body, a white tip (the
+/// lance's beam colours: cool reads "passes through").
+pub const RAY: Palette = [BLUE, SKY, WHITE];
+/// The HOUND's darts: neutral silver, so the three guns read gold, blue
+/// and grey, apart under colour blindness and from the green sweepers.
+pub const HOUND: Palette = [GREY, SILVER, WHITE];
+/// The enemy pellets' warm hues: no player shot is drawn in any of them.
+pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
+
+/// The colours of a shot fired by `family` (`None`: not the gun's).
+pub fn shot(family: Option<Family>) -> Palette {
+    match family {
+        Some(Family::Ray) => RAY,
+        Some(Family::Hound) => HOUND,
+        Some(Family::Fan) | None => BOLT,
+    }
+}
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];

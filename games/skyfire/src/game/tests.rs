@@ -770,6 +770,8 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::ITEM_BOMB,
         palette::PELLET,
         palette::BOLT,
+        palette::RAY,
+        palette::HOUND,
         FIRE.hot,
         FIRE.cool,
         palette::LOGO.rows[..3].try_into().unwrap(),
@@ -1365,7 +1367,10 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 #[test]
 fn each_gun_and_the_plate_have_their_own_sound() {
     let names = [Sound::Shot, Sound::Ray, Sound::Hound, Sound::Clink].map(sound_name);
-    assert_eq!(names, [Some("shot"), Some("ray"), Some("hound"), Some("clink")]);
+    assert_eq!(
+        names,
+        [Some("shot"), Some("ray"), Some("hound"), Some("clink")]
+    );
 }
 
 #[test]
@@ -3022,6 +3027,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 mod cadet;
 mod qa;
 mod round7;
+mod round8;
 mod screens;
 mod text;
 
