@@ -231,13 +231,25 @@ pub(super) const STRIP_ITEMS: usize = 6;
 /// SOUND OFF label, the item strip shifted after them).
 pub(super) const RATION_X: i32 = 59;
 pub(super) const RATION_PITCH: i32 = 4;
-/// The pause screen lists at most this many items, this far apart.
-const BUILD_ROWS: usize = 8;
+/// The pause box's PAUSED and NEXT SHIP lines take this much of its top,
+/// above the MUSIC chip; TAP TO GO ON stands in this gap between the
+/// chips, which keeps END RUN below the field's middle (a tap there to
+/// go on never arms it).
+pub(crate) const PAUSE_LINES: i32 = 58;
+pub(crate) const PAUSE_GAP: i32 = 54;
+/// The pause screen lists at most this many items, this far apart: as
+/// many as fit on the field under the pause box (the CARGO box beside a
+/// sideways field, and the row at an upright field's foot, show the
+/// rest).
+pub(crate) const BUILD_ROWS: usize = 4;
 const BUILD_PITCH: i32 = 18;
 /// Banners show this far down the field, or higher while the route cards
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
+/// CADET's `SHIELD GONE` plate shows this far down the field, under a
+/// tall banner's band (96 to 140).
+const SHIELD_GONE_Y: i32 = 148;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -265,6 +277,8 @@ fn danger_color(d: u32) -> Rgb {
 /// The field's chain gauge is this many px tall (the field's bottom
 /// rows, under the ship's lowest reach).
 const FIELD_GAUGE_H: i32 = 2;
+/// The shield's ring (drawn at radii 12 and 13) shatters from here.
+const SHATTER_RING: i32 = 12;
 /// A callout starts this far above the ship's centre.
 const CALLOUT_ABOVE: i32 = 20;
 
@@ -275,7 +289,7 @@ const SUMMARY_MEDALS: usize = 1;
 const SUMMARY_H: i32 = 236;
 const SUMMARY_PITCH: i32 = 20;
 /// The mode chip on the game over screen (width, height): as tall as
-/// the title's, so with its slop it is 44 px, 44.5 CSS px sideways even
+/// the title's, so with its slop it is 48 px, 48.6 CSS px sideways even
 /// with the browser's bars showing (844 x 340).
 const SUMMARY_CHIP: (i32, i32) = (132, 32);
 /// The game over screen turns its page every this many steps (4 s): the
@@ -932,6 +946,7 @@ impl Game {
             }
         }
         self.draw_ship(canvas, layout);
+        self.draw_shatter(canvas, layout);
         self.draw_actives(canvas, layout);
         // Points and callouts under the bullets, so a bullet always reads.
         self.draw_points(canvas, layout);
@@ -1435,6 +1450,31 @@ impl Game {
         }
     }
 
+    /// A broken shield's ring flying apart: `SHATTER_SHARDS` shards
+    /// leaving the ring's radius, `SHATTER_REACH` px out over
+    /// `SHATTER_STEPS`, white, then sky, then blue as they fade.
+    fn draw_shatter(&self, canvas: &mut Canvas, layout: &Layout) {
+        let Some(shatter) = self.shatter else {
+            return;
+        };
+        let age = self.steps.saturating_sub(shatter.step);
+        let shown = matches!(self.phase, Phase::Playing | Phase::Paused);
+        if age >= SHATTER_STEPS || !shown {
+            return;
+        }
+        let area = layout.field_rect();
+        let (x, y) = layout.to_canvas((shatter.x, shatter.y));
+        let reach = SHATTER_REACH as f32 * age as f32 / SHATTER_STEPS as f32;
+        let radius = SHATTER_RING as f32 + reach;
+        let color = palette::SHIELD[2 - (age * 3 / SHATTER_STEPS) as usize];
+        for i in 0..SHATTER_SHARDS {
+            let angle = TAU * (i as f32 + 0.5) / SHATTER_SHARDS as f32;
+            let dx = (angle.cos() * radius).round() as i32;
+            let dy = (angle.sin() * radius).round() as i32;
+            fill(canvas, Rect::new(x + dx - 1, y + dy - 1, 2, 2), area, color);
+        }
+    }
+
     /// A bar along the top of the field: `name`, then `part` of `whole`
     /// in lit cells of `colors` (main, top edge).
     fn draw_bar(
@@ -1578,12 +1618,32 @@ impl Game {
                     self.draw_banner(canvas, area, (text, area.y + y), age);
                 }
                 self.draw_tally(canvas, area);
+                self.draw_shield_gone(canvas, area);
             }
         }
     }
 
-    /// The pause box: PAUSED, how to go on, when the next ship comes and
-    /// the MUSIC chip; the items held under it.
+    /// In CADET, for `SHIELD_GONE_STEPS` after a shield breaks (and no
+    /// new one has come): `SHIELD GONE` in gold on a navy plate lit in
+    /// the shield's colours, under the banners' place.
+    fn draw_shield_gone(&self, canvas: &mut Canvas, area: Rect) {
+        let Some(shatter) = self.shatter else {
+            return;
+        };
+        let age = self.steps.saturating_sub(shatter.step);
+        if !self.cadet_run() || age >= SHIELD_GONE_STEPS || self.field.ship.shield {
+            return;
+        }
+        let band = Rect::new(area.x, area.y + SHIELD_GONE_Y, area.w, 26);
+        let colors = [master::NAVY, palette::SHIELD[1], palette::SHIELD[2]];
+        banner::plate(canvas, band, colors, None, area);
+        let middle = area.x + area.w / 2;
+        title(canvas, "SHIELD GONE", (middle, band.y + 13), GOLD, 2);
+    }
+
+    /// The pause box: PAUSED, how to go on, when the next ship comes, the
+    /// MUSIC chip and the END RUN chip (SURE? in red once armed); the
+    /// items held under it.
     fn draw_paused(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
@@ -1593,36 +1653,45 @@ impl Game {
         } else {
             "PAUSED"
         };
-        for (i, (text, color)) in [(paused, GOLD), ("TAP TO GO ON", WHITE)]
-            .into_iter()
-            .enumerate()
-        {
-            centered(
-                canvas,
-                text,
-                (middle, rect.y + 20 + i as i32 * 24),
-                color,
-                2,
-            );
-        }
+        centered(canvas, paused, (middle, rect.y + 20), GOLD, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
-        centered(canvas, &next, (middle, rect.y + 66), master::SKY, size);
-        let chip = Self::music_chip(area);
-        draw_box(canvas, chip, None);
+        centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
+        let music = Self::music_chip(area);
+        draw_box(canvas, music, None);
         let (text, color) = match self.music_level {
             0 => ("MUSIC OFF".to_string(), DIM),
             level => (format!("MUSIC {level}"), WHITE),
         };
-        centered(canvas, &text, center(chip), color, 2);
+        centered(canvas, &text, center(music), color, 2);
+        // How to go on, between the chips: on the field's middle, where
+        // a tap to go on most likely lands.
+        let chip = Self::end_chip(area);
+        let y = (music.y + music.h + chip.y) / 2;
+        centered(canvas, "TAP TO GO ON", (middle, y), WHITE, 2);
+        draw_box(canvas, chip, None);
+        let (text, color) = if self.end_armed() {
+            ("SURE?", master::RED)
+        } else {
+            ("END RUN", WHITE)
+        };
+        centered(canvas, text, center(chip), color, 2);
         self.draw_build(canvas, area);
     }
 
-    /// The pause box on the field `area`: its lines and the MUSIC chip,
-    /// above the CARGO list.
+    /// The pause box on the field `area`: its lines, the MUSIC chip, TAP
+    /// TO GO ON and the END RUN chip, above the CARGO list.
     pub(crate) fn pause_rect(area: Rect) -> Rect {
-        let height = 80 + MUSIC_CHIP.1 + 8;
+        let height = PAUSE_LINES + MUSIC_CHIP.1 + PAUSE_GAP + END_CHIP.1 + 8;
         Rect::new(area.x + 16, area.y + 12, area.w - 32, height)
+    }
+
+    /// The pause screen's CARGO list of `rows` items, under the pause
+    /// box on the field `area`.
+    pub(crate) fn build_rect(area: Rect, rows: usize) -> Rect {
+        let pause = Self::pause_rect(area);
+        let height = 18 + rows as i32 * BUILD_PITCH;
+        Rect::new(pause.x, pause.y + pause.h + 10, pause.w, height)
     }
 
     /// When the next ship comes: `NEXT SHIP 560000`.
@@ -1894,9 +1963,7 @@ impl Game {
         if items.is_empty() {
             return;
         }
-        let rows = items.len().min(BUILD_ROWS);
-        let height = 18 + rows as i32 * BUILD_PITCH;
-        let rect = Rect::new(area.x + 16, area.y + 150, area.w - 32, height);
+        let rect = Self::build_rect(area, items.len().min(BUILD_ROWS));
         draw_box(canvas, rect, Some("CARGO"));
         for (i, &item) in items.iter().take(BUILD_ROWS).enumerate() {
             let y = rect.y + 10 + i as i32 * BUILD_PITCH;

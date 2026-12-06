@@ -84,6 +84,11 @@ pub const MUSIC_VOLUMES: [f32; MUSIC_LEVELS as usize] = [0.0, 0.25, 0.5, 1.0];
 pub const MUSIC_NOTE_STEPS: u64 = 90;
 /// The MUSIC chip in the pause box (width, height): a thumb's target.
 pub const MUSIC_CHIP: (i32, i32) = (120, 40);
+/// The END RUN chip under it, the same size. A first tap (or Q) arms it
+/// (it reads SURE?) for this many steps (2 s); a second within them ends
+/// the run as a game over; any other tap or key disarms it.
+pub const END_CHIP: (i32, i32) = MUSIC_CHIP;
+pub const END_RUN_STEPS: u64 = 120;
 /// A salvage or dock counts down its last this many steps (3 s): a
 /// `countdown` blip each second, the time on the pods' hint, the pods
 /// blinking.
@@ -130,6 +135,16 @@ pub const TOP_TIER_FLASH: u64 = 8;
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
 pub const DANGER_FLASH: u32 = 30;
+/// A broken shield's ring shatters: `SHATTER_SHARDS` shards in the
+/// shield's colours fly `SHATTER_REACH` px out from it over
+/// `SHATTER_STEPS` (drawn only).
+pub const SHATTER_SHARDS: usize = 8;
+pub const SHATTER_REACH: i32 = 12;
+pub const SHATTER_STEPS: u64 = 12;
+/// In CADET, where the next hit costs a ship, `SHIELD GONE` stands over
+/// the field this many steps after the shield breaks (or until a new
+/// one comes).
+pub const SHIELD_GONE_STEPS: u64 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -146,6 +161,14 @@ pub enum Key {
     Full,
     /// The music a step quieter (OFF back to full).
     Music,
+    /// In the pause: arm END RUN, or end the run once armed (Q).
+    // Q is mapped in `main.rs`, which round six's screens part does not
+    // own; the expectation fails, and goes, once it is.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Q is not yet mapped in main.rs")
+    )]
+    End,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
     Left,
@@ -343,8 +366,14 @@ pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
 
 /// The mode chip takes taps this far beside it (sideways, up and down):
 /// a near miss changes the mode rather than starting a run. With it the
-/// title chip is 44 px tall, 51 CSS px on a phone held sideways.
-pub const CHIP_SLOP: (i32, i32) = (4, 6);
+/// chip (32 px) is a 48 px target: 44 CSS px on a phone held sideways
+/// down to a 308 CSS px tall view (48.6 at 844 x 340).
+pub const CHIP_SLOP: (i32, i32) = (4, 8);
+
+/// Round the mode chip's target, this far on every side (clipped to the
+/// field), a tap does nothing at all: a thumb that misses the chip taps
+/// again instead of starting a run. Beyond it any tap starts.
+pub const CHIP_MOAT: i32 = 12;
 
 /// The half of the mode chip tapped lights in this colour for this many
 /// steps, so the thumb sees which way it stepped.
@@ -536,6 +565,15 @@ pub struct Callout {
     pub step: u64,
 }
 
+/// A shield broke: where the ship was (field px) and the step it broke
+/// ([`Game::steps`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shatter {
+    pub x: f32,
+    pub y: f32,
+    pub step: u64,
+}
+
 /// A boss going up in explosions, from where it fell.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wreck {
@@ -605,6 +643,8 @@ pub struct Game {
     pub sky: SkyChange,
     /// The last change of the chain's tier, called out over the ship.
     pub callout: Option<Callout>,
+    /// The last shield break, for its shatter (and `SHIELD GONE`).
+    pub shatter: Option<Shatter>,
     /// What the pilot has done over all runs.
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
@@ -631,6 +671,9 @@ pub struct Game {
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
+    /// The step END RUN was armed on, while the pause waits for the
+    /// second tap.
+    end_armed: Option<u64>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -679,6 +722,7 @@ impl Game {
             danger_flash: 0,
             sky: SkyChange::default(),
             callout: None,
+            shatter: None,
             tally: None,
             tempo: None,
             stage_asked: None,
@@ -694,6 +738,7 @@ impl Game {
             cadet: false,
             short_runs: 0,
             chip_tap: None,
+            end_armed: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -754,6 +799,19 @@ impl Game {
     /// Where the mode chip takes taps now: the chip and its slop.
     pub fn heat_target_at(&self, layout: &Layout) -> Rect {
         chip_target(self.heat_chip_at(layout))
+    }
+
+    /// Where a tap near the mode chip does nothing now: `CHIP_MOAT`
+    /// round its target, on the field.
+    pub fn heat_moat_at(&self, layout: &Layout) -> Rect {
+        let target = self.heat_target_at(layout);
+        let m = CHIP_MOAT;
+        let field = layout.field_rect();
+        let left = (target.x - m).max(field.x);
+        let top = (target.y - m).max(field.y);
+        let right = (target.x + target.w + m).min(field.x + field.w);
+        let bottom = (target.y + target.h + m).min(field.y + field.h);
+        Rect::new(left, top, right - left, bottom - top)
     }
 
     /// The game over screen takes a new press now.
@@ -1257,6 +1315,12 @@ impl Game {
                     self.danger_flash = DANGER_FLASH;
                     continue;
                 }
+                Sound::ShieldHit => {
+                    let (x, y) = self.field.ship.pos();
+                    let step = self.steps;
+                    self.shatter = Some(Shatter { x, y, step });
+                    continue;
+                }
                 Sound::ChainUp(mul) | Sound::ChainDrop(mul) => {
                     let up = matches!(sound, Sound::ChainUp(_));
                     let step = self.steps;
@@ -1338,11 +1402,33 @@ impl Game {
     pub fn music_chip(area: Rect) -> Rect {
         let pause = Self::pause_rect(area);
         let (w, h) = MUSIC_CHIP;
+        let y = pause.y + draw::PAUSE_LINES;
+        Rect::new(pause.x + (pause.w - w) / 2, y, w, h)
+    }
+
+    /// END RUN is armed: a second tap (or Q) within `END_RUN_STEPS`
+    /// ends the run.
+    pub fn end_armed(&self) -> bool {
+        self.end_armed
+            .is_some_and(|at| self.steps < at + END_RUN_STEPS)
+    }
+
+    /// The END RUN chip in the pause box on the field `area`, at its foot.
+    pub fn end_chip(area: Rect) -> Rect {
+        let pause = Self::pause_rect(area);
+        let (w, h) = END_CHIP;
         Rect::new(pause.x + (pause.w - w) / 2, pause.y + pause.h - h - 8, w, h)
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        // END RUN waits for its second tap or Q; any other press or key
+        // disarms it.
+        let armed = self.end_armed();
+        if matches!(event, Event::Key(_) | Event::Press { .. }) {
+            self.end_armed = None;
+        }
         match event {
+            Event::Key(Key::End) => return self.end_tap(armed),
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
@@ -1372,6 +1458,9 @@ impl Game {
                     self.step_music();
                     return self.outcome();
                 }
+                if paused && full_hit(Self::end_chip(layout.field_rect()), pos) {
+                    return self.end_tap(armed);
+                }
                 if self.heat_offered() && full_hit(self.heat_target_at(layout), pos) {
                     // The left half steps back, the right half on.
                     let (middle, _) = center(self.heat_chip_at(layout));
@@ -1385,6 +1474,8 @@ impl Game {
                     Some(SOUND) => self.toggle_sound(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
+                    // A near miss on the mode chip: nothing, tap again.
+                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {}
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),
@@ -1432,6 +1523,7 @@ impl Game {
                 self.shake = Shake::default();
                 self.danger_flash = 0;
                 self.callout = None;
+                self.shatter = None;
                 self.tally = None;
                 self.next_banners.clear();
                 self.begin();
@@ -1487,6 +1579,29 @@ impl Game {
             self.phase = Phase::Playing;
             self.sounds.push("resume");
         }
+    }
+
+    /// Q or the END RUN chip in the pause: arm it, or end the run if it
+    /// was `armed`. Anywhere else it does nothing.
+    fn end_tap(&mut self, armed: bool) -> Outcome {
+        match (self.phase, armed) {
+            (Phase::Paused, true) => self.end_run(),
+            (Phase::Paused, false) => {
+                self.end_armed = Some(self.steps);
+                self.outcome()
+            }
+            _ => self.outcome(),
+        }
+    }
+
+    /// END RUN: a game over like a lost last ship (the score, the best
+    /// and splits kept if beaten, the over jingle), but no first-sector
+    /// loss towards the TRY CADET tip, nor a break in their streak.
+    fn end_run(&mut self) -> Outcome {
+        let short_runs = self.short_runs;
+        let outcome = self.finish();
+        self.short_runs = short_runs;
+        outcome
     }
 
     /// Esc on the desktop: keep a new best from the game in progress
