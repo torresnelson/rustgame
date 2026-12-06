@@ -1329,10 +1329,15 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let played = table.map(|sound| sound_name(sound).unwrap());
     // The victory jingle plays instead of an effect.
     assert_eq!(sound_name(Sound::Victory), None);
-    for name in played
-        .iter()
-        .chain(&["start", "pause", "resume", "tally", "medal", "countdown"])
-    {
+    for name in played.iter().chain(&[
+        "start",
+        "pause",
+        "resume",
+        "tally",
+        "medal",
+        "countdown",
+        "nudge",
+    ]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -2055,6 +2060,7 @@ fn screenshots() {
         let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
         cadet::round_six_shots(&shot);
+        round7::round_seven_shots(&shot);
     }
 }
 
@@ -2994,6 +3000,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 
 mod cadet;
 mod qa;
+mod round7;
 mod screens;
 mod text;
 

@@ -206,6 +206,12 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         // Two blips down to pause, two up to go on.
         ("pause", tune(THIN, &[880.0, 587.0], 0.06, 0.25)),
         ("resume", tune(THIN, &[587.0, 880.0], 0.06, 0.25)),
+        // A tap in the moat round the mode chip: a soft, short "not
+        // there" blip, quieter and shorter than the pause's.
+        (
+            "nudge",
+            render(&[note(THIN, (440.0, 392.0), 0.04, (0.15, 0.0))]),
+        ),
     ]
 }
 
@@ -237,5 +243,14 @@ mod tests {
         assert!(peak(samples) <= 0.45, "bomb peak {}", peak(samples));
         let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
         assert!(seconds <= 0.6, "bomb lasts {seconds} s");
+    }
+
+    #[test]
+    fn the_nudge_is_softer_and_shorter_than_the_pause() {
+        let sounds = super::sounds();
+        let get = |name: &str| &sounds.iter().find(|(n, _)| *n == name).unwrap().1;
+        let (nudge, pause) = (get("nudge"), get("pause"));
+        assert!(nudge.len() < pause.len());
+        assert!(peak(nudge) < peak(pause), "{} {}", peak(nudge), peak(pause));
     }
 }

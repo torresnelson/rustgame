@@ -110,11 +110,13 @@ pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
 pub const BANK_SPEED: f32 = 0.5;
 /// Hit-stop: the whole field freezes this many steps when the ship is
-/// lost (100 ms, felt but short), a boss falls (the biggest event) or an
-/// elite dies (a small crunch). Ordinary kills never freeze.
+/// lost (100 ms, felt but short), a boss falls (the biggest event), an
+/// elite dies (a small crunch) or a shield breaks (as an elite). Ordinary
+/// kills never freeze.
 pub const HITSTOP_SHIP: u32 = 6;
 pub const HITSTOP_BOSS: u32 = 8;
 pub const HITSTOP_ELITE: u32 = 3;
+pub const HITSTOP_SHIELD: u32 = 3;
 /// Two at once freeze for the larger, never the sum, and never longer
 /// than this.
 pub const HITSTOP_MAX: u32 = 8;
@@ -125,6 +127,7 @@ pub const SHAKE_SHIP: (u32, u32) = (2, 12);
 pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
+pub const SHAKE_SHIELD: (u32, u32) = (1, 6);
 /// The sector tally counts up over this many steps, ticking every
 /// `TALLY_TICK`, and shows until `TALLY_SHOW`.
 pub const TALLY_STEPS: u64 = 150;
@@ -142,16 +145,13 @@ pub const TOP_TIER_FLASH: u64 = 8;
 /// red until `DANGER_FLASH` is over.
 pub const DANGER_WHITE: u32 = 4;
 pub const DANGER_FLASH: u32 = 30;
-/// A broken shield's ring shatters: `SHATTER_SHARDS` shards in the
-/// shield's colours fly `SHATTER_REACH` px out from it over
-/// `SHATTER_STEPS` (drawn only).
-pub const SHATTER_SHARDS: usize = 8;
-pub const SHATTER_REACH: i32 = 12;
-pub const SHATTER_STEPS: u64 = 12;
-/// In CADET, where the next hit costs a ship, `SHIELD GONE` stands over
-/// the field this many steps after the shield breaks (or until a new
-/// one comes).
-pub const SHIELD_GONE_STEPS: u64 = 90;
+/// A broken shield's ring shatters: `SHATTER_SHARDS` shards of 2 x 2 px
+/// in the shield's colours fly `SHATTER_REACH` px out from it (clear of
+/// the blinking ship's 16 px sprite) over `SHATTER_STEPS` (0.3 s; drawn
+/// only), with `HITSTOP_SHIELD` and `SHAKE_SHIELD`.
+pub const SHATTER_SHARDS: usize = 12;
+pub const SHATTER_REACH: i32 = 20;
+pub const SHATTER_STEPS: u64 = 18;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -375,6 +375,12 @@ pub const CHIP_SLOP: (i32, i32) = (4, 8);
 /// field), a tap does nothing at all: a thumb that misses the chip taps
 /// again instead of starting a run. Beyond it any tap starts.
 pub const CHIP_MOAT: i32 = 12;
+
+/// A tap in the moat lights the screen's call to start (`TAP TO FLY
+/// AGAIN`, or `TAP OR PRESS SPACE` on the title) gold and steady for
+/// this many steps, with the `nudge` blip: the tap was heard, and this
+/// is where to tap.
+pub const MOAT_NUDGE_STEPS: u64 = 20;
 
 /// The half of the mode chip tapped lights in this colour for this many
 /// steps, so the thumb sees which way it stepped.
@@ -672,6 +678,8 @@ pub struct Game {
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
+    /// The step of the last tap in the chip's moat, for the nudge.
+    nudge: Option<u64>,
     /// The step END RUN was armed on, while the pause waits for the
     /// second tap.
     end_armed: Option<u64>,
@@ -739,6 +747,7 @@ impl Game {
             cadet: false,
             short_runs: 0,
             chip_tap: None,
+            nudge: None,
             end_armed: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
@@ -813,6 +822,12 @@ impl Game {
         let right = (target.x + target.w + m).min(field.x + field.w);
         let bottom = (target.y + target.h + m).min(field.y + field.h);
         Rect::new(left, top, right - left, bottom - top)
+    }
+
+    /// A tap in the moat lit the call to start, for `MOAT_NUDGE_STEPS`.
+    pub fn nudged(&self) -> bool {
+        self.nudge
+            .is_some_and(|at| self.steps < at + MOAT_NUDGE_STEPS)
     }
 
     /// The game over screen takes a new press now.
@@ -1318,7 +1333,11 @@ impl Game {
     fn juice(&mut self, sounds: &[Sound]) {
         for &sound in sounds {
             let (stop, shake) = match sound {
-                Sound::PlayerHit => (HITSTOP_SHIP, SHAKE_SHIP),
+                Sound::PlayerHit => {
+                    // The next ship's blink is no shield's: no SHIELD GONE.
+                    self.shatter = None;
+                    (HITSTOP_SHIP, SHAKE_SHIP)
+                }
                 Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
                 Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
                 Sound::Bomb => (0, SHAKE_BOMB),
@@ -1330,7 +1349,7 @@ impl Game {
                     let (x, y) = self.field.ship.pos();
                     let step = self.steps;
                     self.shatter = Some(Shatter { x, y, step });
-                    continue;
+                    (HITSTOP_SHIELD, SHAKE_SHIELD)
                 }
                 Sound::ChainUp(mul) | Sound::ChainDrop(mul) => {
                     let up = matches!(sound, Sound::ChainUp(_));
@@ -1485,8 +1504,11 @@ impl Game {
                     Some(SOUND) => self.toggle_sound(),
                     Some("bomb") if self.phase == Phase::Playing => self.bomb_queued = true,
                     Some("active") if self.phase == Phase::Playing => self.active_queued = true,
-                    // A near miss on the mode chip: nothing, tap again.
-                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {}
+                    // A near miss on the mode chip: no start, a nudge.
+                    _ if self.heat_offered() && full_hit(self.heat_moat_at(layout), pos) => {
+                        self.nudge = Some(self.steps);
+                        self.sounds.push("nudge");
+                    }
                     _ if self.phase != Phase::Playing => self.go(),
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),
