@@ -307,3 +307,39 @@ fn the_hud_shows_the_gun() {
     }
 }
 
+#[test]
+fn the_pause_names_the_gun_and_its_level() {
+    use crate::game::draw::Size;
+    for layout in [landscape(), portrait()] {
+        let area = layout.field_rect();
+        let mut game = playing();
+        (game.field.ship.family, game.field.ship.level) = (Family::Ray, 1);
+        key(&mut game, Key::Pause);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let line = log.said.iter().find(|s| s.text == "GUN RAY 1");
+        let line = line.expect("the gun line");
+        assert_eq!(line.size, Size::Scale(2));
+        assert_eq!(line.color, palette::GUN_RAY[1]);
+        // In the pause box, under NEXT SHIP and above the MUSIC chip.
+        let pause = Game::pause_rect(area);
+        let music = Game::music_chip(area);
+        let next = log.said.iter().find(|s| s.text.starts_with("NEXT SHIP"));
+        let next = next.unwrap().rect;
+        assert!(line.rect.x >= pause.x && line.rect.x + line.rect.w <= pause.x + pause.w);
+        assert!(line.rect.y >= next.y + next.h, "{:?} {next:?}", line.rect);
+        assert!(
+            line.rect.y + line.rect.h <= music.y,
+            "{:?} {music:?}",
+            line.rect
+        );
+    }
+    // Each family by its name, at level 0 after a loss.
+    let mut game = playing();
+    for family in Family::ALL {
+        game.field.ship.family = family;
+        game.field.ship.level = 0;
+        assert_eq!(game.gun_line(), format!("GUN {} 0", family.name()));
+    }
+}
+

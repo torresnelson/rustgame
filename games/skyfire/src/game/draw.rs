@@ -236,12 +236,12 @@ pub(super) const RATION_X: i32 = 59;
 pub(super) const GUN_ICON_X: i32 = 4;
 pub(super) const GUN_PIP_X: i32 = 20;
 pub(super) const RATION_PITCH: i32 = 4;
-/// The pause box's PAUSED and NEXT SHIP lines take this much of its top,
-/// above the MUSIC chip; TAP TO GO ON stands in this gap between the
-/// chips, which keeps END RUN below the field's middle (a tap there to
-/// go on never arms it).
-pub(crate) const PAUSE_LINES: i32 = 58;
-pub(crate) const PAUSE_GAP: i32 = 54;
+/// The pause box's PAUSED, NEXT SHIP and GUN lines take this much of
+/// its top, above the MUSIC chip; TAP TO GO ON stands in this gap
+/// between the chips, which keeps END RUN below the field's middle (a
+/// tap there to go on never arms it).
+pub(crate) const PAUSE_LINES: i32 = 78;
+pub(crate) const PAUSE_GAP: i32 = 34;
 /// The pause screen lists at most this many items, newest first, this
 /// far apart: as many as fit on the field under the pause box, sideways
 /// (the CARGO box beside the field shows the rest), and upright, where
@@ -1749,7 +1749,7 @@ impl Game {
     }
 
     /// The pause box: PAUSED, how to go on, when the next ship comes, the
-    /// MUSIC chip and the END RUN chip (SURE? in red once armed); the
+    /// gun held, the MUSIC chip and the END RUN chip (SURE? in red once armed); the
     /// items held under it.
     fn draw_paused(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
@@ -1765,6 +1765,9 @@ impl Game {
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
         centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
+        let gun = self.gun_line();
+        let color = palette::gun_pod(self.field.ship.family)[1];
+        centered(canvas, &gun, (middle, rect.y + 64), color, 2);
         let music = Self::music_chip(area);
         draw_box(canvas, music, None);
         let (text, color) = match self.music_level {
@@ -1800,6 +1803,12 @@ impl Game {
         let pause = Self::pause_rect(area);
         let height = 18 + rows as i32 * BUILD_PITCH;
         Rect::new(pause.x, pause.y + pause.h + 10, pause.w, height)
+    }
+
+    /// The gun held and its level: `GUN RAY 1`.
+    pub(crate) fn gun_line(&self) -> String {
+        let ship = &self.field.ship;
+        format!("GUN {} {}", ship.family.name(), ship.level)
     }
 
     /// When the next ship comes: `NEXT SHIP 560000`.
