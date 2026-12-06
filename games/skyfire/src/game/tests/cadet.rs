@@ -4,6 +4,27 @@
 
 use super::*;
 
+/// Round six's wiring screens for `screenshots`: both CADET clear
+/// pages (none lost: NOW TRY NORMAL, chip on NORMAL; one lost: NEXT: NO
+/// SHIP LOST, chip on CADET), the held gauge in a CADET lull, and a new
+/// pilot's shielded NORMAL launch.
+pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
+    for (lost, screen) in [(0, "over-cadet-graduated"), (1, "over-cadet-no-ship-lost")] {
+        let mut clear = cadet_cleared_losing(lost);
+        clear.steps += RESTART_STEPS;
+        shot(&clear, screen);
+    }
+    let mut held = in_lull(true);
+    held.field.ship.x = 120.0;
+    shot(&held, "cadet-gauge-held");
+    let mut launch = new_pilot();
+    key(&mut launch, Key::Start);
+    for _ in 0..30 {
+        launch.step(NOTHING);
+    }
+    shot(&launch, "launch-shield");
+}
+
 // The gate on NOW TRY NORMAL (decision 1 A).
 
 /// A CADET run that lost `lost` ships, then cleared its lap.

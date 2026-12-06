@@ -2054,6 +2054,7 @@ fn screenshots() {
         actives_shots(&shot);
         let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
+        cadet::round_six_shots(&shot);
     }
 }
 
