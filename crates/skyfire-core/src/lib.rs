@@ -107,6 +107,9 @@ pub const SPREAD_DX: f32 = 0.6;
 /// Plating: each hit on a plated heavy ([`Kind::plated`]) does this many
 /// tenths less, at least 1 (a RAY bolt's hits are not plated).
 pub const PLATE: u32 = 5;
+/// Salts the shuffle of the gun pods' letters from sector 3
+/// ([`stages::PLAN_SALT`] too), apart from the plan's own draws.
+pub const GUN_SALT: u64 = 0x6A9E_F00D_F4A1_1E5D;
 /// Heavies are plated from this run sector on, at full pace (CADET has
 /// no plating): sectors 1 and 2 teach the guns first.
 pub const PLATE_FROM: u32 = 3;
@@ -2716,7 +2719,33 @@ impl Field {
                 (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
             }
         };
-        stages::generate_budget(d, &mut rng(), nest, self.lap, budget)
+        let mut cues = stages::generate_budget(d, &mut rng(), nest, self.lap, budget);
+        let guns = cues
+            .iter_mut()
+            .filter(|c| matches!(c.drop, Some(Pickup::Gun(_))));
+        for (cue, family) in guns.zip(self.gun_pods()) {
+            cue.drop = Some(Pickup::Gun(family));
+        }
+        cues
+    }
+
+    /// The letters of this sector's gun pods, in order, fixed from the
+    /// start: teach, test, twist. Run sector 1 has the FAN first (the
+    /// plain upgrade) and meets the RAY once; sector 2 meets the HOUND;
+    /// from sector 3 every family comes once, shuffled from the seed and
+    /// the sector alone ([`GUN_SALT`]).
+    fn gun_pods(&self) -> [Family; 3] {
+        use Family::{Fan, Hound, Ray};
+        match self.run_sector() {
+            1 => [Fan, Ray, Fan],
+            2 => [Fan, Hound, Ray],
+            sector => {
+                let mut all = Family::ALL;
+                let salt = u64::from(sector).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                Rng::with_seed(self.seed ^ stages::PLAN_SALT ^ GUN_SALT ^ salt).shuffle(&mut all);
+                all
+            }
+        }
     }
 
     /// Bring in a dock's pods: a free pair to choose from (treasure from
