@@ -161,20 +161,48 @@ name, ship, enemy, sound or stage layout from any commercial game.
   the gauge shows `GAUGE_HOLD` (MINT) while `Field::gauge_holding`.
 - The CADET clear's gate: `NOW TRY NORMAL` and the chip on NORMAL only
   when no ship was lost (`Field::ships_lost`); otherwise the tip
-  `NEXT: NO SHIP LOST` and the chip stays on CADET.
+  `NEXT: NO SHIP LOST` and the chip stays on CADET (round seven: one
+  ship lost at most, `NEXT: 1 LOSS MAX`).
 - Launch shield for new pilots: a NORMAL run's first ship is shielded
   (`Field::launch_shield`) until a NORMAL run reaches sector 3
   (`LAUNCH_SHIELD_SECTOR`, `Progress::normal`, saved as `normal=`).
 - Pellets lit SALMON (warm in a deuteranopia simulation).
 - Mode chip: `CHIP_SLOP` (4, 8), a 48 px target (44 CSS px sideways
   down to 308 CSS px tall), and a 12 px dead moat (`CHIP_MOAT`) round
-  it where a tap does nothing.
+  it where a tap starts nothing (round seven: and nudges).
 - Pause box: an END RUN chip under MUSIC (Q, or a second tap within
   `END_RUN_STEPS` 120); an ended run is a game over that keeps its best
   and is no TRY CADET loss; TAP TO GO ON sits between the chips, the
-  CARGO list under it shows 4 items.
-- A broken shield's ring shatters (8 shards, 12 px, 12 steps); in CADET
-  `SHIELD GONE` stands over the field for 90 steps.
+  CARGO list under it (round seven: newest first, 4 sideways, 3
+  upright).
+- A broken shield's ring shatters; `SHIELD GONE` says the shield is
+  gone (round seven: under the play, while the ship blinks, every mode).
+
+### Round seven (`plans/claude/skyfire-round7.md`)
+
+- `SHIELD GONE`: outlined gold letters with no plate, drawn under
+  everything that flies, while the ship blinks after its shield broke
+  (`invulnerable > 0`), in every mode; a lost ship clears it.
+- The shatter: `SHATTER_SHARDS` 12 of 2 x 2 px, `SHATTER_REACH` 20 px,
+  `SHATTER_STEPS` 18, with `HITSTOP_SHIELD` 3 and `SHAKE_SHIELD` (1, 6).
+- Game over box `SUMMARY_H` 250: the chip at 168 from its top, `TAP TO
+  FLY AGAIN` centred at 232 (clear of the moat), the page pips at 243.
+  A tap in the moat lights the call to start (game over or title) gold
+  for `MOAT_NUDGE_STEPS` 20 and plays `nudge`.
+- Pause CARGO list: newest first, `build_rows` 4 sideways and 3
+  upright (12 px above the item row), titled `CARGO n OF m` when not
+  all are named.
+- The CADET gate at `CADET_GRADUATE_LOSSES` 1 (`NEXT: 1 LOSS MAX`
+  after more).
+- Rookie shields: a new pilot's NORMAL ships respawn shielded in lap 1
+  before `LAUNCH_SHIELD_UNTIL` 3 (core; `LAUNCH_SHIELD_SECTOR` is it);
+  the title says `ROOKIE SHIELD ON` while a new pilot has NORMAL
+  picked, the run that first reaches sector 3 ends with `ROOKIE DAYS
+  OVER`.
+- Chain hints, once a run and not gated by `HINT_RUNS`: `CHAIN WAITS
+  UP HIGH` the first time CADET's gauge holds; `CHAIN NEVER WAITS` the
+  first time a rookie's NORMAL chain drains in a lull
+  (`Field::in_lull`).
 
 ## Constants (per 1/60 s step; speeds px/step)
 

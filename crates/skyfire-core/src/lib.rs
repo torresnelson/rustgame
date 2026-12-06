@@ -498,6 +498,11 @@ pub const RESPAWN_STEPS: u32 = 60;
 pub const INVULNERABLE_STEPS: u32 = 120;
 /// After the shield takes a hit the ship blinks this many steps.
 pub const SHIELD_GRACE: u32 = 60;
+/// Rookie shields: a launch-shielded run's ships ([`Field::launch_shield`])
+/// respawn shielded in lap 1 before this sector, so sectors 1 and 2.
+/// (Round seven, probed on the lapsing pilot at 100 seeds: runs ending
+/// in sector 1 25 -> 7, median run 86.1 -> 127.9 s.)
+pub const LAUNCH_SHIELD_UNTIL: u32 = 3;
 /// A burst shows this many steps; a hit enemy flashes this many.
 pub const POP_STEPS: u32 = 18;
 pub const FLASH_STEPS: u32 = 4;
@@ -1702,6 +1707,9 @@ pub struct Field {
     /// The sector's first enemy has come on screen: the chain's gauge
     /// drains in its waves from now on.
     engaged: bool,
+    /// A new pilot's run ([`Field::launch_shield`]): its ships respawn
+    /// shielded in lap 1 before [`LAUNCH_SHIELD_UNTIL`].
+    rookie: bool,
     /// Steps of combat this run (waves, warnings and bosses with the ship
     /// in play), and this sector: they drive the danger's ramp.
     pub combat: u32,
@@ -1815,6 +1823,7 @@ impl Field {
             hits: 0,
             chain: Chain::default(),
             engaged: false,
+            rookie: false,
             combat: 0,
             sector_combat: 0,
             ease: 0,
@@ -1909,12 +1918,14 @@ impl Field {
     }
 
     /// A launch shield for a new pilot: call before the first step at
-    /// full pace, and the first ship comes shielded (a curse that
-    /// forbids shields still does); later ships do not. The game decides
-    /// who is new (round six: until the pilot's NORMAL runs have reached
-    /// sector 3). (Probed, the lapsing pilot at 100 seeds: runs ending in
-    /// sector 1 51 -> 25, first loss 7.0 -> 21.5 s.)
+    /// full pace, and the first ship comes shielded, as does each new
+    /// ship in lap 1 before [`LAUNCH_SHIELD_UNTIL`] (rookie shields; a
+    /// curse that forbids shields still does). The game decides who is
+    /// new (until the pilot's NORMAL runs have reached sector 3). (Probed,
+    /// the lapsing pilot at 100 seeds: runs ending in sector 1 51 -> 25
+    /// with the first ship alone (round six), 7 with rookie shields.)
     pub fn launch_shield(&mut self) {
+        self.rookie = true;
         self.shield_on();
     }
 
@@ -2329,7 +2340,8 @@ impl Field {
             *timed = timed.filter(|t| t.2 > 0);
         }
         let grace = self.stats.grace;
-        let shielded = self.pace == Pace::Cadet && !self.stats.no_shield;
+        let rookie = self.rookie && self.lap == 1 && self.stage < LAUNCH_SHIELD_UNTIL;
+        let shielded = (self.pace == Pace::Cadet || rookie) && !self.stats.no_shield;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
         if ship.respawn > 0 && self.lives > 0 {
@@ -2337,7 +2349,7 @@ impl Field {
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
                 ship.invulnerable = INVULNERABLE_STEPS + grace;
-                // A CADET ship comes shielded.
+                // A CADET ship comes shielded, and a rookie's early on.
                 ship.shield |= shielded;
             }
         }
@@ -3600,14 +3612,17 @@ impl Field {
         self.chain.links > 0 && self.chain_draining() && self.lull_hold()
     }
 
-    /// Whether [`CADET_LULL_DRAIN`] holds the gauge now: in CADET, in
-    /// the sector's waves with no enemy on screen, the ship at or above
-    /// `QUICK_LINE`.
+    /// A lull: in the sector's waves, engaged (its first enemy has come
+    /// on screen), with no enemy on screen. At any pace and height, so
+    /// the game can say when CADET's gauge waits and NORMAL's does not.
+    pub fn in_lull(&self) -> bool {
+        self.leg == Leg::Waves && self.engaged && !self.enemies.iter().any(Enemy::on_screen)
+    }
+
+    /// Whether [`CADET_LULL_DRAIN`] holds the gauge now: in CADET, in a
+    /// lull ([`Field::in_lull`]), the ship at or above `QUICK_LINE`.
     fn lull_hold(&self) -> bool {
-        self.pace == Pace::Cadet
-            && self.leg == Leg::Waves
-            && self.ship.y <= QUICK_LINE
-            && !self.enemies.iter().any(Enemy::on_screen)
+        self.pace == Pace::Cadet && self.ship.y <= QUICK_LINE && self.in_lull()
     }
 
     /// The chain's gauge drains a step ([`Field::chain_drain`]; in a

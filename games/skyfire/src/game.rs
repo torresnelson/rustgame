@@ -53,10 +53,20 @@ pub use progress::{PROGRESS_KEY, Progress};
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
-/// First-time hints, a bit each: the route, a dock, a shop.
+/// First-time hints, a bit each: the route, a dock, a shop; and the
+/// chain hints, once a run whatever the pilot's runs: CADET's gauge
+/// waiting in a lull, and a rookie's NORMAL chain draining in one.
 const HINT_ROUTE: u8 = 1;
 const HINT_DOCK: u8 = 2;
 const HINT_SHOP: u8 = 4;
+const HINT_HOLD: u8 = 8;
+const HINT_NO_HOLD: u8 = 16;
+
+/// The chain hints (round seven, decision 2 A): CADET's gauge waits in
+/// a lull up high, NORMAL's never does. Both come in a lull, with
+/// nothing on screen.
+pub const CHAIN_WAITS_HINT: &str = "CHAIN WAITS UP HIGH";
+pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "skyfire.best";
@@ -72,13 +82,25 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
-/// A new pilot's NORMAL runs launch their first ship shielded until one
-/// of them reaches this sector (`Progress::normal`). (Probed, the
-/// lapsing pilot, 100 seeds: runs ending in sector 1 51 -> 25.)
-pub const LAUNCH_SHIELD_SECTOR: u32 = 3;
-/// The game over tip after a CADET clear that lost a ship: the next
-/// step before NORMAL (which only a clear with no ship lost offers).
-pub const CADET_NEXT_TIP: &str = "NEXT: NO SHIP LOST";
+/// A new pilot's NORMAL runs come with rookie shields (the first ship,
+/// and each new ship in sectors 1 and 2) until one of them reaches this
+/// sector (`Progress::normal`): where the core's rookie shields stop.
+/// (Probed, the lapsing pilot, 100 seeds: runs ending in sector 1
+/// 51 -> 7.)
+pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::LAUNCH_SHIELD_UNTIL;
+/// The title's tagline while a new pilot has NORMAL picked: the rookie
+/// shields are on.
+pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
+/// The game over tip of the run that first reaches
+/// `LAUNCH_SHIELD_SECTOR` at NORMAL: the rookie shields are over.
+pub const ROOKIE_DONE_TIP: &str = "ROOKIE DAYS OVER";
+/// A CADET clear losing at most this many ships says NOW TRY NORMAL and
+/// turns the chip to NORMAL. (Round seven, 30 careers of the lapsing
+/// pilot: at 0 a median of 8 CADET runs to graduate, at 1 a median of 3.)
+pub const CADET_GRADUATE_LOSSES: u32 = 1;
+/// The game over tip after a CADET clear that lost more ships: the next
+/// step before NORMAL.
+pub const CADET_NEXT_TIP: &str = "NEXT: 1 LOSS MAX";
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -665,6 +687,9 @@ pub struct Game {
     /// The highest heat open when this run started (a heat opened since
     /// is NEW on the game over screen).
     heat_before: u32,
+    /// The run under way is a new pilot's NORMAL run, with rookie
+    /// shields (`launch_shielded` as it started).
+    pub rookie_run: bool,
     /// The heat picked for the next run, and each heat's best score and
     /// splits, then CADET's (the picked one's mirror `best` and
     /// `best_splits`).
@@ -743,6 +768,7 @@ impl Game {
             run_medals: 0,
             facts: RunFacts::default(),
             heat_before: 0,
+            rookie_run: false,
             heat: 0,
             cadet: false,
             short_runs: 0,
@@ -1111,6 +1137,7 @@ impl Game {
             }
         }
         self.award(event);
+        self.chain_hint();
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
@@ -1216,17 +1243,47 @@ impl Game {
     }
 
     /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
-    /// reached `LAUNCH_SHIELD_SECTOR`) launches its first ship shielded.
+    /// reached `LAUNCH_SHIELD_SECTOR`) comes with rookie shields.
     pub fn launch_shielded(&self) -> bool {
         !self.cadet && self.progress.normal < LAUNCH_SHIELD_SECTOR
+    }
+
+    /// The run under way is the rookie run that first reached
+    /// `LAUNCH_SHIELD_SECTOR`: the rookie shields are over.
+    pub fn rookie_days_over(&self) -> bool {
+        self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
     }
 
     /// A first-time hint (bit `which`), in the first runs only, after the
     /// banner up now.
     fn hint(&mut self, which: u8, text: &str) {
-        if self.progress.hints() && self.hints & which == 0 {
+        if self.progress.hints() {
+            self.hint_once(which, text);
+        }
+    }
+
+    /// A hint (bit `which`) once a run, after the banner up now.
+    fn hint_once(&mut self, which: u8, text: &str) {
+        if self.hints & which == 0 {
             self.hints |= which;
             self.next_banners.push(text.to_string());
+        }
+    }
+
+    /// The chain hints, the first time in a run the chain is on in a
+    /// lull: in CADET once its gauge holds, in a rookie's NORMAL run as
+    /// it drains.
+    fn chain_hint(&mut self) {
+        let field = &self.field;
+        if field.chain.links == 0 || !field.in_lull() {
+            return;
+        }
+        if self.cadet_run() {
+            if field.gauge_holding() {
+                self.hint_once(HINT_HOLD, CHAIN_WAITS_HINT);
+            }
+        } else if self.rookie_run {
+            self.hint_once(HINT_NO_HOLD, CHAIN_NEVER_WAITS_HINT);
         }
     }
 
@@ -1573,7 +1630,8 @@ impl Game {
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
-        if self.launch_shielded() {
+        self.rookie_run = self.launch_shielded();
+        if self.rookie_run {
             self.field.launch_shield();
         }
         self.run_medals = 0;
@@ -1676,16 +1734,17 @@ impl Game {
             self.best_splits = self.splits.clone();
         }
         if self.cadet_graduated() {
-            // CADET is cleared with no ship lost: the chip offers NORMAL
-            // next (after losses it stays on CADET).
+            // CADET is cleared losing at most one ship: the chip offers
+            // NORMAL next (after more losses it stays on CADET).
             self.pick_mode(false, 0);
         }
         Outcome::Save
     }
 
-    /// The run cleared CADET with no ship lost: ready for NORMAL.
+    /// The run cleared CADET losing at most `CADET_GRADUATE_LOSSES`
+    /// ships: ready for NORMAL.
     pub fn cadet_graduated(&self) -> bool {
-        self.field.cadet_clear() && self.field.ships_lost() == 0
+        self.field.cadet_clear() && self.field.ships_lost() <= CADET_GRADUATE_LOSSES
     }
 }
 

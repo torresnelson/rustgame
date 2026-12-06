@@ -34,13 +34,13 @@
 //! first run, is a training lap: a slower enemy world, half the waves,
 //! every ship shielded, bosses at half strength, the chain held between
 //! waves while the ship flies high, and the run ends at the lap's final
-//! with CADET CLEAR (NORMAL is offered next after a lap with no ship
-//! lost). A new pilot's NORMAL runs launch their first ship shielded
-//! until one reaches sector 3. The mode chip on the title and game
+//! with CADET CLEAR (NORMAL is offered next after a lap with at most
+//! one ship lost). A new pilot's NORMAL ships come shielded in sectors
+//! 1 and 2 (the rookie shield) until a NORMAL run reaches sector 3. The mode chip on the title and game
 //! over screens picks CADET, NORMAL or a heat: left and right, or a tap
 //! on its left half (back) or right half (on); a tap just beside it
-//! changes the mode, and one a little further does nothing, rather than
-//! starting a run. Eight medals for feats (long
+//! changes the mode, and one a little further only lights the call to
+//! start and plays a soft nudge, rather than starting a run. Eight medals for feats (long
 //! chains, a clean sector, a fast boss, a hard sector, a nest, the
 //! victory, the second lap) show as pips on the title screen.
 //! Three ships, a spare at 80 000 points and then at gaps that double

@@ -1966,13 +1966,17 @@ impl Game {
         }
     }
 
-    /// One thing to try next, the first that applies: after a CADET
-    /// clear NORMAL (none lost) or a lap with no ship lost; CADET after two
-    /// short runs at the normal pace, use the bombs the last ship died
-    /// holding, keep a chain going, fly high for QUICK kills, or the
-    /// nearest medal's hint.
+    /// One thing to try next, the first that applies: the rookie shields
+    /// are over (the run that first reached `LAUNCH_SHIELD_SECTOR`);
+    /// after a CADET clear NORMAL (at most one ship lost) or a lap losing
+    /// one at most; CADET after two short runs at the normal pace, use
+    /// the bombs the last ship died holding, keep a chain going, fly high
+    /// for QUICK kills, or the nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if self.rookie_days_over() {
+            return ROOKIE_DONE_TIP.to_string();
+        }
         if self.cadet_graduated() {
             return "NOW TRY NORMAL".to_string();
         }
@@ -2199,11 +2203,12 @@ impl Game {
                 area,
             );
         };
-        // The tagline; while CADET is picked, what CADET does.
-        let tagline = if self.cadet && self.heat_offered() {
-            CADET_LINE
-        } else {
-            "DEEP SPACE STRIKE"
+        // The tagline; while CADET is picked, what CADET does, and while a
+        // new pilot has NORMAL picked, that the rookie shields are on.
+        let tagline = match self.heat_offered() {
+            true if self.cadet => CADET_LINE,
+            true if self.launch_shielded() => ROOKIE_LINE,
+            _ => "DEEP SPACE STRIKE",
         };
         say(canvas, tagline, 78, master::SKY);
         if let Some(color) = self.call_color() {

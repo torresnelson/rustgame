@@ -1,15 +1,15 @@
 //! Round six's wiring: the CADET clear's gate (NOW TRY NORMAL only
-//! after a lap with no ship lost), the holding chain gauge, and the
-//! launch shield for new NORMAL pilots.
+//! after a lap losing one ship at most, round seven), the holding chain
+//! gauge, and the launch shield for new NORMAL pilots.
 
 use super::*;
 
 /// Round six's wiring screens for `screenshots`: both CADET clear
-/// pages (none lost: NOW TRY NORMAL, chip on NORMAL; one lost: NEXT: NO
-/// SHIP LOST, chip on CADET), the held gauge in a CADET lull, and a new
-/// pilot's shielded NORMAL launch.
+/// pages (one lost: NOW TRY NORMAL, chip on NORMAL; two lost: NEXT: 1
+/// LOSS MAX, chip on CADET; round seven's gate), the held gauge in a
+/// CADET lull, and a new pilot's shielded NORMAL launch.
 pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
-    for (lost, screen) in [(0, "over-cadet-graduated"), (1, "over-cadet-no-ship-lost")] {
+    for (lost, screen) in [(1, "over-cadet-graduated"), (2, "over-cadet-one-loss-max")] {
         let mut clear = cadet_cleared_losing(lost);
         clear.steps += RESTART_STEPS;
         shot(&clear, screen);
@@ -25,7 +25,7 @@ pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
     shot(&launch, "launch-shield");
 }
 
-// The gate on NOW TRY NORMAL (decision 1 A).
+// The gate on NOW TRY NORMAL (round six decision 1 A, round seven 1 C).
 
 /// A CADET run that lost `lost` ships, then cleared its lap.
 fn cadet_cleared_losing(lost: u32) -> Game {
@@ -69,9 +69,24 @@ fn a_flawless_cadet_clear_says_try_normal() {
 }
 
 #[test]
-fn a_cadet_clear_with_losses_asks_for_no_ship_lost() {
-    for lost in [1, 2] {
+fn a_cadet_clear_losing_one_ship_says_try_normal() {
+    // Round seven, decision 1 C: one ship lost still graduates.
+    assert_eq!(CADET_GRADUATE_LOSSES, 1);
+    let game = cadet_cleared_losing(1);
+    assert!(game.cadet_graduated());
+    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+    assert_eq!(
+        (game.cadet, game.mode_label().as_str()),
+        (false, "< NORMAL >")
+    );
+}
+
+#[test]
+fn a_cadet_clear_losing_two_asks_for_one_loss_max() {
+    assert_eq!(CADET_NEXT_TIP, "NEXT: 1 LOSS MAX");
+    for lost in [2] {
         let mut game = cadet_cleared_losing(lost);
+        assert!(!game.cadet_graduated());
         let tip = game.summary_tip();
         assert_eq!(tip, CADET_NEXT_TIP, "{lost} lost");
         assert!(tip.len() <= draw::SUMMARY_CHARS);
@@ -100,8 +115,12 @@ fn a_cadet_clear_with_losses_asks_for_no_ship_lost() {
 /// a dart, which is then gone, with a chain of 12, a full gauge and the
 /// ship on the QUICK line.
 fn in_lull(cadet: bool) -> Game {
-    let mut game = game_on_ready();
-    if cadet {
+    in_lull_from(game_on_ready(), cadet)
+}
+
+/// `in_lull` for the pilot of `game`, on the ready screen.
+fn in_lull_from(mut game: Game, cadet: bool) -> Game {
+    if cadet && !game.cadet {
         key(&mut game, Key::Left);
     }
     key(&mut game, Key::Start);
@@ -203,7 +222,8 @@ fn a_new_pilot_launches_shielded() {
     let mut game = new_pilot();
     start(&mut game, false);
     assert!(game.field.ship.shield, "the first NORMAL ship");
-    // One hit takes it, as any shield; the next ship has none.
+    // One hit takes it, as any shield; in sector 1 the next ship comes
+    // shielded too (round seven's rookie shields).
     game.banner = None;
     game.field.leg = Leg::Boss;
     game.field.lives = 3;
@@ -216,7 +236,7 @@ fn a_new_pilot_launches_shielded() {
     while !game.field.ship.in_play() {
         game.step(NOTHING);
     }
-    assert!(!game.field.ship.shield, "only the first ship");
+    assert!(game.field.ship.shield, "a rookie's next ship in sector 1");
     // Sector 2 keeps it for the next run.
     reach_and_end(&mut game, 2);
     assert_eq!(game.progress.normal, 2);
@@ -245,4 +265,171 @@ fn the_launch_shield_stops_at_sector_three() {
     key(&mut later, Key::Start);
     assert!(!later.field.pace().eq(&skyfire_core::Pace::Cadet));
     assert!(!later.field.ship.shield, "after a reload too");
+}
+
+/// Round seven's wiring screens for `screenshots`: a new pilot's title
+/// (`ROOKIE SHIELD ON`), the game over that ends the rookie days, and
+/// both chain hints up in their lulls.
+pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
+    let mut game = new_pilot();
+    shot(&game, "ready-rookie");
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    game.steps += RESTART_STEPS;
+    shot(&game, "over-rookie-days-over");
+    let mut cadet = in_lull_from(seasoned(game_on_ready()), true);
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut normal = in_lull_from(rookie, false);
+    for (game, text, screen) in [
+        (&mut cadet, CHAIN_WAITS_HINT, "hint-chain-waits"),
+        (
+            &mut normal,
+            CHAIN_NEVER_WAITS_HINT,
+            "hint-chain-never-waits",
+        ),
+    ] {
+        game.field.ship.x = 120.0;
+        let up = (0..400).any(|_| banners_of(game, text, 1) > 0);
+        assert!(up, "{text}");
+        // The band open.
+        for _ in 0..12 {
+            banners_of(game, text, 1);
+        }
+        shot(game, screen);
+    }
+}
+
+// The chain hints (round seven, decision 2 A).
+
+/// How many times `text` was put up as a banner over `steps` steps of
+/// `game` (the ship kept on the QUICK line, no enemy coming).
+fn banners_of(game: &mut Game, text: &str, steps: usize) -> usize {
+    let mut seen = 0;
+    let mut up = false;
+    for _ in 0..steps {
+        game.field.ship.y = skyfire_core::QUICK_LINE;
+        game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
+        game.step(NOTHING);
+        let now = game
+            .banner
+            .as_ref()
+            .is_some_and(|(t, until)| t == text && game.steps < *until);
+        if now && !up {
+            seen += 1;
+        }
+        up = now;
+    }
+    seen
+}
+
+/// A pilot past the first-time hints (`HINT_RUNS`).
+fn seasoned(mut game: Game) -> Game {
+    game.progress.runs = 40;
+    game
+}
+
+#[test]
+fn cadet_says_the_chain_waits_once_a_run() {
+    for text in [CHAIN_WAITS_HINT, CHAIN_NEVER_WAITS_HINT] {
+        assert!(pixelfont::text_size(text, 2).0 <= 232, "{text}");
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+    }
+    let mut game = in_lull_from(seasoned(game_on_ready()), true);
+    assert!(game.field.gauge_holding());
+    assert_eq!(banners_of(&mut game, CHAIN_WAITS_HINT, 400), 1);
+    // Every CADET run says it once, however many runs the pilot has.
+    reach_and_end(&mut game, 1);
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    let mut again = in_lull_from(game, true);
+    assert_eq!(banners_of(&mut again, CHAIN_WAITS_HINT, 400), 1);
+    assert_eq!(banners_of(&mut again, CHAIN_NEVER_WAITS_HINT, 100), 0);
+}
+
+#[test]
+fn a_rookie_hears_the_chain_never_waits() {
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut game = in_lull_from(rookie, false);
+    assert!(game.rookie_run && game.field.in_lull());
+    assert_eq!(banners_of(&mut game, CHAIN_NEVER_WAITS_HINT, 400), 1);
+    assert_eq!(banners_of(&mut game, CHAIN_WAITS_HINT, 100), 0);
+}
+
+#[test]
+fn a_veteran_gets_no_chain_hint() {
+    let mut game = in_lull_from(seasoned(game_on_ready()), false);
+    assert!(!game.rookie_run && game.field.in_lull());
+    for text in [CHAIN_WAITS_HINT, CHAIN_NEVER_WAITS_HINT] {
+        assert_eq!(banners_of(&mut game, text, 300), 0, "{text}");
+    }
+    // Nor a rookie whose chain is out: no chain, no hint.
+    let mut rookie = seasoned(game_on_ready());
+    rookie.progress.normal = 0;
+    let mut out = in_lull_from(rookie, false);
+    out.field.chain.links = 0;
+    out.step(NOTHING);
+    let said = |t: &String| t == CHAIN_NEVER_WAITS_HINT;
+    assert!(!out.next_banners.iter().any(said));
+    assert!(!out.banner.as_ref().is_some_and(|(t, _)| said(t)));
+}
+
+// Naming the rookie shield (round seven, finding 5).
+
+/// Whether `game` says `text` on `layout`.
+fn says(game: &Game, layout: &Layout, text: &str) -> bool {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    log.said.iter().any(|l| l.text == text)
+}
+
+#[test]
+fn the_title_names_the_rookie_shield() {
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::LAUNCH_SHIELD_UNTIL);
+    for text in [ROOKIE_LINE, ROOKIE_DONE_TIP] {
+        assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
+        assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
+    }
+    for layout in [landscape(), portrait()] {
+        let mut game = new_pilot();
+        assert!(says(&game, &layout, ROOKIE_LINE), "NORMAL, new pilot");
+        assert!(!says(&game, &layout, "DEEP SPACE STRIKE"));
+        key(&mut game, Key::Left);
+        assert!(says(&game, &layout, CADET_LINE), "CADET says its own");
+        assert!(!says(&game, &layout, ROOKIE_LINE));
+        // A veteran's title keeps the tagline.
+        let veteran = game_on_ready();
+        assert!(says(&veteran, &layout, "DEEP SPACE STRIKE"));
+        assert!(!says(&veteran, &layout, ROOKIE_LINE));
+    }
+}
+
+#[test]
+fn rookie_days_end_with_a_tip() {
+    let mut game = new_pilot();
+    start(&mut game, false);
+    reach_and_end(&mut game, 2);
+    assert_ne!(
+        game.summary_tip(),
+        ROOKIE_DONE_TIP,
+        "sector 2: still a rookie"
+    );
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.summary_tip(), ROOKIE_DONE_TIP);
+    // The next title has no rookie line, and no later run says it.
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+    assert!(!says(&game, &landscape(), ROOKIE_LINE));
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_ne!(game.summary_tip(), ROOKIE_DONE_TIP);
+    // A CADET run to sector 3 ends no rookie days.
+    let mut cadet = new_pilot();
+    start(&mut cadet, true);
+    reach_and_end(&mut cadet, LAUNCH_SHIELD_SECTOR);
+    assert_ne!(cadet.summary_tip(), ROOKIE_DONE_TIP);
 }

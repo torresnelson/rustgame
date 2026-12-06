@@ -2060,6 +2060,7 @@ fn screenshots() {
         let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
         cadet::round_six_shots(&shot);
+        cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
     }
 }
