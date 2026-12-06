@@ -4586,7 +4586,10 @@ fn a_nest_brings_more_elites() {
     let mut field = Field::new(3);
     field.node = Node::Nest;
     field.start_stage(4);
-    assert_eq!(unlettered(&field.script), generate_for(5, &mut plan_rng(3, 4), true));
+    assert_eq!(
+        unlettered(&field.script),
+        generate_for(5, &mut plan_rng(3, 4), true)
+    );
 }
 
 // Curses.
@@ -6934,8 +6937,11 @@ fn cadet_teaches_the_chain() {
 /// then risk per run: greedy against safe seed by seed, and the best
 /// of 3 and of 10 runs); every run a new pilot's (the first ship and
 /// the rookie shields) with `SKYFIRE_PROBE_LAUNCH_SHIELD=1`
-/// ([`Field::launch_shield`]); slow, so
-/// run by hand:
+/// ([`Field::launch_shield`]; lap 1 only, as round seven measured
+/// rookies). Round eight adds the aiming bot, a row per bot of the gun
+/// family held at each boss (FAN/RAY/HOUND), lap 1 boss times and runs
+/// reaching sector 3, and `SKYFIRE_PROBE_FAMILY=fan|ray|hound` to hold
+/// one family all run (`bots::probe_family`). Slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -6959,7 +6965,8 @@ fn probe_metrics() {
         .unwrap_or(bots::LAPSING);
     let launch = std::env::var("SKYFIRE_PROBE_LAUNCH_SHIELD").is_ok_and(|v| v == "1");
     println!(
-        "pace {pace:?}, steering {steering:?}, lapsing pilot's lapse {lapsing}, launch shield {launch}"
+        "pace {pace:?}, steering {steering:?}, lapsing pilot's lapse {lapsing}, launch shield {launch}, family {:?}",
+        bots::probe_family()
     );
     let bot_run = |seed, (_, bot, lapse): (&str, Bot, f32)| {
         let mut field = Field::new(seed);
@@ -6967,7 +6974,8 @@ fn probe_metrics() {
         if launch {
             field.launch_shield();
         }
-        bots::bot_run_field(field, seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP)
+        let last = if launch { RUN_STAGES } else { u32::MAX };
+        bots::bot_run_field(field, seed, bot, lapse, steering, last, bots::RUN_CAP)
     };
     let seeds: Vec<u64> = (1..=count).collect();
     let pilots = [
@@ -6975,6 +6983,7 @@ fn probe_metrics() {
         ("Safe", Bot::Safe, bots::LAPSE),
         ("Random", Bot::Random, bots::LAPSE),
         ("Lapsing", Bot::Greedy, lapsing),
+        ("Aiming", Bot::Aiming, bots::LAPSE),
     ];
     let all: Vec<(&str, Vec<(u64, RunStats)>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = pilots
@@ -7092,6 +7101,40 @@ fn probe_metrics() {
             seconds(pick(&|r| r.first_loss.unwrap_or(r.steps))),
             seconds(pick(&|r| r.steps)),
             seconds(median(&mut clears)),
+        );
+        // Round eight: the family at each boss, lap 1 boss times (median
+        // and slowest tenth), runs reaching sector 3, lap 1 kills a
+        // fight minute.
+        let mut family = [0; 3];
+        for (_, r) in runs {
+            for (sum, n) in family.iter_mut().zip(r.boss_family) {
+                *sum += n;
+            }
+        }
+        let mut boss: Vec<u32> = runs
+            .iter()
+            .flat_map(|(_, r)| r.boss_steps.iter().copied())
+            .collect();
+        boss.sort_unstable();
+        let slow = boss.get(boss.len() * 9 / 10).copied().unwrap_or(0);
+        let reach_3 = runs.iter().filter(|(_, r)| r.won || r.sector >= 3).count();
+        let kills: u32 = runs.iter().map(|(_, r)| r.lap1.kills).sum();
+        let fight: u32 = runs
+            .iter()
+            .map(|(_, r)| {
+                let lap1 = r.sector_hits.iter().take(RUN_STAGES as usize);
+                lap1.map(|h| h.1).sum::<u32>()
+            })
+            .sum();
+        println!(
+            "{bot} round eight: family at boss FAN/RAY/HOUND {}/{}/{}, lap 1 boss {:.1} s ({:.1}), reach sector 3 {reach_3}/{n}, lap 1 kills/fight min {:.1}, median score {}",
+            family[0],
+            family[1],
+            family[2],
+            seconds(median(&mut boss.clone())),
+            seconds(slow),
+            per_min(kills, fight),
+            pick(&|r| r.score),
         );
         // Round six's gate: lap 1 clears by the ships lost in lap 1.
         let mut by_lost = [0; 4];
