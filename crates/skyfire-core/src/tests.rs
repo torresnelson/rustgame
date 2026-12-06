@@ -7297,6 +7297,114 @@ fn probe_metrics() {
     );
 }
 
+/// Round seven's careers (`plans/claude/skyfire-round7.md`, section 7):
+/// 30 pilots at lapse 0.6 and 0.4 (or `SKYFIRE_PROBE_LAPSE`), each
+/// playing up to 8 lap 1 runs on fresh seeds, printed. CADET (seeds
+/// `2000 + 37c + i`): the run whose clear would first say `NOW TRY
+/// NORMAL` under each gate (no ship lost; at most 1 lost). NORMAL (seeds
+/// `1000 + 37c + i`): each run launch-shielded ([`Field::launch_shield`])
+/// while the pilot is new, until a run reaches sector 3; the runs spent
+/// new, and the runs ending in sector 1 among each career's first 3. A
+/// career that never gets there counts 9 runs. Run by hand:
+/// `cargo test -p skyfire-core --release probe_careers -- --ignored --nocapture`.
+#[test]
+#[ignore = "a print-only balance probe, run by hand"]
+fn probe_careers() {
+    use bots::{Bot, RunStats, median};
+    const PILOTS: u64 = 30;
+    const RUNS: u32 = 8;
+    /// A NORMAL run reaching this sector ends the pilot's new days.
+    const NEW_UNTIL: u32 = 3;
+    let lapses = match std::env::var("SKYFIRE_PROBE_LAPSE").map(|l| l.parse()) {
+        Ok(Ok(lapse)) => vec![lapse],
+        _ => vec![0.6, 0.4],
+    };
+    let play = |seed: u64, pace: Pace, lapse: f32, new: bool, last: u32| -> RunStats {
+        let mut field = Field::new(seed);
+        field.set_pace(pace);
+        if new {
+            field.launch_shield();
+        }
+        let keys = bots::Steering::Keys;
+        bots::bot_run_field(field, seed, Bot::Greedy, lapse, keys, last, bots::RUN_CAP)
+    };
+    // The run (1 first) at which `done` first holds, or `RUNS + 1`.
+    let first = |runs: &[bool]| {
+        runs.iter()
+            .position(|&d| d)
+            .map_or(RUNS + 1, |i| i as u32 + 1)
+    };
+    let within = |at: &[u32]| at.iter().filter(|&&r| r <= RUNS).count();
+    for lapse in lapses {
+        // CADET: every run plays the same whatever the gate says.
+        let cadet: Vec<Vec<(bool, u32)>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..PILOTS)
+                .map(|c| {
+                    scope.spawn(move || {
+                        (0..u64::from(RUNS))
+                            .map(|i| {
+                                let r =
+                                    play(2000 + 37 * c + i, Pace::Cadet, lapse, false, RUN_STAGES);
+                                (r.won, r.lap_ships[0].1)
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (gate, most) in [("no ship lost", 0), ("at most 1 lost", 1)] {
+            let mut at: Vec<u32> = cadet
+                .iter()
+                .map(|runs| {
+                    let passed: Vec<bool> = runs
+                        .iter()
+                        .map(|&(won, lost)| won && lost <= most)
+                        .collect();
+                    first(&passed)
+                })
+                .collect();
+            println!(
+                "lapse {lapse} CADET gate {gate}: graduates within {RUNS} runs {}/{PILOTS}, median runs {}",
+                within(&at),
+                median(&mut at)
+            );
+        }
+        // NORMAL: new until a run reaches `NEW_UNTIL`, so careers run in
+        // order; a run stops as that sector starts (all it needs).
+        let normal: Vec<(u32, u32)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..PILOTS)
+                .map(|c| {
+                    scope.spawn(move || {
+                        let (mut new_runs, mut early) = (RUNS + 1, 0);
+                        for i in 0..RUNS {
+                            let new = new_runs > RUNS;
+                            let seed = 1000 + 37 * c + u64::from(i);
+                            let r = play(seed, Pace::Full, lapse, new, NEW_UNTIL - 1);
+                            if i < 3 && !r.won && r.sector <= 1 {
+                                early += 1;
+                            }
+                            if new && r.sector >= NEW_UNTIL {
+                                new_runs = i + 1;
+                            }
+                        }
+                        (new_runs, early)
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let mut at: Vec<u32> = normal.iter().map(|n| n.0).collect();
+        let early: u32 = normal.iter().map(|n| n.1).sum();
+        println!(
+            "lapse {lapse} NORMAL: runs as a new pilot median {}, reach sector {NEW_UNTIL} within {RUNS} runs {}/{PILOTS}; sector 1 ends in the first 3 runs {early}/{}",
+            median(&mut at),
+            within(&at),
+            3 * PILOTS
+        );
+    }
+}
+
 // Round four: the shown danger counts the late laps.
 
 /// How hard lap `lap`'s late rules are, each as a number that grows
