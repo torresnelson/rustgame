@@ -982,8 +982,24 @@ fn every_cadet_ship_comes_shielded() {
     }
 }
 
+/// Lose the ship in play bare, wait for the next: is it shielded?
+fn next_ship_shielded(field: &mut Field) -> bool {
+    field.enemies.clear();
+    field.pending.clear();
+    field.lives = START_LIVES;
+    field.ship.shield = false;
+    field.ship.invulnerable = 0;
+    assert_eq!(shoot_ship(field), Event::ShipLost);
+    while !field.ship.in_play() {
+        field.bullets.clear();
+        field.step(NOTHING);
+    }
+    field.ship.shield
+}
+
 #[test]
-fn launch_shield_shields_the_first_ship_only() {
+fn rookie_ships_come_shielded_until_sector_3() {
+    assert_eq!(LAUNCH_SHIELD_UNTIL, 3, "sectors 1 and 2 (decision 1 C)");
     let mut field = Field::new(3);
     assert!(!field.ship.shield, "no launch shield unless asked");
     field.launch_shield();
@@ -1001,12 +1017,31 @@ fn launch_shield_shields_the_first_ship_only() {
         field.bullets.clear();
         field.step(NOTHING);
     }
-    assert!(!field.ship.shield, "the next ship comes bare");
-    // A curse that forbids shields forbids this one too.
+    assert!(field.ship.shield, "sector 1: the next ship too");
+    // Every new ship in lap 1 before `LAUNCH_SHIELD_UNTIL`, then none.
+    for (lap, stage, shielded) in [
+        (1, 1, true),
+        (1, 2, true),
+        (1, LAUNCH_SHIELD_UNTIL, false),
+        (1, RUN_STAGES, false),
+        (2, 1, false),
+    ] {
+        (field.lap, field.stage) = (lap, stage);
+        assert_eq!(
+            next_ship_shielded(&mut field),
+            shielded,
+            "lap {lap} sector {stage}"
+        );
+    }
+    // A run without the launch shield: never.
+    let mut field = Field::new(3);
+    assert!(!next_ship_shielded(&mut field));
+    // A curse that forbids shields forbids these too.
     let mut field = Field::new(3);
     field.stats.no_shield = true;
     field.launch_shield();
     assert!(!field.ship.shield);
+    assert!(!next_ship_shielded(&mut field));
 }
 
 #[test]
@@ -6847,8 +6882,9 @@ fn cadet_teaches_the_chain() {
 /// then a summary, each bot's newcomer row: first loss, run length,
 /// runs ending in sector 1, lap 1 clears, and its clears by ships lost;
 /// then risk per run: greedy against safe seed by seed, and the best
-/// of 3 and of 10 runs); every run's first ship shielded with
-/// `SKYFIRE_PROBE_LAUNCH_SHIELD=1` ([`Field::launch_shield`]); slow, so
+/// of 3 and of 10 runs); every run a new pilot's (the first ship and
+/// the rookie shields) with `SKYFIRE_PROBE_LAUNCH_SHIELD=1`
+/// ([`Field::launch_shield`]); slow, so
 /// run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
@@ -7303,7 +7339,8 @@ fn probe_metrics() {
 /// `2000 + 37c + i`): the run whose clear would first say `NOW TRY
 /// NORMAL` under each gate (no ship lost; at most 1 lost). NORMAL (seeds
 /// `1000 + 37c + i`): each run launch-shielded ([`Field::launch_shield`])
-/// while the pilot is new, until a run reaches sector 3; the runs spent
+/// while the pilot is new, until a run reaches sector
+/// [`LAUNCH_SHIELD_UNTIL`]; the runs spent
 /// new, and the runs ending in sector 1 among each career's first 3. A
 /// career that never gets there counts 9 runs. Run by hand:
 /// `cargo test -p skyfire-core --release probe_careers -- --ignored --nocapture`.
@@ -7313,8 +7350,8 @@ fn probe_careers() {
     use bots::{Bot, RunStats, median};
     const PILOTS: u64 = 30;
     const RUNS: u32 = 8;
-    /// A NORMAL run reaching this sector ends the pilot's new days.
-    const NEW_UNTIL: u32 = 3;
+    // A NORMAL run reaching this sector ends the pilot's new days.
+    const NEW_UNTIL: u32 = LAUNCH_SHIELD_UNTIL;
     let lapses = match std::env::var("SKYFIRE_PROBE_LAPSE").map(|l| l.parse()) {
         Ok(Ok(lapse)) => vec![lapse],
         _ => vec![0.6, 0.4],
