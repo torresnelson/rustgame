@@ -983,6 +983,33 @@ fn every_cadet_ship_comes_shielded() {
 }
 
 #[test]
+fn launch_shield_shields_the_first_ship_only() {
+    let mut field = Field::new(3);
+    assert!(!field.ship.shield, "no launch shield unless asked");
+    field.launch_shield();
+    assert!(field.ship.shield, "the first ship");
+    field.enemies.clear();
+    field.pending.clear();
+    field.ship.invulnerable = 0;
+    // The shield takes the first hit; the next costs the ship.
+    assert_eq!(shoot_ship(&mut field), Event::Nothing);
+    assert!(!field.ship.shield);
+    field.ship.invulnerable = 0;
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    assert_eq!(field.ships_lost(), 1);
+    while !field.ship.in_play() {
+        field.bullets.clear();
+        field.step(NOTHING);
+    }
+    assert!(!field.ship.shield, "the next ship comes bare");
+    // A curse that forbids shields forbids this one too.
+    let mut field = Field::new(3);
+    field.stats.no_shield = true;
+    field.launch_shield();
+    assert!(!field.ship.shield);
+}
+
+#[test]
 fn ships_lost_counts_each_lost_ship() {
     // A shield's hit costs no ship; each ship hit bare counts, the last
     // one too, and the count runs over the whole run (not per sector).
@@ -6777,7 +6804,9 @@ fn cadet_teaches_the_chain() {
 /// then a summary, each bot's newcomer row: first loss, run length,
 /// runs ending in sector 1, lap 1 clears, and its clears by ships lost;
 /// then risk per run: greedy against safe seed by seed, and the best
-/// of 3 and of 10 runs); slow, so run by hand:
+/// of 3 and of 10 runs); every run's first ship shielded with
+/// `SKYFIRE_PROBE_LAUNCH_SHIELD=1` ([`Field::launch_shield`]); slow, so
+/// run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -6799,9 +6828,17 @@ fn probe_metrics() {
         .ok()
         .and_then(|l| l.parse().ok())
         .unwrap_or(bots::LAPSING);
-    println!("pace {pace:?}, steering {steering:?}, lapsing pilot's lapse {lapsing}");
+    let launch = std::env::var("SKYFIRE_PROBE_LAUNCH_SHIELD").is_ok_and(|v| v == "1");
+    println!(
+        "pace {pace:?}, steering {steering:?}, lapsing pilot's lapse {lapsing}, launch shield {launch}"
+    );
     let bot_run = |seed, (_, bot, lapse): (&str, Bot, f32)| {
-        bots::bot_run_steered(seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP, pace)
+        let mut field = Field::new(seed);
+        field.set_pace(pace);
+        if launch {
+            field.launch_shield();
+        }
+        bots::bot_run_field(field, seed, bot, lapse, steering, u32::MAX, bots::RUN_CAP)
     };
     let seeds: Vec<u64> = (1..=count).collect();
     let pilots = [

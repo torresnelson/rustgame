@@ -1908,6 +1908,16 @@ impl Field {
         }
     }
 
+    /// A launch shield for a new pilot: call before the first step at
+    /// full pace, and the first ship comes shielded (a curse that
+    /// forbids shields still does); later ships do not. The game decides
+    /// who is new (round six: until the pilot's NORMAL runs have reached
+    /// sector 3). (Probed, the lapsing pilot at 100 seeds: runs ending in
+    /// sector 1 51 -> 25, first loss 7.0 -> 21.5 s.)
+    pub fn launch_shield(&mut self) {
+        self.shield_on();
+    }
+
     pub fn pace(&self) -> Pace {
         self.pace
     }
