@@ -22,6 +22,14 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             .collect();
         render(&notes)
     };
+    // Notes played together: each list rendered, then summed.
+    let layer = |parts: &[&[Note]]| {
+        let parts: Vec<Vec<f32>> = parts.iter().map(|notes| render(notes)).collect();
+        let len = parts.iter().map(Vec::len).max().unwrap_or(0);
+        (0..len)
+            .map(|i| parts.iter().filter_map(|p| p.get(i)).sum::<f32>())
+            .collect::<Vec<f32>>()
+    };
     vec![
         // A quick tick for every volley: it plays ten times a second, so
         // it stays short and thin, but 3 dB over every music loop above
@@ -29,6 +37,35 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         (
             "shot",
             render(&[note(THIN, (1800.0, 900.0), 0.035, (0.17, 0.0))]),
+        ),
+        // The RAY's two bolts: a thin, high zip falling less than the
+        // shot's, over a steady hollow buzz a little under it (the second
+        // bolt). Higher and shorter than the shot, a "tsiu" to the FAN's
+        // "tick", well over the music's 800 Hz ceiling.
+        (
+            "ray",
+            layer(&[
+                &[note(THIN, (2400.0, 1400.0), 0.03, (0.15, 0.0))],
+                &[note(SQUARE, (1200.0, 1200.0), 0.03, (0.06, 0.0))],
+            ]),
+        ),
+        // The HOUND's darts: a soft triangle chirp going up, a "seeking"
+        // sound, rounder and lower than the shot and the RAY.
+        (
+            "hound",
+            render(&[note(Wave::Triangle, (700.0, 1000.0), 0.045, (0.18, 0.0))]),
+        ),
+        // A shot the plate ate: a bright, ringing pulse ping over a tick
+        // of noise, metal on metal, higher and shorter than the hit's
+        // knock. It can come 15 times a second under FAN fire, so it
+        // sits 2 dB under the plan's sketch (0.2), still 6 dB over the
+        // music on a phone.
+        (
+            "clink",
+            layer(&[
+                &[note(PULSE, (3200.0, 2900.0), 0.025, (0.16, 0.0))],
+                &[note(Wave::Noise, (6000.0, 4000.0), 0.02, (0.08, 0.0))],
+            ]),
         ),
         // A tinny knock on armour that holds, 2 dB up in round four so
         // it sits over the boss's final loop.
@@ -217,14 +254,91 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
 
 #[cfg(test)]
 mod tests {
-    use sfx::{SAMPLE_RATE, band_rms, db, peak};
+    use sfx::{SAMPLE_RATE, band_rms, crossings_per_second, db, peak, rms};
 
-    /// A sound's phone band (RMS above 300 Hz, what a phone speaker
+    /// A sound's samples by name.
+    fn get(name: &str) -> Vec<f32> {
+        super::sounds()
+            .into_iter()
+            .find(|&(n, _)| n == name)
+            .map(|(_, samples)| samples)
+            .unwrap_or_else(|| panic!("no sound {name}"))
+    }
+
+    /// The stage loop at tempo step 3 at its full volume (before any
+    /// ducking): the loop the plan measures the new sounds over.
+    fn stage3() -> Vec<f32> {
+        let (song, mix) = crate::music::stage(3);
+        sfx::music::render_mixed(&song, &mix)
+    }
+
+    /// Prints each gun sound's length, peak, RMS and phone band against
+    /// `shot`, its neighbours and `stage@3`:
+    /// `cargo test -p skyfire --release gun_sounds_probe -- --ignored --nocapture`.
+    /// With `SKYFIRE_SOUND_WAVS` set to a folder, also writes each gun
+    /// firing ten times a second over four seconds of `stage@3` (the
+    /// clink 15 times a second over the FAN's shot) to listen to.
+    #[test]
+    #[ignore = "prints measurements"]
+    fn gun_sounds_probe() {
+        let music = stage3();
+        if let Some(dir) = std::env::var_os("SKYFIRE_SOUND_WAVS") {
+            let seconds = 4 * SAMPLE_RATE as usize;
+            let over = |hits: &[(&str, usize)]| {
+                let mut mix = music[..seconds].to_vec();
+                for &(name, every) in hits {
+                    let x = get(name);
+                    for start in (0..seconds).step_by(every) {
+                        for (out, s) in mix[start..].iter_mut().zip(&x) {
+                            *out += s;
+                        }
+                    }
+                }
+                sfx::wav_bytes(&mix)
+            };
+            let tenth = SAMPLE_RATE as usize / 10;
+            let dir = std::path::Path::new(&dir);
+            for name in ["shot", "ray", "hound"] {
+                std::fs::write(dir.join(format!("{name}.wav")), over(&[(name, tenth)])).unwrap();
+            }
+            let clink = over(&[("shot", tenth), ("clink", SAMPLE_RATE as usize / 15)]);
+            std::fs::write(dir.join("clink.wav"), clink).unwrap();
+        }
+        let band = level(&music);
+        println!("stage@3 phone band {band:.1} dBFS");
+        println!("| Sound | s | peak | RMS dBFS | phone dBFS | over stage@3 | crossings/s |");
+        for name in [
+            "shot",
+            "ray",
+            "hound",
+            "clink",
+            "hit",
+            "scrap",
+            "explosion",
+            "countdown",
+        ] {
+            let x = get(name);
+            println!(
+                "| {name} | {:.3} | {:.3} | {:.1} | {:.1} | {:+.1} | {:.0} |",
+                x.len() as f32 / SAMPLE_RATE as f32,
+                peak(&x),
+                db(rms(&x)),
+                level(&x),
+                level(&x) - band,
+                crossings_per_second(&x),
+            );
+        }
+    }
+
+    /// Samples' phone band (RMS above 300 Hz, what a phone speaker
     /// plays), in dBFS.
-    fn phone(name: &str) -> f32 {
-        let sounds = super::sounds();
-        let (_, samples) = sounds.iter().find(|(n, _)| *n == name).unwrap();
+    fn level(samples: &[f32]) -> f32 {
         db(band_rms(samples, 300.0))
+    }
+
+    /// A sound's phone band by name, in dBFS.
+    fn phone(name: &str) -> f32 {
+        level(&get(name))
     }
 
     #[test]
@@ -243,6 +357,94 @@ mod tests {
         assert!(peak(samples) <= 0.45, "bomb peak {}", peak(samples));
         let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
         assert!(seconds <= 0.6, "bomb lasts {seconds} s");
+    }
+
+    /// Pitch movement: zero crossings per second of the second half over
+    /// the first's (over 1 rises, under 1 falls).
+    fn glide(samples: &[f32]) -> f32 {
+        let (first, second) = samples.split_at(samples.len() / 2);
+        crossings_per_second(second) / crossings_per_second(first)
+    }
+
+    #[test]
+    fn the_gun_sounds_are_short_ticks_over_the_music() {
+        // The RAY's and HOUND's volleys play up to ten times a second,
+        // like the FAN's shot: each is over before the next, as quiet as
+        // the shot within 1.5 dB on a phone, at least 3 dB over stage@3
+        // there (the shot's lead, round four), and 3 dB under the cues
+        // that matter.
+        let band = level(&stage3());
+        let shot = phone("shot");
+        let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
+        for name in ["ray", "hound"] {
+            let x = get(name);
+            let seconds = x.len() as f32 / SAMPLE_RATE as f32;
+            assert!(seconds < gap, "{name} lasts {seconds} s");
+            assert!(peak(&x) <= 0.25, "{name} peak {}", peak(&x));
+            assert!(x[x.len() - 1].abs() < 1e-3, "{name} ends at rest");
+            let own = phone(name);
+            assert!(
+                (own - shot).abs() <= 1.5,
+                "{name} {own:.1} dB against the shot's {shot:.1}"
+            );
+            assert!(
+                own - band >= 3.0,
+                "{name} {:+.1} dB over stage@3",
+                own - band
+            );
+            for cue in ["hit", "explosion", "playerhit", "countdown"] {
+                let other = phone(cue);
+                assert!(
+                    other - own >= 3.0,
+                    "{name} {own:.1} dB, not 3 dB under {cue} {other:.1}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_clink_is_heard_over_the_music_and_under_the_hit() {
+        // Plating ate a hit: at most once in 4 steps, so short; 6 dB over
+        // stage@3 on a phone, like the gameplay cues, and under the hit,
+        // the knock of a shot that does its full damage.
+        let x = get("clink");
+        let seconds = x.len() as f32 / SAMPLE_RATE as f32;
+        assert!(seconds <= 4.0 / 60.0, "clink lasts {seconds} s");
+        assert!(peak(&x) <= 0.45, "clink peak {}", peak(&x));
+        assert!(x[x.len() - 1].abs() < 1e-3, "clink ends at rest");
+        let (own, band, hit) = (phone("clink"), level(&stage3()), phone("hit"));
+        assert!(
+            own - band >= 6.0,
+            "clink {:+.1} dB over stage@3",
+            own - band
+        );
+        assert!(
+            hit - own >= 1.0,
+            "clink {own:.1} dB against the hit's {hit:.1}"
+        );
+    }
+
+    #[test]
+    fn the_three_guns_sound_apart() {
+        // Brightness (zero crossings) climbs HOUND, FAN, RAY, clink by at
+        // least a fifth each, and the HOUND's chirp rises where the FAN's
+        // and the RAY's zips fall.
+        let order = ["hound", "shot", "ray", "clink"];
+        let bright = order.map(|name| crossings_per_second(&get(name)));
+        for (pair, names) in bright.windows(2).zip(order.windows(2)) {
+            assert!(
+                pair[1] >= 1.2 * pair[0],
+                "{} {:.0} not a fifth brighter than {} {:.0}",
+                names[1],
+                pair[1],
+                names[0],
+                pair[0]
+            );
+        }
+        assert!(glide(&get("hound")) > 1.1, "hound {}", glide(&get("hound")));
+        for name in ["shot", "ray"] {
+            assert!(glide(&get(name)) < 0.95, "{name} {}", glide(&get(name)));
+        }
     }
 
     #[test]
