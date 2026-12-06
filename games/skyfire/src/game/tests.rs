@@ -4098,6 +4098,9 @@ fn every_legend_line_fits_in_both_layouts() {
         for line in &lines {
             assert!(line.len() <= 17, "{line}");
             assert!(sandbox_ui::pixel::text::drawable(line), "{line}");
+            // The gun pods' line starts after its three pods.
+            let gun = line == draw::drops_legend()[1];
+            let x = x + if gun { 2 * draw::LEGEND_POD_PITCH } else { 0 };
             let right = x + pixelfont::text_size(line, 2).0;
             assert!(right <= area.x + area.w - 2, "{line}: {right}");
         }

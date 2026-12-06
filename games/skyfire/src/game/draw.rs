@@ -2410,22 +2410,30 @@ impl Game {
         }
     }
 
-    /// The legend's first page: what marked enemies drop.
+    /// The legend's first page: what marked enemies drop, the three gun
+    /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
         let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
         Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
+        let half = ITEM_SIZE as i32 / 2;
         for (i, text) in drops_legend().iter().enumerate() {
-            if i > 0 {
-                let item = [
-                    Pickup::Gun(skyfire_core::Family::Fan),
-                    Pickup::Shield,
-                    Pickup::Bomb,
-                ][i - 1];
-                let half = ITEM_SIZE as i32 / 2;
-                self.draw_item(canvas, area, item, (x + half, y + half));
+            let mut indent = LEGEND_TEXT;
+            match i {
+                0 => {}
+                1 => {
+                    for (k, family) in Family::ALL.into_iter().enumerate() {
+                        let at = (x + half + k as i32 * LEGEND_POD_PITCH, y + half);
+                        self.draw_item(canvas, area, Pickup::Gun(family), at);
+                    }
+                    indent += 2 * LEGEND_POD_PITCH;
+                }
+                _ => {
+                    let item = [Pickup::Shield, Pickup::Bomb][i - 2];
+                    self.draw_item(canvas, area, item, (x + half, y + half));
+                }
             }
-            legend_line(canvas, text, (x, y), area);
+            legend_line(canvas, text, (x + indent - LEGEND_TEXT, y), area);
             y += if i == 0 { 22 } else { 18 };
         }
     }
@@ -2456,6 +2464,9 @@ pub const ROUTE_HELP: &str = "TAP OR FIRE";
 pub const LEGEND_Y: i32 = 178;
 pub const LEGEND_X: i32 = 8;
 pub const LEGEND_TEXT: i32 = 22;
+/// The drops page's three gun pods sit this far apart on their line,
+/// its text after the last.
+pub const LEGEND_POD_PITCH: i32 = 14;
 /// The legend turns its page every this many steps (4 s): drops and
 /// pickups, then the chain.
 pub const LEGEND_PAGE_STEPS: u64 = 240;
@@ -2465,12 +2476,13 @@ pub fn legend_page(steps: u64) -> usize {
     ((steps / LEGEND_PAGE_STEPS) % 2) as usize
 }
 
-/// The drops page's lines, each after its icon: a marked enemy, then
-/// the three pickups.
+/// The drops page's lines, each after its icon: a marked enemy, the
+/// three gun pods (F, R and H: a new gun, or the one held a level up),
+/// the shield and the bomb.
 pub fn drops_legend() -> [&'static str; 4] {
     [
         "GOLD ONES DROP",
-        "WIDER SHOT",
+        "GUN: NEW OR UP",
         "TAKES A HIT",
         "ONE MORE BOMB",
     ]

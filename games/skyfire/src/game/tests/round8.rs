@@ -614,3 +614,33 @@ fn plated_hits_throw_sparks_and_the_fan_learns_the_ray_cuts_armour() {
     assert!(!bannered(&ray, RAY_HINT));
 }
 
+// The title's legend.
+
+#[test]
+fn the_legend_shows_the_three_gun_pods_on_one_line() {
+    use crate::game::draw::{LEGEND_POD_PITCH, LEGEND_X, LEGEND_Y};
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        game.steps = 0;
+        assert_eq!(draw::legend_page(game.steps), 0);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let area = layout.field_rect();
+        let top = area.y + LEGEND_Y + 22;
+        let mut right = 0;
+        for (k, family) in Family::ALL.into_iter().enumerate() {
+            let cx = area.x + LEGEND_X + 6 + k as i32 * LEGEND_POD_PITCH;
+            let body = palette::gun_pod(family)[1];
+            assert_eq!(canvas.get(cx - 4, top + 6), Some(body), "{family:?}");
+            right = cx + 6;
+        }
+        let line = log.said.iter().find(|s| s.text == "GUN: NEW OR UP");
+        let line = line.expect("the gun pods' line").rect;
+        assert!(line.x > right, "{line:?} after {right}");
+        assert!(line.x + line.w <= area.x + area.w, "{line:?}");
+        assert!(line.y <= top + 6 && top + 6 < line.y + line.h, "{line:?}");
+        // No word of a wider shot.
+        assert!(log.said.iter().all(|s| s.text != "WIDER SHOT"));
+    }
+}
+
