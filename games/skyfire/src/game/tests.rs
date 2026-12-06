@@ -1329,6 +1329,9 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::ChainDrop(3),
         Sound::DangerUp,
         Sound::BossEscaped,
+        Sound::Ray,
+        Sound::Hound,
+        Sound::Clink,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
     // The victory jingle plays instead of an effect.
@@ -1357,6 +1360,12 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let shot = &sounds[names.iter().position(|&n| n == "shot").unwrap()].1;
     let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
     assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
+}
+
+#[test]
+fn each_gun_and_the_plate_have_their_own_sound() {
+    let names = [Sound::Shot, Sound::Ray, Sound::Hound, Sound::Clink].map(sound_name);
+    assert_eq!(names, [Some("shot"), Some("ray"), Some("hound"), Some("clink")]);
 }
 
 #[test]
