@@ -165,6 +165,34 @@ fn plating_leaves_at_least_one_tenth_and_spares_the_light_kinds() {
     }
 }
 
+#[test]
+fn a_plated_hit_clinks_at_most_once_in_clink_gap_steps() {
+    let mut field = empty();
+    field.stage = PLATE_FROM;
+    let mut freighter = aged(parked(Kind::Freighter, 120.0, 60.0));
+    freighter.hp = 1_000;
+    field.enemies.push(freighter);
+    field.take_sounds();
+    let mut clinks = 0;
+    for _ in 0..4 * CLINK_GAP {
+        let from = field.sounds.len();
+        field.damage(0, HP_UNIT, from);
+        clinks += count(&field.take_sounds(), Sound::Clink);
+        // A spark for every plated hit, where it landed.
+        assert_eq!(field.plate_sparks().len(), 1);
+        field.step(NOTHING);
+        assert!(field.plate_sparks().is_empty(), "cleared each step");
+    }
+    assert_eq!(clinks, 4);
+    // A hit the plate cannot eat (1 tenth) neither clinks nor sparks.
+    let mut field = empty();
+    field.stage = PLATE_FROM;
+    field.enemies.push(aged(parked(Kind::Freighter, 120.0, 60.0)));
+    field.take_sounds();
+    field.damage(0, 1, 0);
+    assert_eq!(count(&field.take_sounds(), Sound::Clink), 0);
+    assert!(field.plate_sparks().is_empty());
+}
 
 #[test]
 fn gear_is_free_at_one_power() {

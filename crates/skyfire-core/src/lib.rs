@@ -142,6 +142,9 @@ pub const GUN_SALT: u64 = 0x6A9E_F00D_F4A1_1E5D;
 /// Heavies are plated from this run sector on, at full pace (CADET has
 /// no plating): sectors 1 and 2 teach the guns first.
 pub const PLATE_FROM: u32 = 3;
+/// Plating clinks at most once in this many steps (the FAN can plate-hit
+/// 30 times a second).
+pub const CLINK_GAP: u32 = 4;
 
 /// Enemy bullets are circles this big.
 pub const BULLET_R: f32 = 2.0;
@@ -1909,6 +1912,8 @@ pub struct Field {
     sounds: Vec<Sound>,
     /// Plated hits this step, where they landed ([`Field::plate_sparks`]).
     sparks: Vec<(f32, f32)>,
+    /// Steps before plating may clink again ([`CLINK_GAP`]).
+    clink_wait: u32,
     /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
     cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
@@ -2009,6 +2014,7 @@ impl Field {
             queued: Event::Nothing,
             sounds: Vec::new(),
             sparks: Vec::new(),
+            clink_wait: 0,
             cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
@@ -2400,6 +2406,8 @@ impl Field {
         let from = self.sounds.len();
         // A fall between steps (a bomb, an active) counts for this one.
         self.cleared = self.queued == Event::StageClear;
+        self.sparks.clear();
+        self.clink_wait = self.clink_wait.saturating_sub(1);
         // Enemies in the air and bullets run at this rate (slow while
         // dilated, and in CADET); ground guns and the boss act on beats:
         // every step at full rate, every other one while dilated.
@@ -3634,6 +3642,37 @@ impl Field {
 
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
+        self.damage_by(index, amount, from, None)
+    }
+
+    /// What `amount` leaves after plated enemy `index`'s plate: `PLATE`
+    /// less, at least 1. When the plate ate some, a spark at its bottom
+    /// edge (at `x`, or its middle) and a clink, at most one in
+    /// `CLINK_GAP` steps.
+    fn plate(&mut self, index: usize, amount: u32, x: Option<f32>, from: usize) -> u32 {
+        let eaten = PLATE.min(amount.saturating_sub(1));
+        if eaten > 0 {
+            let enemy = &self.enemies[index];
+            let rect = enemy.rect();
+            let x = x.unwrap_or(enemy.x).clamp(rect.x, rect.x + rect.w);
+            self.sparks.push((x, rect.y + rect.h));
+            if self.clink_wait == 0 {
+                self.clink_wait = CLINK_GAP;
+                self.sound(Sound::Clink, from);
+            }
+        }
+        amount - eaten
+    }
+
+    /// [`Field::damage`] by a shot `by` (it passes plating if keen; its
+    /// x places the sparks), or by anything else (`None`).
+    fn damage_by(&mut self, index: usize, amount: u32, from: usize, by: Option<&Shot>) -> bool {
+        let keen = by.is_some_and(|s| s.mods.keen);
+        let amount = if self.is_plated(&self.enemies[index]) && !keen {
+            self.plate(index, amount, by.map(|s| s.x), from)
+        } else {
+            amount
+        };
         let enemy = &mut self.enemies[index];
         let warded = amount.min(enemy.ward);
         enemy.ward -= warded;
@@ -4089,7 +4128,7 @@ impl Field {
                 if shot.mods.burn {
                     self.enemies[j].burn = BURN_STEPS;
                 }
-                self.damage(j, shot.damage, from);
+                self.damage_by(j, shot.damage, from, Some(&shot));
                 if shot.mods.arc {
                     self.arc_from(&target, shot.damage, from);
                 }
