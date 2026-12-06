@@ -44,7 +44,8 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - Shots: auto-fire every `FIRE_COOLDOWN` steps; level `n` (0 to
   `MAX_LEVEL` 3) fires `1 + 2n` shots fanned by `SPREAD_DX` sideways speed
   each. A spread pick-up raises the level (points at the cap); a lost
-  life lowers it by one, never below 0.
+  life lowers it by one, never below 0. (Round eight: three gun families
+  at level 0 or 1, below.)
 - Shield: absorbs one hit (bullet or body), then the ship blinks
   `SHIELD_GRACE` steps. Bombs: `START_BOMBS` a life (refilled to that on
   respawn), at most `MAX_BOMBS`; a bomb clears every enemy bullet, deals
@@ -204,6 +205,52 @@ name, ship, enemy, sound or stage layout from any commercial game.
   first time a rookie's NORMAL chain drains in a lull
   (`Field::in_lull`).
 
+### Round eight (`plans/claude/skyfire-round8.md`)
+
+- The gun: one of three families (`Family`), at level 0 or 1
+  (`MAX_LEVEL` 1). FAN: one shot, then three, `SPREAD_DX` 0.6 apart.
+  RAY: one bolt, then two `RAY_GAP` 12 px apart, x1.8, 1.4 x speed and
+  1.75 x length, pierce 3 on top of the items', passing plating (its
+  shards do not). HOUND: one dart at x1.0 homing `HOUND_LONE_HOMING`
+  0.01, then two at x0.6 leaving at 0.7 px a step sideways and homing
+  `HOUND_HOMING` 0.06, at 0.75 x speed.
+- Gun pods (`Pickup::Gun`, lettered F, R, H when they spawn): sector 1
+  F, R, F; sector 2 F, H, R; from sector 3 one of each, shuffled by the
+  seed. Another family's pod swaps the gun and raises the level; the
+  held family's raises it, and pays `ITEM_POINTS` 500 at the cap. A lost
+  ship keeps its family and loses a level.
+- Plating (`Kind::plated`: gunships, turrets, layers, freighters) from
+  run sector `PLATE_FROM` 3 at full pace: each hit does `PLATE` 5 tenths
+  less, at least 1, except a RAY bolt's; `Sound::Clink` at most once in
+  `CLINK_GAP` 4 steps.
+- `GEAR_FREE` 3 -> 1 at NORMAL; CADET keeps 3 (`CADET_GEAR_FREE`),
+  flies the families and is never plated.
+- Drawing: FAN shots gold twin bolts (`BOLT`), RAY one long bolt
+  [BLUE, SKY, WHITE], HOUND a silver chevron in 8 headings
+  (`HOUND_UP`, `HOUND_SLANT`, `HOUND_SIDE`), none in a pellet's hues,
+  all under the enemy bullets. Gun pods are 12 x 12 diamonds
+  (`GUN_POD`) in the family's colours (FAN [UMBER, GOLD, CREAM], RAY
+  [NAVY, SKY, WHITE], HOUND [SLATE, SILVER, WHITE]) with a white letter
+  in a black keyline.
+- HUD: the held gun's pod and its level pip at the field's foot (where
+  `PWR` was); the pause box says `GUN RAY 1` under NEXT SHIP
+  (`PAUSE_LINES` 78, `PAUSE_GAP` 34).
+- A swap calls the family's name over the ship (`SWAP_STEPS` 30); the
+  first in a run banners its flavour (`WIDE BUT LIGHT`, `PIERCES
+  ARMOUR`, `HOMES ON SMALL`). A pod that pays points instead shows
+  `+500`. A plated heavy wears a 1 px silver rim along its underside;
+  a plated hit throws 3 sparks over 6 steps instead of the hit flash,
+  and the first one in a run off any gun but the RAY says `RAY CUTS
+  ARMOUR`.
+- The title legend's drops page: the F, R and H pods with `GUN: NEW OR
+  UP`, then S and B.
+- Bests under `.r8` keys (`skyfire.best.r8`, `skyfire.splits.r8`, the
+  heats' and CADET's alike); the old keys are left as they were.
+  `Progress::rules` (`rules=8`) marks a pilot who has flown the new
+  rules; one who flew before sees `NEW RULES` on the title until a run
+  starts.
+- Sounds `ray`, `hound` and `clink`.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
@@ -248,7 +295,7 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
   ends the run; Esc quits on the desktop keeping a
   new best, pauses in the browser. A left click and drag works like a
   finger.
-- Best under `skyfire.best`.
+- Best under `skyfire.best` (round eight: `skyfire.best.r8`, below).
 
 ## Registration
 
