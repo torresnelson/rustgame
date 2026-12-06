@@ -137,3 +137,91 @@ fn a_holding_gauge_looks_calm() {
         assert_eq!(gauge_pixels(&normal, &layout, draw::GAUGE_HOLD), (0, 0));
     }
 }
+
+// The launch shield for new pilots (decision 1 B).
+
+/// Start a run from the ready or game over screen (`cadet` picks
+/// CADET first).
+fn start(game: &mut Game, cadet: bool) {
+    if game.phase == Phase::Over {
+        for _ in 0..RESTART_STEPS {
+            game.step(NOTHING);
+        }
+    }
+    if game.cadet != cadet {
+        key(game, if cadet { Key::Left } else { Key::Right });
+    }
+    assert_eq!(game.cadet, cadet);
+    key(game, Key::Start);
+    assert_eq!(game.phase, Phase::Playing);
+}
+
+/// A first-time pilot on the ready screen: no NORMAL run has got
+/// anywhere yet.
+fn new_pilot() -> Game {
+    let mut game = game_on_ready();
+    game.progress.normal = 0;
+    game
+}
+
+/// Fly the run on to the start of sector `stage`, then end it.
+fn reach_and_end(game: &mut Game, stage: u32) {
+    while game.field.stage < stage {
+        game.field.leg = Leg::Clear(1);
+        game.stop = 0;
+        game.step(NOTHING);
+    }
+    key(game, Key::Pause);
+    key(game, Key::End);
+    key(game, Key::End);
+    assert_eq!(game.phase, Phase::Over);
+}
+
+#[test]
+fn a_new_pilot_launches_shielded() {
+    let mut game = new_pilot();
+    start(&mut game, false);
+    assert!(game.field.ship.shield, "the first NORMAL ship");
+    // One hit takes it, as any shield; the next ship has none.
+    game.banner = None;
+    game.field.leg = Leg::Boss;
+    game.field.lives = 3;
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.shield && game.field.ship.in_play());
+    while game.field.ship.invulnerable > 0 {
+        game.step(NOTHING);
+    }
+    shoot_ship(&mut game);
+    while !game.field.ship.in_play() {
+        game.step(NOTHING);
+    }
+    assert!(!game.field.ship.shield, "only the first ship");
+    // Sector 2 keeps it for the next run.
+    reach_and_end(&mut game, 2);
+    assert_eq!(game.progress.normal, 2);
+    start(&mut game, false);
+    assert!(game.field.ship.shield);
+}
+
+#[test]
+fn the_launch_shield_stops_at_sector_three() {
+    let mut game = new_pilot();
+    // A CADET run to sector 3 does not count.
+    start(&mut game, true);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.progress.normal, 0);
+    assert!(game.progress.sector >= LAUNCH_SHIELD_SECTOR);
+    start(&mut game, false);
+    assert!(game.field.ship.shield, "still new at NORMAL");
+    // A NORMAL run reaching sector 3 turns it off, saved for good.
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert_eq!(game.progress.normal, LAUNCH_SHIELD_SECTOR);
+    let saved = game.progress.to_text();
+    start(&mut game, false);
+    assert!(!game.field.ship.shield, "no longer new");
+    let mut later = Game::new(false, 1, 0);
+    later.load(|k| (k == PROGRESS_KEY).then(|| saved.clone()));
+    key(&mut later, Key::Start);
+    assert!(!later.field.pace().eq(&skyfire_core::Pace::Cadet));
+    assert!(!later.field.ship.shield, "after a reload too");
+}

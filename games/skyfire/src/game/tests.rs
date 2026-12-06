@@ -31,8 +31,16 @@ const NOTHING: Held = Held {
     target: None,
 };
 
+/// A game whose pilot has flown NORMAL to sector 3: no launch shield
+/// (round six), so a test's first ship is as it was before it.
 fn game() -> Game {
-    Game::new(false, 1, 500)
+    veteran(Game::new(false, 1, 500))
+}
+
+/// `game` with a pilot past the launch shield.
+fn veteran(mut game: Game) -> Game {
+    game.progress.normal = LAUNCH_SHIELD_SECTOR;
+    game
 }
 
 fn key(game: &mut Game, key: Key) -> Outcome {
@@ -125,7 +133,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
         assert_eq!(game.take_sounds(), ["start"]);
         assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 1"));
     }
-    let mut game = Game::new(true, 1, 0);
+    let mut game = veteran(Game::new(true, 1, 0));
     let layout = portrait();
     // Anywhere off the mode chip (always up since CADET).
     press(&mut game, &layout, FINGER, layout.to_canvas((120.0, 280.0)));
@@ -133,7 +141,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
     // The tap that starts does not fly or fire.
     assert_eq!(game.held(NOTHING), NOTHING);
     // Bombs and moves do not start a game.
-    let mut game = Game::new(true, 1, 0);
+    let mut game = veteran(Game::new(true, 1, 0));
     key(&mut game, Key::Bomb);
     assert_eq!(game.phase, Phase::Ready);
 }
@@ -266,7 +274,7 @@ fn pause_by_key_or_button_freezes_the_field_with_sounds() {
 #[test]
 fn escape_quits_on_the_desktop_and_pauses_in_the_browser() {
     assert_eq!(key(&mut playing(), Key::Escape), Outcome::Quit);
-    let mut game = Game::new(true, 1, 0);
+    let mut game = veteran(Game::new(true, 1, 0));
     key(&mut game, Key::Start);
     assert_eq!(key(&mut game, Key::Escape), Outcome::Continue);
     assert_eq!(game.phase, Phase::Paused);
@@ -1039,7 +1047,7 @@ fn busy(game: &mut Game) {
 fn every_screen_draws_in_both_layouts() {
     for layout in [landscape(), portrait()] {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        let mut game = Game::new(false, 1, 99_999);
+        let mut game = veteran(Game::new(false, 1, 99_999));
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Start);
         game.draw(&mut canvas, &layout);
@@ -1548,7 +1556,7 @@ fn screenshots() {
             game.draw(&mut canvas, &layout);
             shots.save(&format!("{name}-{screen}"), &canvas);
         };
-        let mut game = Game::new(false, 1, 12_345);
+        let mut game = veteran(Game::new(false, 1, 12_345));
         shot(&game, "ready");
         key(&mut game, Key::Start);
         for _ in 0..40 {
@@ -1837,7 +1845,7 @@ fn screenshots() {
         }
         shot(&game, "boss");
         // Blasts at every age, small and big, and a boss going up.
-        let mut blasts = Game::new(false, 1, 0);
+        let mut blasts = veteran(Game::new(false, 1, 0));
         key(&mut blasts, Key::Start);
         blasts.field.leg = Leg::Boss;
         blasts.steps = 1_000;
@@ -1865,7 +1873,7 @@ fn screenshots() {
         shot(&game, "paused");
         key(&mut game, Key::Pause);
         // A fallen boss's pods, then an item's banner.
-        let mut salvage = Game::new(false, 1, 0);
+        let mut salvage = veteran(Game::new(false, 1, 0));
         key(&mut salvage, Key::Start);
         salvage.field.leg = Leg::Boss;
         salvage.field.ship.invulnerable = u32::MAX;
@@ -1941,7 +1949,7 @@ fn screenshots() {
             (BossKind::Carrier, 2),
             (BossKind::Lancer, 3),
         ] {
-            let mut bosses = Game::new(false, 1, 0);
+            let mut bosses = veteran(Game::new(false, 1, 0));
             key(&mut bosses, Key::Start);
             bosses.field.start_stage(stage);
             bosses.field.leg = Leg::Boss;
@@ -1960,7 +1968,7 @@ fn screenshots() {
             bosses.field.boss = Some(second);
             shot(&bosses, &format!("boss-{name}-mk2"));
         }
-        let mut elites = Game::new(false, 1, 0);
+        let mut elites = veteran(Game::new(false, 1, 0));
         key(&mut elites, Key::Start);
         elites.field.start_stage(3);
         elites.field.leg = Leg::Boss;
@@ -1982,7 +1990,7 @@ fn screenshots() {
         }
         elites.banner = None;
         shot(&elites, "elites");
-        let mut mines = Game::new(false, 1, 0);
+        let mut mines = veteran(Game::new(false, 1, 0));
         key(&mut mines, Key::Start);
         mines.field.start_stage(3);
         mines.field.leg = Leg::Boss;
@@ -2055,7 +2063,7 @@ fn actives_shots(shot: &dyn Fn(&Game, &str)) {
         fire: true,
         ..NOTHING
     };
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     key(&mut game, Key::Start);
     let field = &mut game.field;
     field.leg = Leg::Boss;
@@ -2113,7 +2121,7 @@ fn actives_shots(shot: &dyn Fn(&Game, &str)) {
                 .any(|c| matches!(c.wave, Wave::Freighter { .. }))
         })
         .unwrap();
-    let mut cargo = Game::new(false, seed, 0);
+    let mut cargo = veteran(Game::new(false, seed, 0));
     key(&mut cargo, Key::Start);
     cargo.field.leg = Leg::Boss;
     cargo.field.ship.invulnerable = u32::MAX;
@@ -2415,7 +2423,7 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     let saves = game.saves();
     assert!(saves.contains(&(STORAGE_KEY.to_string(), "900".to_string())));
     // A first run ever (best 0) has nothing to celebrate mid-run.
-    let mut first = Game::new(false, 1, 0);
+    let mut first = veteran(Game::new(false, 1, 0));
     key(&mut first, Key::Start);
     first.field.leg = Leg::Boss;
     first.field.score = 100;
@@ -2484,7 +2492,7 @@ fn splits_round_trip_through_text() {
     let mut game = over();
     game.best_splits = vec![10, 20];
     let saves = game.saves();
-    let mut loaded = Game::new(false, 2, 0);
+    let mut loaded = veteran(Game::new(false, 2, 0));
     loaded.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
     assert_eq!(
         (loaded.best, loaded.rival.clone()),
@@ -2588,20 +2596,21 @@ fn progress_round_trips_and_tolerates_old_saves() {
         medals: 37,
         pick: 1,
         cadet: true,
+        normal: 5,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
     let odd = Progress::parse("runs=3;wins=x;junk;sector=;medals=5;more=9");
     assert_eq!((odd.runs, odd.wins, odd.sector, odd.medals), (3, 0, 0, 5));
     // An old save has only the best: it loads as a first run.
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| (key == STORAGE_KEY).then(|| "4200".to_string()));
     assert_eq!((game.best, game.progress), (4200, Progress::default()));
 }
 
 #[test]
 fn runs_are_counted_and_open_the_shop_then_the_derelict() {
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     assert_eq!(
         key(&mut game, Key::Start),
         Outcome::Save,
@@ -2615,16 +2624,16 @@ fn runs_are_counted_and_open_the_shop_then_the_derelict() {
             derelict: false
         }
     );
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.progress.runs = SHOP_FROM_RUN - 1;
     key(&mut game, Key::Start);
     assert!(game.field.unlocks.shop && !game.field.unlocks.derelict);
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.progress.runs = 3;
     game.progress.sector = DERELICT_FROM_SECTOR;
     key(&mut game, Key::Start);
     assert!(game.field.unlocks.derelict);
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.progress.runs = DERELICT_FROM_RUN - 1;
     key(&mut game, Key::Start);
     assert!(game.field.unlocks.derelict, "nobody is locked out for ever");
@@ -2638,7 +2647,7 @@ fn runs_are_counted_and_open_the_shop_then_the_derelict() {
 
 #[test]
 fn the_first_run_sees_the_route_hint_once() {
-    let mut first = Game::new(false, 1, 0);
+    let mut first = veteran(Game::new(false, 1, 0));
     key(&mut first, Key::Start);
     first.field.leg = Leg::Boss;
     let hints = |game: &mut Game| {
@@ -2659,12 +2668,12 @@ fn the_first_run_sees_the_route_hint_once() {
     };
     assert_eq!(hints(&mut first), ["PICK NEXT SECTOR"]);
     // Not past the first runs.
-    let mut later = Game::new(false, 1, 0);
+    let mut later = veteran(Game::new(false, 1, 0));
     later.progress.runs = HINT_RUNS;
     key(&mut later, Key::Start);
     assert!(hints(&mut later).is_empty());
     // A dock's hint follows its sector banner.
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     key(&mut game, Key::Start);
     game.field.node = Node::Treasure;
     game.field.leg = Leg::Clear(1);
@@ -2797,7 +2806,7 @@ fn heat_is_offered_only_once_unlocked() {
     );
     assert_eq!(game.progress.pick, 2, "remembered");
     for layout in [landscape(), portrait()] {
-        let mut ready = Game::new(false, 1, 0);
+        let mut ready = veteran(Game::new(false, 1, 0));
         ready.progress.heat = 1;
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         ready.draw(&mut canvas, &layout);
@@ -2816,7 +2825,7 @@ fn each_heat_saves_its_own_best() {
         (heat_key(SPLITS_KEY, 1), "100,200".to_string()),
         (PROGRESS_KEY.to_string(), "runs=4;heat=1;pick=1".to_string()),
     ];
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     let saved = store.clone();
     game.load(|key| saved.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
     assert_eq!(
@@ -4463,7 +4472,7 @@ fn the_field_gauge_draws_only_inside_the_field() {
 /// A game over at sector `stage` with `score`, the best `best` before
 /// the run.
 fn over_with(stage: u32, score: u32, best: u32) -> Game {
-    let mut game = Game::new(false, 1, best);
+    let mut game = veteran(Game::new(false, 1, best));
     key(&mut game, Key::Start);
     game.field.leg = Leg::Boss;
     game.field.stage = stage;
@@ -4767,11 +4776,11 @@ fn the_music_level_is_saved() {
         saves.contains(&(MUSIC_KEY.to_string(), "1".to_string())),
         "{saves:?}"
     );
-    let mut back = Game::new(false, 1, 0);
+    let mut back = veteran(Game::new(false, 1, 0));
     back.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));
     assert_eq!(back.music_level, 1);
     // Nothing saved, or nonsense: full.
-    let mut fresh = Game::new(false, 1, 0);
+    let mut fresh = veteran(Game::new(false, 1, 0));
     fresh.load(|key| (key == MUSIC_KEY).then(|| "9".to_string()));
     assert_eq!(fresh.music_level, 3);
     fresh.load(|_| None);
@@ -4953,7 +4962,7 @@ fn one_tap_still_starts() {
 
 #[test]
 fn cadet_has_its_own_best() {
-    let mut game = Game::new(false, 1, 0);
+    let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| (key == STORAGE_KEY).then(|| "5000".to_string()));
     key(&mut game, Key::Left);
     assert!(game.cadet);
@@ -4974,7 +4983,7 @@ fn cadet_has_its_own_best() {
     let lines: Vec<String> = game.summary_page(0).into_iter().map(|l| l.0).collect();
     assert!(lines.contains(&"CADET BEST 7000".to_string()) || game.new_best);
     // Loaded back: each mode keeps its own best, and CADET stays picked.
-    let mut back = Game::new(false, 1, 0);
+    let mut back = veteran(Game::new(false, 1, 0));
     let mut all = saves.clone();
     all.push((STORAGE_KEY.to_string(), "5000".to_string()));
     back.load(|key| all.iter().find(|(k, _)| k == key).map(|(_, t)| t.clone()));

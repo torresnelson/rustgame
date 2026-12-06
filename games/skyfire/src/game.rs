@@ -72,6 +72,10 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
+/// A new pilot's NORMAL runs launch their first ship shielded until one
+/// of them reaches this sector (`Progress::normal`). (Probed, the
+/// lapsing pilot, 100 seeds: runs ending in sector 1 51 -> 25.)
+pub const LAUNCH_SHIELD_SECTOR: u32 = 3;
 /// The game over tip after a CADET clear that lost a ship: the next
 /// step before NORMAL (which only a clear with no ship lost offers).
 pub const CADET_NEXT_TIP: &str = "NEXT: NO SHIP LOST";
@@ -1189,7 +1193,17 @@ impl Game {
 
     /// The furthest sector reached over all runs moves on with this one.
     fn reach(&mut self) {
-        self.progress.sector = self.progress.sector.max(self.field.run_sector());
+        let sector = self.field.run_sector();
+        self.progress.sector = self.progress.sector.max(sector);
+        if !self.cadet_run() {
+            self.progress.normal = self.progress.normal.max(sector);
+        }
+    }
+
+    /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
+    /// reached `LAUNCH_SHIELD_SECTOR`) launches its first ship shielded.
+    pub fn launch_shielded(&self) -> bool {
+        !self.cadet && self.progress.normal < LAUNCH_SHIELD_SECTOR
     }
 
     /// A first-time hint (bit `which`), in the first runs only, after the
@@ -1537,6 +1551,9 @@ impl Game {
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
+        if self.launch_shielded() {
+            self.field.launch_shield();
+        }
         self.run_medals = 0;
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
