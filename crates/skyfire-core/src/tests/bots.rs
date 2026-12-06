@@ -1,6 +1,7 @@
 //! Bots that play whole runs, for the balance probes and the tests that
 //! need a player: `Greedy` hunts (sits under the lowest enemy, high up),
-//! `Safe` hugs the bottom centre, `Random` holds a random way for a
+//! `Safe` hugs the bottom centre, `Aiming` lines up the toughest enemy,
+//! `Random` holds a random way for a
 //! while. All fire all the time, take the left route card and the first
 //! pod they can afford; `Greedy` and `Safe` look a short horizon ahead
 //! (about a human's reaction), drop a bomb when no way is clear and fire
@@ -17,6 +18,24 @@ pub enum Bot {
     Greedy,
     Safe,
     Random,
+    /// The greedy bot that lines up the toughest enemy above it (most
+    /// hit points, then the lowest) instead of the lowest: a pilot who
+    /// aims (round eight's correction for the RAY).
+    Aiming,
+}
+
+/// The gun family `SKYFIRE_PROBE_FAMILY` (`fan`, `ray` or `hound`)
+/// forces on every bot run, for the probes: every gun pod carries it,
+/// so the run holds it from its first pod (the ship starts with the
+/// FAN, as in play; a HOUND from the first step is much stronger). `None`
+/// (the run's own pods) when unset.
+pub fn probe_family() -> Option<Family> {
+    match std::env::var("SKYFIRE_PROBE_FAMILY").as_deref() {
+        Ok("fan") => Some(Family::Fan),
+        Ok("ray") => Some(Family::Ray),
+        Ok("hound") => Some(Family::Hound),
+        _ => None,
+    }
 }
 
 /// The greedy and safe bots look this many steps ahead (about a
@@ -87,6 +106,11 @@ pub struct RunStats {
     /// Per lap (index 0 is lap 1): shields taken from drops in a fight,
     /// from pods and docks, at a sector's start; hits a shield took.
     pub lap_shields: Vec<Shields>,
+    /// The family held as each boss came in, counted by
+    /// [`Family::ALL`]'s order (FAN, RAY, HOUND).
+    pub boss_family: [u32; 3],
+    /// Lap 1 bosses' steps from arrival to fall.
+    pub boss_steps: Vec<u32>,
 }
 
 /// Where a lap's shields came from, and the hits they took.
@@ -207,14 +231,20 @@ pub fn clear_by(field: &Field, held: Held, horizon: u32) -> u32 {
 
 /// Where the greedy bot wants to be: under the lowest enemy above the
 /// ship (or the boss), high up.
-fn hunt_point(field: &Field) -> (f32, f32) {
+fn hunt_point(field: &Field, aim: bool) -> (f32, f32) {
     let ship = field.ship.pos();
-    let lowest = field
+    let above = field
         .enemies
         .iter()
-        .filter(|e| e.on_screen() && e.y < ship.1)
-        .max_by(|a, b| a.y.total_cmp(&b.y))
-        .map(|e| e.x);
+        .filter(|e| e.on_screen() && e.y < ship.1);
+    let lowest = if aim {
+        // The aiming bot: the toughest, then the lowest.
+        above
+            .max_by(|a, b| a.hp.cmp(&b.hp).then(a.y.total_cmp(&b.y)))
+            .map(|e| e.x)
+    } else {
+        above.max_by(|a, b| a.y.total_cmp(&b.y)).map(|e| e.x)
+    };
     let x = lowest.or(field.boss.map(|b| b.x)).unwrap_or(WIDTH / 2.0);
     (x, HUNT_Y)
 }
@@ -344,7 +374,15 @@ pub fn bot_run_field(
     let mut way = (0, 0);
     let mut planned = keys(way);
     let mut salvage = 0;
+    let forced = probe_family();
     for step in 0..cap {
+        if let Some(family) = forced {
+            for drop in &mut field.drops {
+                if let Pickup::Gun(_) = drop.item {
+                    drop.item = Pickup::Gun(family);
+                }
+            }
+        }
         let sector = run_sector(&field);
         let fight = fighting(&field);
         let held = if matches!(field.leg, Leg::Route(_) | Leg::Salvage | Leg::Dock(_)) {
@@ -356,12 +394,11 @@ pub fn bot_run_field(
                         way = WAYS[rng.usize(..WAYS.len())];
                     }
                 }
-                Bot::Greedy | Bot::Safe => {
+                Bot::Greedy | Bot::Safe | Bot::Aiming => {
                     if step.is_multiple_of(REPLAN) && field.ship.in_play() {
-                        let goal = if bot == Bot::Greedy {
-                            hunt_point(&field)
-                        } else {
-                            HOME
+                        let goal = match bot {
+                            Bot::Safe => HOME,
+                            _ => hunt_point(&field, bot == Bot::Aiming),
                         };
                         let missed = rng.f32() < lapse;
                         let (best, cornered) = steer(&field, goal, missed, steering);
@@ -419,6 +456,8 @@ pub fn bot_run_field(
                 }
                 let (d, shown) = (field.difficulty(), field.shown_danger());
                 stats.shown.push((run_sector(&field), field.lap, d, shown));
+                let held = Family::ALL.iter().position(|&f| f == field.ship.family);
+                stats.boss_family[held.unwrap_or(0)] += 1;
             }
             _ => {}
         }
@@ -479,6 +518,7 @@ pub fn bot_run_field(
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
                 sources.chain += tally.chain_bonus;
+                stats.boss_steps.push(tally.steps);
             }
             if event == Event::Victory {
                 // (The final fell steps before: this step pays the

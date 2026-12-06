@@ -1025,11 +1025,13 @@ fn reactive_plating_on_a_lost_ship_leaves_the_chain_broken() {
     assert_eq!(field.chain.links, 0, "{:?}", field.chain);
 }
 
-/// Steps a ship with a plain gun and the most gear (no item that adds
-/// damage) takes to shoot down the boss of `kind` on lap 6 at the top
-/// danger, flying under it with keys, fire held; `None` if it escapes.
-fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
+/// Steps a ship with a level 0 gun of `family` and the most gear (no
+/// item that adds damage) takes to shoot down the boss of `kind` on lap
+/// 6 at the top danger, flying under it with keys, fire held; `None` if
+/// it escapes.
+fn short_fuse_kill(seed: u64, kind: BossKind, family: Family) -> Option<u32> {
     let mut field = Field::new(seed);
+    field.ship.family = family;
     field.lap = FUSE_LAP + 1;
     field.stage = 6;
     field.script.clear();
@@ -1076,23 +1078,26 @@ fn short_fuse_kill(seed: u64, kind: BossKind) -> Option<u32> {
 }
 
 #[test]
-fn a_geared_plain_gun_downs_a_short_fuse_boss_with_a_fifth_of_the_clock_left() {
+fn every_family_downs_the_short_fuse_boss_with_a_fifth_to_spare() {
     // QA D2: under the short fuse a boss counts at most
     // `FUSE_GEAR_HP_OVER_MAX` tenths of gear, so the toughest (288 hits)
-    // falls to the plain gun (entry and sway included) with at least a
-    // fifth of the 40 s clock to spare: every boss kind, at the top.
-    for kind in BossKind::ALL {
-        for seed in 1..=3 {
-            let steps = short_fuse_kill(seed, kind);
-            let Some(steps) = steps else {
-                panic!("{kind:?} seed {seed} escaped");
-            };
-            assert!(
-                5 * steps <= 4 * FUSE_FLOOR,
-                "{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}"
-            );
-            if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                println!("{kind:?} seed {seed}: {steps} of {FUSE_FLOOR}");
+    // falls to every family's level 0 gun (entry and sway included) with
+    // at least a fifth of the 40 s clock to spare: every boss kind, at
+    // the top (round eight: the HOUND's lone dart does full damage).
+    for family in Family::ALL {
+        for kind in BossKind::ALL {
+            for seed in 1..=3 {
+                let steps = short_fuse_kill(seed, kind, family);
+                let Some(steps) = steps else {
+                    panic!("{family:?} {kind:?} seed {seed} escaped");
+                };
+                assert!(
+                    5 * steps <= 4 * FUSE_FLOOR,
+                    "{family:?} {kind:?} seed {seed}: {steps} of {FUSE_FLOOR}"
+                );
+                if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
+                    println!("{family:?} {kind:?} seed {seed}: {steps} of {FUSE_FLOOR}");
+                }
             }
         }
     }
