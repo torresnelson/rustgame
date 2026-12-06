@@ -84,6 +84,11 @@ pub const MUSIC_VOLUMES: [f32; MUSIC_LEVELS as usize] = [0.0, 0.25, 0.5, 1.0];
 pub const MUSIC_NOTE_STEPS: u64 = 90;
 /// The MUSIC chip in the pause box (width, height): a thumb's target.
 pub const MUSIC_CHIP: (i32, i32) = (120, 40);
+/// The END RUN chip under it, the same size. A first tap (or Q) arms it
+/// (it reads SURE?) for this many steps (2 s); a second within them ends
+/// the run as a game over; any other tap or key disarms it.
+pub const END_CHIP: (i32, i32) = MUSIC_CHIP;
+pub const END_RUN_STEPS: u64 = 120;
 /// A salvage or dock counts down its last this many steps (3 s): a
 /// `countdown` blip each second, the time on the pods' hint, the pods
 /// blinking.
@@ -146,6 +151,8 @@ pub enum Key {
     Full,
     /// The music a step quieter (OFF back to full).
     Music,
+    /// In the pause: arm END RUN, or end the run once armed.
+    End,
     Escape,
     /// The left or right route card (pressed, apart from held moves).
     Left,
@@ -637,6 +644,9 @@ pub struct Game {
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
+    /// The step END RUN was armed on, while the pause waits for the
+    /// second tap.
+    end_armed: Option<u64>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -700,6 +710,7 @@ impl Game {
             cadet: false,
             short_runs: 0,
             chip_tap: None,
+            end_armed: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -1357,11 +1368,33 @@ impl Game {
     pub fn music_chip(area: Rect) -> Rect {
         let pause = Self::pause_rect(area);
         let (w, h) = MUSIC_CHIP;
+        let y = pause.y + draw::PAUSE_LINES;
+        Rect::new(pause.x + (pause.w - w) / 2, y, w, h)
+    }
+
+    /// END RUN is armed: a second tap (or Q) within `END_RUN_STEPS`
+    /// ends the run.
+    pub fn end_armed(&self) -> bool {
+        self.end_armed
+            .is_some_and(|at| self.steps < at + END_RUN_STEPS)
+    }
+
+    /// The END RUN chip in the pause box on the field `area`, at its foot.
+    pub fn end_chip(area: Rect) -> Rect {
+        let pause = Self::pause_rect(area);
+        let (w, h) = END_CHIP;
         Rect::new(pause.x + (pause.w - w) / 2, pause.y + pause.h - h - 8, w, h)
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        // END RUN waits for its second tap or Q; any other press or key
+        // disarms it.
+        let armed = self.end_armed();
+        if matches!(event, Event::Key(_) | Event::Press { .. }) {
+            self.end_armed = None;
+        }
         match event {
+            Event::Key(Key::End) => return self.end_tap(armed),
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
@@ -1390,6 +1423,9 @@ impl Game {
                 if paused && full_hit(Self::music_chip(layout.field_rect()), pos) {
                     self.step_music();
                     return self.outcome();
+                }
+                if paused && full_hit(Self::end_chip(layout.field_rect()), pos) {
+                    return self.end_tap(armed);
                 }
                 if self.heat_offered() && full_hit(self.heat_target_at(layout), pos) {
                     // The left half steps back, the right half on.
@@ -1508,6 +1544,29 @@ impl Game {
             self.phase = Phase::Playing;
             self.sounds.push("resume");
         }
+    }
+
+    /// Q or the END RUN chip in the pause: arm it, or end the run if it
+    /// was `armed`. Anywhere else it does nothing.
+    fn end_tap(&mut self, armed: bool) -> Outcome {
+        match (self.phase, armed) {
+            (Phase::Paused, true) => self.end_run(),
+            (Phase::Paused, false) => {
+                self.end_armed = Some(self.steps);
+                self.outcome()
+            }
+            _ => self.outcome(),
+        }
+    }
+
+    /// END RUN: a game over like a lost last ship (the score, the best
+    /// and splits kept if beaten, the over jingle), but no first-sector
+    /// loss towards the TRY CADET tip, nor a break in their streak.
+    fn end_run(&mut self) -> Outcome {
+        let short_runs = self.short_runs;
+        let outcome = self.finish();
+        self.short_runs = short_runs;
+        outcome
     }
 
     /// Esc on the desktop: keep a new best from the game in progress

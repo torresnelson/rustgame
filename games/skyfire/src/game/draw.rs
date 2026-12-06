@@ -231,8 +231,17 @@ pub(super) const STRIP_ITEMS: usize = 6;
 /// SOUND OFF label, the item strip shifted after them).
 pub(super) const RATION_X: i32 = 59;
 pub(super) const RATION_PITCH: i32 = 4;
-/// The pause screen lists at most this many items, this far apart.
-const BUILD_ROWS: usize = 8;
+/// The pause box's PAUSED and NEXT SHIP lines take this much of its top,
+/// above the MUSIC chip; TAP TO GO ON stands in this gap between the
+/// chips, which keeps END RUN below the field's middle (a tap there to
+/// go on never arms it).
+pub(crate) const PAUSE_LINES: i32 = 58;
+pub(crate) const PAUSE_GAP: i32 = 54;
+/// The pause screen lists at most this many items, this far apart: as
+/// many as fit on the field under the pause box (the CARGO box beside a
+/// sideways field, and the row at an upright field's foot, show the
+/// rest).
+pub(crate) const BUILD_ROWS: usize = 4;
 const BUILD_PITCH: i32 = 18;
 /// Banners show this far down the field, or higher while the route cards
 /// are up.
@@ -1582,8 +1591,9 @@ impl Game {
         }
     }
 
-    /// The pause box: PAUSED, how to go on, when the next ship comes and
-    /// the MUSIC chip; the items held under it.
+    /// The pause box: PAUSED, how to go on, when the next ship comes, the
+    /// MUSIC chip and the END RUN chip (SURE? in red once armed); the
+    /// items held under it.
     fn draw_paused(&self, canvas: &mut Canvas, area: Rect) {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
@@ -1593,36 +1603,45 @@ impl Game {
         } else {
             "PAUSED"
         };
-        for (i, (text, color)) in [(paused, GOLD), ("TAP TO GO ON", WHITE)]
-            .into_iter()
-            .enumerate()
-        {
-            centered(
-                canvas,
-                text,
-                (middle, rect.y + 20 + i as i32 * 24),
-                color,
-                2,
-            );
-        }
+        centered(canvas, paused, (middle, rect.y + 20), GOLD, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
-        centered(canvas, &next, (middle, rect.y + 66), master::SKY, size);
-        let chip = Self::music_chip(area);
-        draw_box(canvas, chip, None);
+        centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
+        let music = Self::music_chip(area);
+        draw_box(canvas, music, None);
         let (text, color) = match self.music_level {
             0 => ("MUSIC OFF".to_string(), DIM),
             level => (format!("MUSIC {level}"), WHITE),
         };
-        centered(canvas, &text, center(chip), color, 2);
+        centered(canvas, &text, center(music), color, 2);
+        // How to go on, between the chips: on the field's middle, where
+        // a tap to go on most likely lands.
+        let chip = Self::end_chip(area);
+        let y = (music.y + music.h + chip.y) / 2;
+        centered(canvas, "TAP TO GO ON", (middle, y), WHITE, 2);
+        draw_box(canvas, chip, None);
+        let (text, color) = if self.end_armed() {
+            ("SURE?", master::RED)
+        } else {
+            ("END RUN", WHITE)
+        };
+        centered(canvas, text, center(chip), color, 2);
         self.draw_build(canvas, area);
     }
 
-    /// The pause box on the field `area`: its lines and the MUSIC chip,
-    /// above the CARGO list.
+    /// The pause box on the field `area`: its lines, the MUSIC chip, TAP
+    /// TO GO ON and the END RUN chip, above the CARGO list.
     pub(crate) fn pause_rect(area: Rect) -> Rect {
-        let height = 80 + MUSIC_CHIP.1 + 8;
+        let height = PAUSE_LINES + MUSIC_CHIP.1 + PAUSE_GAP + END_CHIP.1 + 8;
         Rect::new(area.x + 16, area.y + 12, area.w - 32, height)
+    }
+
+    /// The pause screen's CARGO list of `rows` items, under the pause
+    /// box on the field `area`.
+    pub(crate) fn build_rect(area: Rect, rows: usize) -> Rect {
+        let pause = Self::pause_rect(area);
+        let height = 18 + rows as i32 * BUILD_PITCH;
+        Rect::new(pause.x, pause.y + pause.h + 10, pause.w, height)
     }
 
     /// When the next ship comes: `NEXT SHIP 560000`.
@@ -1894,9 +1913,7 @@ impl Game {
         if items.is_empty() {
             return;
         }
-        let rows = items.len().min(BUILD_ROWS);
-        let height = 18 + rows as i32 * BUILD_PITCH;
-        let rect = Rect::new(area.x + 16, area.y + 150, area.w - 32, height);
+        let rect = Self::build_rect(area, items.len().min(BUILD_ROWS));
         draw_box(canvas, rect, Some("CARGO"));
         for (i, &item) in items.iter().take(BUILD_ROWS).enumerate() {
             let y = rect.y + 10 + i as i32 * BUILD_PITCH;
