@@ -278,10 +278,73 @@ fn a_tap_in_the_moat_nudges() {
     }
 }
 
+// The pause's CARGO list, newest first (R11).
+
+/// A game in play holding `count` items, paused.
+fn paused_holding(count: usize) -> Game {
+    let mut game = playing();
+    for item in Item::ALL {
+        if game.field.items.len() == count {
+            break;
+        }
+        game.field.take_item(item);
+    }
+    assert_eq!(game.field.items.len(), count);
+    key(&mut game, Key::Pause);
+    assert_eq!(game.phase, Phase::Paused);
+    game
+}
+
+#[test]
+fn the_pause_lists_the_newest_items() {
+    for (layout, rows) in [(landscape(), 4), (portrait(), 3)] {
+        assert_eq!(draw::build_rows(&layout), rows);
+        let game = paused_holding(7);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let names: Vec<&str> = game.field.items.iter().map(|i| i.info().name).collect();
+        let said: Vec<&str> = log
+            .said
+            .iter()
+            .map(|l| l.text.as_str())
+            .filter(|t| names.contains(t))
+            .collect();
+        let newest: Vec<&str> = names.iter().rev().take(rows).copied().collect();
+        assert_eq!(said, newest, "{rows} rows");
+        assert_eq!(game.cargo_title(rows), format!("CARGO {rows} OF 7"));
+        // All named: just CARGO.
+        assert_eq!(paused_holding(rows).cargo_title(rows), "CARGO");
+        assert_eq!(paused_holding(1).cargo_title(rows), "CARGO");
+    }
+}
+
+#[test]
+fn the_pause_list_clears_the_icon_row() {
+    let layout = portrait();
+    let area = layout.field_rect();
+    assert!(layout.cargo.is_none(), "upright: the icon row shows");
+    let cargo = Game::build_rect(area, draw::build_rows(&layout));
+    let gap = draw::item_strip_y(area) - (cargo.y + cargo.h);
+    assert!(gap >= 12, "{gap} px above the icon row");
+    // Drawn with 7 items, the icon row's pixels are those of play.
+    let mut game = paused_holding(7);
+    let paused = frame(&game, &layout);
+    key(&mut game, Key::Pause);
+    let play = frame(&game, &layout);
+    let row = Rect::new(area.x, draw::item_strip_y(area), area.w, 12);
+    for y in row.y..row.y + row.h {
+        for x in row.x + 90..row.x + row.w - 60 {
+            assert_eq!(paused.get(x, y), play.get(x, y), "({x}, {y})");
+        }
+    }
+}
+
 /// Round seven's screens for `screenshots` (`shot` draws a game):
 /// `SHIELD GONE` over a ship at y 160 with a pellet beside it, in CADET
-/// and NORMAL; a nudge on the title and on game over.
+/// and NORMAL; a nudge on the title and on game over; the pause with
+/// seven items.
 pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
+    shot(&paused_holding(7), "paused-seven-items");
     for (over, screen) in [(false, "nudge-ready"), (true, "nudge-over")] {
         let mut game = chip_up(over);
         // On the blink's dark third, so the steady gold shows.

@@ -250,7 +250,7 @@ fn the_pause_box_fits_both_layouts() {
             assert!(!contains(end, (x, y + dy)) && !contains(music, (x, y + dy)));
         }
         // The CARGO list at its longest stays on the field, under the box.
-        let cargo = Game::build_rect(area, draw::BUILD_ROWS);
+        let cargo = Game::build_rect(area, draw::build_rows(&layout));
         assert!(inside_rect(area, cargo), "{cargo:?}");
         assert!(cargo.y >= pause.y + pause.h, "{cargo:?} {pause:?}");
         // Drawn with every item held, the box's lines stay inside it.
