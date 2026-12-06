@@ -1,7 +1,14 @@
 # Skyfire round eight: three gun families, a narrow gun, plated heavies
 
-**Status (2026-12-06):** planned, not built. The four rule choices are
-the user's (below). The open decisions are in section 5.
+**Status (2026-12-06):** built (parts A, B, M and D) on
+`skyfire-round8-game`, with the user's decisions of section 5 (CADET
+C2, `PLATE_FROM` 3, new keys for the bests). Two changes from this
+plan, both from part A's probes: `HOUND_LONE_HOMING` 0.01 for the level
+0 dart, and the FAN pod's dark colour is `UMBER`, not `BROWN`. The
+numbers as built are in section 9. One open point goes back to the
+user: the HOUND's safe-bot score edge is 1.51 x the FAN's, over the
+1.36 assumed when decision 6 was accepted. Parts F and T are still to
+come.
 
 The user asked to make Skyfire harder, narrow the spread and keep it at
 power level 1, and add new kinds of bullets or cannons. The options
@@ -667,3 +674,53 @@ logs `items_m1.log` to `items_m3.log` and `items_today.log`).
 - **A charge shot, rear guns, mounts**: package C, not chosen.
 - **Plated bosses**: not asked for. The boss clock arithmetic (F5)
   assumes they are not plated.
+
+## 9. As built
+
+Part A re-ran the probes on the real code (200 seeds, NORMAL unless
+named, plating from sector 3, `GEAR_FREE` 1, CADET C2; logs in the
+session scratchpad's `probe-final/`).
+
+| # | Measure | Today | Planned (section 7, `PLATE_FROM` 3) | Built |
+|---|---|---|---|---|
+| G1 | Greedy lap 1 wins | 77 | 34 | 47 |
+| G2 | Safe lap 1 wins; median score | 98; 161 400 | 57 | 52; 83 400 |
+| G3 | Median lap 1 boss time, greedy (slowest tenth) | 5.3 s (10.0) | 7.8 s (13.7) | 7.8 s (13.6) |
+| G4 | Greedy kills a fight minute, lap 1 | 89.6 | 76.6 | 80.6 |
+| G5 | Lapsing: runs ending in sector 1; median run | 98; 62 s | 98 | 100; 58.5 s |
+| G6 | Rookie 0.6: clears; sector 1 ends; reach sector 3; median run | 33; 16; 108; 127 s | 4 clears; 86 reach sector 3 | 2; 16; 86; 103 s |
+| G7 | Rookie 0.4: clears; median run | 76; 201 s | 19 | 24; 144 s |
+| G8 | CADET greedy and lapsing clears | 175; 102 | 174; 77 (C2) | 173; 65 |
+| G9 | Careers 0.6: CADET gate at 1 loss (median runs); NORMAL runs as a new pilot | 27 of 30 (3); 2 | | 21 of 30 (6); 3 |
+
+Families held from their first pod (FAN = 1.00):
+
+| # | Measure | FAN | RAY | HOUND |
+|---|---|---|---|---|
+| F1 | Greedy wins | 45 | 46 (1.02) | 42 (0.93) |
+| F2 | Safe wins | 53 | 46 (0.87) | 61 (1.15) |
+| F3 | Aiming bot wins | 48 | 45 (0.94) | 53 (1.10) |
+| F4 | Safe median score | 79 400 | 76 750 (0.97) | 120 200 (**1.51**) |
+| | Safe kills a fight minute | 42.7 | 40.0 | 58.4 |
+
+- Every family's wins are in the 0.75 to 1.25 band (F1 to F3).
+- F4 is over its 1.25 limit, and over the 1.36 decision 6 accepted:
+  the HOUND is the easy score for a pilot who hangs back. It goes back
+  to the user (decision 6's options stand: accept, no QUICK for HOUND
+  kills, or `HOUND_HOMING` 0.05), with human check 3.
+- `HOUND_LONE_HOMING` 0.01 (new): with the level 0 dart homing at 0.06
+  the HOUND won 45, 81 and 62 (safe 1.53, aiming 1.29, out of the
+  band), and its short-fuse kill took 1 924 of 2 400 steps (over F5's
+  1 920); at 0.01 it wins 42, 61 and 53, and its worst short-fuse kill
+  is 1 852 steps.
+- Careers, lapse 0.6: CADET gate with no ship lost 5 of 30 (median 9
+  runs); NORMAL reaches sector 3 within 8 runs in 29 of 30; sector 1
+  ends in the first 3 runs 24 of 90. Lapse 0.4: CADET gate 30 of 30
+  (median 2), new pilot for a median of 1 run.
+- The music: the harsher rules make a bot with its ships topped up
+  lose many more of them in lap 1 (2.2 to 5.7 tempo changes a minute of
+  waves for seeds 2 to 20, each lost ship a fall and a rise back); the
+  rule of at most 4 a minute now holds for the changes no lost ship
+  brought, and for every change when ships are not topped up (0.1 to
+  1.6).
+
