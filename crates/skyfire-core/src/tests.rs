@@ -4681,6 +4681,61 @@ fn above_the_quick_line_the_gauge_drains_as_before() {
     }
 }
 
+/// [`chained`] in CADET, in a lull: the sector has met its first enemy
+/// and none is on screen.
+fn cadet_chained(links: u32) -> Field {
+    let mut field = chained(links);
+    field.set_pace(Pace::Cadet);
+    field.script.clear();
+    engage(&mut field);
+    field
+}
+
+#[test]
+fn cadet_holds_the_chain_between_waves_up_high() {
+    let (n, d) = CADET_LULL_DRAIN;
+    assert_eq!((n, d), (1, 5), "five steps cost one gauge step");
+    // On the QUICK line and above it, a lull costs `n` steps in `d`.
+    for y in [QUICK_LINE, PLAYER_TOP] {
+        let mut field = cadet_chained(5);
+        field.ship.y = y;
+        assert!(field.gauge_holding(), "y {y}");
+        assert!(!field.gauge_burning(), "y {y}");
+        hold(&mut field, d);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - n, "y {y}");
+        hold(&mut field, 9 * d);
+        assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * n, "y {y}");
+        assert!(field.gauge_holding(), "y {y}");
+    }
+    // Below it the gauge burns as at full pace.
+    let mut field = cadet_chained(5);
+    field.ship.y = QUICK_LINE + 1.0;
+    assert!(!field.gauge_holding() && field.gauge_burning());
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10 * CHAIN_LOW_DRAIN);
+    // With an enemy on screen, one a step.
+    let mut field = cadet_chained(5);
+    field.enemies.push(aged(parked(Kind::Turret, 60.0, 40.0)));
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10);
+    assert!(!field.gauge_holding());
+    // The same lull at full pace: one a step.
+    let mut field = chained(5);
+    engage(&mut field);
+    assert!(!field.gauge_holding());
+    hold(&mut field, 10);
+    assert_eq!(field.chain.gauge, CHAIN_STEPS - 10);
+    // No chain, nothing held; nor before the sector's first enemy.
+    assert!(!cadet_chained(0).gauge_holding());
+    let mut field = chained(5);
+    field.set_pace(Pace::Cadet);
+    assert!(!field.gauge_holding());
+    // A held gauge still empties, and drops a tier as ever.
+    let mut field = cadet_chained(CHAIN_TIERS[0] + 2);
+    hold(&mut field, CHAIN_STEPS * d / n);
+    assert_eq!(field.chain.links, 0);
+}
+
 #[test]
 fn the_gauge_never_drains_in_the_warning_salvage_route_or_dock() {
     for leg in [
@@ -6678,6 +6733,38 @@ fn cadet_rescues_a_lapsing_pilot() {
     let (full, cadet) = (lapsing(Pace::Full), lapsing(Pace::Cadet));
     assert!(cadet.in_sector_1 <= 2, "{cadet:?}");
     assert!(cadet.run >= 2 * full.run, "{full:?} -> {cadet:?}");
+}
+
+#[test]
+fn cadet_teaches_the_chain() {
+    // Round six's S1, S2, S4: with the gauge held in CADET's lulls up
+    // high, the greedy bot keeps its chain about as NORMAL does (x2 share
+    // 0.64 against NORMAL's 0.59; was 0.18) and reaches CHAIN 25 in 17
+    // of 20 runs (was 2); the safe bot, hanging back below the QUICK
+    // line, still burns its chain (0.14).
+    let runs = |bot| -> Vec<bots::RunStats> {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (1..=20)
+                .map(|seed| {
+                    scope.spawn(move || {
+                        bots::bot_run_paced(seed, bot, u32::MAX, bots::RUN_CAP, Pace::Cadet)
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let x2 = |runs: &[bots::RunStats]| {
+        let total = |f: fn(&bots::Kills) -> u32| runs.iter().map(|r| f(&r.lap1)).sum::<u32>();
+        total(|k| k.points_x2) as f32 / total(|k| k.points).max(1) as f32
+    };
+    let greedy = runs(bots::Bot::Greedy);
+    let share = x2(&greedy);
+    assert!((0.50..=0.75).contains(&share), "greedy x2 share {share:.2}");
+    let long = greedy.iter().filter(|r| r.lap1.best_chain >= 25).count();
+    assert!(long >= 8, "CHAIN 25 in {long} of 20");
+    let safe = x2(&runs(bots::Bot::Safe));
+    assert!(safe <= 0.20, "safe x2 share {safe:.2}");
 }
 
 /// The balance metrics of `plans/claude/skyfire-round2.md` over seeds
