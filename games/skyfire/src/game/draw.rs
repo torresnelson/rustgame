@@ -1059,8 +1059,9 @@ impl Game {
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
         // Under everything that flies, so it never hides the ship or a
-        // bullet.
+        // bullet: SHIELD GONE and the banner's plate and words.
         self.draw_shield_gone(canvas, area);
+        self.draw_live_banner(canvas, still.field_rect());
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1799,21 +1800,28 @@ impl Game {
             Phase::Ready => self.draw_title(canvas, layout),
             Phase::Paused => self.draw_paused(canvas, layout),
             Phase::Over => self.draw_summary(canvas, area),
-            Phase::Playing => {
-                let banner = self
-                    .banner
-                    .as_ref()
-                    .filter(|(_, until)| self.steps < *until);
-                if let Some((text, until)) = banner {
-                    let age = self.steps + BANNER_STEPS - until;
-                    let y = match self.field.leg {
-                        Leg::Route(_) => ROUTE_BANNER_Y,
-                        _ => BANNER_Y,
-                    };
-                    self.draw_banner(canvas, area, (text, area.y + y), age);
-                }
-                self.draw_tally(canvas, area);
-            }
+            Phase::Playing => self.draw_tally(canvas, area),
+        }
+    }
+
+    /// The banner up now, in play: drawn on the field under everything
+    /// that flies (enemies, bullets, the ship and its callouts cross
+    /// it), so it never hides a threat. It holds still through a shake.
+    fn draw_live_banner(&self, canvas: &mut Canvas, area: Rect) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        let banner = self
+            .banner
+            .as_ref()
+            .filter(|(_, until)| self.steps < *until);
+        if let Some((text, until)) = banner {
+            let age = self.steps + BANNER_STEPS - until;
+            let y = match self.field.leg {
+                Leg::Route(_) => ROUTE_BANNER_Y,
+                _ => BANNER_Y,
+            };
+            self.draw_banner(canvas, area, (text, area.y + y), age);
         }
     }
 

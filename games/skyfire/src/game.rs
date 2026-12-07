@@ -1378,16 +1378,8 @@ impl Game {
         let first = !self.new_best;
         self.new_best = true;
         if first && self.old_best > 0 {
-            // After a banner this step brought (SECTOR CLEAR, VICTORY).
-            let fresh = self
-                .banner
-                .as_ref()
-                .is_some_and(|b| b.1 == self.steps + BANNER_STEPS);
-            if fresh {
-                self.next_banners.push("NEW BEST".to_string());
-            } else {
-                self.show("NEW BEST".to_string());
-            }
+            // After the banner up now (SECTOR CLEAR, VICTORY).
+            self.show("NEW BEST".to_string());
             // A clear, a victory or the game over waiting says more.
             if self.jingles.is_empty() {
                 self.jingles.push(JINGLE_BEST);
@@ -1545,8 +1537,15 @@ impl Game {
             .flatten()
     }
 
+    /// Put `text` on the banner, or behind the banner up now: a live
+    /// banner is never cut short, so a medal or an extra ship is always
+    /// read for its full `BANNER_STEPS`.
     fn show(&mut self, text: String) {
-        self.banner = Some((text, self.steps + BANNER_STEPS));
+        if self.banner.as_ref().is_some_and(|b| self.steps < b.1) {
+            self.next_banners.push(text);
+        } else {
+            self.banner = Some((text, self.steps + BANNER_STEPS));
+        }
     }
 
     /// M or the sound button: sound off, or back on with a chime.
