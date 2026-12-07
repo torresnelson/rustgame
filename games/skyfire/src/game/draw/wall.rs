@@ -744,16 +744,32 @@ impl Game {
             area,
         );
         ship.draw_keyed_as(canvas, at, &palette::SHIP, look, master::BLACK, area);
-        let flame = ((self.steps / 8) % 2) as usize;
-        Sprite::new(&FLAME[flame]).draw_as(canvas, (at.0, at.1 + 32), &palette::FLAME, look, area);
-        // LAUNCH, gold after a stray tap.
+        // On a heat not yet open the fighter is cold: no flame.
+        if !self.hub.locked {
+            let flame = ((self.steps / 8) % 2) as usize;
+            Sprite::new(&FLAME[flame]).draw_as(
+                canvas,
+                (at.0, at.1 + 32),
+                &palette::FLAME,
+                look,
+                area,
+            );
+        }
+        // LAUNCH, gold after a stray tap; shut (a grey edge, a dim
+        // word) on a heat not yet open.
         let plate_rect = wall.launch;
         draw_box(canvas, plate_rect, None);
         let nudged = self.nudged() && !self.hub.locked;
         if nudged {
             canvas.outline(plate_rect, GOLD, 1);
+        } else if self.hub.locked {
+            canvas.outline(plate_rect, master::GREY, 1);
         }
-        let ink = if nudged { GOLD } else { WHITE };
+        let ink = match (nudged, self.hub.locked) {
+            (true, _) => GOLD,
+            (false, true) => DIM,
+            (false, false) => WHITE,
+        };
         centered(canvas, "LAUNCH", center(plate_rect), ink, 3);
         if self.hub.focus == Focus::Launch {
             focus_ring(canvas, plate_rect);
