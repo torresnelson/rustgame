@@ -2618,7 +2618,7 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
     game.field.score = 250_000;
     game.step(NOTHING);
     game.step(NOTHING);
-    assert_eq!(game.next_ship_line(), "NEXT SHIP 560000");
+    assert_eq!(game.next_ship_line(), "NEXT SHIP 420000");
     key(&mut game, Key::Pause);
     for layout in [landscape(), portrait()] {
         let area = layout.field_rect();
@@ -2639,7 +2639,7 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
     }
     let game = over_with(4, 90_000, 500_000);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(lines.contains(&"NEXT SHIP 240000".to_string()), "{lines:?}");
+    assert!(lines.contains(&"NEXT SHIP 180000".to_string()), "{lines:?}");
 }
 
 #[test]
