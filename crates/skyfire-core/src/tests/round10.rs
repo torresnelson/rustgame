@@ -51,3 +51,51 @@ fn a_hound_dart_fired_at_the_line_seeks_25_steps() {
         }
     }
 }
+
+/// The first shot of `family` at level 0, fired from the `QUICK_LINE`.
+fn shot_of(family: Family) -> Shot {
+    let mut field = empty();
+    field.ship.family = family;
+    field.ship.y = QUICK_LINE;
+    field.step(FIRE);
+    *field.shots.iter().find(|s| s.from == Some(family)).unwrap()
+}
+
+/// Shoot down a young gunship, made `quirk`, with `shot`, the ship's
+/// centre at `y`: whether the kill was quick, and the score it paid.
+fn kill(shot: &Shot, y: f32, quirk: fn(&mut Enemy)) -> (bool, u32) {
+    let mut field = empty();
+    field.ship.y = y;
+    let mut young = parked(Kind::Gunship, 60.0, 40.0);
+    young.age = QUICK_AGE - 1;
+    quirk(&mut young);
+    field.enemies.push(young);
+    assert!(field.damage_by(0, u32::MAX, 0, Some(shot)));
+    (field.pops.last().unwrap().quick, field.score)
+}
+
+#[test]
+fn a_hound_kill_at_the_quick_line_is_quick() {
+    let quick = (true, QUICK_MUL * Kind::Gunship.points());
+    for family in Family::ALL {
+        let shot = shot_of(family);
+        assert_eq!(kill(&shot, QUICK_LINE, |_| {}), quick, "{family:?}");
+    }
+    // A dart whose seek ran out as well: the rule is every gun's.
+    let mut spent = shot_of(Family::Hound);
+    spent.seek = 0;
+    assert_eq!(kill(&spent, QUICK_LINE, |_| {}), quick);
+    // A follower and a minion are never quick, whatever the gun.
+    let dart = shot_of(Family::Hound);
+    assert!(!kill(&dart, QUICK_LINE, |e| e.follower = true).0);
+    assert!(!kill(&dart, QUICK_LINE, |e| e.minion = true).0);
+}
+
+#[test]
+fn a_hound_kill_below_the_line_is_not_quick() {
+    let plain = (false, Kind::Gunship.points());
+    for family in Family::ALL {
+        let shot = shot_of(family);
+        assert_eq!(kill(&shot, QUICK_LINE + 1.0, |_| {}), plain, "{family:?}");
+    }
+}

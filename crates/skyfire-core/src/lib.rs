@@ -8,7 +8,8 @@
 //! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
 //! fixed letter, and one of another family swaps the gun; a lost ship
 //! drops a level at full pace (CADET's keep it). A HOUND dart seeks
-//! small fliers first, and only for [`HOUND_SEEK_STEPS`]. From sector
+//! small fliers first, and only for [`HOUND_SEEK_STEPS`] when fired from
+//! the [`QUICK_LINE`] or above, [`HOUND_SEEK_LOW`] from below. From sector
 //! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
 //! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
@@ -30,7 +31,7 @@
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
-//! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
+//! x2, x3 and x5; quick kills score triple, whatever the gun. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time and the
 //! ship's gear past its free power ([`Field::gear_free`], more of it in
@@ -688,8 +689,9 @@ pub const CHAIN_TALLY_POINTS: u32 = 100;
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
 /// spawn), while the ship flies at or above `QUICK_LINE`, is worth
-/// `QUICK_MUL` times as much, unless a HOUND dart made it (it finds
-/// its own mark). Only a group's leader can be quick (not the ones
+/// `QUICK_MUL` times as much, whatever gun made it (round ten: a HOUND
+/// dart's too, as flying high pays every gun). Only a group's leader
+/// can be quick (not the ones
 /// that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
 /// in a column's path. Three times (was two): the timid pilot earns no
@@ -3783,10 +3785,9 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        // A HOUND dart finds its own mark, so its kills are never quick:
-        // quick pay is for meeting a wave by aim.
-        let homed = by.is_some_and(|s| s.family() == Some(Family::Hound));
-        let quick = self.quick(&enemy) && !homed;
+        // Every gun's kills can be quick, a HOUND dart's too (round ten:
+        // its low seek, `HOUND_SEEK_LOW`, keeps the low pilot's edge off).
+        let quick = self.quick(&enemy);
         let points = if enemy.worthless {
             0
         } else {
