@@ -326,6 +326,8 @@ D or decision 2 is D, the other part ships alone.
 
 ## 5. Open decisions for the user
 
+**Taken (2026-12-07, the user):** decision 1 A (a dart fired below the QUICK line seeks 22 steps, from the line 25; HOUND kills can be QUICK again), decision 2 A (act two's first fight in lap 1 at NORMAL counts 1 level less danger), decision 3 A (no newcomer aid; human check).
+
 Three decisions. Everything else in section 2 is craft and follows the
 plan unless the user says otherwise.
 
