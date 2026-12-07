@@ -405,13 +405,15 @@ fn every_banner_text() -> Vec<String> {
     texts.extend([Family::Fan, Family::Ray, Family::Hound].map(|f| flavour(f).to_string()));
     let mut game = playing();
     for lap in 1..=12 {
-        texts.extend(lap_banners(lap).iter().map(|t| t.to_string()));
+        // Of a lap's news only scarce shields is a banner of its own
+        // (round eleven, D2 A); the twists are second lines.
+        let own = lap_banners(lap).iter().filter(|&&t| t == SHIELD_NEWS);
+        texts.extend(own.map(|t| t.to_string()));
         for stage in 1..=RUN_STAGES {
             (game.field.lap, game.field.stage) = (lap, stage);
             texts.push(game.sector_name());
         }
     }
-    texts.extend(LAP_NEWS.map(str::to_string));
     let items = Item::ALL.into_iter().chain(Item::SERVICES);
     texts.extend(items.map(|i| i.info().name.to_string()));
     texts.extend(MEDALS.iter().map(|m| format!("MEDAL: {}", m.name)));
@@ -426,6 +428,20 @@ fn every_message_has_a_rank() {
         assert!(game.plan(&text).is_some(), "{text} has no row");
         // Big on one line of the field.
         assert!(pixelfont::text_size(&text, 2).0 <= FIELD_W as i32, "{text}");
+    }
+    // The lap's twists ride on a title or a WARNING (round eleven, F6):
+    // no row of their own, so a stray ask fails `show`'s assert; each
+    // fits the field as a second line.
+    for twist in WAVE_TWISTS.into_iter().chain(BOSS_TWISTS) {
+        assert!(game.plan(twist).is_none(), "{twist} has a row");
+        assert!(
+            pixelfont::text_size(twist, 2).0 <= FIELD_W as i32,
+            "{twist}"
+        );
+    }
+    for twist in LAP_NEWS {
+        let told = WAVE_TWISTS.contains(&twist) || BOSS_TWISTS.contains(&twist);
+        assert!(told || twist == SHIELD_NEWS, "{twist} is told nowhere");
     }
     // A text the table does not know has none (`show` asserts it).
     for text in ["HELLO", "SECTOR", "LAP 2", "LAP X SECTOR 1", "MEDAL: NONE"] {

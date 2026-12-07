@@ -1863,7 +1863,7 @@ impl Game {
                 1,
             ),
             "EXTRA SHIP" => (Rank::News, Expiry::Never, 1),
-            _ if LAP_NEWS.contains(&text) => (Rank::News, lap, 1),
+            SHIELD_NEWS => (Rank::News, lap, 1),
             _ if item.is_some() => {
                 let held = item.filter(|i| !i.is_service());
                 (Rank::News, held.map_or(Expiry::Never, Expiry::Held), 2)
