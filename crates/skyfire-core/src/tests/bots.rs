@@ -85,6 +85,8 @@ pub struct RunStats {
     pub sector_losses: Vec<u32>,
     /// The ship's power as each run sector started.
     pub sector_power: Vec<u32>,
+    /// Combat steps per run sector flown with the gun at level 0.
+    pub sector_lvl0: Vec<u32>,
     /// The score at each fight sector's end: (run sector, score).
     pub splits: Vec<(u32, u32)>,
     pub extra_lives: u32,
@@ -485,10 +487,12 @@ pub fn bot_run_field(
             stats.sector_hits.resize(index + 1, (0, 0));
             stats.sector_losses.resize(index + 1, 0);
             stats.sector_power.resize(index + 1, field.power());
+            stats.sector_lvl0.resize(index + 1, 0);
         }
         stats.sector_losses[index] += u32::from(lost);
         stats.sector_hits[index].0 += field.hits - hits;
         stats.sector_hits[index].1 += u32::from(fight);
+        stats.sector_lvl0[index] += u32::from(fight && field.ship.level == 0);
         // Ships granted by the score (one a step; not with the stock
         // full, which pays points).
         let gained = event == Event::ExtraLife && field.lives > lives;
