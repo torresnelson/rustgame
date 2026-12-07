@@ -574,7 +574,7 @@ plan's merge.
   sector 1 straight to a later fight, which is now act two's opening;
   they start sector 3 first, as a run would. `FULL_PACE_FIGHTS` did not
   change (its fights never reach act two), so it is not re-recorded.
-- Open: five music tests in `games/skyfire/src/game/tests.rs`
+- Fixed when merged with the banner work: five music tests in `games/skyfire/src/game/tests.rs`
   (`a_rise_is_in_the_cue_at_once`,
   `a_lost_ship_drops_the_tempo_only_after_the_hold`,
   `a_new_loop_starts_on_its_own_step`, `a_pause_holds_a_pending_fall`,
@@ -583,7 +583,7 @@ plan's merge.
   which is now act two's opening, a level lower. The game crate was out
   of this part's scope (the ui-expert works there); the fix is in that
   helper (start `PLATE_FROM` once before the sector, as the two core
-  tests above do), not in the rule.
+  tests above do), not in the rule; `in_waves` now does so.
 - Docs: README (the HOUND's seek, QUICK for every gun, the act two
   ease), `plans/claude/skyfire.md` (round ten section), the core module
   doc and `games/skyfire/src/main.rs`'s module doc. No game-crate code

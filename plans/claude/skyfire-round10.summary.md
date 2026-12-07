@@ -31,10 +31,6 @@ Skyfire round ten: a HOUND for the high pilot, a step into act two
 
 ## Deferred
 
-- Five music tests in `games/skyfire/src/game/tests.rs` fail: their
-  helper `in_waves` (under `surged`) jumps from sector 1 to sector 3,
-  now act two's eased opening; the game crate was out of this part's
-  scope, and the fix belongs in that helper
 - Greedy sector 4 ends 31 % (target at most 30 %) and the rookie 0.6
   bot's 59 % at sector 4 (target under 45 %): not met, as the plan
   said (section 2.2); human checks 3 to 5 judge act two
@@ -44,9 +40,10 @@ Skyfire round ten: a HOUND for the high pilot, a step into act two
 ## Stats
 
 - 5 commits (4 core, 1 docs) on the plan's commits
-- `checks.sh`: fmt, clippy, docs, clippy-wasm32 and build-wasm32
-  pass; test fails on the five game-crate music tests above (1 741
-  passed, 5 failed); `skyfire-core` alone 285 passed, 0 failed
+- The music tests' helper `in_waves` flies act two's eased opening
+  first, as a run would, so its sectors keep their full danger
+- `checks.sh` on the round with the banner work merged: all 6 steps
+  pass, 2 345 tests
 - `probe_careers`: lapse 0.6 graduates CADET at 2 losses 30 of 30
   (median 2 runs), reaches sector 3 within 8 runs 28 of 30
 
