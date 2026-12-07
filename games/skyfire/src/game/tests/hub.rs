@@ -92,6 +92,16 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
     key(&mut locked, Key::Left);
     shot(&locked, "hangar-locked-heat");
     shot(&shut_tapped(), "hangar-shut-tapped");
+    // Round eleven, D4 B: the rail falling away as the run starts.
+    for age in [0u64, 6, 12] {
+        let mut launch = early();
+        key(&mut launch, Key::Fire);
+        for _ in 0..age {
+            launch.field.ship.invulnerable = u32::MAX;
+            launch.step(NOTHING);
+        }
+        shot(&launch, &format!("launch-rail-{age:02}"));
+    }
     // CHART lighting up after a run that reached sector 2.
     for age in [0, 10, 15, 19, 26] {
         let seen = [Station::Medals, Station::Armory, Station::Log]

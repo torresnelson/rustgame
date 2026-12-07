@@ -354,6 +354,20 @@ pub const GAUGE_BURN_STEPS: u64 = 4;
 /// in this calm, pale colour, steady, on the field's foot and in the
 /// CHAIN box: waiting up high keeps the chain.
 pub const GAUGE_HOLD: Rgb = master::MINT;
+/// As a run starts, the launch rail (its deck and hazard edge, as on
+/// the hangar) falls away under the ship's start for this many steps
+/// (0.3 s), falling faster as it goes (age squared over `RAIL_FALL` px,
+/// 24 px by its last step, to the field's foot): the fighter leaves the
+/// rail because the rail leaves. Control is the pilot's from the first
+/// step.
+pub const RAIL_STEPS: u64 = 18;
+pub const RAIL_FALL: u64 = 12;
+/// The rail's deck under the ship's start (field px from its centre:
+/// width, height, top below the ship's centre); its hazard edge under
+/// that, wider.
+pub const RAIL_DECK: (i32, i32, i32) = (48, 4, 12);
+pub const RAIL_EDGE: (i32, i32) = (64, 4);
+
 /// A spite enemy's blinking core is this many px square.
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
@@ -1200,6 +1214,7 @@ impl Game {
         let title = self.phase == Phase::Ready;
         backdrop::draw(canvas, area, flight, planet, self.skies(), title);
         self.draw_station(canvas, layout);
+        self.draw_launch_rail(canvas, layout);
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
         // Under everything that flies, so it never hides the ship or a
@@ -1300,6 +1315,33 @@ impl Game {
         let jolt =
             |salt| (hash(self.steps as i64, 0, salt) * (2 * reach + 1) as f32) as i32 - reach;
         (jolt(11), jolt(12))
+    }
+
+    /// The launch rail falling away under the ship's start, for
+    /// `RAIL_STEPS` after a run launches.
+    fn draw_launch_rail(&self, canvas: &mut Canvas, layout: &Layout) {
+        let Some(at) = self.launched else { return };
+        let age = self.steps.saturating_sub(at);
+        if self.phase != Phase::Playing || age >= RAIL_STEPS {
+            return;
+        }
+        let area = layout.field_rect();
+        let (cx, cy) = layout.to_canvas(skyfire_core::SHIP_START);
+        let (w, h, below) = RAIL_DECK;
+        let top = cy + below + (age * age / RAIL_FALL) as i32;
+        let deck = Rect::new(cx - w / 2, top, w, h);
+        let (ew, eh) = RAIL_EDGE;
+        let edge = Rect::new(cx - ew / 2, top + h + 1, ew, eh);
+        let keyline = Rect::new(edge.x - 1, deck.y - 1, ew + 2, h + eh + 3);
+        fill(canvas, keyline, area, master::BLACK);
+        fill(canvas, deck, area, master::GUNMETAL);
+        fill(
+            canvas,
+            Rect::new(deck.x, deck.y, w, 1),
+            area,
+            master::SILVER,
+        );
+        banner::hazard(canvas, edge, master::BROWN, 0, area);
     }
 
     /// The station scrolling down, tile by tile; the one left behind drops

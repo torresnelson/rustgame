@@ -882,6 +882,9 @@ pub struct Game {
     /// The run sector whose waves last asked the music for a stage
     /// step, and that step: the floor of its boss's tempo.
     stage_asked: Option<(u32, u8)>,
+    /// The step this run launched: the rail falls away under the ship
+    /// for `draw::RAIL_STEPS` (round eleven, D4 B).
+    pub launched: Option<u64>,
 }
 
 impl Game {
@@ -927,6 +930,7 @@ impl Game {
             tally_medals: Vec::new(),
             tempo: None,
             stage_asked: None,
+            launched: None,
             progress: Progress::default(),
             hints: 0,
             boss_twist: None,
@@ -2108,6 +2112,7 @@ impl Game {
         self.stage_asked = None;
         self.saving = true;
         self.phase = Phase::Playing;
+        self.launched = Some(self.steps);
         self.show("SECTOR 1".to_string());
         self.sounds.push("start");
     }

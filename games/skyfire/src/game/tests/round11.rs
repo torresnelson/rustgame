@@ -462,3 +462,61 @@ fn a_shut_bay_tap_says_how_it_opens() {
         assert!(checked >= 3, "{checked}");
     }
 }
+
+// D4 B: the rail falls away under the ship as a run starts.
+
+/// Every pixel of `game` drawn on `layout`.
+fn frame(game: &Game, layout: &Layout) -> Vec<Option<Rgb>> {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    (0..layout.size.1)
+        .flat_map(|y| (0..layout.size.0).map(move |x| (x, y)))
+        .map(|(x, y)| canvas.get(x, y))
+        .collect()
+}
+
+#[test]
+fn the_rail_falls_away_as_a_run_starts() {
+    for layout in [landscape(), portrait()] {
+        let mut game = early();
+        key(&mut game, Key::Fire);
+        assert_eq!(game.phase, Phase::Playing, "the run starts at once");
+        assert_eq!(game.launched, Some(game.steps));
+        let field = layout.field_rect();
+        let outside = |i: usize| {
+            let (x, y) = (i as i32 % layout.size.0, i as i32 / layout.size.0);
+            !contains(field, (x, y))
+        };
+        let mut moved = Vec::new();
+        for age in 0..=draw::RAIL_STEPS {
+            let with = frame(&game, &layout);
+            let launched = game.launched.take();
+            let without = frame(&game, &layout);
+            game.launched = launched;
+            let changed: Vec<usize> = (0..with.len()).filter(|&i| with[i] != without[i]).collect();
+            assert!(
+                changed.iter().all(|&i| !outside(i)),
+                "age {age}: off the field"
+            );
+            if age < draw::RAIL_STEPS {
+                assert!(!changed.is_empty(), "age {age}: the rail shows");
+                moved.push(changed.iter().min().copied());
+            } else {
+                assert!(changed.is_empty(), "gone after {} steps", draw::RAIL_STEPS);
+            }
+            game.field.ship.invulnerable = u32::MAX;
+            game.step(NOTHING);
+        }
+        // It falls: its top goes down the field.
+        assert!(moved.windows(2).all(|w| w[0] <= w[1]), "{moved:?}");
+        // Control from the first step: right moves the ship at once.
+        let mut game = early();
+        key(&mut game, Key::Fire);
+        let x = game.field.ship.x;
+        game.step(Held {
+            right: true,
+            ..NOTHING
+        });
+        assert!(game.field.ship.x > x);
+    }
+}
