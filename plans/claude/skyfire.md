@@ -371,6 +371,26 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - `probe_metrics` prints ships lost a fight in each lap 1 fight sector
   and in act two's first and second fights.
 
+### Round twelve (`plans/claude/skyfire-round12.md`)
+
+- No rule or constant changes (decision 1 A): the rookie shields still
+  end once a NORMAL run reaches sector 3, and round eight's decision 7
+  (no newcomer aid) stands.
+- The newcomer is now measured by the career probe (decision 3 A):
+  `probe_careers` plays 8 full lap 1 runs per pilot on seeds
+  `1000 + 37c + i`, each a rookie run only while the game's rule says
+  so (`SKYFIRE_PROBE_GRADUATE`, sector 3 by default), with a fixed
+  lapse or a learning one (`SKYFIRE_PROBE_LAPSE` to
+  `SKYFIRE_PROBE_LAPSE_TO`, 0.6 to 0.3). It prints per run the pilots
+  still rookie, ends by sector, clears, runs that earned a ship and
+  the median score. The every-run rookie row of `probe_metrics`
+  (`SKYFIRE_PROBE_LAUNCH_SHIELD=1`) is still reported, as the
+  critic's measure.
+- What it shows: half of new pilots lose the shields after run 1, and
+  the learning pilot's median score falls from 43 050 on run 1 to
+  29 900, 25 650 and 21 400 on runs 2 to 4; its failed runs end in
+  sectors 1 and 2 (1 030 of 1 510), not sector 4 (190).
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |

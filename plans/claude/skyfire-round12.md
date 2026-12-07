@@ -1,9 +1,10 @@
 # Skyfire round twelve: the newcomer's real cliff is the pilot's, not the sector's
 
-**Status (2026-12-07):** plan, not built. Every number comes from
+**Status (2026-12-07):** built as decision 1 A and 3 A (part P and part
+D; section 10, "As built"). The numbers of sections 1 to 9 come from
 throwaway probes on a scratch copy of the core at 84ef4ab (master
-99d5dd7 plus the round eleven critique; section 8). Nothing in the repo
-changes until the user picks the decisions of section 6.
+99d5dd7 plus the round eleven critique; section 8); section 10 has the
+real code's.
 
 The game-critic's round eleven critique
 (`reviews/skyfire-critique-round11.md`, branch
@@ -557,3 +558,53 @@ ships. The pilot on its last ship still ends there two times in three.
   40 000 probes moved the practised bots past P1, and the newcomer's
   real runs 2 to 7 score 21 000 to 30 000, too far for any mark inside
   the band.
+
+## 10. As built
+
+Branch `skyfire-round12-core` (to merge into `skyfire-round12`), on
+the plan's commit e88e572. Decision 1 A and 3 A: parts P and D only.
+No game rule or constant changed, and nothing in `games/skyfire`.
+
+- `probe_careers` (`crates/skyfire-core/src/tests.rs`) plays 8 full
+  lap 1 runs per pilot on seeds `1000 + 37c + i` (CADET's gate lines
+  on `2000 + 37c + i`, as before). Each NORMAL run is a rookie run
+  (`Field::launch_shield`) until a run of the pilot's reaches sector
+  `SKYFIRE_PROBE_GRADUATE`: `LAUNCH_SHIELD_UNTIL` (3, the game's
+  `LAUNCH_SHIELD_SECTOR`) by default, 9 for the first clear. The lapse
+  is `SKYFIRE_PROBE_LAPSE` (0.6 and 0.4 when unset), falling evenly
+  over the runs to `SKYFIRE_PROBE_LAPSE_TO` when set; the pilots are
+  `SKYFIRE_PROBE_SEEDS` (30 when unset). Round seven's shortcut (each
+  run stopped as sector 3 started) is gone.
+- Per run it prints the pilots still rookie, the ends in sectors 1 to
+  8, clears, runs that earned a ship and the median lap 1 score; then
+  all runs' ends, the failed runs ending in sectors 1 and 2, and
+  sector 4's ends over arrivals.
+- `RunStats::first_ship` (`tests/bots.rs`): the run sector in which
+  the score gave the first ship.
+
+**Probe rows on the real code** (`SKYFIRE_PROBE_SEEDS=200`), against
+section 2.2: equal, row for row.
+
+| Run | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Lapse 0.6: still rookie | 200 | 101 | 52 | 29 | 18 | 8 | 6 | 6 |
+| Lapse 0.6: ends in s1; s2; s4 | 12; 89; 36 | 66; 72; 31 | 82; 70; 21 | 101; 63; 16 | 113; 47; 16 | 110; 64; 9 | 103; 66; 16 | 109; 61; 13 |
+| Lapse 0.6: median score | 43 050 | 26 950 | 21 050 | 14 750 | 9 300 | 10 100 | 11 800 | 11 150 |
+| Learning 0.6 -> 0.3: still rookie | 200 | 101 | 46 | 17 | 8 | 3 | 1 | 0 |
+| Learning: ends in s1; s2; s4; clears | 12; 89; 36; 3 | 54; 74; 31; 3 | 72; 68; 27; 3 | 73; 69; 16; 8 | 68; 75; 16; 9 | 49; 96; 22; 14 | 39; 84; 21; 20 | 36; 72; 21; 30 |
+| Learning: median score | 43 050 | 29 900 | 25 650 | 21 400 | 25 100 | 26 650 | 27 900 | 36 750 |
+| Lapse 0.2: still rookie | 200 | 13 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Lapse 0.2: clears | 101 | 69 | 55 | 63 | 54 | 57 | 52 | 63 |
+| Lapse 0.2: median score | 252 050 | 70 100 | 73 600 | 52 100 | 57 050 | 49 950 | 59 950 | 70 700 |
+
+Totals: learning 90 clears, 1 030 of 1 510 failed runs in sectors 1
+and 2, sector 4 190 / 436 (N1 69, 60, 50 % of run 1; N2 as the "now"
+column); lapse 0.6 14 clears; lapse 0.2 514 clears and 213 rookie runs
+(P2's "now"). With `SKYFIRE_PROBE_GRADUATE=9` the learning career gives
+section 2.4's "first clear; cliff at 3" row: medians 43 050, 46 800,
+55 600, 52 250; 143 clears; 660 sector 1 and 2 ends; sector 4 333 /
+730; 103 still rookie at run 8.
+
+**Targets.** As section 3.1 said of option A, N1 to N4 are not met;
+P1, P2 and F1 are untouched (no rule changed). Human check 1 now plays
+the game's real sequence, and decides whether decision 1 is reopened.
