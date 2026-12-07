@@ -262,8 +262,8 @@ pub(super) const RATION_PITCH: i32 = 4;
 /// its top, above the MUSIC chip; TAP TO GO ON stands in this gap
 /// between the chips, which keeps END RUN below the field's middle (a
 /// tap there to go on never arms it).
-pub(crate) const PAUSE_LINES: i32 = 78;
-pub(crate) const PAUSE_GAP: i32 = 34;
+pub(crate) const PAUSE_LINES: i32 = 88;
+pub(crate) const PAUSE_GAP: i32 = 24;
 /// The pause screen lists at most this many items, newest first, this
 /// far apart: as many as fit on the field under the pause box, sideways
 /// (the CARGO box beside the field shows the rest), and upright, where
@@ -1881,13 +1881,15 @@ impl Game {
         } else {
             "PAUSED"
         };
-        centered(canvas, paused, (middle, rect.y + 20), GOLD, 2);
+        centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
+        // The sector: off the upright HUD, so said here.
+        centered(canvas, &self.sector_name(), (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
-        centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
+        centered(canvas, &next, (middle, rect.y + 56), master::SKY, size);
         let gun = self.gun_line();
         let color = palette::gun_text(self.field.ship.family);
-        centered(canvas, &gun, (middle, rect.y + 64), color, 2);
+        centered(canvas, &gun, (middle, rect.y + 74), color, 2);
         let music = Self::music_chip(area);
         draw_box(canvas, music, None);
         let (text, color) = match self.music_level {

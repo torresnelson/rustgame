@@ -291,3 +291,49 @@ fn every_empty_cell_reads_on_black() {
         assert!(kinds >= 10, "{kinds}");
     }
 }
+
+// The upright score (decision 4 A).
+
+#[test]
+fn the_upright_score_stays_big_to_nine_digits() {
+    use crate::game::draw::Size;
+    let layout = portrait();
+    let names: Vec<&str> = layout.stat_boxes.iter().map(|b| b.0).collect();
+    assert!(!names.contains(&"SECTOR"), "{names:?}");
+    let score = layout.stat_boxes.iter().find(|b| b.0 == "SCORE").unwrap().1;
+    for value in [0, 99_999, 412_300, 9_999_999, 999_999_999] {
+        let mut game = playing();
+        game.field.score = value;
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let text = value.to_string();
+        let said = log.said.iter().find(|s| s.text == text).expect("the score");
+        assert_eq!(said.size, Size::Scale(2), "{value}");
+        assert!(inside_rect(score, said.rect), "{value} {:?}", said.rect);
+    }
+}
+
+#[test]
+fn the_pause_box_names_the_sector() {
+    for layout in [portrait(), landscape()] {
+        let mut game = playing();
+        (game.field.lap, game.field.stage) = (2, 3);
+        key(&mut game, Key::Pause);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let line = log.said.iter().find(|s| s.text == "LAP 2 SECTOR 3");
+        let line = line.expect("the sector line").rect;
+        let pause = Game::pause_rect(layout.field_rect());
+        assert!(inside_rect(pause, line), "{line:?} in {pause:?}");
+        // Under PAUSED, above NEXT SHIP, not touching either.
+        let at = |t: &str| {
+            log.said
+                .iter()
+                .find(|s| s.text.starts_with(t))
+                .unwrap()
+                .rect
+        };
+        let (head, next) = (at("PAUSED"), at("NEXT SHIP"));
+        assert!(head.y + head.h < line.y && line.y + line.h < next.y);
+    }
+}

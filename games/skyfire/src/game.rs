@@ -410,8 +410,9 @@ pub struct Layout {
     /// Top-left of the field.
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
-    /// SCORE, BEST (if shown), SECTOR, LIVES, SCRAP (if shown) and the
-    /// CHAIN and DANGER meters (strips when upright, under the boxes).
+    /// SCORE, BEST and SECTOR (if shown), LIVES, SCRAP (if shown) and
+    /// the CHAIN and DANGER meters (strips when upright, under the
+    /// boxes).
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
@@ -570,8 +571,9 @@ pub fn portrait() -> Layout {
         field: (8, 64),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 3, 70, 36)),
-            ("SECTOR", Rect::new(78, 3, 46, 36)),
+            // Nine digits at scale 2: the sector is on its banner, the
+            // route, the tally, the pause box and the game over instead.
+            ("SCORE", Rect::new(4, 3, 120, 36)),
             ("LIVES", Rect::new(128, 3, 36, 36)),
             // A strip of meters between the boxes and the field: 14 px
             // of scale 2 text inside the frame's two lines.

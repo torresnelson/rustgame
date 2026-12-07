@@ -516,7 +516,8 @@ fn the_sector_box_reads_lap_dash_sector() {
     game.field.stage = 3;
     assert_eq!(game.sector_label(), "2-3");
     assert_eq!(game.sector_name(), "LAP 2 SECTOR 3");
-    let layout = portrait();
+    // Sideways only: upright, the score has the sector's room.
+    let layout = landscape();
     let rect = layout
         .stat_boxes
         .iter()
