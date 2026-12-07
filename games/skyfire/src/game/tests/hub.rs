@@ -66,6 +66,28 @@ fn shut_tapped() -> Game {
     game
 }
 
+/// A few runs in, the shut DAILY bay clicked with the mouse and its
+/// caption gone: the focus still on LAUNCH (round twelve, D1 A).
+fn clicked_bay() -> Game {
+    let mut game = early();
+    let layout = portrait();
+    let daily = center(layout.hangar.bays[Station::Daily.index()]);
+    let mouse = PointerId::MouseLeft;
+    game.handle(
+        Event::Press {
+            id: mouse,
+            pos: daily,
+        },
+        &layout,
+    );
+    game.handle(Event::Release { id: mouse }, &layout);
+    for _ in 0..CAPTION_STEPS {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.hub.focus, Focus::Launch);
+    game
+}
+
 /// Open bay `station` on `game`.
 pub(super) fn opened(mut game: Game, station: Station) -> Game {
     game.hub.focus = Focus::Bay(station.index());
@@ -92,6 +114,7 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
     key(&mut locked, Key::Left);
     shot(&locked, "hangar-locked-heat");
     shot(&shut_tapped(), "hangar-shut-tapped");
+    shot(&clicked_bay(), "hangar-clicked-bay");
     // Round eleven, D4 B: the rail falling away as the run starts.
     for age in [0u64, 6, 12] {
         let mut launch = early();
@@ -165,6 +188,7 @@ pub(super) fn hangar_screens() -> Vec<(String, Game)> {
     key(&mut locked, Key::Left);
     all.push(("hangar-locked".to_string(), locked));
     all.push(("hangar-shut-tapped".to_string(), shut_tapped()));
+    all.push(("hangar-clicked-bay".to_string(), clicked_bay()));
     for station in Station::ALL {
         let name = station.sign().to_lowercase();
         if station != Station::Daily {
