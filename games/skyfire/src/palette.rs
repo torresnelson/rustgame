@@ -324,5 +324,27 @@ pub fn mood(d: u32) -> usize {
     }
 }
 
+// The hangar (`game::draw::hangar`).
+
+/// A lit bay's sign plate and a panel's head: cool light, "yours".
+pub const SIGN_LIT: Palette = [NAVY, BLUE, SKY];
+/// The bay with the keyboard's focus.
+pub const SIGN_FOCUS: Palette = [BLUE, SKY, WHITE];
+/// A shut bay's sign: dark, its name dim.
+pub const SIGN_SHUT: Palette = [BLACK, DUSK, NIGHT];
+/// CHART's and DAILY's icons, LOG's bars.
+pub const ICON_COOL: Palette = [GREY, SKY, WHITE];
+/// MEDALS' icon (until the rack is full) and SETUP's speaker.
+pub const ICON_METAL: Palette = [GREY, SILVER, WHITE];
+/// An earned medal, the full rack, the pinned goal's flag.
+pub const MEDAL_GOLD: Palette = [BROWN, GOLD, CREAM];
+/// A heat's beacon over the launch door, lit (lamp, glint) or not.
+pub const BEACON_ON: [Rgb; 2] = [SCARLET, SALMON];
+pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
+/// LOG's bars.
+pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
+/// The win marks on the launch deck.
+pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
+
 #[cfg(test)]
 mod tests;

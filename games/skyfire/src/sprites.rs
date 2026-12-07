@@ -1913,3 +1913,148 @@ pub const TILE_BEACON: Tile = [
 
 /// An 8 x 8 station tile.
 pub type Tile = [&'static str; 8];
+
+// The hangar (`game::draw::hangar`): bay icons, the deck's win marks,
+// the goal's flag and MEDALS' discs.
+
+/// The MEDALS bay: a disc on a ribbon.
+#[rustfmt::skip]
+pub const MEDAL_ICON: [&str; 16] = [
+    "..cbba....cbba..",
+    "...cbba..cbba...",
+    "....cbbacbba....",
+    ".....cbbbba.....",
+    "......cbba......",
+    ".....cccbbb.....",
+    "....ccbbbbba....",
+    "...ccbbccbbba...",
+    "...cbbcbbcbba...",
+    "...cbbbccbbba...",
+    "...cbbcbbcbba...",
+    "...cbbbbbbbba...",
+    "....bbbbbbbaa...",
+    ".....aaaaaa.....",
+    "................",
+    "................",
+];
+
+/// The LOG bay: rising bars on a base line.
+#[rustfmt::skip]
+pub const LOG_ICON: [&str; 14] = [
+    "............cb..",
+    "............cba.",
+    "........cb..cba.",
+    "........cba.cba.",
+    "........cba.cba.",
+    "....cb..cba.cba.",
+    "....cba.cba.cba.",
+    "....cba.cba.cba.",
+    "cb..cba.cba.cba.",
+    "cba.cba.cba.cba.",
+    "cba.cba.cba.cba.",
+    "cba.cba.cba.cba.",
+    "cccccccccccccccc",
+    "aaaaaaaaaaaaaaaa",
+];
+
+/// The SETUP bay: a speaker and its waves.
+#[rustfmt::skip]
+pub const SETUP_ICON: [&str; 14] = [
+    "......c.........",
+    ".....cb.........",
+    "....cbb.....c...",
+    "...cbbb..c...c..",
+    "ccccbbb...c..c..",
+    "cbbbbbb...c...c.",
+    "cbbbbbb...c...c.",
+    "cbbbbbb...c...c.",
+    "cbbbbbb...c...c.",
+    "aaaabbb...c..c..",
+    "...abbb..c...c..",
+    "....abb.....c...",
+    ".....ab.........",
+    "......a.........",
+];
+
+/// The DAILY bay: a day's page with today marked.
+#[rustfmt::skip]
+pub const DAILY_ICON: [&str; 14] = [
+    "...cb.....cb....",
+    ".aacbaaaaacbaaa.",
+    ".abbbbbbbbbbbba.",
+    ".abbbbbbbbbbbba.",
+    ".aaaaaaaaaaaaaa.",
+    ".acccccccccccca.",
+    ".acaacaacaacaca.",
+    ".acccccccccccca.",
+    ".acaacaacaacaca.",
+    ".acccccccccccca.",
+    ".acaacaabbacaca.",
+    ".accccccbbcccca.",
+    ".acccccccccccca.",
+    ".aaaaaaaaaaaaaa.",
+];
+
+/// The CHART bay: a branching route, node to node.
+#[rustfmt::skip]
+pub const CHART_ICON: [&str; 15] = [
+    "......cbb.......",
+    "......cba.......",
+    "......aaa.......",
+    ".......a........",
+    "......a.a.......",
+    ".....a...a......",
+    "...cbb...cbb....",
+    "...cba...cba....",
+    "...aaa...aaa....",
+    "....a.....a.....",
+    ".....a...a......",
+    "......a.a.......",
+    "......cbb.......",
+    "......cba.......",
+    "......aaa.......",
+];
+
+/// A win on the launch deck: an upward chevron.
+#[rustfmt::skip]
+pub const WIN_MARK: [&str; 5] = [
+    "...c...",
+    "..cbc..",
+    ".cb.bc.",
+    "cb...ba",
+    "a.....a",
+];
+
+/// The pinned goal's flag.
+#[rustfmt::skip]
+pub const GOAL_FLAG: [&str; 12] = [
+    "cb.......",
+    "cbccccc..",
+    "cbbbbbbcc",
+    "cbbbbbbba",
+    "cbbbbbaa.",
+    "cbaaaa...",
+    "cb.......",
+    "cb.......",
+    "cb.......",
+    "cb.......",
+    "cb.......",
+    "aa.......",
+];
+
+/// A medal tile's disc, earned (gold) or not (an outline).
+#[rustfmt::skip]
+pub const MEDAL_DISC: [&str; 12] = [
+    "...cccbb....",
+    "..ccbbbbba..",
+    ".ccbbccbbba.",
+    "ccbbcbbcbbba",
+    "cbbbcbbcbbba",
+    "cbbbbccbbbba",
+    "cbbbcbbcbbba",
+    "cbbbcbbcbbba",
+    ".bbbbccbbba.",
+    ".abbbbbbbaa.",
+    "..aabbbbaa..",
+    "....aaaa....",
+];
