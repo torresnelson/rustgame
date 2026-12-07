@@ -4,7 +4,7 @@
 //! light-up and the hot core on every flier that fires back.
 
 use super::hub::early;
-use super::round11::{locked, logged};
+use super::round11::{grown, locked, logged, meet};
 use super::*;
 
 // F1: a locked heat says its condition once.
@@ -22,5 +22,30 @@ fn a_locked_heat_says_its_condition_once() {
         // An open mode keeps its best there.
         let open = logged(&early(), &layout);
         assert!(!open.said.iter().any(|s| s.text == LOCKED_LINE));
+    }
+}
+
+// F2: the call clears the canvas foot.
+
+#[test]
+fn the_call_clears_the_canvas_foot() {
+    for layout in [landscape(), portrait()] {
+        let first = Game::new(false, 1, 0);
+        let later = early();
+        let mut nudged = early();
+        press(&mut nudged, &layout, FINGER, center(layout.hangar.door));
+        for (name, game) in [("first", first), ("later", later), ("nudged", nudged)] {
+            let log = logged(&game, &layout);
+            let call = log.said.iter().find(|s| s.text.starts_with("TAP "));
+            let call = call.unwrap_or_else(|| panic!("{name}: a call"));
+            // Its outline, with a free row under it.
+            let text = grown(call.rect, 1);
+            assert!(
+                text.y + text.h < layout.size.1,
+                "{name} {:?}: {text:?}",
+                layout.size
+            );
+            assert!(!meet(text, grown(layout.hangar.launch, 4)), "{name}");
+        }
     }
 }

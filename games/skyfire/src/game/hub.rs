@@ -98,8 +98,11 @@ pub fn portrait_hangar() -> HangarLayout {
         band: Rect::new(0, 338, 256, 122),
         fighter: (128, 362),
         deck: Rect::new(64, 388, 128, 8),
-        launch: Rect::new(40, 402, 176, 36),
-        call: (128, 452),
+        // The plate's ring ends on row 440, the call's outline spans
+        // 443 to 458: two clear rows above it, the canvas's last row
+        // free under it (round twelve, F2).
+        launch: Rect::new(40, 402, 176, 35),
+        call: (128, 451),
         sound: Rect::new(214, 2, 40, 40),
         full: Rect::new(2, 2, 40, 40),
         small: 1,
