@@ -43,6 +43,11 @@ fn veteran(mut game: Game) -> Game {
     game
 }
 
+/// Put `text` on the banner as if it came `age` steps ago.
+fn put_banner(game: &mut Game, text: &str, age: u64) {
+    game.banner = Some((text.to_string(), game.steps + BANNER_STEPS - age));
+}
+
 fn key(game: &mut Game, key: Key) -> Outcome {
     game.handle(Event::Key(key), &landscape())
 }
@@ -1678,6 +1683,17 @@ fn screenshots() {
             tallied.step(NOTHING);
         }
         shot(&tallied, "tally-done");
+        // A first clear's medals (CHAIN 25, CLEAN SECTOR, FAST BOSS),
+        // with the tally half counted, then once it has counted.
+        let mut medalled = cleared();
+        for _ in 0..TALLY_STEPS / 2 {
+            medalled.step(NOTHING);
+        }
+        shot(&medalled, "tally-medals");
+        for _ in 0..TALLY_STEPS / 2 + 20 {
+            medalled.step(NOTHING);
+        }
+        shot(&medalled, "tally-medals-late");
         shot(&escaping(), "escaped");
         // The title's chain page; the QUICK line under and over the
         // ship, the gauge burning below it.
@@ -1838,6 +1854,18 @@ fn screenshots() {
         }
         for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
             shot(&over_hull(stage), &format!("hull-{theme}"));
+            // Each plate over the deck: an item's, the sector's, WARNING.
+            let mut plate = over_hull(stage);
+            let sector = plate.sector_name();
+            let plates = [
+                ("DILATOR", "item"),
+                (sector.as_str(), "sector"),
+                ("WARNING", "warning"),
+            ];
+            for (text, kind) in plates {
+                put_banner(&mut plate, text, 40);
+                shot(&plate, &format!("plate-{kind}-{theme}"));
+            }
         }
         // Round four: the CADET chip, the meter past 10 on lap 3, a
         // salvage counting down with its beacon, the second game over
@@ -3053,6 +3081,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
     assert_ne!(game.progress.medals & medal("CHAIN 25"), 0);
 }
 
+mod banners;
 mod cadet;
 mod qa;
 mod round7;

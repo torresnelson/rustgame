@@ -30,6 +30,9 @@ use skyfire_core::{
 };
 use touch::{Button, button_at};
 
+// Wired into the game in the next commit.
+#[allow(dead_code)]
+mod banners;
 mod cues;
 mod draw;
 mod medals;

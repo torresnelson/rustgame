@@ -1,0 +1,370 @@
+//! Banners on time (`plans/claude/ui/skyfire-banners.md`, decision 1 A):
+//! one live banner and a waiting list. Every message has a [`Rank`]
+//! (survive, act, progress, record) and an [`Expiry`] (when it stops
+//! being true). The waiting message shown next is the highest rank,
+//! equals first in, first out; a waiting message whose moment has passed
+//! is dropped, never shown late. A live banner is replaced by a higher
+//! rank only once read, and ends once read when its moment passes.
+//! `WARNING` and `SHIP DOWN` interrupt any lower banner once it has
+//! opened, and a banner they cut before its read comes back in full
+//! after them. In a fight the clock waits while an enemy covers the
+//! words, up to `CROSSED_MAX`. Records waiting together share one plate.
+//!
+//! The rules see the game only through [`Now`], so they are tested
+//! without a `Game`.
+
+use skyfire_core::{Family, Item, Leg};
+
+/// A banner shows this many steps (2 s), plus any time its words were
+/// crossed.
+pub const BANNER_STEPS: u64 = 120;
+/// A banner's band opens out to the field's width over this many steps;
+/// its words show once it is open.
+pub const GROW: u64 = 8;
+/// A banner is read this many steps after it has opened: 1 s for one
+/// line, 1.5 s for two (about four words a second, silent reading, plus
+/// a glance away from the ship; a banner is one to five words).
+pub const READ_STEPS: u64 = 60;
+pub const READ_STEPS_TWO: u64 = 90;
+/// An alert replaces a lower banner this many steps after that one came
+/// (once it has opened).
+pub const ALERT_AFTER: u64 = GROW;
+/// In a fight, a banner's clock waits while an enemy covers its words,
+/// up to this many steps (1 s) in all.
+pub const CROSSED_MAX: u64 = 60;
+/// `SHIP DOWN` still waiting this many steps (1.5 s) after the crash is
+/// old news: dropped.
+pub const SHIP_DOWN_FRESH: u64 = 90;
+/// A chain hint still waiting this long (5 s) has missed its lull.
+pub const CHAIN_HINT_FRESH: u64 = 300;
+/// A merged records plate's second line starts with this.
+pub const MORE_MARK: &str = "+ ";
+
+/// How much a message matters now, lowest first: record, news, a prompt
+/// to act, a change of place, an alert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Rank {
+    Record,
+    News,
+    Prompt,
+    Place,
+    Alert,
+}
+
+/// When a message stops being true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expiry {
+    /// While the boss's warning lasts.
+    WarningLeg,
+    /// For this many steps after it was asked.
+    Steps(u64),
+    /// While the route's cards are up.
+    Route,
+    /// While a dock or a salvage is open.
+    DockOrSalvage,
+    /// While a dock is open.
+    Dock,
+    /// While the run is in this sector (run order: lap 2 sector 1 is 9).
+    RunSector(u32),
+    /// While the run is on this lap.
+    Lap(u32),
+    /// While this item is held (a passive kept, or the active).
+    Held(Item),
+    /// While the gun is of this family.
+    Family(Family),
+    /// While the gun is of any other family.
+    NotFamily(Family),
+    /// Always true.
+    Never,
+}
+
+/// What the rules need to know of the game this step.
+#[derive(Clone, Copy, Debug)]
+pub struct Now<'a> {
+    pub step: u64,
+    pub leg: Leg,
+    pub run_sector: u32,
+    pub lap: u32,
+    pub family: Family,
+    /// The passives held, and the active.
+    pub items: &'a [Item],
+    pub active: Option<Item>,
+    /// An enemy covers the live banner's words (in a fight).
+    pub crossed: bool,
+}
+
+impl Expiry {
+    /// Whether a message with this expiry, asked at step `asked`, is
+    /// still true `now`.
+    pub fn holds(self, asked: u64, now: &Now) -> bool {
+        match self {
+            Expiry::WarningLeg => matches!(now.leg, Leg::Warning(_)),
+            Expiry::Steps(steps) => now.step <= asked + steps,
+            Expiry::Route => matches!(now.leg, Leg::Route(_)),
+            Expiry::DockOrSalvage => matches!(now.leg, Leg::Dock(_) | Leg::Salvage),
+            Expiry::Dock => matches!(now.leg, Leg::Dock(_)),
+            Expiry::RunSector(sector) => now.run_sector == sector,
+            Expiry::Lap(lap) => now.lap == lap,
+            Expiry::Held(item) => now.items.contains(&item) || now.active == Some(item),
+            Expiry::Family(family) => now.family == family,
+            Expiry::NotFamily(family) => now.family != family,
+            Expiry::Never => true,
+        }
+    }
+}
+
+/// A message for the banner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub text: String,
+    pub rank: Rank,
+    pub expiry: Expiry,
+    /// The step it was asked.
+    pub asked: u64,
+    /// Its lines: 2 for a sector's name (with its station), an item
+    /// (with what it does) and merged records.
+    pub lines: u8,
+}
+
+impl Message {
+    pub fn new(text: impl Into<String>, rank: Rank, expiry: Expiry, asked: u64) -> Self {
+        Self {
+            text: text.into(),
+            rank,
+            expiry,
+            asked,
+            lines: 1,
+        }
+    }
+
+    /// The same, on two lines.
+    pub fn two_lines(mut self) -> Self {
+        self.lines = 2;
+        self
+    }
+}
+
+/// The banner up now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Live {
+    pub message: Message,
+    /// The step it came.
+    pub shown: u64,
+    /// Steps its clock has waited for crossed words.
+    pub held: u64,
+    /// The second line of merged records (`+ NEW BEST`, `+ 2 MORE`).
+    pub more: Option<String>,
+}
+
+impl Live {
+    /// The step it ends.
+    pub fn until(&self) -> u64 {
+        self.shown + BANNER_STEPS + self.held
+    }
+
+    /// Steps it has been up, its waits for crossed words left out.
+    pub fn clock(&self, step: u64) -> u64 {
+        step.saturating_sub(self.shown + self.held)
+    }
+
+    /// Steps it has been up, for its band's opening.
+    pub fn age(&self, step: u64) -> u64 {
+        step.saturating_sub(self.shown)
+    }
+
+    /// It has been up long enough to read.
+    pub fn read(&self, step: u64) -> bool {
+        let read = match self.message.lines.max(u8::from(self.more.is_some()) + 1) {
+            1 => READ_STEPS,
+            _ => READ_STEPS_TWO,
+        };
+        self.clock(step) >= GROW + read
+    }
+
+    /// Still true `now`. A time limit (`SHIP DOWN`, a chain hint) only
+    /// bounds the wait: once up, such a banner runs its time.
+    fn holds(&self, now: &Now) -> bool {
+        matches!(self.message.expiry, Expiry::Steps(_))
+            || self.message.expiry.holds(self.message.asked, now)
+    }
+}
+
+/// What became of a message asked, for the probes.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub text: String,
+    pub asked: u64,
+    /// The step it first showed (on its own plate or merged).
+    pub shown: Option<u64>,
+    pub dropped: bool,
+    /// It showed merged under another record.
+    pub merged: bool,
+}
+
+/// The live banner and the messages waiting for it.
+#[derive(Clone, Debug, Default)]
+pub struct Banners {
+    pub live: Option<Live>,
+    pub waiting: Vec<Message>,
+    /// Interrupted banners that came back (for the probes).
+    pub resumed: u32,
+    #[cfg(test)]
+    pub log: Vec<Said>,
+}
+
+impl Banners {
+    /// The live banner, while it shows at `step`.
+    pub fn shown(&self, step: u64) -> Option<&Live> {
+        self.live.as_ref().filter(|live| step < live.until())
+    }
+
+    /// The texts waiting, next first among equal ranks.
+    pub fn waiting(&self) -> Vec<&str> {
+        self.waiting.iter().map(|m| m.text.as_str()).collect()
+    }
+
+    /// Nothing up and nothing waiting.
+    pub fn clear(&mut self) {
+        self.live = None;
+        self.waiting.clear();
+    }
+
+    /// Ask for `message`: it shows now if it may, else it waits.
+    pub fn ask(&mut self, message: Message, now: &Now) {
+        #[cfg(test)]
+        self.log.push(Said {
+            text: message.text.clone(),
+            asked: message.asked,
+            shown: None,
+            dropped: false,
+            merged: false,
+        });
+        self.waiting.push(message);
+        self.pump(now);
+    }
+
+    /// One step of play: the clock waits while the words are crossed,
+    /// then the banner changes if it should.
+    pub fn step(&mut self, now: &Now) {
+        if let Some(live) = self.live.as_mut()
+            && now.crossed
+            && now.step < live.until()
+            && live.age(now.step) >= GROW
+            && live.held < CROSSED_MAX
+        {
+            live.held += 1;
+        }
+        self.pump(now);
+    }
+
+    /// Drop what has passed; end a banner whose time is up (or whose
+    /// moment has passed, once read); show the next if it may.
+    pub fn pump(&mut self, now: &Now) {
+        self.drop_stale(now);
+        if let Some(live) = &self.live
+            && (now.step >= live.until() || (live.read(now.step) && !live.holds(now)))
+        {
+            self.live = None;
+        }
+        let Some(next) = self.next() else {
+            return;
+        };
+        let rank = self.waiting[next].rank;
+        let go = match &self.live {
+            None => true,
+            Some(live) if rank == Rank::Alert && live.message.rank < Rank::Alert => {
+                live.age(now.step) >= ALERT_AFTER
+            }
+            Some(live) => rank > live.message.rank && live.read(now.step),
+        };
+        if !go {
+            return;
+        }
+        let message = self.waiting.remove(next);
+        if let Some(cut) = self.live.take()
+            && !cut.read(now.step)
+            && cut.holds(now)
+        {
+            // Cut before it was read: it comes back in full.
+            self.resumed += 1;
+            self.waiting.insert(0, cut.message);
+        }
+        let merged = if message.rank == Rank::Record {
+            self.take_records()
+        } else {
+            Vec::new()
+        };
+        let more = match merged.as_slice() {
+            [] => None,
+            [one] => Some(format!("{MORE_MARK}{}", short(&one.text))),
+            many => Some(format!("{MORE_MARK}{} MORE", many.len())),
+        };
+        #[cfg(test)]
+        for (m, together) in
+            std::iter::once((&message, false)).chain(merged.iter().map(|m| (m, true)))
+        {
+            self.note(m, |said| {
+                said.shown = Some(now.step);
+                said.merged = together;
+            });
+        }
+        self.live = Some(Live {
+            message,
+            shown: now.step,
+            held: 0,
+            more,
+        });
+    }
+
+    /// The waiting message to show next: the highest rank, the first of
+    /// equals.
+    fn next(&self) -> Option<usize> {
+        let mut best: Option<usize> = None;
+        for (i, message) in self.waiting.iter().enumerate() {
+            if best.is_none_or(|b| message.rank > self.waiting[b].rank) {
+                best = Some(i);
+            }
+        }
+        best
+    }
+
+    /// Drop waiting messages that are no longer true.
+    fn drop_stale(&mut self, now: &Now) {
+        let (fresh, _stale): (Vec<Message>, Vec<Message>) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|m| m.expiry.holds(m.asked, now));
+        self.waiting = fresh;
+        #[cfg(test)]
+        for message in &_stale {
+            self.note(message, |said| said.dropped = true);
+        }
+    }
+
+    /// The records waiting, taken off the list to share the shown
+    /// record's plate.
+    fn take_records(&mut self) -> Vec<Message> {
+        let (records, rest): (Vec<Message>, Vec<Message>) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|m| m.rank == Rank::Record);
+        self.waiting = rest;
+        records
+    }
+
+    /// Change the log's entry for `message`, if it has not shown yet.
+    #[cfg(test)]
+    fn note(&mut self, message: &Message, change: impl FnOnce(&mut Said)) {
+        let open = |s: &&mut Said| {
+            s.text == message.text && s.asked == message.asked && s.shown.is_none() && !s.dropped
+        };
+        if let Some(said) = self.log.iter_mut().rev().find(open) {
+            change(said);
+        }
+    }
+}
+
+/// A record's words on a merged plate's second line: a medal's name
+/// without `MEDAL: `.
+pub fn short(text: &str) -> &str {
+    text.strip_prefix("MEDAL: ").unwrap_or(text)
+}

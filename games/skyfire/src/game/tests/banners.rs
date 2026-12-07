@@ -1,0 +1,353 @@
+//! Banners on time (round ten, `plans/claude/ui/skyfire-banners.md`):
+//! the rules of [`Banners`] on a world of plain values, then in the game.
+
+use super::*;
+use crate::game::banners::{
+    ALERT_AFTER, BANNER_STEPS, Banners, CROSSED_MAX, Expiry, GROW, Message, Now, READ_STEPS,
+    READ_STEPS_TWO, Rank, SHIP_DOWN_FRESH,
+};
+
+/// The little of the game the banners see.
+struct World {
+    step: u64,
+    leg: Leg,
+    run_sector: u32,
+    lap: u32,
+    family: Family,
+    items: Vec<Item>,
+    active: Option<Item>,
+    crossed: bool,
+    banners: Banners,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            step: 1_000,
+            leg: Leg::Waves,
+            run_sector: 1,
+            lap: 1,
+            family: Family::Fan,
+            items: Vec::new(),
+            active: None,
+            crossed: false,
+            banners: Banners::default(),
+        }
+    }
+
+    /// What the banners see now, with `items` held.
+    fn now<'a>(&self, items: &'a [Item]) -> Now<'a> {
+        Now {
+            step: self.step,
+            leg: self.leg,
+            run_sector: self.run_sector,
+            lap: self.lap,
+            family: self.family,
+            items,
+            active: self.active,
+            crossed: self.crossed,
+        }
+    }
+
+    /// Ask for `message`.
+    fn ask_message(&mut self, message: Message) {
+        let items = self.items.clone();
+        let now = self.now(&items);
+        self.banners.ask(message, &now);
+    }
+
+    /// Ask for `text` now.
+    fn ask(&mut self, text: &str, rank: Rank, expiry: Expiry) {
+        self.ask_message(Message::new(text, rank, expiry, self.step));
+    }
+
+    /// Ask for a two-line `text` now.
+    fn ask_two(&mut self, text: &str, rank: Rank, expiry: Expiry) {
+        self.ask_message(Message::new(text, rank, expiry, self.step).two_lines());
+    }
+
+    /// `steps` steps of play.
+    fn wait(&mut self, steps: u64) {
+        let items = self.items.clone();
+        for _ in 0..steps {
+            self.step += 1;
+            let now = self.now(&items);
+            self.banners.step(&now);
+        }
+    }
+
+    /// The text up now.
+    fn up(&self) -> Option<&str> {
+        self.banners
+            .shown(self.step)
+            .map(|live| live.message.text.as_str())
+    }
+
+    /// Steps of play until `text` shows (at most `limit`).
+    fn until_up(&mut self, text: &str, limit: u64) -> Option<u64> {
+        for waited in 0..=limit {
+            if self.up() == Some(text) {
+                return Some(waited);
+            }
+            self.wait(1);
+        }
+        None
+    }
+}
+
+#[test]
+fn a_warning_never_shows_after_the_boss_comes() {
+    // Waiting behind SHIP DOWN (an alert, never cut) as the warning
+    // ends: dropped.
+    let mut world = World::new();
+    world.leg = Leg::Warning(30);
+    world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+    world.ask("WARNING", Rank::Alert, Expiry::WarningLeg);
+    assert_eq!(world.up(), Some("SHIP DOWN"));
+    world.wait(30);
+    world.leg = Leg::Boss;
+    assert_eq!(world.until_up("WARNING", 3 * BANNER_STEPS), None);
+    assert!(world.banners.waiting.is_empty());
+    // Live as the boss comes: it ends once read, not before.
+    let mut world = World::new();
+    world.leg = Leg::Warning(20);
+    world.ask("WARNING", Rank::Alert, Expiry::WarningLeg);
+    world.wait(20);
+    world.leg = Leg::Boss;
+    world.wait(1);
+    assert_eq!(world.up(), Some("WARNING"), "still being read");
+    world.wait(GROW + READ_STEPS - 21);
+    assert_eq!(world.up(), None, "read, and the boss is in");
+}
+
+#[test]
+fn an_alert_interrupts_and_the_banner_comes_back() {
+    let mut world = World::new();
+    world.ask("MEDAL: FAST BOSS", Rank::Record, Expiry::Never);
+    world.wait(20);
+    world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+    assert_eq!(world.up(), Some("SHIP DOWN"), "at once, the medal open");
+    assert_eq!(world.banners.waiting(), ["MEDAL: FAST BOSS"]);
+    world.wait(BANNER_STEPS - 1);
+    assert_eq!(world.up(), Some("SHIP DOWN"), "an alert is never cut");
+    world.wait(1);
+    assert_eq!(world.up(), Some("MEDAL: FAST BOSS"), "back after it");
+    world.wait(BANNER_STEPS - 1);
+    assert_eq!(world.up(), Some("MEDAL: FAST BOSS"), "in full");
+    assert_eq!(world.banners.resumed, 1);
+    // Not before the band has opened.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.wait(2);
+    world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+    assert_eq!(world.up(), Some("EXTRA SHIP"));
+    assert_eq!(world.until_up("SHIP DOWN", 20), Some(ALERT_AFTER - 2));
+    // A banner already read is not brought back.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.wait(GROW + READ_STEPS);
+    world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+    assert_eq!(world.up(), Some("SHIP DOWN"));
+    assert!(world.banners.waiting.is_empty());
+}
+
+#[test]
+fn a_sector_name_shows_within_a_read() {
+    // Behind any lower banner, the longest a two-line item's read.
+    for (text, rank, lines) in [
+        ("DILATOR", Rank::News, 2),
+        ("PICK NEXT SECTOR", Rank::Prompt, 1),
+        ("MEDAL: CLEAN SECTOR", Rank::Record, 1),
+    ] {
+        let mut world = World::new();
+        world.leg = Leg::Clear(10);
+        world.items.push(Item::Dilator);
+        let message = Message::new(text, rank, Expiry::Never, world.step);
+        let message = if lines == 2 {
+            message.two_lines()
+        } else {
+            message
+        };
+        world.ask_message(message);
+        world.wait(1);
+        world.run_sector = 2;
+        world.leg = Leg::Waves;
+        world.ask_two("SECTOR 2", Rank::Place, Expiry::RunSector(2));
+        let waited = world.until_up("SECTOR 2", BANNER_STEPS).unwrap();
+        assert!(waited < GROW + READ_STEPS_TWO, "{text}: {waited}");
+    }
+}
+
+#[test]
+fn a_prompt_is_dropped_once_its_moment_passes() {
+    // PICK NEXT SECTOR behind a sector clear, the pick made.
+    let mut world = World::new();
+    world.leg = Leg::Route(45);
+    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Route);
+    world.wait(10);
+    world.leg = Leg::Clear(170);
+    assert_eq!(world.until_up("PICK NEXT SECTOR", 3 * BANNER_STEPS), None);
+    // FLY INTO A POD behind the dock's name, the dock over.
+    let mut world = World::new();
+    world.leg = Leg::Dock(100);
+    world.run_sector = 3;
+    world.ask_two("SECTOR 3", Rank::Place, Expiry::RunSector(3));
+    world.ask("FLY INTO A POD", Rank::Prompt, Expiry::DockOrSalvage);
+    world.wait(50);
+    world.leg = Leg::Clear(180);
+    assert_eq!(world.until_up("FLY INTO A POD", 3 * BANNER_STEPS), None);
+    // Still on the route: shown as soon as the clear is read.
+    let mut world = World::new();
+    world.leg = Leg::Route(45);
+    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Route);
+    assert_eq!(
+        world.until_up("PICK NEXT SECTOR", 3 * BANNER_STEPS),
+        Some(BANNER_STEPS)
+    );
+}
+
+#[test]
+fn a_swapped_item_is_not_announced() {
+    let mut world = World::new();
+    world.leg = Leg::Salvage;
+    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.active = Some(Item::Dilator);
+    world.ask_two("DILATOR", Rank::News, Expiry::Held(Item::Dilator));
+    world.wait(5);
+    world.active = Some(Item::Decoy);
+    world.ask_two("DECOY", Rank::News, Expiry::Held(Item::Decoy));
+    let mut seen = Vec::new();
+    for _ in 0..4 * BANNER_STEPS {
+        if let Some(up) = world.up()
+            && seen.last() != Some(&up.to_string())
+        {
+            seen.push(up.to_string());
+        }
+        world.wait(1);
+    }
+    assert_eq!(seen, ["SECTOR CLEAR", "DECOY"]);
+}
+
+#[test]
+fn equal_ranks_wait_their_full_time() {
+    let mut world = World::new();
+    world.items.push(Item::Dilator);
+    world.ask_two("DILATOR", Rank::News, Expiry::Held(Item::Dilator));
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    assert_eq!(
+        world.until_up("EXTRA SHIP", 3 * BANNER_STEPS),
+        Some(BANNER_STEPS)
+    );
+    // Lower too.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    assert_eq!(
+        world.until_up("NEW BEST", 3 * BANNER_STEPS),
+        Some(BANNER_STEPS)
+    );
+}
+
+#[test]
+fn a_read_banner_is_replaced_only_by_a_higher_rank() {
+    // A prompt after a news item: once the news is read.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.wait(10);
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Never);
+    assert_eq!(
+        world.until_up("PICK NEXT SECTOR", BANNER_STEPS),
+        Some(GROW + READ_STEPS - 10)
+    );
+    // Two lines take longer to read.
+    let mut world = World::new();
+    world.ask_two("DECOY", Rank::News, Expiry::Never);
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Never);
+    assert_eq!(
+        world.until_up("PICK NEXT SECTOR", BANNER_STEPS),
+        Some(GROW + READ_STEPS_TWO)
+    );
+    // A read banner whose moment passed ends then; one still true stays.
+    let mut world = World::new();
+    world.leg = Leg::Route(50);
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Route);
+    world.wait(GROW + READ_STEPS - 1);
+    world.leg = Leg::Clear(100);
+    world.wait(1);
+    assert_eq!(world.up(), None, "read and gone stale");
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.wait(GROW + READ_STEPS + 1);
+    assert_eq!(world.up(), Some("EXTRA SHIP"));
+}
+
+#[test]
+fn crossed_words_hold_the_clock_up_to_a_second() {
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.crossed = true;
+    // Not while the band opens (no words yet).
+    world.wait(GROW - 1);
+    assert_eq!(world.banners.live.as_ref().unwrap().held, 0);
+    world.wait(30);
+    assert_eq!(world.banners.live.as_ref().unwrap().held, 30);
+    world.crossed = false;
+    world.wait(BANNER_STEPS - GROW);
+    assert_eq!(world.up(), Some("EXTRA SHIP"), "30 steps longer");
+    world.wait(30);
+    assert_eq!(world.up(), None);
+    // At most a second in all.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.crossed = true;
+    world.wait(BANNER_STEPS + CROSSED_MAX - 1);
+    assert_eq!(world.banners.live.as_ref().unwrap().held, CROSSED_MAX);
+    assert_eq!(world.up(), Some("EXTRA SHIP"));
+    world.wait(1);
+    assert_eq!(world.up(), None);
+    // The read counts words seen: a held clock delays a replacement.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Never);
+    world.crossed = true;
+    assert_eq!(
+        world.until_up("PICK NEXT SECTOR", BANNER_STEPS + CROSSED_MAX),
+        Some(GROW + READ_STEPS + CROSSED_MAX)
+    );
+}
+
+#[test]
+fn records_waiting_together_share_a_plate() {
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    world.ask("MEDAL: CHAIN 25", Rank::Record, Expiry::Never);
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    world.wait(BANNER_STEPS);
+    let live = world.banners.shown(world.step).unwrap();
+    assert_eq!(live.message.text, "MEDAL: CHAIN 25");
+    assert_eq!(live.more.as_deref(), Some("+ NEW BEST"));
+    assert!(world.banners.waiting.is_empty());
+    assert!(
+        !live.read(world.step + GROW + READ_STEPS),
+        "two lines to read"
+    );
+    // Three or more: a count.
+    let mut world = World::new();
+    world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
+    for record in [
+        "NEW BEST",
+        "MEDAL: CHAIN 25",
+        "MEDAL: FAST BOSS",
+        "HEAT 2 OPEN",
+    ] {
+        world.ask(record, Rank::Record, Expiry::Never);
+    }
+    world.wait(BANNER_STEPS);
+    let live = world.banners.shown(world.step).unwrap();
+    assert_eq!(live.message.text, "NEW BEST");
+    assert_eq!(live.more.as_deref(), Some("+ 3 MORE"));
+    // Each one logged as shown.
+    assert!(world.banners.log.iter().all(|s| s.shown.is_some()));
+}
