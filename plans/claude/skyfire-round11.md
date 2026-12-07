@@ -326,6 +326,11 @@ the round ships docs and the probe line only.
 Three decisions. Everything else in section 2 is diagnosis and follows
 the plan unless the user says otherwise.
 
+**Taken (2026-12-07, the user):** decision 1 A (`EXTRA_SHIP_FIRST`
+60 000), decision 2 A (keep the route), decision 3 A (judge by act
+two's first fight and the skill ladder; no newcomer aid; a human
+newcomer check decides).
+
 ### Decision 1: the first extra ship
 
 Round ten's other rules, 200 seeds [400]. Opening is act two's
