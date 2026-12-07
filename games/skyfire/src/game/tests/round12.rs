@@ -192,6 +192,46 @@ fn a_click_leaves_space_on_launch() {
     }
 }
 
+// D3 B: the hot core on every flier that fires back.
+
+/// Whether `kind`, at rest on lap `lap` (spite or not), shows the hot
+/// core's gold at its centre on its gold beat.
+fn core_shown(lap: u32, spite: bool, kind: Kind) -> bool {
+    use sandbox_ui::pixel::palette::GOLD as HOT;
+    let layout = landscape();
+    let mut game = playing();
+    game.banners.live = None;
+    game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+    game.field.step(NOTHING);
+    game.field.lap = lap;
+    let enemy = &mut game.field.enemies[0];
+    enemy.spite = spite;
+    enemy.kind = kind;
+    enemy.y = 100.0;
+    // Its beat starts at its x (see `draw_enemy`): gold first.
+    game.steps = (16 - 120 % 16) % 16;
+    let enemy = game.field.enemies[0];
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    let (cx, cy) = layout.to_canvas((enemy.x, enemy.y));
+    (cx - 1..cx + 1).all(|x| (cy - 1..cy + 1).all(|y| canvas.get(x, y) == Some(HOT)))
+}
+
+#[test]
+fn every_flier_that_fires_back_shows_its_core() {
+    use skyfire_core::REVENGE_LAP;
+    // Lap 1: the spite fliers only.
+    assert!(core_shown(1, true, Kind::Dart));
+    assert!(!core_shown(1, false, Kind::Dart));
+    // From the revenge lap: every flier, spite or not.
+    for lap in [REVENGE_LAP, REVENGE_LAP + 1, 5] {
+        assert!(core_shown(lap, false, Kind::Dart), "lap {lap}");
+        // Never what cannot fire back: a ground gun, a freighter.
+        assert!(!core_shown(lap, false, Kind::Turret), "lap {lap}");
+        assert!(!core_shown(lap, false, Kind::Freighter), "lap {lap}");
+    }
+}
+
 // D2 A: a tap on the rail during a light-up launches.
 
 #[test]
