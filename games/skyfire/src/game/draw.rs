@@ -290,9 +290,10 @@ pub(crate) fn item_strip_y(area: Rect) -> i32 {
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
-/// `SHIELD GONE` is centred this far down the field, under a tall
-/// banner's band (96 to 140).
-const SHIELD_GONE_Y: i32 = 161;
+/// `SHIELD GONE` is centred this far down the field: just above its
+/// foot's icon row, out of the band the ship flies in (bar its lowest
+/// 24 px) and away from the gold pods and enemies there.
+const SHIELD_GONE_Y: i32 = 296;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;

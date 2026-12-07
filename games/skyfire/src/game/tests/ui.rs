@@ -494,3 +494,27 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     all.push(("ui-drag-hint".to_string(), still));
     all
 }
+
+// Craft fixes (section 4).
+
+#[test]
+fn shield_gone_sits_below_the_flying_band() {
+    use skyfire_core::{PLAYER_TOP, SHIP_BOTTOM};
+    for layout in [portrait(), landscape()] {
+        let mut game = playing();
+        game.field.ship.y = 200.0;
+        game.field.ship.shield = true;
+        shoot_ship(&mut game);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let said = log.said.iter().find(|s| s.text == "SHIELD GONE");
+        let rect = said.expect("SHIELD GONE").rect;
+        let area = layout.field_rect();
+        // Not where the ship flies, bar its lowest 24 px, nor on the
+        // foot's icon row.
+        let band = (area.y + PLAYER_TOP as i32, area.y + SHIP_BOTTOM as i32 - 24);
+        assert!(rect.y >= band.1 || rect.y + rect.h <= band.0, "{rect:?}");
+        assert!(rect.y + rect.h <= draw::item_strip_y(area), "{rect:?}");
+        assert!(inside_rect(area, rect), "{rect:?}");
+    }
+}
