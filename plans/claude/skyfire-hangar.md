@@ -294,6 +294,8 @@ only, not to NORMAL's. One best per day; yesterday's is dropped.
 
 ## Decisions for the user
 
+**Taken (2026-12-07, the user):** 1 C (any tap starts on a first-ever launch, then only the rail or a key), 2 A (no new meta-progression), 3 B (DAILY), 4 A (seen unlocks saved, light-up once, NEW tags, NEW IN HANGAR), all as recommended.
+
 ### 1. What a tap on the hangar's empty wall does
 
 - **A.** Starts a run, as any tap outside the chip does today (bays get
