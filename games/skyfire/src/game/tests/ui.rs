@@ -462,6 +462,8 @@ pub(super) fn screens() -> Vec<(String, Game)> {
         let mut pods = over_hull(stage);
         pods.next_banners.clear();
         pods.banner = None;
+        // Steady, not blinking, for the picture.
+        pods.field.ship.invulnerable = 0;
         for (i, (item, _)) in PODS.into_iter().enumerate() {
             let x = 24.0 + 48.0 * i as f32;
             pods.field.drops.push(Drop { item, x, y: 120.0 });
@@ -479,6 +481,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
             }
             (fight.banner, fight.swap) = (None, None);
             fight.next_banners.clear();
+            fight.field.ship.invulnerable = 0;
             let name = family.name().to_lowercase();
             all.push((format!("ui-shots-{name}-{deck}"), fight));
         }
