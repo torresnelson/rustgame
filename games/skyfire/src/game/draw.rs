@@ -46,7 +46,8 @@ pub enum Small {
     /// A name beside its value (a bar's name, the DANGER strip's name):
     /// labels small, values big.
     Label,
-    /// The keyboard help column (landscape).
+    /// The keyboard help: the sideways column, and the desktop's Q
+    /// under END RUN.
     KeyHelp,
     /// Kill points rising over a blast: juice, not information.
     Points,
@@ -793,9 +794,13 @@ impl Game {
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
             _ => {
+                let (x, y) = layout.help_pos;
                 for (i, line) in layout.help.iter().enumerate() {
-                    let (x, y) = layout.help_pos;
                     label(canvas, line, (x, y + i as i32 * 14), DIM, Small::KeyHelp);
+                }
+                if self.fullscreen && !layout.help.is_empty() {
+                    let y = y + layout.help.len() as i32 * 14;
+                    label(canvas, FULL_KEY_LINE, (x, y), DIM, Small::KeyHelp);
                 }
             }
         }
@@ -1956,7 +1961,14 @@ impl Game {
         } else {
             ("END RUN", WHITE)
         };
-        centered(canvas, text, center(chip), color, 2);
+        let (x, y) = center(chip);
+        if self.web {
+            centered(canvas, text, (x, y), color, 2);
+        } else {
+            // The desktop's key for it, small under its name.
+            centered(canvas, text, (x, y - 4), color, 2);
+            centered(canvas, END_KEY_LINE, (x, y + 11), DIM, Small::KeyHelp);
+        }
         self.draw_build(canvas, layout);
     }
 

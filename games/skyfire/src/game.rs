@@ -442,6 +442,11 @@ pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 216, 132, 32);
 pub const DRAG_HINT_STEPS: u64 = 90;
 pub const DRAG_HINT: [&str; 2] = ["TOUCH AND DRAG", "TO FLY"];
 
+/// The keys no button shows: Q under END RUN in the desktop's pause
+/// box, F under the sideways key help while full screen is offered.
+pub const END_KEY_LINE: &str = "PRESS Q";
+pub const FULL_KEY_LINE: &str = "F: FULL SCREEN";
+
 /// The title's tagline while the chip shows CADET: what CADET does.
 pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
 

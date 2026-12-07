@@ -611,3 +611,33 @@ fn quick_holds_for_half_a_second() {
     assert_eq!(points, u64::from(POP_STEPS));
     assert_eq!(quick, QUICK_STEPS);
 }
+
+#[test]
+fn the_q_and_f_keys_are_on_a_screen() {
+    let said = |game: &Game, layout: &Layout, text: &str| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, layout));
+        log.said.iter().find(|s| s.text == text).map(|s| s.rect)
+    };
+    // Q on the desktop's pause box, in the END RUN chip, under its name.
+    for layout in [portrait(), landscape()] {
+        let mut game = playing();
+        key(&mut game, Key::Pause);
+        let chip = Game::end_chip(layout.field_rect());
+        let q = said(&game, &layout, END_KEY_LINE).expect("Q on the desktop");
+        assert!(inside_rect(chip, q), "{q:?} in {chip:?}");
+        let name = said(&game, &layout, "END RUN").unwrap();
+        assert!(name.y + name.h <= q.y, "{name:?} {q:?}");
+        game.web = true;
+        assert_eq!(said(&game, &layout, END_KEY_LINE), None, "no keys asked");
+    }
+    // F under the sideways key help while full screen is offered.
+    let layout = landscape();
+    let mut game = game_on_ready();
+    assert_eq!(said(&game, &layout, FULL_KEY_LINE), None);
+    game.fullscreen = true;
+    let f = said(&game, &layout, FULL_KEY_LINE).expect("F when offered");
+    assert!(inside(f, layout.size), "{f:?}");
+    let last = said(&game, &layout, layout.help[layout.help.len() - 1]).unwrap();
+    assert!(f.y >= last.y + last.h && f.x == last.x, "{f:?} {last:?}");
+}
