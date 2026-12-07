@@ -56,7 +56,7 @@ pub use progress::{PROGRESS_KEY, Progress, RULES};
 
 use hangar::{DAILY_KEY, Daily, Part};
 #[cfg(test)]
-pub use hub::{Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
+pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 #[cfg(test)]

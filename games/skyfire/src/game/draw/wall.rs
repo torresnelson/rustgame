@@ -351,6 +351,18 @@ impl Game {
         let line = |canvas: &mut Canvas, text: &str, top: i32, colour: Rgb| {
             outlined(canvas, text, (cx, top + 7), colour, master::BLACK, 2, area);
         };
+        // A shut bay just tapped: how it opens, big, in the goal's place.
+        if let Some((station, why)) = self.caption() {
+            let head = format!("TO OPEN {}:", station.sign());
+            line(canvas, &head, wall.goal_y, GOLD);
+            line(
+                canvas,
+                &format!("{} {}", why[0], why[1]),
+                wall.goal_y + 18,
+                WHITE,
+            );
+            return;
+        }
         let goal = self.pinned_goal();
         let tagline = match &goal {
             _ if self.new_rules() => Some(NEW_RULES_LINE),

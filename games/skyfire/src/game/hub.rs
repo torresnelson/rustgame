@@ -20,6 +20,9 @@ pub const LIGHT_DELAY: u64 = 10;
 pub const LIGHT_SIGN_ON: u64 = 15;
 /// A tap on a shut bay rattles its shutter this long.
 pub const RATTLE_STEPS: u64 = 8;
+/// After a tap on a shut bay, the goal's two lines say how it opens,
+/// big, for this long (2 s) or until the next tap (round eleven, D3 A).
+pub const CAPTION_STEPS: u64 = 120;
 /// A NEW tag blinks on two thirds of this period (1.5 Hz).
 pub const NEW_PERIOD: u64 = 40;
 /// Round the game over's HANGAR plate, this far on every side, a tap
@@ -320,6 +323,20 @@ impl Game {
         }
     }
 
+    /// The shut bay whose caption shows now (in the goal's place), with
+    /// its condition.
+    pub fn caption(&self) -> Option<(Station, [&'static str; 2])> {
+        let (bay, at) = self.hub.rattle?;
+        if self.steps >= at + CAPTION_STEPS || self.hub.open.is_some() {
+            return None;
+        }
+        let station = Station::ALL[bay];
+        match hangar::bay(&self.progress, station) {
+            Light::Shut { why, .. } => Some((station, why)),
+            _ => None,
+        }
+    }
+
     /// The rect the FULL button takes taps on now.
     pub fn full_rect(&self, layout: &Layout) -> Rect {
         match self.phase {
@@ -401,6 +418,8 @@ impl Game {
         if self.hub.open.is_some() {
             return self.panel_press(pos, layout);
         }
+        // A new tap ends a shut bay's caption (a tap on one starts its own).
+        self.hub.rattle = None;
         if self.fullscreen && full_hit(wall.full, pos) {
             self.full_asked = true;
             return;

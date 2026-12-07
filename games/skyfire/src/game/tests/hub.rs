@@ -57,6 +57,15 @@ pub(super) fn veteran_pilot() -> Game {
     game
 }
 
+/// A few runs in, the shut DAILY bay just asked (by key): its caption.
+fn shut_tapped() -> Game {
+    let mut game = early();
+    game.hub.focus = Focus::Bay(Station::Daily.index());
+    key(&mut game, Key::Fire);
+    assert!(game.caption().is_some());
+    game
+}
+
 /// Open bay `station` on `game`.
 pub(super) fn opened(mut game: Game, station: Station) -> Game {
     game.hub.focus = Focus::Bay(station.index());
@@ -82,6 +91,7 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
     key(&mut locked, Key::Left);
     key(&mut locked, Key::Left);
     shot(&locked, "hangar-locked-heat");
+    shot(&shut_tapped(), "hangar-shut-tapped");
     // CHART lighting up after a run that reached sector 2.
     for age in [0, 10, 15, 19, 26] {
         let seen = [Station::Medals, Station::Armory, Station::Log]
@@ -144,6 +154,7 @@ pub(super) fn hangar_screens() -> Vec<(String, Game)> {
     key(&mut locked, Key::Left);
     key(&mut locked, Key::Left);
     all.push(("hangar-locked".to_string(), locked));
+    all.push(("hangar-shut-tapped".to_string(), shut_tapped()));
     for station in Station::ALL {
         let name = station.sign().to_lowercase();
         if station != Station::Daily {

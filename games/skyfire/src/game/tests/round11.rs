@@ -416,3 +416,49 @@ fn shields_scarce_shows_at_the_first_free_shield() {
     game.step(NOTHING);
     assert!(!asked(&game, "SHIELDS SCARCE"));
 }
+
+// D3 A: a shut bay's condition, small on the shutter, big on a tap.
+
+#[test]
+fn a_shut_bay_tap_says_how_it_opens() {
+    use super::hub::pilot;
+    use crate::game::hangar::{self as rules, Light, Station};
+    use sandbox_ui::pixel::palette as master;
+    let two = draw::Size::Scale(2);
+    for layout in [landscape(), portrait()] {
+        let mut checked = 0;
+        for base in [|| pilot(1, 1, 0), || pilot(2, 0, 0), early] {
+            for station in Station::ALL {
+                let game = base();
+                let Light::Shut { why, .. } = rules::bay(&game.progress, station) else {
+                    continue;
+                };
+                let mut game = base();
+                let bay = layout.hangar.bays[station.index()];
+                press(&mut game, &layout, FINGER, center(bay));
+                game.handle(Event::Release { id: FINGER }, &layout);
+                let head = format!("TO OPEN {}:", station.sign());
+                let line = format!("{} {}", why[0], why[1]);
+                assert!(line.len() <= 18, "{line}");
+                let log = logged(&game, &layout);
+                let find = |text: &str| log.said.iter().find(|s| s.text == text).cloned();
+                let first = find(&head).unwrap_or_else(|| panic!("{head}"));
+                let second = find(&line).unwrap_or_else(|| panic!("{line}"));
+                assert_eq!((first.size, first.color), (two, GOLD));
+                assert_eq!((second.size, second.color), (two, master::WHITE));
+                assert!(second.rect.x >= 0 && second.rect.x + second.rect.w <= layout.size.0);
+                // Gone after CAPTION_STEPS, or at the next tap.
+                let mut later = base();
+                press(&mut later, &layout, FINGER, center(bay));
+                for _ in 0..CAPTION_STEPS {
+                    later.step(NOTHING);
+                }
+                assert!(!logged(&later, &layout).said.iter().any(|s| s.text == head));
+                press(&mut game, &layout, FINGER, center(layout.hangar.door));
+                assert!(!logged(&game, &layout).said.iter().any(|s| s.text == head));
+                checked += 1;
+            }
+        }
+        assert!(checked >= 3, "{checked}");
+    }
+}
