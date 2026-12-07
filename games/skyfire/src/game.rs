@@ -75,6 +75,10 @@ pub const SWAP_STEPS: u64 = 30;
 /// cap, or a shield or bomb with no room) shows `+500` this many steps.
 pub const BONUS_STEPS: u64 = 30;
 
+/// `QUICK` over a quick kill shows this long (0.5 s), past its points'
+/// `POP_STEPS`: the only word for the QUICK line's x3, read mid-dodge.
+pub const QUICK_STEPS: u64 = 30;
+
 /// A plated hit throws sparks for this many steps (instead of the hit
 /// flash): `SPARK_COUNT` grey and white 2 x 2 sparks from the hit.
 pub const SPARK_STEPS: u64 = 6;
@@ -736,6 +740,9 @@ pub struct Game {
     /// The last pod that paid points instead: where the ship took it and
     /// the step, for its `+500`.
     pub bonus: Option<(f32, f32, u64)>,
+    /// Where a quick kill's points ended and the step they did: its
+    /// `QUICK` stays there until `QUICK_STEPS` in all.
+    pub quick_echoes: Vec<(f32, f32, u64)>,
     /// Plated hits still throwing sparks.
     pub sparks: Vec<Spark>,
     /// What the pilot has done over all runs.
@@ -828,6 +835,7 @@ impl Game {
             held: Family::Fan,
             swap: None,
             bonus: None,
+            quick_echoes: Vec::new(),
             sparks: Vec::new(),
             tally: None,
             tempo: None,
@@ -1092,6 +1100,12 @@ impl Game {
         let event = self.field.step(self.held(keys));
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
+        }
+        // A quick kill's points go now: its QUICK stays a while.
+        let hold = QUICK_STEPS - u64::from(skyfire_core::POP_STEPS);
+        self.quick_echoes.retain(|e| self.steps <= e.2 + hold);
+        for pop in self.field.pops.iter().filter(|p| p.quick && p.steps == 1) {
+            self.quick_echoes.push((pop.x, pop.y, self.steps));
         }
         let dx = self.field.ship.x - x;
         self.bank = if dx < -BANK_SPEED {
@@ -1743,6 +1757,7 @@ impl Game {
                 self.shatter = None;
                 self.swap = None;
                 self.bonus = None;
+                self.quick_echoes.clear();
                 self.sparks.clear();
                 self.tally = None;
                 self.next_banners.clear();

@@ -1004,6 +1004,21 @@ impl Game {
                 );
             }
         }
+        // QUICK held where its points rose to, after they go.
+        for &(x, y, _) in &self.quick_echoes {
+            let (x, y) = layout.to_canvas((x, y));
+            let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
+            let at = (x, y - 12 - rise - 9);
+            outlined(
+                canvas,
+                "QUICK",
+                at,
+                master::LIME,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
+        }
     }
 
     /// Ships left as small fighters (one and a count when they do not fit).

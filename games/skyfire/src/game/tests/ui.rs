@@ -580,3 +580,34 @@ fn the_sideways_title_says_each_thing_once() {
     let log = draw::log::record(|| game.draw(&mut canvas, &layout));
     assert!(log.said.iter().any(|s| s.text.starts_with("BEST ")));
 }
+
+#[test]
+fn quick_holds_for_half_a_second() {
+    use skyfire_core::POP_STEPS;
+    let layout = portrait();
+    let mut game = playing();
+    game.field.pops.push(Pop {
+        x: 120.0,
+        y: 120.0,
+        steps: POP_STEPS,
+        big: false,
+        points: 300,
+        mul: 1,
+        quick: true,
+        full: false,
+    });
+    let said = |game: &Game, text: &str| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        log.said.iter().any(|s| s.text == text)
+    };
+    let (mut quick, mut points) = (0, 0);
+    for _ in 0..60 {
+        quick += u64::from(said(&game, "QUICK"));
+        points += u64::from(said(&game, "300"));
+        game.step(NOTHING);
+    }
+    // The points as long as the pop; QUICK, the x3's only word, longer.
+    assert_eq!(points, u64::from(POP_STEPS));
+    assert_eq!(quick, QUICK_STEPS);
+}
