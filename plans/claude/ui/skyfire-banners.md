@@ -167,6 +167,8 @@ longest planned wait is a lap's news behind its sector name (4 s).
 
 ## 4. Decisions for the user
 
+**Taken (2026-12-07, the user):** decision 1 A (replace once read; alerts interrupt and the banner comes back). Decision 2 was not put to the user, so it takes the recommendation: A (medals won at a clear become rows in the sector's tally box, other records merged on one plate).
+
 ### Decision 1: what an urgent message does to the banner up now
 
 Timeline, end of sector 1, seed 1 (one character = 0.25 s; `|` the
