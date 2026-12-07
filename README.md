@@ -195,10 +195,12 @@ https://torresnelson.github.io/rustgame/
   shield or a bomb. You hold one of three guns, at level 0 or 1: the
   FAN (F, gold: one shot, then three narrow ones), the RAY (R, blue:
   long bolts that pierce and pass plating, two at level 1) or the HOUND
-  (H, silver: darts that home on small targets, two at level 1). A pod
+  (H, silver: darts that home on small targets, heavies and the boss
+  only when nothing small is near, for their first 150 px, then fly
+  straight, two at level 1). A pod
   of another gun swaps to it and keeps the level, one of yours raises
   the level (500 points once full), and a lost ship keeps its gun but
-  loses a level; the first pod is always the FAN, and from sector 3
+  loses a level (in CADET it keeps the level too); the first pod is always the FAN, and from sector 3
   each sector offers all three. From sector 3 the heavies (gunships,
   hull guns, mine layers, freighters) are plated: a silver rim along
   their underside, and every hit but a RAY bolt's does half a hit less,
@@ -226,8 +228,9 @@ https://torresnelson.github.io/rustgame/
   it found its own mark. The DANGER meter
   (0 to 10, and past it from lap 2: one level more a lap, in magenta,
   up to 16 on lap 7) rises with each sector, with time in combat and with your
-  gear (each item past a full gun adds 3/4 of a level, at most
-  2 on lap 1 and 3 after; bosses of a strong ship are tougher, less so
+  gear (from sector 3, each item past a full gun adds 3/4 of a level,
+  at most 2 on lap 1 and 3 after; in sectors 1 and 2 a full gun and
+  two items are free; bosses of a strong ship are tougher, less so
   under the short fuse), eases for a moment after a
   lost ship, and a boss nearly down rages one level harder; the sky
   warms with it, from deep blue through violet and wine to ember. A
@@ -253,8 +256,8 @@ https://torresnelson.github.io/rustgame/
   between waves, flying at or above the QUICK line holds the chain (its
   gauge drains five times slower and shows mint, and the game says
   CHAIN WAITS UP HIGH the first time); clearing the lap's final ends
-  the run with CADET CLEAR, and a clear losing at most one ship turns
-  the mode chip to NORMAL (otherwise the tip says NEXT: 1 LOSS MAX).
+  the run with CADET CLEAR, and a clear losing at most two ships turns
+  the mode chip to NORMAL (otherwise the tip says NEXT: 2 LOSS MAX).
   CADET flies the three guns too, with no plating and two more items
   free of danger. CADET has its own best and earns no medals or heats.
   Round eight's guns score lower, so its bests are kept apart from the
@@ -291,7 +294,7 @@ https://torresnelson.github.io/rustgame/
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
   `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`,
-  `plans/claude/skyfire-round8.md`).
+  `plans/claude/skyfire-round8.md`, `plans/claude/skyfire-round9.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other

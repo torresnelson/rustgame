@@ -6,7 +6,9 @@
 //! a boss at the end of every stage.
 //! The ship's gun is one of three families ([`Family`]: the FAN, the
 //! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
-//! fixed letter, and one of another family swaps the gun. From sector
+//! fixed letter, and one of another family swaps the gun; a lost ship
+//! drops a level at full pace (CADET's keep it). A HOUND dart seeks
+//! small fliers first, and only for [`HOUND_SEEK_STEPS`]. From sector
 //! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
 //! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
@@ -30,8 +32,9 @@
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
 //! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
-//! number, node, lap and heat, plus a ramp with combat time
-//! ([`Field::difficulty`]).
+//! number, node, lap and heat, plus a ramp with combat time and the
+//! ship's gear past its free power ([`Field::gear_free`], more of it in
+//! lap 1's first two sectors) ([`Field::difficulty`]).
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 

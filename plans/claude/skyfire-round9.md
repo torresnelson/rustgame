@@ -1,8 +1,10 @@
 # Skyfire round nine: a curve through sector 2, a HOUND that asks you to close in
 
-**Status (2026-12-06):** planned; the user's picks are in section 5.
-Nothing is built. The numbers below come from throwaway probes on a
-scratch copy of the core at 5c8e208 (section 7).
+**Status (2026-12-06):** built (parts A, B and D, on one branch) with
+the user's picks of section 5: decisions 1 A, 2 A and 3 D, section 2.4
+cut. Section 9 has the measured numbers. Sections 1 to 8 are the plan
+as written; their numbers come from throwaway probes on a scratch copy
+of the core at 5c8e208 (section 7).
 
 The game-critic's round eight critique
 (`reviews/skyfire-critique-round8.md`, branch `skyfire-critique-round8`,
@@ -568,3 +570,62 @@ and 25 steps the seek stops reaching the gunships' row from the floor
   eight left them.
 - **Bigger pods.** The pods' 12 px matches `ITEM_SIZE`; a bigger letter
   over the pod is human check 3's fallback, not the first step.
+
+## 9. As built
+
+Part A re-ran the probes on the real code (`probe_metrics` and
+`probe_careers` with the lines of section 3; 200 seeds, NORMAL unless
+named). With the rules of round eight the new lines reproduce its
+as-built rows (greedy 47 wins, 82 ends in sector 2, 1.88 hits a minute
+there, danger 2/3/3).
+
+| # | Measure | Round 8 | Planned | Built |
+|---|---|---|---|---|
+| S1 | Greedy hits a minute, lap 1 sectors 1 / 2 / 3 / 4 | 1.24 / 1.88 / 1.35 / 1.07 | 1.25 / 1.37 / 1.46 / 1.07 | 1.25 / 1.37 / 1.50 / 1.05 (1.10 x, 1.09 x) |
+| S2 | Greedy median danger, sectors 1 to 4 (start/boss/end) | 0-1-1, 2-3-3, 5-5-5, 6-6-6 | 0-1-1, 1-2-2, 5-5-5, 6-6-6 | 0-1-1, 1-2-2, 5-5-5, 6-6-6 |
+| S3 | Greedy runs ending in sector 2 | 82 | 55 | 55 |
+| S4 | Greedy; safe; aiming lap 1 wins | 47; 52; 48 | 54; 47; 54 | 56; 47; 52 |
+| | Greedy median score; safe median score | 44 350; 83 400 | 57 800; 74 600 | 57 800; 74 600 |
+| S6 | Lapsing: runs ending in sector 1; sector 2 | 100; 77 | 100; 64 | 100; 64 |
+| S7 | Rookie 0.6: sector 2 ends; reach sector 3; median run; clears | 98; 86; 103 s; 2 | 82; 102; 120 s; 2 | 82; 102; 120 s; 2 |
+| S8 | Rookie 0.4: sector 2 ends; reach sector 3; clears | 55; 143; 24 | 41; 157; 22 | 42; 156; 21 |
+| C1 | CADET greedy; lapsing clears | 172; 63 | 175; 93 | 175; 93 |
+| C2 | Careers 0.6: CADET gate at 1 loss; at 2 losses (median runs) | 21 (6); 29 (3) | 23 (5); 30 (2) | 23 (5); 30 (2) |
+| C3 | Careers 0.6: NORMAL runs as a new pilot; reach sector 3 within 8 | 3; 29 | 2; 28 | 2; 28 |
+| | Careers 0.4: CADET gate at 2 losses; NORMAL new-pilot runs | | 30 (2); 1 | 30 (2); 1 |
+| | Lap 1 boss time, greedy median (slowest tenth) | 7.8 s (13.6) | 7.8 s (15.3) | 7.8 s (15.3) |
+| H5 | Short-fuse boss, worst kill of every family at level 0 | 1 894 of 2 400 | 1 894 | 1 896 (FAN carrier; the HOUND's 1 894) |
+
+Families held all run (FAN = 1.00), 200 seeds; 400 seeds in brackets:
+
+| Family | Greedy wins | Safe wins | Aiming wins | Safe median score | Safe kills a fight minute |
+|---|---|---|---|---|---|
+| FAN | 54 [116] | 51 [101] | 56 [120] | 85 650 [87 500] | 42.3 [41.9] |
+| RAY | 51 (0.94) | 60 (1.18) | 57 (1.02) | 85 100 (0.99) | 39.2 (0.93) |
+| HOUND | 51 (0.94) [106: 0.91] | 60 (1.18) [103: 1.02] | 54 (0.96) [112: 0.93] | 105 150 (1.23) [93 400: 1.07] | 54.1 (1.28) [53.2: 1.27] |
+
+- The FAN and RAY rows equal the plan's. The HOUND's differ because of
+  one rule the plan's probe did not have: a spent dart with a SEEKER
+  CHIP keeps turning at the chip's rate (section 2.3; the probe stopped
+  every spent dart). With spent darts flying straight even with the
+  chip (a throwaway run, not kept) the HOUND row is 54, 56 and 54
+  wins, 94 200 (1.10) and 52.9 kills a minute (1.25), the plan's.
+- H1 (safe median score at most 1.25 x the FAN's): 1.23 at 200 seeds,
+  1.07 at 400 (round eight 1.51 and 1.41). H2 (kills a fight minute at
+  most 1.25 x): 1.28 and 1.27, a little over (round eight 1.37; the
+  plan's own estimate was 1.25). H3: every family's wins in the band
+  (0.91 to 1.18).
+- SEEKER CHIP from the start (100 seeds, greedy / safe wins, the family
+  held all run; round eight table 4's method): the HOUND 80 / 48
+  (round eight 54 / 41), the FAN 88 / 65 (92 / 56); with no item the
+  HOUND 25 / 34 and the FAN 27 / 25. The chip now gives back the
+  HOUND's whole-life seek, so it lifts the HOUND more than in round
+  eight, still under the FAN with the chip.
+- Tests changed because the rules changed on purpose: the gear tests
+  `gear_is_free_at_one_power`,
+  `a_lost_ship_lowers_the_gear_with_its_spread_level` and
+  `taking_an_item_that_raises_the_danger_sounds_danger_up` look at
+  sector 3, past the grace; `cadet_bosses_have_half_their_hit_points`
+  and the soak's boss hit point invariant count the early free power;
+  `FULL_PACE_FIGHTS` is re-recorded; the CADET gate tests graduate at
+  2 losses and ask for `NEXT: 2 LOSS MAX` after 3.
