@@ -407,6 +407,8 @@ changes. Test: `the_upright_score_stays_big_to_nine_digits`.
 | 3 | Upright newcomer: no drag hint, centre tap flips the mode | A context hint plus the chip below the legend; B thumb shelf (taller canvas); C attract demo | **A** (B after H1) |
 | 4 | Upright score halves past 99 999 | A SECTOR leaves the top row; B SOUND into pause; C keep | **A** |
 
+**Taken (2026-12-06, the user):** 1 A, 2 A, 3 A, 4 A, all as recommended. The craft fixes of section 4 and the shot keylines of 3.3 go with them.
+
 ## 6. Who builds what
 
 | Part | Agent | Files | Items |
