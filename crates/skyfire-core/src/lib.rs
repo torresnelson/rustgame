@@ -3188,35 +3188,53 @@ impl Field {
 
     /// Turn every seeking shot towards the nearest target within
     /// `HOMING_RANGE` (not the one it just hit), at most its `homing`
-    /// angle a step, keeping its speed.
+    /// angle a step, keeping its speed. A HOUND dart still seeking
+    /// ([`Shot::seeking`], its shards too) takes the nearest small
+    /// flier, and a heavy ([`Kind::plated`]) or the boss only when no
+    /// small one is in range; when its seek runs out it turns at the
+    /// items' own rate alone (with no SEEKER CHIP it flies straight).
     fn steer(&mut self) {
         let boss = self
             .boss
             .filter(|b| !b.entering())
-            .map(|b| (BOSS_ID, (b.x, b.y)));
-        let targets: Vec<(u32, (f32, f32))> = self
+            .map(|b| (BOSS_ID, (b.x, b.y), true));
+        let targets: Vec<(u32, (f32, f32), bool)> = self
             .enemies
             .iter()
             .filter(|e| e.on_screen())
-            .map(|e| (e.id, (e.x, e.y)))
+            .map(|e| (e.id, (e.x, e.y), e.kind.plated()))
             .chain(boss)
             .collect();
+        let own = self.stats.mods.homing;
         for shot in self.shots.iter_mut().filter(|s| s.mods.homing > 0.0) {
-            let near = targets
-                .iter()
-                .filter(|(id, _)| shot.last_hit != Some(*id))
-                .map(|&(_, at)| (distance(at, (shot.x, shot.y)), at))
-                .filter(|&(d, _)| d < HOMING_RANGE)
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            let Some((_, (tx, ty))) = near else {
-                continue;
+            let seeking = shot.seeking();
+            let nearest = |small: bool| {
+                targets
+                    .iter()
+                    .filter(|&&(id, _, big)| shot.last_hit != Some(id) && !(small && big))
+                    .map(|&(_, at, _)| (distance(at, (shot.x, shot.y)), at))
+                    .filter(|&(d, _)| d < HOMING_RANGE)
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
             };
-            let heading = shot.vy.atan2(shot.vx);
-            let wanted = (ty - shot.y).atan2(tx - shot.x);
-            let off = (wanted - heading + PI).rem_euclid(TAU) - PI;
-            let turned = heading + off.clamp(-shot.mods.homing, shot.mods.homing);
-            let speed = shot.vx.hypot(shot.vy);
-            (shot.vx, shot.vy) = (speed * turned.cos(), speed * turned.sin());
+            let near = if seeking {
+                nearest(true).or_else(|| nearest(false))
+            } else {
+                nearest(false)
+            };
+            if let Some((_, (tx, ty))) = near {
+                let heading = shot.vy.atan2(shot.vx);
+                let wanted = (ty - shot.y).atan2(tx - shot.x);
+                let off = (wanted - heading + PI).rem_euclid(TAU) - PI;
+                let turned = heading + off.clamp(-shot.mods.homing, shot.mods.homing);
+                let speed = shot.vx.hypot(shot.vy);
+                (shot.vx, shot.vy) = (speed * turned.cos(), speed * turned.sin());
+            }
+            if seeking {
+                shot.seek -= 1;
+                if shot.seek == 0 {
+                    shot.mods.homing = own;
+                }
+            }
         }
     }
 
