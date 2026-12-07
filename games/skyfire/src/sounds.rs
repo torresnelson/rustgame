@@ -249,6 +249,22 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "nudge",
             render(&[note(THIN, (440.0, 392.0), 0.04, (0.15, 0.0))]),
         ),
+        // A hangar bay lights up: a short triangle arpeggio climbing an
+        // octave (C E G C), soft, over in under 0.3 s.
+        (
+            "lit",
+            tune(Wave::Triangle, &[523.0, 659.0, 784.0, 1047.0], 0.07, 0.28),
+        ),
+        // A hangar panel opens: one thin blip sliding up a fifth; it
+        // closes with the same blip sliding down.
+        (
+            "open",
+            render(&[note(THIN, (660.0, 990.0), 0.05, (0.14, 0.0))]),
+        ),
+        (
+            "close",
+            render(&[note(THIN, (990.0, 660.0), 0.05, (0.14, 0.0))]),
+        ),
     ]
 }
 
@@ -444,6 +460,28 @@ mod tests {
         assert!(glide(&get("hound")) > 1.1, "hound {}", glide(&get("hound")));
         for name in ["shot", "ray"] {
             assert!(glide(&get(name)) < 0.95, "{name} {}", glide(&get(name)));
+        }
+    }
+
+    #[test]
+    fn the_hangar_sounds_are_short_soft_and_go_their_way() {
+        let seconds = |name: &str| get(name).len() as f32 / SAMPLE_RATE as f32;
+        // A bay lights: a short climbing chime; a panel opens and closes
+        // with a thin blip up and down. None as loud as take-off, and
+        // the blips under the music's own loudest notes' peak.
+        assert!(seconds("lit") <= 0.32, "lit lasts {}", seconds("lit"));
+        assert!(glide(&get("lit")) > 1.1, "lit rises");
+        for name in ["open", "close"] {
+            assert!(seconds(name) <= 0.06, "{name} lasts {}", seconds(name));
+            assert!(peak(&get(name)) <= 0.16, "{name} peak");
+        }
+        assert!(glide(&get("open")) > 1.05, "open rises");
+        assert!(glide(&get("close")) < 0.95, "close falls");
+        let start = peak(&get("start"));
+        for name in ["lit", "open", "close"] {
+            assert!(peak(&get(name)) < start, "{name} under take-off");
+            // Phone band: heard on a phone speaker.
+            assert!(phone(name) > -40.0, "{name} {:.1} dB", phone(name));
         }
     }
 

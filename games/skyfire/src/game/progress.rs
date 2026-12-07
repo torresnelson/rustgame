@@ -1,8 +1,11 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8`):
-//! the docks and heat levels it opens, the medals earned, and how far
-//! its NORMAL runs have got (the launch shield's end). Missing or unreadable
-//! fields read as 0, so old saves (with none) load as a first run.
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8;seen=5;near=2;mark=41`):
+//! the docks and heat levels it opens, the medals earned, how far
+//! its NORMAL runs have got (the launch shield's end), what the hangar
+//! has shown lit and the medal the last run came nearest to. Missing or
+//! unreadable fields read as 0, so old saves (with none) load as a first
+//! run; a save with no `seen` is from before the hangar (see
+//! [`Progress::seen`]).
 
 use skyfire_core::Unlocks;
 
@@ -45,6 +48,22 @@ pub struct Progress {
     /// The rules round of the last run started (`RULES`; 0 before round
     /// eight).
     pub rules: u32,
+    /// What the hangar has shown lit, a bit per part
+    /// (`hangar::Part::bit`): a part lit but not seen lights up on the
+    /// next visit and wears a NEW tag. `None` for a save from before the
+    /// hangar: `Game::load` marks everything it
+    /// already earns as seen, so a veteran sees no light-up.
+    pub seen: Option<u32>,
+    /// What has lit up in the hangar, a bit per part: a part plays its
+    /// light-up once ever, recorded the moment it plays (or is skipped).
+    /// `None` for a save without it: `Game::load` counts what is seen
+    /// as lit (for a save from before the hangar, everything earned).
+    pub lit: Option<u32>,
+    /// The medal the last run came nearest to, its index plus 1 (0 for
+    /// none), and the pilot's number for it (0 for none): the hangar's
+    /// pinned goal.
+    pub near: u32,
+    pub mark: u32,
 }
 
 impl Progress {
@@ -62,6 +81,14 @@ impl Progress {
                 progress.cadet = value != 0;
                 continue;
             }
+            if name.trim() == "seen" {
+                progress.seen = Some(value);
+                continue;
+            }
+            if name.trim() == "lit" {
+                progress.lit = Some(value);
+                continue;
+            }
             let field = match name.trim() {
                 "runs" => &mut progress.runs,
                 "wins" => &mut progress.wins,
@@ -71,6 +98,8 @@ impl Progress {
                 "pick" => &mut progress.pick,
                 "normal" => &mut progress.normal,
                 "rules" => &mut progress.rules,
+                "near" => &mut progress.near,
+                "mark" => &mut progress.mark,
                 _ => continue,
             };
             *field = value;
@@ -78,10 +107,14 @@ impl Progress {
         progress
     }
 
-    /// The save's text.
+    /// The save's text (`seen` only once the hangar has set it).
     pub fn to_text(self) -> String {
+        let seen = self
+            .seen
+            .map_or(String::new(), |seen| format!(";seen={seen}"));
+        let lit = self.lit.map_or(String::new(), |lit| format!(";lit={lit}"));
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}",
             self.runs,
             self.wins,
             self.sector,
@@ -90,7 +123,9 @@ impl Progress {
             self.pick,
             u32::from(self.cadet),
             self.normal,
-            self.rules
+            self.rules,
+            self.near,
+            self.mark
         )
     }
 

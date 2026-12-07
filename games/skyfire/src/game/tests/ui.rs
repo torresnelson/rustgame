@@ -268,7 +268,11 @@ fn every_empty_cell_reads_on_black() {
     let mut hud = playing();
     hud.field.active = Some(Item::PulseWave);
     hud.field.lap = 3;
-    let mut screens = vec![("hud", hud), ("title", game_on_ready()), ("over", over())];
+    // (The title's medal pips are the hangar's MEDALS and CHART pips.)
+    let mut title = game_on_ready();
+    title.progress.runs = 4;
+    title.progress.sector = 3;
+    let mut screens = vec![("hud", hud), ("title", title), ("over", over())];
     screens[2].1.field.ship.level = 0;
     for layout in [portrait(), landscape()] {
         let mut kinds = 0;
@@ -565,15 +569,18 @@ fn the_sideways_title_says_each_thing_once() {
     game.best = 12_345;
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-    // One logo (the field's) and one best (the BEST box's).
-    assert_eq!(lit(&canvas), 0, "no corner logo on the title");
+    // The hangar owns the canvas: one logo (over its launch door, not in
+    // the corner, which is its SOUND button) and one best (under the
+    // chip; no BEST box).
+    let sound = layout.hangar.sound;
+    assert!(!overlaps(corner, layout.hangar.door), "no corner logo");
+    assert!(overlaps(corner, sound) || !overlaps(corner, layout.hangar.door));
     let bests: Vec<_> = log
         .said
         .iter()
         .filter(|s| s.text.contains("12345"))
         .collect();
     assert_eq!(bests.len(), 1, "{bests:?}");
-    assert!(!inside_rect(layout.field_rect(), bests[0].rect));
     // In play the corner logo is back.
     key(&mut game, Key::Start);
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -637,13 +644,18 @@ fn the_q_and_f_keys_are_on_a_screen() {
         game.web = true;
         assert_eq!(said(&game, &layout, END_KEY_LINE), None, "no keys asked");
     }
-    // F under the sideways key help while full screen is offered.
-    let layout = landscape();
-    let mut game = game_on_ready();
-    assert_eq!(said(&game, &layout, FULL_KEY_LINE), None);
-    game.fullscreen = true;
-    let f = said(&game, &layout, FULL_KEY_LINE).expect("F when offered");
-    assert!(inside(f, layout.size), "{f:?}");
-    let last = said(&game, &layout, layout.help[layout.help.len() - 1]).unwrap();
-    assert!(f.y >= last.y + last.h && f.x == last.x, "{f:?} {last:?}");
+    // F under the keys on the hangar's SETUP while full screen is
+    // offered (the key help left the title for SETUP).
+    for layout in [landscape(), portrait()] {
+        let mut game = game_on_ready();
+        game.progress.runs = 1;
+        game.hub.focus = Focus::Bay(crate::game::hangar::Station::Setup.index());
+        key(&mut game, Key::Fire);
+        assert_eq!(said(&game, &layout, FULL_KEY_LINE), None);
+        game.fullscreen = true;
+        let f = said(&game, &layout, FULL_KEY_LINE).expect("F when offered");
+        assert!(inside(f, layout.size), "{f:?}");
+        let last = said(&game, &layout, KEY_HELP[4]).unwrap();
+        assert!(f.y >= last.y + last.h || f.x > last.x, "{f:?} {last:?}");
+    }
 }

@@ -12,7 +12,13 @@ fn a_tap_in_the_chip_moat_does_nothing() {
             let game = chip_up(over);
             let target = game.heat_target_at(&layout);
             let moat = game.heat_moat_at(&layout);
-            assert!(inside_rect(layout.field_rect(), moat), "{moat:?}");
+            // On the field at the game over; on the hangar's canvas.
+            let room = if over {
+                layout.field_rect()
+            } else {
+                Rect::new(0, 0, layout.size.0, layout.size.1)
+            };
+            assert!(inside_rect(room, moat), "{moat:?}");
             let (mx, my) = center(target);
             let (left, right) = (target.x - 1, target.x + target.w);
             let (top, bottom) = (target.y - 1, target.y + target.h);
@@ -72,8 +78,17 @@ fn the_chip_moat_covers_no_button() {
     for over in [false, true] {
         for layout in [landscape(), portrait()] {
             let moat = chip_up(over).heat_moat_at(&layout);
-            let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
-            rects.push(layout.full);
+            // The hangar's own corner buttons, or the game over's.
+            let mut rects: Vec<Rect> = if over {
+                layout.buttons.iter().map(|b| b.rect).collect()
+            } else {
+                vec![layout.hangar.sound, layout.hangar.band]
+            };
+            rects.push(if over {
+                layout.full
+            } else {
+                layout.hangar.full
+            });
             for rect in rects {
                 assert!(!overlaps(moat, rect), "{over} {moat:?} {rect:?}");
             }

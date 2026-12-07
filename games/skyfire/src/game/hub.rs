@@ -1,0 +1,792 @@
+//! The hangar's screen state and input (`plans/claude/ui/skyfire-hangar.md`):
+//! where the wall's bays, chip and launch rail sit in each layout, the
+//! keyboard focus, the panel open, the light-up of what is new, and how
+//! taps and keys act on the wall, in a panel and on the game over plates.
+//! The rules of what is lit are `hangar`'s; the drawing is
+//! `draw::hangar`'s.
+
+use super::hangar::{self, Daily, Light, Mode, Part, Station};
+use super::*;
+
+/// One bay's light-up: the shutter rises, the sign blinks on (0.5 s).
+pub const LIGHT_STEPS: u64 = 30;
+/// All light-ups of one visit together (1.5 s): at most three play,
+/// anything more lights at once with its NEW tag.
+pub const LIGHT_MAX_STEPS: u64 = 90;
+/// The light-up starts this long after entering the hangar, so the
+/// wall is seen shut first.
+pub const LIGHT_DELAY: u64 = 10;
+/// At this step of a light-up the sign comes on, with the `lit` chime.
+pub const LIGHT_SIGN_ON: u64 = 15;
+/// A tap on a shut bay rattles its shutter this long.
+pub const RATTLE_STEPS: u64 = 8;
+/// A NEW tag blinks on two thirds of this period (1.5 Hz).
+pub const NEW_PERIOD: u64 = 40;
+/// Round the game over's HANGAR plate, this far on every side, a tap
+/// does nothing but a nudge, as round the mode chip.
+pub const HANGAR_MOAT: i32 = CHIP_MOAT;
+/// The keyboard help on SETUP (and beside the field when sideways).
+pub const KEY_HELP: [&str; 7] = [
+    "ARROWS, WASD: MOVE",
+    "SPACE, J: FIRE",
+    "B, K: BOMB  P: PAUSE",
+    "L, E: ACTIVE",
+    "M: SOUND  N: MUSIC",
+    "TOUCH: DRAG TO FLY,",
+    "FIRES WHILE HELD",
+];
+
+/// Where the hangar's pieces sit in one layout (canvas px): the wall
+/// owns the whole canvas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HangarLayout {
+    pub portrait: bool,
+    /// The launch door's star window (the logo over it).
+    pub door: Rect,
+    /// The pinned goal's first line's top.
+    pub goal_y: i32,
+    /// The six bays, in `Station::ALL` order.
+    pub bays: [Rect; 6],
+    /// The first launch's BRIEFING board, where the bays will be.
+    pub board: Rect,
+    pub chip: Rect,
+    /// The mode's best (or a locked heat's condition), centred here.
+    pub best_at: (i32, i32),
+    /// The launch target: the rail band.
+    pub band: Rect,
+    pub fighter: (i32, i32),
+    pub deck: Rect,
+    pub launch: Rect,
+    /// The call to start, centred here.
+    pub call: (i32, i32),
+    pub sound: Rect,
+    pub full: Rect,
+    /// Text scale inside a bay and for its condition (1 upright).
+    pub small: i32,
+    pub panel: PanelLayout,
+}
+
+/// Where a station panel's pieces sit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelLayout {
+    pub head: Rect,
+    pub content: Rect,
+    /// BACK: the same place in every panel.
+    pub back: Rect,
+    pub action: Rect,
+    pub pips_y: i32,
+}
+
+/// Upright, on the 256 x 460 canvas.
+pub fn portrait_hangar() -> HangarLayout {
+    let (w, h) = (76, 66);
+    let bay = |i: i32| Rect::new(8 + (i % 3) * (w + 6), 118 + (i / 3) * (h + 6), w, h);
+    HangarLayout {
+        portrait: true,
+        door: Rect::new(52, 10, 152, 58),
+        goal_y: 78,
+        bays: [bay(0), bay(1), bay(2), bay(3), bay(4), bay(5)],
+        board: Rect::new(8, 118, 240, 138),
+        chip: Rect::new(62, 272, 132, 32),
+        best_at: (128, 318),
+        band: Rect::new(0, 338, 256, 122),
+        fighter: (128, 362),
+        deck: Rect::new(64, 388, 128, 8),
+        launch: Rect::new(40, 402, 176, 40),
+        call: (128, 451),
+        sound: Rect::new(214, 2, 40, 40),
+        full: Rect::new(2, 2, 40, 40),
+        small: 1,
+        panel: PanelLayout {
+            head: Rect::new(10, 10, 236, 30),
+            content: Rect::new(12, 50, 232, 342),
+            back: Rect::new(8, 404, 116, 48),
+            action: Rect::new(132, 404, 116, 48),
+            pips_y: 394,
+        },
+    }
+}
+
+/// Sideways, on the 560 x 336 canvas: the same three by two bays as
+/// upright, spread across (layout decision 1 C), the rail along the foot
+/// with the chip at its left and LAUNCH under the right thumb.
+pub fn landscape_hangar() -> HangarLayout {
+    let (w, h) = (176, 66);
+    let bay = |i: i32| Rect::new(8 + (i % 3) * (w + 8), 90 + (i / 3) * (h + 8), w, h);
+    HangarLayout {
+        portrait: false,
+        door: Rect::new(196, 6, 168, 40),
+        goal_y: 52,
+        bays: [bay(0), bay(1), bay(2), bay(3), bay(4), bay(5)],
+        board: Rect::new(8, 90, 544, 142),
+        chip: Rect::new(24, 254, 132, 32),
+        best_at: (90, 302),
+        band: Rect::new(184, 240, 376, 96),
+        fighter: (280, 264),
+        deck: Rect::new(232, 290, 96, 8),
+        launch: Rect::new(384, 250, 160, 48),
+        call: (370, 318),
+        sound: Rect::new(512, 4, 44, 44),
+        full: Rect::new(4, 4, 44, 44),
+        small: 2,
+        panel: PanelLayout {
+            head: Rect::new(10, 10, 540, 30),
+            content: Rect::new(14, 50, 532, 222),
+            back: Rect::new(8, 280, 144, 48),
+            action: Rect::new(408, 280, 144, 48),
+            pips_y: 288,
+        },
+    }
+}
+
+/// Where the keyboard focus is on the wall.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Focus {
+    #[default]
+    Launch,
+    /// A bay, by its place (`Station::ALL`).
+    Bay(usize),
+}
+
+/// What lights up: a bay, or a heat's beacon over the door.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lamp {
+    Bay(usize),
+    Beacon(u32),
+}
+
+impl Lamp {
+    fn of(part: Part) -> Lamp {
+        match (part, part.station()) {
+            (Part::Heat(heat), _) => Lamp::Beacon(heat),
+            (_, Some(station)) => Lamp::Bay(station.index()),
+            (_, None) => Lamp::Bay(Station::Setup.index()),
+        }
+    }
+}
+
+/// A panel's targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Back,
+    /// The action plate at the foot right (ARMORY's page, FLY TODAY).
+    Action,
+    /// A row: a LOG mode, a SETUP control.
+    Row(usize),
+}
+
+/// A SETUP row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    Sound,
+    Music,
+    Full,
+}
+
+/// The panel open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Open {
+    pub station: Station,
+    /// ARMORY's page (0 the pods, 1 the chain).
+    pub page: usize,
+    /// The focus, an index into the panel's targets.
+    pub focus: usize,
+    /// LOG: the splits of this row's mode, shown instead of the table.
+    pub splits: Option<usize>,
+    /// The parts that were new when it opened: their tags stay up
+    /// while it is open.
+    pub fresh: u32,
+}
+
+/// The hangar's screen state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hub {
+    pub focus: Focus,
+    /// The column of the lower row Up goes to from LAUNCH (DAILY's at
+    /// first, then the one last left).
+    pub column: usize,
+    pub open: Option<Open>,
+    /// The step the hangar was entered on.
+    pub entered: u64,
+    /// The lamps lighting up on this visit, in order (at most three).
+    pub queue: Vec<Lamp>,
+    /// A key or tap skipped the light-up.
+    pub skipped: bool,
+    /// A shut bay tapped and the step, for its rattle.
+    pub rattle: Option<(usize, u64)>,
+    /// The chip shows the next heat, not yet open (design rule 3).
+    pub locked: bool,
+}
+
+/// A LOG row: a mode open (its record slot) or the next locked heat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogRow {
+    pub name: String,
+    pub slot: Option<usize>,
+    pub best: u32,
+    /// Sectors its best run cleared.
+    pub cleared: usize,
+}
+
+impl Game {
+    /// The mode on the chip, as the hangar's rules name it.
+    pub fn mode(&self) -> Mode {
+        match (self.hub.locked, self.cadet) {
+            (true, _) => Mode::Heat(self.progress.heat + 1),
+            (false, true) => Mode::Cadet,
+            (false, false) => Mode::Heat(self.heat),
+        }
+    }
+
+    /// A pilot's first launch (no run flown): the BRIEFING board, and
+    /// any tap but the chip's starts.
+    pub fn first_launch(&self) -> bool {
+        self.progress.runs == 0
+    }
+
+    /// The goal pinned over the rail now.
+    pub fn pinned_goal(&self) -> Option<hangar::Goal> {
+        hangar::pinned_goal(&self.progress, self.mode(), self.best)
+    }
+
+    /// Enter the hangar: focus on LAUNCH, no panel, and what is lit but
+    /// not yet shown queued to light up (three at most animate).
+    pub fn enter_hangar(&mut self) {
+        // A part lights up once ever: recorded as lit (and saved) as its
+        // light-up starts, so a skip or a reload never replays it; its
+        // NEW tag (`seen`) stays until its panel opens.
+        let mut lit = self.progress.lit.or(self.progress.seen).unwrap_or(0);
+        let new: Vec<Part> = hangar::unseen(&self.progress)
+            .into_iter()
+            .filter(|part| lit & part.bit() == 0)
+            .collect();
+        let mut queue = Vec::new();
+        for &part in &new {
+            let lamp = Lamp::of(part);
+            if !queue.contains(&lamp) {
+                queue.push(lamp);
+            }
+            lit |= part.bit();
+        }
+        if !new.is_empty() {
+            self.progress.lit = Some(lit);
+            self.saving = true;
+        }
+        queue.truncate((LIGHT_MAX_STEPS / LIGHT_STEPS) as usize);
+        self.hub = Hub {
+            focus: Focus::Launch,
+            column: 1,
+            entered: self.steps,
+            queue,
+            locked: false,
+            ..Hub::default()
+        };
+    }
+
+    /// The lamp lighting up now and its age in steps, while the light-up
+    /// plays (from `LIGHT_DELAY` after entering, `LIGHT_STEPS` each).
+    pub fn lighting(&self) -> Option<(Lamp, u64)> {
+        if self.hub.skipped || self.phase != Phase::Ready {
+            return None;
+        }
+        let since = self.steps.saturating_sub(self.hub.entered);
+        let t = since.saturating_sub(LIGHT_DELAY);
+        let lamp = *self.hub.queue.get((t / LIGHT_STEPS) as usize)?;
+        Some((
+            lamp,
+            if since < LIGHT_DELAY {
+                0
+            } else {
+                t % LIGHT_STEPS
+            },
+        ))
+    }
+
+    /// Whether `lamp` waits its turn in the light-up (still shut).
+    pub fn lamp_waiting(&self, lamp: Lamp) -> bool {
+        let Some((now, _)) = self.lighting() else {
+            return false;
+        };
+        let at = |l: Lamp| self.hub.queue.iter().position(|&q| q == l);
+        matches!((at(lamp), at(now)), (Some(a), Some(b)) if a > b)
+    }
+
+    /// A step on the hangar: the light-up's chime as each sign comes on.
+    pub(super) fn hangar_step(&mut self) {
+        if let Some((_, age)) = self.lighting()
+            && age == LIGHT_SIGN_ON
+        {
+            self.sounds.push("lit");
+        }
+    }
+
+    /// The rect the FULL button takes taps on now.
+    pub fn full_rect(&self, layout: &Layout) -> Rect {
+        match self.phase {
+            Phase::Ready => layout.hangar.full,
+            _ => layout.full,
+        }
+    }
+
+    /// The mode chip's moat on the hangar: `CHIP_MOAT` round its target,
+    /// on the canvas.
+    fn hangar_moat(&self, layout: &Layout) -> Rect {
+        self.heat_moat_at(layout)
+    }
+
+    /// The bay at `pos`, if any.
+    fn bay_at(layout: &Layout, pos: (i32, i32)) -> Option<usize> {
+        layout.hangar.bays.iter().position(|&r| full_hit(r, pos))
+    }
+
+    /// Input on the hangar, if it is the hangar's: `None` lets the
+    /// common keys (sound, music, full screen, quit) act as anywhere.
+    pub(super) fn hangar_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
+        if matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some() {
+            // Any key or tap skips to the end, then acts as usual.
+            self.hub.skipped = true;
+        }
+        match event {
+            Event::Key(key) if self.hub.open.is_some() => self.panel_key(key, layout),
+            Event::Key(key) => self.wall_key(key),
+            Event::Press {
+                id: PointerId::MouseRight,
+                ..
+            } => Some(Outcome::Continue),
+            Event::Press { pos, .. } => {
+                self.hangar_press(pos, layout);
+                Some(self.outcome())
+            }
+            _ => None,
+        }
+    }
+
+    /// A key on the wall.
+    fn wall_key(&mut self, key: Key) -> Option<Outcome> {
+        let first = self.first_launch();
+        match (key, self.hub.focus) {
+            (Key::Pause, _) | (Key::Fire | Key::Start, Focus::Launch) => self.launch(),
+            (Key::Fire | Key::Start, Focus::Bay(i)) => self.open_bay(i),
+            (Key::Left, Focus::Launch) => self.next_heat(-1),
+            (Key::Right, Focus::Launch) => self.next_heat(1),
+            (Key::Left, Focus::Bay(i)) if i % 3 > 0 => self.hub.focus = Focus::Bay(i - 1),
+            (Key::Right, Focus::Bay(i)) if i % 3 < 2 => self.hub.focus = Focus::Bay(i + 1),
+            (Key::Up, Focus::Launch) if !first => {
+                self.hub.focus = Focus::Bay(3 + self.hub.column);
+            }
+            (Key::Up, Focus::Bay(i)) if i >= 3 => self.hub.focus = Focus::Bay(i - 3),
+            (Key::Down, Focus::Bay(i)) if i < 3 => self.hub.focus = Focus::Bay(i + 3),
+            (Key::Down, Focus::Bay(i)) => {
+                self.hub.column = i - 3;
+                self.hub.focus = Focus::Launch;
+            }
+            (Key::Escape | Key::Back, Focus::Bay(_)) => self.hub.focus = Focus::Launch,
+            // Esc on LAUNCH: the desktop quits, the browser stays.
+            (Key::Escape, Focus::Launch) => return None,
+            (Key::Left | Key::Right | Key::Up | Key::Down, _) => {}
+            (Key::Back | Key::Bomb | Key::Active | Key::Hangar, _) => {}
+            _ => return None,
+        }
+        Some(self.outcome())
+    }
+
+    /// A tap on the wall (no panel open).
+    fn hangar_press(&mut self, pos: (i32, i32), layout: &Layout) {
+        let wall = &layout.hangar;
+        if self.hub.open.is_some() {
+            return self.panel_press(pos, layout);
+        }
+        if self.fullscreen && full_hit(wall.full, pos) {
+            self.full_asked = true;
+            return;
+        }
+        if full_hit(wall.sound, pos) {
+            return self.toggle_sound();
+        }
+        if full_hit(chip_target(wall.chip), pos) {
+            let (middle, _) = center(wall.chip);
+            let left = pos.0 < middle;
+            self.next_heat(if left { -1 } else { 1 });
+            self.chip_tap = Some((left, self.steps));
+            return;
+        }
+        if self.first_launch() {
+            // Today's rule: any tap but a near miss on the chip starts.
+            if full_hit(self.hangar_moat(layout), pos) {
+                return self.nudge_launch();
+            }
+            self.launch();
+            return;
+        }
+        if let Some(bay) = Self::bay_at(layout, pos) {
+            self.hub.focus = Focus::Bay(bay);
+            self.open_bay(bay);
+            return;
+        }
+        if full_hit(wall.band, pos) {
+            self.launch();
+            return;
+        }
+        self.nudge_launch();
+    }
+
+    /// A tap that starts nothing: the LAUNCH plate and the call light
+    /// gold, with the `nudge` blip.
+    fn nudge_launch(&mut self) {
+        self.nudge = Some(self.steps);
+        self.sounds.push("nudge");
+    }
+
+    /// LAUNCH: a run at the mode picked; on a heat not yet open, only a
+    /// nudge (its condition turns gold).
+    fn launch(&mut self) {
+        if self.hub.locked {
+            return self.nudge_launch();
+        }
+        self.daily_run = false;
+        self.begin();
+    }
+
+    /// Open bay `index`'s panel; a shut one rattles and nudges.
+    fn open_bay(&mut self, index: usize) {
+        let station = Station::ALL[index];
+        if matches!(hangar::bay(&self.progress, station), Light::Shut { .. }) {
+            self.hub.rattle = Some((index, self.steps));
+            return self.nudge_launch();
+        }
+        let fresh = hangar::parts(station)
+            .iter()
+            .filter(|&&p| hangar::light(&self.progress, p) == Light::New)
+            .fold(0, |mask, p| mask | p.bit());
+        hangar::see(&mut self.progress, hangar::parts(station));
+        if fresh != 0 {
+            self.saving = true;
+        }
+        self.hub.focus = Focus::Bay(index);
+        self.hub.open = Some(Open {
+            station,
+            page: 0,
+            focus: 0,
+            splits: None,
+            fresh,
+        });
+        let start = self.panel_start();
+        if let Some(open) = self.hub.open.as_mut() {
+            open.focus = start;
+        }
+        self.sounds.push("open");
+    }
+
+    /// Where a panel's focus starts: LOG on the mode picked, SETUP on
+    /// SOUND, DAILY on FLY TODAY, the others on BACK.
+    fn panel_start(&self) -> usize {
+        let Some(open) = self.hub.open else { return 0 };
+        let targets = self.panel_targets_for(open, true);
+        let want = match open.station {
+            Station::Log => {
+                let rows = self.log_rows();
+                let slot = self.slot();
+                let row = rows.iter().position(|r| r.slot == Some(slot));
+                row.map_or(Target::Back, Target::Row)
+            }
+            Station::Setup => Target::Row(0),
+            Station::Daily => Target::Action,
+            _ => Target::Back,
+        };
+        targets.iter().position(|&t| t == want).unwrap_or(0)
+    }
+
+    /// Close the panel open: focus back on its bay (LOG's splits go back
+    /// to its table first).
+    fn close_panel(&mut self) {
+        let Some(open) = self.hub.open.as_mut() else {
+            return;
+        };
+        if let Some(row) = open.splits.take() {
+            let targets = self.panel_targets_for(self.hub.open.unwrap(), true);
+            let at = targets.iter().position(|&t| t == Target::Row(row));
+            if let Some(open) = self.hub.open.as_mut() {
+                open.focus = at.unwrap_or(0);
+            }
+        } else {
+            self.hub.focus = Focus::Bay(open.station.index());
+            self.hub.open = None;
+        }
+        self.sounds.push("close");
+    }
+
+    /// The LOG's rows: CADET, NORMAL, each heat open, then the next heat
+    /// not yet open (no record, not a target).
+    pub fn log_rows(&self) -> Vec<LogRow> {
+        let row = |name: String, slot: usize| {
+            let (best, splits) = &self.records[slot];
+            // The live best of the mode picked (the hangar holds it).
+            let (best, cleared) = if slot == self.slot() {
+                (self.best, self.best_splits.len())
+            } else {
+                (*best, splits.len())
+            };
+            LogRow {
+                name,
+                slot: Some(slot),
+                best,
+                cleared,
+            }
+        };
+        let mut rows = vec![row("CADET".to_string(), CADET_SLOT)];
+        rows.push(row("NORMAL".to_string(), 0));
+        for heat in 1..=self.progress.heat {
+            rows.push(row(format!("HEAT {heat}"), heat as usize));
+        }
+        if self.progress.heat < HEAT_LEVELS {
+            rows.push(LogRow {
+                name: format!("HEAT {}", self.progress.heat + 1),
+                slot: None,
+                best: 0,
+                cleared: 0,
+            });
+        }
+        rows
+    }
+
+    /// The SETUP rows: SOUND, MUSIC, and FULL SCREEN where offered.
+    pub fn setup_rows(&self) -> Vec<Control> {
+        let mut rows = vec![Control::Sound, Control::Music];
+        if self.fullscreen {
+            rows.push(Control::Full);
+        }
+        rows
+    }
+
+    /// The rect of LOG row `i` (open rows and the locked one alike).
+    pub fn log_row_rect(layout: &Layout, i: usize) -> Rect {
+        let content = layout.hangar.panel.content;
+        let i = i as i32;
+        if layout.hangar.portrait {
+            Rect::new(content.x, content.y + 16 + i * 44, content.w, 38)
+        } else {
+            let w = content.w / 2 - 4;
+            let (col, row) = (i / 3, i % 3);
+            Rect::new(content.x + col * (w + 8), content.y + 16 + row * 52, w, 44)
+        }
+    }
+
+    /// The rect of SETUP row `i`.
+    pub fn setup_row_rect(layout: &Layout, i: usize) -> Rect {
+        let content = layout.hangar.panel.content;
+        Rect::new(content.x, content.y + i as i32 * 52, content.w, 44)
+    }
+
+    /// The open panel's targets and their rects, in focus order: its
+    /// rows, BACK, then its action.
+    pub fn panel_targets(&self, layout: &Layout) -> Vec<(Target, Rect)> {
+        let Some(open) = self.hub.open else {
+            return Vec::new();
+        };
+        let panel = &layout.hangar.panel;
+        self.panel_targets_for(open, layout.hangar.portrait)
+            .into_iter()
+            .map(|target| {
+                let rect = match target {
+                    Target::Back => panel.back,
+                    Target::Action => panel.action,
+                    Target::Row(i) if open.station == Station::Log => Self::log_row_rect(layout, i),
+                    Target::Row(i) => Self::setup_row_rect(layout, i),
+                };
+                (target, rect)
+            })
+            .collect()
+    }
+
+    /// `open`'s targets in focus order (the same in both layouts).
+    fn panel_targets_for(&self, open: Open, _portrait: bool) -> Vec<Target> {
+        let mut targets: Vec<Target> = match (open.station, open.splits) {
+            (Station::Log, None) => self
+                .log_rows()
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.slot.is_some())
+                .map(|(i, _)| Target::Row(i))
+                .collect(),
+            (Station::Setup, _) => (0..self.setup_rows().len()).map(Target::Row).collect(),
+            _ => Vec::new(),
+        };
+        targets.push(Target::Back);
+        if matches!(open.station, Station::Armory | Station::Daily) {
+            targets.push(Target::Action);
+        }
+        targets
+    }
+
+    /// A key in a panel.
+    fn panel_key(&mut self, key: Key, layout: &Layout) -> Option<Outcome> {
+        let open = self.hub.open?;
+        let targets = self.panel_targets(layout);
+        let last = targets.len().saturating_sub(1);
+        let focused = targets.get(open.focus).map(|&(t, _)| t);
+        let set = |game: &mut Game, focus: usize| {
+            if let Some(open) = game.hub.open.as_mut() {
+                open.focus = focus;
+            }
+        };
+        match key {
+            Key::Up => set(self, open.focus.saturating_sub(1)),
+            Key::Down => set(self, (open.focus + 1).min(last)),
+            Key::Left | Key::Right if open.station == Station::Armory => self.flip_page(),
+            Key::Left | Key::Right => {
+                let other = match focused {
+                    Some(Target::Back) => Target::Action,
+                    Some(Target::Action) => Target::Back,
+                    _ => return Some(Outcome::Continue),
+                };
+                if let Some(at) = targets.iter().position(|&(t, _)| t == other) {
+                    set(self, at);
+                }
+            }
+            Key::Fire | Key::Start => {
+                if let Some(target) = focused {
+                    self.panel_act(target);
+                }
+            }
+            Key::Escape | Key::Back => self.close_panel(),
+            Key::Sound | Key::Music | Key::Full | Key::End => return None,
+            _ => {}
+        }
+        Some(self.outcome())
+    }
+
+    /// A tap in a panel: on a target it acts (and takes the focus);
+    /// anywhere else nothing at all, reading is not an error.
+    fn panel_press(&mut self, pos: (i32, i32), layout: &Layout) {
+        let targets = self.panel_targets(layout);
+        if let Some(at) = targets.iter().position(|&(_, r)| full_hit(r, pos)) {
+            if let Some(open) = self.hub.open.as_mut() {
+                open.focus = at;
+            }
+            self.panel_act(targets[at].0);
+        }
+    }
+
+    /// ARMORY's page turns.
+    fn flip_page(&mut self) {
+        if let Some(open) = self.hub.open.as_mut() {
+            open.page = 1 - open.page;
+            self.sounds.push("open");
+        }
+    }
+
+    /// Act on a panel's target.
+    fn panel_act(&mut self, target: Target) {
+        let Some(open) = self.hub.open else { return };
+        match (target, open.station) {
+            (Target::Back, _) => self.close_panel(),
+            (Target::Action, Station::Armory) => self.flip_page(),
+            (Target::Action, Station::Daily) => self.fly_daily(),
+            (Target::Row(i), Station::Log) => {
+                if let Some(open) = self.hub.open.as_mut() {
+                    open.splits = Some(i);
+                    open.focus = 0;
+                }
+                self.sounds.push("open");
+            }
+            (Target::Row(i), Station::Setup) => match self.setup_rows().get(i) {
+                Some(Control::Sound) => self.toggle_sound(),
+                Some(Control::Music) => self.step_music(),
+                Some(Control::Full) => self.full_asked = true,
+                None => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// Today's day number, by the clock `main` sets.
+    pub fn today(&self) -> u64 {
+        hangar::day_of(self.clock_ms)
+    }
+
+    /// DAILY's record for today.
+    pub fn daily_today(&self) -> Daily {
+        self.daily.on(self.today())
+    }
+
+    /// FLY TODAY: the day's seeded run (NORMAL pace, heat 0, no rookie
+    /// shields), its best kept apart.
+    pub(super) fn fly_daily(&mut self) {
+        let today = self.daily_today();
+        self.daily = Daily {
+            tries: today.tries.saturating_add(1),
+            ..today
+        };
+        self.daily_run = true;
+        self.hub.open = None;
+        // The day's best is the one to beat; no splits to race.
+        self.best = self.daily.best;
+        self.old_best = self.best;
+        self.best_splits.clear();
+        self.rival.clear();
+        self.begin();
+    }
+
+    /// The game over's HANGAR plate (where ACTIVE is in play) and FLY
+    /// AGAIN (where BOMB is): taking taps once the game over does.
+    pub fn over_plates(&self, layout: &Layout) -> Option<(Rect, Rect)> {
+        if self.phase != Phase::Over || !self.restart_open() {
+            return None;
+        }
+        let rect = |action: &str| {
+            layout
+                .buttons
+                .iter()
+                .find(|b| b.action == action)
+                .map(|b| b.rect)
+        };
+        Some((rect("active")?, rect("bomb")?))
+    }
+
+    /// Input on the game over screen that is the plates': `None` lets
+    /// the rest of the screen act as before (a tap anywhere flies again).
+    pub(super) fn over_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
+        let (hangar, again) = self.over_plates(layout)?;
+        match event {
+            Event::Key(Key::Hangar | Key::Escape | Key::Back) => self.back_to_hangar(),
+            Event::Press { pos, id } if id != PointerId::MouseRight => {
+                if full_hit(again, pos) {
+                    self.go();
+                } else if full_hit(hangar, pos) {
+                    self.back_to_hangar();
+                } else if full_hit(grow(hangar, HANGAR_MOAT, layout), pos) {
+                    self.nudge_launch();
+                } else {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        Some(self.outcome())
+    }
+
+    /// Back to the hangar from the game over: the run's numbers put away
+    /// as a new run would, the wall entered afresh.
+    pub(super) fn back_to_hangar(&mut self) {
+        self.put_run_away();
+        self.phase = Phase::Ready;
+        self.field = self.new_field();
+        self.sounds.push("close");
+        self.enter_hangar();
+    }
+
+    /// Whether the game over's HANGAR plate says NEW INSIDE: something
+    /// lit that the hangar has not shown.
+    pub fn new_inside(&self) -> bool {
+        !hangar::unseen(&self.progress).is_empty()
+    }
+}
+
+/// `rect` grown by `by` on every side, clipped to the canvas.
+pub(super) fn grow(rect: Rect, by: i32, layout: &Layout) -> Rect {
+    let left = (rect.x - by).max(0);
+    let top = (rect.y - by).max(0);
+    let right = (rect.x + rect.w + by).min(layout.size.0);
+    let bottom = (rect.y + rect.h + by).min(layout.size.1);
+    Rect::new(left, top, right - left, bottom - top)
+}

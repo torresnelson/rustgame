@@ -38,6 +38,11 @@ use skyfire_core::{
 };
 use std::f32::consts::TAU;
 
+mod wall;
+
+#[cfg(test)]
+pub(crate) use wall::board_origin;
+
 /// Text the player reads to decide or to learn a result is drawn at
 /// scale 2 or more. Scale 1 is allowed only for these reasons (frame
 /// titles cut into box edges are `draw_box`'s own and never come here).
@@ -354,16 +359,6 @@ const TALLY_PITCH: i32 = 18;
 /// then ends at field y 298, above the upright field's item row).
 pub(crate) const TALLY_MEDAL: &str = "MEDAL";
 pub(crate) const TALLY_MEDALS: usize = 4;
-/// The title's logo and the lines under it (field y of their middles):
-/// the tagline, the call to start, the best and the medal pips' top; the
-/// legend follows at `LEGEND_Y`, the mode chip under it.
-pub const LOGO_Y: i32 = 30;
-pub const TAGLINE_Y: i32 = 72;
-pub const CALL_Y: i32 = 90;
-pub const BEST_Y: i32 = 107;
-pub const MEDALS_Y: i32 = 121;
-/// The medal pips on the title are this far apart.
-const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
 const DANGER_CELLS: i32 = 5;
 
@@ -799,6 +794,10 @@ fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, ar
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
         canvas.fill(master::BLACK);
+        if self.phase == Phase::Ready {
+            // The hangar owns the whole canvas.
+            return self.draw_hangar(canvas, layout);
+        }
         let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
         // The corner logo in play: the title has the field's big one.
         if let Some((x, y)) = layout.title_pos
@@ -851,7 +850,11 @@ impl Game {
                 }
             }
         }
+        let plates = self.over_plates(layout).is_some();
         for button in &layout.buttons {
+            if plates && matches!(button.action, "active" | "bomb") {
+                continue;
+            }
             if button.action == SOUND {
                 draw_sound_button(canvas, button, self.sound_on);
             } else {
@@ -859,6 +862,7 @@ impl Game {
             }
         }
         self.draw_field(canvas, layout);
+        self.draw_over_plates(canvas, layout);
         self.draw_message(canvas, layout);
         if self.full_shown() {
             let rect = layout.full;
@@ -1912,7 +1916,7 @@ impl Game {
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         match self.phase {
-            Phase::Ready => self.draw_title(canvas, layout),
+            Phase::Ready => {}
             Phase::Paused => self.draw_paused(canvas, layout),
             Phase::Over => self.draw_summary(canvas, area),
             Phase::Playing => self.draw_tally(canvas, area),
@@ -2283,6 +2287,10 @@ impl Game {
     /// The mode chip's colour: CADET sky blue, NORMAL white, a heat
     /// salmon.
     fn mode_color(&self) -> Rgb {
+        if self.hub.locked && self.phase == Phase::Ready {
+            // A heat not yet open: dim, it never flies.
+            return DIM;
+        }
         match (self.cadet, self.heat) {
             (true, _) => master::SKY,
             (false, 0) => WHITE,
@@ -2526,68 +2534,6 @@ impl Game {
         centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
     }
 
-    /// The ready screen: the logo, how to start, the best score and what
-    /// the items do, over the starfield with the fighter waiting; every
-    /// line big and outlined, the sky behind it.
-    fn draw_title(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        logo(
-            canvas,
-            "SKYFIRE",
-            (middle, area.y + LOGO_Y),
-            4,
-            &palette::LOGO,
-            area,
-        );
-        let say = |canvas: &mut Canvas, text: &str, y: i32, color: Rgb| {
-            outlined(
-                canvas,
-                text,
-                (middle, area.y + y),
-                color,
-                master::BLACK,
-                2,
-                area,
-            );
-        };
-        // The tagline; once for a pilot from before round eight, NEW
-        // RULES; while CADET is picked, what CADET does, and while a new
-        // pilot has NORMAL picked, that the rookie shields are on.
-        let tagline = match self.heat_offered() {
-            true if self.new_rules() => NEW_RULES_LINE,
-            true if self.cadet => CADET_LINE,
-            true if self.launch_shielded() => ROOKIE_LINE,
-            _ => "DEEP SPACE STRIKE",
-        };
-        say(canvas, tagline, TAGLINE_Y, master::SKY);
-        if let Some(color) = self.call_color() {
-            say(canvas, "TAP OR PRESS SPACE", CALL_Y, color);
-        }
-        // The best, unless a BEST box beside the field says it.
-        if !layout.stat_boxes.iter().any(|b| b.0 == "BEST") {
-            say(canvas, &format!("BEST {}", self.best), BEST_Y, DIM);
-        }
-        // The medals: a pip each, gold once earned.
-        let pips = MEDALS.len() as i32;
-        let left = middle - (pips * MEDAL_PITCH - 3) / 2;
-        for i in 0..pips {
-            let earned = self.progress.medals & (1 << i) != 0;
-            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + MEDALS_Y, 7, 5);
-            draw_cell(canvas, pip, earned.then_some((master::GOLD, master::CREAM)));
-        }
-        if self.heat_offered() {
-            // The mode to fly at: a chip to tap, or left and right.
-            self.draw_mode_chip(canvas, heat_chip(layout));
-        }
-        let at = (area.x + LEGEND_X, area.y + LEGEND_Y);
-        if legend_page(self.steps) == 0 {
-            self.draw_drops_legend(canvas, area, at);
-        } else {
-            draw_chain_legend(canvas, area, at);
-        }
-    }
-
     /// The legend's first page: what marked enemies drop, the three gun
     /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
@@ -2636,11 +2582,8 @@ fn by(words: &str, points: u32) -> String {
 /// How to pick a route card, under the cards.
 pub const ROUTE_HELP: &str = "TAP OR FIRE";
 
-/// The title's legend shows its first line this far down the field,
-/// its icons this far from the field's left and its text this far right
-/// of them.
-pub const LEGEND_Y: i32 = 134;
-pub const LEGEND_X: i32 = 8;
+/// The legend's text (on the hangar's BRIEFING board) starts this far
+/// right of its icons.
 pub const LEGEND_TEXT: i32 = 22;
 /// The drops page's three gun pods sit this far apart on their line,
 /// its text after the last.
@@ -2730,8 +2673,7 @@ pub const KINDS: [Kind; 7] = [
     Kind::Hunter,
 ];
 
-/// Every route node, for tests.
-#[cfg(test)]
+/// Every route node, in the hangar CHART's order.
 pub const NODES: [Node; 8] = [
     Node::Normal,
     Node::Hard,
@@ -2797,6 +2739,9 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         all.push(("node", vec![&node_icon(node)[..]]));
     }
     all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
+    for (name, rows) in wall::ART {
+        all.push((name, vec![rows]));
+    }
     for kind in KINDS {
         all.push(("enemy", enemy_art(kind).0));
     }

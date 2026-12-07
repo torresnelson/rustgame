@@ -31,6 +31,9 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     let mut legend = game_on_ready();
     legend.steps = draw::LEGEND_PAGE_STEPS;
     add("ready-legend", legend);
+    for (name, game) in hub::hangar_screens() {
+        add(&name, game);
+    }
     let mut play = playing();
     busy(&mut play);
     play.banners.live = None;
@@ -337,7 +340,8 @@ fn the_title_is_big_and_outlined() {
     for name in ["ready", "ready-legend"] {
         let game = screen(name);
         for layout in [landscape(), portrait()] {
-            let field = layout.field_rect();
+            // The hangar owns the whole canvas.
+            let field = Rect::new(0, 0, layout.size.0, layout.size.1);
             let log = said(&game, &layout);
             let mut on_field = 0;
             // (The foot status line may stay small.)

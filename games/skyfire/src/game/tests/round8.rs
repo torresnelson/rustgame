@@ -634,18 +634,20 @@ fn plated_hits_throw_sparks_and_the_fan_learns_the_ray_cuts_armour() {
 
 #[test]
 fn the_legend_shows_the_three_gun_pods_on_one_line() {
-    use crate::game::draw::{LEGEND_POD_PITCH, LEGEND_X, LEGEND_Y};
+    // (On the first launch's BRIEFING board, where the title had it.)
+    use crate::game::draw::{LEGEND_POD_PITCH, board_origin};
     for layout in [landscape(), portrait()] {
         let mut game = game_on_ready();
         game.steps = 0;
         assert_eq!(draw::legend_page(game.steps), 0);
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-        let area = layout.field_rect();
-        let top = area.y + LEGEND_Y + 22;
+        let area = layout.hangar.board;
+        let (x, y) = board_origin(&layout.hangar);
+        let top = y + 22;
         let mut right = 0;
         for (k, family) in Family::ALL.into_iter().enumerate() {
-            let cx = area.x + LEGEND_X + 6 + k as i32 * LEGEND_POD_PITCH;
+            let cx = x + 6 + k as i32 * LEGEND_POD_PITCH;
             let body = palette::gun_pod(family)[1];
             assert_eq!(canvas.get(cx + 4, top + 6), Some(body), "{family:?}");
             right = cx + 6;

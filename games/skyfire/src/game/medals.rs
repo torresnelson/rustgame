@@ -106,6 +106,18 @@ pub struct RunFacts {
 /// The pilot's number for a medal against its target (41 of 60).
 pub type Mark = Option<(u32, u32)>;
 
+/// The target the pilot's number for medal `index` is set against
+/// (the chain's length, the boss's seconds, the final's sector), with
+/// its unit, where the medal has one.
+pub fn target(index: usize) -> Option<(u32, &'static str)> {
+    match index {
+        0 | 1 => Some((CHAIN_MEDALS[index], "")),
+        3 => Some((FAST_BOSS_STEPS / 60, " S")),
+        6 => Some((RUN_STAGES, "")),
+        _ => None,
+    }
+}
+
 /// How close `facts` came to medal `index` (0 to 1), and the pilot's
 /// number for it against the target, where it has one.
 fn closeness(index: usize, facts: &RunFacts) -> (f32, Mark) {

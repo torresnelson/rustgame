@@ -140,10 +140,15 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::KeyN => Some(Key::Music),
         KeyCode::KeyQ => Some(Key::End),
         KeyCode::KeyF => Some(Key::Full),
+        KeyCode::KeyH => Some(Key::Hangar),
         KeyCode::Escape => Some(Key::Escape),
-        // Also held to move; the press picks a route card.
+        KeyCode::Backspace => Some(Key::Back),
+        // Also held to move; the press picks a route card, or moves the
+        // hangar's focus.
         KeyCode::ArrowLeft | KeyCode::KeyA => Some(Key::Left),
         KeyCode::ArrowRight | KeyCode::KeyD => Some(Key::Right),
+        KeyCode::ArrowUp | KeyCode::KeyW => Some(Key::Up),
+        KeyCode::ArrowDown | KeyCode::KeyS => Some(Key::Down),
         _ => None,
     }
 }
@@ -200,6 +205,8 @@ fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
     let mut game = Game::new(web, sandbox_ui::clock::seed(), 0);
+    // DAILY's day, before its record is read.
+    game.clock_ms = sandbox_ui::clock::unix_millis();
     game.load(sandbox_ui::storage::load_text);
     let skyfire = Skyfire {
         game,
@@ -276,6 +283,8 @@ fn play(
 
     let page = Page::now(&input.focus);
     page.meet(game);
+    // DAILY's day.
+    game.clock_ms = sandbox_ui::clock::unix_millis();
     let mut outcomes: Vec<Outcome> = events
         .into_iter()
         .map(|event| game.handle(event, layout))
@@ -342,13 +351,18 @@ mod tests {
         assert_eq!(key_for(KeyCode::KeyQ), Some(Key::End));
         assert_eq!(key_for(KeyCode::KeyF), Some(Key::Full));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
-        // Left and right pick route cards; moving up and down is held only.
+        assert_eq!(key_for(KeyCode::Backspace), Some(Key::Back));
+        assert_eq!(key_for(KeyCode::KeyH), Some(Key::Hangar));
+        // Left and right pick route cards; all four (held to move) also
+        // walk the hangar's focus when pressed.
         assert_eq!(key_for(KeyCode::ArrowLeft), Some(Key::Left));
         assert_eq!(key_for(KeyCode::KeyA), Some(Key::Left));
         assert_eq!(key_for(KeyCode::ArrowRight), Some(Key::Right));
         assert_eq!(key_for(KeyCode::KeyD), Some(Key::Right));
-        assert_eq!(key_for(KeyCode::KeyW), None);
-        assert_eq!(key_for(KeyCode::ArrowDown), None);
+        assert_eq!(key_for(KeyCode::KeyW), Some(Key::Up));
+        assert_eq!(key_for(KeyCode::ArrowUp), Some(Key::Up));
+        assert_eq!(key_for(KeyCode::KeyS), Some(Key::Down));
+        assert_eq!(key_for(KeyCode::ArrowDown), Some(Key::Down));
     }
 
     #[test]
