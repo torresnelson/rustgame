@@ -8,7 +8,8 @@
 //! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
 //! fixed letter, and one of another family swaps the gun; a lost ship
 //! drops a level at full pace (CADET's keep it). A HOUND dart seeks
-//! small fliers first, and only for [`HOUND_SEEK_STEPS`]. From sector
+//! small fliers first, and only for [`HOUND_SEEK_STEPS`] when fired from
+//! the [`QUICK_LINE`] or above, [`HOUND_SEEK_LOW`] from below. From sector
 //! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
 //! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
@@ -30,11 +31,12 @@
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
-//! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
+//! x2, x3 and x5; quick kills score triple, whatever the gun. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time and the
 //! ship's gear past its free power ([`Field::gear_free`], more of it in
-//! lap 1's first two sectors) ([`Field::difficulty`]).
+//! lap 1's first two sectors), less a level through act two's first
+//! fight ([`ACT_TWO_EASE`]) ([`Field::difficulty`]).
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -144,12 +146,18 @@ pub const HOUND_HOMING: f32 = 0.06;
 /// 55 and 43). It also keeps the lone dart on a short-fuse carrier
 /// rather than on its launches.
 pub const HOUND_LONE_HOMING: f32 = 0.01;
-/// A HOUND dart seeks for this many steps (150 px at its 6 px a step),
-/// then flies straight: from the `QUICK_LINE` that reaches the
-/// gunships' row, from the floor only the ship's own zone (round nine:
-/// 30 left the hanging-back pilot 1.39 times the FAN's score, 20 took
-/// his wins out of the band).
+/// A HOUND dart fired with the ship at or above `QUICK_LINE` seeks for
+/// this many steps (150 px at its 6 px a step), then flies straight:
+/// from the line that reaches the gunships' row (round nine: 30 left
+/// the hanging-back pilot 1.39 times the FAN's score, 20 took his wins
+/// out of the band).
 pub const HOUND_SEEK_STEPS: u32 = 25;
+/// A HOUND dart fired with the ship's centre below `QUICK_LINE` seeks
+/// this many steps (132 px): from the floor it stops short of the
+/// ship's zone's top (round ten: 25 left the low pilot 1.23 times the
+/// FAN's median score, 22 gives 0.92; 20 took his wins to the band's
+/// edge, 0.75 of the FAN's).
+pub const HOUND_SEEK_LOW: u32 = 22;
 /// ... leave this far apart at the nose, at this sideways speed ...
 pub const HOUND_GAP: f32 = 10.0;
 pub const HOUND_SPREAD: f32 = 0.7;
@@ -223,6 +231,15 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
+/// Act two's first fight (lap 1 at full pace, the first fight sector
+/// at or past [`PLATE_FROM`]: sector 3, or sector 4 after a dock) counts
+/// this many levels less danger, never below the sector's base; its
+/// script, boss and route card read the base and are unchanged
+/// ([`Field::act_two_opening`]). Round ten: the meter stepped 2 -> 5
+/// where the grace, the rookie shields and the plates all end; 1 brings
+/// it to round seven's 2 -> 4 with lap 1 wins unchanged (2 levels, with
+/// 1 on the second fight, raised the safe bot's wins 47 -> 61).
+pub const ACT_TWO_EASE: f32 = 1.0;
 /// Gear draws danger: the ship's power ([`Field::power`]: gun level,
 /// passives held, one for an active) past the free power
 /// ([`Field::gear_free`]: `GEAR_FREE` at full pace) adds `GEAR_STEP`
@@ -682,8 +699,9 @@ pub const CHAIN_TALLY_POINTS: u32 = 100;
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
 /// spawn), while the ship flies at or above `QUICK_LINE`, is worth
-/// `QUICK_MUL` times as much, unless a HOUND dart made it (it finds
-/// its own mark). Only a group's leader can be quick (not the ones
+/// `QUICK_MUL` times as much, whatever gun made it (round ten: a HOUND
+/// dart's too, as flying high pays every gun). Only a group's leader
+/// can be quick (not the ones
 /// that follow it in single file, see [`Enemy::follower`]):
 /// a quick kill means meeting a wave high and early, not holding fire
 /// in a column's path. Three times (was two): the timid pilot earns no
@@ -1266,8 +1284,9 @@ pub struct Shot {
     /// The gun family that fired it (`None` for wing, drone and
     /// fragment shots).
     pub from: Option<Family>,
-    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when
-    /// fired; its shards keep what is left), 0 on every other shot.
+    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when fired
+    /// from the `QUICK_LINE` or above, `HOUND_SEEK_LOW` from below it;
+    /// its shards keep what is left), 0 on every other shot.
     pub seek: u32,
 }
 
@@ -1949,6 +1968,9 @@ pub struct Field {
     /// ([`CADET_LULL_DRAIN`]); 0 out of a hold.
     lull: u32,
     pub sector_bombs: u32,
+    /// Fight sectors started in lap 1 at or past [`PLATE_FROM`]: the
+    /// first is act two's opening ([`Field::act_two_opening`]).
+    act_two_fights: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
     /// The boss fell in this step (whatever event the step reports).
@@ -2055,6 +2077,7 @@ impl Field {
             ships_lost: 0,
             lull: 0,
             sector_bombs: 0,
+            act_two_fights: 0,
             tally: None,
             cleared: false,
             queued: Event::Nothing,
@@ -2241,10 +2264,21 @@ impl Field {
         (GEAR_STEP * over as f32).min(most)
     }
 
+    /// Whether this sector is act two's opening: lap 1 at full pace, the
+    /// first fight sector at or past [`PLATE_FROM`]. Its live danger
+    /// counts [`ACT_TWO_EASE`] levels less.
+    pub fn act_two_opening(&self) -> bool {
+        self.pace == Pace::Full && self.lap == 1 && self.act_two_fights == 1 && self.node.fights()
+    }
+
     /// The danger before rounding: the base, the ramp of combat time and
-    /// the ship's gear, less the easing after a lost ship.
+    /// the ship's gear, less the easing after a lost ship and at act
+    /// two's opening ([`Field::act_two_opening`]).
     pub fn danger_raw(&self) -> f32 {
-        let ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
+        let mut ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
+        if self.act_two_opening() {
+            ease += ACT_TWO_EASE;
+        }
         self.base() as f32 + ramp(self.combat, self.sector_combat) + self.gear() - ease
     }
 
@@ -2831,6 +2865,9 @@ impl Field {
         if self.is_final() {
             self.node = Node::Final;
         }
+        if self.lap == 1 && stage >= PLATE_FROM && self.node.fights() {
+            self.act_two_fights += 1;
+        }
         self.script = self.plan_script();
         self.sector_combat = 0;
         self.engaged = false;
@@ -3109,6 +3146,16 @@ impl Field {
         )
     }
 
+    /// The seek a HOUND dart fired now carries: `HOUND_SEEK_STEPS` with
+    /// the ship at or above `QUICK_LINE`, `HOUND_SEEK_LOW` below it.
+    fn hound_seek(&self) -> u32 {
+        if self.ship.y <= QUICK_LINE {
+            HOUND_SEEK_STEPS
+        } else {
+            HOUND_SEEK_LOW
+        }
+    }
+
     /// A volley when the gun is ready: the held family's shots at its
     /// level ([`Family::volley`], made by [`Family::gun`] from the items'
     /// [`Field::stats`]), then plain wing shots straight up, at most
@@ -3126,7 +3173,7 @@ impl Field {
             let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
             shot.from = Some(family);
             if family == Family::Hound {
-                shot.seek = HOUND_SEEK_STEPS;
+                shot.seek = self.hound_seek();
             }
             self.add_shot(shot);
         }
@@ -3766,10 +3813,9 @@ impl Field {
         // A boss's minions add links but never fill the gauge, so a
         // carrier's launches cannot be farmed; they are never quick.
         let mul = self.link(1, !enemy.minion, from);
-        // A HOUND dart finds its own mark, so its kills are never quick:
-        // quick pay is for meeting a wave by aim.
-        let homed = by.is_some_and(|s| s.family() == Some(Family::Hound));
-        let quick = self.quick(&enemy) && !homed;
+        // Every gun's kills can be quick, a HOUND dart's too (round ten:
+        // its low seek, `HOUND_SEEK_LOW`, keeps the low pilot's edge off).
+        let quick = self.quick(&enemy);
         let points = if enemy.worthless {
             0
         } else {

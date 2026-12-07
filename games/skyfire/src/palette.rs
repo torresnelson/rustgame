@@ -172,8 +172,15 @@ pub fn pod(quality: u8) -> Palette {
     [SLATE, GREY, light]
 }
 
-/// The band behind an item's name when it is taken.
-pub const ITEM_BANNER: Palette = [MIDNIGHT, INDIGO, LAVENDER];
+/// The band behind an item's name when it is taken: framed in the
+/// pods' gold (round ten), not the fortress deck's lavender seams.
+pub const ITEM_BANNER: Palette = [MIDNIGHT, BROWN, GOLD];
+
+/// The WARNING plate over a `theme`'s deck: maroon with the hull's
+/// mid tone, a red rim.
+pub fn warning_plate(theme: Theme) -> Palette {
+    [MAROON, tiles(theme).hull[1], RED]
+}
 
 /// A station's tile palette: the hull's colours and the glow of its
 /// windows and lights, each a sub-palette of three.

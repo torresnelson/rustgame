@@ -5272,6 +5272,8 @@ fn power_counts_spread_items_and_the_active_not_curses() {
 #[test]
 fn gear_raises_the_live_danger_not_the_base() {
     let mut field = held_in_waves();
+    // Sector 3 first: act two's opening fight (round ten) is behind.
+    field.start_stage(3);
     field.start_stage(4);
     field.script.clear();
     let (base, d) = (field.base(), field.difficulty());
@@ -5620,6 +5622,8 @@ fn every_lap_one_sector_with_spite_can_be_dodged() {
                 ..Setup::default()
             },
         );
+        // Sector 3 first: act two's opening fight (round ten) is behind.
+        field.start_stage(3);
         field.start_stage(RUN_STAGES);
         field.sector_combat = SURGE_STEPS as u32;
         assert_eq!(field.difficulty(), DANGER_MAX);
@@ -6819,6 +6823,7 @@ fn heat_raises_every_sector_base() {
 
 mod bots;
 mod qa;
+mod round10;
 mod round8;
 mod round9;
 
@@ -6959,7 +6964,10 @@ fn cadet_teaches_the_chain() {
 /// one family all run (`bots::probe_family`). Round nine adds a line
 /// per lap 1 sector (1 to 4): runs reaching it, the median danger at
 /// its start, boss and end, ships lost and hits a minute, and the share
-/// of its combat at gun level 0. Slow, so run by hand:
+/// of its combat at gun level 0 (round ten: all eight sectors), and
+/// round ten a line for act two's first fight wherever the route puts
+/// it: its sector, runs reaching and ending there, and its danger at
+/// the start, boss and end. Slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -7173,12 +7181,12 @@ fn probe_metrics() {
             ends[(r.sector.clamp(1, RUN_STAGES) - 1) as usize] += 1;
         }
         println!("{bot} run ends by lap 1 sector {ends:?}, won {wins}");
-        // Round nine: each lap 1 sector of the first four, the runs
-        // reaching it, its median danger at the start, boss and end,
-        // ships lost and hits a minute, and the share of its combat
-        // flown with the gun at level 0.
+        // Round nine: each lap 1 sector (round ten: all eight), the runs
+        // reaching it (a fight there), its median danger at the start,
+        // boss and end, ships lost and hits a minute, and the share of
+        // its combat flown with the gun at level 0.
         let mut line = format!("{bot} lap 1 sectors:");
-        for s in 1..=4u32 {
+        for s in 1..=RUN_STAGES {
             let i = (s - 1) as usize;
             let (mut lost, mut steps, mut hits, mut low) = (0, 0, 0, 0);
             for (_, r) in runs {
@@ -7207,6 +7215,37 @@ fn probe_metrics() {
             );
         }
         println!("{line}");
+        // Round ten: act two's first fight (the first lap 1 fight sector
+        // at or past `PLATE_FROM`), wherever the route put it: runs
+        // reaching it in sector 3 and in 4 or later, runs ending there,
+        // and its median danger at the start, boss and end.
+        let opening: Vec<_> = runs
+            .iter()
+            .filter_map(|(_, r)| {
+                let first = r
+                    .danger
+                    .iter()
+                    .find(|d| (PLATE_FROM..=RUN_STAGES).contains(&d.0));
+                first.map(|&d| (r, d))
+            })
+            .collect();
+        let in_3 = opening.iter().filter(|(_, d)| d.0 == PLATE_FROM).count();
+        let ended = opening
+            .iter()
+            .filter(|(r, d)| !r.won && r.sector == d.0)
+            .count();
+        let at = |pick: fn(&(u32, u32, u32, u32)) -> u32| {
+            median(&mut opening.iter().map(|(_, d)| pick(d)).collect::<Vec<_>>())
+        };
+        println!(
+            "{bot} act two's first fight: reach {} (sector {PLATE_FROM} {in_3}, later {}), ends {ended} ({:.0} %), danger {}/{}/{}",
+            opening.len(),
+            opening.len() - in_3,
+            100.0 * ended as f32 / opening.len().max(1) as f32,
+            at(|d| d.1),
+            at(|d| d.2),
+            at(|d| d.3),
+        );
         let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
         println!("{bot} lap 1 winners alive at lap 3: {lap3} of {wins}");
         let mut line = format!("{bot} hits/min by lap 1 sector:");

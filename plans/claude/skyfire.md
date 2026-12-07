@@ -73,7 +73,8 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - Chain: tiers at 8, 20 and 40 links pay `CHAIN_MULS` x2, x3 and x5;
   below `QUICK_LINE` the gauge drains `CHAIN_LOW_DRAIN` (2) steps a
   step; a boss's fall pays the chain held, `CHAIN_TALLY_POINTS` (100) a
-  link times its multiplier; quick kills pay `QUICK_MUL` 3 (never a HOUND dart's kill).
+  link times its multiplier; quick kills pay `QUICK_MUL` 3 (round
+  eight to nine: never a HOUND dart's kill; any gun's from round ten).
 - Laps: `LAP_BASE` `[0, 6, 9]` (lap 2 opens at lap 1's final base);
   revenge fire from lap 2 (with the MK II bosses), the elite tide from
   lap 3, the short fuse from lap 4; the gear ceiling is
@@ -306,6 +307,21 @@ name, ship, enemy, sound or stage layout from any commercial game.
   `QUICK_STEPS` 30 (`Game::quick_echoes`); `PRESS Q` under END RUN on
   the desktop; `F: FULL SCREEN` under the sideways key help when full
   screen is offered.
+
+### Round ten (`plans/claude/skyfire-round10.md`)
+
+- The HOUND: a dart fired with the ship's centre below `QUICK_LINE`
+  seeks `HOUND_SEEK_LOW` 22 steps (132 px, short of the zone's top from
+  the floor); from the line or above it seeks `HOUND_SEEK_STEPS` 25 as
+  before (`Field::hound_seek`, set at firing; shards keep what is
+  left). Its kills can be QUICK under every gun's rule: round eight's
+  `homed` exception is gone (decision 1 A).
+- Act two opens with a step: in lap 1 at full pace, the first fight
+  sector at or past `PLATE_FROM` (sector 3, or sector 4 after a dock;
+  `Field::act_two_opening`, counted in `start_stage`) counts
+  `ACT_TWO_EASE` 1 level less live danger, never under the base. Its
+  script, boss and route card read the base and are unchanged
+  (decision 2 A). No newcomer aid (decision 3 A).
 
 ## Constants (per 1/60 s step; speeds px/step)
 

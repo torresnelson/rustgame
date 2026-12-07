@@ -204,3 +204,29 @@ fn pellets_stay_warm_for_colour_blind_eyes() {
         }
     }
 }
+
+#[test]
+fn every_plate_stands_off_every_deck() {
+    // Round ten (section 5.2): a banner's plate is framed by a black
+    // keyline outside a 2 px rim of its light colour; on every hull and
+    // glow tone one of the two stands off the deck at 3:1.
+    let decks: Vec<Rgb> = THEMES
+        .iter()
+        .flat_map(|&t| tiles(t).hull.into_iter().chain(tiles(t).glow))
+        .collect();
+    let mut plates = vec![("item", ITEM_BANNER)];
+    for theme in THEMES {
+        plates.push(("hull", tiles(theme).hull));
+        plates.push(("warning", warning_plate(theme)));
+    }
+    for (name, plate) in plates {
+        for &deck in &decks {
+            let best = contrast(BLACK, deck).max(contrast(plate[2], deck));
+            assert!(best >= GRAPHICS, "{name} {plate:?} on {deck:?}: {best:.2}");
+        }
+    }
+    // The item plate is framed in the pods' gold, no longer in the
+    // fortress deck's lavender seams.
+    assert_eq!(ITEM_BANNER, [MIDNIGHT, BROWN, GOLD]);
+    assert!(!tiles(Theme::Fortress).hull.contains(&ITEM_BANNER[2]));
+}

@@ -5,7 +5,8 @@
 use super::*;
 
 /// The shots one volley of `family` at `level` puts on an empty field,
-/// with `items` held.
+/// with `items` held, the ship at the `QUICK_LINE` (where a dart seeks
+/// its full `HOUND_SEEK_STEPS`; round ten).
 fn volley(family: Family, level: u32, items: &[Item]) -> Vec<Shot> {
     let mut field = empty();
     for &item in items {
@@ -13,6 +14,7 @@ fn volley(family: Family, level: u32, items: &[Item]) -> Vec<Shot> {
     }
     field.ship.family = family;
     field.ship.level = level;
+    field.ship.y = QUICK_LINE;
     field.step(FIRE);
     field.shots.clone()
 }

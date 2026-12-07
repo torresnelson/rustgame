@@ -343,30 +343,3 @@ fn a_ray_shard_is_plated() {
     assert!(pierce > 0);
     assert!(fan[0].fragments(1).iter().all(|s| s.mods.pierce == pierce));
 }
-
-#[test]
-fn a_hound_dart_never_makes_a_quick_kill() {
-    for family in Family::ALL {
-        let mut field = empty();
-        field.ship.y = QUICK_LINE;
-        let mut young = parked(Kind::Gunship, 60.0, 40.0);
-        young.age = QUICK_AGE - 1;
-        field.enemies.push(young);
-        let (shots, _) = volley(family, 0, &[]);
-        assert!(field.damage_by(0, u32::MAX, 0, Some(&shots[0])));
-        let quick = family != Family::Hound;
-        let mul = if quick { QUICK_MUL } else { 1 };
-        assert_eq!(field.score, mul * Kind::Gunship.points(), "{family:?}");
-        assert_eq!(field.pops.last().unwrap().quick, quick, "{family:?}");
-    }
-    // Its wing, drone and fragment shots (no family) still can.
-    let mut field = empty();
-    field.ship.y = QUICK_LINE;
-    let mut young = parked(Kind::Gunship, 60.0, 40.0);
-    young.age = QUICK_AGE - 1;
-    field.enemies.push(young);
-    let (mut shots, _) = volley(Family::Hound, 0, &[]);
-    shots[0].from = None;
-    assert!(field.damage_by(0, u32::MAX, 0, Some(&shots[0])));
-    assert!(field.pops.last().unwrap().quick);
-}

@@ -33,7 +33,7 @@ fn cadet_cleared_losing(lost: u32) -> Game {
     key(&mut game, Key::Left);
     key(&mut game, Key::Start);
     assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
-    game.banner = None;
+    game.banners.live = None;
     game.field.leg = Leg::Boss;
     // (Spare ships from the score, so a clear can lose three.)
     game.field.lives = game.field.lives.max(lost + 1);
@@ -129,7 +129,7 @@ fn in_lull_from(mut game: Game, cadet: bool) -> Game {
         key(&mut game, Key::Left);
     }
     key(&mut game, Key::Start);
-    game.banner = None;
+    game.banners.live = None;
     game.field.script.clear();
     game.field.leg = Leg::Waves;
     incoming(&mut game, 120.0, None);
@@ -229,7 +229,7 @@ fn a_new_pilot_launches_shielded() {
     assert!(game.field.ship.shield, "the first NORMAL ship");
     // One hit takes it, as any shield; in sector 1 the next ship comes
     // shielded too (round seven's rookie shields).
-    game.banner = None;
+    game.banners.live = None;
     game.field.leg = Leg::Boss;
     game.field.lives = 3;
     shoot_ship(&mut game);
@@ -316,10 +316,7 @@ fn banners_of(game: &mut Game, text: &str, steps: usize) -> usize {
         game.field.ship.y = skyfire_core::QUICK_LINE;
         game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
         game.step(NOTHING);
-        let now = game
-            .banner
-            .as_ref()
-            .is_some_and(|(t, until)| t == text && game.steps < *until);
+        let now = game.banner() == Some(text);
         if now && !up {
             seen += 1;
         }
@@ -376,9 +373,9 @@ fn a_veteran_gets_no_chain_hint() {
     let mut out = in_lull_from(rookie, false);
     out.field.chain.links = 0;
     out.step(NOTHING);
-    let said = |t: &String| t == CHAIN_NEVER_WAITS_HINT;
-    assert!(!out.next_banners.iter().any(said));
-    assert!(!out.banner.as_ref().is_some_and(|(t, _)| said(t)));
+    let said = |t: &str| t == CHAIN_NEVER_WAITS_HINT;
+    assert!(!out.waiting().into_iter().any(said));
+    assert!(!out.banner().is_some_and(said));
 }
 
 // Naming the rookie shield (round seven, finding 5).

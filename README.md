@@ -198,8 +198,9 @@ https://torresnelson.github.io/rustgame/
   FAN (F, gold: one shot, then three narrow ones), the RAY (R, blue:
   long bolts that pierce and pass plating, two at level 1) or the HOUND
   (H, silver: darts that home on small targets, heavies and the boss
-  only when nothing small is near, for their first 150 px, then fly
-  straight, two at level 1). A pod
+  only when nothing small is near, for 150 px when fired from the
+  QUICK line or above, 132 px from below it, then fly straight, two at
+  level 1). A pod
   of another gun swaps to it and keeps the level, one of yours raises
   the level (500 points once full), and a lost ship keeps its gun but
   loses a level (in CADET it keeps the level too); the first pod is always the FAN, and from sector 3
@@ -226,19 +227,20 @@ https://torresnelson.github.io/rustgame/
   bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
   (QUICK) when it leads its group and your ship flies above the dashed
   QUICK line across the field (it lights up, and your flame turns gold;
-  below it the gauge burns red). A HOUND dart's kill is never QUICK:
-  it found its own mark. The DANGER meter
+  below it the gauge burns red), whatever the gun. The DANGER meter
   (0 to 10, and past it from lap 2: one level more a lap, in magenta,
   up to 16 on lap 7) rises with each sector, with time in combat and with your
   gear (from sector 3, each item past a full gun adds 3/4 of a level,
   at most 2 on lap 1 and 3 after; in sectors 1 and 2 a full gun and
   two items are free; bosses of a strong ship are tougher, less so
   under the short fuse), eases for a moment after a
-  lost ship, and a boss nearly down rages one level harder; the sky
+  lost ship and by one level through lap 1's first fight from sector
+  3 on at NORMAL (sector 3, or sector 4 after a dock), and a boss nearly down rages one level harder; the sky
   warms with it, from deep blue through violet and wine to ember. A
   boss pays a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, the chain
   held times its multiplier, your pace against
-  your best run), or escapes after 50 s. The eighth sector is the final,
+  your best run, and a row for each medal the clear won), or escapes
+  after 50 s. The eighth sector is the final,
   whose fall wins the lap; the run flies on, lap 2 opening as hot as
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, new hardware that opens before a
@@ -270,9 +272,14 @@ https://torresnelson.github.io/rustgame/
   run), and the run that first reaches sector 3 ends with ROOKIE DAYS
   OVER. A broken shield shatters with a jolt, and SHIELD GONE shows
   at the field's foot, under the play, while the ship blinks. Banners
-  (a sector, a warning, an item, a medal, a hint) lie on a plate under
-  the play, so bullets, enemies and your ship cross them, and each
-  waits for the one before it to end rather than cutting it short. On
+  (a sector, a warning, an item, a medal, a hint) lie on a framed plate
+  under the play, so bullets, enemies and your ship cross them. The
+  most urgent comes first: WARNING and SHIP DOWN cut in at once (a
+  banner they cut before you read it comes back in full), a sector
+  names itself as it starts, a banner gives way only once read, and a
+  message whose moment has passed (a pick made, a dock left, an item
+  swapped away) is dropped, never shown late; while an enemy crosses a
+  banner's words its clock waits, up to a second. On
   the title the mode chip sits under the legend, so a tap on the
   screen's middle starts a run; a tap beside the chip starts nothing
   but lights the call to play in gold. In your first runs a ship no

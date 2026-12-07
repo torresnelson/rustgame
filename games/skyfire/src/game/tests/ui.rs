@@ -11,16 +11,18 @@ use super::*;
 #[test]
 fn a_live_banner_is_never_cut() {
     let mut game = playing();
-    game.banner = None;
-    game.next_banners.clear();
+    game.banners.live = None;
+    game.banners.waiting.clear();
     game.show("EXTRA SHIP".to_string());
     game.step(NOTHING);
-    // An item taken while EXTRA SHIP is up waits its turn.
-    game.show("DILATOR".to_string());
-    let shown = |g: &Game| g.banner.as_ref().map(|b| b.0.clone());
+    // An item taken while EXTRA SHIP is up waits its turn (news after
+    // news: equal ranks wait the full time).
+    game.field.take_item(Item::Dilator);
+    game.show("DILATOR");
+    let shown = |g: &Game| g.banner().map(str::to_string);
     assert_eq!(shown(&game).as_deref(), Some("EXTRA SHIP"));
-    assert_eq!(game.next_banners, ["DILATOR"]);
-    let until = game.banner.as_ref().unwrap().1;
+    assert_eq!(game.waiting(), ["DILATOR"]);
+    let until = game.banners.live.as_ref().unwrap().until();
     while game.steps < until {
         game.step(NOTHING);
         if game.steps < until {
@@ -35,8 +37,9 @@ fn a_live_banner_is_never_cut() {
 fn bannered(banner: &str) -> Game {
     let mut game = playing();
     game.field.leg = Leg::Waves;
-    game.next_banners.clear();
-    game.banner = Some((banner.to_string(), game.steps + BANNER_STEPS / 2));
+    game.banners.waiting.clear();
+    game.steps += BANNER_STEPS;
+    put_banner(&mut game, banner, BANNER_STEPS / 2);
     game
 }
 
@@ -59,10 +62,10 @@ fn a_banner_never_covers_a_bullet() {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             let log = draw::log::record(|| game.draw(&mut canvas, &layout));
             assert_eq!(log.bands.len(), 1, "{text} shows");
-            let banner = game.banner.take();
+            let banner = game.banners.live.take();
             let mut without = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut without, &layout);
-            game.banner = banner;
+            game.banners.live = banner;
             let mut seen = 0;
             for bullet in &game.field.bullets {
                 let (cx, cy) = layout.to_canvas((bullet.x, bullet.y));
@@ -460,8 +463,8 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     all.push(("ui-banner-bullets".to_string(), crossed));
     for (stage, deck) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
         let mut pods = over_hull(stage);
-        pods.next_banners.clear();
-        pods.banner = None;
+        pods.banners.waiting.clear();
+        pods.banners.live = None;
         // Steady, not blinking, for the picture.
         pods.field.ship.invulnerable = 0;
         for (i, (item, _)) in PODS.into_iter().enumerate() {
@@ -479,8 +482,8 @@ pub(super) fn screens() -> Vec<(String, Game)> {
                     ..NOTHING
                 });
             }
-            (fight.banner, fight.swap) = (None, None);
-            fight.next_banners.clear();
+            (fight.banners.live, fight.swap) = (None, None);
+            fight.banners.waiting.clear();
             fight.field.ship.invulnerable = 0;
             let name = family.name().to_lowercase();
             all.push((format!("ui-shots-{name}-{deck}"), fight));
