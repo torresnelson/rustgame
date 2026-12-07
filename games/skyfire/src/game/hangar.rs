@@ -21,10 +21,13 @@ pub enum Station {
 }
 
 /// A sign's text is at most this many characters (scale 2 in a bay).
+#[cfg(test)]
 pub const SIGN_MAX: usize = 6;
 /// A shut bay's condition: two lines of at most this many characters.
+#[cfg(test)]
 pub const WHY_MAX: usize = 11;
 /// A goal line: at most this many characters (scale 2 across the field).
+#[cfg(test)]
 pub const GOAL_MAX: usize = 18;
 /// DAILY opens once a NORMAL run has reached this sector: the rookie
 /// days are over.
@@ -148,9 +151,7 @@ pub fn earned(progress: &Progress, part: Part) -> bool {
         Part::Station(Station::Daily) => progress.normal >= DAILY_FROM_NORMAL,
         Part::Shop => next >= SHOP_FROM_RUN,
         Part::Ray | Part::Hound => progress.sector >= GUNS_FROM_SECTOR,
-        Part::Derelict => {
-            progress.sector >= DERELICT_FROM_SECTOR || next >= DERELICT_FROM_RUN
-        }
+        Part::Derelict => progress.sector >= DERELICT_FROM_SECTOR || next >= DERELICT_FROM_RUN,
         Part::Heat(heat) => progress.heat >= heat,
         Part::Rack => progress.medals.count_ones() as usize >= MEDALS.len(),
     }
@@ -223,7 +224,11 @@ pub fn light(progress: &Progress, part: Part) -> Light {
 /// is, else lit.
 pub fn bay(progress: &Progress, station: Station) -> Light {
     match light(progress, Part::Station(station)) {
-        Light::Lit if parts(station).iter().any(|&p| light(progress, p) == Light::New) => {
+        Light::Lit
+            if parts(station)
+                .iter()
+                .any(|&p| light(progress, p) == Light::New) =>
+        {
             Light::New
         }
         other => other,
@@ -359,7 +364,11 @@ fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
     if progress.heat < HEAT_LEVELS {
         list.push(heat_goal(progress, progress.heat + 1));
     }
-    let first = if best > 0 { "BEAT YOUR BEST" } else { "SET A BEST" };
+    let first = if best > 0 {
+        "BEAT YOUR BEST"
+    } else {
+        "SET A BEST"
+    };
     list.push(goal(first, format!("AT {}", mode.name())));
     list
 }
@@ -559,7 +568,10 @@ mod tests {
         let one = pilot(1, 1, 0);
         assert_eq!(
             unseen(&one),
-            [Part::Station(Station::Medals), Part::Station(Station::Armory)]
+            [
+                Part::Station(Station::Medals),
+                Part::Station(Station::Armory)
+            ]
         );
         assert_eq!(
             light(&one, Part::Station(Station::Chart)),
@@ -692,8 +704,14 @@ mod tests {
         let goal =
             |p: &Progress, mode| pinned_goal(p, mode, 5000).map(|[a, b]| format!("{a} / {b}"));
         let rookie = pilot(1, 1, 0);
-        assert_eq!(goal(&rookie, Mode::Cadet).unwrap(), "CLEAR CADET / 2 LOSS MAX");
-        assert_eq!(goal(&rookie, Mode::Heat(0)).unwrap(), "REACH SECTOR 3 / YOU 1 OF 3");
+        assert_eq!(
+            goal(&rookie, Mode::Cadet).unwrap(),
+            "CLEAR CADET / 2 LOSS MAX"
+        );
+        assert_eq!(
+            goal(&rookie, Mode::Heat(0)).unwrap(),
+            "REACH SECTOR 3 / YOU 1 OF 3"
+        );
         // Past the rookie shields, the shop opening next run.
         let one = pilot(1, 3, 0);
         assert_eq!(goal(&one, Mode::Heat(0)).unwrap(), "SHOP OPENS / NEXT RUN");
@@ -703,10 +721,16 @@ mod tests {
             mark: 41,
             ..pilot(3, 3, 0)
         };
-        assert_eq!(goal(&chain, Mode::Heat(0)).unwrap(), "CHAIN 60 / YOU 41 OF 60");
+        assert_eq!(
+            goal(&chain, Mode::Heat(0)).unwrap(),
+            "CHAIN 60 / YOU 41 OF 60"
+        );
         // Without a number, its hint.
         let nest = Progress { near: 6, ..chain };
-        assert_eq!(goal(&nest, Mode::Heat(0)).unwrap(), "NEST RAIDER / CLEAR A NEST");
+        assert_eq!(
+            goal(&nest, Mode::Heat(0)).unwrap(),
+            "NEST RAIDER / CLEAR A NEST"
+        );
         // Earned since: the next rung by sector.
         let earned = Progress {
             medals: 1 << 5,
@@ -717,14 +741,20 @@ mod tests {
             "NORMAL: SECTOR 4 / YOU 3 OF 4"
         );
         // A heat not open yet, on the chip: its condition.
-        assert_eq!(goal(&earned, Mode::Heat(1)).unwrap(), "WIN AT NORMAL / YOU 3 OF 8");
+        assert_eq!(
+            goal(&earned, Mode::Heat(1)).unwrap(),
+            "WIN AT NORMAL / YOU 3 OF 8"
+        );
         // Everything done: beat the mode's best.
         let done = Progress {
             heat: 3,
             medals: 0xFF,
             ..pilot(60, 16, 0)
         };
-        assert_eq!(goal(&done, Mode::Heat(3)).unwrap(), "BEAT YOUR BEST / AT HEAT 3");
+        assert_eq!(
+            goal(&done, Mode::Heat(3)).unwrap(),
+            "BEAT YOUR BEST / AT HEAT 3"
+        );
         assert_eq!(
             pinned_goal(&done, Mode::Heat(2), 0).unwrap(),
             ["SET A BEST".to_string(), "AT HEAT 2".to_string()]
@@ -767,7 +797,11 @@ mod tests {
             let new = unseen(&progress);
             if !new.is_empty() {
                 let gap = run + 1 - last;
-                assert!((1..=3).contains(&gap), "run {} after {gap}: {new:?}", run + 1);
+                assert!(
+                    (1..=3).contains(&gap),
+                    "run {} after {gap}: {new:?}",
+                    run + 1
+                );
                 last = run + 1;
                 see(&mut progress, &new);
             }

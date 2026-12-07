@@ -122,7 +122,12 @@ fn a_missing_or_garbage_save_loads_as_a_first_run() {
     for text in [None, Some(""), Some(";;;"), Some("runs=-3;wins=x;=5;heat")] {
         let mut game = veteran(Game::new(false, 1, 0));
         game.load(|key| text.filter(|_| key == PROGRESS_KEY).map(str::to_string));
-        assert_eq!(game.progress, Progress::default(), "{text:?}");
+        // (Nothing seen in the hangar yet: `seen` is set on load.)
+        let first = Progress {
+            seen: Some(0),
+            ..Progress::default()
+        };
+        assert_eq!(game.progress, first, "{text:?}");
         assert_eq!((game.best, game.heat), (0, 0));
         // The chip offers only NORMAL, picked, and CADET.
         assert_eq!(game.mode_label(), "< NORMAL >");

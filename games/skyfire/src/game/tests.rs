@@ -588,9 +588,10 @@ fn layouts_fit_the_canvas_without_overlaps() {
 #[test]
 fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
     for layout in [landscape(), portrait()] {
-        // On the ready screen the tap mutes without starting a game.
+        // On the hangar (its own button, in the corner) the tap mutes
+        // without starting a game.
         let mut game = game();
-        press(&mut game, &layout, FINGER, button(&layout, SOUND));
+        press(&mut game, &layout, FINGER, center(layout.hangar.sound));
         assert!(!game.sound_on);
         assert_eq!(game.phase, Phase::Ready);
         // In play it neither flies the ship nor fires.
@@ -2139,6 +2140,7 @@ fn screenshots() {
         let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
         cadet::round_six_shots(&shot);
+        hub::hangar_shots(&shot);
         cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
     }
@@ -2818,16 +2820,19 @@ fn the_full_button_shows_only_on_ready_and_pause_when_available() {
         let ship = layout.to_canvas(SHIP_START);
         assert!(!contains(full, ship));
         let tap = center(full);
-        // Not offered: the tap starts the game as any other.
+        // The hangar's FULL is its own, in the corner (the pause box's
+        // on the field): not offered, a first launch's tap there starts
+        // the game as any other.
+        let corner = center(layout.hangar.full);
         let mut game = game_on_ready();
-        press(&mut game, &layout, FINGER, tap);
+        press(&mut game, &layout, FINGER, corner);
         assert!(!game.take_fullscreen());
         assert_eq!(game.phase, Phase::Playing);
-        // Offered: on the ready screen it asks, and does not start.
+        // Offered: on the hangar it asks, and does not start.
         let mut game = game_on_ready();
         game.fullscreen = true;
         assert!(game.full_shown());
-        press(&mut game, &layout, FINGER, tap);
+        press(&mut game, &layout, FINGER, corner);
         assert!(game.take_fullscreen());
         assert!(!game.take_fullscreen(), "once");
         assert_eq!(game.phase, Phase::Ready);
@@ -2908,10 +2913,10 @@ fn heat_is_offered_only_once_unlocked() {
         ready.progress.heat = 1;
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         ready.draw(&mut canvas, &layout);
+        // (The hangar's chip: on the canvas, clear of its FULL button.)
         let chip = heat_chip(&layout);
-        let field = layout.field_rect();
-        assert!(chip.x >= field.x && chip.x + chip.w <= field.x + field.w);
-        assert!(!overlaps(chip, layout.full));
+        assert!(chip.x >= 0 && chip.x + chip.w <= layout.size.0);
+        assert!(!overlaps(chip, layout.hangar.full));
     }
 }
 
@@ -4121,8 +4126,8 @@ fn the_title_legend_turns_its_page() {
     assert_eq!(draw::legend_page(draw::LEGEND_PAGE_STEPS), 1);
     assert_eq!(draw::legend_page(2 * draw::LEGEND_PAGE_STEPS), 0);
     for layout in [landscape(), portrait()] {
-        let area = layout.field_rect();
-        let legend = Rect::new(area.x, area.y + draw::LEGEND_Y, area.w, 80);
+        // (On the first launch's BRIEFING board.)
+        let legend = layout.hangar.board;
         let page = |steps: u64| {
             let mut game = game_on_ready();
             game.steps = steps;
@@ -4149,9 +4154,13 @@ fn every_legend_line_fits_in_both_layouts() {
         .into_iter()
         .chain(draw::drops_legend().map(str::to_string))
         .collect();
+    // On the first launch's BRIEFING board.
     for layout in [landscape(), portrait()] {
-        let area = layout.field_rect();
-        let x = area.x + draw::LEGEND_X + draw::LEGEND_TEXT;
+        let area = layout.hangar.board;
+        let (x, top) = draw::board_origin(&layout.hangar);
+        let x = x + draw::LEGEND_TEXT;
+        // Four lines end inside the board.
+        assert!(top + 22 + 2 * 18 + 6 + 7 <= area.y + area.h - 4);
         // At scale 2 since round four: 17 characters at most.
         for line in &lines {
             assert!(line.len() <= 17, "{line}");
@@ -4163,8 +4172,6 @@ fn every_legend_line_fits_in_both_layouts() {
             assert!(right <= area.x + area.w - 2, "{line}: {right}");
         }
     }
-    // Four lines end above the FULL button's top.
-    assert!(draw::LEGEND_Y + 22 + 2 * 18 + 6 + 7 <= FULL_BUTTON.1);
 }
 
 #[test]
@@ -5402,12 +5409,24 @@ fn the_chip_slop_covers_no_button() {
     for over in [false, true] {
         for layout in [landscape(), portrait()] {
             let target = chip_up(over).heat_target_at(&layout);
-            let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
-            rects.push(layout.full);
+            // The game over's buttons, or the hangar's corners and rail.
+            let rects: Vec<Rect> = if over {
+                let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
+                rects.push(layout.full);
+                rects
+            } else {
+                let wall = &layout.hangar;
+                vec![wall.sound, wall.full, wall.band, wall.launch]
+            };
             for rect in rects {
                 assert!(!overlaps(target, rect), "{over} {target:?} {rect:?}");
             }
-            let field = layout.field_rect();
+            // On the field at the game over, on the canvas on the hangar.
+            let field = if over {
+                layout.field_rect()
+            } else {
+                Rect::new(0, 0, layout.size.0, layout.size.1)
+            };
             let far = (target.x + target.w - 1, target.y + target.h - 1);
             assert!(
                 contains(field, (target.x, target.y)) && contains(field, far),
@@ -5446,46 +5465,6 @@ fn the_half_tapped_flashes_for_a_moment() {
 }
 
 // Small readings (round five, finding 5).
-
-#[test]
-fn the_title_planet_clears_the_title_text() {
-    // Over the title's first 20 s the planet's disc covers none of the
-    // title's words, the medal pips or the mode chip (R14).
-    let r = backdrop::PLANET_R;
-    for layout in [landscape(), portrait()] {
-        let area = layout.field_rect();
-        let mut game = game_on_ready();
-        let mut shown = 0;
-        for step in 0..=1_200 {
-            if step > 0 {
-                game.step(NOTHING);
-            }
-            if step % 10 != 0 {
-                continue;
-            }
-            let Some(((cx, cy), _)) = backdrop::planet_at(game.travel, true) else {
-                continue;
-            };
-            shown += 1;
-            let disc = Rect::new(area.x + cx - r, area.y + cy - r, 2 * r + 1, 2 * r + 1);
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-            let mut keep: Vec<Rect> = log.said.iter().map(|s| s.rect).collect();
-            // The logo, the medal pips, the chip, the FULL button and the
-            // waiting fighter (its keyline, flame and shadow).
-            keep.push(Rect::new(area.x, area.y, area.w, 56));
-            keep.push(Rect::new(area.x, area.y + draw::MEDALS_Y, area.w, 5));
-            keep.push(game.heat_chip_at(&layout));
-            keep.push(layout.full);
-            let (sx, sy) = layout.to_canvas(game.field.ship.pos());
-            keep.push(Rect::new(sx - 10, sy - 10, 24, 30));
-            for rect in keep {
-                assert!(!overlaps(disc, rect), "step {step}: {disc:?} {rect:?}");
-            }
-        }
-        assert!(shown > 100, "the planet shows on the title: {shown}");
-    }
-}
 
 #[test]
 fn the_leave_label_never_covers_the_ship() {

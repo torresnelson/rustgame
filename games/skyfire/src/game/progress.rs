@@ -100,7 +100,9 @@ impl Progress {
 
     /// The save's text (`seen` only once the hangar has set it).
     pub fn to_text(self) -> String {
-        let seen = self.seen.map_or(String::new(), |seen| format!(";seen={seen}"));
+        let seen = self
+            .seen
+            .map_or(String::new(), |seen| format!(";seen={seen}"));
         format!(
             "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen};near={};mark={}",
             self.runs,

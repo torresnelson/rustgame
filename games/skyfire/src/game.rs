@@ -34,6 +34,7 @@ mod banners;
 mod cues;
 mod draw;
 mod hangar;
+mod hub;
 mod medals;
 mod progress;
 
@@ -52,6 +53,11 @@ pub use medals::{MEDALS, Medal, RunFacts};
 #[cfg(test)]
 use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
 pub use progress::{PROGRESS_KEY, Progress, RULES};
+
+use hangar::{DAILY_KEY, Daily, Part};
+#[cfg(test)]
+pub use hub::{Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
+pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
@@ -247,6 +253,13 @@ pub enum Key {
     /// The left or right route card (pressed, apart from held moves).
     Left,
     Right,
+    /// Up and down (pressed, apart from held moves): the hangar's focus.
+    Up,
+    Down,
+    /// Backspace: closes a hangar panel.
+    Back,
+    /// H: back to the hangar from the game over.
+    Hangar,
 }
 
 /// The sound (in `sounds::sounds`) for something on the field, if it
@@ -467,16 +480,12 @@ pub struct Layout {
     /// The CARGO box of items held, where the help was, once a game is
     /// on; `None` puts the latest items at the foot of the field.
     pub cargo: Option<Rect>,
-    /// The FULL (screen) button: on the field, shown only on the ready
-    /// and pause screens, so it never covers play.
+    /// The FULL (screen) button: on the field, shown only on the pause
+    /// screen (the hangar has its own), so it never covers play.
     pub full: Rect,
+    /// The hangar (the ready screen) and its panels.
+    pub hangar: HangarLayout,
 }
-
-/// The HEAT chip on the ready screen (left, top, width, height on the
-/// field): a tap on its left half picks the mode before, on its right
-/// half the next. Below the legend and above the waiting fighter, so a
-/// first tap on the screen's middle starts a run.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 216, 132, 32);
 
 /// In a pilot's first runs (`Progress::hints`), a ship no finger or key
 /// has flown this long after the first wave came in hears how to fly:
@@ -540,10 +549,9 @@ pub fn heat_key(key: &str, heat: u32) -> String {
     }
 }
 
-/// The HEAT chip in canvas pixels, for a layout.
+/// The mode chip on the hangar, in canvas pixels, for a layout.
 pub fn heat_chip(layout: &Layout) -> Rect {
-    let (x, y, w, h) = HEAT_CHIP;
-    Rect::new(layout.field.0 + x, layout.field.1 + y, w, h)
+    layout.hangar.chip
 }
 
 /// Where the FULL button sits on the field (left, top, width, height):
@@ -602,18 +610,11 @@ pub fn landscape() -> Layout {
             Button::new("bomb", "BOMB", Rect::new(412, 228, 144, 100)),
             sound_button(Rect::new(412, 64, 44, 44)),
         ],
-        help: &[
-            "ARROWS, WASD: MOVE",
-            "SPACE, J: FIRE",
-            "B, K: BOMB  P: PAUSE",
-            "L, E: ACTIVE",
-            "M: SOUND  N: MUSIC",
-            "TOUCH: DRAG TO FLY,",
-            "FIRES WHILE HELD",
-        ],
+        help: &KEY_HELP,
         help_pos: (8, 218),
         cargo: Some(Rect::new(4, 212, 144, 116)),
         full: full_button((160, 8)),
+        hangar: hub::landscape_hangar(),
     }
 }
 
@@ -650,6 +651,7 @@ pub fn portrait() -> Layout {
         help_pos: (0, 0),
         cargo: None,
         full: full_button((8, 64)),
+        hangar: hub::portrait_hangar(),
     }
 }
 
@@ -796,6 +798,15 @@ pub struct Game {
     hints: u8,
     /// A finger or a key has flown the ship this run.
     flown: bool,
+    /// The hangar's screen state (the ready screen).
+    pub hub: Hub,
+    /// DAILY's record of its day, and whether the run under way (or just
+    /// over) is the DAILY run.
+    pub daily: Daily,
+    pub daily_run: bool,
+    /// The wall clock (ms since the epoch) as `main` last set it: the
+    /// day for DAILY.
+    pub clock_ms: u64,
     /// The step the run's first enemy came in, for the drag hint.
     wave_at: Option<u64>,
     /// Something to keep came up: the next outcome is a save.
@@ -889,6 +900,10 @@ impl Game {
             stage_asked: None,
             progress: Progress::default(),
             hints: 0,
+            hub: Hub::default(),
+            daily: Daily::default(),
+            daily_run: false,
+            clock_ms: 0,
             flown: false,
             wave_at: None,
             saving: false,
@@ -911,12 +926,16 @@ impl Game {
     /// The mode chip (CADET, NORMAL, the heats open) is up: on the
     /// ready screen, and on the game over screen once it takes taps.
     pub fn heat_offered(&self) -> bool {
-        let over = self.phase == Phase::Over && self.restart_open();
+        // A DAILY run's game over flies the same day again: no chip.
+        let over = self.phase == Phase::Over && self.restart_open() && !self.daily_run;
         self.phase == Phase::Ready || over
     }
 
     /// The mode chip's text: `< CADET >`, `< NORMAL >` or `< HEAT 2 >`.
     pub fn mode_label(&self) -> String {
+        if self.hub.locked && self.phase == Phase::Ready {
+            return format!("< HEAT {} >", self.progress.heat + 1);
+        }
         match (self.cadet, self.heat) {
             (true, _) => "< CADET >".to_string(),
             (false, 0) => "< NORMAL >".to_string(),
@@ -970,6 +989,10 @@ impl Game {
     /// round its target, on the field.
     pub fn heat_moat_at(&self, layout: &Layout) -> Rect {
         let target = self.heat_target_at(layout);
+        if self.phase == Phase::Ready {
+            // The hangar's chip: its moat on the canvas.
+            return hub::grow(target, CHIP_MOAT, layout);
+        }
         let m = CHIP_MOAT;
         let field = layout.field_rect();
         let left = (target.x - m).max(field.x);
@@ -1008,6 +1031,10 @@ impl Game {
         };
         self.progress.pick = heat;
         self.progress.cadet = cadet;
+        if !cadet && heat > 0 {
+            // A new heat's NEW tag goes once it is picked.
+            hangar::see(&mut self.progress, &[Part::Heat(heat)]);
+        }
         if self.phase == Phase::Over {
             (self.cadet, self.heat) = (cadet, heat);
             self.saving = true;
@@ -1023,6 +1050,14 @@ impl Game {
 
     /// A field for the next run, at the mode picked.
     fn new_field(&self) -> Field {
+        if self.daily_run {
+            // The day's seed, NORMAL pace, heat 0, the docks open.
+            let setup = Setup {
+                heat: 0,
+                ..self.setup()
+            };
+            return Field::with(hangar::daily_seed(self.daily.day), setup);
+        }
         let mut field = Field::with(self.seed, self.setup());
         if self.cadet {
             field.set_pace(Pace::Cadet);
@@ -1047,11 +1082,24 @@ impl Game {
     }
 
     /// The next mode on the chip, `step` along CADET, NORMAL and the
-    /// heats open, round to the other end.
+    /// heats open, round to the other end. On the hangar from the second
+    /// run, the next heat not yet open comes last (design rule 3): it
+    /// shows its condition and never flies.
     fn next_heat(&mut self, step: i32) {
-        let count = self.progress.heat as i32 + 2;
-        let at = if self.cadet { 0 } else { self.heat as i32 + 1 };
-        match (at + step).rem_euclid(count) {
+        let open = self.progress.heat as i32 + 2;
+        let locked = self.phase == Phase::Ready
+            && self.progress.runs >= 2
+            && self.progress.heat < HEAT_LEVELS;
+        let count = open + i32::from(locked);
+        let at = match (self.hub.locked, self.cadet) {
+            (true, _) => open,
+            (false, true) => 0,
+            (false, false) => self.heat as i32 + 1,
+        };
+        let to = (at + step).rem_euclid(count);
+        self.hub.locked = to == open;
+        match to {
+            _ if self.hub.locked => {}
             0 => self.pick_mode(true, 0),
             n => self.pick_mode(false, n as u32 - 1),
         }
@@ -1100,6 +1148,9 @@ impl Game {
             // The stars drift on behind the ready and game over screens.
             if self.phase != Phase::Paused {
                 self.travel += 1.0;
+            }
+            if self.phase == Phase::Ready {
+                self.hangar_step();
             }
             self.bank = 0;
             return Outcome::Continue;
@@ -1492,15 +1543,31 @@ impl Game {
     /// What to keep, as storage keys and texts: the best score and the
     /// best run's splits.
     pub fn saves(&self) -> Vec<(String, String)> {
+        let mut saves = vec![
+            (PROGRESS_KEY.to_string(), self.progress.to_text()),
+            (MUSIC_KEY.to_string(), self.music_level.to_string()),
+        ];
+        if self.daily_run {
+            // A DAILY run's score is the day's best only.
+            let daily = Daily {
+                best: self.daily.best.max(self.best),
+                ..self.daily
+            };
+            saves.push((DAILY_KEY.to_string(), daily.to_text()));
+            return saves;
+        }
         // The best held is the run's mode's (a mode picked on the game
         // over screen takes over when the next run starts).
         let slot = self.run_slot();
-        vec![
-            (slot_key(STORAGE_KEY, slot), self.best.to_string()),
-            (slot_key(SPLITS_KEY, slot), splits_text(&self.best_splits)),
-            (PROGRESS_KEY.to_string(), self.progress.to_text()),
-            (MUSIC_KEY.to_string(), self.music_level.to_string()),
-        ]
+        saves.splice(
+            0..0,
+            [
+                (slot_key(STORAGE_KEY, slot), self.best.to_string()),
+                (slot_key(SPLITS_KEY, slot), splits_text(&self.best_splits)),
+            ],
+        );
+        saves.push((DAILY_KEY.to_string(), self.daily.to_text()));
+        saves
     }
 
     /// Read what [`Game::saves`] wrote, through `load` (a storage key to
@@ -1531,6 +1598,11 @@ impl Game {
         (self.best, self.best_splits) = self.records[0].clone();
         (self.cadet, self.heat) = (false, 0);
         self.pick_mode(self.progress.cadet, self.progress.pick);
+        let today = self.today();
+        self.daily = load(DAILY_KEY).map_or(Daily::default().on(today), |text| {
+            Daily::parse(&text, today)
+        });
+        self.enter_hangar();
     }
 
     /// Steps left before a salvage (once its pods rest) or a dock
@@ -1814,6 +1886,14 @@ impl Game {
         if matches!(event, Event::Key(_) | Event::Press { .. }) {
             self.end_armed = None;
         }
+        let screen = match self.phase {
+            Phase::Ready => self.hangar_event(event, layout),
+            Phase::Over => self.over_event(event, layout),
+            _ => None,
+        };
+        if let Some(outcome) = screen {
+            return outcome;
+        }
         match event {
             Event::Key(Key::End) => return self.end_tap(armed),
             Event::Key(Key::Escape) if !self.web => return self.quit(),
@@ -1836,7 +1916,7 @@ impl Game {
                     return Outcome::Continue;
                 }
                 self.drags.retain(|d| d.id != id);
-                if self.full_shown() && full_hit(layout.full, pos) {
+                if self.full_shown() && full_hit(self.full_rect(layout), pos) {
                     self.full_asked = true;
                     return self.outcome();
                 }
@@ -1901,30 +1981,47 @@ impl Game {
             Phase::Playing => {}
             Phase::Over if self.restart_open() => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                self.new_best = false;
-                // The run's heat keeps its best; the picked heat's comes in.
-                let slot = self.run_slot();
-                self.records[slot] = (self.best, self.best_splits.clone());
-                self.load_heat();
-                self.splits.clear();
-                self.wreck = None;
-                self.route_cursor = 0;
-                self.stop = 0;
-                self.shake = Shake::default();
-                self.danger_flash = 0;
-                self.callout = None;
-                self.shatter = None;
-                self.swap = None;
-                self.bonus = None;
-                self.quick_echoes.clear();
-                self.sparks.clear();
-                self.tally = None;
-                self.tally_medals.clear();
-                self.banners.clear();
+                if self.daily_run {
+                    // FLY AGAIN after a DAILY run flies the same day.
+                    self.put_run_away();
+                    self.fly_daily();
+                    return;
+                }
+                self.put_run_away();
                 self.begin();
             }
             Phase::Over => {}
         }
+    }
+
+    /// The run over is put away: its mode keeps its best (DAILY its
+    /// day's), the picked mode's comes in, and its screen's leftovers go.
+    fn put_run_away(&mut self) {
+        self.new_best = false;
+        if self.daily_run {
+            self.daily.best = self.daily.best.max(self.best);
+            self.daily_run = false;
+        } else {
+            // The run's heat keeps its best; the picked heat's comes in.
+            let slot = self.run_slot();
+            self.records[slot] = (self.best, self.best_splits.clone());
+        }
+        self.load_heat();
+        self.splits.clear();
+        self.wreck = None;
+        self.route_cursor = 0;
+        self.stop = 0;
+        self.shake = Shake::default();
+        self.danger_flash = 0;
+        self.callout = None;
+        self.shatter = None;
+        self.swap = None;
+        self.bonus = None;
+        self.quick_echoes.clear();
+        self.sparks.clear();
+        self.tally = None;
+        self.tally_medals.clear();
+        self.banners.clear();
     }
 
     /// A run starts: counted (and saved), with the docks and heat the
@@ -1933,6 +2030,11 @@ impl Game {
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
         self.progress.rules = RULES;
+        // The heats open are no longer news once a run flies.
+        let heats: Vec<Part> = (1..=self.progress.heat).map(Part::Heat).collect();
+        hangar::see(&mut self.progress, &heats);
+        self.hub.open = None;
+        self.hub.locked = false;
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
         self.field = self.new_field();
@@ -2039,9 +2141,12 @@ impl Game {
         } else {
             self.short_runs = 0;
         }
-        if self.new_best {
+        if self.new_best && !self.daily_run {
             // The run's splits, to the end, are the pace to beat.
             self.best_splits = self.splits.clone();
+        }
+        if self.daily_run {
+            self.daily.best = self.daily.best.max(self.best);
         }
         if self.cadet_graduated() {
             // CADET is cleared losing at most two ships: the chip offers
