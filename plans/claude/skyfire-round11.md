@@ -1,9 +1,11 @@
 # Skyfire round eleven: the sector 4 wall is an attrition clock, not a sector
 
-**Status (2026-12-07):** plan only, nothing built. The numbers come
-from throwaway probes on a scratch copy of the core at 65094b0 (master
-7c5ca2f plus the round ten critique; section 7). Decisions in section 5
-wait for the user.
+**Status (2026-12-07):** built, parts A, G and D (decisions 1 A, 2 A,
+3 A; section 9, "As built"). The QA pass (T), the re-critique (C) and
+the human checks (section 6) are still to come. The numbers of
+sections 1 to 7 come from throwaway probes on a scratch copy of the
+core at 65094b0 (master 7c5ca2f plus the round ten critique; section
+7); section 9 has the real code's.
 
 The game-critic's round ten critique
 (`reviews/skyfire-critique-round10.md`, branch
@@ -497,3 +499,76 @@ At 400 seeds: round ten 118 / 105 / 108, the swap 110 / 120 / 117,
 - **Bots that learn** (lapse falling run after run, as `probe_careers`
   could do): would answer "does a learning pilot plateau" directly; a
   QA tool, not a rule.
+
+## 9. As built
+
+Branch `skyfire-round11-core` (to merge into `skyfire-round11`), on
+the plan's commit 4015b51.
+
+- `EXTRA_SHIP_FIRST` 80 000 -> 60 000, its doc comment giving the new
+  ladder and why. `check_extra_life`, `MAX_LIVES` and
+  `FULL_STOCK_POINTS` are unchanged.
+- Tests: `tests/qa.rs` gains `the_first_ship_comes_at_60_000` (the
+  ladder 60 000 to 3 780 000, replacing the explicit 80 000 sequence)
+  and `a_run_scoring_60_000_in_sector_2_holds_four_ships`;
+  `ship_mark`'s doc and `ships_come_at_doubling_marks_until_the_score_tops_out`
+  follow the new ladder (16 ships before the marks pass `u32::MAX`,
+  the last at 3 932 100 000; was 15). In `tests.rs`,
+  `each_extra_ship_costs_more_than_the_last` and
+  `a_big_score_jump_grants_one_ship_a_step` use the new marks. The
+  `80_000` in `every_step_of_a_soak_keeps_the_invariants` is a step
+  count, not a score, and stays.
+- `probe_metrics` prints `<bot> ships lost a fight, lap 1:`: each lap 1
+  fight sector's ships lost over the runs reaching it, then act two's
+  opening and second fight. With the constant at 80 000 it reproduces
+  section 2.3's table (greedy 1.00, 0.82, 0.74, 0.56; rookie 0.2
+  0.20, 0.58, 0.81, 0.69; rookie 0.6 1.18, 0.98, 1.36, 1.51).
+- `games/skyfire/src/main.rs`'s module doc says 60 000. The `NEXT
+  SHIP 2480000` width test in `games/skyfire/src/game/tests.rs` is
+  left as it is: 2 480 000 is no longer a mark, but it has seven
+  digits like 3 780 000, the widest now shown, so the width it checks
+  is the same (the game crate is the ui-expert's this round).
+  `the_pause_box_and_game_over_say_when_the_next_ship_comes` in that
+  file fails: at a score of 250 000 it expects `NEXT SHIP 560000`,
+  and the line now reads `NEXT SHIP 420000`. The fix is that one
+  literal; it is left to whoever merges with the ui-expert's work.
+- Docs: README (the ladder), `plans/claude/skyfire.md` (the Ships rule
+  and a round eleven section).
+
+**Measured on the real code** (`probe_metrics`, `SKYFIRE_PROBE_SEEDS`
+200 and 400; rookie rows with `SKYFIRE_PROBE_LAUNCH_SHIELD=1` and
+`SKYFIRE_PROBE_LAPSE` 0.6 or 0.4), against section 1's planned column.
+Every row equals the planned one.
+
+| # | Measure | Planned | Built, 200 seeds | Built, 400 seeds |
+|---|---|---|---|---|
+| W1 | Lap 1 wins greedy; safe; aiming | 62; 54; 57 [122; 114; 117] | 62; 54; 57 | 122; 114; 117 |
+| W2 | Rookie 0.6: act two's opening, ends / reach | 57 / 102 (56 %) [107 / 192] | 57 / 102 (56 %) | 107 / 192 (56 %) |
+| W3 | Rookie 0.4: act two's opening, ends / reach | 72 / 156 (46 %) [134 / 298] | 72 / 156 (46 %) | 134 / 298 (45 %) |
+| W4 | Rookie 0.6: sector 4 ends / reach | 45 / 79 (57 %) | 45 / 79 (57 %): not met, as planned | |
+| W5 | Rookie 0.6 clears; rookie 0.4 clears | 4; 31 [7; 57] | 4; 31 | 7; 57 |
+| W6 | Greedy: act two's opening; sector 4 | 42 / 136 (31 %); 34 / 119 (29 %) | 42 / 136 (31 %); 34 / 119 (29 %) | |
+| W8 | Greedy runs at the cap; winners' median minutes; lap 3 reached | 0; 12.5; 32 | 0; 12.5; 32 | |
+| | Lap 1 ships earned, greedy; safe | 103; 55 | 103; 55 | |
+| | Greedy runs ending in lap 1..8 | 138, 30, 11, 13, 6, 0, 1, 1 | the same | |
+
+Run ends by lap 1 sector (1 to 8), 200 seeds, equal to table 1's
+planned column: greedy 9, 55, 17, 34, 4, 12, 0, 7; safe 0, 6, 16, 33,
+17, 41, 0, 33; aiming 12, 60, 16, 25, 4, 19, 0, 7; rookie 0.6 16, 82,
+23, 45, 10, 15, 0, 5; rookie 0.4 2, 42, 32, 56, 10, 17, 0, 10. W7 and
+W9 read threats and the HOUND, which no rule here touches.
+
+Ships lost a fight (the new line, 200 seeds; lap 1 sector 1, sector
+2, act two's opening, its second fight):
+
+| Pilot | 80 000 (round ten) | 60 000 (built) |
+|---|---|---|
+| Greedy | 1.00, 0.82, 0.74, 0.56 | 1.00, 0.82, 0.79, 0.56 |
+| Rookie 0.2 | 0.20, 0.58, 0.81, 0.69 | 0.20, 0.58, 0.83, 0.72 |
+| Rookie 0.6 | 1.18, 0.98, 1.36, 1.51 | 1.18, 0.98, 1.65, 1.44 |
+| Rookie 0.4 | | 0.64, 0.87, 1.28, 1.07 |
+
+The rate in act two's opening rises with the earlier ship because it
+counts ships lost, and a run that brings a fourth ship there has one
+more to lose; what falls is the share of runs that end there (W2, W3,
+W6).

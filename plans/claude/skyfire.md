@@ -103,8 +103,9 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - Spite: from lap 1 sector 4 a share of the fliers (`SPITE_SHARES`
   `[0, 0, 0, 0.15, 0.35, 0.45, 0, 0.4]`, a stateless hash) fire revenge
   as they die; they show a hot core.
-- Ships: the score gives them at doubling gaps from 80 000 (80 000,
-  240 000, 560 000, ...), `MAX_LIVES` 4; one earned on a full stock pays
+- Ships: the score gives them at doubling gaps from `EXTRA_SHIP_FIRST`
+  (60 000 since round eleven, 80 000 before: 60 000, 180 000, 420 000,
+  ...), `MAX_LIVES` 4; one earned on a full stock pays
   `FULL_STOCK_POINTS` 20 000.
 - Look: the QUICK line is dashed across the field (dim below, warm
   above), the gauge burns below it, the title legend has a chain page,
@@ -356,6 +357,19 @@ name, ship, enemy, sound or stage layout from any commercial game.
   LAUNCH on entry; `Key::Up`, `Key::Down`, `Key::Back`, `Key::Hangar`.
 - Game over: HANGAR (`HANGAR_MOAT` 12) and FLY AGAIN plates on the
   ACTIVE and BOMB rects once restart opens; H or Esc go to the hangar.
+
+### Round eleven (`plans/claude/skyfire-round11.md`)
+
+- The first extra ship comes at 60 000 (`EXTRA_SHIP_FIRST`, was
+  80 000; decision 1 A): the ladder is 60 000, 180 000, 420 000,
+  900 000, 1 860 000, 3 780 000, the gaps still doubling. Act two's
+  opening is an attrition clock (three ships, about one lost a
+  fight), and the first ship now comes in reach before it.
+- The route keeps sector 3 a fight or a dock and sector 4 two fights
+  (decision 2 A). No newcomer aid (decision 3 A): the newcomer is
+  judged by act two's opening and the skill ladder, and a human check.
+- `probe_metrics` prints ships lost a fight in each lap 1 fight sector
+  and in act two's first and second fights.
 
 ## Constants (per 1/60 s step; speeds px/step)
 

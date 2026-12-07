@@ -313,8 +313,8 @@ https://torresnelson.github.io/rustgame/
   game over screen turns two pages every 4 s: your score against your
   best, how far you got and a tip, then the medals earned, the one you
   came nearest to with your number, the next ship and your best chain. Three ships, four at most;
-  the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
-  million...; one earned with four in hand pays 20 000), and the pause
+  the score gives more at doubling gaps (60 000, 180 000, 420 000,
+  900 000...; one earned with four in hand pays 20 000), and the pause
   box and game over say when the next comes,
   with sound and "Acid Drive", chip techno made in code (kick and bass,
   a resonant acid line, stabs and the game's motif with an echo, noise
