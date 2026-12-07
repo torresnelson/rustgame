@@ -217,6 +217,12 @@ after screenshots in both layouts.
 
 ## 4. Decisions for the user
 
+**Taken (2026-12-07, the user):** D1 A (a tap never moves the
+keyboard focus; BACK returns focus where it was), D2 A (a tap on the
+rail during a light-up skips it and launches; elsewhere it only skips,
+with the chime), D3 B (from lap 2 every flier that fires back carries
+lap 1's hot core).
+
 ### D1. What Space acts on after a mouse click (P1)
 
 Your 1 C stands in every option.
