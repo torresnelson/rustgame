@@ -6,7 +6,9 @@
 //! a boss at the end of every stage.
 //! The ship's gun is one of three families ([`Family`]: the FAN, the
 //! RAY, the HOUND) at level 0 or 1 ([`MAX_LEVEL`]); a gun pod carries a
-//! fixed letter, and one of another family swaps the gun. From sector
+//! fixed letter, and one of another family swaps the gun; a lost ship
+//! drops a level at full pace (CADET's keep it). A HOUND dart seeks
+//! small fliers first, and only for [`HOUND_SEEK_STEPS`]. From sector
 //! [`PLATE_FROM`] at full pace, heavies are plated: each hit does
 //! [`PLATE`] tenths less, except a RAY bolt's.
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
@@ -30,8 +32,9 @@
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
 //! x2, x3 and x5; quick kills score triple (never a HOUND dart's). A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
-//! number, node, lap and heat, plus a ramp with combat time
-//! ([`Field::difficulty`]).
+//! number, node, lap and heat, plus a ramp with combat time and the
+//! ship's gear past its free power ([`Field::gear_free`], more of it in
+//! lap 1's first two sectors) ([`Field::difficulty`]).
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -141,6 +144,12 @@ pub const HOUND_HOMING: f32 = 0.06;
 /// 55 and 43). It also keeps the lone dart on a short-fuse carrier
 /// rather than on its launches.
 pub const HOUND_LONE_HOMING: f32 = 0.01;
+/// A HOUND dart seeks for this many steps (150 px at its 6 px a step),
+/// then flies straight: from the `QUICK_LINE` that reaches the
+/// gunships' row, from the floor only the ship's own zone (round nine:
+/// 30 left the hanging-back pilot 1.39 times the FAN's score, 20 took
+/// his wins out of the band).
+pub const HOUND_SEEK_STEPS: u32 = 25;
 /// ... leave this far apart at the nose, at this sideways speed ...
 pub const HOUND_GAP: f32 = 10.0;
 pub const HOUND_SPREAD: f32 = 0.7;
@@ -222,8 +231,19 @@ pub const EASE_STEPS: u32 = 360;
 /// first sector). A level 1 gun costs nothing; each item is three
 /// quarters of a level (round eight: `GEAR_FREE` 3 -> 1, the harshest
 /// option, with the gun capped at level 1). The meter shows it, so it
-/// is no hidden rank.
+/// is no hidden rank. In lap 1 before `GEAR_EARLY_UNTIL` the free power
+/// is `GEAR_FREE_EARLY` instead.
 pub const GEAR_FREE: u32 = 1;
+/// Lap 1 sectors before `GEAR_EARLY_UNTIL` count this much power free:
+/// a level 1 gun and two items cost nothing (round seven's value, the
+/// one sector 2 was tuned for). Round nine: with `GEAR_FREE` there,
+/// the first boss's item tipped sector 2 a level up (greedy hits a
+/// minute 1.36 -> 1.88, runs ending there 56 -> 82 of 200).
+pub const GEAR_FREE_EARLY: u32 = 3;
+/// The grace ends at this lap 1 sector, with the plates
+/// ([`PLATE_FROM`]) and the rookie shields ([`LAUNCH_SHIELD_UNTIL`]):
+/// sectors 1 and 2 teach, sector 3 on tests.
+pub const GEAR_EARLY_UNTIL: u32 = 3;
 /// CADET's free power: a level 1 gun and two items cost nothing
 /// (decision 1, C2: the training lap keeps round seven's gear).
 pub const CADET_GEAR_FREE: u32 = 3;
@@ -1246,6 +1266,9 @@ pub struct Shot {
     /// The gun family that fired it (`None` for wing, drone and
     /// fragment shots).
     pub from: Option<Family>,
+    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when
+    /// fired; its shards keep what is left), 0 on every other shot.
+    pub seek: u32,
 }
 
 impl Shot {
@@ -1263,7 +1286,13 @@ impl Shot {
             mods: stats.mods,
             last_hit: None,
             from: None,
+            seek: 0,
         }
+    }
+
+    /// A HOUND dart still seeking (`seek > 0`); false for other shots.
+    pub fn seeking(&self) -> bool {
+        self.seek > 0
     }
 
     pub fn rect(&self) -> FRect {
@@ -2191,10 +2220,12 @@ impl Field {
         self.ship.level + passives + u32::from(self.active.is_some())
     }
 
-    /// The power that costs no danger: `GEAR_FREE` at full pace,
+    /// The power that costs no danger: `GEAR_FREE` at full pace
+    /// (`GEAR_FREE_EARLY` in lap 1 before `GEAR_EARLY_UNTIL`),
     /// `CADET_GEAR_FREE` in CADET.
     pub fn gear_free(&self) -> u32 {
         match self.pace {
+            Pace::Full if self.lap == 1 && self.stage < GEAR_EARLY_UNTIL => GEAR_FREE_EARLY,
             Pace::Full => GEAR_FREE,
             Pace::Cadet => CADET_GEAR_FREE,
         }
@@ -3094,6 +3125,9 @@ impl Field {
         for &(dx, vx) in &volley {
             let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
             shot.from = Some(family);
+            if family == Family::Hound {
+                shot.seek = HOUND_SEEK_STEPS;
+            }
             self.add_shot(shot);
         }
         let wings = self
@@ -3157,35 +3191,53 @@ impl Field {
 
     /// Turn every seeking shot towards the nearest target within
     /// `HOMING_RANGE` (not the one it just hit), at most its `homing`
-    /// angle a step, keeping its speed.
+    /// angle a step, keeping its speed. A HOUND dart still seeking
+    /// ([`Shot::seeking`], its shards too) takes the nearest small
+    /// flier, and a heavy ([`Kind::plated`]) or the boss only when no
+    /// small one is in range; when its seek runs out it turns at the
+    /// items' own rate alone (with no SEEKER CHIP it flies straight).
     fn steer(&mut self) {
         let boss = self
             .boss
             .filter(|b| !b.entering())
-            .map(|b| (BOSS_ID, (b.x, b.y)));
-        let targets: Vec<(u32, (f32, f32))> = self
+            .map(|b| (BOSS_ID, (b.x, b.y), true));
+        let targets: Vec<(u32, (f32, f32), bool)> = self
             .enemies
             .iter()
             .filter(|e| e.on_screen())
-            .map(|e| (e.id, (e.x, e.y)))
+            .map(|e| (e.id, (e.x, e.y), e.kind.plated()))
             .chain(boss)
             .collect();
+        let own = self.stats.mods.homing;
         for shot in self.shots.iter_mut().filter(|s| s.mods.homing > 0.0) {
-            let near = targets
-                .iter()
-                .filter(|(id, _)| shot.last_hit != Some(*id))
-                .map(|&(_, at)| (distance(at, (shot.x, shot.y)), at))
-                .filter(|&(d, _)| d < HOMING_RANGE)
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            let Some((_, (tx, ty))) = near else {
-                continue;
+            let seeking = shot.seeking();
+            let nearest = |small: bool| {
+                targets
+                    .iter()
+                    .filter(|&&(id, _, big)| shot.last_hit != Some(id) && !(small && big))
+                    .map(|&(_, at, _)| (distance(at, (shot.x, shot.y)), at))
+                    .filter(|&(d, _)| d < HOMING_RANGE)
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
             };
-            let heading = shot.vy.atan2(shot.vx);
-            let wanted = (ty - shot.y).atan2(tx - shot.x);
-            let off = (wanted - heading + PI).rem_euclid(TAU) - PI;
-            let turned = heading + off.clamp(-shot.mods.homing, shot.mods.homing);
-            let speed = shot.vx.hypot(shot.vy);
-            (shot.vx, shot.vy) = (speed * turned.cos(), speed * turned.sin());
+            let near = if seeking {
+                nearest(true).or_else(|| nearest(false))
+            } else {
+                nearest(false)
+            };
+            if let Some((_, (tx, ty))) = near {
+                let heading = shot.vy.atan2(shot.vx);
+                let wanted = (ty - shot.y).atan2(tx - shot.x);
+                let off = (wanted - heading + PI).rem_euclid(TAU) - PI;
+                let turned = heading + off.clamp(-shot.mods.homing, shot.mods.homing);
+                let speed = shot.vx.hypot(shot.vy);
+                (shot.vx, shot.vy) = (speed * turned.cos(), speed * turned.sin());
+            }
+            if seeking {
+                shot.seek -= 1;
+                if shot.seek == 0 {
+                    shot.mods.homing = own;
+                }
+            }
         }
     }
 
@@ -4311,8 +4363,8 @@ impl Field {
     }
 
     /// The ship is hit: the shield takes it (the chain drops a tier), or
-    /// a life is lost (the chain breaks). Reactive plating sends out a
-    /// pulse either way.
+    /// a life is lost (the chain breaks, and at full pace the gun drops
+    /// a level). Reactive plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
         if self.ship.shield {
@@ -4338,7 +4390,11 @@ impl Field {
         self.ease = EASE_STEPS;
         self.sector_losses += 1;
         self.ships_lost += 1;
-        ship.level = ship.level.saturating_sub(1);
+        // CADET's ships keep their gun, as they come shielded (round
+        // nine: lapsing clears 63 -> 93 of 200).
+        if self.pace == Pace::Full {
+            ship.level = ship.level.saturating_sub(1);
+        }
         ship.respawn = RESPAWN_STEPS;
         self.pops.push(Pop {
             x: ship.x,

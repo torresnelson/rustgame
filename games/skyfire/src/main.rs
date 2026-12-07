@@ -7,7 +7,9 @@
 //! and hunter drones that steer at the fighter. Some waves are led by an
 //! elite (armoured, shielded or with an extra gun; outlined, with a pip).
 //! Gold enemies drop items: a
-//! wider spread shot (three levels, one lost with each ship), a shield
+//! gun pod (the FAN, the RAY or the HOUND, whose darts seek small
+//! fliers for their first 150 px; two levels, one lost with each ship
+//! at NORMAL), a shield
 //! that takes one hit, and bombs that clear the bullets and hurt
 //! everything on screen. Each sector ends with a boss: a station core
 //! (fans and streams), a carrier (rings and launched darts) or a lancer
@@ -35,7 +37,7 @@
 //! every ship shielded, bosses at half strength, the chain held between
 //! waves while the ship flies high, and the run ends at the lap's final
 //! with CADET CLEAR (NORMAL is offered next after a lap with at most
-//! one ship lost). A new pilot's NORMAL ships come shielded in sectors
+//! two ships lost; its lost ships keep their gun level). A new pilot's NORMAL ships come shielded in sectors
 //! 1 and 2 (the rookie shield) until a NORMAL run reaches sector 3. The mode chip on the title and game
 //! over screens picks CADET, NORMAL or a heat: left and right, or a tap
 //! on its left half (back) or right half (on); a tap just beside it

@@ -971,8 +971,9 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 }
 
 /// [`fights_hash`] on master before round four's pace (round eight:
-/// re-recorded for the gun families and the level cap).
-const FULL_PACE_FIGHTS: u64 = 4_925_288_128_779_087_444;
+/// re-recorded for the gun families and the level cap; round nine for
+/// the gear's grace in lap 1 sectors 1 and 2).
+const FULL_PACE_FIGHTS: u64 = 13_459_665_963_119_919_223;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -1142,7 +1143,14 @@ fn cadet_bosses_have_half_their_hit_points() {
             for power in [0u32, 6] {
                 // (CADET's free power is higher: a full-pace ship with
                 // that much less power carries the same gear.)
-                let less = power.saturating_sub(CADET_GEAR_FREE - GEAR_FREE);
+                // (Round nine: full pace counts `GEAR_FREE_EARLY` free
+                // in lap 1 sectors 1 and 2.)
+                let free = if stage < GEAR_EARLY_UNTIL {
+                    GEAR_FREE_EARLY
+                } else {
+                    GEAR_FREE
+                };
+                let less = power.saturating_sub(CADET_GEAR_FREE - free);
                 let full = boss_paced(seed, stage, Pace::Full, less);
                 let cadet = boss_paced(seed, stage, Pace::Cadet, power);
                 assert_eq!(cadet.kind, full.kind);
@@ -5322,6 +5330,9 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
 #[test]
 fn a_lost_ship_lowers_the_gear_with_its_spread_level() {
     let mut field = held_in_waves();
+    // Past lap 1's grace (round nine), where the gear bites from one
+    // power.
+    field.stage = GEAR_EARLY_UNTIL;
     field.ship.invulnerable = 0;
     field.ship.level = MAX_LEVEL;
     field.take_item(Item::FusionCell);
@@ -5369,6 +5380,9 @@ fn taking_an_item_that_raises_the_danger_sounds_danger_up() {
     // After a boss, at the pods: the second item over the free power
     // takes the danger up a level.
     let mut field = salvage(3);
+    // Past lap 1's grace (round nine), where the gear bites from one
+    // power.
+    field.stage = GEAR_EARLY_UNTIL;
     field.ship.level = MAX_LEVEL;
     field.take_item(Item::FusionCell);
     field.take_sounds();
@@ -6806,6 +6820,7 @@ fn heat_raises_every_sector_base() {
 mod bots;
 mod qa;
 mod round8;
+mod round9;
 
 #[test]
 fn greedy_bot_survives_the_first_sectors() {
@@ -6941,7 +6956,10 @@ fn cadet_teaches_the_chain() {
 /// rookies). Round eight adds the aiming bot, a row per bot of the gun
 /// family held at each boss (FAN/RAY/HOUND), lap 1 boss times and runs
 /// reaching sector 3, and `SKYFIRE_PROBE_FAMILY=fan|ray|hound` to hold
-/// one family all run (`bots::probe_family`). Slow, so run by hand:
+/// one family all run (`bots::probe_family`). Round nine adds a line
+/// per lap 1 sector (1 to 4): runs reaching it, the median danger at
+/// its start, boss and end, ships lost and hits a minute, and the share
+/// of its combat at gun level 0. Slow, so run by hand:
 /// `cargo test -p skyfire-core --release probe_metrics -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
@@ -7155,6 +7173,40 @@ fn probe_metrics() {
             ends[(r.sector.clamp(1, RUN_STAGES) - 1) as usize] += 1;
         }
         println!("{bot} run ends by lap 1 sector {ends:?}, won {wins}");
+        // Round nine: each lap 1 sector of the first four, the runs
+        // reaching it, its median danger at the start, boss and end,
+        // ships lost and hits a minute, and the share of its combat
+        // flown with the gun at level 0.
+        let mut line = format!("{bot} lap 1 sectors:");
+        for s in 1..=4u32 {
+            let i = (s - 1) as usize;
+            let (mut lost, mut steps, mut hits, mut low) = (0, 0, 0, 0);
+            for (_, r) in runs {
+                low += r.sector_lvl0.get(i).copied().unwrap_or(0);
+                lost += r.sector_losses.get(i).copied().unwrap_or(0);
+                if let Some(&(h, st)) = r.sector_hits.get(i) {
+                    hits += h;
+                    steps += st;
+                }
+            }
+            let danger = |pick: fn(&(u32, u32, u32, u32)) -> u32| {
+                let mut v: Vec<u32> = runs
+                    .iter()
+                    .filter_map(|(_, r)| r.danger.iter().find(|d| d.0 == s).map(pick))
+                    .collect();
+                (median(&mut v), v.len())
+            };
+            let (start, reached) = danger(|d| d.1);
+            let (boss, _) = danger(|d| d.2);
+            let (end, _) = danger(|d| d.3);
+            line += &format!(
+                " s{s}[reach {reached} danger {start}/{boss}/{end} lost/min {:.2} hits/min {:.2} lvl0 {:.2}]",
+                per_min(lost, steps),
+                per_min(hits, steps),
+                low as f32 / steps.max(1) as f32
+            );
+        }
+        println!("{line}");
         let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
         println!("{bot} lap 1 winners alive at lap 3: {lap3} of {wins}");
         let mut line = format!("{bot} hits/min by lap 1 sector:");
@@ -7430,7 +7482,8 @@ fn probe_metrics() {
 /// 30 pilots at lapse 0.6 and 0.4 (or `SKYFIRE_PROBE_LAPSE`), each
 /// playing up to 8 lap 1 runs on fresh seeds, printed. CADET (seeds
 /// `2000 + 37c + i`): the run whose clear would first say `NOW TRY
-/// NORMAL` under each gate (no ship lost; at most 1 lost). NORMAL (seeds
+/// NORMAL` under each gate (no ship lost; at most 1 lost; at most 2
+/// lost, the game's gate from round nine). NORMAL (seeds
 /// `1000 + 37c + i`): each run launch-shielded ([`Field::launch_shield`])
 /// while the pilot is new, until a run reaches sector
 /// [`LAUNCH_SHIELD_UNTIL`]; the runs spent
@@ -7483,7 +7536,11 @@ fn probe_careers() {
                 .collect();
             handles.into_iter().map(|h| h.join().unwrap()).collect()
         });
-        for (gate, most) in [("no ship lost", 0), ("at most 1 lost", 1)] {
+        for (gate, most) in [
+            ("no ship lost", 0),
+            ("at most 1 lost", 1),
+            ("at most 2 lost", 2),
+        ] {
             let mut at: Vec<u32> = cadet
                 .iter()
                 .map(|runs| {

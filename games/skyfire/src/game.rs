@@ -137,11 +137,13 @@ pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
 pub const ROOKIE_DONE_TIP: &str = "ROOKIE DAYS OVER";
 /// A CADET clear losing at most this many ships says NOW TRY NORMAL and
 /// turns the chip to NORMAL. (Round seven, 30 careers of the lapsing
-/// pilot: at 0 a median of 8 CADET runs to graduate, at 1 a median of 3.)
-pub const CADET_GRADUATE_LOSSES: u32 = 1;
+/// pilot: at 0 a median of 8 CADET runs to graduate, at 1 a median of 3.
+/// Round nine, with CADET's lost ships keeping their gun: at 1 a median
+/// of 5, 23 of 30 within 8 runs; at 2 a median of 2, 30 of 30.)
+pub const CADET_GRADUATE_LOSSES: u32 = 2;
 /// The game over tip after a CADET clear that lost more ships: the next
 /// step before NORMAL.
-pub const CADET_NEXT_TIP: &str = "NEXT: 1 LOSS MAX";
+pub const CADET_NEXT_TIP: &str = "NEXT: 2 LOSS MAX";
 /// Where the music's level is saved (`0` to `3`).
 pub const MUSIC_KEY: &str = "skyfire.music";
 /// The music's levels: OFF, then 1 to 3 (full).
@@ -1833,7 +1835,7 @@ impl Game {
             self.best_splits = self.splits.clone();
         }
         if self.cadet_graduated() {
-            // CADET is cleared losing at most one ship: the chip offers
+            // CADET is cleared losing at most two ships: the chip offers
             // NORMAL next (after more losses it stays on CADET).
             self.pick_mode(false, 0);
         }

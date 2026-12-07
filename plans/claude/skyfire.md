@@ -251,6 +251,27 @@ name, ship, enemy, sound or stage layout from any commercial game.
   starts.
 - Sounds `ray`, `hound` and `clink`.
 
+### Round nine (`plans/claude/skyfire-round9.md`)
+
+- The gear's grace: at full pace, lap 1 sectors before
+  `GEAR_EARLY_UNTIL` 3 count `GEAR_FREE_EARLY` 3 power free (a level 1
+  gun and two items, round seven's value), so the first boss's item no
+  longer tips sector 2 a danger level up; from sector 3 (with the
+  plates and the rookie shields) and in later laps `GEAR_FREE` 1 bites.
+  `Field::gear_free` also sets the boss's gear hit points.
+- The HOUND: a dart seeks for `HOUND_SEEK_STEPS` 25 steps (150 px),
+  counted in `Shot::seek` (its shards keep what is left), then flies
+  straight, or turns at a SEEKER CHIP's own rate when one is held.
+  While it seeks it takes the nearest small flier, and a heavy
+  (`Kind::plated`) or the boss only when no small one is within
+  `HOMING_RANGE`: `HOMES ON SMALL` is true. From the QUICK line the
+  seek reaches the gunships' row; from the floor only the ship's zone.
+- CADET: a lost ship keeps its gun level (`hit_ship` drops it only at
+  full pace), and a clear losing at most `CADET_GRADUATE_LOSSES` 2
+  ships graduates (the tip after more: `NEXT: 2 LOSS MAX`).
+- The readability items (bigger pod letters, new R and B pod colours,
+  a keyline on HOUND darts, the empty pip) were cut this round.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
