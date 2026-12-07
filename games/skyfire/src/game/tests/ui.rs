@@ -252,3 +252,42 @@ fn shots_stand_out_on_every_hull() {
         }
     }
 }
+
+// Empty cells (section 4 item 1).
+
+#[test]
+fn every_empty_cell_reads_on_black() {
+    use sandbox_ui::pixel::palette::{BLACK, DIM, DUSK, SPACE, contrast};
+    assert!(contrast(DIM, BLACK) >= 3.0 && contrast(DIM, SPACE) >= 3.0);
+    // Screens with every kind of empty cell: the gun's level pips, the
+    // DANGER cells, the ACTIVE's charge pips, a late lap's ration pips,
+    // the title's medal pips and the game over's page pips.
+    let mut hud = playing();
+    hud.field.active = Some(Item::PulseWave);
+    hud.field.lap = 3;
+    let mut screens = vec![("hud", hud), ("title", game_on_ready()), ("over", over())];
+    screens[2].1.field.ship.level = 0;
+    for layout in [portrait(), landscape()] {
+        let mut kinds = 0;
+        for (name, game) in &screens {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            let empty: Vec<Rect> = log.cells.iter().filter(|c| !c.1).map(|c| c.0).collect();
+            assert!(!empty.is_empty(), "{name}");
+            kinds += empty.len();
+            for cell in empty {
+                for y in cell.y..cell.y + cell.h {
+                    for x in cell.x..cell.x + cell.w {
+                        let rim = x == cell.x
+                            || y == cell.y
+                            || x == cell.x + cell.w - 1
+                            || y == cell.y + cell.h - 1;
+                        let want = if rim { DIM } else { DUSK };
+                        assert_eq!(canvas.get(x, y), Some(want), "{name} {cell:?} ({x}, {y})");
+                    }
+                }
+            }
+        }
+        assert!(kinds >= 10, "{kinds}");
+    }
+}

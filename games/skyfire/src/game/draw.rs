@@ -125,6 +125,27 @@ fn band_said(band: Rect) {
     let _ = band;
 }
 
+/// A meter's cell or pip at `cell`: lit, its `fill` with an `edge`
+/// along its top; empty, hollow (a `DIM` rim, 4.9:1 on black, round
+/// `DUSK`), so a meter shows its size as well as its fill.
+fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
+    #[cfg(test)]
+    log::with(|log| log.cells.push((cell, lit.is_some())));
+    match lit {
+        Some((fill, edge)) => {
+            canvas.fill_rect(cell, fill);
+            canvas.fill_rect(Rect::new(cell.x, cell.y, cell.w, 1), edge);
+        }
+        None => {
+            canvas.fill_rect(cell, DIM);
+            let inside = Rect::new(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2);
+            if inside.w > 0 && inside.h > 0 {
+                canvas.fill_rect(inside, master::DUSK);
+            }
+        }
+    }
+}
+
 /// `widgets::draw_box`, noted.
 fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
     widgets::draw_box(canvas, rect, name);
@@ -888,10 +909,8 @@ impl Game {
         let (left, top, h) = cells;
         for i in 0..DANGER_CELLS {
             let cell = Rect::new(left + i * 9, top, 8, h);
-            let on = i < lit;
-            canvas.fill_rect(cell, if on { danger_color(d) } else { master::DUSK });
-            let edge = if on { master::WHITE } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(cell.x, cell.y, cell.w, 1), edge);
+            let on = (i < lit).then_some((danger_color(d), master::WHITE));
+            draw_cell(canvas, cell, on);
         }
     }
 
@@ -1045,9 +1064,7 @@ impl Game {
         for i in 0..pips {
             let lit = (i as u32) < field.charge;
             let pip = Rect::new(left + 16 + i * 7, y + 4, 5, 7);
-            canvas.fill_rect(pip, if lit { master::GOLD } else { master::DUSK });
-            let edge = if lit { master::CREAM } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
     }
 
@@ -1741,9 +1758,7 @@ impl Game {
             let lit = level < self.field.ship.level;
             let x = area.x + GUN_PIP_X + level as i32 * 7;
             let pip = Rect::new(x, bottom, 5, 7);
-            canvas.fill_rect(pip, if lit { master::GOLD } else { master::DUSK });
-            let edge = if lit { master::CREAM } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
         let rationed = skyfire_core::shield_supply(self.field.lap);
         if self.field.ship.shield || rationed.is_some() {
@@ -1802,15 +1817,9 @@ impl Game {
         let left = self.field.free_shields_left().unwrap_or(0);
         let bottom = area.y + area.h - 10;
         for i in 0..supply {
-            let lit = i < left;
+            let lit = (i < left).then_some((palette::SHIELD[1], palette::SHIELD[2]));
             let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
-            let (fill, edge) = if lit {
-                (palette::SHIELD[1], palette::SHIELD[2])
-            } else {
-                (master::DUSK, master::MIDNIGHT)
-            };
-            canvas.fill_rect(pip, fill);
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 3, 1), edge);
+            draw_cell(canvas, pip, lit);
         }
         supply as i32 * RATION_PITCH
     }
@@ -2055,7 +2064,7 @@ impl Game {
         for i in 0..2 {
             let pip = Rect::new(middle - 8 + i * 10, rect.y + SUMMARY_PIPS_Y, 6, 3);
             let lit = i as usize == page;
-            canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
+            draw_cell(canvas, pip, lit.then_some((master::WHITE, master::WHITE)));
         }
     }
 
@@ -2421,13 +2430,7 @@ impl Game {
         for i in 0..pips {
             let earned = self.progress.medals & (1 << i) != 0;
             let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 138, 7, 5);
-            let (body, edge) = if earned {
-                (master::GOLD, master::CREAM)
-            } else {
-                (master::DUSK, master::MIDNIGHT)
-            };
-            canvas.fill_rect(pip, body);
-            canvas.fill_rect(Rect::new(pip.x, pip.y, pip.w, 1), edge);
+            draw_cell(canvas, pip, earned.then_some((master::GOLD, master::CREAM)));
         }
         if self.heat_offered() {
             // The mode to fly at: a chip to tap, or left and right.
@@ -2681,6 +2684,8 @@ pub mod log {
         pub said: Vec<Said>,
         pub boxes: Vec<Rect>,
         pub bands: Vec<Rect>,
+        /// Meter cells and pips, lit or empty.
+        pub cells: Vec<(Rect, bool)>,
     }
 
     thread_local! {
