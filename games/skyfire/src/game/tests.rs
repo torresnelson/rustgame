@@ -1862,6 +1862,18 @@ fn screenshots() {
                 shot(&late, "shields-scarce");
             }
         }
+        // Round eleven, D2 A: lap 2's title with its wave twist, its
+        // first WARNING with the boss twist.
+        let mut lap2 = over_hull(1);
+        lap2.field.lap = 2;
+        let title = lap2.sector_name();
+        put_banner(&mut lap2, &title, 40);
+        shot(&lap2, "plate-lap2-sector1");
+        let mut mk2 = over_hull(1);
+        mk2.field.lap = 2;
+        mk2.warning_twist = Some("BOSSES MK II");
+        put_banner(&mut mk2, "WARNING", 40);
+        shot(&mk2, "plate-warning-mk2");
         for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
             shot(&over_hull(stage), &format!("hull-{theme}"));
             // Each plate over the deck: an item's, the sector's, WARNING.
@@ -4228,29 +4240,16 @@ fn lap_two_shows_both_banners() {
         game.step(NOTHING);
     }
     assert_eq!(game.banner(), Some("LAP 2 SECTOR 1"));
-    // The bosses' second form, then revenge fire, in turn (after the
-    // victory's news).
-    assert!(
-        game.waiting().ends_with(&["BOSSES MK II", "REVENGE FIRE"]),
-        "{:?}",
-        game.waiting()
-    );
-    let mut shown = Vec::new();
-    for _ in 0..(game.waiting().len() as u64 + 2) * BANNER_STEPS {
-        game.field.ship.invulnerable = u32::MAX;
-        game.step(NOTHING);
-        if let Some(text) = &game.banner().map(str::to_string)
-            && shown.last() != Some(text)
-        {
-            shown.push(text.clone());
-        }
-    }
-    // The lap's news right after its title, the victory's records last.
+    // Each twist at its moment (round eleven, D2 A): revenge fire on
+    // the title's second line, the bosses' second form on the first
+    // WARNING; neither waits in line.
     assert_eq!(
-        shown[..3],
-        ["LAP 2 SECTOR 1", "BOSSES MK II", "REVENGE FIRE"],
-        "{shown:?}"
+        game.second_line("LAP 2 SECTOR 1", None),
+        Some("REVENGE FIRE")
     );
+    for news in ["BOSSES MK II", "REVENGE FIRE"] {
+        assert!(!game.waiting().contains(&news), "{:?}", game.waiting());
+    }
     let banners: Vec<_> = (1..=7).map(lap_banners).collect();
     let none: &[&str] = &[];
     assert_eq!(

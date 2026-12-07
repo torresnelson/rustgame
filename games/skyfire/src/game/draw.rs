@@ -2396,11 +2396,14 @@ impl Game {
         } else {
             framed_plate(canvas, band, hull, None, area);
         }
-        if !open || (warning && (self.steps / 10) % 2 == 1) {
+        if !open {
             return;
         }
-        let color = if warning { master::WHITE } else { master::GOLD };
-        title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+        // WARNING blinks; a twist under it stays steady to be read.
+        if !(warning && (self.steps / 10) % 2 == 1) {
+            let color = if warning { master::WHITE } else { master::GOLD };
+            title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+        }
         if let Some(second) = second {
             centered(canvas, second, (middle, band.y + SECOND_LINE), WHITE, 2);
         }
@@ -2410,7 +2413,16 @@ impl Game {
     /// what the sector holds), under an item what it does, under merged
     /// records `more`.
     pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
+        if text == "WARNING" {
+            return self.warning_twist;
+        }
         if text == self.sector_name() {
+            // A lap's first title tells the twist that meets its waves.
+            if self.field.stage == 1
+                && let Some(twist) = lap_twist(self.field.lap, &WAVE_TWISTS)
+            {
+                return Some(twist);
+            }
             return Some(match self.field.node {
                 Node::Normal => self.field.theme().name(),
                 node => node.name(),

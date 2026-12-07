@@ -261,3 +261,158 @@ fn a_shut_bay_tap_rattles_and_leaves_launch_alone() {
         assert_ne!(colour, GOLD);
     }
 }
+
+// D2 A: each lap twist at its moment (`qa_lap_twists`: the wave twist
+// reaches the pilot in seconds, the boss twist at the first WARNING
+// some 40 s in, scarce shields with the lap's first free shield).
+
+/// A run that has just won lap `lap - 1` and started lap `lap`.
+fn lap_start(lap: u32) -> Game {
+    let mut game = playing();
+    game.field.lap = lap - 1;
+    game.field.stage = RUN_STAGES;
+    game.field.node = Node::Final;
+    game.field.leg = Leg::Clear(1);
+    game.step(NOTHING);
+    for _ in 0..VICTORY_STEPS {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    assert_eq!((game.field.lap, game.field.stage), (lap, 1));
+    game
+}
+
+/// Whether `text` shows or waits on `game`.
+fn asked(game: &Game, text: &str) -> bool {
+    game.banner() == Some(text) || game.waiting().contains(&text)
+}
+
+#[test]
+fn a_lap_names_its_first_twist_with_its_title() {
+    let twists = [
+        (2, Some("REVENGE FIRE")),
+        (3, Some("ELITE TIDE")),
+        (4, None),
+        (5, None),
+    ];
+    for (lap, twist) in twists {
+        let game = lap_start(lap);
+        let title = game.sector_name();
+        assert_eq!(game.banner(), Some(title.as_str()), "lap {lap}");
+        let second = game.second_line(&title, None);
+        match twist {
+            Some(twist) => assert_eq!(second, Some(twist), "lap {lap}"),
+            None => assert!(second.is_some_and(|s| !LAP_NEWS.contains(&s)), "lap {lap}"),
+        }
+        // No lap news waits in line behind it.
+        for news in LAP_NEWS {
+            assert!(!asked(&game, news), "lap {lap}: {news}");
+        }
+        // The lap's later sectors name their station again.
+        let mut later = lap_start(lap);
+        later.field.stage = 2;
+        let name = later.sector_name();
+        let second = later.second_line(&name, None);
+        assert!(second.is_some_and(|s| !LAP_NEWS.contains(&s)), "lap {lap}");
+    }
+    // Lap 1's titles never carry one.
+    let game = playing();
+    let second = game.second_line(&game.sector_name(), None);
+    assert!(second.is_some_and(|s| !LAP_NEWS.contains(&s)));
+}
+
+/// `game` stepped into its boss WARNING, the banner up.
+fn into_warning(game: &mut Game) {
+    game.field.leg = Leg::Waves;
+    game.field.script.clear();
+    game.field.clock = skyfire_core::STAGE_STEPS;
+    game.step(NOTHING);
+    assert!(matches!(game.field.leg, Leg::Warning(_)));
+    for _ in 0..crate::game::banners::ALERT_AFTER + 1 {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    assert_eq!(game.banner(), Some("WARNING"));
+}
+
+#[test]
+fn the_boss_twist_rides_on_the_first_warning() {
+    let twists = [
+        (2, Some("BOSSES MK II")),
+        (3, None),
+        (4, Some("SHORT FUSE")),
+        (5, Some("SHORT FUSE")),
+    ];
+    for (lap, twist) in twists {
+        let mut game = lap_start(lap);
+        into_warning(&mut game);
+        assert_eq!(game.second_line("WARNING", None), twist, "lap {lap}");
+        let lines = game.plan("WARNING").map(|p| p.2);
+        assert_eq!(
+            lines,
+            Some(if twist.is_some() { 2 } else { 1 }),
+            "lap {lap}"
+        );
+        // The lap's next WARNING is the plain one.
+        game.steps += 1_000;
+        into_warning(&mut game);
+        assert_eq!(game.second_line("WARNING", None), None, "lap {lap}");
+    }
+    // Lap 1: plain.
+    let mut game = playing();
+    into_warning(&mut game);
+    assert_eq!(game.second_line("WARNING", None), None);
+}
+
+#[test]
+fn the_warning_twist_is_drawn_steady_under_the_blinking_word() {
+    let layout = portrait();
+    let mut game = lap_start(2);
+    into_warning(&mut game);
+    // Its band open.
+    for _ in 0..crate::game::banners::GROW {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    let mut words = 0;
+    let mut twist = 0;
+    for _ in 0..20 {
+        let log = logged(&game, &layout);
+        words += usize::from(log.said.iter().any(|s| s.text == "WARNING"));
+        twist += usize::from(log.said.iter().any(|s| s.text == "BOSSES MK II"));
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    assert!(words > 0 && words < 20, "WARNING blinks: {words}");
+    assert_eq!(twist, 20, "its twist is steady");
+}
+
+#[test]
+fn shields_scarce_shows_at_the_first_free_shield() {
+    let mut game = lap_start(3);
+    for _ in 0..200 {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    assert!(!asked(&game, "SHIELDS SCARCE"), "not before a shield");
+    game.field.free_shields = 1;
+    game.step(NOTHING);
+    assert!(asked(&game, "SHIELDS SCARCE"), "with the lap's first");
+    game.field.free_shields = 2;
+    for _ in 0..600 {
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
+    let times = game
+        .banners
+        .log
+        .iter()
+        .filter(|s| s.text == "SHIELDS SCARCE")
+        .count();
+    assert_eq!(times, 1, "once a lap");
+    // Lap 2 has no ration: never.
+    let mut game = lap_start(2);
+    game.field.free_shields = 1;
+    game.step(NOTHING);
+    assert!(!asked(&game, "SHIELDS SCARCE"));
+}
