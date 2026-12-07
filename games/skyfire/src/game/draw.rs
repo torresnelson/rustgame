@@ -2137,7 +2137,7 @@ impl Game {
 
     /// One thing to try next, the first that applies: the rookie shields
     /// are over (the run that first reached `LAUNCH_SHIELD_SECTOR`);
-    /// after a CADET clear NORMAL (at most one ship lost) or a lap losing
+    /// after a CADET clear NORMAL (at most two ships lost) or a lap losing
     /// one at most; CADET after two short runs at the normal pace, use
     /// the bombs the last ship died holding, keep a chain going, fly high
     /// for QUICK kills, or the nearest medal's hint.

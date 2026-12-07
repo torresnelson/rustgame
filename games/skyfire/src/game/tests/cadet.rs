@@ -1,15 +1,15 @@
 //! Round six's wiring: the CADET clear's gate (NOW TRY NORMAL only
-//! after a lap losing one ship at most, round seven), the holding chain
+//! after a lap losing two ships at most, round nine), the holding chain
 //! gauge, and the launch shield for new NORMAL pilots.
 
 use super::*;
 
 /// Round six's wiring screens for `screenshots`: both CADET clear
-/// pages (one lost: NOW TRY NORMAL, chip on NORMAL; two lost: NEXT: 1
-/// LOSS MAX, chip on CADET; round seven's gate), the held gauge in a
+/// pages (two lost: NOW TRY NORMAL, chip on NORMAL; three lost: NEXT: 2
+/// LOSS MAX, chip on CADET; round nine's gate), the held gauge in a
 /// CADET lull, and a new pilot's shielded NORMAL launch.
 pub(super) fn round_six_shots(shot: &dyn Fn(&Game, &str)) {
-    for (lost, screen) in [(1, "over-cadet-graduated"), (2, "over-cadet-one-loss-max")] {
+    for (lost, screen) in [(2, "over-cadet-graduated"), (3, "over-cadet-two-loss-max")] {
         let mut clear = cadet_cleared_losing(lost);
         clear.steps += RESTART_STEPS;
         shot(&clear, screen);
@@ -35,6 +35,8 @@ fn cadet_cleared_losing(lost: u32) -> Game {
     assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
     game.banner = None;
     game.field.leg = Leg::Boss;
+    // (Spare ships from the score, so a clear can lose three.)
+    game.field.lives = game.field.lives.max(lost + 1);
     for _ in 0..lost {
         while !game.field.ship.in_play() || game.field.ship.invulnerable > 0 {
             game.step(NOTHING);
@@ -69,22 +71,25 @@ fn a_flawless_cadet_clear_says_try_normal() {
 }
 
 #[test]
-fn a_cadet_clear_losing_one_ship_says_try_normal() {
-    // Round seven, decision 1 C: one ship lost still graduates.
-    assert_eq!(CADET_GRADUATE_LOSSES, 1);
-    let game = cadet_cleared_losing(1);
-    assert!(game.cadet_graduated());
-    assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
-    assert_eq!(
-        (game.cadet, game.mode_label().as_str()),
-        (false, "< NORMAL >")
-    );
+fn a_cadet_clear_losing_two_ships_says_try_normal() {
+    // Round nine, decision 3 D: two ships lost still graduate (round
+    // seven allowed one).
+    assert_eq!(CADET_GRADUATE_LOSSES, 2);
+    for lost in [1, 2] {
+        let game = cadet_cleared_losing(lost);
+        assert!(game.cadet_graduated(), "{lost} lost");
+        assert_eq!(game.summary_tip(), "NOW TRY NORMAL");
+        assert_eq!(
+            (game.cadet, game.mode_label().as_str()),
+            (false, "< NORMAL >")
+        );
+    }
 }
 
 #[test]
-fn a_cadet_clear_losing_two_asks_for_one_loss_max() {
-    assert_eq!(CADET_NEXT_TIP, "NEXT: 1 LOSS MAX");
-    for lost in [2] {
+fn a_cadet_clear_losing_three_asks_for_two_loss_max() {
+    assert_eq!(CADET_NEXT_TIP, "NEXT: 2 LOSS MAX");
+    for lost in [3] {
         let mut game = cadet_cleared_losing(lost);
         assert!(!game.cadet_graduated());
         let tip = game.summary_tip();
