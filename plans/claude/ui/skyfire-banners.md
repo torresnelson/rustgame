@@ -1,6 +1,6 @@
 # Skyfire: banners on time (spec)
 
-Status: audit and spec, not built. Author: `ui-expert`. Base: master
+Status: built (section 10, as built). Author: `ui-expert`. Base: master
 0146716 (the UI round: plates under the play, a first-in first-out
 queue, no banner ever cut). Input: round nine critique
 (`skyfire-critique-round9.md`, PR #116), its problem 1 and item 4.
@@ -355,3 +355,64 @@ The plan was not readable from this worktree; what is known of it:
    while drones cross them?
 5. The fortress deck: does the gold-framed item plate read as a sign,
    not a deck panel?
+
+## 10. As built
+
+Decisions 1 A and 2 A and the section 5 items, in the game crate only
+(no core, shared crate or `web/` change), one commit an item:
+
+1. `game/banners.rs`: `Rank`, `Expiry`, `Message`, `Now`, `Banners`
+   and the section 3 constants; rule tests on plain values
+   (`game/tests/banners.rs`).
+2. `Game::banners` replaces `banner` and `next_banners`; every message
+   goes through `show` and `Game::plan` (table 3.1).
+3. Crossed words: `banner_words` and `words_crossed`.
+4. Medals at a clear are tally rows (`tally_medals`, at most 4).
+5. `framed_plate` and `ITEM_BANNER` [MIDNIGHT, BROWN, GOLD].
+6. `qa_banner_timing` (ignored, release): the probe as a test, which
+   fails on any message shown after its moment.
+
+Departures from the spec, each small:
+
+- **The tally waits two-line plates.** An item plate (44 px) or merged
+  records shown with the tally up ran into its box at field y 126 (a
+  text test caught it). While the tally shows (3.7 s from the clear) a
+  two-line plate waits; a lone record still shows. Cost: item names
+  p90 1.40 -> 2.00 s, max 3.00 -> 4.88 s; one `HEAT 1 OPEN` waited
+  9.6 s behind such an item and the lap news (seed 16).
+- **No pip on a medal row.** `CLEAN SECTOR` and `MEDAL` fill the box's
+  208 px at scale 2 with 8 px between them, so the row is the gold
+  name and a white `MEDAL` (colour and word), no pip.
+- **A time limit bounds only the wait.** `SHIP DOWN` and the chain
+  hints (`Expiry::Steps`) run their full time once up.
+
+Figures, 30 seeds of the critic's pilot (`qa_banner_timing`):
+
+| Measure | Before | Planned | Built |
+|---|---|---|---|
+| Messages after their moment | 145 of 1807 | 0 | 0 |
+| `SECTOR 2` median, max | 4.34, 7.65 s | 0, 0.78 s | 0, 0.42 s |
+| `LAP n SECTOR 1` median | 3.0 s | 0.13 s | 0.13 s (max 0.63) |
+| `WARNING` max; after the boss | 10.08 s; 1 + 1 never | 0.13 s; 0 | 0.13 s; 0 |
+| `SHIP DOWN` max | 4.63 s | 0 | 0 |
+| `PICK NEXT SECTOR`, slow pilot | 30 of 30 after the pick | on the route, max 1.42 s | on the route, max 1.42 s |
+| `FLY INTO A POD`, slow pilot | 29 at 2.0 s | 29 at 2.0 s in the dock | 29 at 2.0 s in the dock |
+| Item names median, p90, max | 0.88, 3.63, 7.57 s | 0, 1.40, 3.00 s | 0, 2.00, 4.88 s (11 dropped) |
+| Medals median, p90, max | 2.0, 4.0, 8.5 s | 0, 0, 4.5 s (158 in the tally) | 0, 0, 4.53 s (157 in the tally) |
+| `NEW BEST` median, max | 4.7, 6.0 s | 0.4, 6.0 s | 0.4, 2.0 s |
+| Lap news `BOSSES MK II`, `REVENGE FIRE` | 5.0, 7.0 s | 2.1, 4.1 s | 2.13, 4.13 s |
+| All messages p90, max | 4.0, 10.1 s | 1.3, 6.0 s | 1.92, 9.63 s |
+| Dropped as stale | 0 | 65 | 68 |
+| Fight time with a banner up | 14.4 % | 13.2 % | 13.1 % |
+| Fight banners with under 1 s of clear words | 29 | 5 | 5 |
+| Interrupted banners brought back | none | 8 | 9 |
+
+Contrast (`every_plate_stands_off_every_deck`): keyline or rim at least
+3:1 on every hull and glow tone for every plate. Screenshots
+(`screenshots`): `tally-medals`, `tally-medals-late` and
+`plate-{item,sector,warning}-{outpost,refinery,fortress}`, both
+layouts, before and after.
+
+Still open: the human checks of section 9; `game-designer` sign-off
+of table 3.1; `game-tester`'s slow-pilot and stray-tap pass;
+`game-critic`'s re-run of `critic_banners`.
