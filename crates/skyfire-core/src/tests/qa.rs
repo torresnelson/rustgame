@@ -430,7 +430,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
 }
 
 /// The score the `n`th ship (0 first) comes at: `EXTRA_SHIP_FIRST`,
-/// then gaps doubling (80 000, 240 000, 560 000, ...), held at
+/// then gaps doubling (60 000, 180 000, 420 000, ...), held at
 /// `u32::MAX` once past it. Restated in `u64`.
 pub fn ship_mark(n: u32) -> u32 {
     let mut mark = u64::from(EXTRA_SHIP_FIRST);
@@ -1210,18 +1210,44 @@ fn a_revenge_bullet_leaves_a_reaction_and_a_sidestep_before_it_touches() {
 }
 
 #[test]
+fn the_first_ship_comes_at_60_000() {
+    // Round eleven: the first ship in reach before act two's opening,
+    // then the gaps doubling from it.
+    assert_eq!(Field::new(5).next_ship_at(), 60_000);
+    assert_eq!(
+        (0..=5).map(ship_mark).collect::<Vec<_>>(),
+        [60_000, 180_000, 420_000, 900_000, 1_860_000, 3_780_000]
+    );
+}
+
+#[test]
+fn a_run_scoring_60_000_in_sector_2_holds_four_ships() {
+    // A lap 1 score reaching the first mark grants exactly one ship,
+    // filling the stock, and no second one before 180 000.
+    let mut field = Field::new(5);
+    field.start_stage(2);
+    field.script.clear();
+    field.ship.invulnerable = u32::MAX;
+    assert_eq!((field.lap, field.lives), (1, START_LIVES));
+    field.score = 59_999;
+    assert_eq!(field.step(NOTHING), Event::Nothing);
+    field.score = 60_000;
+    assert_eq!(field.step(NOTHING), Event::ExtraLife);
+    for _ in 0..60 {
+        assert_eq!(field.step(NOTHING), Event::Nothing);
+    }
+    assert_eq!((field.lives, field.ships_earned), (MAX_LIVES, 1));
+    assert_eq!(field.next_ship_at(), 180_000);
+}
+
+#[test]
 fn ships_come_at_doubling_marks_until_the_score_tops_out() {
     // A score raised to each mark in turn earns one ship a step, at
-    // 80 000, 240 000, 560 000 and so on; a full stock pays points; once
+    // 60 000, 180 000, 420 000 and so on; a full stock pays points; once
     // the marks pass `u32::MAX` no more ships come, and nothing panics.
     let mut field = Field::new(5);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
-    assert_eq!(field.next_ship_at(), 80_000);
-    assert_eq!(
-        (1..=4).map(ship_mark).collect::<Vec<_>>(),
-        [240_000, 560_000, 1_200_000, 2_480_000]
-    );
     let mut n = 0;
     while field.next_ship_at() < u32::MAX {
         let mark = field.next_ship_at();
@@ -1235,10 +1261,10 @@ fn ships_come_at_doubling_marks_until_the_score_tops_out() {
         n += 1;
         assert!(n < 40, "the marks never top out");
     }
-    // The 15 ships a score can give, the last at 2 621 360 000.
-    assert_eq!(ship_mark(14), 2_621_360_000);
-    assert_eq!(n, 15);
+    // The 16 ships a score can give, the last at 3 932 100 000.
+    assert_eq!(ship_mark(15), 3_932_100_000);
+    assert_eq!(n, 16);
     field.score = u32::MAX - 1;
     assert_eq!(field.step(NOTHING), Event::Nothing);
-    assert_eq!(field.ships_earned, 15);
+    assert_eq!(field.ships_earned, 16);
 }

@@ -573,11 +573,13 @@ pub const START_LIVES: u32 = 3;
 /// of an hour).
 pub const MAX_LIVES: u32 = 4;
 /// The score gives ships at doubling gaps: the first at
-/// `EXTRA_SHIP_FIRST`, each gap twice the last (80 000, 240 000,
-/// 560 000, 1 200 000, 2 480 000), so ships slow as the score explodes
+/// `EXTRA_SHIP_FIRST`, each gap twice the last (60 000, 180 000,
+/// 420 000, 900 000, 1 860 000), so ships slow as the score explodes
 /// and every run ends (a flat 80 000 gave a lap 1 winner 80 to 116 ships
 /// an hour; gaps growing by 80 000 still gave late laps a ship each).
-pub const EXTRA_SHIP_FIRST: u32 = 80_000;
+/// Round eleven brought the first from 80 000 to 60 000, in reach
+/// before act two's opening fight, where three ships run out.
+pub const EXTRA_SHIP_FIRST: u32 = 60_000;
 /// A ship earned with the stock full pays this instead.
 pub const FULL_STOCK_POINTS: u32 = 20_000;
 pub const START_BOMBS: u32 = 3;
