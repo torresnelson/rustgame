@@ -7,18 +7,18 @@ use super::hub::early;
 use super::*;
 
 /// What `game` draws on `layout`, as logged.
-fn logged(game: &Game, layout: &Layout) -> draw::log::Log {
+pub(super) fn logged(game: &Game, layout: &Layout) -> draw::log::Log {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     draw::log::record(|| game.draw(&mut canvas, layout))
 }
 
 /// `rect` grown by `by` on every side.
-fn grown(rect: Rect, by: i32) -> Rect {
+pub(super) fn grown(rect: Rect, by: i32) -> Rect {
     Rect::new(rect.x - by, rect.y - by, rect.w + 2 * by, rect.h + 2 * by)
 }
 
 /// Whether two rects share a pixel.
-fn meet(a: Rect, b: Rect) -> bool {
+pub(super) fn meet(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
@@ -67,7 +67,7 @@ fn pixels(game: &Game, layout: &Layout, rect: Rect) -> Vec<Rgb> {
 }
 
 /// A pilot a few runs in, the chip turned to the locked HEAT 1.
-fn locked() -> Game {
+pub(super) fn locked() -> Game {
     let mut game = early();
     key(&mut game, Key::Left);
     key(&mut game, Key::Left);
@@ -212,12 +212,13 @@ fn the_later_wall_says_how_to_launch() {
     }
 }
 
+/// Off the rail (round twelve, D2 A: a tap on the rail launches).
 #[test]
 fn a_tap_in_a_light_up_only_skips() {
     use super::hub::three_new;
     for layout in [landscape(), portrait()] {
         let wall = &layout.hangar;
-        for pos in [center(wall.band), center(wall.bays[0]), center(wall.door)] {
+        for pos in [center(wall.bays[0]), center(wall.door)] {
             let mut game = three_new();
             for _ in 0..LIGHT_DELAY + 5 {
                 game.step(NOTHING);
@@ -234,7 +235,7 @@ fn a_tap_in_a_light_up_only_skips() {
         // The next tap acts.
         let mut game = three_new();
         game.step(NOTHING);
-        press(&mut game, &layout, FINGER, center(wall.band));
+        press(&mut game, &layout, FINGER, center(wall.door));
         game.handle(Event::Release { id: FINGER }, &layout);
         press(&mut game, &layout, FINGER, center(wall.band));
         assert_eq!(game.phase, Phase::Playing);

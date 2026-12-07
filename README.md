@@ -248,7 +248,8 @@ https://torresnelson.github.io/rustgame/
   squadrons, and REVENGE FIRE (told on the lap's first title; shot-down
   fliers fire back unless you
   kill them up close; lap 1 teaches it from sector 4 with a few spite
-  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE (on
+  fliers, a hot core blinking in each, and from lap 2 every flier that
+  fires back shows the same core); lap 3 adds an ELITE TIDE (on
   its first title), lap 4 a SHORT FUSE on the boss clock (on its first
   WARNING), and from lap 3 each lap brings bigger
   waves, more elites and faster revenge fire, and SHIELDS SCARCE (told

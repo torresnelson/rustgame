@@ -8,7 +8,7 @@
 use super::*;
 use crate::game::hangar::{self as rules, Light, Mode, Part, Station};
 use crate::game::hub::{
-    Control, Focus, HangarLayout, Lamp, NEW_PERIOD, Open, RATTLE_STEPS, Target,
+    Control, Focus, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open, RATTLE_STEPS, Target,
 };
 use crate::sprites::{
     CHART_ICON, DAILY_ICON, GOAL_FLAG, LOG_ICON, MEDAL_DISC, MEDAL_ICON, SETUP_ICON, WIN_MARK,
@@ -668,8 +668,9 @@ impl Game {
         }
     }
 
-    /// The mode chip and under it the mode's best, or a locked heat's
-    /// condition (gold after a launch on it).
+    /// The mode chip and under it the mode's best, or on a locked heat
+    /// `LOCKED_LINE` (gold after a launch on it); the pinned goal says
+    /// what opens it.
     fn draw_wall_chip(&self, canvas: &mut Canvas, layout: &Layout) {
         let wall = &layout.hangar;
         let chip = wall.chip;
@@ -685,12 +686,9 @@ impl Game {
             );
         }
         let (text, colour) = match self.mode() {
-            Mode::Heat(heat) if self.hub.locked => {
+            Mode::Heat(_) if self.hub.locked => {
                 let colour = if self.nudged() { GOLD } else { master::SILVER };
-                (
-                    format!("WIN AT {}", rules::Mode::Heat(heat - 1).name()),
-                    colour,
-                )
+                (LOCKED_LINE.to_string(), colour)
             }
             _ if self.best > 0 => (format!("BEST {}", self.best), master::SILVER),
             _ => return,

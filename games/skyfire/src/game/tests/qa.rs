@@ -1836,6 +1836,63 @@ fn leg_name(leg: Leg) -> &'static str {
     }
 }
 
+/// One fight banner in the banner probe: its steps up in a fight, of
+/// them with an enemy on its words (`words_crossed`, the clock's rule),
+/// and what crossed them step by step.
+#[derive(Clone, Copy, Debug, Default)]
+struct Read {
+    up: u64,
+    crossed: u64,
+    /// Steps with an enemy on its words.
+    enemy: u64,
+    /// Steps with only bullets or the ship on them.
+    fire: u64,
+    /// The longest run of steps with nothing on them, and the current.
+    clear: u64,
+    run: u64,
+}
+
+impl Read {
+    fn see(&mut self, (enemy, fire): (bool, bool)) {
+        self.enemy += u64::from(enemy);
+        self.fire += u64::from(fire && !enemy);
+        if enemy || fire {
+            self.run = 0;
+        } else {
+            self.run += 1;
+            self.clear = self.clear.max(self.run);
+        }
+    }
+}
+
+/// What crosses the live fight banner's words now: an enemy, and enemy
+/// bullets or the ship (`(false, false)` off a fight or with no banner).
+pub(super) fn crossers(game: &Game) -> (bool, bool) {
+    let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+    let Some(live) = game.banners.shown(game.steps).filter(|_| fight) else {
+        return (false, false);
+    };
+    let words = game.banner_words(&live.message.text, live.more.as_deref());
+    let on = |r: skyfire_core::FRect| {
+        words.iter().any(|w| {
+            w.w > 0
+                && r.x < (w.x + w.w) as f32
+                && r.x + r.w > w.x as f32
+                && r.y < (w.y + w.h) as f32
+                && r.y + r.h > w.y as f32
+        })
+    };
+    let enemy = game.field.enemies.iter().any(|e| on(e.rect()));
+    let ship = skyfire_core::FRect::centred(game.field.ship.pos(), 16.0, 16.0);
+    let fire = on(ship)
+        || game
+            .field
+            .bullets
+            .iter()
+            .any(|b| on(skyfire_core::FRect::centred((b.x, b.y), 6.0, 6.0)));
+    (enemy, fire)
+}
+
 /// Banners on time (round ten, `plans/claude/ui/skyfire-banners.md`),
 /// flown by the critic's pilot: seeds 1 to `SKYFIRE_BANNER_SEEDS` (30),
 /// the ace with a 60 in 1000 lapse in fights, the hunter elsewhere, a
@@ -1855,8 +1912,8 @@ fn qa_banner_timing() {
     let seeds = env("SKYFIRE_BANNER_SEEDS", 30);
     let slow = env("SKYFIRE_BANNER_SLOW", 0) as u32;
     let (mut fight_steps, mut banner_steps) = (0u64, 0u64);
-    // Each fight banner: steps up in a fight, of them with words crossed.
-    let mut reads: Vec<(u64, u64)> = Vec::new();
+    // Each fight banner: steps up in a fight, and what crossed its words.
+    let mut reads: Vec<Read> = Vec::new();
     let mut late: Vec<String> = Vec::new();
     let mut resumed = 0;
     for seed in 1..=seeds {
@@ -1865,7 +1922,7 @@ fn qa_banner_timing() {
         let mut way = (0, 0);
         key(&mut game, Key::Start);
         let mut legs: Vec<(u64, &str, u32)> = Vec::new();
-        let mut current: Option<(u64, u64, u64)> = None;
+        let mut current: Option<(u64, Read)> = None;
         for step in 0..36_000u32 {
             if game.phase != Phase::Playing {
                 break;
@@ -1896,17 +1953,18 @@ fn qa_banner_timing() {
             };
             game.step(held);
             let live = game.banners.shown(game.steps).map(|l| l.shown);
-            if current.is_some_and(|c| Some(c.0) != live) {
-                let (_, up, crossed) = current.take().unwrap();
-                if up > 0 {
-                    reads.push((up, crossed));
+            if current.as_ref().is_some_and(|c| Some(c.0) != live) {
+                let (_, read) = current.take().unwrap();
+                if read.up > 0 {
+                    reads.push(read);
                 }
             }
             if let Some(shown) = live {
-                let c = current.get_or_insert((shown, 0, 0));
+                let c = &mut current.get_or_insert((shown, Read::default())).1;
                 if fight {
-                    c.1 += 1;
-                    c.2 += u64::from(game.words_crossed());
+                    c.up += 1;
+                    c.crossed += u64::from(game.words_crossed());
+                    c.see(crossers(&game));
                 }
             }
             if fight {
@@ -1957,14 +2015,20 @@ fn qa_banner_timing() {
             }
         }
     }
-    let clear = reads
-        .iter()
-        .filter(|r| r.0 >= 60 && r.0.saturating_sub(r.1) < 60)
-        .count();
-    let crossed = reads.iter().filter(|r| r.1 > 0).count();
+    let count = |f: fn(&Read) -> bool| reads.iter().filter(|r| f(r)).count();
+    let clear = count(|r| r.up >= 60 && r.up.saturating_sub(r.crossed) < 60);
     println!(
-        "READS fight_banners={} crossed_any={crossed} under_1s_clear={clear}",
-        reads.len()
+        "READS fight_banners={} crossed_any={} under_1s_clear={clear}",
+        reads.len(),
+        count(|r| r.crossed > 0),
+    );
+    // Round twelve (F4): who crossed the words, and the banners never
+    // uncrossed for a two-line read (`READ_STEPS_TWO`).
+    println!(
+        "CROSSERS by_enemy={} by_fire_only={} no_clear_read={}",
+        count(|r| r.enemy > 0),
+        count(|r| r.fire > 0 && r.enemy == 0),
+        count(|r| r.clear < crate::game::banners::READ_STEPS_TWO),
     );
     println!(
         "TOTAL fight_steps={fight_steps} banner_steps={banner_steps} banner_share={:.1}% resumed={resumed}",

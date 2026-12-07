@@ -368,6 +368,15 @@ pub const RAIL_FALL: u64 = 12;
 pub const RAIL_DECK: (i32, i32, i32) = (48, 4, 12);
 pub const RAIL_EDGE: (i32, i32) = (64, 4);
 
+/// Whether `enemy` shows the hot core on lap `lap`: it fires revenge as
+/// it dies. Lap 1's spite fliers, then from `REVENGE_LAP` every flier
+/// that `avenges` (round twelve, D3 B); the core rule is
+/// `Field::revenge`'s gate, whose other limits (the cap, the distance)
+/// are of the moment, not of the enemy.
+pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
+    enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
+}
+
 /// A spite enemy's blinking core is this many px square.
 pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
@@ -1403,10 +1412,10 @@ impl Game {
         if plated {
             draw_rim(canvas, frames[frame], at, area);
         }
-        if enemy.spite {
-            // A spite enemy's hot core pulses gold and scarlet on its
-            // beat, inside its sprite (silhouette and hit box unchanged;
-            // scarlet alone melts into a red dart).
+        if fires_back(self.field.lap, enemy) {
+            // The hot core means "fires back when shot": it pulses gold
+            // and scarlet on its beat, inside its sprite (silhouette and
+            // hit box unchanged; scarlet alone melts into a red dart).
             let (x, y) = layout.to_canvas((enemy.x, enemy.y));
             let half = SPITE_CORE / 2;
             let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
