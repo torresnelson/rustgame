@@ -1,9 +1,10 @@
 # Skyfire round ten: a HOUND that pays the high pilot, an act two that opens with a step
 
-**Status (2026-12-06):** plan, not built. Three decisions wait for the
-user (section 5). Every number comes from throwaway probes on a scratch
-copy of the core at master 0146716 (section 7); nothing in the repo
-changed.
+**Status (2026-12-07):** built, parts A and D (decisions 1 A, 2 A,
+3 A; section 9, "As built"). The QA pass (T), the re-critique (C) and
+the human checks (section 6) are still to come. The numbers of
+sections 1 to 7 come from throwaway probes on a scratch copy of the
+core at master 0146716 (section 7); section 9 has the real code's.
 
 The game-critic's round nine critique
 (`reviews/skyfire-critique-round9.md`, branch
@@ -544,3 +545,77 @@ sector 3's start 5); round nine 3.52, 2.89, 3.33, 4.24, 3.55, 3.89
 - **A cause breakdown of the newcomer's hits** (bullets against rams):
   the probe does not record it; QA could add it if human check 3 shows
   newcomers dying to collisions they never saw.
+
+## 9. As built
+
+Branch `worktree-agent-a36842d7129e85917` (to become
+`skyfire-round10`), four core commits and one docs commit on the
+plan's merge.
+
+- `HOUND_SEEK_LOW` 22: `Field::hound_seek` gives a dart fired with the
+  ship's centre below `QUICK_LINE` 22 steps of seek, from the line or
+  above `HOUND_SEEK_STEPS` 25; shards keep what is left.
+- `damage_by` drops the `homed` exception: HOUND kills are QUICK under
+  every gun's rule. Round eight's `a_hound_dart_never_makes_a_quick_kill`
+  is replaced by round ten's two QUICK tests.
+- `ACT_TWO_EASE` 1.0, `Field::act_two_fights` (private, counted in
+  `start_stage` for lap 1 fight sectors at or past `PLATE_FROM`) and
+  `Field::act_two_opening` (lap 1, `Pace::Full`, the first of those,
+  a fight node); `danger_raw` subtracts the ease while it holds. The
+  `difficulty` clamp keeps the base; script, boss and cards read the
+  base.
+- `probe_metrics`: the per-sector line covers lap 1 sectors 1 to 8,
+  and a new line reports act two's first fight (reach in sector 3 and
+  later, ends there, danger start/boss/end).
+- Tests: `crates/skyfire-core/src/tests/round10.rs` holds the ten
+  tests of section 4.3. Round nine's `volley` helper fires from the
+  line (its seek tests expect 25). `gear_raises_the_live_danger_not_the_base`
+  and `every_lap_one_sector_with_spite_can_be_dodged` jumped from
+  sector 1 straight to a later fight, which is now act two's opening;
+  they start sector 3 first, as a run would. `FULL_PACE_FIGHTS` did not
+  change (its fights never reach act two), so it is not re-recorded.
+- Open: five music tests in `games/skyfire/src/game/tests.rs`
+  (`a_rise_is_in_the_cue_at_once`,
+  `a_lost_ship_drops_the_tempo_only_after_the_hold`,
+  `a_new_loop_starts_on_its_own_step`, `a_pause_holds_a_pending_fall`,
+  `a_dip_shorter_than_the_hold_changes_nothing`) fail: their helper
+  `in_waves` (under `surged`) starts sector 3 straight from sector 1,
+  which is now act two's opening, a level lower. The game crate was out
+  of this part's scope (the ui-expert works there); the fix is in that
+  helper (start `PLATE_FROM` once before the sector, as the two core
+  tests above do), not in the rule.
+- Docs: README (the HOUND's seek, QUICK for every gun, the act two
+  ease), `plans/claude/skyfire.md` (round ten section), the core module
+  doc and `games/skyfire/src/main.rs`'s module doc. No game-crate code
+  changed.
+
+**Measured on the real code** (`probe_metrics`, NORMAL unless named),
+against section 1's planned column:
+
+| # | Measure | Planned | Built, 200 seeds | Built, 400 seeds |
+|---|---|---|---|---|
+| H1 | HOUND held, greedy median / FAN's | 1.05 | 1.05 (68 450 / 65 350) | 1.02 (69 050 / 67 750) |
+| H2 | HOUND held, greedy score a minute / FAN's | 0.91 | 0.91 (32 083 / 35 272) | 0.90 |
+| H3 | HOUND held, safe median / FAN's | 1.02 | 1.02 (79 850 / 78 400) | 1.00 |
+| H4 | Gradient HOUND (FAN) | 1.78 (1.95) | 1.78 (1.95) | 1.82 (1.98) |
+| H5 | Family wins / FAN's, greedy, safe, aiming | HOUND 0.96, 0.78, 0.94; RAY 0.95, 0.88, 0.91 | the same (HOUND 54 / 45 / 51, RAY 53 / 51 / 49, FAN 56 / 58 / 54) | HOUND 0.90, 0.83, 1.00 |
+| H6 | HOUND held, safe kills a fight minute / FAN's | 1.26 | 1.26 (52.1 / 41.3) | 1.23 |
+| D1 | Greedy danger, sector 2 end -> act two's first fight start | 2 -> 4 | 2 -> 4 | 2 -> 4 |
+| D2 | Greedy danger s3; s4; s5; s6 | 4-4-4; 5-6-6; 7-8-8; 8-9-9 | the same | |
+| D3 | Lap 1 wins greedy; safe; aiming | 58; 49; 51 [117; 107; 105] | 58; 49; 51 | 118; 105; 108 |
+| D4 | Greedy sector 3 ends / reach | 21 / 136 (15 %) | 21 / 136 (15 %) | 42 / 270 (16 %) |
+| D5 | Sector 4 ends / reach, greedy; safe; aiming | 31 %; 19 %; 21 % | 36 / 115 (31 %); 34 / 178 (19 %); 23 / 109 (21 %) | |
+| D6 | Rookie 0.6 sector 4 ends / reach | 45 / 76 (59 %) [87 / 144] | 45 / 76 (59 %) | 88 / 145 (61 %) |
+| D7 | Rookie 0.6 clears; rookie 0.4 clears | 3; 31 | 3; 31 | 5 (0.6) |
+| D8 | Lapsing 0.6 sector 1 ends; CADET lapsing clears; CADET greedy | 100; 94; 175 | 100; 94; 175 | |
+
+Act two's first fight (new probe line, 200 seeds): greedy reaches it
+136 times (68 in sector 3, 68 later) and 49 runs end there (36 %);
+safe 194 (95, 99), 34 end (18 %); aiming 128, 38 end (30 %); rookie
+0.6 102, 63 end (62 %). Its median danger is 4/5/5 (start/boss/end)
+for the practised bots.
+
+As planned, D5 (greedy 31 %) and D6 (rookie 59 %) stay unmet; section
+2.2 says why. H7 is unchanged: `every_family_downs_the_short_fuse_boss_with_a_fifth_to_spare`
+passes.
+

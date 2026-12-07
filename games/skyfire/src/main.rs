@@ -8,7 +8,8 @@
 //! elite (armoured, shielded or with an extra gun; outlined, with a pip).
 //! Gold enemies drop items: a
 //! gun pod (the FAN, the RAY or the HOUND, whose darts seek small
-//! fliers for their first 150 px; two levels, one lost with each ship
+//! fliers for 150 px from the QUICK line, 132 px from below it; two
+//! levels, one lost with each ship
 //! at NORMAL), a shield
 //! that takes one hit, and bombs that clear the bullets and hurt
 //! everything on screen. Each sector ends with a boss: a station core
@@ -27,7 +28,8 @@
 //! derelict once a run reaches sector 5). Kills build a chain whose
 //! multiplier (x2, x3, then x5) a hit or a bomb breaks, quick kills
 //! (the ship above the dashed QUICK line) score triple, and a DANGER
-//! level rises with each sector and with time in combat. A fallen boss pays a tally (a time bonus, no miss, no bomb, the
+//! level rises with each sector and with time in combat (a level lower
+//! through lap 1's first fight from sector 3 on at NORMAL). A fallen boss pays a tally (a time bonus, no miss, no bomb, the
 //! pace against the best run); a boss not beaten in 50 s escapes. A lap
 //! is eight sectors; the eighth is the final against the boss kind the
 //! route shows, and its fall starts a harder second lap: the run ends on
