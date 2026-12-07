@@ -539,3 +539,44 @@ fn leave_stays_above_the_foot_line() {
         }
     }
 }
+
+#[test]
+fn the_sideways_title_says_each_thing_once() {
+    let layout = landscape();
+    let (lx, ly) = layout.title_pos.expect("a corner logo sideways");
+    let corner = Rect::new(lx - 80, ly - 22, 160, 44);
+    let lit = |canvas: &Canvas| {
+        (corner.y..corner.y + corner.h)
+            .flat_map(|y| (corner.x..corner.x + corner.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                canvas
+                    .get(x, y)
+                    .is_some_and(|p| p != sandbox_ui::pixel::palette::BLACK)
+            })
+            .count()
+    };
+    let mut game = game_on_ready();
+    game.best = 12_345;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+    // One logo (the field's) and one best (the BEST box's).
+    assert_eq!(lit(&canvas), 0, "no corner logo on the title");
+    let bests: Vec<_> = log
+        .said
+        .iter()
+        .filter(|s| s.text.contains("12345"))
+        .collect();
+    assert_eq!(bests.len(), 1, "{bests:?}");
+    assert!(!inside_rect(layout.field_rect(), bests[0].rect));
+    // In play the corner logo is back.
+    key(&mut game, Key::Start);
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    assert!(lit(&canvas) > 100);
+    // Upright, with no BEST box, the title keeps its BEST line.
+    let layout = portrait();
+    let game = game_on_ready();
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+    assert!(log.said.iter().any(|s| s.text.starts_with("BEST ")));
+}

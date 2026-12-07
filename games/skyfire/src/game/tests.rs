@@ -5442,7 +5442,7 @@ fn the_title_planet_clears_the_title_text() {
             // The logo, the medal pips, the chip, the FULL button and the
             // waiting fighter (its keyline, flame and shadow).
             keep.push(Rect::new(area.x, area.y, area.w, 56));
-            keep.push(Rect::new(area.x, area.y + 138, area.w, 5));
+            keep.push(Rect::new(area.x, area.y + draw::MEDALS_Y, area.w, 5));
             keep.push(game.heat_chip_at(&layout));
             keep.push(layout.full);
             let (sx, sy) = layout.to_canvas(game.field.ship.pos());

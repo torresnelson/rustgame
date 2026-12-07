@@ -752,7 +752,10 @@ impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
         canvas.fill(master::BLACK);
         let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
-        if let Some((x, y)) = layout.title_pos {
+        // The corner logo in play: the title has the field's big one.
+        if let Some((x, y)) = layout.title_pos
+            && self.phase != Phase::Ready
+        {
             logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
         }
         for &(name, rect) in &layout.stat_boxes {
@@ -2455,7 +2458,10 @@ impl Game {
         if let Some(color) = self.call_color() {
             say(canvas, "TAP OR PRESS SPACE", CALL_Y, color);
         }
-        say(canvas, &format!("BEST {}", self.best), BEST_Y, DIM);
+        // The best, unless a BEST box beside the field says it.
+        if !layout.stat_boxes.iter().any(|b| b.0 == "BEST") {
+            say(canvas, &format!("BEST {}", self.best), BEST_Y, DIM);
+        }
         // The medals: a pip each, gold once earned.
         let pips = MEDALS.len() as i32;
         let left = middle - (pips * MEDAL_PITCH - 3) / 2;
