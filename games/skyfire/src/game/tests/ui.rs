@@ -518,3 +518,24 @@ fn shield_gone_sits_below_the_flying_band() {
         assert!(inside_rect(area, rect), "{rect:?}");
     }
 }
+
+#[test]
+fn leave_stays_above_the_foot_line() {
+    let (ex, ey) = skyfire_core::EXIT;
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let foot = area.y + area.h - 10;
+        let mut game = salvaging();
+        for (dx, y) in [(0.0, 200.0), (-30.0, 280.0), (30.0, 250.0), (0.0, 310.0)] {
+            (game.field.ship.x, game.field.ship.y) = (ex + dx, y);
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+            let leave = log.said.iter().find(|l| l.text == "LEAVE").unwrap().rect;
+            assert!(leave.y + leave.h <= foot, "ship ({dx}, {y}): {leave:?}");
+            // Off the beacon (16 px round the exit).
+            let (bx, by) = layout.to_canvas((ex, ey));
+            let beacon = Rect::new(bx - 8, by - 8, 16, 16);
+            assert!(!overlaps(leave, beacon), "ship ({dx}, {y}): {leave:?}");
+        }
+    }
+}

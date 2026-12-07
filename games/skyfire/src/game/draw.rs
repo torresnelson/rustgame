@@ -337,6 +337,9 @@ const FIELD_GAUGE_H: i32 = 2;
 const SHATTER_RING: i32 = 12;
 /// A callout starts this far above the ship's centre.
 const CALLOUT_ABOVE: i32 = 20;
+/// LEAVE stands this far beside the exit beacon's middle when the ship
+/// is above it: past the beacon's 8 px, a 4 px gap and half the word.
+const LEAVE_BESIDE: i32 = 41;
 /// The drag hint's first line this far above the ship's middle.
 const DRAG_HINT_ABOVE: i32 = 44;
 
@@ -2310,9 +2313,9 @@ impl Game {
     }
 
     /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
-    /// its side away from the ship: under it while the ship is above (as
+    /// its side away from the ship: beside it while the ship is above (as
     /// after a boss), over it otherwise, so the label never hides the
-    /// ship.
+    /// ship and stays off the foot's status line.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
         if !self.field.exit_open() {
             return;
@@ -2321,16 +2324,16 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
-        let side = if self.field.ship.y < EXIT.1 { 17 } else { -17 };
-        outlined(
-            canvas,
-            "LEAVE",
-            (x, y + side),
-            master::LIME,
-            master::BLACK,
-            2,
-            area,
-        );
+        // Over the beacon while the ship is below it; under it would
+        // sit on the foot's status line, so beside it then, on the side
+        // away from the ship.
+        let at = if self.field.ship.y < EXIT.1 {
+            let away = if self.field.ship.x < EXIT.0 { 1 } else { -1 };
+            (x + away * LEAVE_BESIDE, y)
+        } else {
+            (x, y - 17)
+        };
+        outlined(canvas, "LEAVE", at, master::LIME, master::BLACK, 2, area);
     }
 
     /// The route screen over the field: the next sector's two cards (icon,
