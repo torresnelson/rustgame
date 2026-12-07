@@ -615,8 +615,10 @@ fn blast_steps(big: bool) -> u32 {
 
 /// A player shot centred on `(x, y)`, in its gun's look: the FAN (and
 /// any shot no gun fired) twin gold bolts, or one bolt as wide as a wider
-/// shot; the RAY one long blue bolt; the HOUND a silver chevron pointing
-/// where it flies. None in a pellet's hues (`palette::PELLET_HUES`).
+/// shot; the RAY one long blue bolt with a black keyline down both
+/// sides; the HOUND a silver chevron pointing where it flies, keyed. The
+/// keylines keep the RAY and the HOUND 3:1 off every station deck. None
+/// in a pellet's hues (`palette::PELLET_HUES`).
 pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rect) {
     let family = shot.family();
     let colors = palette::shot(family);
@@ -624,7 +626,8 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
         let (rows, look) = hound_look(shot.vx, shot.vy);
         let sprite = Sprite::new(rows);
         let (w, h) = sprite.size();
-        sprite.draw_as(canvas, (x - w / 2, y - h / 2), &colors, look, area);
+        let at = (x - w / 2, y - h / 2);
+        sprite.draw_keyed_as(canvas, at, &colors, look, palette::KEYLINE, area);
         return;
     }
     let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
@@ -636,6 +639,13 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
     };
     let (top, end) = (y - h / 2, h / 4);
     let body = h - 2 * end;
+    if family == Some(Family::Ray) {
+        // The keyline beside the body and round the tail (the white tip
+        // reads on its own).
+        let (left, width) = bolts[0];
+        let keyed = Rect::new(left - 1, top + end, width + 2, h - end + 1);
+        fill(canvas, keyed, area, palette::KEYLINE);
+    }
     for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
         fill(canvas, Rect::new(left, top, width, end), area, colors[2]);
         let middle = Rect::new(left, top + end, width, body);

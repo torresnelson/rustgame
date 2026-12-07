@@ -207,3 +207,48 @@ fn pod_bodies_stand_apart() {
     // The HUD's bomb icons wear the B pod's colours.
     assert_eq!(palette::BOMB_ICON, palette::ITEM_BOMB);
 }
+
+// Shots over decks (3.3).
+
+#[test]
+fn shots_stand_out_on_every_hull() {
+    use crate::game::draw::draw_shot;
+    use sandbox_ui::pixel::palette::{BRONZE, GUNMETAL, contrast};
+    use skyfire_core::{SHOT_W, Shot};
+    let stats = playing().field.stats;
+    for tone in [GUNMETAL, BRONZE] {
+        for family in [Family::Ray, Family::Hound] {
+            // Straight up and, for the HOUND, slanting and sideways.
+            for (vx, vy) in [(0.0, -8.0), (5.0, -5.0), (8.0, 0.0), (-5.0, 5.0)] {
+                let mut shot = Shot::fired(&stats, (32.0, 32.0), vx);
+                let h = if family == Family::Ray { 14.0 } else { 8.0 };
+                (shot.vy, shot.w, shot.h, shot.from) = (vy, SHOT_W, h, Some(family));
+                let area = Rect::new(0, 0, 64, 64);
+                let mut canvas = Canvas::new(64, 64);
+                canvas.fill(tone);
+                draw_shot(&mut canvas, &shot, (32, 32), area);
+                let at = |x: i32, y: i32| canvas.get(x, y).unwrap_or(tone);
+                let mut keyline = 0;
+                for y in 0..64 {
+                    for x in 0..64 {
+                        let p = at(x, y);
+                        if p == palette::KEYLINE {
+                            keyline += 1;
+                        }
+                        if p == tone || p == palette::KEYLINE || contrast(p, tone) >= 3.0 {
+                            continue;
+                        }
+                        // A pixel faint on the deck never touches it:
+                        // the keyline (or a brighter pixel) is between.
+                        let bare = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                            .iter()
+                            .any(|(dx, dy)| at(x + dx, y + dy) == tone);
+                        assert!(!bare, "{family:?} ({vx}, {vy}) on {tone:?} at ({x}, {y})");
+                    }
+                }
+                assert!(keyline > 0, "{family:?} keyed");
+                assert!(contrast(palette::KEYLINE, tone) >= 3.0);
+            }
+        }
+    }
+}
