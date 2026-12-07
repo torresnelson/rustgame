@@ -436,6 +436,13 @@ stays at 57 %, as with decision 2 A).
 
 ## 6. Open decisions for the user
 
+**Taken (2026-12-07, the user):** decision 1 A (keep the newcomer's
+rule; decision 7 stands, no rookie shield change), decision 3 A (the
+career probe under the game's real rule is the main measure; the
+every-run row is still reported). Decision 2 does not apply under 1 A
+(the user's lean, if 1 is ever reopened: B, last ship shielded in
+sectors 3-4). Round twelve's gameplay build is part P only, plus docs.
+
 **Decision 1: the newcomer's rule**
 
 | Option | Rule | N1 runs 2-4 vs run 1 (43 k) | N3 rookie 0.6 s4 | P1 wins G / S / A | P2 0.2 career clears |
