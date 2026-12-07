@@ -133,3 +133,61 @@ fn a_skipped_light_up_chimes_once() {
         assert!(!game.take_sounds().contains(&"lit"));
     }
 }
+
+// D1 A: a tap never moves the keyboard focus.
+
+/// A mouse click at `pos`, pressed and let go.
+fn click(game: &mut Game, layout: &Layout, pos: (i32, i32)) {
+    let mouse = PointerId::MouseLeft;
+    press(game, layout, mouse, pos);
+    game.handle(Event::Release { id: mouse }, layout);
+}
+
+#[test]
+fn a_click_leaves_space_on_launch() {
+    use crate::game::hangar::Station;
+    for layout in [landscape(), portrait()] {
+        let bays = layout.hangar.bays;
+        // A shut bay clicked, its caption read out, then Space.
+        let mut game = early();
+        click(&mut game, &layout, center(bays[Station::Daily.index()]));
+        assert!(game.caption().is_some(), "the click still answers");
+        assert_eq!(game.hub.focus, Focus::Launch);
+        for _ in 0..CAPTION_STEPS {
+            game.step(NOTHING);
+        }
+        key(&mut game, Key::Fire);
+        assert_eq!(game.phase, Phase::Playing, "{:?}", layout.size);
+        // A bay opened by a click and closed by BACK, then Space.
+        let mut game = early();
+        click(&mut game, &layout, center(bays[Station::Medals.index()]));
+        assert_eq!(game.hub.open.map(|o| o.station), Some(Station::Medals));
+        click(&mut game, &layout, center(layout.hangar.panel.back));
+        assert!(game.hub.open.is_none());
+        assert_eq!(game.hub.focus, Focus::Launch);
+        key(&mut game, Key::Fire);
+        assert_eq!(game.phase, Phase::Playing);
+        // Closed by Esc instead: the same.
+        let mut game = early();
+        click(&mut game, &layout, center(bays[Station::Medals.index()]));
+        key(&mut game, Key::Escape);
+        assert_eq!(game.hub.focus, Focus::Launch);
+        // The keyboard's round trip is kept: back on the bay it opened.
+        let mut game = early();
+        key(&mut game, Key::Up);
+        key(&mut game, Key::Up);
+        let at = game.hub.focus;
+        assert_eq!(at, Focus::Bay(Station::Log.index()));
+        assert!(matches!(at, Focus::Bay(_)));
+        key(&mut game, Key::Fire);
+        assert!(game.hub.open.is_some());
+        key(&mut game, Key::Escape);
+        assert_eq!(game.hub.focus, at);
+        // A keyboard focus on a bay stays there through a click.
+        let mut game = early();
+        key(&mut game, Key::Up);
+        key(&mut game, Key::Up);
+        click(&mut game, &layout, center(bays[Station::Daily.index()]));
+        assert_eq!(game.hub.focus, at);
+    }
+}

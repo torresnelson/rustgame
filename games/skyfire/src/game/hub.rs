@@ -205,6 +205,10 @@ pub struct Open {
     /// The parts that were new when it opened: their tags stay up
     /// while it is open.
     pub fresh: u32,
+    /// Where the keyboard focus was when it opened, and goes back to
+    /// when it closes: its bay when a key opened it, wherever the keys
+    /// left it (LAUNCH, mostly) when a tap did (round twelve, D1 A).
+    pub back_to: Focus,
 }
 
 /// The hangar's screen state.
@@ -463,7 +467,8 @@ impl Game {
             return;
         }
         if let Some(bay) = Self::bay_at(layout, pos) {
-            self.hub.focus = Focus::Bay(bay);
+            // A tap acts on the bay without taking the keyboard focus,
+            // so Space still does what the call says (round twelve, D1 A).
             self.open_bay(bay);
             return;
         }
@@ -509,6 +514,7 @@ impl Game {
         if fresh != 0 {
             self.saving = true;
         }
+        let back_to = self.hub.focus;
         self.hub.focus = Focus::Bay(index);
         self.hub.open = Some(Open {
             station,
@@ -516,6 +522,7 @@ impl Game {
             focus: 0,
             splits: None,
             fresh,
+            back_to,
         });
         let start = self.panel_start();
         if let Some(open) = self.hub.open.as_mut() {
@@ -543,8 +550,8 @@ impl Game {
         targets.iter().position(|&t| t == want).unwrap_or(0)
     }
 
-    /// Close the panel open: focus back on its bay (LOG's splits go back
-    /// to its table first).
+    /// Close the panel open: the focus back where it was when it opened
+    /// (LOG's splits go back to its table first).
     fn close_panel(&mut self) {
         let Some(open) = self.hub.open.as_mut() else {
             return;
@@ -556,7 +563,7 @@ impl Game {
                 open.focus = at.unwrap_or(0);
             }
         } else {
-            self.hub.focus = Focus::Bay(open.station.index());
+            self.hub.focus = open.back_to;
             self.hub.open = None;
         }
         self.sounds.push("close");
