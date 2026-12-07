@@ -265,8 +265,8 @@ https://torresnelson.github.io/rustgame/
   CADET flies the three guns too, with no plating and two more items
   free of danger. CADET has its own best and earns no medals or heats.
   Round eight's guns score lower, so its bests are kept apart from the
-  older ones (the title says NEW RULES once). Until one of
-  your NORMAL runs reaches sector 3, the title says ROOKIE SHIELD ON
+  older ones (the hangar says NEW RULES once). Until one of
+  your NORMAL runs reaches sector 3, the hangar says ROOKIE SHIELD ON
   and every ship you fly in sectors 1 and 2 comes shielded; the
   chain's gauge never waits at NORMAL (the game says so once a rookie
   run), and the run that first reaches sector 3 ends with ROOKIE DAYS
@@ -279,10 +279,27 @@ https://torresnelson.github.io/rustgame/
   names itself as it starts, a banner gives way only once read, and a
   message whose moment has passed (a pick made, a dock left, an item
   swapped away) is dropped, never shown late; while an enemy crosses a
-  banner's words its clock waits, up to a second. On
-  the title the mode chip sits under the legend, so a tap on the
-  screen's middle starts a run; a tap beside the chip starts nothing
-  but lights the call to play in gold. In your first runs a ship no
+  banner's words its clock waits, up to a second. Between runs
+  the fighter waits in a carrier's HANGAR, on a launch rail under the
+  launch door (plans: `plans/claude/skyfire-hangar.md`,
+  `plans/claude/ui/skyfire-hangar.md`): above the rail the goal pinned
+  for you (the medal your last run came nearest to with your number,
+  the next sector to reach, a heat to win, or your best to beat), the
+  mode chip with that mode's best, and six bays that light up as you
+  earn them, each with a sign and what it holds or, while shut, how to
+  open it: MEDALS (all eight, the pinned one and the next goals), LOG
+  (each mode's best and its best run sector by sector), ARMORY (the
+  pods and the chain), CHART (the furthest sector and the route's
+  nodes), SETUP (sound, music, full screen, the keys) and DAILY (one
+  seeded route a day, its own best, from a NORMAL run reaching sector
+  4). A bay that lights after a run switches on with a flicker and a
+  chime the next time you are back, and wears NEW until you open it;
+  a new heat lights a beacon over the door. On your very first launch
+  a BRIEFING board stands where the bays will be and any tap but the
+  chip's starts the run; after that the rail (and LAUNCH) starts,
+  a tap on a bay opens it, and a stray tap only lights LAUNCH gold. The
+  chip also shows the next heat not yet open, dim, with what wins it.
+  In your first runs a ship no
   finger or key has flown 1.5 s into the first wave hears TOUCH AND
   DRAG TO FLY. Upright the SCORE box holds nine digits at full size;
   the sector shows on its banner, the route, the tally, the pause box
@@ -291,8 +308,8 @@ https://torresnelson.github.io/rustgame/
   HOUND's darts; a meter's empty cells and pips are hollow, so its
   size shows, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
-  a hard sector, a nest, the victory, lap 2) show on the title, whose
-  legend turns to a page on the chain and the QUICK line; the
+  a hard sector, a nest, the victory, lap 2) show in the hangar's
+  MEDALS bay; the
   game over screen turns two pages every 4 s: your score against your
   best, how far you got and a tip, then the medals earned, the one you
   came nearest to with your number, the next ship and your best chain. Three ships, four at most;
@@ -596,7 +613,7 @@ Dive also keep S as a second mute key.
 - Skyfire: arrows or WASD move the fighter, space or J fires (hold for
   auto-fire), B or K drops a bomb, L or E fires the charged active; enter
   or space starts, p pauses and
-  goes on (and starts from the ready screen), m turns the sound off and
+  goes on (and starts from the hangar), m turns the sound off and
   on, n turns the music down a step (3, 2, 1, OFF, then 3 again; the
   pause box's MUSIC chip does the same), q twice within 2 s in the
   pause ends the run as a game over, its best kept (so does the pause
@@ -613,15 +630,20 @@ Dive also keep S as a second mute key.
   (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
   takes it. At a dock fly into a pod to take it (a shop's pods cost
   scrap), or into the exit beacon to leave (a boss's pods have one too).
-  Left and right pick CADET, NORMAL or a heat once open, on the title
-  screen or the game over screen; on the mode chip a tap on the left
-  half steps back and on the right half forward, a tap just beside the
-  chip changes the mode, and one a little further (12 px round it) does
-  nothing, rather than starting a run. After a
+  In the hangar LAUNCH has the focus, so space, J, enter or P flies at
+  once; up and down (arrows, W, S) move the focus to the bays and back,
+  left and right move along a row, fire or enter opens a bay, esc or
+  backspace closes it; on LAUNCH left and right pick CADET, NORMAL or a
+  heat once open (also on the game over screen); on the mode chip a tap
+  on the left half steps back and on the right half forward, a tap just
+  beside the chip changes the mode, and one a little further (12 px
+  round it) does nothing, rather than starting a run. After a
   game over one tap or
-  key flies again. Where the page offers full screen, F or the FULL
-  button (on the ready and pause screens) turns it on and off (the
-  sideways key help says F: FULL SCREEN then). A game in
+  key flies again (FLY AGAIN sits where BOMB was), and H, esc or the
+  HANGAR plate (where ACTIVE was, saying NEW INSIDE when a bay has lit)
+  goes back to the hangar. Where the page offers full screen, F or the
+  FULL button (in the hangar's corner and on the pause screen) turns it
+  on and off (SETUP lists F: FULL SCREEN then). A game in
   play pauses when the page is hidden or the window loses focus. Upright
   is the natural way to hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,

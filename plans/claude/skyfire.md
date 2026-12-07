@@ -323,6 +323,40 @@ name, ship, enemy, sound or stage layout from any commercial game.
   script, boss and route card read the base and are unchanged
   (decision 2 A). No newcomer aid (decision 3 A).
 
+### The hangar (`plans/claude/skyfire-hangar.md`, `plans/claude/ui/skyfire-hangar.md`)
+
+- The ready screen is a hangar hub (`games/skyfire/src/game/hub.rs`,
+  `game/draw/wall.rs`; the ladder and goals in the bevy-free
+  `game/hangar.rs`): a launch door with the logo and a beacon per heat
+  open, the pinned goal, six bays (MEDALS, LOG, ARMORY, CHART, DAILY,
+  SETUP) in a 3 x 2 grid in both layouts, the mode chip and its best,
+  and a launch rail with the fighter and LAUNCH. No run rule changes
+  (design decisions 1 C, 2 A, 3 B, 4 A; layout decisions 1 C, 2 A).
+- Ladder (`hangar::earned`): MEDALS and ARMORY (FAN, S, B) after a
+  run, CHART at sector 2, the shop berth for the next run that has it
+  (`runs + 1 >= SHOP_FROM_RUN`), LOG from 2 runs, RAY and HOUND at
+  sector 3, DAILY at sector 4 at NORMAL (`DAILY_FROM_NORMAL`), the
+  derelict as its dock rule, a heat per win, the medal rack at 8.
+- `Progress` gains `seen` (a bit per part, `Part::bit`; `None` in an
+  old save, which `Game::load` fills with what it earns, so veterans
+  see no light-up), `near` and `mark` (the last NORMAL run's nearest
+  medal, for the pinned goal). DAILY saves `day,best,tries` under
+  `skyfire.daily.r8`; its seed is `hangar::daily_seed(day)`
+  (splitmix64 of the UTC day number and `DAILY_SALT`); its route is
+  `Route::with(seed, unlocks)`; the run is NORMAL pace, heat 0, no
+  rookie shields, its score the day's best only.
+- Light-up: `LIGHT_DELAY` 10 steps after entering, `LIGHT_STEPS` 30 a
+  bay, at most three (`LIGHT_MAX_STEPS` 90), sign on at step 15 with
+  `lit`, one blink (19 to 22), a white rim to 30; any key or tap skips
+  and acts. Once a session (`Hub::shown`); NEW tags until the panel
+  opens (`hangar::see`). Sounds `lit`, `open`, `close`.
+- Taps: a first launch (no run) starts on any tap but the chip and its
+  moat; then the rail band starts, bays open (a shut one rattles
+  `RATTLE_STEPS` 8 and nudges), anything else nudges. Keys: focus on
+  LAUNCH on entry; `Key::Up`, `Key::Down`, `Key::Back`, `Key::Hangar`.
+- Game over: HANGAR (`HANGAR_MOAT` 12) and FLY AGAIN plates on the
+  ACTIVE and BOMB rects once restart opens; H or Esc go to the hangar.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
@@ -355,8 +389,9 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
 
 ## Game (`games/skyfire`)
 
-- Screens: ready (title, legend of the items, best), playing, paused,
-  over (score, NEW BEST!, a pause before a tap restarts). Banners for
+- Screens: ready (since the hangar: the hangar hub and its six
+  panels), playing, paused, over (score, NEW BEST!, a pause before a
+  tap restarts; HANGAR and FLY AGAIN plates). Banners for
   stages, WARNING, stage clear, ship lost and extra life (since the UI
   audit under the play, and queued, never cut).
 - Portrait 256 x 460: SCORE, STAGE, LIVES and a pause button on top, the

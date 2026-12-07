@@ -407,3 +407,56 @@ only, not to NORMAL's. One best per day; yesterday's is dropped.
 - Erasing a pilot's progress from SETUP (needs a safe two-step confirm).
 - Gamepad focus (no gamepad code in Skyfire yet; the focus model above
   is built so a pad can drive it later).
+
+## As built
+
+Built by `ui-expert` in one pass (including the build split's
+`game-rust-dev` rows), all in `games/skyfire`; no change to
+`crates/skyfire-core`.
+
+- `game/hangar.rs` (bevy-free): `Station`, `Part` (`LADDER`, `bit`),
+  `Light`, `earned`, `light`, `bay`, `unseen`, `parts`, `see`,
+  `lit_mask`, `pinned_goal`, `also_goals`, `Mode`, and DAILY's
+  `day_of`, `hours_left`, `daily_seed`, `daily_route`, `Daily`.
+- `Progress` gains `seen` (`Option<u32>`: `None` is a save from before
+  the hangar; `Game::load` fills it with what the save earns, so a
+  veteran sees no light-up), `near` and `mark` (set at each NORMAL
+  game over from `medals::nearest`). Old saves parse field for field
+  as before (test `an_old_save_loads_unchanged_with_its_earned_bays_seen`).
+- The ladder as the table above, with one change: **LOG lights from 2
+  runs flown** (`LOG_FROM_RUNS`), not with the shop berth after the
+  first, so a first run lights MEDALS and ARMORY, a second LOG (and
+  CHART and the shop berth once sector 2 is reached). The shop berth
+  waits for CHART's bay (a part inside a shut bay never lights alone).
+- Goals: the rules in order as designed; rule 4 also says `DERELICT
+  OPENS` / `NEXT RUN` on the run before run 6; rule 6 lists the RAY
+  and HOUND racks (`REACH SECTOR 3`), DAILY (`NORMAL: SECTOR 4`), the
+  derelict (`REACH SECTOR 5`) and the next heat (`WIN AT NORMAL` /
+  `YOU 6 OF 8`, later `OPENS HEAT n`); rule 7 is `BEAT YOUR BEST` /
+  `AT HEAT n` (the UI spec's wording), or `SET A BEST` when the mode
+  has none. `pinned_goal` takes the mode's best rather than the
+  records table. A pre-round-eight pilot sees `NEW RULES` instead of
+  the goal once.
+- DAILY as designed (decision 3 B): the seed is splitmix64 of the UTC
+  day number xor `DAILY_SALT`; the route the seed alone fixes is
+  `Route::with(seed, unlocks)` (all six card pairs and the final's
+  boss; the core builds it from the seed only, so no probe was
+  needed); NORMAL pace, heat 0, no rookie shields; counted as a run;
+  its score is the day's best only (`skyfire.daily.r8`,
+  `day,best,tries`); its game over hides the chip and FLY AGAIN flies
+  the same day.
+- Announcing (decision 4 A): the light-up plays once a **session**
+  (`Hub::shown`, not saved), so a reload replays it for bays whose
+  panel was never opened; NEW tags stay until the panel opens (the
+  `seen` bits). A heat's NEW goes when it is picked or a run flies.
+- `lit`, `open`, `close` are in `sounds.rs`, soft (peaks 0.28 and
+  0.14, under take-off); `lit` does not duck the music (kept soft
+  instead).
+- Pace (unknown 1): a scripted slow learner (furthest sectors 1, 1, 2,
+  2, 3, 3, 3, 4, 4, 5) sees a new light every 1 to 3 runs over its
+  first 10 (test `a_slow_learner_sees_a_new_light_every_one_to_three_runs`).
+  The bot career probe is not done: the core's bots are test-only in
+  its crate.
+- Summary: `plans/claude/skyfire-hangar.summary.md`; layout as built:
+  `plans/claude/ui/skyfire-hangar.md`, section 17.
+

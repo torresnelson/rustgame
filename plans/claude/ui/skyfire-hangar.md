@@ -1,6 +1,6 @@
 # Skyfire: the hangar hub (layout spec)
 
-Status: spec, not built. Author: `ui-expert`. Base: `b75018f` (the
+Status: built (section 17). Author: `ui-expert`. Base: `b75018f` (the
 design `plans/claude/skyfire-hangar.md` with the user's picks 1 C, 2 A,
 3 B, 4 A; the research brief `plans/claude/research/halls-of-torment-menu.md`).
 
@@ -645,3 +645,63 @@ gains `focus`, `panel: Option<(Station, page)>`, `lighting`.
 4. A light-up of two bays feels like a reward, not a wait (inferred
    until seen in motion).
 5. Keyboard only: from boot into every panel, back, and into a run.
+
+## 17. As built
+
+Everything in sections 3 to 13 is built in `games/skyfire`
+(`game/hub.rs` state, layout and input; `game/draw/wall.rs` drawing;
+`game/hangar.rs` rules; art in `sprites.rs`, colours in `palette.rs`,
+sounds in `sounds.rs`). The rects of sections 3, 4, 8 and 9 are the
+spec's to the pixel. Screenshots: `screenshots` writes
+`{portrait,landscape}-hangar-{first,early,full,focus-nudged,locked-heat,light-00..26}`,
+`-panel-{medals,log,log-splits,armory,armory-chain,armory-locked,chart,setup,daily,medals-full}`
+and `-over-hangar{,-new}`; compared with the mock-ups side by side,
+they match bar the differences below.
+
+Differences from the spec:
+
+- LOG sideways lays its rows in **two columns of three** (532 x 44
+  rows in one column do not fit five modes and the locked heat over
+  222 px); each row 258 x 44, 44.5 CSS px at 844 x 340. Upright the
+  locked row's condition is scale 1 (10.7 CSS px), as in the mock.
+- DAILY's route is drawn as eight columns: sector 1's patrol, the six
+  pairs of cards stacked, the final (what the seed fixes, section 8.8).
+- The game over's HANGAR plate carries its NEW tag inside its top right
+  corner (above it sideways sits PAUSE), and sideways says `KEY H`
+  under HANGAR when nothing is new, instead of `H: HANGAR` in the left
+  column (the CARGO box is there on the game over).
+- `ESC: BACK` sideways is DIM at scale 2, centred under the content.
+- Unlit pips are `draw_cell`'s hollow cells (a DIM rim, 4.9:1 on
+  black) rather than NIGHT blocks, like every other meter's.
+- The FULL corner button is four corner brackets (as the mock).
+- The F key line moved from the sideways key help (no longer shown on
+  the ready screen) to SETUP's key list.
+- Mouse hover moving the focus (section 5.2) is **not built**: the
+  shared pointer reports no hover; a `frontend` task.
+- The light-up is once a session (see the design's As built).
+
+Measured (tests in `games/skyfire/src/game/tests/hub.rs`):
+
+- every target at least 44 CSS px on its short side at 390 x 844
+  (upright), 844 x 390 and 844 x 340 (sideways): bays, chip with its
+  slop, rail band, LAUNCH, FULL, SOUND, BACK, the action plate, LOG and
+  SETUP rows, HANGAR and FLY AGAIN (`hangar_targets_are_44_css_px`);
+- the wall's targets at least 6 px apart, all on the canvas
+  (`hangar_rects_fit_and_do_not_overlap`);
+- a first launch: a tap every 8 px over both layouts starts a run
+  except on SOUND, FULL, the chip (steps the mode) and its moat
+  (nudge); space, J, enter and P start
+  (`a_first_launch_starts_with_one_tap_anywhere`);
+- later: only the rail band starts; lit bays open, shut ones nudge
+  and rattle; one key still starts (`later_only_the_rail_or_a_key_starts`);
+- the light-up: three bays in ladder order, over by step 100, a `lit`
+  each, at most 2 sign flashes in any second, skipped by a key or tap
+  that still acts, once a session, NEW gone after the panel opens and
+  after a reload; an old save lights nothing
+  (`the_light_up_plays_once_in_order_and_is_skippable`);
+- panels never start a run except DAILY's FLY TODAY; BACK in one place
+  (`panels_never_launch_and_back_is_always_in_one_place`);
+- contrast of section 11 and every new sub-palette master
+  (`hangar_colours_meet_contrast`); the shared text checks
+  (`tests/text.rs`) now read every hangar screen too.
+
