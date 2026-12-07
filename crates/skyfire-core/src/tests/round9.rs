@@ -38,3 +38,47 @@ fn only_a_hound_dart_carries_a_seek() {
             .all(|s| !s.seeking())
     );
 }
+
+/// The gear of a ship at gun level 1 holding `items` in lap `lap`'s
+/// sector `stage` at `pace`, and the free power there.
+fn geared(pace: Pace, lap: u32, stage: u32, items: &[Item]) -> (f32, u32) {
+    let mut field = Field::new(4);
+    field.set_pace(pace);
+    field.lap = lap;
+    field.stage = stage;
+    field.ship.level = MAX_LEVEL;
+    for &item in items {
+        field.take_item(item);
+    }
+    (field.gear(), field.gear_free())
+}
+
+const TWO: [Item; 2] = [Item::FusionCell, Item::CoolantLoop];
+const THREE: [Item; 3] = [Item::FusionCell, Item::CoolantLoop, Item::HeavySlugs];
+
+#[test]
+fn gear_is_free_to_three_power_in_lap_1_sectors_1_and_2() {
+    for stage in 1..GEAR_EARLY_UNTIL {
+        // A level 1 gun and two items cost nothing ...
+        assert_eq!(geared(Pace::Full, 1, stage, &TWO), (0.0, GEAR_FREE_EARLY));
+        // ... and a third item is a step.
+        assert_eq!(geared(Pace::Full, 1, stage, &THREE).0, GEAR_STEP);
+    }
+}
+
+#[test]
+fn gear_bites_from_sector_3_and_in_lap_2() {
+    // The grace ends with the plates and the rookie shields.
+    assert_eq!(GEAR_EARLY_UNTIL, PLATE_FROM);
+    assert_eq!(GEAR_EARLY_UNTIL, LAUNCH_SHIELD_UNTIL);
+    for (lap, stage) in [(1, GEAR_EARLY_UNTIL), (1, RUN_STAGES), (2, 1), (2, 2)] {
+        let (gear, free) = geared(Pace::Full, lap, stage, &TWO);
+        assert_eq!(free, GEAR_FREE, "lap {lap} sector {stage}");
+        assert_eq!(gear, 2.0 * GEAR_STEP, "lap {lap} sector {stage}");
+    }
+    // CADET's free power is the same everywhere.
+    for (lap, stage) in [(1, 1), (1, 2), (1, 3), (2, 1)] {
+        let cadet = geared(Pace::Cadet, lap, stage, &TWO);
+        assert_eq!(cadet, (0.0, CADET_GEAR_FREE), "lap {lap} sector {stage}");
+    }
+}

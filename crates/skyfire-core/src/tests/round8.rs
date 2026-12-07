@@ -209,6 +209,9 @@ fn gear_is_free_at_one_power() {
     let geared = |pace: Pace, items: &[Item]| {
         let mut field = Field::new(4);
         field.set_pace(pace);
+        // Past lap 1's grace (round nine: `GEAR_FREE_EARLY` before
+        // sector `GEAR_EARLY_UNTIL`).
+        field.stage = GEAR_EARLY_UNTIL;
         field.ship.level = MAX_LEVEL;
         for &item in items {
             field.take_item(item);

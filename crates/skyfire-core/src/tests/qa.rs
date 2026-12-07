@@ -392,7 +392,14 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         } else {
             GEAR_HP_OVER_MAX
         };
-        let over = before.power().saturating_sub(GEAR_FREE).min(most);
+        // (Round nine: lap 1 sectors before `GEAR_EARLY_UNTIL` count
+        // `GEAR_FREE_EARLY` free.)
+        let free = if field.lap == 1 && field.stage < GEAR_EARLY_UNTIL {
+            GEAR_FREE_EARLY
+        } else {
+            GEAR_FREE
+        };
+        let over = before.power().saturating_sub(free).min(most);
         let mut hp = boss_hp(field.base());
         if field.is_final() {
             hp = hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;

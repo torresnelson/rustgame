@@ -971,8 +971,9 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 }
 
 /// [`fights_hash`] on master before round four's pace (round eight:
-/// re-recorded for the gun families and the level cap).
-const FULL_PACE_FIGHTS: u64 = 4_925_288_128_779_087_444;
+/// re-recorded for the gun families and the level cap; round nine for
+/// the gear's grace in lap 1 sectors 1 and 2).
+const FULL_PACE_FIGHTS: u64 = 13_459_665_963_119_919_223;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -1142,7 +1143,14 @@ fn cadet_bosses_have_half_their_hit_points() {
             for power in [0u32, 6] {
                 // (CADET's free power is higher: a full-pace ship with
                 // that much less power carries the same gear.)
-                let less = power.saturating_sub(CADET_GEAR_FREE - GEAR_FREE);
+                // (Round nine: full pace counts `GEAR_FREE_EARLY` free
+                // in lap 1 sectors 1 and 2.)
+                let free = if stage < GEAR_EARLY_UNTIL {
+                    GEAR_FREE_EARLY
+                } else {
+                    GEAR_FREE
+                };
+                let less = power.saturating_sub(CADET_GEAR_FREE - free);
                 let full = boss_paced(seed, stage, Pace::Full, less);
                 let cadet = boss_paced(seed, stage, Pace::Cadet, power);
                 assert_eq!(cadet.kind, full.kind);
@@ -5322,6 +5330,9 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
 #[test]
 fn a_lost_ship_lowers_the_gear_with_its_spread_level() {
     let mut field = held_in_waves();
+    // Past lap 1's grace (round nine), where the gear bites from one
+    // power.
+    field.stage = GEAR_EARLY_UNTIL;
     field.ship.invulnerable = 0;
     field.ship.level = MAX_LEVEL;
     field.take_item(Item::FusionCell);
@@ -5369,6 +5380,9 @@ fn taking_an_item_that_raises_the_danger_sounds_danger_up() {
     // After a boss, at the pods: the second item over the free power
     // takes the danger up a level.
     let mut field = salvage(3);
+    // Past lap 1's grace (round nine), where the gear bites from one
+    // power.
+    field.stage = GEAR_EARLY_UNTIL;
     field.ship.level = MAX_LEVEL;
     field.take_item(Item::FusionCell);
     field.take_sounds();

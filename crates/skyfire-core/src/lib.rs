@@ -228,8 +228,19 @@ pub const EASE_STEPS: u32 = 360;
 /// first sector). A level 1 gun costs nothing; each item is three
 /// quarters of a level (round eight: `GEAR_FREE` 3 -> 1, the harshest
 /// option, with the gun capped at level 1). The meter shows it, so it
-/// is no hidden rank.
+/// is no hidden rank. In lap 1 before `GEAR_EARLY_UNTIL` the free power
+/// is `GEAR_FREE_EARLY` instead.
 pub const GEAR_FREE: u32 = 1;
+/// Lap 1 sectors before `GEAR_EARLY_UNTIL` count this much power free:
+/// a level 1 gun and two items cost nothing (round seven's value, the
+/// one sector 2 was tuned for). Round nine: with `GEAR_FREE` there,
+/// the first boss's item tipped sector 2 a level up (greedy hits a
+/// minute 1.36 -> 1.88, runs ending there 56 -> 82 of 200).
+pub const GEAR_FREE_EARLY: u32 = 3;
+/// The grace ends at this lap 1 sector, with the plates
+/// ([`PLATE_FROM`]) and the rookie shields ([`LAUNCH_SHIELD_UNTIL`]):
+/// sectors 1 and 2 teach, sector 3 on tests.
+pub const GEAR_EARLY_UNTIL: u32 = 3;
 /// CADET's free power: a level 1 gun and two items cost nothing
 /// (decision 1, C2: the training lap keeps round seven's gear).
 pub const CADET_GEAR_FREE: u32 = 3;
@@ -2206,10 +2217,12 @@ impl Field {
         self.ship.level + passives + u32::from(self.active.is_some())
     }
 
-    /// The power that costs no danger: `GEAR_FREE` at full pace,
+    /// The power that costs no danger: `GEAR_FREE` at full pace
+    /// (`GEAR_FREE_EARLY` in lap 1 before `GEAR_EARLY_UNTIL`),
     /// `CADET_GEAR_FREE` in CADET.
     pub fn gear_free(&self) -> u32 {
         match self.pace {
+            Pace::Full if self.lap == 1 && self.stage < GEAR_EARLY_UNTIL => GEAR_FREE_EARLY,
             Pace::Full => GEAR_FREE,
             Pace::Cadet => CADET_GEAR_FREE,
         }
