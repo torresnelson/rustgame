@@ -305,6 +305,14 @@ pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// The title's logo and the lines under it (field y of their middles):
+/// the tagline, the call to start, the best and the medal pips' top; the
+/// legend follows at `LEGEND_Y`, the mode chip under it.
+pub const LOGO_Y: i32 = 30;
+pub const TAGLINE_Y: i32 = 72;
+pub const CALL_Y: i32 = 90;
+pub const BEST_Y: i32 = 107;
+pub const MEDALS_Y: i32 = 121;
 /// The medal pips on the title are this far apart.
 const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
@@ -2396,7 +2404,7 @@ impl Game {
         logo(
             canvas,
             "SKYFIRE",
-            (middle, area.y + 36),
+            (middle, area.y + LOGO_Y),
             4,
             &palette::LOGO,
             area,
@@ -2421,17 +2429,17 @@ impl Game {
             true if self.launch_shielded() => ROOKIE_LINE,
             _ => "DEEP SPACE STRIKE",
         };
-        say(canvas, tagline, 78, master::SKY);
+        say(canvas, tagline, TAGLINE_Y, master::SKY);
         if let Some(color) = self.call_color() {
-            say(canvas, "TAP OR PRESS SPACE", 100, color);
+            say(canvas, "TAP OR PRESS SPACE", CALL_Y, color);
         }
-        say(canvas, &format!("BEST {}", self.best), 120, DIM);
+        say(canvas, &format!("BEST {}", self.best), BEST_Y, DIM);
         // The medals: a pip each, gold once earned.
         let pips = MEDALS.len() as i32;
         let left = middle - (pips * MEDAL_PITCH - 3) / 2;
         for i in 0..pips {
             let earned = self.progress.medals & (1 << i) != 0;
-            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 138, 7, 5);
+            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + MEDALS_Y, 7, 5);
             draw_cell(canvas, pip, earned.then_some((master::GOLD, master::CREAM)));
         }
         if self.heat_offered() {
@@ -2497,7 +2505,7 @@ pub const ROUTE_HELP: &str = "TAP OR FIRE";
 /// The title's legend shows its first line this far down the field,
 /// its icons this far from the field's left and its text this far right
 /// of them.
-pub const LEGEND_Y: i32 = 178;
+pub const LEGEND_Y: i32 = 134;
 pub const LEGEND_X: i32 = 8;
 pub const LEGEND_TEXT: i32 = 22;
 /// The drops page's three gun pods sit this far apart on their line,

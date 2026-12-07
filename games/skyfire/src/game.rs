@@ -428,8 +428,9 @@ pub struct Layout {
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
 /// field): a tap on its left half picks the mode before, on its right
-/// half the next.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
+/// half the next. Below the legend and above the waiting fighter, so a
+/// first tap on the screen's middle starts a run.
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 216, 132, 32);
 
 /// The title's tagline while the chip shows CADET: what CADET does.
 pub const CADET_LINE: &str = "SHIELD EVERY SHIP";

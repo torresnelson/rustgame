@@ -337,3 +337,32 @@ fn the_pause_box_names_the_sector() {
         assert!(head.y + head.h < line.y && line.y + line.h < next.y);
     }
 }
+
+// The newcomer (decision 3 A).
+
+#[test]
+fn a_tap_at_the_titles_centre_starts() {
+    use skyfire_core::SHIP_START;
+    for layout in [portrait(), landscape()] {
+        let mut game = Game::new(true, 7, 0);
+        assert!(game.heat_offered(), "the mode chip shows");
+        let cadet = game.cadet;
+        let area = layout.field_rect();
+        press(&mut game, &layout, FINGER, center(area));
+        assert_eq!(game.phase, Phase::Playing, "{:?}", layout.size);
+        assert_eq!(game.cadet, cadet, "the mode is as it was");
+        // The chip sits below the legend, clear of the waiting fighter.
+        let game = Game::new(true, 7, 0);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let legend = draw::drops_legend();
+        let last = log.said.iter().find(|s| s.text == legend[3]).unwrap().rect;
+        let target = game.heat_target_at(&layout);
+        assert!(target.y >= last.y + last.h, "{target:?} under {last:?}");
+        let (sx, sy) = layout.to_canvas(SHIP_START);
+        let ship = Rect::new(sx - 8, sy - 8, 16, 16);
+        let moat = game.heat_moat_at(&layout);
+        assert!(!overlaps(moat, ship), "{moat:?} {ship:?}");
+        assert!(!overlaps(target, layout.full), "{target:?}");
+    }
+}
