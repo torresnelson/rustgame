@@ -156,7 +156,13 @@ fn the_second_fight_of_act_two_has_no_ease() {
     assert!(!eased(&through(Pace::Full, &nodes)));
     let nodes = [Node::Normal, Node::Treasure, Node::Normal, Node::Shop];
     assert!(!eased(&through(Pace::Full, &nodes)));
-    let nodes = [Node::Normal, Node::Treasure, Node::Normal, Node::Shop, Node::Hard];
+    let nodes = [
+        Node::Normal,
+        Node::Treasure,
+        Node::Normal,
+        Node::Shop,
+        Node::Hard,
+    ];
     assert!(!eased(&through(Pace::Full, &nodes)));
 }
 
