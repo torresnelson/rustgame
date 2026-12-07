@@ -68,6 +68,8 @@ a screen with no danger on it:
 
 ## 2. Decisions for the user (two)
 
+**Taken (2026-12-07, the user):** 1 C (wide rows, the same grid as upright), 2 A (a BRIEFING board on the very first launch), both as recommended.
+
 ### D1. The sideways hangar (a real layout choice)
 
 The landscape canvas is 560 x 336 with the 240 x 320 field in its
