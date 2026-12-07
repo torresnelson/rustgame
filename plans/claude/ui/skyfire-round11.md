@@ -272,6 +272,12 @@ twist "bites first" per lap (section 4, D2).
 
 ## 4. Decisions for the user
 
+**Taken (2026-12-07, the user):** D1 A (keep pick 1 C and say it: a
+blinking `TAP LAUNCH OR SPACE` from the second visit; a tap during a
+light-up only skips it), D2 A (each twist at its moment), D3 A (a tap
+or Fire on a shut bay shows its condition big for 2 s), D4 B (the rail
+scrolls away under the ship over 0.3 s, no input delay).
+
 ### D1. Starting from the hangar after the first visit (P3)
 
 Your pick 1 C stands in options A and C; B changes it.
