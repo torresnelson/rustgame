@@ -2358,6 +2358,21 @@ impl Game {
         banner_item(text).map(|item| item.info().flavour).or(more)
     }
 
+    /// Where a fight banner's words stand on the field (field px): its
+    /// title line, then its second line (empty if none), each as wide
+    /// as its text at scale 2.
+    pub(crate) fn banner_words(&self, text: &str, more: Option<&str>) -> [Rect; 2] {
+        let line = |words: &str, middle: i32| {
+            let (w, h) = pixelfont::text_size(words, 2);
+            Rect::new((FIELD_W as i32 - w) / 2, BANNER_Y + middle - h / 2, w, h)
+        };
+        let second = self.second_line(text, more);
+        [
+            line(text, TITLE_LINE),
+            second.map_or(Rect::new(0, 0, 0, 0), |s| line(s, SECOND_LINE)),
+        ]
+    }
+
     /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
     /// its side away from the ship: beside it while the ship is above (as
     /// after a boss), over it otherwise, so the label never hides the

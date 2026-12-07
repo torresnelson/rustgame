@@ -491,3 +491,61 @@ fn the_next_sector_names_itself_as_it_starts() {
         assert!(game.steps - start < GROW + READ_STEPS_TWO, "late");
     }
 }
+
+#[test]
+fn a_banners_words_sit_on_its_band() {
+    let mut game = playing();
+    game.field.stage = 2;
+    for (text, more, two) in [
+        ("EXTRA SHIP", None, false),
+        ("SECTOR 2", None, true),
+        ("DILATOR", None, true),
+        ("NEW BEST", Some("+ FAST BOSS"), true),
+    ] {
+        let [title, second] = game.banner_words(text, more);
+        assert_eq!(title.w, pixelfont::text_size(text, 2).0, "{text}");
+        assert_eq!(title.x * 2 + title.w, FIELD_W as i32, "{text} centred");
+        assert!(title.y >= 96 && title.y + title.h <= 96 + 26, "{text}");
+        assert_eq!(second.w > 0, two, "{text}");
+        if two {
+            assert!(second.y > title.y + title.h && second.y + second.h <= 96 + 44);
+        }
+    }
+}
+
+#[test]
+fn a_drone_over_the_words_holds_the_banner() {
+    let mut game = playing();
+    game.field.leg = Leg::Waves;
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+    game.show("EXTRA SHIP");
+    let [words, _] = game.banner_words("EXTRA SHIP", None);
+    let held = |game: &Game| game.banners.live.as_ref().map_or(0, |l| l.held);
+    for _ in 0..40 {
+        // On the title's middle, wherever its path would take it.
+        let drone = &mut game.field.enemies[0];
+        (drone.x, drone.y) = (120.0, (words.y + words.h / 2) as f32);
+        game.step(NOTHING);
+    }
+    // Held from the band's opening on.
+    assert!((30..=33).contains(&held(&game)), "{}", held(&game));
+    // Clear of the words: the clock runs again.
+    let before = held(&game);
+    game.field.enemies.clear();
+    for _ in 0..10 {
+        game.step(NOTHING);
+    }
+    assert_eq!(held(&game), before);
+    // Not out of a fight.
+    let mut calm = playing();
+    calm.field.leg = Leg::Salvage;
+    calm.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+    calm.show("EXTRA SHIP");
+    for _ in 0..40 {
+        let drone = &mut calm.field.enemies[0];
+        (drone.x, drone.y) = (120.0, (words.y + words.h / 2) as f32);
+        calm.step(NOTHING);
+    }
+    assert_eq!(held(&calm), 0);
+}

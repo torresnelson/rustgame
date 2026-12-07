@@ -1665,9 +1665,24 @@ impl Game {
         (self.words_crossed(), self.tally_age().is_some())
     }
 
-    /// An enemy covers the live banner's words in a fight.
+    /// An enemy covers the live banner's words in a fight (section 5.1:
+    /// the read is counted on words the player can see).
     fn words_crossed(&self) -> bool {
-        false
+        let fight = matches!(self.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+        let Some(live) = self.banners.shown(self.steps).filter(|_| fight) else {
+            return false;
+        };
+        let words = self.banner_words(&live.message.text, live.more.as_deref());
+        self.field.enemies.iter().any(|enemy| {
+            let r = enemy.rect();
+            words.iter().any(|w| {
+                w.w > 0
+                    && r.x < (w.x + w.w) as f32
+                    && r.x + r.w > w.x as f32
+                    && r.y < (w.y + w.h) as f32
+                    && r.y + r.h > w.y as f32
+            })
+        })
     }
 
     /// How `text` is shown (`plans/claude/ui/skyfire-banners.md`, 3.1):
