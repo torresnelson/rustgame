@@ -2426,15 +2426,16 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    assert_eq!(rows.len(), 5, "{rows:?}");
+    // The five rows, and the medals this clear won (round ten).
+    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
         assert!(inside_rect(field, rect), "{rect:?} in {field:?}");
         // At scale 2 since round four.
         for (name, value, _) in &rows {
-            let width = pixelfont::text_size(&format!("{name} {value}"), 2).0;
-            assert!(width + 16 <= rect.w, "{name} {value} in {}", rect.w);
+            let size = draw::tally_row_size(name, value, rect.w - 16);
+            assert_eq!(size, draw::Size::Scale(2), "{name} {value} in {}", rect.w);
         }
     }
 }

@@ -191,8 +191,9 @@ fn the_tally_is_big() {
             .iter()
             .filter(|l| within(rect, l.rect) && !l.text.starts_with("TAKE"))
             .collect();
-        // The bonuses, the chain and the pace, name and value, at scale 2.
-        assert_eq!(rows.len(), 10, "{rows:#?}");
+        // The bonuses, the chain, the pace and (round ten) the medals the
+        // clear won, name and value, at scale 2.
+        assert_eq!(rows.len(), 2 * game.tally_rows().len(), "{rows:#?}");
         assert!(rows.iter().all(|l| l.size == Size::Scale(2)), "{rows:#?}");
     }
 }

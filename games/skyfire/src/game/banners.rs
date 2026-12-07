@@ -203,6 +203,8 @@ pub struct Said {
     pub dropped: bool,
     /// It showed merged under another record.
     pub merged: bool,
+    /// It showed as a row of the tally.
+    pub tally: bool,
 }
 
 /// The live banner and the messages waiting for it.
@@ -243,6 +245,7 @@ impl Banners {
             shown: None,
             dropped: false,
             merged: false,
+            tally: false,
         });
         self.waiting.push(message);
         self.pump(now);
@@ -362,6 +365,19 @@ impl Banners {
             .partition(|m| m.rank == Rank::Record);
         self.waiting = rest;
         records
+    }
+
+    /// A medal shown as a row of the tally instead (decision 2 A).
+    #[cfg(test)]
+    pub fn log_in_tally(&mut self, name: &str, step: u64) {
+        self.log.push(Said {
+            text: format!("MEDAL: {name}"),
+            asked: step,
+            shown: Some(step),
+            dropped: false,
+            merged: false,
+            tally: true,
+        });
     }
 
     /// Change the log's entry for `message`, if it has not shown yet.

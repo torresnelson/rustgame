@@ -294,6 +294,19 @@ const ROUTE_BANNER_Y: i32 = 26;
 const TITLE_LINE: i32 = 13;
 const SECOND_LINE: i32 = 32;
 
+/// A tally row's size inside `width`: big when its name and value fit
+/// with a space between them, or 8 px for a medal row (its gold name
+/// and white MEDAL also part by colour: CLEAN SECTOR fits just so).
+pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
+    let gap = if value == TALLY_MEDAL { 8 } else { 12 };
+    let wide = |text: &str| pixelfont::text_size(text, 2).0;
+    if wide(name) + gap + wide(value) <= width {
+        Size::Scale(2)
+    } else {
+        Size::Small(Small::Overflow)
+    }
+}
+
 /// The item (or service) a banner names, if any.
 fn banner_item(text: &str) -> Option<Item> {
     Item::ALL
@@ -317,6 +330,11 @@ pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// A medal won at a clear is a row of the tally (decision 2 A): its
+/// name in gold, this in white; at most `TALLY_MEDALS` rows (the box
+/// then ends at field y 298, above the upright field's item row).
+pub(crate) const TALLY_MEDAL: &str = "MEDAL";
+pub(crate) const TALLY_MEDALS: usize = 4;
 /// The title's logo and the lines under it (field y of their middles):
 /// the tagline, the call to start, the best and the medal pips' top; the
 /// legend follows at `LEGEND_Y`, the mode chip under it.
@@ -2036,6 +2054,10 @@ impl Game {
             };
             lines.push(("PACE".to_string(), text, color));
         }
+        // The medals the clear won.
+        for name in &self.tally_medals {
+            lines.push((name.to_string(), TALLY_MEDAL.to_string(), WHITE));
+        }
         lines
     }
 
@@ -2056,8 +2078,15 @@ impl Game {
         for (i, (name, value, color)) in lines.iter().enumerate() {
             let y = rect.y + 7 + i as i32 * TALLY_PITCH;
             // Big, unless a row's name and value cannot both fit.
-            let size = fit(&format!("{name} {value}"), rect.w - 16, Small::Overflow);
-            label(canvas, name, (rect.x + 8, y), WHITE, size);
+            let size = tally_row_size(name, value, rect.w - 16);
+            let medal = value == TALLY_MEDAL;
+            label(
+                canvas,
+                name,
+                (rect.x + 8, y),
+                if medal { GOLD } else { WHITE },
+                size,
+            );
             label_right(canvas, value, (rect.x + rect.w - 8, y), *color, size);
         }
     }

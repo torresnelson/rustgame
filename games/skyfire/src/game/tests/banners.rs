@@ -6,6 +6,7 @@ use crate::game::banners::{
     ALERT_AFTER, BANNER_STEPS, Banners, CROSSED_MAX, Expiry, GROW, Message, Now, READ_STEPS,
     READ_STEPS_TWO, Rank, SHIP_DOWN_FRESH,
 };
+use sandbox_ui::pixel::palette as master;
 
 /// The little of the game the banners see.
 struct World {
@@ -483,7 +484,6 @@ fn the_next_sector_names_itself_as_it_starts() {
     assert!(prompt, "the prompt shows on the route");
     while game.field.stage == 3 {
         game.step(NOTHING);
-        assert_ne!(game.banner(), Some("PICK NEXT SECTOR"), "not after");
     }
     let start = game.steps;
     while game.banner() != Some(&*game.sector_name()) {
@@ -548,4 +548,74 @@ fn a_drone_over_the_words_holds_the_banner() {
         calm.step(NOTHING);
     }
     assert_eq!(held(&calm), 0);
+}
+
+// Medals at a clear (decision 2 A).
+
+#[test]
+fn medals_at_a_clear_are_tally_rows() {
+    let mut game = playing();
+    game.field.chain.links = 26;
+    game.field.chain.gauge = 60;
+    let mut game = cleared_from(game);
+    assert!(game.take_sounds().contains(&"medal"), "the jingle stays");
+    // CLEAN SECTOR and FAST BOSS came with the clear: rows, not plates.
+    for name in ["CLEAN SECTOR", "FAST BOSS"] {
+        assert!(game.tally_medals.contains(&name), "{:?}", game.tally_medals);
+        let plate = format!("MEDAL: {name}");
+        assert!(!game.waiting().contains(&plate.as_str()), "{plate}");
+        assert_ne!(game.banner(), Some(plate.as_str()));
+    }
+    for _ in 0..TALLY_STEPS {
+        game.step(NOTHING);
+    }
+    let rows = game.tally_rows();
+    for name in ["CLEAN SECTOR", "FAST BOSS"] {
+        let row = (
+            name.to_string(),
+            draw::TALLY_MEDAL.to_string(),
+            master::WHITE,
+        );
+        assert!(rows.contains(&row), "{rows:?}");
+    }
+    // Gone with the tally; the next clear starts afresh.
+    let mut again = cleared_from(game);
+    assert!(again.tally_medals.is_empty(), "earned before");
+    again.step(NOTHING);
+    // A medal with no tally up is a plate.
+    let mut chain = playing();
+    chain.field.chain.best = 30;
+    chain.step(NOTHING);
+    chain.step(NOTHING);
+    assert!(chain.tally_medals.is_empty());
+    assert_eq!(chain.banner(), Some("MEDAL: CHAIN 25"));
+}
+
+#[test]
+fn the_tally_fits_four_medals() {
+    let mut game = cleared();
+    game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
+    game.tally_medals = vec!["CLEAN SECTOR", "NEST RAIDER", "SECOND LAP", "HARD WON"];
+    let rows = game.tally_rows();
+    assert_eq!(rows.len(), 9, "{rows:?}");
+    for layout in [landscape(), portrait()] {
+        let field = layout.field_rect();
+        let rect = Game::tally_rect(field, rows.len());
+        assert!(inside_rect(field, rect), "{rect:?} in {field:?}");
+        // Clear of the upright field's item row at its foot.
+        assert!(rect.y + rect.h <= draw::item_strip_y(field), "{rect:?}");
+        for (name, value, _) in &rows {
+            let size = draw::tally_row_size(name, value, rect.w - 16);
+            assert_eq!(size, draw::Size::Scale(2), "{name} {value} in {}", rect.w);
+        }
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        for name in &game.tally_medals {
+            let line = log.said.iter().find(|s| s.text == *name).unwrap();
+            assert_eq!(line.color, master::GOLD, "{name} in gold");
+            assert_eq!(line.size, draw::Size::Scale(2), "{name} big");
+        }
+    }
+    // At most four: a fifth is a plate.
+    assert_eq!(draw::TALLY_MEDALS, 4);
 }

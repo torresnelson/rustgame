@@ -834,6 +834,8 @@ pub struct Game {
     /// The last sector tally, the step it came and the pace then (the
     /// score less the best run's at that sector).
     pub tally: Option<(Tally, u64, Option<i64>)>,
+    /// The medals the last clear won, rows of its tally (decision 2 A).
+    pub tally_medals: Vec<&'static str>,
     /// The music's loop and the tempo heard in it ([`Game::music`]).
     tempo: Option<(MusicLoop, TempoFollow)>,
     /// The run sector whose waves last asked the music for a stage
@@ -881,6 +883,7 @@ impl Game {
             quick_echoes: Vec::new(),
             sparks: Vec::new(),
             tally: None,
+            tally_medals: Vec::new(),
             tempo: None,
             stage_asked: None,
             progress: Progress::default(),
@@ -1305,6 +1308,7 @@ impl Game {
     fn cleared(&mut self) {
         let pace = self.split();
         self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+        self.tally_medals.clear();
         let field = &self.field;
         let facts = &mut self.facts;
         let least = |was: Option<u32>, now: u32| Some(was.map_or(now, |w| w.min(now)));
@@ -1360,8 +1364,17 @@ impl Game {
         if new == 0 {
             return;
         }
+        // With the tally up (a clear), a row of it; else a plate.
+        let tally = self.tally_age().is_some();
         for (i, medal) in MEDALS.iter().enumerate() {
-            if new & (1 << i) != 0 {
+            if new & (1 << i) == 0 {
+                continue;
+            }
+            if tally && self.tally_medals.len() < draw::TALLY_MEDALS {
+                self.tally_medals.push(medal.name);
+                #[cfg(test)]
+                self.banners.log_in_tally(medal.name, self.steps);
+            } else {
                 self.show(format!("MEDAL: {}", medal.name));
             }
         }
@@ -1900,6 +1913,7 @@ impl Game {
                 self.quick_echoes.clear();
                 self.sparks.clear();
                 self.tally = None;
+                self.tally_medals.clear();
                 self.banners.clear();
                 self.begin();
             }
