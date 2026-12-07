@@ -33,6 +33,7 @@ use touch::{Button, button_at};
 mod banners;
 mod cues;
 mod draw;
+mod hangar;
 mod medals;
 mod progress;
 
@@ -1509,6 +1510,11 @@ impl Game {
             .map(|t| Progress::parse(&t))
             .unwrap_or_default();
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
+        // A save from before the hangar (or none): what it has earned is
+        // seen, so a veteran's first visit lights nothing up.
+        if self.progress.seen.is_none() {
+            self.progress.seen = Some(hangar::lit_mask(&self.progress));
+        }
         self.music_level = load(MUSIC_KEY)
             .and_then(|t| t.trim().parse().ok())
             .filter(|&level| level < MUSIC_LEVELS)
@@ -2016,6 +2022,7 @@ impl Game {
         self.drags.clear();
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);
+        self.keep_nearest();
         self.pass_best();
         // The game over jingle, whatever came before it this step; a
         // CADET clear has had its victory jingle.
@@ -2042,6 +2049,21 @@ impl Game {
             self.pick_mode(false, 0);
         }
         Outcome::Save
+    }
+
+    /// Keep the medal this run came nearest to (as the game over screen
+    /// names it) and the pilot's number for it: the hangar's pinned goal.
+    /// A CADET run earns no medals and keeps the last NORMAL run's.
+    fn keep_nearest(&mut self) {
+        if self.cadet_run() {
+            return;
+        }
+        let nearest = medals::nearest(&self.facts, self.progress.medals);
+        let index = nearest.and_then(|(medal, _)| MEDALS.iter().position(|m| m.name == medal.name));
+        self.progress.near = index.map_or(0, |i| i as u32 + 1);
+        self.progress.mark = nearest
+            .and_then(|(_, number)| number)
+            .map_or(0, |(you, _)| you);
     }
 
     /// The run cleared CADET losing at most `CADET_GRADUATE_LOSSES`
