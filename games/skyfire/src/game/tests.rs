@@ -1619,7 +1619,7 @@ fn screenshots() {
             });
         }
         shot(&game, "playing");
-        // Muted, with a six-digit score in the narrow upright box.
+        // Muted, with a six-digit score (big in the upright box too).
         let mut muted = playing();
         muted.field.score = 123_456;
         key(&mut muted, Key::Sound);
@@ -1890,6 +1890,9 @@ fn screenshots() {
         shot(&best, "new-best");
         for (screen, r8) in round8::screens() {
             shot(&r8, screen);
+        }
+        for (screen, ui) in ui::screens() {
+            shot(&ui, &screen);
         }
         busy(&mut game);
         for _ in 0..60 {

@@ -336,6 +336,8 @@ const FIELD_GAUGE_H: i32 = 2;
 const SHATTER_RING: i32 = 12;
 /// A callout starts this far above the ship's centre.
 const CALLOUT_ABOVE: i32 = 20;
+/// The drag hint's first line this far above the ship's middle.
+const DRAG_HINT_ABOVE: i32 = 44;
 
 /// The game over screen lists this many medals, then how many more.
 const SUMMARY_MEDALS: usize = 1;
@@ -1121,6 +1123,7 @@ impl Game {
         // bullet: SHIELD GONE and the banner's plate and words.
         self.draw_shield_gone(canvas, area);
         self.draw_live_banner(canvas, still.field_rect());
+        self.draw_drag_hint(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1860,6 +1863,21 @@ impl Game {
                 _ => BANNER_Y,
             };
             self.draw_banner(canvas, area, (text, area.y + y), age);
+        }
+    }
+
+    /// A newcomer's still ship: `TOUCH AND DRAG` / `TO FLY` above it,
+    /// outlined white with no plate, under the play.
+    fn draw_drag_hint(&self, canvas: &mut Canvas, layout: &Layout) {
+        if !self.drag_hint_shown() {
+            return;
+        }
+        let area = layout.field_rect();
+        let (_, y) = layout.to_canvas(self.field.ship.pos());
+        let middle = area.x + area.w / 2;
+        for (i, line) in DRAG_HINT.iter().enumerate() {
+            let at = (middle, y - DRAG_HINT_ABOVE + i as i32 * 18);
+            outlined(canvas, line, at, WHITE, master::BLACK, 2, area);
         }
     }
 

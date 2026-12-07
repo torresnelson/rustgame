@@ -432,6 +432,12 @@ pub struct Layout {
 /// first tap on the screen's middle starts a run.
 pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 216, 132, 32);
 
+/// In a pilot's first runs (`Progress::hints`), a ship no finger or key
+/// has flown this long after the first wave came in hears how to fly:
+/// `DRAG_HINT` over it until the first drag or key (1.5 s).
+pub const DRAG_HINT_STEPS: u64 = 90;
+pub const DRAG_HINT: [&str; 2] = ["TOUCH AND DRAG", "TO FLY"];
+
 /// The title's tagline while the chip shows CADET: what CADET does.
 pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
 
@@ -736,6 +742,10 @@ pub struct Game {
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
     hints: u8,
+    /// A finger or a key has flown the ship this run.
+    flown: bool,
+    /// The step the run's first enemy came in, for the drag hint.
+    wave_at: Option<u64>,
     /// Something to keep came up: the next outcome is a save.
     saving: bool,
     /// Medals first earned in this run, a bit each.
@@ -824,6 +834,8 @@ impl Game {
             stage_asked: None,
             progress: Progress::default(),
             hints: 0,
+            flown: false,
+            wave_at: None,
             saving: false,
             fullscreen: false,
             full_asked: false,
@@ -1037,6 +1049,10 @@ impl Game {
             self.bank = 0;
             return Outcome::Continue;
         }
+        let moved = keys.left || keys.right || keys.up || keys.down || keys.fire;
+        if moved || keys.target.is_some() || !self.drags.is_empty() {
+            self.flown = true;
+        }
         self.shake.left = self.shake.left.saturating_sub(1);
         self.danger_flash = self.danger_flash.saturating_sub(1);
         // The sky follows the danger shown on the meter (a lost ship's
@@ -1074,6 +1090,9 @@ impl Game {
         let ship = &self.field.ship;
         let gear = (ship.level, ship.shield, self.field.bombs);
         let event = self.field.step(self.held(keys));
+        if self.wave_at.is_none() && !self.field.enemies.is_empty() {
+            self.wave_at = Some(self.steps);
+        }
         let dx = self.field.ship.x - x;
         self.bank = if dx < -BANK_SPEED {
             -1
@@ -1305,6 +1324,16 @@ impl Game {
         if !self.cadet_run() {
             self.progress.normal = self.progress.normal.max(sector);
         }
+    }
+
+    /// The drag hint shows now: in a first run, in play, the ship never
+    /// flown, `DRAG_HINT_STEPS` after the first wave came in.
+    pub fn drag_hint_shown(&self) -> bool {
+        let late = |at: u64| self.steps >= at + DRAG_HINT_STEPS;
+        self.phase == Phase::Playing
+            && self.progress.hints()
+            && !self.flown
+            && self.wave_at.is_some_and(late)
     }
 
     /// A pilot who flew before this round's rules has not yet flown a
@@ -1741,6 +1770,8 @@ impl Game {
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;
+        self.flown = false;
+        self.wave_at = None;
         // The last run's loop and hold go with it.
         self.tempo = None;
         self.stage_asked = None;

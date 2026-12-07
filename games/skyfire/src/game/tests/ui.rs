@@ -366,3 +366,131 @@ fn a_tap_at_the_titles_centre_starts() {
         assert!(!overlaps(target, layout.full), "{target:?}");
     }
 }
+
+/// Whether `game` says how to fly, drawn in `layout`.
+fn told_to_drag(game: &Game, layout: &Layout) -> bool {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, layout));
+    let said = |t: &str| log.said.iter().any(|s| s.text == t);
+    assert_eq!(said(DRAG_HINT[0]), said(DRAG_HINT[1]));
+    said(DRAG_HINT[0])
+}
+
+#[test]
+fn a_still_newcomer_is_told_to_drag() {
+    for layout in [portrait(), landscape()] {
+        let mut game = Game::new(true, 7, 0);
+        press(&mut game, &layout, FINGER, center(layout.field_rect()));
+        game.handle(Event::Release { id: FINGER }, &layout);
+        assert_eq!(game.phase, Phase::Playing);
+        // Nothing until the first wave is in, then 1.5 s of stillness.
+        let mut steps = 0;
+        while game.field.enemies.is_empty() {
+            assert!(!told_to_drag(&game, &layout));
+            game.step(NOTHING);
+            steps += 1;
+            assert!(steps < 600, "a wave comes");
+        }
+        for _ in 1..DRAG_HINT_STEPS {
+            game.step(NOTHING);
+            assert!(!told_to_drag(&game, &layout));
+        }
+        game.step(NOTHING);
+        assert!(told_to_drag(&game, &layout), "{:?}", layout.size);
+        // Above the ship, under the play: the ship's own pixels show.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let ship = layout.to_canvas(game.field.ship.pos());
+        for line in log
+            .said
+            .iter()
+            .filter(|s| DRAG_HINT.contains(&s.text.as_str()))
+        {
+            assert!(line.outlined);
+            assert!(line.rect.y + line.rect.h <= ship.1 - 10, "{:?}", line.rect);
+            assert!(inside_rect(layout.field_rect(), line.rect));
+        }
+        // Gone at the first drag, and for the rest of the run.
+        press(&mut game, &layout, FINGER, center(layout.field_rect()));
+        game.step(NOTHING);
+        game.handle(Event::Release { id: FINGER }, &layout);
+        for _ in 0..DRAG_HINT_STEPS * 2 {
+            game.step(NOTHING);
+        }
+        assert!(!told_to_drag(&game, &layout));
+        // A key works as well as a finger.
+        let mut keyed = Game::new(true, 7, 0);
+        key(&mut keyed, Key::Start);
+        keyed.step(Held {
+            left: true,
+            ..NOTHING
+        });
+        for _ in 0..600 {
+            keyed.step(NOTHING);
+        }
+        assert!(!told_to_drag(&keyed, &layout));
+        // Past the first runs, never.
+        let mut old = Game::new(true, 7, 0);
+        old.progress.runs = HINT_RUNS;
+        key(&mut old, Key::Start);
+        for _ in 0..600 {
+            old.step(NOTHING);
+        }
+        assert!(!told_to_drag(&old, &layout));
+    }
+}
+
+/// The UI audit's screens for the `screenshots` test, by name: a fight
+/// banner with pellets crossing it, the pods and the RAY and HOUND
+/// shots over each deck, a nine-digit score, and a still newcomer told
+/// to drag.
+pub(super) fn screens() -> Vec<(String, Game)> {
+    let mut all = Vec::new();
+    let mut crossed = bannered("DILATOR");
+    for i in 0..7 {
+        crossed.field.bullets.push(Bullet {
+            x: 24.0 + 32.0 * i as f32,
+            y: 104.0 + 10.0 * (i % 3) as f32,
+            vx: 0.0,
+            vy: 0.0,
+            ttl: None,
+            revenge: false,
+        });
+    }
+    all.push(("ui-banner-bullets".to_string(), crossed));
+    for (stage, deck) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
+        let mut pods = over_hull(stage);
+        pods.next_banners.clear();
+        pods.banner = None;
+        for (i, (item, _)) in PODS.into_iter().enumerate() {
+            let x = 24.0 + 48.0 * i as f32;
+            pods.field.drops.push(Drop { item, x, y: 120.0 });
+        }
+        all.push((format!("ui-pods-{deck}"), pods));
+        for family in [Family::Ray, Family::Hound] {
+            let mut fight = over_hull(stage);
+            (fight.field.ship.family, fight.field.ship.level) = (family, 1);
+            for _ in 0..20 {
+                fight.field.ship.invulnerable = u32::MAX;
+                fight.step(Held {
+                    fire: true,
+                    ..NOTHING
+                });
+            }
+            (fight.banner, fight.swap) = (None, None);
+            fight.next_banners.clear();
+            let name = family.name().to_lowercase();
+            all.push((format!("ui-shots-{name}-{deck}"), fight));
+        }
+    }
+    let mut big = playing();
+    big.field.score = 412_345_678;
+    all.push(("ui-score-nine".to_string(), big));
+    let mut still = Game::new(true, 7, 0);
+    key(&mut still, Key::Start);
+    while !still.drag_hint_shown() && still.steps < 1_000 {
+        still.step(NOTHING);
+    }
+    all.push(("ui-drag-hint".to_string(), still));
+    all
+}
