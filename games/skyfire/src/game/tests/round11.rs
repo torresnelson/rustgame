@@ -212,12 +212,13 @@ fn the_later_wall_says_how_to_launch() {
     }
 }
 
+/// Off the rail (round twelve, D2 A: a tap on the rail launches).
 #[test]
 fn a_tap_in_a_light_up_only_skips() {
     use super::hub::three_new;
     for layout in [landscape(), portrait()] {
         let wall = &layout.hangar;
-        for pos in [center(wall.band), center(wall.bays[0]), center(wall.door)] {
+        for pos in [center(wall.bays[0]), center(wall.door)] {
             let mut game = three_new();
             for _ in 0..LIGHT_DELAY + 5 {
                 game.step(NOTHING);
@@ -234,7 +235,7 @@ fn a_tap_in_a_light_up_only_skips() {
         // The next tap acts.
         let mut game = three_new();
         game.step(NOTHING);
-        press(&mut game, &layout, FINGER, center(wall.band));
+        press(&mut game, &layout, FINGER, center(wall.door));
         game.handle(Event::Release { id: FINGER }, &layout);
         press(&mut game, &layout, FINGER, center(wall.band));
         assert_eq!(game.phase, Phase::Playing);

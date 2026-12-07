@@ -191,3 +191,34 @@ fn a_click_leaves_space_on_launch() {
         assert_eq!(game.hub.focus, at);
     }
 }
+
+// D2 A: a tap on the rail during a light-up launches.
+
+#[test]
+fn a_rail_tap_in_a_light_up_launches() {
+    for layout in [landscape(), portrait()] {
+        let band = layout.hangar.band;
+        let corners = [
+            center(layout.hangar.launch),
+            (band.x + 2, band.y + 2),
+            (band.x + band.w - 3, band.y + band.h - 3),
+        ];
+        for pos in corners {
+            let mut game = mid_light_up();
+            press(&mut game, &layout, FINGER, pos);
+            assert_eq!(game.phase, Phase::Playing, "{pos:?} {:?}", layout.size);
+            assert_eq!(game.take_sounds(), ["start"], "{pos:?}");
+        }
+        // Off the rail it only skips, a bay never opens.
+        let mut game = mid_light_up();
+        press(&mut game, &layout, FINGER, center(layout.hangar.bays[2]));
+        assert_eq!(game.phase, Phase::Ready);
+        assert!(game.hub.open.is_none());
+        // On a heat not yet open the rail tap skips and nudges, as ever.
+        let mut game = mid_light_up();
+        game.hub.locked = true;
+        press(&mut game, &layout, FINGER, center(layout.hangar.launch));
+        assert_eq!(game.phase, Phase::Ready);
+        assert!(game.nudged());
+    }
+}

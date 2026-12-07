@@ -698,10 +698,11 @@ fn the_light_up_plays_once_in_order_and_is_skippable() {
     key(&mut game, Key::Left);
     assert!(game.lighting().is_none(), "skipped");
     assert_eq!(game.mode_label(), "< CADET >", "and the key acted");
-    // A tap only skips (round eleven, D1 A): the next one launches.
+    // A tap off the rail only skips (round eleven, D1 A): the next one
+    // launches. On the rail it launches at once (round twelve, D2 A).
     let mut game = three_new();
     game.step(NOTHING);
-    press(&mut game, &layout, FINGER, center(layout.hangar.launch));
+    press(&mut game, &layout, FINGER, center(layout.hangar.door));
     assert!(game.lighting().is_none());
     assert_eq!(game.phase, Phase::Ready);
     press(&mut game, &layout, FINGER, center(layout.hangar.launch));

@@ -373,11 +373,20 @@ impl Game {
             return self.hangar_act(event, layout);
         }
         // Any key or tap skips to the end. A key then acts as usual; a
-        // tap only skips, so a "tap anywhere" learnt on the first launch
-        // never opens a bay still lighting (round eleven, D1).
+        // tap off the rail only skips, so a "tap anywhere" learnt on the
+        // first launch never opens a bay still lighting (round eleven,
+        // D1).
         self.hub.skipped = true;
         let heard = self.sounds.len();
-        let outcome = if matches!(event, Event::Press { .. }) && self.hub.open.is_none() {
+        let outcome = if let Event::Press { pos, .. } = event
+            && self.hub.open.is_none()
+        {
+            // The rail can only mean "launch": a tap there launches at
+            // once, as a key does (round twelve, D2 A).
+            let wall = &layout.hangar;
+            if full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
+                self.launch();
+            }
             Some(self.outcome())
         } else {
             self.hangar_act(event, layout)
