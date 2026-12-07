@@ -405,13 +405,15 @@ fn every_banner_text() -> Vec<String> {
     texts.extend([Family::Fan, Family::Ray, Family::Hound].map(|f| flavour(f).to_string()));
     let mut game = playing();
     for lap in 1..=12 {
-        texts.extend(lap_banners(lap).iter().map(|t| t.to_string()));
+        // Of a lap's news only scarce shields is a banner of its own
+        // (round eleven, D2 A); the twists are second lines.
+        let own = lap_banners(lap).iter().filter(|&&t| t == SHIELD_NEWS);
+        texts.extend(own.map(|t| t.to_string()));
         for stage in 1..=RUN_STAGES {
             (game.field.lap, game.field.stage) = (lap, stage);
             texts.push(game.sector_name());
         }
     }
-    texts.extend(LAP_NEWS.map(str::to_string));
     let items = Item::ALL.into_iter().chain(Item::SERVICES);
     texts.extend(items.map(|i| i.info().name.to_string()));
     texts.extend(MEDALS.iter().map(|m| format!("MEDAL: {}", m.name)));
@@ -426,6 +428,20 @@ fn every_message_has_a_rank() {
         assert!(game.plan(&text).is_some(), "{text} has no row");
         // Big on one line of the field.
         assert!(pixelfont::text_size(&text, 2).0 <= FIELD_W as i32, "{text}");
+    }
+    // The lap's twists ride on a title or a WARNING (round eleven, F6):
+    // no row of their own, so a stray ask fails `show`'s assert; each
+    // fits the field as a second line.
+    for twist in WAVE_TWISTS.into_iter().chain(BOSS_TWISTS) {
+        assert!(game.plan(twist).is_none(), "{twist} has a row");
+        assert!(
+            pixelfont::text_size(twist, 2).0 <= FIELD_W as i32,
+            "{twist}"
+        );
+    }
+    for twist in LAP_NEWS {
+        let told = WAVE_TWISTS.contains(&twist) || BOSS_TWISTS.contains(&twist);
+        assert!(told || twist == SHIELD_NEWS, "{twist} is told nowhere");
     }
     // A text the table does not know has none (`show` asserts it).
     for text in ["HELLO", "SECTOR", "LAP 2", "LAP X SECTOR 1", "MEDAL: NONE"] {
@@ -647,4 +663,72 @@ fn every_plate_is_framed() {
             assert_eq!([at(foot - 2), at(foot - 1)], [master::BLACK; 2], "{text}");
         }
     }
+}
+
+// Round eleven (`plans/claude/ui/skyfire-round11.md`, F2 and F5): news
+// that cannot be read before the jump waits, so the next sector's
+// title is never late behind it.
+
+impl World {
+    /// The Clear leg's last `left` steps, counting down, then the jump
+    /// into run sector `sector`'s waves.
+    fn clear_then_jump(&mut self, left: u32, sector: u32) {
+        for steps in (1..=left).rev() {
+            self.leg = Leg::Clear(steps);
+            self.wait(1);
+        }
+        self.leg = Leg::Waves;
+        self.run_sector = sector;
+    }
+}
+
+#[test]
+fn news_waits_for_the_jump() {
+    let mut world = World::new();
+    world.leg = Leg::Clear(40);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), None, "it cannot be read before the jump");
+    world.ask("MEDAL: FAST BOSS", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), None, "nor a record");
+    world.clear_then_jump(40, 2);
+    world.ask_two("SECTOR 2", Rank::Place, Expiry::RunSector(2));
+    assert_eq!(world.up(), Some("SECTOR 2"), "the title at once");
+    let waited = world.until_up("MISSILE RACK", BANNER_STEPS);
+    assert!(waited.is_some(), "the item after it");
+}
+
+#[test]
+fn news_that_fits_before_the_jump_still_shows() {
+    let mut world = World::new();
+    world.leg = Leg::Clear((GROW + READ_STEPS_TWO) as u32);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), Some("MISSILE RACK"));
+    let mut world = World::new();
+    world.leg = Leg::Victory((GROW + READ_STEPS) as u32);
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), Some("NEW BEST"));
+    // A prompt or a place is never held back.
+    let mut world = World::new();
+    world.leg = Leg::Clear(5);
+    world.ask("VICTORY", Rank::Place, Expiry::Never);
+    assert_eq!(world.up(), Some("VICTORY"));
+}
+
+#[test]
+fn a_sector_title_never_waits_behind_late_news() {
+    // `qa_banner_timing`, seed 18: two items taken on the route; the
+    // second came up 7 steps before the jump and held `LAP 2 SECTOR 4`
+    // 91 steps.
+    let mut world = World::new();
+    world.leg = Leg::Route(0);
+    world.ask_two("REACTIVE PLATE", Rank::News, Expiry::Never);
+    world.wait(8);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), Some("REACTIVE PLATE"));
+    // REACTIVE PLATE ends with 7 steps of the Clear leg left.
+    world.wait(BANNER_STEPS - 8 - 23);
+    world.clear_then_jump(30, 12);
+    world.ask_two("LAP 2 SECTOR 4", Rank::Place, Expiry::RunSector(12));
+    let waited = world.until_up("LAP 2 SECTOR 4", 60);
+    assert!(waited.is_some_and(|w| w <= 60), "{waited:?}");
 }

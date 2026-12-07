@@ -56,7 +56,7 @@ pub use progress::{PROGRESS_KEY, Progress, RULES};
 
 use hangar::{DAILY_KEY, Daily, Part};
 #[cfg(test)]
-pub use hub::{Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
+pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 #[cfg(test)]
@@ -316,8 +316,30 @@ pub fn lap_banners(lap: u32) -> &'static [&'static str] {
     }
 }
 
+/// A lap's twists told on its first sector's title, in place of the
+/// station's name: they reach the pilot in its first waves
+/// (`qa_lap_twists`: the first revenge bullet or elite a median 3 s in).
+pub const WAVE_TWISTS: [&str; 2] = ["REVENGE FIRE", "ELITE TIDE"];
+/// A lap's twists told on its first WARNING's second line: they reach
+/// the pilot with the boss (the first WARNING a median 41 s in).
+pub const BOSS_TWISTS: [&str; 2] = ["BOSSES MK II", "SHORT FUSE"];
+/// Told as the lap's first free shield is taken, when the ration
+/// starts to count.
+pub const SHIELD_NEWS: &str = "SHIELDS SCARCE";
+
+/// The first of lap `lap`'s twists among `kinds`.
+pub fn lap_twist(lap: u32, kinds: &[&str]) -> Option<&'static str> {
+    lap_banners(lap)
+        .iter()
+        .copied()
+        .find(|twist| kinds.contains(twist))
+}
+
 /// Every lap's news ([`lap_banners`]): the four twists in lap order,
-/// then the short fuse.
+/// then the short fuse. Each is told at its moment
+/// (`plans/claude/ui/skyfire-round11.md`, D2 A): [`WAVE_TWISTS`] on the
+/// lap's first title, [`BOSS_TWISTS`] on its first WARNING,
+/// [`SHIELD_NEWS`] with its first free shield.
 pub const LAP_NEWS: [&str; 5] = [
     "BOSSES MK II",
     "REVENGE FIRE",
@@ -796,6 +818,13 @@ pub struct Game {
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
     hints: u8,
+    /// This lap's boss twist (`BOSS_TWISTS`), told on its first
+    /// WARNING's second line; taken as that warning comes.
+    boss_twist: Option<&'static str>,
+    /// The second line of the WARNING up now, if it tells a twist.
+    warning_twist: Option<&'static str>,
+    /// `SHIELD_NEWS` waits for this lap's first free shield.
+    shield_news: bool,
     /// A finger or a key has flown the ship this run.
     flown: bool,
     /// The hangar's screen state (the ready screen).
@@ -853,6 +882,9 @@ pub struct Game {
     /// The run sector whose waves last asked the music for a stage
     /// step, and that step: the floor of its boss's tempo.
     stage_asked: Option<(u32, u8)>,
+    /// The step this run launched: the rail falls away under the ship
+    /// for `draw::RAIL_STEPS` (round eleven, D4 B).
+    pub launched: Option<u64>,
 }
 
 impl Game {
@@ -898,8 +930,12 @@ impl Game {
             tally_medals: Vec::new(),
             tempo: None,
             stage_asked: None,
+            launched: None,
             progress: Progress::default(),
             hints: 0,
+            boss_twist: None,
+            warning_twist: None,
+            shield_news: false,
             hub: Hub::default(),
             daily: Daily::default(),
             daily_run: false,
@@ -1279,7 +1315,10 @@ impl Game {
                     _ => {}
                 }
             }
-            FieldEvent::BossWarning => self.show("WARNING".to_string()),
+            FieldEvent::BossWarning => {
+                self.warning_twist = self.boss_twist.take();
+                self.show("WARNING".to_string());
+            }
             FieldEvent::StageClear => {
                 self.show("SECTOR CLEAR".to_string());
                 self.cleared();
@@ -1307,10 +1346,12 @@ impl Game {
                 self.saving = true;
             }
             FieldEvent::LapStart => {
+                // The wave twist rides on the title (`second_line`); the
+                // boss twist and scarce shields wait for their moment.
+                let lap = self.field.lap;
+                self.boss_twist = lap_twist(lap, &BOSS_TWISTS);
+                self.shield_news = lap_banners(lap).contains(&SHIELD_NEWS);
                 self.show(self.sector_name());
-                for news in lap_banners(self.field.lap) {
-                    self.show(*news);
-                }
                 self.reach();
             }
             FieldEvent::ShipLost => {
@@ -1333,6 +1374,10 @@ impl Game {
         }
         self.award(event);
         self.chain_hint();
+        if self.shield_news && self.field.free_shields > 0 {
+            self.shield_news = false;
+            self.show(SHIELD_NEWS);
+        }
         let ended = matches!(event, FieldEvent::StageClear | FieldEvent::BossEscaped);
         if self.pass_best() || (ended && self.new_best) {
             return Outcome::Save;
@@ -1796,7 +1841,11 @@ impl Game {
             .find(|i| i.info().name == text);
         let family = families.into_iter().find(|&f| flavour(f) == text);
         Some(match text {
-            "WARNING" => (Rank::Alert, Expiry::WarningLeg, 1),
+            "WARNING" => (
+                Rank::Alert,
+                Expiry::WarningLeg,
+                1 + u8::from(self.warning_twist.is_some()),
+            ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
             "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
             "VICTORY" => (Rank::Place, lap, 1),
@@ -1814,7 +1863,7 @@ impl Game {
                 1,
             ),
             "EXTRA SHIP" => (Rank::News, Expiry::Never, 1),
-            _ if LAP_NEWS.contains(&text) => (Rank::News, lap, 1),
+            SHIELD_NEWS => (Rank::News, lap, 1),
             _ if item.is_some() => {
                 let held = item.filter(|i| !i.is_service());
                 (Rank::News, held.map_or(Expiry::Never, Expiry::Held), 2)
@@ -2053,6 +2102,9 @@ impl Game {
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;
+        self.boss_twist = None;
+        self.warning_twist = None;
+        self.shield_news = false;
         self.flown = false;
         self.wave_at = None;
         // The last run's loop and hold go with it.
@@ -2060,6 +2112,7 @@ impl Game {
         self.stage_asked = None;
         self.saving = true;
         self.phase = Phase::Playing;
+        self.launched = Some(self.steps);
         self.show("SECTOR 1".to_string());
         self.sounds.push("start");
     }

@@ -36,7 +36,12 @@ pub const SIGN_H: i32 = 20;
 pub const TAGLINE: &str = "DEEP SPACE STRIKE";
 /// The call under the rail: on a first launch, and after a stray tap.
 pub const CALL_FIRST: &str = "TAP OR PRESS SPACE";
-pub const CALL_NUDGE: &str = "TAP LAUNCH TO FLY";
+pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
+/// Upright, a DAILY best past this many points shows in thousands
+/// (`123K`), so it fits a bay at scale 2.
+pub const DAILY_DIGITS_MAX: u32 = 99_999;
+/// `KEY_HELP`'s bomb and pause line, split for the upright SETUP panel.
+pub const KEY_HELP_SPLIT: [&str; 2] = ["B, K: BOMB", "P: PAUSE"];
 
 /// A black-backed area the tests read text on (like a box).
 fn note_box(rect: Rect) {
@@ -68,11 +73,10 @@ fn pips_w(count: u32, size: (i32, i32)) -> i32 {
 
 /// The keyboard focus: a 2 px white ring 2 px outside `rect`.
 fn focus_ring(canvas: &mut Canvas, rect: Rect) {
-    canvas.outline(
-        Rect::new(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8),
-        master::WHITE,
-        2,
-    );
+    let ring = Rect::new(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8);
+    canvas.outline(ring, master::WHITE, 2);
+    #[cfg(test)]
+    log::with(|log| log.frames.push((ring, 2)));
 }
 
 /// A NEW tag at `tag`'s top left, letters at `scale`.
@@ -347,6 +351,18 @@ impl Game {
         let line = |canvas: &mut Canvas, text: &str, top: i32, colour: Rgb| {
             outlined(canvas, text, (cx, top + 7), colour, master::BLACK, 2, area);
         };
+        // A shut bay just tapped: how it opens, big, in the goal's place.
+        if let Some((station, why)) = self.caption() {
+            let head = format!("TO OPEN {}:", station.sign());
+            line(canvas, &head, wall.goal_y, GOLD);
+            line(
+                canvas,
+                &format!("{} {}", why[0], why[1]),
+                wall.goal_y + 18,
+                WHITE,
+            );
+            return;
+        }
         let goal = self.pinned_goal();
         let tagline = match &goal {
             _ if self.new_rules() => Some(NEW_RULES_LINE),
@@ -513,7 +529,10 @@ impl Game {
         i: usize,
     ) {
         let s = wall.small;
-        let tapped = self.nudged() && self.hub.rattle.is_some_and(|(bay, _)| bay == i);
+        let tapped = self
+            .hub
+            .rattle
+            .is_some_and(|(bay, at)| bay == i && self.steps < at + MOAT_NUDGE_STEPS);
         let ink = if tapped { GOLD } else { master::SILVER };
         let size = if s == 1 {
             Size::Small(Small::Status)
@@ -559,14 +578,23 @@ impl Game {
         let reached = progress.sector.min(RUN_STAGES);
         let status = match station {
             Station::Medals => format!("{medals} OF {}", MEDALS.len()),
+            // Upright the value alone, big: the sign and icon name it.
+            Station::Log if wall.portrait => progress.runs.to_string(),
             Station::Log => format!("RUNS {}", progress.runs),
             Station::Armory => String::new(),
             Station::Chart if progress.sector > RUN_STAGES => "LAP 2".to_string(),
             Station::Chart => format!("S{}", progress.sector),
+            Station::Daily if wall.portrait => match self.daily_today().best {
+                0 => "NONE".to_string(),
+                best if best > DAILY_DIGITS_MAX => format!("{}K", best / 1_000),
+                best => best.to_string(),
+            },
             Station::Daily => match self.daily_today().best {
                 0 => "NOT FLOWN".to_string(),
                 best => format!("BEST {best}"),
             },
+            Station::Setup if wall.portrait && self.sound_on => "ON".to_string(),
+            Station::Setup if wall.portrait => "OFF".to_string(),
             Station::Setup if self.sound_on => "SOUND ON".to_string(),
             Station::Setup => "SOUND OFF".to_string(),
         };
@@ -610,7 +638,9 @@ impl Game {
         }
         if wall.portrait {
             let cx = inside.x + inside.w / 2;
-            icon(canvas, (cx, inside.y + 13));
+            // Over a value the icon sits higher, so both fit 40 px.
+            let raised = if pip_count.is_none() { 10 } else { 13 };
+            icon(canvas, (cx, inside.y + raised));
             let top = inside.y + 27;
             match pip_count {
                 Some((count, lit)) => {
@@ -619,7 +649,7 @@ impl Game {
                     pips(canvas, (cx - w / 2, top + 1), count, lit, master::SKY, size);
                 }
                 None => {
-                    centered(canvas, &status, (cx, top + 3), WHITE, Small::Status);
+                    centered(canvas, &status, (cx, top + 4), WHITE, 2);
                 }
             }
         } else {
@@ -745,25 +775,45 @@ impl Game {
             area,
         );
         ship.draw_keyed_as(canvas, at, &palette::SHIP, look, master::BLACK, area);
-        let flame = ((self.steps / 8) % 2) as usize;
-        Sprite::new(&FLAME[flame]).draw_as(canvas, (at.0, at.1 + 32), &palette::FLAME, look, area);
-        // LAUNCH, gold after a stray tap.
+        // On a heat not yet open the fighter is cold: no flame.
+        if !self.hub.locked {
+            let flame = ((self.steps / 8) % 2) as usize;
+            Sprite::new(&FLAME[flame]).draw_as(
+                canvas,
+                (at.0, at.1 + 32),
+                &palette::FLAME,
+                look,
+                area,
+            );
+        }
+        // LAUNCH, gold after a stray tap; shut (a grey edge, a dim
+        // word) on a heat not yet open.
         let plate_rect = wall.launch;
         draw_box(canvas, plate_rect, None);
         let nudged = self.nudged() && !self.hub.locked;
         if nudged {
             canvas.outline(plate_rect, GOLD, 1);
+        } else if self.hub.locked {
+            canvas.outline(plate_rect, master::GREY, 1);
         }
-        let ink = if nudged { GOLD } else { WHITE };
+        let ink = match (nudged, self.hub.locked) {
+            (true, _) => GOLD,
+            (false, true) => DIM,
+            (false, false) => WHITE,
+        };
         centered(canvas, "LAUNCH", center(plate_rect), ink, 3);
         if self.hub.focus == Focus::Launch {
             focus_ring(canvas, plate_rect);
         }
+        // The call to start: on the first launch its own; later always
+        // there (round eleven, D1), blinking white, gold after a stray
+        // tap; none on a heat not yet open.
         let call = match (self.first_launch(), nudged) {
             (true, false) => self.call_color().map(|c| (CALL_FIRST, c)),
             (true, true) => Some((CALL_FIRST, GOLD)),
-            (false, true) => Some((CALL_NUDGE, GOLD)),
-            (false, false) => None,
+            (false, true) => Some((CALL_LATER, GOLD)),
+            (false, false) if self.hub.locked => None,
+            (false, false) => self.call_color().map(|c| (CALL_LATER, c)),
         };
         if let Some((text, colour)) = call {
             outlined(canvas, text, wall.call, colour, master::BLACK, 2, area);
@@ -862,11 +912,7 @@ impl Game {
         let wide = !layout.hangar.portrait;
         let (cols, row_h) = if wide { (2, 42) } else { (1, 37) };
         let col_w = content.w / cols;
-        let second = if wide {
-            Size::Scale(2)
-        } else {
-            Size::Small(Small::Status)
-        };
+        let second = Size::Scale(2);
         let goal = self.pinned_goal();
         for (i, medal) in MEDALS.iter().enumerate() {
             let i32_ = i as i32;
@@ -898,7 +944,7 @@ impl Game {
                 (_, _, true) => ("EARNED".to_string(), GREEN),
                 _ => (medal.hint.to_string(), DIM),
             };
-            label(canvas, &line, (cell.x + 22, cell.y + 19), colour, second);
+            label(canvas, &line, (cell.x + 22, cell.y + 18), colour, second);
             if pinned {
                 canvas.outline(cell, GOLD, 1);
                 Sprite::new(&GOAL_FLAG).draw(
@@ -1265,13 +1311,21 @@ impl Game {
         }
         let wide = !layout.hangar.portrait;
         let y = content.y + rows.len() as i32 * 52 + 4;
-        let size = if wide {
-            Size::Scale(2)
-        } else {
-            Size::Small(Small::KeyHelp)
-        };
         label(canvas, "KEYS", (content.x + 4, y), DIM, Small::Label);
-        let mut keys: Vec<&str> = KEY_HELP[..5].to_vec();
+        // Upright the bomb and pause line is split to fit at scale 2.
+        let mut keys: Vec<&str> = if wide {
+            KEY_HELP[..5].to_vec()
+        } else {
+            let [bomb, pause] = KEY_HELP_SPLIT;
+            vec![
+                KEY_HELP[0],
+                KEY_HELP[1],
+                bomb,
+                pause,
+                KEY_HELP[3],
+                KEY_HELP[4],
+            ]
+        };
         if self.fullscreen {
             keys.push(FULL_KEY_LINE);
         }
@@ -1283,10 +1337,10 @@ impl Game {
                     y + 12 + (k / 2) * 16,
                 )
             } else {
-                (content.x + 4, y + 14 + k * 12)
+                (content.x + 4, y + 14 + k * 18)
             };
             if at.1 + 14 <= content.y + content.h {
-                label(canvas, line, at, master::SILVER, size);
+                label(canvas, line, at, master::SILVER, 2);
             }
         }
     }
