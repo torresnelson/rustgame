@@ -144,12 +144,18 @@ pub const HOUND_HOMING: f32 = 0.06;
 /// 55 and 43). It also keeps the lone dart on a short-fuse carrier
 /// rather than on its launches.
 pub const HOUND_LONE_HOMING: f32 = 0.01;
-/// A HOUND dart seeks for this many steps (150 px at its 6 px a step),
-/// then flies straight: from the `QUICK_LINE` that reaches the
-/// gunships' row, from the floor only the ship's own zone (round nine:
-/// 30 left the hanging-back pilot 1.39 times the FAN's score, 20 took
-/// his wins out of the band).
+/// A HOUND dart fired with the ship at or above `QUICK_LINE` seeks for
+/// this many steps (150 px at its 6 px a step), then flies straight:
+/// from the line that reaches the gunships' row (round nine: 30 left
+/// the hanging-back pilot 1.39 times the FAN's score, 20 took his wins
+/// out of the band).
 pub const HOUND_SEEK_STEPS: u32 = 25;
+/// A HOUND dart fired with the ship's centre below `QUICK_LINE` seeks
+/// this many steps (132 px): from the floor it stops short of the
+/// ship's zone's top (round ten: 25 left the low pilot 1.23 times the
+/// FAN's median score, 22 gives 0.92; 20 took his wins to the band's
+/// edge, 0.75 of the FAN's).
+pub const HOUND_SEEK_LOW: u32 = 22;
 /// ... leave this far apart at the nose, at this sideways speed ...
 pub const HOUND_GAP: f32 = 10.0;
 pub const HOUND_SPREAD: f32 = 0.7;
@@ -1266,8 +1272,9 @@ pub struct Shot {
     /// The gun family that fired it (`None` for wing, drone and
     /// fragment shots).
     pub from: Option<Family>,
-    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when
-    /// fired; its shards keep what is left), 0 on every other shot.
+    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when fired
+    /// from the `QUICK_LINE` or above, `HOUND_SEEK_LOW` from below it;
+    /// its shards keep what is left), 0 on every other shot.
     pub seek: u32,
 }
 
@@ -3109,6 +3116,16 @@ impl Field {
         )
     }
 
+    /// The seek a HOUND dart fired now carries: `HOUND_SEEK_STEPS` with
+    /// the ship at or above `QUICK_LINE`, `HOUND_SEEK_LOW` below it.
+    fn hound_seek(&self) -> u32 {
+        if self.ship.y <= QUICK_LINE {
+            HOUND_SEEK_STEPS
+        } else {
+            HOUND_SEEK_LOW
+        }
+    }
+
     /// A volley when the gun is ready: the held family's shots at its
     /// level ([`Family::volley`], made by [`Family::gun`] from the items'
     /// [`Field::stats`]), then plain wing shots straight up, at most
@@ -3126,7 +3143,7 @@ impl Field {
             let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
             shot.from = Some(family);
             if family == Family::Hound {
-                shot.seek = HOUND_SEEK_STEPS;
+                shot.seek = self.hound_seek();
             }
             self.add_shot(shot);
         }

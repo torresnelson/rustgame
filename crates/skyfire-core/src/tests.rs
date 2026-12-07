@@ -6821,6 +6821,7 @@ mod bots;
 mod qa;
 mod round8;
 mod round9;
+mod round10;
 
 #[test]
 fn greedy_bot_survives_the_first_sectors() {
