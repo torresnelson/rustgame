@@ -1,6 +1,6 @@
 # Skyfire: UI audit (master 1fe7473, round nine)
 
-Status: audit and spec, no code changed. Author: `ui-expert`.
+Status: audit and spec; built (section 9). Author: `ui-expert`.
 Scope: every screen and flow of `games/skyfire` in both layouts, the
 HUD, banners, pods and shots as information, touch and keys.
 
@@ -459,3 +459,53 @@ Scratch, not committed (session scratchpad, folder `ui-audit/`):
   sideways.
 - `shots/`: all 246 screens of `shots.sh`; `ui/`: the scratch tests'
   frames; `ui.log`, `ui2.log`: the banner counts.
+
+## 9. As built
+
+Built by `ui-expert` on the decisions taken (1 A, 2 A, 3 A, 4 A), with
+3.3 and section 4 items 1, 2, 4, 5, 6 and 7, test first, one commit an
+item, in the game crate only (no core, shared crate or web change).
+
+| Item | Built | Test |
+|---|---|---|
+| 1 A banners | `Game::show` queues behind a live banner, never cuts it (no exception: the decision says never, so SHIP DOWN waits too); `draw_live_banner` draws plate and words on the field after the station, under everything that flies, steady through a shake | `a_live_banner_is_never_cut`, `a_banner_never_covers_a_bullet` |
+| 2 A pods | `POD_LETTERS` 5 x 7 (F, R, H, S, B) white in a black keyline at `LETTER_AT` (3, 3); S and B share the round `ITEM_POD`; RAY [NAVY, BLUE, SKY]; B and the bomb icons [UMBER, BRONZE, SAND]; a gun's name in text keeps its shots' mid colour (`palette::gun_text`: BLUE is 3.75:1 on black) | `pod_letters_are_five_by_seven`, `pod_bodies_stand_apart` |
+| 3.3 shots | HOUND dart keyed; RAY bolt with a black line down both sides of body and tail and under the tail (the bottom row touched the deck otherwise); FAN as before | `shots_stand_out_on_every_hull` |
+| 3 A newcomer | `HEAT_CHIP` at field y 216, not 256: 256 puts the chip on the waiting fighter (field y 272 to 288) and its moat over FULL. The logo and lines rise to fit (`LOGO_Y` 30, `TAGLINE_Y` 72, `CALL_Y` 90, `BEST_Y` 107, `MEDALS_Y` 121, `LEGEND_Y` 178 -> 134). `DRAG_HINT` `TOUCH AND DRAG` / `TO FLY` (two lines: one is 250 px, the field 240), white outlined, 44 px over the ship, under the play, `DRAG_HINT_STEPS` 90 after the first enemy, until a drag or a key, in both layouts | `a_tap_at_the_titles_centre_starts`, `a_still_newcomer_is_told_to_drag` |
+| 4 A score | Upright SCORE 120 px, no SECTOR box; the pause box says `SECTOR n` under PAUSED in both layouts (`PAUSE_LINES` 78 -> 88, `PAUSE_GAP` 34 -> 24: END RUN still starts below the field's middle, the CARGO list keeps its 12 px) | `the_upright_score_stays_big_to_nine_digits`, `the_pause_box_names_the_sector` |
+| 4.1 empty cells | `draw_cell`: DIM rim round DUSK for every empty cell listed | `every_empty_cell_reads_on_black` |
+| 4.2 SHIELD GONE | field y 161 -> 296 | `shield_gone_sits_below_the_flying_band` |
+| 4.4 LEAVE | With the ship above the beacon, LEAVE stands beside it (`LEAVE_BESIDE` 41, away from the ship), not clamped to y 300, which would lay the word on the beacon | `leave_stays_above_the_foot_line` |
+| 4.5 sideways title | Corner logo in play only; the title's BEST line only without a BEST box | `the_sideways_title_says_each_thing_once` |
+| 4.6 QUICK | `QUICK_STEPS` 30 through `Game::quick_echoes` (the core's pop keeps 18) | `quick_holds_for_half_a_second` |
+| 4.7 keys | `PRESS Q` small under END RUN in the desktop's chip (no room for a `Q: END RUN` line upright); `F: FULL SCREEN` under the sideways key help when full screen is offered | `the_q_and_f_keys_are_on_a_screen` |
+
+Not built: section 4 item 3 (the game over restart, a designer's call)
+and item 8 (no change by design); round nine 2.4's spent-dart look and
+flavour line (not in the decisions).
+
+Re-measured (before at 9a0fee1, after at this branch):
+
+| Measure | Before | After |
+|---|---|---|
+| Fight time with a banner up, new / veteran (40 seeds x 20 000 steps, the same hunter; route picked by key) | 17.8 / 16.8 % | 18.8 / 17.1 % (nothing cut short) |
+| Bullet pixels a banner covers, new / veteran | 606 433 px over 158.5 s / 631 855 px over 137.6 s | 0 / 0 |
+| Banners cut short, new / veteran | 159 / 102 | 0 / 0 |
+| Wait in the queue, new: median, p90, max | 1.25, 2.00, 8.53 s | 1.32, 3.40, 6.65 s |
+| Gun pod letter, CSS px at 390 x 844 / 844 x 390 / 844 x 340 | 7.6 / 5.8 / 5.1 | 10.7 / 8.1 / 7.1 |
+| S, B letters | white on SKY 2.09, on GOLD 1.73 | white in a black keyline (20.5:1); the keyline 9.79 on SKY, 3.63 on BRONZE |
+| R-S, F-B dE (normal / deut / prot / trit) | 0 / 0 / 0 / 0 each | 75.6 / 52.5 / 50.8 / 32.5; 58.1 / 53.5 / 56.2 / 34.3 |
+| Least pod pair, normal, deut, prot | 0 | 37.3 (S-H, protanopia) |
+| HOUND dart on gunmetal / bronze (weakest) | 1.26 / 1.38 | keyline 3.98 / 3.63 |
+| RAY bolt on gunmetal / bronze (weakest) | 1.06 / 2.69 | keyline 3.98 / 3.63 |
+| Empty cells on black | 1.09 to 1.15 | rim 4.93 (4.65 on space) |
+| Upright score, 6 to 9 digits | 10.7 CSS px | 21.3 CSS px |
+| First tap on the title's middle | flips NORMAL to CADET | starts the run |
+| `QUICK` shown | 0.3 s | 0.5 s |
+
+Costs seen: the B pod's bronze sits 19.4 dE from the pellet's salmon
+under protanopia (was 48.3); on the darkest deck tones (MIDNIGHT, WINE)
+the RAY and B bodies reach only 2.69 to 2.89:1, so there the white
+letter (15.8:1) carries the pod; a queued banner can now wait up to
+6.7 s (a medal behind SECTOR CLEAR behind SHIP DOWN). H2 and H3 are the
+checks for both.
