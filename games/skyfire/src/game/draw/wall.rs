@@ -1378,8 +1378,9 @@ impl Game {
                 Size::Scale(2)
             };
             centered(canvas, "NEW INSIDE", under, GOLD, size);
-            let (w, h) = tag_size(s);
-            new_tag(canvas, (hangar.x + hangar.w - w - 4, hangar.y - h + 3), s);
+            // Inside the plate's corner: above it sits PAUSE sideways.
+            let (w, _) = tag_size(s);
+            new_tag(canvas, (hangar.x + hangar.w - w - 4, hangar.y + 4), s);
         } else if !portrait {
             centered(canvas, "KEY H", under, DIM, Small::KeyHelp);
         }
