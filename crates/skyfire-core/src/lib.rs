@@ -141,6 +141,12 @@ pub const HOUND_HOMING: f32 = 0.06;
 /// 55 and 43). It also keeps the lone dart on a short-fuse carrier
 /// rather than on its launches.
 pub const HOUND_LONE_HOMING: f32 = 0.01;
+/// A HOUND dart seeks for this many steps (150 px at its 6 px a step),
+/// then flies straight: from the `QUICK_LINE` that reaches the
+/// gunships' row, from the floor only the ship's own zone (round nine:
+/// 30 left the hanging-back pilot 1.39 times the FAN's score, 20 took
+/// his wins out of the band).
+pub const HOUND_SEEK_STEPS: u32 = 25;
 /// ... leave this far apart at the nose, at this sideways speed ...
 pub const HOUND_GAP: f32 = 10.0;
 pub const HOUND_SPREAD: f32 = 0.7;
@@ -1246,6 +1252,9 @@ pub struct Shot {
     /// The gun family that fired it (`None` for wing, drone and
     /// fragment shots).
     pub from: Option<Family>,
+    /// Steps of a HOUND dart's seek left (`HOUND_SEEK_STEPS` when
+    /// fired; its shards keep what is left), 0 on every other shot.
+    pub seek: u32,
 }
 
 impl Shot {
@@ -1263,7 +1272,13 @@ impl Shot {
             mods: stats.mods,
             last_hit: None,
             from: None,
+            seek: 0,
         }
+    }
+
+    /// A HOUND dart still seeking (`seek > 0`); false for other shots.
+    pub fn seeking(&self) -> bool {
+        self.seek > 0
     }
 
     pub fn rect(&self) -> FRect {
@@ -3094,6 +3109,9 @@ impl Field {
         for &(dx, vx) in &volley {
             let mut shot = Shot::fired(&gun, (self.ship.x + dx, nose), vx);
             shot.from = Some(family);
+            if family == Family::Hound {
+                shot.seek = HOUND_SEEK_STEPS;
+            }
             self.add_shot(shot);
         }
         let wings = self
