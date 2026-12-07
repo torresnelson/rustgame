@@ -35,7 +35,8 @@
 //! [`DANGER_MAX`]) drives every live curve: each sector's base from its
 //! number, node, lap and heat, plus a ramp with combat time and the
 //! ship's gear past its free power ([`Field::gear_free`], more of it in
-//! lap 1's first two sectors) ([`Field::difficulty`]).
+//! lap 1's first two sectors), less a level through act two's first
+//! fight ([`ACT_TWO_EASE`]) ([`Field::difficulty`]).
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -230,6 +231,15 @@ pub const SURGE_STEPS: f32 = 3600.0;
 /// (respawn, blinking and 3 s to settle), never below the sector's base.
 pub const EASE_AMOUNT: f32 = 1.0;
 pub const EASE_STEPS: u32 = 360;
+/// Act two's first fight (lap 1 at full pace, the first fight sector
+/// at or past [`PLATE_FROM`]: sector 3, or sector 4 after a dock) counts
+/// this many levels less danger, never below the sector's base; its
+/// script, boss and route card read the base and are unchanged
+/// ([`Field::act_two_opening`]). Round ten: the meter stepped 2 -> 5
+/// where the grace, the rookie shields and the plates all end; 1 brings
+/// it to round seven's 2 -> 4 with lap 1 wins unchanged (2 levels, with
+/// 1 on the second fight, raised the safe bot's wins 47 -> 61).
+pub const ACT_TWO_EASE: f32 = 1.0;
 /// Gear draws danger: the ship's power ([`Field::power`]: gun level,
 /// passives held, one for an active) past the free power
 /// ([`Field::gear_free`]: `GEAR_FREE` at full pace) adds `GEAR_STEP`
@@ -1958,6 +1968,9 @@ pub struct Field {
     /// ([`CADET_LULL_DRAIN`]); 0 out of a hold.
     lull: u32,
     pub sector_bombs: u32,
+    /// Fight sectors started in lap 1 at or past [`PLATE_FROM`]: the
+    /// first is act two's opening ([`Field::act_two_opening`]).
+    act_two_fights: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
     /// The boss fell in this step (whatever event the step reports).
@@ -2064,6 +2077,7 @@ impl Field {
             ships_lost: 0,
             lull: 0,
             sector_bombs: 0,
+            act_two_fights: 0,
             tally: None,
             cleared: false,
             queued: Event::Nothing,
@@ -2250,10 +2264,21 @@ impl Field {
         (GEAR_STEP * over as f32).min(most)
     }
 
+    /// Whether this sector is act two's opening: lap 1 at full pace, the
+    /// first fight sector at or past [`PLATE_FROM`]. Its live danger
+    /// counts [`ACT_TWO_EASE`] levels less.
+    pub fn act_two_opening(&self) -> bool {
+        self.pace == Pace::Full && self.lap == 1 && self.act_two_fights == 1 && self.node.fights()
+    }
+
     /// The danger before rounding: the base, the ramp of combat time and
-    /// the ship's gear, less the easing after a lost ship.
+    /// the ship's gear, less the easing after a lost ship and at act
+    /// two's opening ([`Field::act_two_opening`]).
     pub fn danger_raw(&self) -> f32 {
-        let ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
+        let mut ease = if self.ease > 0 { EASE_AMOUNT } else { 0.0 };
+        if self.act_two_opening() {
+            ease += ACT_TWO_EASE;
+        }
         self.base() as f32 + ramp(self.combat, self.sector_combat) + self.gear() - ease
     }
 
@@ -2839,6 +2864,9 @@ impl Field {
         }
         if self.is_final() {
             self.node = Node::Final;
+        }
+        if self.lap == 1 && stage >= PLATE_FROM && self.node.fights() {
+            self.act_two_fights += 1;
         }
         self.script = self.plan_script();
         self.sector_combat = 0;

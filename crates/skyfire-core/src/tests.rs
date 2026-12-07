@@ -5272,6 +5272,8 @@ fn power_counts_spread_items_and_the_active_not_curses() {
 #[test]
 fn gear_raises_the_live_danger_not_the_base() {
     let mut field = held_in_waves();
+    // Sector 3 first: act two's opening fight (round ten) is behind.
+    field.start_stage(3);
     field.start_stage(4);
     field.script.clear();
     let (base, d) = (field.base(), field.difficulty());
@@ -5620,6 +5622,8 @@ fn every_lap_one_sector_with_spite_can_be_dodged() {
                 ..Setup::default()
             },
         );
+        // Sector 3 first: act two's opening fight (round ten) is behind.
+        field.start_stage(3);
         field.start_stage(RUN_STAGES);
         field.sector_combat = SURGE_STEPS as u32;
         assert_eq!(field.difficulty(), DANGER_MAX);

@@ -91,6 +91,133 @@ fn a_hound_kill_at_the_quick_line_is_quick() {
     assert!(!kill(&dart, QUICK_LINE, |e| e.minion = true).0);
 }
 
+/// A lap 1 field at `pace` taken through `nodes` from sector 2 on
+/// (sector 1 is a patrol), standing at the start of the last, its ship
+/// at gun level 1 with two items (power 3) and a minute of combat
+/// flown.
+fn through(pace: Pace, nodes: &[Node]) -> Field {
+    let mut field = Field::new(4);
+    field.set_pace(pace);
+    field.ship.level = MAX_LEVEL;
+    field.take_item(Item::FusionCell);
+    field.take_item(Item::CoolantLoop);
+    field.combat = 3_600;
+    for (i, &node) in nodes.iter().enumerate() {
+        field.next_node = Some(node);
+        field.start_stage(i as u32 + 2);
+    }
+    field
+}
+
+/// The danger before rounding with no act two ease: the base, the ramp
+/// and the gear (no ship lost).
+fn plain(field: &Field) -> f32 {
+    field.base() as f32 + ramp(field.combat, field.sector_combat) + field.gear()
+}
+
+/// Whether `field` is eased, checked against its danger: eased by
+/// exactly `ACT_TWO_EASE` levels, or not at all.
+fn eased(field: &Field) -> bool {
+    let opening = field.act_two_opening();
+    let ease = if opening { ACT_TWO_EASE } else { 0.0 };
+    assert!((field.danger_raw() - (plain(field) - ease)).abs() < 1e-4);
+    opening
+}
+
+#[test]
+fn act_two_opens_a_level_low_in_sector_3() {
+    let field = through(Pace::Full, &[Node::Normal]);
+    assert!(!eased(&field), "sector 2 is act one");
+    let field = through(Pace::Full, &[Node::Normal, Node::Normal]);
+    assert!(eased(&field));
+    let whole = plain(&field).floor() as u32;
+    assert!(whole > field.base(), "the test needs room over the base");
+    assert_eq!(field.difficulty(), whole - 1);
+    assert_eq!(field.danger_peak(), whole - 1, "the meter opens eased");
+    // A hard fight or a nest opens act two as well.
+    for node in [Node::Hard, Node::Nest] {
+        assert!(eased(&through(Pace::Full, &[Node::Normal, node])));
+    }
+}
+
+#[test]
+fn act_two_opens_a_level_low_in_sector_4_after_a_dock() {
+    for dock in [Node::Treasure, Node::Shop, Node::Derelict, Node::Repair] {
+        let field = through(Pace::Full, &[Node::Normal, dock]);
+        assert!(!eased(&field), "{dock:?}");
+        let field = through(Pace::Full, &[Node::Normal, dock, Node::Normal]);
+        assert!(eased(&field), "after {dock:?}");
+    }
+}
+
+#[test]
+fn the_second_fight_of_act_two_has_no_ease() {
+    let nodes = [Node::Normal, Node::Normal, Node::Hard];
+    assert!(!eased(&through(Pace::Full, &nodes)));
+    let nodes = [Node::Normal, Node::Treasure, Node::Normal, Node::Shop];
+    assert!(!eased(&through(Pace::Full, &nodes)));
+    let nodes = [Node::Normal, Node::Treasure, Node::Normal, Node::Shop, Node::Hard];
+    assert!(!eased(&through(Pace::Full, &nodes)));
+}
+
+#[test]
+fn cadet_and_lap_2_have_no_act_two_ease() {
+    let field = through(Pace::Cadet, &[Node::Normal, Node::Normal]);
+    assert!(!eased(&field));
+    let field = through(Pace::Cadet, &[Node::Normal, Node::Treasure, Node::Normal]);
+    assert!(!eased(&field));
+    // Lap 2's sectors 3 and 4, after a lap 1 that docked in sector 3
+    // and never fought in act two.
+    let mut field = through(Pace::Full, &[Node::Normal, Node::Treasure]);
+    field.lap = 2;
+    for (stage, node) in [(1, Node::Normal), (2, Node::Normal), (3, Node::Normal)] {
+        field.next_node = Some(node);
+        field.start_stage(stage);
+        assert!(!eased(&field), "lap 2 sector {stage}");
+    }
+    field.next_node = Some(Node::Normal);
+    field.start_stage(4);
+    assert!(!eased(&field), "lap 2 sector 4");
+}
+
+#[test]
+fn the_eased_danger_never_drops_under_the_base() {
+    let mut field = through(Pace::Full, &[Node::Normal, Node::Normal]);
+    // No gear, no ramp and a lost ship's easing on top.
+    field.items.clear();
+    field.ship.level = 0;
+    field.combat = 0;
+    field.ease = EASE_STEPS;
+    assert!(field.act_two_opening());
+    assert!(field.danger_raw() < field.base() as f32 - ACT_TWO_EASE);
+    assert_eq!(field.difficulty(), field.base());
+    assert_eq!(field.danger_fraction(), 0.0);
+}
+
+#[test]
+fn act_two_ease_leaves_the_script_and_the_card_alone() {
+    for nodes in [
+        &[Node::Normal, Node::Normal][..],
+        &[Node::Normal, Node::Treasure, Node::Hard][..],
+    ] {
+        let field = through(Pace::Full, nodes);
+        assert!(field.act_two_opening());
+        // The same sector with the opening fight already behind.
+        let mut later = field.clone();
+        later.act_two_fights = 2;
+        assert!(!later.act_two_opening());
+        assert_eq!(field.plan_script(), later.plan_script());
+        assert_eq!(field.script, later.script);
+        assert_eq!(field.base(), later.base());
+        for stage in 3..=5 {
+            for node in [Node::Normal, Node::Hard, Node::Nest] {
+                let card = field.shown_base_for(stage, node);
+                assert_eq!(card, later.shown_base_for(stage, node));
+            }
+        }
+    }
+}
+
 #[test]
 fn a_hound_kill_below_the_line_is_not_quick() {
     let plain = (false, Kind::Gunship.points());
