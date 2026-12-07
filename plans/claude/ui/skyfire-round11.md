@@ -1,6 +1,6 @@
 # Skyfire: round eleven interface (spec)
 
-Status: spec, not built. Author: `ui-expert`. Base: `65094b0` (master
+Status: built (section 8, As built). Author: `ui-expert`. Base: `65094b0` (master
 `7c5ca2f` plus the round ten critique, PR #119). Input:
 `plans/claude/reviews/skyfire-critique-round10.md`, problems 2 to 5 and
 its smaller notes. Problem 1 (the newcomer's wall at sector 4) is
@@ -466,3 +466,108 @@ and `screenshots` gain `hangar-shut-tapped` and `plate-lap2-sector1`.
 | `d1-tapmaps-now-vs-B@2x.png` | tap map upright, today and D1 B: sky launch, orange nudge, lime bay, pink chip, white buttons |
 | `d2a-lap2-title-portrait@2x.png`, `d2a-lap2-title-landscape@2x.png` | D2 A: lap 2's first title with its twist |
 | `d3a-shut-tapped-portrait@2x.png`, `d3a-shut-tapped-landscape@2x.png` | D3 A: a tap on shut DAILY (the prototype still turns LAUNCH gold; D1 A drops that) |
+
+## 8. As built
+
+The user took D1 A, D2 A, D3 A and D4 B. Everything is in the game
+crate (`games/skyfire/src`, plus the README); there is no core, shared
+crate or `web/` change. Each item below was built tests first, as its
+own commit, in this order:
+
+| Commit | Item | What |
+|---|---|---|
+| `3900415` | F1 | upright LAUNCH 40, 402, 176, **36**; call (128, **452**); `draw::log` notes frames and focus rings; `no_frame_crosses_text` on every text screen (which now include the first launch); `the_call_clears_launch_and_its_ring` |
+| `b2ffd19` | F3 | a locked heat: LAUNCH edge GREY (5.0:1), word DIM (4.9:1), flame out, no call; `a_locked_heat_draws_launch_shut` |
+| `1b25c0a` | F4 | upright lit bays show their value alone at scale 2 (`4`, `ON`, a DAILY best, `NONE`, `123K` past `DAILY_DIGITS_MAX`); MEDALS second lines and SETUP keys at scale 2 (`KEY_HELP_SPLIT`); `upright_bay_values_and_panel_lines_are_scale_two` |
+| `32ba975` | F2 | `Banners::next`: in `Leg::Clear` or `Leg::Victory`, news or a record that cannot be read before the jump waits; `news_waits_for_the_jump`, `news_that_fits_before_the_jump_still_shows`; two lap 2 tests changed on purpose (the lap's title now shows at once, the victory's records after it) |
+| `0615b56` | F5 | `a_sector_title_never_waits_behind_late_news` (seed 18's sequence as plain values) |
+| `707ef1e` | D1 A | `TAP LAUNCH OR SPACE` (`CALL_LATER`) under LAUNCH on every later visit, blinking white, gold after a stray tap; a tap during a light-up only skips it; a shut bay's tap rattles it without lighting LAUNCH; `the_later_wall_says_how_to_launch`, `a_tap_in_a_light_up_only_skips`, `a_shut_bay_tap_rattles_and_leaves_launch_alone`; two hub tests changed on purpose |
+| `a11ef89` | D2 A | `WAVE_TWISTS` on a lap's first title, `BOSS_TWISTS` on its first WARNING (steady under the blinking word), `SHIELD_NEWS` with its first free shield; `qa_lap_twists` probe; four tests; shots `plate-lap2-sector1`, `plate-warning-mk2` |
+| `27c92d8` | D3 A | `Game::caption`, `CAPTION_STEPS` (120): `TO OPEN <BAY>:` and the condition in the goal's two lines at scale 2; `a_shut_bay_tap_says_how_it_opens`; shot and text screen `hangar-shut-tapped` |
+| `0be49e6` | D4 B | `Game::launched`, `draw_launch_rail`: the rail falls under the ship for `RAIL_STEPS` (18), age squared over `RAIL_FALL` (12) px; `the_rail_falls_away_as_a_run_starts`; shots `launch-rail-{00,06,12}` |
+| `bbfc7f7` | F6 | `Game::plan` keeps a lap news row for `SHIELDS SCARCE` only; `every_message_has_a_rank` checks that the twists have no row, fit the field and are each told somewhere |
+
+The README commit and this section come after these.
+
+### 8.1 D2: which twist reaches the pilot first (measured)
+
+`game-designer` was not on call, so I measured this myself.
+`qa_lap_twists` (ignored, release, seeds 1 to 30) flies the banner
+probe's pilot (the ace with its lapse, never hurt) from each lap's
+start to its end. It records how many steps pass before each twist
+first touches play:
+
+| Lap | First revenge bullet | First elite on screen | First WARNING | First free shield (the ration starts to count) |
+|---|---|---|---|---|
+| 2 | 2.9 s (1.4 to 12.4) | 7.2 s | 40.8 s (40.0 to 49.7) | 138 s (24 of 30 runs) |
+| 3 | 2.7 s | **3.0 s** (1.2 to 9.2) | 40.9 s | 177 s (23 of 30) |
+| 4 | 2.8 s | 3.2 s | **42.0 s** | 209 s |
+| 5 | 3.6 s | 3.3 s | **41.4 s** | 94 s (the ration of 1 is gone at once) |
+
+(Medians, with the range where it matters; bold marks the twist that
+lap is told.)
+
+What this means for each lap:
+- **Lap 2:** revenge fire bites first, in the first waves, so it goes
+  on the title. MK II bosses wait 40 s for the boss, so they go on the
+  WARNING.
+- **Lap 3:** the elite tide is the first new thing (3.0 s), so it goes
+  on the title.
+- **Laps 4 and 5:** the short fuse only matters at the boss, so it goes
+  on the WARNING.
+
+One change from section 4: the spec said `SHIELDS SCARCE` would show at
+the lap's first dock or salvage. The rule rations *free* shields (drops
+and the deflector rim), so the moment it bites is the lap's first free
+shield. It now shows then.
+
+### 8.2 Measured after the build
+
+- `qa_banner_timing` (release, 30 seeds) passes at `SKYFIRE_BANNER_SLOW`
+  0 and 120. On master it failed at 0.
+- Sector titles over the 30 seeds (fast pilot, 358 shown): median
+  wait 0, longest 91 -> 0 steps. `LAP 2 SECTOR 1`: median 8 -> 0 steps.
+  `WARNING`: longest wait 3 steps.
+- `REVENGE FIRE`'s words are up as lap 2's title opens (8 steps,
+  0.13 s), where they used to come a median 4.27 s in. The first
+  revenge bullet comes a median 2.9 s in for this pilot (1.85 s for
+  the core pilot of section 1.3).
+- Fight time with a banner up: 13.4 -> 12.9 %. The lap's news no
+  longer takes plates of its own.
+- Text heights upright at 390 x 844:
+  - bay values, MEDALS second lines, SETUP keys and the shut-bay
+    caption: 21.3 CSS px (were 10.7);
+  - the shutter's own two lines: still 10.7 (D3 A).
+- No frame or ring crosses any text on any screen in either layout
+  (`no_frame_crosses_text`).
+
+### 8.3 Screenshots
+
+`screenshots` (both layouts) gains:
+- `hangar-shut-tapped`;
+- `launch-rail-00`, `launch-rail-06`, `launch-rail-12`;
+- `plate-lap2-sector1`, `plate-warning-mk2`.
+
+Built renders, upright, in `plans/claude/ui/skyfire-round11/`:
+
+| File | Shows |
+|---|---|
+| `built-wall.png` | a later visit, a shut bay tapped, a locked heat |
+| `built-rail.png` | the rail at steps 0, 6, 12 |
+| `built-lap2.png` | lap 2's title and its first WARNING |
+
+They match the mock-ups of section 7. The one difference is that a
+shut bay's tap no longer turns LAUNCH gold (D1 A).
+
+### 8.4 Still open
+
+- The human checks of section 6.
+- `game-tester`'s pass over the later wall's taps, a light-up skip and
+  a locked heat in a phone-size browser.
+- `game-critic`'s look at the return visit and lap 2's start.
+
+### 8.5 Checks
+
+`checks.sh` (full, after the last commit): all 6 steps passed (fmt,
+clippy, test, docs, clippy-wasm32, build-wasm32), 2386 tests passed,
+0 failed.
