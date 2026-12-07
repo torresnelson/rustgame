@@ -307,6 +307,25 @@ pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
     }
 }
 
+/// A banner's plate (`banner::plate`) framed to stand off any deck
+/// (round ten, section 5.2): a 1 px black keyline above it, its light
+/// top line 2 px, and a 2 px light line above its 2 px black foot.
+pub(crate) fn framed_plate(
+    canvas: &mut Canvas,
+    band: Rect,
+    colors: Palette,
+    stripes: Option<(Rgb, i32)>,
+    area: Rect,
+) {
+    banner::plate(canvas, band, colors, stripes, area);
+    let row = |y: i32| Rect::new(band.x, y, band.w, 1);
+    fill(canvas, row(band.y - 1), area, master::BLACK);
+    fill(canvas, row(band.y + 1), area, colors[2]);
+    fill(canvas, row(band.y + 2), area, colors[1]);
+    let foot = Rect::new(band.x, band.y + band.h - 4, band.w, 2);
+    fill(canvas, foot, area, colors[2]);
+}
+
 /// The item (or service) a banner names, if any.
 fn banner_item(text: &str) -> Option<Item> {
     Item::ALL
@@ -2357,12 +2376,12 @@ impl Game {
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
             let stripes = Some((master::BLACK, self.steps as i32 / 2));
-            let colors = [master::MAROON, hull[1], master::RED];
-            banner::plate(canvas, band, colors, stripes, area);
+            let colors = palette::warning_plate(self.field.theme());
+            framed_plate(canvas, band, colors, stripes, area);
         } else if item.is_some() {
-            banner::plate(canvas, band, palette::ITEM_BANNER, None, area);
+            framed_plate(canvas, band, palette::ITEM_BANNER, None, area);
         } else {
-            banner::plate(canvas, band, hull, None, area);
+            framed_plate(canvas, band, hull, None, area);
         }
         if !open || (warning && (self.steps / 10) % 2 == 1) {
             return;
