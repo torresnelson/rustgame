@@ -170,3 +170,94 @@ fn upright_bay_values_and_panel_lines_are_scale_two() {
         assert_eq!(size_of(&setup, line).0, two, "{line}");
     }
 }
+
+// D1 A: the later wall says how to launch; a tap in a light-up only
+// skips it; a shut bay's tap leaves LAUNCH alone.
+
+/// The call line on `game`, with its colour, if drawn.
+fn call(game: &Game, layout: &Layout) -> Option<(String, Rgb)> {
+    logged(game, layout)
+        .said
+        .into_iter()
+        .find(|s| s.text.starts_with("TAP "))
+        .map(|s| (s.text, s.color))
+}
+
+#[test]
+fn the_later_wall_says_how_to_launch() {
+    use sandbox_ui::pixel::palette as master;
+    let later = "TAP LAUNCH OR SPACE".to_string();
+    for layout in [landscape(), portrait()] {
+        // Always there from the second visit, blinking white.
+        let mut wall = early();
+        let mut seen = Vec::new();
+        for _ in 0..90 {
+            seen.push(call(&wall, &layout));
+            wall.step(NOTHING);
+        }
+        let on = seen.iter().filter(|c| c.is_some()).count();
+        assert_eq!(on, 60, "on two thirds of the time");
+        assert!(
+            seen.iter()
+                .flatten()
+                .all(|c| *c == (later.clone(), master::WHITE))
+        );
+        // Gold after a stray tap.
+        let mut nudged = early();
+        press(&mut nudged, &layout, FINGER, center(layout.hangar.door));
+        assert_eq!(call(&nudged, &layout), Some((later.clone(), GOLD)));
+        // The first launch keeps its own call.
+        let first = Game::new(false, 1, 0);
+        assert_eq!(call(&first, &layout).unwrap().0, "TAP OR PRESS SPACE");
+    }
+}
+
+#[test]
+fn a_tap_in_a_light_up_only_skips() {
+    use super::hub::three_new;
+    for layout in [landscape(), portrait()] {
+        let wall = &layout.hangar;
+        for pos in [center(wall.band), center(wall.bays[0]), center(wall.door)] {
+            let mut game = three_new();
+            for _ in 0..LIGHT_DELAY + 5 {
+                game.step(NOTHING);
+            }
+            assert!(game.lighting().is_some());
+            game.take_sounds();
+            press(&mut game, &layout, FINGER, pos);
+            game.handle(Event::Release { id: FINGER }, &layout);
+            assert!(game.lighting().is_none(), "skipped");
+            assert_eq!(game.phase, Phase::Ready, "{pos:?}: no launch");
+            assert!(game.hub.open.is_none(), "{pos:?}: no panel");
+            assert!(!game.nudged(), "{pos:?}: no nudge");
+        }
+        // The next tap acts.
+        let mut game = three_new();
+        game.step(NOTHING);
+        press(&mut game, &layout, FINGER, center(wall.band));
+        game.handle(Event::Release { id: FINGER }, &layout);
+        press(&mut game, &layout, FINGER, center(wall.band));
+        assert_eq!(game.phase, Phase::Playing);
+        // A key still skips and acts at once.
+        let mut game = three_new();
+        game.step(NOTHING);
+        key(&mut game, Key::Fire);
+        assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+#[test]
+fn a_shut_bay_tap_rattles_and_leaves_launch_alone() {
+    use crate::game::hangar::Station;
+    for layout in [landscape(), portrait()] {
+        let mut game = early();
+        game.take_sounds();
+        let daily = layout.hangar.bays[Station::Daily.index()];
+        press(&mut game, &layout, FINGER, center(daily));
+        assert_eq!(game.hub.rattle.map(|r| r.0), Some(Station::Daily.index()));
+        assert_eq!(game.take_sounds(), ["nudge"]);
+        assert!(!game.nudged(), "LAUNCH stays white");
+        let (_, colour) = call(&game, &layout).expect("the call");
+        assert_ne!(colour, GOLD);
+    }
+}

@@ -343,8 +343,13 @@ impl Game {
     /// common keys (sound, music, full screen, quit) act as anywhere.
     pub(super) fn hangar_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
         if matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some() {
-            // Any key or tap skips to the end, then acts as usual.
+            // Any key or tap skips to the end. A key then acts as usual;
+            // a tap only skips, so a "tap anywhere" learnt on the first
+            // launch never opens a bay still lighting (round eleven, D1).
             self.hub.skipped = true;
+            if matches!(event, Event::Press { .. }) && self.hub.open.is_none() {
+                return Some(self.outcome());
+            }
         }
         match event {
             Event::Key(key) if self.hub.open.is_some() => self.panel_key(key, layout),
@@ -451,8 +456,11 @@ impl Game {
     fn open_bay(&mut self, index: usize) {
         let station = Station::ALL[index];
         if matches!(hangar::bay(&self.progress, station), Light::Shut { .. }) {
+            // The bay answers (it rattles, its condition turns gold);
+            // LAUNCH is not lit, the answer is on the bay.
             self.hub.rattle = Some((index, self.steps));
-            return self.nudge_launch();
+            self.sounds.push("nudge");
+            return;
         }
         let fresh = hangar::parts(station)
             .iter()

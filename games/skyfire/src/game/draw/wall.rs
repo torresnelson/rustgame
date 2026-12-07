@@ -36,7 +36,7 @@ pub const SIGN_H: i32 = 20;
 pub const TAGLINE: &str = "DEEP SPACE STRIKE";
 /// The call under the rail: on a first launch, and after a stray tap.
 pub const CALL_FIRST: &str = "TAP OR PRESS SPACE";
-pub const CALL_NUDGE: &str = "TAP LAUNCH TO FLY";
+pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 /// Upright, a DAILY best past this many points shows in thousands
 /// (`123K`), so it fits a bay at scale 2.
 pub const DAILY_DIGITS_MAX: u32 = 99_999;
@@ -517,7 +517,10 @@ impl Game {
         i: usize,
     ) {
         let s = wall.small;
-        let tapped = self.nudged() && self.hub.rattle.is_some_and(|(bay, _)| bay == i);
+        let tapped = self
+            .hub
+            .rattle
+            .is_some_and(|(bay, at)| bay == i && self.steps < at + MOAT_NUDGE_STEPS);
         let ink = if tapped { GOLD } else { master::SILVER };
         let size = if s == 1 {
             Size::Small(Small::Status)
@@ -790,11 +793,15 @@ impl Game {
         if self.hub.focus == Focus::Launch {
             focus_ring(canvas, plate_rect);
         }
+        // The call to start: on the first launch its own; later always
+        // there (round eleven, D1), blinking white, gold after a stray
+        // tap; none on a heat not yet open.
         let call = match (self.first_launch(), nudged) {
             (true, false) => self.call_color().map(|c| (CALL_FIRST, c)),
             (true, true) => Some((CALL_FIRST, GOLD)),
-            (false, true) => Some((CALL_NUDGE, GOLD)),
-            (false, false) => None,
+            (false, true) => Some((CALL_LATER, GOLD)),
+            (false, false) if self.hub.locked => None,
+            (false, false) => self.call_color().map(|c| (CALL_LATER, c)),
         };
         if let Some((text, colour)) = call {
             outlined(canvas, text, wall.call, colour, master::BLACK, 2, area);

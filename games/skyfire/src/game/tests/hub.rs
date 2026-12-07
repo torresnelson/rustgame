@@ -491,12 +491,13 @@ fn later_only_the_rail_or_a_key_starts() {
                 assert_eq!(did, Did::Start, "{pos:?}");
             }
         }
-        // A shut bay (DAILY, 3 of 4) nudges and rattles; never starts.
+        // A shut bay (DAILY, 3 of 4) rattles; never starts (round
+        // eleven: LAUNCH is no longer lit by it).
         let daily = wall.bays[Station::Daily.index()];
         let mut game = early();
         press(&mut game, &layout, FINGER, center(daily));
         assert_eq!(game.phase, Phase::Ready);
-        assert!(game.hub.open.is_none() && game.nudged());
+        assert!(game.hub.open.is_none() && !game.nudged());
         assert_eq!(game.hub.rattle.map(|r| r.0), Some(Station::Daily.index()));
         // One key still starts from the hangar's default focus.
         for start in [Key::Fire, Key::Start, Key::Pause] {
@@ -676,9 +677,12 @@ fn the_light_up_plays_once_in_order_and_is_skippable() {
     key(&mut game, Key::Left);
     assert!(game.lighting().is_none(), "skipped");
     assert_eq!(game.mode_label(), "< CADET >", "and the key acted");
-    // A tap too: on the rail it launches in the same step.
+    // A tap only skips (round eleven, D1 A): the next one launches.
     let mut game = three_new();
     game.step(NOTHING);
+    press(&mut game, &layout, FINGER, center(layout.hangar.launch));
+    assert!(game.lighting().is_none());
+    assert_eq!(game.phase, Phase::Ready);
     press(&mut game, &layout, FINGER, center(layout.hangar.launch));
     assert_eq!(game.phase, Phase::Playing);
     // Once ever: entering again lights nothing, the tags stay.
