@@ -242,8 +242,6 @@ const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
 ];
 /// The fighter's shadow falls this far right and down.
 const SHADOW: (i32, i32) = (6, 9);
-/// A banner's band grows to the field's width over this many steps.
-const BANNER_GROW: u64 = 8;
 /// Item icons are laid out this far apart in the CARGO box, the build
 /// list and the row at the foot of an upright field.
 pub(super) const ICON_PITCH: i32 = 16;
@@ -291,6 +289,18 @@ pub(crate) fn item_strip_y(area: Rect) -> i32 {
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
+/// A banner's title line is centred this far down its band, its second
+/// line this far.
+const TITLE_LINE: i32 = 13;
+const SECOND_LINE: i32 = 32;
+
+/// The item (or service) a banner names, if any.
+fn banner_item(text: &str) -> Option<Item> {
+    Item::ALL
+        .into_iter()
+        .chain(Item::SERVICES)
+        .find(|i| i.info().name == text)
+}
 /// `SHIELD GONE` is centred this far down the field: just above its
 /// foot's icon row, out of the band the ship flies in (bar its lowest
 /// 24 px) and away from the gold pods and enemies there.
@@ -1879,17 +1889,14 @@ impl Game {
         if self.phase != Phase::Playing {
             return;
         }
-        let banner = self
-            .banner
-            .as_ref()
-            .filter(|(_, until)| self.steps < *until);
-        if let Some((text, until)) = banner {
-            let age = self.steps + BANNER_STEPS - until;
+        if let Some(live) = self.banners.shown(self.steps) {
             let y = match self.field.leg {
                 Leg::Route(_) => ROUTE_BANNER_Y,
                 _ => BANNER_Y,
             };
-            self.draw_banner(canvas, area, (text, area.y + y), age);
+            let text = (live.message.text.as_str(), area.y + y);
+            let more = live.more.as_deref();
+            self.draw_banner(canvas, area, text, more, live.age(self.steps));
         }
     }
 
@@ -2303,15 +2310,19 @@ impl Game {
     /// colours (with its station's name, or what the sector holds, under
     /// SECTOR n), or hazard stripes for WARNING. The band opens out from
     /// the middle.
-    fn draw_banner(&self, canvas: &mut Canvas, area: Rect, (text, y): (&str, i32), age: u64) {
+    fn draw_banner(
+        &self,
+        canvas: &mut Canvas,
+        area: Rect,
+        (text, y): (&str, i32),
+        more: Option<&str>,
+        age: u64,
+    ) {
         let warning = text == "WARNING";
-        let sector = text == self.sector_name();
-        let item = Item::ALL
-            .into_iter()
-            .chain(Item::SERVICES)
-            .find(|i| i.info().name == text);
-        let height = if sector || item.is_some() { 44 } else { 26 };
-        let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
+        let item = banner_item(text);
+        let second = self.second_line(text, more);
+        let height = if second.is_some() { 44 } else { 26 };
+        let (band, open) = banner::opening(area, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
@@ -2328,18 +2339,23 @@ impl Game {
             return;
         }
         let color = if warning { master::WHITE } else { master::GOLD };
-        title(canvas, text, (middle, band.y + 13), color, 2);
-        if sector {
-            let name = match self.field.node {
+        title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+        if let Some(second) = second {
+            centered(canvas, second, (middle, band.y + SECOND_LINE), WHITE, 2);
+        }
+    }
+
+    /// A banner's second line: under SECTOR n its station's name (or
+    /// what the sector holds), under an item what it does, under merged
+    /// records `more`.
+    pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
+        if text == self.sector_name() {
+            return Some(match self.field.node {
                 Node::Normal => self.field.theme().name(),
                 node => node.name(),
-            };
-            centered(canvas, name, (middle, band.y + 32), WHITE, 2);
+            });
         }
-        if let Some(item) = item {
-            let flavour = item.info().flavour;
-            centered(canvas, flavour, (middle, band.y + 32), WHITE, 2);
-        }
+        banner_item(text).map(|item| item.info().flavour).or(more)
     }
 
     /// The exit beacon of a dock or a salvage, blinking, with LEAVE on

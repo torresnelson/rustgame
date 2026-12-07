@@ -10,7 +10,7 @@ use skyfire_core::{BOSS_Y, CHAIN_DROP_GAUGE, CHAIN_STEPS, QUICK_LINE, Shot, Stat
 /// substep, while a still bullet sits on the ship (hit on the first).
 fn boss_falls_as_the_ship_is_lost() -> Game {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.stage = 3;
     game.field.start_boss();
     let boss = game.field.boss.as_mut().unwrap();
@@ -52,14 +52,8 @@ fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     assert_eq!(game.splits.len(), 3, "no split for sector 3");
     assert!(game.wreck.is_some(), "no wreck");
     // SECTOR CLEAR follows SHIP DOWN.
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("SHIP DOWN")
-    );
-    assert_eq!(
-        game.next_banners.first().map(String::as_str),
-        Some("SECTOR CLEAR")
-    );
+    assert_eq!(game.banner(), Some("SHIP DOWN"));
+    assert_eq!(game.waiting().first().copied(), Some("SECTOR CLEAR"));
 }
 
 #[test]
@@ -499,8 +493,8 @@ fn qa_screenshots() {
         medal.field.chain.links = 24;
         medal.field.chain.gauge = 80;
         medal.field.enemies.clear();
-        medal.next_banners.push("MEDAL: CLEAN SECTOR".to_string());
-        medal.banner = None;
+        medal.banners.live = None;
+        medal.show("MEDAL: CLEAN SECTOR");
         for _ in 0..12 {
             medal.step(NOTHING);
         }
@@ -1398,7 +1392,7 @@ fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
         for kind in skyfire_core::BossKind::ALL {
             for lap in [1, 2] {
                 let mut game = playing();
-                game.banner = None;
+                game.banners.live = None;
                 game.field.lap = lap;
                 game.field.stage = 3;
                 game.field.start_boss();
@@ -1542,7 +1536,7 @@ fn the_boss_bar_never_draws_past_the_field() {
     for layout in [landscape(), portrait()] {
         let draw = |hp: Option<u32>| {
             let mut game = playing();
-            game.banner = None;
+            game.banners.live = None;
             game.field.lap = 2;
             game.field.stage = 6;
             game.field.script.clear();

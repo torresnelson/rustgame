@@ -24,20 +24,19 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Leg, Node,
-    PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally, Theme,
-    WIDTH as FIELD_W,
+    BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Item, Leg,
+    Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally,
+    Theme, WIDTH as FIELD_W,
 };
 use touch::{Button, button_at};
 
-// Wired into the game in the next commit.
-#[allow(dead_code)]
 mod banners;
 mod cues;
 mod draw;
 mod medals;
 mod progress;
 
+use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
     ARC_STEPS, FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP,
@@ -172,8 +171,9 @@ pub const END_RUN_STEPS: u64 = 120;
 /// `countdown` blip each second, the time on the pods' hint, the pods
 /// blinking.
 pub const COUNTDOWN_STEPS: u32 = 180;
-/// Banners ("SECTOR 2", "WARNING") show this many steps.
-pub const BANNER_STEPS: u64 = 120;
+// Banners ("SECTOR 2", "WARNING") show this many steps.
+#[cfg(test)]
+pub use banners::BANNER_STEPS;
 /// The game over screen ignores taps this many steps: half a second (a
 /// held key or finger never restarts, a new press is needed).
 pub const RESTART_STEPS: u64 = 30;
@@ -294,18 +294,56 @@ pub fn lap_banners(lap: u32) -> &'static [&'static str] {
     // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2, `TIDE_LAP` and
     // `SHIELD_LAP` lap 3).
     const LAPS: [u32; 4] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP, SHIELD_LAP];
-    const NEWS: [&str; 4] = [
-        "BOSSES MK II",
-        "REVENGE FIRE",
-        "ELITE TIDE",
-        "SHIELDS SCARCE",
-    ];
     let count = LAPS.iter().filter(|&&at| at == lap).count();
     match LAPS.iter().position(|&at| at == lap) {
-        Some(first) => &NEWS[first..first + count],
-        None if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => &["SHORT FUSE"],
+        Some(first) => &LAP_NEWS[first..first + count],
+        None if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => &LAP_NEWS[4..],
         None => &[],
     }
+}
+
+/// Every lap's news ([`lap_banners`]): the four twists in lap order,
+/// then the short fuse.
+pub const LAP_NEWS: [&str; 5] = [
+    "BOSSES MK II",
+    "REVENGE FIRE",
+    "ELITE TIDE",
+    "SHIELDS SCARCE",
+    "SHORT FUSE",
+];
+
+/// What the banners see of the field at `step`, with words `crossed`
+/// and the `tally` up or not.
+fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'_> {
+    Now {
+        step,
+        leg: field.leg,
+        run_sector: field.run_sector(),
+        lap: field.lap,
+        family: field.ship.family,
+        items: &field.items,
+        active: field.active,
+        crossed,
+        tally,
+    }
+}
+
+/// A sector's banner title: `SECTOR 3` or `LAP 2 SECTOR 3`.
+pub fn sector_title(text: &str) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = match text.strip_prefix("LAP ") {
+        Some(lap) => match lap.split_once(' ') {
+            Some((l, rest)) if number(l) => rest,
+            _ => return false,
+        },
+        None => text,
+    };
+    rest.strip_prefix("SECTOR ").is_some_and(number)
+}
+
+/// A heat opened: `HEAT 2 OPEN`.
+fn heat_news(text: &str) -> bool {
+    (1..=HEAT_LEVELS).any(|heat| text == format!("HEAT {heat} OPEN"))
 }
 
 /// A change of the sky's mood: from, to (indices into
@@ -700,10 +738,8 @@ pub struct Game {
     pub rival: Vec<u32>,
     /// Steps since the start, for banners and blinking.
     pub steps: u64,
-    /// A message over the field until the given step.
-    pub banner: Option<(String, u64)>,
-    /// Messages waiting for the banner to end, first first.
-    pub next_banners: Vec<String>,
+    /// The banner up now and the messages waiting for it.
+    pub banners: Banners,
     pub sound_on: bool,
     /// The music's level, 0 (OFF) to 3 (full); saved.
     pub music_level: u8,
@@ -818,8 +854,7 @@ impl Game {
             best_splits: Vec::new(),
             rival: Vec::new(),
             steps: 0,
-            banner: None,
-            next_banners: Vec::new(),
+            banners: Banners::default(),
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
             music_changed: None,
@@ -1088,11 +1123,8 @@ impl Game {
             self.stop -= 1;
             return Outcome::Continue;
         }
-        let shown = self.banner.as_ref().is_some_and(|b| self.steps < b.1);
-        if !shown && !self.next_banners.is_empty() {
-            let text = self.next_banners.remove(0);
-            self.show(text);
-        }
+        let now = banner_now(&self.field, self.steps, self.banner_sees());
+        self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
         let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
         let theme = self.field.theme();
@@ -1210,7 +1242,7 @@ impl Game {
                     let next = (self.heat + 1).min(HEAT_LEVELS);
                     if next > self.progress.heat {
                         self.progress.heat = next;
-                        self.next_banners.push(format!("HEAT {next} OPEN"));
+                        self.show(format!("HEAT {next} OPEN"));
                     }
                 }
                 self.reach();
@@ -1220,14 +1252,14 @@ impl Game {
             FieldEvent::LapStart => {
                 self.show(self.sector_name());
                 for news in lap_banners(self.field.lap) {
-                    self.next_banners.push(news.to_string());
+                    self.show(*news);
                 }
                 self.reach();
             }
             FieldEvent::ShipLost => {
                 self.show("SHIP DOWN".to_string());
                 if cleared {
-                    self.next_banners.push("SECTOR CLEAR".to_string());
+                    self.show("SECTOR CLEAR");
                     self.cleared();
                     self.clear_jingle();
                     self.award(FieldEvent::StageClear);
@@ -1330,7 +1362,7 @@ impl Game {
         }
         for (i, medal) in MEDALS.iter().enumerate() {
             if new & (1 << i) != 0 {
-                self.next_banners.push(format!("MEDAL: {}", medal.name));
+                self.show(format!("MEDAL: {}", medal.name));
             }
         }
         self.sounds.push("medal");
@@ -1388,7 +1420,7 @@ impl Game {
     fn hint_once(&mut self, which: u8, text: &str) {
         if self.hints & which == 0 {
             self.hints |= which;
-            self.next_banners.push(text.to_string());
+            self.show(text);
         }
     }
 
@@ -1591,15 +1623,100 @@ impl Game {
             .flatten()
     }
 
-    /// Put `text` on the banner, or behind the banner up now: a live
-    /// banner is never cut short, so a medal or an extra ship is always
-    /// read for its full `BANNER_STEPS`.
-    fn show(&mut self, text: String) {
-        if self.banner.as_ref().is_some_and(|b| self.steps < b.1) {
-            self.next_banners.push(text);
+    /// Ask for `text` on the banner, with its rank and expiry from
+    /// [`Game::plan`]: it shows now if it may, else it waits
+    /// ([`Banners`]).
+    fn show(&mut self, text: impl Into<String>) {
+        let message = self.message(text.into());
+        let now = banner_now(&self.field, self.steps, self.banner_sees());
+        self.banners.ask(message, &now);
+    }
+
+    /// `text` as a banner message asked now.
+    pub fn message(&self, text: String) -> Message {
+        debug_assert!(self.plan(&text).is_some(), "{text} has no rank");
+        let (rank, expiry, lines) = self.plan(&text).unwrap_or((Rank::News, Expiry::Never, 1));
+        let message = Message::new(text, rank, expiry, self.steps);
+        if lines == 2 {
+            message.two_lines()
         } else {
-            self.banner = Some((text, self.steps + BANNER_STEPS));
+            message
         }
+    }
+
+    /// The banner's text while one shows.
+    #[cfg(test)]
+    pub fn banner(&self) -> Option<&str> {
+        self.banners
+            .shown(self.steps)
+            .map(|live| live.message.text.as_str())
+    }
+
+    /// The texts waiting for the banner, the next first among equal
+    /// ranks.
+    #[cfg(test)]
+    pub fn waiting(&self) -> Vec<&str> {
+        self.banners.waiting()
+    }
+
+    /// What the banners see beyond the field: an enemy over the live
+    /// banner's words, the tally box up under it.
+    fn banner_sees(&self) -> (bool, bool) {
+        (self.words_crossed(), self.tally_age().is_some())
+    }
+
+    /// An enemy covers the live banner's words in a fight.
+    fn words_crossed(&self) -> bool {
+        false
+    }
+
+    /// How `text` is shown (`plans/claude/ui/skyfire-banners.md`, 3.1):
+    /// its rank, when it stops being true, its lines; `None` for a text
+    /// the table does not know.
+    pub fn plan(&self, text: &str) -> Option<(Rank, Expiry, u8)> {
+        let field = &self.field;
+        let sector = Expiry::RunSector(field.run_sector());
+        let lap = Expiry::Lap(field.lap);
+        let families = [Family::Fan, Family::Ray, Family::Hound];
+        let item = Item::ALL
+            .into_iter()
+            .chain(Item::SERVICES)
+            .find(|i| i.info().name == text);
+        let family = families.into_iter().find(|&f| flavour(f) == text);
+        Some(match text {
+            "WARNING" => (Rank::Alert, Expiry::WarningLeg, 1),
+            "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
+            "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
+            "VICTORY" => (Rank::Place, lap, 1),
+            _ if sector_title(text) => (Rank::Place, sector, 2),
+            "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
+            "FLY INTO A POD" => (Rank::Prompt, Expiry::DockOrSalvage, 1),
+            "PODS COST SCRAP" => (Rank::Prompt, Expiry::Dock, 1),
+            CHAIN_WAITS_HINT | CHAIN_NEVER_WAITS_HINT => {
+                (Rank::Prompt, Expiry::Steps(CHAIN_HINT_FRESH), 1)
+            }
+            RAY_HINT => (Rank::Prompt, Expiry::NotFamily(Family::Ray), 1),
+            _ if family.is_some() => (
+                Rank::Prompt,
+                family.map_or(Expiry::Never, Expiry::Family),
+                1,
+            ),
+            "EXTRA SHIP" => (Rank::News, Expiry::Never, 1),
+            _ if LAP_NEWS.contains(&text) => (Rank::News, lap, 1),
+            _ if item.is_some() => {
+                let held = item.filter(|i| !i.is_service());
+                (Rank::News, held.map_or(Expiry::Never, Expiry::Held), 2)
+            }
+            "NEW BEST" => (Rank::Record, Expiry::Never, 1),
+            _ if MEDALS
+                .iter()
+                .any(|m| text.strip_prefix("MEDAL: ") == Some(m.name)) =>
+            {
+                (Rank::Record, Expiry::Never, 1)
+            }
+            _ if heat_news(text) => (Rank::Record, Expiry::Never, 1),
+            _ => return None,
+        })
     }
 
     /// M or the sound button: sound off, or back on with a chime.
@@ -1768,7 +1885,7 @@ impl Game {
                 self.quick_echoes.clear();
                 self.sparks.clear();
                 self.tally = None;
-                self.next_banners.clear();
+                self.banners.clear();
                 self.begin();
             }
             Phase::Over => {}
@@ -1866,7 +1983,7 @@ impl Game {
     fn finish(&mut self) -> Outcome {
         self.phase = Phase::Over;
         self.over_step = self.steps;
-        self.banner = None;
+        self.banners.live = None;
         self.drags.clear();
         // A kill in the crash may still finish a medal.
         self.award(FieldEvent::GameOver);

@@ -167,7 +167,7 @@ fn player_shots_draw_under_enemy_bullets() {
     for family in LOOKS {
         let draw = |with_shot: bool| {
             let mut game = playing();
-            game.banner = None;
+            game.banners.live = None;
             game.field.ship.x = 40.0;
             let at = (150.0, 120.0);
             game.field.bullets.push(Bullet {
@@ -205,7 +205,7 @@ fn gun_pods_show_their_letter() {
     let mut seen = Vec::new();
     for family in Family::ALL {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         game.steps = 0;
         let at = (120.0, 150.0);
         game.field.drops.push(Drop {
@@ -295,7 +295,7 @@ fn the_hud_shows_the_gun() {
         for family in Family::ALL {
             for level in [0, 1] {
                 let mut game = playing();
-                game.banner = None;
+                game.banners.live = None;
                 game.field.ship.family = family;
                 game.field.ship.level = level;
                 let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -365,14 +365,14 @@ fn texts(game: &Game) -> Vec<draw::log::Said> {
 
 /// Whether `text` is on a banner now or waiting for one.
 fn bannered(game: &Game, text: &str) -> bool {
-    let up = game.banner.as_ref().is_some_and(|b| b.0 == text);
-    up || game.next_banners.iter().any(|b| b == text)
+    let up = game.banner() == Some(text);
+    up || game.waiting().into_iter().any(|b| b == text)
 }
 
 #[test]
 fn a_gun_swap_calls_out_its_family_and_says_it_once() {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.family = Family::Ray;
     game.step(NOTHING);
     assert_eq!(game.swap, Some((Family::Ray, game.steps)));
@@ -392,8 +392,8 @@ fn a_gun_swap_calls_out_its_family_and_says_it_once() {
     game.step(NOTHING);
     assert!(texts(&game).iter().all(|s| s.text != "RAY"));
     // The next swap calls out, but its flavour waits for another run.
-    game.next_banners.clear();
-    game.banner = None;
+    game.banners.waiting.clear();
+    game.banners.live = None;
     game.field.ship.family = Family::Hound;
     game.step(NOTHING);
     assert!(texts(&game).iter().any(|s| s.text == "HOUND"));
@@ -417,7 +417,7 @@ fn every_flavour_and_the_ray_hint_fit_a_banner() {
 fn a_full_gun_pod_pops_its_points_and_a_raise_does_not() {
     for (level, paid) in [(0, false), (MAX_LEVEL, true)] {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         game.field.ship.level = level;
         let (x, y) = game.field.ship.pos();
         game.field.drops.push(Drop {
@@ -448,7 +448,7 @@ fn parked(wave: Wave, sector: u32, cadet: bool) -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.cadet_run(), cadet);
     game.field.leg = Leg::Boss;
-    game.banner = None;
+    game.banners.live = None;
     game.field.stage = sector;
     game.field.spawn(wave, None);
     game.field.enemies.truncate(1);
@@ -594,7 +594,7 @@ fn firing_at_plate(family: Family, steps: u32) -> (Game, bool) {
     game.field.ship.family = family;
     game.field.ship.invulnerable = 10 * steps;
     game.step(NOTHING);
-    game.next_banners.clear();
+    game.banners.waiting.clear();
     game.field.ship.x = 120.0;
     let fire = Held {
         fire: true,
@@ -616,10 +616,10 @@ fn firing_at_plate(family: Family, steps: u32) -> (Game, bool) {
 fn plated_hits_throw_sparks_and_the_fan_learns_the_ray_cuts_armour() {
     let (mut fan, sparked) = firing_at_plate(Family::Fan, 60);
     assert!(sparked);
-    assert!(bannered(&fan, RAY_HINT), "{:?}", fan.next_banners);
+    assert!(bannered(&fan, RAY_HINT), "{:?}", fan.waiting());
     // Once a run.
-    fan.next_banners.clear();
-    fan.banner = None;
+    fan.banners.waiting.clear();
+    fan.banners.live = None;
     for _ in 0..60 {
         fan.step(NOTHING);
     }
@@ -744,7 +744,7 @@ fn the_new_rules_keep_their_bests_apart_and_say_so_once() {
 fn flying(family: Family, level: u32) -> Game {
     let mut game = playing();
     busy(&mut game);
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.family = family;
     game.field.ship.level = level;
     game.field.ship.invulnerable = u32::MAX;
@@ -759,8 +759,8 @@ fn flying(family: Family, level: u32) -> Game {
     // Steady frames: no swap callout, no banner, no lance beam over
     // the shots, the ship drawn (not blinking).
     game.swap = None;
-    game.banner = None;
-    game.next_banners.clear();
+    game.banners.live = None;
+    game.banners.waiting.clear();
     game.field.lance = 0;
     game.field.ship.invulnerable = 0;
     game
@@ -782,8 +782,8 @@ fn plate_fight(family: Family) -> Game {
         }
         game.step(fire);
     }
-    game.banner = None;
-    game.next_banners.clear();
+    game.banners.live = None;
+    game.banners.waiting.clear();
     game.swap = None;
     game.field.ship.invulnerable = 0;
     game
@@ -800,7 +800,7 @@ pub(super) fn screens() -> Vec<(&'static str, Game)> {
         ("r8-hound", flying(Family::Hound, 1)),
     ];
     let mut pods = playing();
-    pods.banner = None;
+    pods.banners.live = None;
     let items = Family::ALL
         .map(Pickup::Gun)
         .into_iter()
@@ -814,7 +814,7 @@ pub(super) fn screens() -> Vec<(&'static str, Game)> {
     all.push(("r8-plate-ray", plate_fight(Family::Ray)));
     for (screen, level) in [("r8-hud-0", 0), ("r8-hud-1", 1)] {
         let mut hud = playing();
-        hud.banner = None;
+        hud.banners.live = None;
         (hud.field.ship.family, hud.field.ship.level) = (Family::Ray, level);
         all.push((screen, hud));
     }
@@ -825,15 +825,15 @@ pub(super) fn screens() -> Vec<(&'static str, Game)> {
     key(&mut paused, Key::Pause);
     all.push(("r8-paused", paused));
     let mut swap = playing();
-    swap.banner = None;
+    swap.banners.live = None;
     swap.field.ship.family = Family::Ray;
     for _ in 0..6 {
         swap.step(NOTHING);
     }
-    swap.next_banners.clear();
+    swap.banners.waiting.clear();
     all.push(("r8-swap", swap));
     let mut bonus = playing();
-    bonus.banner = None;
+    bonus.banners.live = None;
     bonus.field.ship.level = MAX_LEVEL;
     let (x, y) = bonus.field.ship.pos();
     bonus.field.drops.push(Drop {

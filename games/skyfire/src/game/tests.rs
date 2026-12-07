@@ -45,7 +45,12 @@ fn veteran(mut game: Game) -> Game {
 
 /// Put `text` on the banner as if it came `age` steps ago.
 fn put_banner(game: &mut Game, text: &str, age: u64) {
-    game.banner = Some((text.to_string(), game.steps + BANNER_STEPS - age));
+    game.banners.live = Some(crate::game::banners::Live {
+        message: game.message(text.to_string()),
+        shown: game.steps.checked_sub(age).expect("a game that old"),
+        held: 0,
+        more: None,
+    });
 }
 
 fn key(game: &mut Game, key: Key) -> Outcome {
@@ -60,7 +65,7 @@ fn playing() -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Playing);
     game.field.leg = Leg::Boss;
-    game.banner = None;
+    game.banners.live = None;
     game.take_sounds();
     game
 }
@@ -139,7 +144,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
         assert_eq!(game.take_sounds(), ["start"]);
-        assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 1"));
+        assert_eq!(game.banner(), Some("SECTOR 1"));
     }
     let mut game = veteran(Game::new(true, 1, 0));
     let layout = portrait();
@@ -309,10 +314,7 @@ fn a_lost_ship_shows_a_banner_and_the_last_one_ends_the_game() {
     shoot_ship(&mut game);
     assert_eq!(game.field.lives, START_LIVES - 1);
     assert_eq!(game.field.ship.level, MAX_LEVEL - 1);
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("SHIP DOWN")
-    );
+    assert_eq!(game.banner(), Some("SHIP DOWN"));
     assert!(game.take_sounds().contains(&"playerhit"));
     for _ in 0..HITSTOP_SHIP + RESPAWN_STEPS + skyfire_core::INVULNERABLE_STEPS {
         game.step(NOTHING);
@@ -365,11 +367,11 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     game.field.clock = skyfire_core::STAGE_STEPS;
     game.field.next_cue = usize::MAX;
     game.step(NOTHING);
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("WARNING"));
+    assert_eq!(game.banner(), Some("WARNING"));
     assert!(game.take_sounds().contains(&"warning"));
     game.field.start_boss();
     // The fight is cut short here: WARNING is long over by its end.
-    game.banner = None;
+    game.banners.live = None;
     let boss = game.field.boss.as_mut().unwrap();
     boss.y = skyfire_core::BOSS_Y;
     boss.hp = 1;
@@ -384,10 +386,7 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
             break;
         }
     }
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("SECTOR CLEAR")
-    );
+    assert_eq!(game.banner(), Some("SECTOR CLEAR"));
     assert!(game.take_sounds().contains(&"bossdown"));
     // Then two pods; flying into one takes its item, with its banner.
     assert_eq!(game.field.leg, Leg::Salvage);
@@ -400,8 +399,8 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     assert_eq!(game.field.taken, Some(pod.item));
     // Its name shows now, or after the medal up now (never cut).
     let name = pod.item.info().name.to_string();
-    let shown = game.banner.as_ref().is_some_and(|b| b.0 == name);
-    assert!(shown || game.next_banners.contains(&name), "{name}");
+    let shown = game.banner() == Some(&*name);
+    assert!(shown || game.waiting().contains(&&*name), "{name}");
     assert!(game.take_sounds().contains(&"item"));
     // Then the route: the cards open, fire takes the left one, the jump.
     assert_eq!(game.field.leg, Leg::Route(0));
@@ -416,8 +415,8 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     // SECTOR 2 shows, or waits for the news before it (this test flies
     // the salvage and the route faster than any pilot).
     let sector = "SECTOR 2".to_string();
-    let shown = game.banner.as_ref().is_some_and(|b| b.0 == sector);
-    assert!(shown || game.next_banners.contains(&sector));
+    let shown = game.banner() == Some(&*sector);
+    assert!(shown || game.waiting().contains(&&*sector));
 }
 
 #[test]
@@ -491,7 +490,7 @@ fn a_tap_on_a_card_picks_it() {
 #[test]
 fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     let mut game = won();
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("VICTORY"));
+    assert_eq!(game.banner(), Some("VICTORY"));
     assert!(game.jingles.contains(&JINGLE_VICTORY));
     assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
@@ -503,7 +502,7 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     assert_eq!((game.field.lap, game.field.stage), (2, 1));
     // After VICTORY and its news, none of them cut.
     let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.next_banners.contains(&lap), "{:?}", game.next_banners);
+    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -649,7 +648,7 @@ fn the_item_banner_names_the_item_just_taken() {
     (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
     game.step(NOTHING);
     assert_eq!(game.field.active, Some(Item::Lance));
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("LANCE"));
+    assert_eq!(game.banner(), Some("LANCE"));
 }
 
 #[test]
@@ -724,7 +723,7 @@ fn a_spite_enemy_pulses_a_hot_core_inside_its_sprite() {
     // A dart at rest, with and without spite, on its two beats.
     let draw = |spite: bool, steps: u64| {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
         game.field.step(NOTHING);
         let dart = &mut game.field.enemies[0];
@@ -1481,7 +1480,7 @@ fn every_item_has_its_own_letter_and_colour() {
 /// the field: darts diving and pellets flying over the plates.
 fn over_hull(stage: u32) -> Game {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.start_stage(stage);
     game.field.script.clear();
     game.field.leg = Leg::Waves;
@@ -1529,7 +1528,7 @@ fn over_hull(stage: u32) -> Game {
 /// over a gold number.
 fn chained() -> Game {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.chain.links = 27;
     game.field.chain.gauge = 60;
     game.field.score = 48_250;
@@ -1588,7 +1587,7 @@ fn escaping() -> Game {
 /// for `flash` steps more), on the route to a nest.
 fn dangerous(flash: u32) -> Game {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.stage = 6;
     game.field.combat = 30_000;
     game.field.sector_combat = 3_500;
@@ -1654,14 +1653,14 @@ fn screenshots() {
         shot(&medals, "over-medals");
         for (mul, links) in [(1, 3), (2, 12), (3, 27), (5, 52)] {
             let mut chain = playing();
-            chain.banner = None;
+            chain.banners.live = None;
             chain.field.chain.links = links;
             chain.field.chain.gauge = 50;
             shot(&chain, &format!("chain-x{mul}"));
         }
         for (mul, up) in [(3, true), (2, false)] {
             let mut called = playing();
-            called.banner = None;
+            called.banners.live = None;
             called.steps = 100;
             called.field.chain.links = if up { 20 } else { 8 };
             called.field.chain.gauge = 60;
@@ -1669,7 +1668,7 @@ fn screenshots() {
             shot(&called, if up { "callout-up" } else { "callout-down" });
         }
         let mut high = playing();
-        high.banner = None;
+        high.banners.live = None;
         high.field.ship.y = skyfire_core::QUICK_LINE - 10.0;
         shot(&high, "quick");
         shot(&dangerous(0), "danger");
@@ -1702,7 +1701,7 @@ fn screenshots() {
         shot(&page, "ready-page2");
         for (name, dy) in [("line-below", 40.0), ("line-above", -10.0)] {
             let mut line = playing();
-            line.banner = None;
+            line.banners.live = None;
             line.field.chain.links = 12;
             line.field.chain.gauge = 50;
             line.field.start_boss();
@@ -1715,7 +1714,7 @@ fn screenshots() {
         // boss at the top.
         for (d, lap, stage) in [(0, 1, 1), (4, 1, 5), (7, 2, 2), (10, 2, 6)] {
             let mut sky = playing();
-            sky.banner = None;
+            sky.banners.live = None;
             sky.field.lap = lap;
             sky.field.stage = stage;
             sky.field.leg = Leg::Waves;
@@ -1745,7 +1744,7 @@ fn screenshots() {
         for kind in BossKind::ALL {
             for open in [false, true] {
                 let mut mk2 = playing();
-                mk2.banner = None;
+                mk2.banners.live = None;
                 mk2.field.lap = 2;
                 mk2.field.stage = 6;
                 mk2.field.script.clear();
@@ -1772,7 +1771,7 @@ fn screenshots() {
         }
         // A ship earned on a full stock pays points.
         let mut full = playing();
-        full.banner = None;
+        full.banners.live = None;
         full.field.lives = skyfire_core::MAX_LIVES;
         full.field.score = full.field.next_ship_at();
         for _ in 0..6 {
@@ -1782,7 +1781,7 @@ fn screenshots() {
         // Lap 1 sector 5: a vee and a sweep, some of them spite enemies,
         // their cores on one beat or the other.
         let mut spite = playing();
-        spite.banner = None;
+        spite.banners.live = None;
         spite.field.node = Node::Normal;
         spite.field.start_stage(5);
         spite.field.script.clear();
@@ -1809,7 +1808,7 @@ fn screenshots() {
         // waves coming in, the ship firing so revenge flies back.
         for (lap, stage) in [(3, 4), (5, 3)] {
             let mut late = playing();
-            late.banner = None;
+            late.banners.live = None;
             late.best = 2_400_000;
             late.field.lap = lap;
             late.field.start_stage(stage);
@@ -1848,7 +1847,7 @@ fn screenshots() {
                 // none held: an empty slot and three dark pips.
                 late.field.free_shields = 3;
                 late.field.ship.shield = false;
-                late.banner = Some(("SHIELDS SCARCE".into(), late.steps + BANNER_STEPS - 30));
+                put_banner(&mut late, "SHIELDS SCARCE", 30);
                 shot(&late, "shields-scarce");
             }
         }
@@ -1886,7 +1885,7 @@ fn screenshots() {
         (leave.field.ship.x, leave.field.ship.y) = (120.0, 280.0);
         shot(&leave, "salvage-leave");
         let mut late = playing();
-        late.banner = None;
+        late.banners.live = None;
         late.field.lap = 3;
         late.field.start_stage(8);
         shot(&late, "meter-late");
@@ -1909,7 +1908,7 @@ fn screenshots() {
         hot.progress.medals = 0b0010_1101;
         shot(&hot, "ready-heat");
         let mut best = playing();
-        best.banner = None;
+        best.banners.live = None;
         best.field.score = 12_400;
         best.step(NOTHING);
         for _ in 0..12 {
@@ -2073,7 +2072,7 @@ fn screenshots() {
         for _ in 0..50 {
             elites.step(NOTHING);
         }
-        elites.banner = None;
+        elites.banners.live = None;
         shot(&elites, "elites");
         let mut mines = veteran(Game::new(false, 1, 0));
         key(&mut mines, Key::Start);
@@ -2092,7 +2091,7 @@ fn screenshots() {
             mines.step(NOTHING);
         }
         mines.field.ship.invulnerable = 0;
-        mines.banner = None;
+        mines.banners.live = None;
         shot(&mines, "mines");
         for (node, screen) in [
             (Node::Shop, "shop"),
@@ -2451,7 +2450,7 @@ fn inside_rect(outer: Rect, inner: Rect) -> bool {
 #[test]
 fn an_escaping_boss_shows_escaped() {
     let game = escaping();
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("ESCAPED"));
+    assert_eq!(game.banner(), Some("ESCAPED"));
     assert_eq!(game.field.leg, Leg::Salvage);
 }
 
@@ -2500,7 +2499,7 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     assert_eq!(game.step(NOTHING), Outcome::Continue);
     game.field.score = 501;
     assert_eq!(game.step(NOTHING), Outcome::Save);
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("NEW BEST"));
+    assert_eq!(game.banner(), Some("NEW BEST"));
     assert_eq!(game.take_jingles(), [JINGLE_BEST]);
     assert_eq!((game.best, game.new_best), (501, true));
     // Once only, but the best follows the score from then on.
@@ -2516,7 +2515,7 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     first.field.leg = Leg::Boss;
     first.field.score = 100;
     assert_eq!(first.step(NOTHING), Outcome::Continue);
-    assert!(first.banner.as_ref().is_none_or(|b| b.0 != "NEW BEST"));
+    assert!(first.banner() != Some("NEW BEST"));
 }
 
 #[test]
@@ -2621,7 +2620,7 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
 #[test]
 fn a_ship_earned_on_a_full_stock_shows_full_in_both_layouts() {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.lives = skyfire_core::MAX_LIVES;
     game.field.score = game.field.next_ship_at();
     game.step(NOTHING);
@@ -2740,13 +2739,13 @@ fn the_first_run_sees_the_route_hint_once() {
     key(&mut first, Key::Start);
     first.field.leg = Leg::Boss;
     let hints = |game: &mut Game| {
-        game.banner = None;
+        game.banners.live = None;
         let mut seen = Vec::new();
         for _ in 0..2 {
             game.field.leg = Leg::Route(0);
             for _ in 0..ROUTE_WAIT + BANNER_STEPS as u32 + 2 {
                 game.step(NOTHING);
-                if let Some((text, _)) = &game.banner
+                if let Some(text) = &game.banner().map(str::to_string)
                     && !seen.contains(text)
                 {
                     seen.push(text.clone());
@@ -2764,11 +2763,11 @@ fn the_first_run_sees_the_route_hint_once() {
     // A dock's hint follows its sector banner (SECTOR 1 long over).
     let mut game = veteran(Game::new(false, 1, 0));
     key(&mut game, Key::Start);
-    game.banner = None;
+    game.banners.live = None;
     game.field.node = Node::Treasure;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
-    assert_eq!(game.next_banners, ["FLY INTO A POD"]);
+    assert_eq!(game.waiting(), ["FLY INTO A POD"]);
 }
 
 // Focus and full screen.
@@ -2874,7 +2873,7 @@ fn heat_is_offered_only_once_unlocked() {
     // A win opens heat 1, once.
     let won = won();
     assert_eq!(won.progress.heat, 1);
-    assert!(won.next_banners.contains(&"HEAT 1 OPEN".to_string()));
+    assert!(won.waiting().contains(&"HEAT 1 OPEN"));
     // Then the chip and the keys pick it, and the run starts at it.
     let mut game = game_on_ready();
     game.progress.heat = 2;
@@ -3024,16 +3023,13 @@ fn victory_and_second_lap_medals() {
 #[test]
 fn a_medal_is_announced_once() {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.chain.best = 30;
     assert_eq!(game.step(NOTHING), Outcome::Save, "kept at once");
     assert!(game.take_sounds().contains(&"medal"));
     // Its banner comes on the next step.
     game.step(NOTHING);
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("MEDAL: CHAIN 25")
-    );
+    assert_eq!(game.banner(), Some("MEDAL: CHAIN 25"));
     for _ in 0..3 * BANNER_STEPS {
         game.step(NOTHING);
         assert!(!game.take_sounds().contains(&"medal"));
@@ -3858,7 +3854,7 @@ fn every_music_name_is_distinct() {
 fn flame_colours(y: f32) -> Vec<Rgb> {
     let layout = landscape();
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.y = y;
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, &layout);
@@ -3927,7 +3923,7 @@ fn the_sky_mood_follows_the_danger() {
     let moods: Vec<usize> = (0..=10).map(palette::mood).collect();
     assert_eq!(moods, [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3]);
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     assert_eq!(game.skies().now, palette::SKIES[0]);
     // The danger jumps to the top: the old sky a third of the fade,
     // both half dithered the next, then the fury sky.
@@ -4026,7 +4022,7 @@ fn the_quick_line_crosses_the_field() {
     use sandbox_ui::pixel::palette::{BROWN, NIGHT};
     for layout in [landscape(), portrait()] {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         game.field.leg = Leg::Waves;
         let width = layout.field_rect().w as usize;
         let lit = quick_row(&game, &layout, &[NIGHT, BROWN]);
@@ -4062,7 +4058,7 @@ fn the_quick_line_lights_above_it() {
     use sandbox_ui::pixel::palette::{BROWN, NIGHT};
     let layout = landscape();
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.y = skyfire_core::QUICK_LINE + 20.0;
     let low = quick_row(&game, &layout, &[NIGHT, BROWN]);
     assert!(low[0] > 50 && low[1] == 0, "{low:?}");
@@ -4082,7 +4078,7 @@ fn the_gauge_burns_below_the_line() {
         canvas.get(area.x + 2, area.y + area.h - 1)
     };
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.chain.links = 12;
     game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
     // A boss fight with the boss down: the gauge drains.
@@ -4160,7 +4156,7 @@ fn every_legend_line_fits_in_both_layouts() {
 fn the_quick_line_never_covers_a_bullet() {
     let layout = landscape();
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.y = skyfire_core::QUICK_LINE;
     // A bullet centred on the line, on a dash.
     let x = 1.0 + QUICK_DASH as f32 / 2.0;
@@ -4189,36 +4185,28 @@ fn lap_two_shows_both_banners() {
     assert_eq!(game.field.lap, 2);
     // VICTORY is never cut: the lap's banner waits for its end
     let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.next_banners.contains(&lap), "{:?}", game.next_banners);
+    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
     // (and the news it brought: HEAT 1 OPEN, NEW BEST).
     for _ in 0..3 * BANNER_STEPS {
-        if game
-            .banner
-            .as_ref()
-            .is_some_and(|b| b.0 == "LAP 2 SECTOR 1")
-        {
+        if game.banner() == Some("LAP 2 SECTOR 1") {
             break;
         }
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);
     }
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("LAP 2 SECTOR 1")
-    );
+    assert_eq!(game.banner(), Some("LAP 2 SECTOR 1"));
     // The bosses' second form, then revenge fire, in turn (after the
     // victory's news).
     assert!(
-        game.next_banners
-            .ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+        game.waiting().ends_with(&["BOSSES MK II", "REVENGE FIRE"]),
         "{:?}",
-        game.next_banners
+        game.waiting()
     );
     let mut shown = Vec::new();
-    for _ in 0..(game.next_banners.len() as u64 + 2) * BANNER_STEPS {
+    for _ in 0..(game.waiting().len() as u64 + 2) * BANNER_STEPS {
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);
-        if let Some((text, _)) = &game.banner
+        if let Some(text) = &game.banner().map(str::to_string)
             && shown.last() != Some(text)
         {
             shown.push(text.clone());
@@ -4335,7 +4323,7 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
         let draw = |lap: u32| {
             let layout = landscape();
             let mut game = playing();
-            game.banner = None;
+            game.banners.live = None;
             game.field.lap = lap;
             let mut boss = Boss::on_lap(0, kind, lap);
             boss.y = skyfire_core::BOSS_Y;
@@ -4502,7 +4490,7 @@ fn the_chain_box_holds_a_flashing_x5_and_a_long_chain() {
 #[test]
 fn the_tier_callout_shows_on_a_tier_change_and_fades() {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.chain.links = 7;
     game.field.chain.gauge = skyfire_core::CHAIN_STEPS;
     game.field.ship.y = 250.0;
@@ -4545,7 +4533,7 @@ fn the_tier_callout_shows_on_a_tier_change_and_fades() {
 fn the_field_gauge_draws_only_inside_the_field() {
     for layout in [landscape(), portrait()] {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         let mut bare = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut bare, &layout);
         game.field.chain.links = 25;
@@ -5113,7 +5101,7 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     key(&mut game, Key::Left);
     key(&mut game, Key::Start);
     game.take_sounds();
-    game.banner = None;
+    game.banners.live = None;
     game.field.leg = Leg::Boss;
     game.field.chain.best = 30;
     game.step(NOTHING);
@@ -5127,7 +5115,7 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
         game.step(NOTHING);
     }
     assert_eq!(game.progress.heat, 0);
-    assert!(game.next_banners.iter().all(|b| !b.starts_with("HEAT")));
+    assert!(game.waiting().into_iter().all(|b| !b.starts_with("HEAT")));
 }
 
 /// A CADET run whose final has just fallen, stepped to its end.

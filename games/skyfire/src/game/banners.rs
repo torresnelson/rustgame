@@ -91,6 +91,9 @@ pub struct Now<'a> {
     pub active: Option<Item>,
     /// An enemy covers the live banner's words (in a fight).
     pub crossed: bool,
+    /// The sector's tally box is up under the banner: a plate of two
+    /// lines (an item, merged records) would run into it, so it waits.
+    pub tally: bool,
 }
 
 impl Expiry {
@@ -220,6 +223,7 @@ impl Banners {
     }
 
     /// The texts waiting, next first among equal ranks.
+    #[cfg(test)]
     pub fn waiting(&self) -> Vec<&str> {
         self.waiting.iter().map(|m| m.text.as_str()).collect()
     }
@@ -267,7 +271,7 @@ impl Banners {
         {
             self.live = None;
         }
-        let Some(next) = self.next() else {
+        let Some(next) = self.next(now) else {
             return;
         };
         let rank = self.waiting[next].rank;
@@ -318,10 +322,19 @@ impl Banners {
     }
 
     /// The waiting message to show next: the highest rank, the first of
-    /// equals.
-    fn next(&self) -> Option<usize> {
+    /// equals; while the tally is up, only one that fits one line.
+    fn next(&self, now: &Now) -> Option<usize> {
+        let records = self
+            .waiting
+            .iter()
+            .filter(|m| m.rank == Rank::Record)
+            .count();
+        let one_line = |m: &Message| m.lines == 1 && (m.rank != Rank::Record || records == 1);
         let mut best: Option<usize> = None;
         for (i, message) in self.waiting.iter().enumerate() {
+            if now.tally && !one_line(message) {
+                continue;
+            }
             if best.is_none_or(|b| message.rank > self.waiting[b].rank) {
                 best = Some(i);
             }

@@ -17,6 +17,7 @@ struct World {
     items: Vec<Item>,
     active: Option<Item>,
     crossed: bool,
+    tally: bool,
     banners: Banners,
 }
 
@@ -31,6 +32,7 @@ impl World {
             items: Vec::new(),
             active: None,
             crossed: false,
+            tally: false,
             banners: Banners::default(),
         }
     }
@@ -46,6 +48,7 @@ impl World {
             items,
             active: self.active,
             crossed: self.crossed,
+            tally: self.tally,
         }
     }
 
@@ -350,4 +353,141 @@ fn records_waiting_together_share_a_plate() {
     assert_eq!(live.more.as_deref(), Some("+ 3 MORE"));
     // Each one logged as shown.
     assert!(world.banners.log.iter().all(|s| s.shown.is_some()));
+}
+
+#[test]
+fn a_two_line_plate_waits_for_the_tally() {
+    // The tally box sits under a one-line plate: an item (or merged
+    // records) waits for it to go; one record alone does not.
+    let mut world = World::new();
+    world.leg = Leg::Salvage;
+    world.tally = true;
+    world.items.push(Item::Dilator);
+    world.ask_two("DILATOR", Rank::News, Expiry::Held(Item::Dilator));
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), Some("NEW BEST"));
+    world.wait(BANNER_STEPS + 10);
+    assert_eq!(world.up(), None, "the item waits");
+    world.tally = false;
+    world.wait(1);
+    assert_eq!(world.up(), Some("DILATOR"));
+    let mut world = World::new();
+    world.tally = true;
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    world.ask("HEAT 2 OPEN", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), Some("NEW BEST"), "alone when asked");
+    world.wait(BANNER_STEPS);
+    assert_eq!(world.up(), Some("HEAT 2 OPEN"), "one left: one line");
+}
+
+// In the game.
+
+/// Every text the game can put on a banner.
+fn every_banner_text() -> Vec<String> {
+    let mut texts: Vec<String> = [
+        "WARNING",
+        "SHIP DOWN",
+        "SECTOR CLEAR",
+        "ESCAPED",
+        "VICTORY",
+        "PICK NEXT SECTOR",
+        "FLY INTO A POD",
+        "PODS COST SCRAP",
+        CHAIN_WAITS_HINT,
+        CHAIN_NEVER_WAITS_HINT,
+        RAY_HINT,
+        "EXTRA SHIP",
+        "NEW BEST",
+    ]
+    .map(str::to_string)
+    .to_vec();
+    texts.extend([Family::Fan, Family::Ray, Family::Hound].map(|f| flavour(f).to_string()));
+    let mut game = playing();
+    for lap in 1..=12 {
+        texts.extend(lap_banners(lap).iter().map(|t| t.to_string()));
+        for stage in 1..=RUN_STAGES {
+            (game.field.lap, game.field.stage) = (lap, stage);
+            texts.push(game.sector_name());
+        }
+    }
+    texts.extend(LAP_NEWS.map(str::to_string));
+    let items = Item::ALL.into_iter().chain(Item::SERVICES);
+    texts.extend(items.map(|i| i.info().name.to_string()));
+    texts.extend(MEDALS.iter().map(|m| format!("MEDAL: {}", m.name)));
+    texts.extend((1..=HEAT_LEVELS).map(|h| format!("HEAT {h} OPEN")));
+    texts
+}
+
+#[test]
+fn every_message_has_a_rank() {
+    let game = playing();
+    for text in every_banner_text() {
+        assert!(game.plan(&text).is_some(), "{text} has no row");
+        // Big on one line of the field.
+        assert!(pixelfont::text_size(&text, 2).0 <= FIELD_W as i32, "{text}");
+    }
+    // A text the table does not know has none (`show` asserts it).
+    for text in ["HELLO", "SECTOR", "LAP 2", "LAP X SECTOR 1", "MEDAL: NONE"] {
+        assert!(game.plan(text).is_none(), "{text}");
+    }
+    // Survive, act, progress, record.
+    let rank = |text: &str| game.plan(text).unwrap().0;
+    assert_eq!(rank("WARNING"), Rank::Alert);
+    assert_eq!(rank("SHIP DOWN"), Rank::Alert);
+    assert_eq!(rank("LAP 3 SECTOR 8"), Rank::Place);
+    assert_eq!(rank("FLY INTO A POD"), Rank::Prompt);
+    assert_eq!(rank("DILATOR"), Rank::News);
+    assert_eq!(rank("MEDAL: FAST BOSS"), Rank::Record);
+}
+
+#[test]
+fn a_warning_shows_at_once_over_an_item() {
+    let mut game = playing();
+    game.field.leg = Leg::Waves;
+    game.field.take_item(Item::Dilator);
+    game.show("DILATOR");
+    for _ in 0..20 {
+        game.step(NOTHING);
+    }
+    game.field.leg = Leg::Warning(100);
+    game.show("WARNING");
+    assert_eq!(game.banner(), Some("WARNING"));
+    assert_eq!(game.waiting(), ["DILATOR"], "it comes back after");
+}
+
+#[test]
+fn the_next_sector_names_itself_as_it_starts() {
+    // A first run's clear: its news, the item, the route's prompt while
+    // the cards are up, then the next sector named as it starts.
+    let mut game = playing();
+    game.progress.runs = 1;
+    let mut game = cleared_from(game);
+    let pod = loop {
+        game.step(NOTHING);
+        if !game.field.pedestals.is_empty() && game.field.pedestals.iter().all(Pedestal::stopped) {
+            break game.field.pedestals[0];
+        }
+    };
+    (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
+    while !matches!(game.field.leg, Leg::Route(_)) {
+        game.step(NOTHING);
+    }
+    let mut prompt = false;
+    while matches!(game.field.leg, Leg::Route(_)) {
+        prompt |= game.banner() == Some("PICK NEXT SECTOR");
+        if matches!(game.field.leg, Leg::Route(shown) if shown >= ROUTE_WAIT + 120) {
+            key(&mut game, Key::Fire);
+        }
+        game.step(NOTHING);
+    }
+    assert!(prompt, "the prompt shows on the route");
+    while game.field.stage == 3 {
+        game.step(NOTHING);
+        assert_ne!(game.banner(), Some("PICK NEXT SECTOR"), "not after");
+    }
+    let start = game.steps;
+    while game.banner() != Some(&*game.sector_name()) {
+        game.step(NOTHING);
+        assert!(game.steps - start < GROW + READ_STEPS_TWO, "late");
+    }
 }

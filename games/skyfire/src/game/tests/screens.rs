@@ -321,7 +321,7 @@ fn shield_broken(cadet: bool) -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.cadet_run(), cadet);
     game.field.leg = Leg::Boss;
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.shield = true;
     game.take_sounds();
     shoot_ship(&mut game);

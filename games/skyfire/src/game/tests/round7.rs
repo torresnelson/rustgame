@@ -18,7 +18,7 @@ fn broken_at(cadet: bool, y: f32) -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.cadet_run(), cadet);
     game.field.leg = Leg::Boss;
-    game.banner = None;
+    game.banners.live = None;
     game.field.ship.y = y;
     game.field.ship.shield = true;
     shoot_ship(&mut game);
@@ -144,7 +144,7 @@ fn shield_gone_shows_in_every_mode() {
         key(&mut game, Key::Start);
         assert_eq!(game.field.heat, heat);
         game.field.leg = Leg::Boss;
-        game.banner = None;
+        game.banners.live = None;
         game.field.ship.shield = true;
         shoot_ship(&mut game);
         assert!(shield_gone(&game, &layout).is_some(), "heat {heat}");
