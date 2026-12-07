@@ -697,3 +697,22 @@ fn news_that_fits_before_the_jump_still_shows() {
     world.ask("VICTORY", Rank::Place, Expiry::Never);
     assert_eq!(world.up(), Some("VICTORY"));
 }
+
+#[test]
+fn a_sector_title_never_waits_behind_late_news() {
+    // `qa_banner_timing`, seed 18: two items taken on the route; the
+    // second came up 7 steps before the jump and held `LAP 2 SECTOR 4`
+    // 91 steps.
+    let mut world = World::new();
+    world.leg = Leg::Route(0);
+    world.ask_two("REACTIVE PLATE", Rank::News, Expiry::Never);
+    world.wait(8);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), Some("REACTIVE PLATE"));
+    // REACTIVE PLATE ends with 7 steps of the Clear leg left.
+    world.wait(BANNER_STEPS - 8 - 23);
+    world.clear_then_jump(30, 12);
+    world.ask_two("LAP 2 SECTOR 4", Rank::Place, Expiry::RunSector(12));
+    let waited = world.until_up("LAP 2 SECTOR 4", 60);
+    assert!(waited.is_some_and(|w| w <= 60), "{waited:?}");
+}
