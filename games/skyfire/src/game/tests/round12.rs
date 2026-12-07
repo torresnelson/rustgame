@@ -50,6 +50,47 @@ fn the_call_clears_the_canvas_foot() {
     }
 }
 
+// F4: the banner probe tells what crosses the words.
+
+#[test]
+fn the_probe_tells_an_enemy_from_fire_on_the_words() {
+    use super::qa::crossers;
+    let fight = || {
+        let mut game = playing();
+        game.field.leg = Leg::Waves;
+        game.banners.waiting.clear();
+        game.steps += BANNER_STEPS;
+        put_banner(&mut game, "DILATOR", BANNER_STEPS / 2);
+        game.field.ship.x = 120.0;
+        game.field.ship.y = 280.0;
+        game
+    };
+    let [title, _] = fight().banner_words("DILATOR", None);
+    let on = (
+        (title.x + title.w / 2) as f32,
+        (title.y + title.h / 2) as f32,
+    );
+    assert_eq!(crossers(&fight()), (false, false), "a clear plate");
+    let mut game = fight();
+    game.field.spawn(Wave::Column { x: on.0, count: 1 }, None);
+    game.field.enemies[0].x = on.0;
+    game.field.enemies[0].y = on.1;
+    assert_eq!(crossers(&game), (true, false), "an enemy");
+    let mut game = fight();
+    game.field.bullets.push(Bullet {
+        x: on.0,
+        y: on.1,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+        revenge: false,
+    });
+    assert_eq!(crossers(&game), (false, true), "a bullet");
+    // Off a fight, nothing counts.
+    game.field.leg = Leg::Salvage;
+    assert_eq!(crossers(&game), (false, false), "not a fight");
+}
+
 // F3: a skip is heard.
 
 /// A visit lighting three bays, `LIGHT_DELAY + 5` steps in, its sounds
