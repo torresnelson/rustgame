@@ -365,15 +365,29 @@ impl Game {
     /// Input on the hangar, if it is the hangar's: `None` lets the
     /// common keys (sound, music, full screen, quit) act as anywhere.
     pub(super) fn hangar_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
-        if matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some() {
-            // Any key or tap skips to the end. A key then acts as usual;
-            // a tap only skips, so a "tap anywhere" learnt on the first
-            // launch never opens a bay still lighting (round eleven, D1).
-            self.hub.skipped = true;
-            if matches!(event, Event::Press { .. }) && self.hub.open.is_none() {
-                return Some(self.outcome());
-            }
+        if !(matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some()) {
+            return self.hangar_act(event, layout);
         }
+        // Any key or tap skips to the end. A key then acts as usual; a
+        // tap only skips, so a "tap anywhere" learnt on the first launch
+        // never opens a bay still lighting (round eleven, D1).
+        self.hub.skipped = true;
+        let heard = self.sounds.len();
+        let outcome = if matches!(event, Event::Press { .. }) && self.hub.open.is_none() {
+            Some(self.outcome())
+        } else {
+            self.hangar_act(event, layout)
+        };
+        // Every sign still waiting comes on at once: one chime, unless
+        // the input was answered by a sound of its own (round twelve, F3).
+        if outcome.is_some() && self.phase == Phase::Ready && self.sounds.len() == heard {
+            self.sounds.push("lit");
+        }
+        outcome
+    }
+
+    /// Input on the hangar once no light-up is playing.
+    fn hangar_act(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
         match event {
             Event::Key(key) if self.hub.open.is_some() => self.panel_key(key, layout),
             Event::Key(key) => self.wall_key(key),
