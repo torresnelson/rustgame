@@ -75,6 +75,10 @@ pub const SWAP_STEPS: u64 = 30;
 /// cap, or a shield or bomb with no room) shows `+500` this many steps.
 pub const BONUS_STEPS: u64 = 30;
 
+/// `QUICK` over a quick kill shows this long (0.5 s), past its points'
+/// `POP_STEPS`: the only word for the QUICK line's x3, read mid-dodge.
+pub const QUICK_STEPS: u64 = 30;
+
 /// A plated hit throws sparks for this many steps (instead of the hit
 /// flash): `SPARK_COUNT` grey and white 2 x 2 sparks from the hit.
 pub const SPARK_STEPS: u64 = 6;
@@ -410,8 +414,9 @@ pub struct Layout {
     /// Top-left of the field.
     pub field: (i32, i32),
     pub title_pos: Option<(i32, i32)>,
-    /// SCORE, BEST (if shown), SECTOR, LIVES, SCRAP (if shown) and the
-    /// CHAIN and DANGER meters (strips when upright, under the boxes).
+    /// SCORE, BEST and SECTOR (if shown), LIVES, SCRAP (if shown) and
+    /// the CHAIN and DANGER meters (strips when upright, under the
+    /// boxes).
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE, ACTIVE and BOMB.
     pub buttons: Vec<Button>,
@@ -427,8 +432,20 @@ pub struct Layout {
 
 /// The HEAT chip on the ready screen (left, top, width, height on the
 /// field): a tap on its left half picks the mode before, on its right
-/// half the next.
-pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 144, 132, 32);
+/// half the next. Below the legend and above the waiting fighter, so a
+/// first tap on the screen's middle starts a run.
+pub const HEAT_CHIP: (i32, i32, i32, i32) = (54, 216, 132, 32);
+
+/// In a pilot's first runs (`Progress::hints`), a ship no finger or key
+/// has flown this long after the first wave came in hears how to fly:
+/// `DRAG_HINT` over it until the first drag or key (1.5 s).
+pub const DRAG_HINT_STEPS: u64 = 90;
+pub const DRAG_HINT: [&str; 2] = ["TOUCH AND DRAG", "TO FLY"];
+
+/// The keys no button shows: Q under END RUN in the desktop's pause
+/// box, F under the sideways key help while full screen is offered.
+pub const END_KEY_LINE: &str = "PRESS Q";
+pub const FULL_KEY_LINE: &str = "F: FULL SCREEN";
 
 /// The title's tagline while the chip shows CADET: what CADET does.
 pub const CADET_LINE: &str = "SHIELD EVERY SHIP";
@@ -570,8 +587,9 @@ pub fn portrait() -> Layout {
         field: (8, 64),
         title_pos: None,
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 3, 70, 36)),
-            ("SECTOR", Rect::new(78, 3, 46, 36)),
+            // Nine digits at scale 2: the sector is on its banner, the
+            // route, the tally, the pause box and the game over instead.
+            ("SCORE", Rect::new(4, 3, 120, 36)),
             ("LIVES", Rect::new(128, 3, 36, 36)),
             // A strip of meters between the boxes and the field: 14 px
             // of scale 2 text inside the frame's two lines.
@@ -727,12 +745,19 @@ pub struct Game {
     /// The last pod that paid points instead: where the ship took it and
     /// the step, for its `+500`.
     pub bonus: Option<(f32, f32, u64)>,
+    /// Where a quick kill's points ended and the step they did: its
+    /// `QUICK` stays there until `QUICK_STEPS` in all.
+    pub quick_echoes: Vec<(f32, f32, u64)>,
     /// Plated hits still throwing sparks.
     pub sparks: Vec<Spark>,
     /// What the pilot has done over all runs.
     pub progress: Progress,
     /// First-time hints shown this run, a bit each.
     hints: u8,
+    /// A finger or a key has flown the ship this run.
+    flown: bool,
+    /// The step the run's first enemy came in, for the drag hint.
+    wave_at: Option<u64>,
     /// Something to keep came up: the next outcome is a save.
     saving: bool,
     /// Medals first earned in this run, a bit each.
@@ -815,12 +840,15 @@ impl Game {
             held: Family::Fan,
             swap: None,
             bonus: None,
+            quick_echoes: Vec::new(),
             sparks: Vec::new(),
             tally: None,
             tempo: None,
             stage_asked: None,
             progress: Progress::default(),
             hints: 0,
+            flown: false,
+            wave_at: None,
             saving: false,
             fullscreen: false,
             full_asked: false,
@@ -1034,6 +1062,10 @@ impl Game {
             self.bank = 0;
             return Outcome::Continue;
         }
+        let moved = keys.left || keys.right || keys.up || keys.down || keys.fire;
+        if moved || keys.target.is_some() || !self.drags.is_empty() {
+            self.flown = true;
+        }
         self.shake.left = self.shake.left.saturating_sub(1);
         self.danger_flash = self.danger_flash.saturating_sub(1);
         // The sky follows the danger shown on the meter (a lost ship's
@@ -1071,6 +1103,15 @@ impl Game {
         let ship = &self.field.ship;
         let gear = (ship.level, ship.shield, self.field.bombs);
         let event = self.field.step(self.held(keys));
+        if self.wave_at.is_none() && !self.field.enemies.is_empty() {
+            self.wave_at = Some(self.steps);
+        }
+        // A quick kill's points go now: its QUICK stays a while.
+        let hold = QUICK_STEPS - u64::from(skyfire_core::POP_STEPS);
+        self.quick_echoes.retain(|e| self.steps <= e.2 + hold);
+        for pop in self.field.pops.iter().filter(|p| p.quick && p.steps == 1) {
+            self.quick_echoes.push((pop.x, pop.y, self.steps));
+        }
         let dx = self.field.ship.x - x;
         self.bank = if dx < -BANK_SPEED {
             -1
@@ -1304,6 +1345,16 @@ impl Game {
         }
     }
 
+    /// The drag hint shows now: in a first run, in play, the ship never
+    /// flown, `DRAG_HINT_STEPS` after the first wave came in.
+    pub fn drag_hint_shown(&self) -> bool {
+        let late = |at: u64| self.steps >= at + DRAG_HINT_STEPS;
+        self.phase == Phase::Playing
+            && self.progress.hints()
+            && !self.flown
+            && self.wave_at.is_some_and(late)
+    }
+
     /// A pilot who flew before this round's rules has not yet flown a
     /// run under them: the title says `NEW RULES`.
     pub fn new_rules(&self) -> bool {
@@ -1378,16 +1429,8 @@ impl Game {
         let first = !self.new_best;
         self.new_best = true;
         if first && self.old_best > 0 {
-            // After a banner this step brought (SECTOR CLEAR, VICTORY).
-            let fresh = self
-                .banner
-                .as_ref()
-                .is_some_and(|b| b.1 == self.steps + BANNER_STEPS);
-            if fresh {
-                self.next_banners.push("NEW BEST".to_string());
-            } else {
-                self.show("NEW BEST".to_string());
-            }
+            // After the banner up now (SECTOR CLEAR, VICTORY).
+            self.show("NEW BEST".to_string());
             // A clear, a victory or the game over waiting says more.
             if self.jingles.is_empty() {
                 self.jingles.push(JINGLE_BEST);
@@ -1545,8 +1588,15 @@ impl Game {
             .flatten()
     }
 
+    /// Put `text` on the banner, or behind the banner up now: a live
+    /// banner is never cut short, so a medal or an extra ship is always
+    /// read for its full `BANNER_STEPS`.
     fn show(&mut self, text: String) {
-        self.banner = Some((text, self.steps + BANNER_STEPS));
+        if self.banner.as_ref().is_some_and(|b| self.steps < b.1) {
+            self.next_banners.push(text);
+        } else {
+            self.banner = Some((text, self.steps + BANNER_STEPS));
+        }
     }
 
     /// M or the sound button: sound off, or back on with a chime.
@@ -1712,6 +1762,7 @@ impl Game {
                 self.shatter = None;
                 self.swap = None;
                 self.bonus = None;
+                self.quick_echoes.clear();
                 self.sparks.clear();
                 self.tally = None;
                 self.next_banners.clear();
@@ -1739,6 +1790,8 @@ impl Game {
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;
+        self.flown = false;
+        self.wave_at = None;
         // The last run's loop and hold go with it.
         self.tempo = None;
         self.stage_asked = None;

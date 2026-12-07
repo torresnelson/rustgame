@@ -192,7 +192,9 @@ https://torresnelson.github.io/rustgame/
   in lines and V shapes, sweeping discs, hovering gunships, hull guns,
   mine layers and hunter drones; some waves are led by an armoured,
   shielded or extra-gun elite. Gold enemies drop a lettered gun pod, a
-  shield or a bomb. You hold one of three guns, at level 0 or 1: the
+  shield or a bomb, each with a big white letter in a black keyline on
+  a body of its own: F gold, R blue and H silver diamonds, an S sky and
+  a B bronze round pod. You hold one of three guns, at level 0 or 1: the
   FAN (F, gold: one shot, then three narrow ones), the RAY (R, blue:
   long bolts that pierce and pass plating, two at level 1) or the HOUND
   (H, silver: darts that home on small targets, heavies and the boss
@@ -267,10 +269,20 @@ https://torresnelson.github.io/rustgame/
   chain's gauge never waits at NORMAL (the game says so once a rookie
   run), and the run that first reaches sector 3 ends with ROOKIE DAYS
   OVER. A broken shield shatters with a jolt, and SHIELD GONE shows
-  under the play while the ship blinks. A tap beside the mode chip
-  starts nothing but lights the call to play in gold. Every threat,
-  pickup and your ship carry a black
-  keyline over the calm station decks, and everything the game tells
+  at the field's foot, under the play, while the ship blinks. Banners
+  (a sector, a warning, an item, a medal, a hint) lie on a plate under
+  the play, so bullets, enemies and your ship cross them, and each
+  waits for the one before it to end rather than cutting it short. On
+  the title the mode chip sits under the legend, so a tap on the
+  screen's middle starts a run; a tap beside the chip starts nothing
+  but lights the call to play in gold. In your first runs a ship no
+  finger or key has flown 1.5 s into the first wave hears TOUCH AND
+  DRAG TO FLY. Upright the SCORE box holds nine digits at full size;
+  the sector shows on its banner, the route, the tally, the pause box
+  and the game over. Every threat, pickup and your ship carry a black
+  keyline over the calm station decks, as do the RAY's bolts and the
+  HOUND's darts; a meter's empty cells and pips are hollow, so its
+  size shows, and everything the game tells
   you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
   a hard sector, a nest, the victory, lap 2) show on the title, whose
   legend turns to a page on the chain and the QUICK line; the
@@ -581,7 +593,8 @@ Dive also keep S as a second mute key.
   on, n turns the music down a step (3, 2, 1, OFF, then 3 again; the
   pause box's MUSIC chip does the same), q twice within 2 s in the
   pause ends the run as a game over, its best kept (so does the pause
-  box's END RUN chip, which reads SURE? after a first tap), esc quits
+  box's END RUN chip, which reads SURE? after a first tap and on the
+  desktop says PRESS Q), esc quits
   on the desktop (keeping a new best) and pauses in the browser. On a
   phone drag
   anywhere to fly: the fighter follows the finger's
@@ -600,7 +613,8 @@ Dive also keep S as a second mute key.
   nothing, rather than starting a run. After a
   game over one tap or
   key flies again. Where the page offers full screen, F or the FULL
-  button (on the ready and pause screens) turns it on and off. A game in
+  button (on the ready and pause screens) turns it on and off (the
+  sideways key help says F: FULL SCREEN then). A game in
   play pauses when the page is hidden or the window loses focus. Upright
   is the natural way to hold it.
 - Trails: on the ready screen up/down (or W/S) pick 1P EASY, MEDIUM,

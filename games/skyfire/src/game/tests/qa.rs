@@ -275,12 +275,12 @@ fn big_hud_values_stay_inside_their_boxes() {
             let base = playing();
             let mut big = playing();
             set(&mut big);
-            let rect = layout
-                .stat_boxes
-                .iter()
-                .find(|(n, _)| *n == name)
-                .unwrap()
-                .1;
+            // Upright has no SECTOR box (the UI audit gave its room to
+            // the score).
+            let Some(&(_, rect)) = layout.stat_boxes.iter().find(|(n, _)| *n == name) else {
+                assert_eq!((name, layout.size), ("SECTOR", portrait().size));
+                continue;
+            };
             let (mut a, mut b) = (draw(&base), draw(&big));
             // The lap and stage change the danger, the sector and the
             // station too: blank the other of the two boxes and the field
@@ -291,9 +291,11 @@ fn big_hud_values_stay_inside_their_boxes() {
                 _ => None,
             };
             if let Some(other) = other {
-                let (_, other) = *layout.stat_boxes.iter().find(|(n, _)| *n == other).unwrap();
+                let other = layout.stat_boxes.iter().find(|(n, _)| *n == other);
                 for canvas in [&mut a, &mut b] {
-                    canvas.fill_rect(other, sandbox_ui::pixel::palette::BLACK);
+                    if let Some(&(_, other)) = other {
+                        canvas.fill_rect(other, sandbox_ui::pixel::palette::BLACK);
+                    }
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                 }
             }

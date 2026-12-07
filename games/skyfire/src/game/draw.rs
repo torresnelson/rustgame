@@ -10,15 +10,15 @@ use crate::palette::{self, Palette};
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUN_LETTER_AT, GUN_LETTERS, GUN_POD, GUNSHIP, HOLE, HOLES,
-    HOUND_SIDE, HOUND_SLANT, HOUND_UP, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
-    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
-    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
-    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
-    ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_BOMB,
-    ITEM_SHIELD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER,
-    LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR,
-    NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
+    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
+    HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
+    ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
+    ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING,
+    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER,
+    ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
+    LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE,
+    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
     SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
     TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
     TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
@@ -46,7 +46,8 @@ pub enum Small {
     /// A name beside its value (a bar's name, the DANGER strip's name):
     /// labels small, values big.
     Label,
-    /// The keyboard help column (landscape).
+    /// The keyboard help: the sideways column, and the desktop's Q
+    /// under END RUN.
     KeyHelp,
     /// Kill points rising over a blast: juice, not information.
     Points,
@@ -123,6 +124,27 @@ fn band_said(band: Rect) {
     log::with(|log| log.bands.push(band));
     #[cfg(not(test))]
     let _ = band;
+}
+
+/// A meter's cell or pip at `cell`: lit, its `fill` with an `edge`
+/// along its top; empty, hollow (a `DIM` rim, 4.9:1 on black, round
+/// `DUSK`), so a meter shows its size as well as its fill.
+fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
+    #[cfg(test)]
+    log::with(|log| log.cells.push((cell, lit.is_some())));
+    match lit {
+        Some((fill, edge)) => {
+            canvas.fill_rect(cell, fill);
+            canvas.fill_rect(Rect::new(cell.x, cell.y, cell.w, 1), edge);
+        }
+        None => {
+            canvas.fill_rect(cell, DIM);
+            let inside = Rect::new(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2);
+            if inside.w > 0 && inside.h > 0 {
+                canvas.fill_rect(inside, master::DUSK);
+            }
+        }
+    }
 }
 
 /// `widgets::draw_box`, noted.
@@ -241,8 +263,8 @@ pub(super) const RATION_PITCH: i32 = 4;
 /// its top, above the MUSIC chip; TAP TO GO ON stands in this gap
 /// between the chips, which keeps END RUN below the field's middle (a
 /// tap there to go on never arms it).
-pub(crate) const PAUSE_LINES: i32 = 78;
-pub(crate) const PAUSE_GAP: i32 = 34;
+pub(crate) const PAUSE_LINES: i32 = 88;
+pub(crate) const PAUSE_GAP: i32 = 24;
 /// The pause screen lists at most this many items, newest first, this
 /// far apart: as many as fit on the field under the pause box, sideways
 /// (the CARGO box beside the field shows the rest), and upright, where
@@ -269,9 +291,10 @@ pub(crate) fn item_strip_y(area: Rect) -> i32 {
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
-/// `SHIELD GONE` is centred this far down the field, under a tall
-/// banner's band (96 to 140).
-const SHIELD_GONE_Y: i32 = 161;
+/// `SHIELD GONE` is centred this far down the field: just above its
+/// foot's icon row, out of the band the ship flies in (bar its lowest
+/// 24 px) and away from the gold pods and enemies there.
+const SHIELD_GONE_Y: i32 = 296;
 /// A burning gauge turns scarlet for this many steps, then its tier's
 /// colour for as many.
 pub const GAUGE_BURN_STEPS: u64 = 4;
@@ -284,6 +307,14 @@ pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// The title's logo and the lines under it (field y of their middles):
+/// the tagline, the call to start, the best and the medal pips' top; the
+/// legend follows at `LEGEND_Y`, the mode chip under it.
+pub const LOGO_Y: i32 = 30;
+pub const TAGLINE_Y: i32 = 72;
+pub const CALL_Y: i32 = 90;
+pub const BEST_Y: i32 = 107;
+pub const MEDALS_Y: i32 = 121;
 /// The medal pips on the title are this far apart.
 const MEDAL_PITCH: i32 = 10;
 /// The DANGER meter's cells towards the next level.
@@ -307,6 +338,11 @@ const FIELD_GAUGE_H: i32 = 2;
 const SHATTER_RING: i32 = 12;
 /// A callout starts this far above the ship's centre.
 const CALLOUT_ABOVE: i32 = 20;
+/// LEAVE stands this far beside the exit beacon's middle when the ship
+/// is above it: past the beacon's 8 px, a 4 px gap and half the word.
+const LEAVE_BESIDE: i32 = 41;
+/// The drag hint's first line this far above the ship's middle.
+const DRAG_HINT_ABOVE: i32 = 44;
 
 /// The game over screen lists this many medals, then how many more.
 const SUMMARY_MEDALS: usize = 1;
@@ -368,34 +404,47 @@ pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
 }
 
 /// An item's two frames (the outline pulses, scrap glints) and palette:
-/// a gun pod's diamond without its letter ([`draw_gun_pod`]).
+/// a pod without its letter ([`draw_pod`]).
 pub fn item_art(item: Pickup) -> ([&'static [&'static str]; 2], Palette) {
     let (frames, colors): (&'static [[&'static str; 12]; 2], Palette) = match item {
         Pickup::Gun(family) => (&GUN_POD, palette::gun_pod(family)),
-        Pickup::Shield => (&ITEM_SHIELD, palette::ITEM_SHIELD),
-        Pickup::Bomb => (&ITEM_BOMB, palette::ITEM_BOMB),
+        Pickup::Shield => (&ITEM_POD, palette::ITEM_SHIELD),
+        Pickup::Bomb => (&ITEM_POD, palette::ITEM_BOMB),
         Pickup::Scrap => return ([&SCRAP[0], &SCRAP[1]], palette::SCRAP),
     };
     ([&frames[0], &frames[1]], colors)
 }
 
-/// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame:
-/// the diamond in the family's colours with a keyline, and its letter
-/// white in a black keyline on top.
-pub(crate) fn draw_gun_pod(
+/// A pod's letter in `POD_LETTERS` (scrap has none).
+pub(crate) fn pod_letter(item: Pickup) -> Option<usize> {
+    match item {
+        Pickup::Gun(family) => Some(family_index(family)),
+        Pickup::Shield => Some(LETTER_S),
+        Pickup::Bomb => Some(LETTER_B),
+        Pickup::Scrap => None,
+    }
+}
+
+/// An item centred on `(cx, cy)`, on its `pulse` frame, keyed: a pod
+/// (a gun's diamond, the S and B round) with its 5 x 7 letter white in
+/// a black keyline on top, or scrap.
+pub(crate) fn draw_pod(
     canvas: &mut Canvas,
-    family: Family,
+    item: Pickup,
     pulse: usize,
     (cx, cy): (i32, i32),
     area: Rect,
 ) {
-    let pod = Sprite::new(&GUN_POD[pulse]);
+    let (frames, colors) = item_art(item);
+    let pod = Sprite::new(frames[pulse]);
     let (w, h) = pod.size();
     let at = (cx - w / 2, cy - h / 2);
-    let colors = palette::gun_pod(family);
     pod.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
-    let letter = Sprite::new(&GUN_LETTERS[family_index(family)]);
-    let (lx, ly) = GUN_LETTER_AT;
+    let Some(index) = pod_letter(item) else {
+        return;
+    };
+    let letter = Sprite::new(&POD_LETTERS[index]);
+    let (lx, ly) = LETTER_AT;
     let white = master::solid(master::WHITE);
     letter.draw_keyed(
         canvas,
@@ -404,6 +453,17 @@ pub(crate) fn draw_gun_pod(
         palette::KEYLINE,
         area,
     );
+}
+
+/// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame.
+pub(crate) fn draw_gun_pod(
+    canvas: &mut Canvas,
+    family: Family,
+    pulse: usize,
+    at: (i32, i32),
+    area: Rect,
+) {
+    draw_pod(canvas, Pickup::Gun(family), pulse, at, area);
 }
 
 /// A family's place in `Family::ALL` (its letter's in `GUN_LETTERS`).
@@ -591,8 +651,10 @@ fn blast_steps(big: bool) -> u32 {
 
 /// A player shot centred on `(x, y)`, in its gun's look: the FAN (and
 /// any shot no gun fired) twin gold bolts, or one bolt as wide as a wider
-/// shot; the RAY one long blue bolt; the HOUND a silver chevron pointing
-/// where it flies. None in a pellet's hues (`palette::PELLET_HUES`).
+/// shot; the RAY one long blue bolt with a black keyline down both
+/// sides; the HOUND a silver chevron pointing where it flies, keyed. The
+/// keylines keep the RAY and the HOUND 3:1 off every station deck. None
+/// in a pellet's hues (`palette::PELLET_HUES`).
 pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rect) {
     let family = shot.family();
     let colors = palette::shot(family);
@@ -600,7 +662,8 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
         let (rows, look) = hound_look(shot.vx, shot.vy);
         let sprite = Sprite::new(rows);
         let (w, h) = sprite.size();
-        sprite.draw_as(canvas, (x - w / 2, y - h / 2), &colors, look, area);
+        let at = (x - w / 2, y - h / 2);
+        sprite.draw_keyed_as(canvas, at, &colors, look, palette::KEYLINE, area);
         return;
     }
     let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
@@ -612,6 +675,13 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
     };
     let (top, end) = (y - h / 2, h / 4);
     let body = h - 2 * end;
+    if family == Some(Family::Ray) {
+        // The keyline beside the body and round the tail (the white tip
+        // reads on its own).
+        let (left, width) = bolts[0];
+        let keyed = Rect::new(left - 1, top + end, width + 2, h - end + 1);
+        fill(canvas, keyed, area, palette::KEYLINE);
+    }
     for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
         fill(canvas, Rect::new(left, top, width, end), area, colors[2]);
         let middle = Rect::new(left, top + end, width, body);
@@ -683,7 +753,10 @@ impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
         canvas.fill(master::BLACK);
         let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
-        if let Some((x, y)) = layout.title_pos {
+        // The corner logo in play: the title has the field's big one.
+        if let Some((x, y)) = layout.title_pos
+            && self.phase != Phase::Ready
+        {
             logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
         }
         for &(name, rect) in &layout.stat_boxes {
@@ -721,9 +794,13 @@ impl Game {
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
             _ => {
+                let (x, y) = layout.help_pos;
                 for (i, line) in layout.help.iter().enumerate() {
-                    let (x, y) = layout.help_pos;
                     label(canvas, line, (x, y + i as i32 * 14), DIM, Small::KeyHelp);
+                }
+                if self.fullscreen && !layout.help.is_empty() {
+                    let y = y + layout.help.len() as i32 * 14;
+                    label(canvas, FULL_KEY_LINE, (x, y), DIM, Small::KeyHelp);
                 }
             }
         }
@@ -854,10 +931,8 @@ impl Game {
         let (left, top, h) = cells;
         for i in 0..DANGER_CELLS {
             let cell = Rect::new(left + i * 9, top, 8, h);
-            let on = i < lit;
-            canvas.fill_rect(cell, if on { danger_color(d) } else { master::DUSK });
-            let edge = if on { master::WHITE } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(cell.x, cell.y, cell.w, 1), edge);
+            let on = (i < lit).then_some((danger_color(d), master::WHITE));
+            draw_cell(canvas, cell, on);
         }
     }
 
@@ -933,6 +1008,21 @@ impl Game {
                     area,
                 );
             }
+        }
+        // QUICK held where its points rose to, after they go.
+        for &(x, y, _) in &self.quick_echoes {
+            let (x, y) = layout.to_canvas((x, y));
+            let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
+            let at = (x, y - 12 - rise - 9);
+            outlined(
+                canvas,
+                "QUICK",
+                at,
+                master::LIME,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
         }
     }
 
@@ -1011,9 +1101,7 @@ impl Game {
         for i in 0..pips {
             let lit = (i as u32) < field.charge;
             let pip = Rect::new(left + 16 + i * 7, y + 4, 5, 7);
-            canvas.fill_rect(pip, if lit { master::GOLD } else { master::DUSK });
-            let edge = if lit { master::CREAM } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
     }
 
@@ -1059,8 +1147,10 @@ impl Game {
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
         // Under everything that flies, so it never hides the ship or a
-        // bullet.
+        // bullet: SHIELD GONE and the banner's plate and words.
         self.draw_shield_gone(canvas, area);
+        self.draw_live_banner(canvas, still.field_rect());
+        self.draw_drag_hint(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1388,20 +1478,7 @@ impl Game {
 
     fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Pickup, (cx, cy): (i32, i32)) {
         let pulse = ((self.steps / 8) % 2) as usize;
-        if let Pickup::Gun(family) = item {
-            draw_gun_pod(canvas, family, pulse, (cx, cy), area);
-            return;
-        }
-        let (frames, colors) = item_art(item);
-        let sprite = Sprite::new(frames[pulse]);
-        let (w, h) = sprite.size();
-        sprite.draw_keyed(
-            canvas,
-            (cx - w / 2, cy - h / 2),
-            &colors,
-            palette::KEYLINE,
-            area,
-        );
+        draw_pod(canvas, item, pulse, (cx, cy), area);
     }
 
     /// What the actives and the escort make: the lance's beam, the pulse's
@@ -1553,7 +1630,7 @@ impl Game {
         {
             let age = self.steps - step;
             let y = y - CALLOUT_RISE * age as i32 / SWAP_STEPS as i32;
-            let color = palette::gun_pod(family)[1];
+            let color = palette::gun_text(family);
             outlined(canvas, family.name(), (x, y), color, master::BLACK, 2, area);
             return;
         }
@@ -1719,9 +1796,7 @@ impl Game {
             let lit = level < self.field.ship.level;
             let x = area.x + GUN_PIP_X + level as i32 * 7;
             let pip = Rect::new(x, bottom, 5, 7);
-            canvas.fill_rect(pip, if lit { master::GOLD } else { master::DUSK });
-            let edge = if lit { master::CREAM } else { master::MIDNIGHT };
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 5, 1), edge);
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
         let rationed = skyfire_core::shield_supply(self.field.lap);
         if self.field.ship.shield || rationed.is_some() {
@@ -1780,15 +1855,9 @@ impl Game {
         let left = self.field.free_shields_left().unwrap_or(0);
         let bottom = area.y + area.h - 10;
         for i in 0..supply {
-            let lit = i < left;
+            let lit = (i < left).then_some((palette::SHIELD[1], palette::SHIELD[2]));
             let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
-            let (fill, edge) = if lit {
-                (palette::SHIELD[1], palette::SHIELD[2])
-            } else {
-                (master::DUSK, master::MIDNIGHT)
-            };
-            canvas.fill_rect(pip, fill);
-            canvas.fill_rect(Rect::new(pip.x, pip.y, 3, 1), edge);
+            draw_cell(canvas, pip, lit);
         }
         supply as i32 * RATION_PITCH
     }
@@ -1799,21 +1868,43 @@ impl Game {
             Phase::Ready => self.draw_title(canvas, layout),
             Phase::Paused => self.draw_paused(canvas, layout),
             Phase::Over => self.draw_summary(canvas, area),
-            Phase::Playing => {
-                let banner = self
-                    .banner
-                    .as_ref()
-                    .filter(|(_, until)| self.steps < *until);
-                if let Some((text, until)) = banner {
-                    let age = self.steps + BANNER_STEPS - until;
-                    let y = match self.field.leg {
-                        Leg::Route(_) => ROUTE_BANNER_Y,
-                        _ => BANNER_Y,
-                    };
-                    self.draw_banner(canvas, area, (text, area.y + y), age);
-                }
-                self.draw_tally(canvas, area);
-            }
+            Phase::Playing => self.draw_tally(canvas, area),
+        }
+    }
+
+    /// The banner up now, in play: drawn on the field under everything
+    /// that flies (enemies, bullets, the ship and its callouts cross
+    /// it), so it never hides a threat. It holds still through a shake.
+    fn draw_live_banner(&self, canvas: &mut Canvas, area: Rect) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        let banner = self
+            .banner
+            .as_ref()
+            .filter(|(_, until)| self.steps < *until);
+        if let Some((text, until)) = banner {
+            let age = self.steps + BANNER_STEPS - until;
+            let y = match self.field.leg {
+                Leg::Route(_) => ROUTE_BANNER_Y,
+                _ => BANNER_Y,
+            };
+            self.draw_banner(canvas, area, (text, area.y + y), age);
+        }
+    }
+
+    /// A newcomer's still ship: `TOUCH AND DRAG` / `TO FLY` above it,
+    /// outlined white with no plate, under the play.
+    fn draw_drag_hint(&self, canvas: &mut Canvas, layout: &Layout) {
+        if !self.drag_hint_shown() {
+            return;
+        }
+        let area = layout.field_rect();
+        let (_, y) = layout.to_canvas(self.field.ship.pos());
+        let middle = area.x + area.w / 2;
+        for (i, line) in DRAG_HINT.iter().enumerate() {
+            let at = (middle, y - DRAG_HINT_ABOVE + i as i32 * 18);
+            outlined(canvas, line, at, WHITE, master::BLACK, 2, area);
         }
     }
 
@@ -1843,13 +1934,15 @@ impl Game {
         } else {
             "PAUSED"
         };
-        centered(canvas, paused, (middle, rect.y + 20), GOLD, 2);
+        centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
+        // The sector: off the upright HUD, so said here.
+        centered(canvas, &self.sector_name(), (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
-        centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
+        centered(canvas, &next, (middle, rect.y + 56), master::SKY, size);
         let gun = self.gun_line();
-        let color = palette::gun_pod(self.field.ship.family)[1];
-        centered(canvas, &gun, (middle, rect.y + 64), color, 2);
+        let color = palette::gun_text(self.field.ship.family);
+        centered(canvas, &gun, (middle, rect.y + 74), color, 2);
         let music = Self::music_chip(area);
         draw_box(canvas, music, None);
         let (text, color) = match self.music_level {
@@ -1868,7 +1961,14 @@ impl Game {
         } else {
             ("END RUN", WHITE)
         };
-        centered(canvas, text, center(chip), color, 2);
+        let (x, y) = center(chip);
+        if self.web {
+            centered(canvas, text, (x, y), color, 2);
+        } else {
+            // The desktop's key for it, small under its name.
+            centered(canvas, text, (x, y - 4), color, 2);
+            centered(canvas, END_KEY_LINE, (x, y + 11), DIM, Small::KeyHelp);
+        }
         self.draw_build(canvas, layout);
     }
 
@@ -2026,7 +2126,7 @@ impl Game {
         for i in 0..2 {
             let pip = Rect::new(middle - 8 + i * 10, rect.y + SUMMARY_PIPS_Y, 6, 3);
             let lit = i as usize == page;
-            canvas.fill_rect(pip, if lit { master::WHITE } else { master::DUSK });
+            draw_cell(canvas, pip, lit.then_some((master::WHITE, master::WHITE)));
         }
     }
 
@@ -2243,9 +2343,9 @@ impl Game {
     }
 
     /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
-    /// its side away from the ship: under it while the ship is above (as
+    /// its side away from the ship: beside it while the ship is above (as
     /// after a boss), over it otherwise, so the label never hides the
-    /// ship.
+    /// ship and stays off the foot's status line.
     fn draw_exit(&self, canvas: &mut Canvas, layout: &Layout) {
         if !self.field.exit_open() {
             return;
@@ -2254,16 +2354,16 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
-        let side = if self.field.ship.y < EXIT.1 { 17 } else { -17 };
-        outlined(
-            canvas,
-            "LEAVE",
-            (x, y + side),
-            master::LIME,
-            master::BLACK,
-            2,
-            area,
-        );
+        // Over the beacon while the ship is below it; under it would
+        // sit on the foot's status line, so beside it then, on the side
+        // away from the ship.
+        let at = if self.field.ship.y < EXIT.1 {
+            let away = if self.field.ship.x < EXIT.0 { 1 } else { -1 };
+            (x + away * LEAVE_BESIDE, y)
+        } else {
+            (x, y - 17)
+        };
+        outlined(canvas, "LEAVE", at, master::LIME, master::BLACK, 2, area);
     }
 
     /// The route screen over the field: the next sector's two cards (icon,
@@ -2356,7 +2456,7 @@ impl Game {
         logo(
             canvas,
             "SKYFIRE",
-            (middle, area.y + 36),
+            (middle, area.y + LOGO_Y),
             4,
             &palette::LOGO,
             area,
@@ -2381,24 +2481,21 @@ impl Game {
             true if self.launch_shielded() => ROOKIE_LINE,
             _ => "DEEP SPACE STRIKE",
         };
-        say(canvas, tagline, 78, master::SKY);
+        say(canvas, tagline, TAGLINE_Y, master::SKY);
         if let Some(color) = self.call_color() {
-            say(canvas, "TAP OR PRESS SPACE", 100, color);
+            say(canvas, "TAP OR PRESS SPACE", CALL_Y, color);
         }
-        say(canvas, &format!("BEST {}", self.best), 120, DIM);
+        // The best, unless a BEST box beside the field says it.
+        if !layout.stat_boxes.iter().any(|b| b.0 == "BEST") {
+            say(canvas, &format!("BEST {}", self.best), BEST_Y, DIM);
+        }
         // The medals: a pip each, gold once earned.
         let pips = MEDALS.len() as i32;
         let left = middle - (pips * MEDAL_PITCH - 3) / 2;
         for i in 0..pips {
             let earned = self.progress.medals & (1 << i) != 0;
-            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + 138, 7, 5);
-            let (body, edge) = if earned {
-                (master::GOLD, master::CREAM)
-            } else {
-                (master::DUSK, master::MIDNIGHT)
-            };
-            canvas.fill_rect(pip, body);
-            canvas.fill_rect(Rect::new(pip.x, pip.y, pip.w, 1), edge);
+            let pip = Rect::new(left + i * MEDAL_PITCH, area.y + MEDALS_Y, 7, 5);
+            draw_cell(canvas, pip, earned.then_some((master::GOLD, master::CREAM)));
         }
         if self.heat_offered() {
             // The mode to fly at: a chip to tap, or left and right.
@@ -2463,7 +2560,7 @@ pub const ROUTE_HELP: &str = "TAP OR FIRE";
 /// The title's legend shows its first line this far down the field,
 /// its icons this far from the field's left and its text this far right
 /// of them.
-pub const LEGEND_Y: i32 = 178;
+pub const LEGEND_Y: i32 = 134;
 pub const LEGEND_X: i32 = 8;
 pub const LEGEND_TEXT: i32 = 22;
 /// The drops page's three gun pods sit this far apart on their line,
@@ -2576,9 +2673,8 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("SHIP_BANK", SHIP_BANK.iter().map(|f| &f[..]).collect()),
         ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
         ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
-        ("GUN_LETTERS", GUN_LETTERS.iter().map(|f| &f[..]).collect()),
-        ("ITEM_SHIELD", ITEM_SHIELD.iter().map(|f| &f[..]).collect()),
-        ("ITEM_BOMB", ITEM_BOMB.iter().map(|f| &f[..]).collect()),
+        ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),
+        ("ITEM_POD", ITEM_POD.iter().map(|f| &f[..]).collect()),
         ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
         ("HOUND_UP", vec![&HOUND_UP[..]]),
         ("HOUND_SLANT", vec![&HOUND_SLANT[..]]),
@@ -2653,6 +2749,8 @@ pub mod log {
         pub said: Vec<Said>,
         pub boxes: Vec<Rect>,
         pub bands: Vec<Rect>,
+        /// Meter cells and pips, lit or empty.
+        pub cells: Vec<(Rect, bool)>,
     }
 
     thread_local! {

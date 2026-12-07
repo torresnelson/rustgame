@@ -4,7 +4,7 @@ use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
 use crate::sprites::{
-    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_BOMB, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
+    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_POD, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
@@ -47,12 +47,15 @@ fn key(game: &mut Game, key: Key) -> Outcome {
     game.handle(Event::Key(key), &landscape())
 }
 
-/// A game in play with nothing on the field yet (the script is held back).
+/// A game in play with nothing on the field yet (the script is held back)
+/// and no banner up: SECTOR 1 is over, so the next banner shows at once
+/// (a live banner is never cut, a later one waits).
 fn playing() -> Game {
     let mut game = game();
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Playing);
     game.field.leg = Leg::Boss;
+    game.banner = None;
     game.take_sounds();
     game
 }
@@ -360,6 +363,8 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("WARNING"));
     assert!(game.take_sounds().contains(&"warning"));
     game.field.start_boss();
+    // The fight is cut short here: WARNING is long over by its end.
+    game.banner = None;
     let boss = game.field.boss.as_mut().unwrap();
     boss.y = skyfire_core::BOSS_Y;
     boss.hp = 1;
@@ -388,10 +393,10 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     (game.field.ship.x, game.field.ship.y) = (pod.x, pod.y);
     game.step(NOTHING);
     assert_eq!(game.field.taken, Some(pod.item));
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some(pod.item.info().name)
-    );
+    // Its name shows now, or after the medal up now (never cut).
+    let name = pod.item.info().name.to_string();
+    let shown = game.banner.as_ref().is_some_and(|b| b.0 == name);
+    assert!(shown || game.next_banners.contains(&name), "{name}");
     assert!(game.take_sounds().contains(&"item"));
     // Then the route: the cards open, fire takes the left one, the jump.
     assert_eq!(game.field.leg, Leg::Route(0));
@@ -403,7 +408,11 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     key(&mut game, Key::Fire);
     jump(&mut game);
     assert_eq!((game.field.stage, game.field.node), (2, node));
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("SECTOR 2"));
+    // SECTOR 2 shows, or waits for the news before it (this test flies
+    // the salvage and the route faster than any pilot).
+    let sector = "SECTOR 2".to_string();
+    let shown = game.banner.as_ref().is_some_and(|b| b.0 == sector);
+    assert!(shown || game.next_banners.contains(&sector));
 }
 
 #[test]
@@ -487,10 +496,9 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     }
     assert_eq!(game.phase, Phase::Playing, "the run goes on");
     assert_eq!((game.field.lap, game.field.stage), (2, 1));
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("LAP 2 SECTOR 1")
-    );
+    // After VICTORY and its news, none of them cut.
+    let lap = "LAP 2 SECTOR 1".to_string();
+    assert!(game.next_banners.contains(&lap), "{:?}", game.next_banners);
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -508,7 +516,8 @@ fn the_sector_box_reads_lap_dash_sector() {
     game.field.stage = 3;
     assert_eq!(game.sector_label(), "2-3");
     assert_eq!(game.sector_name(), "LAP 2 SECTOR 3");
-    let layout = portrait();
+    // Sideways only: upright, the score has the sector's room.
+    let layout = landscape();
     let rect = layout
         .stat_boxes
         .iter()
@@ -687,7 +696,7 @@ fn sprites_match_their_hit_boxes() {
     }
     // A mine is drawn like a pellet: centred, a little over its hit circle.
     assert_eq!(size(&MINE[0]), (6.0, 6.0));
-    assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
+    assert_eq!(size(&ITEM_POD[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
         assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));
@@ -1610,7 +1619,7 @@ fn screenshots() {
             });
         }
         shot(&game, "playing");
-        // Muted, with a six-digit score in the narrow upright box.
+        // Muted, with a six-digit score (big in the upright box too).
         let mut muted = playing();
         muted.field.score = 123_456;
         key(&mut muted, Key::Sound);
@@ -1881,6 +1890,9 @@ fn screenshots() {
         shot(&best, "new-best");
         for (screen, r8) in round8::screens() {
             shot(&r8, screen);
+        }
+        for (screen, ui) in ui::screens() {
+            shot(&ui, &screen);
         }
         busy(&mut game);
         for _ in 0..60 {
@@ -2721,9 +2733,10 @@ fn the_first_run_sees_the_route_hint_once() {
     later.progress.runs = HINT_RUNS;
     key(&mut later, Key::Start);
     assert!(hints(&mut later).is_empty());
-    // A dock's hint follows its sector banner.
+    // A dock's hint follows its sector banner (SECTOR 1 long over).
     let mut game = veteran(Game::new(false, 1, 0));
     key(&mut game, Key::Start);
+    game.banner = None;
     game.field.node = Node::Treasure;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
@@ -3046,6 +3059,7 @@ mod round7;
 mod round8;
 mod screens;
 mod text;
+mod ui;
 
 // Music cues.
 
@@ -4144,6 +4158,21 @@ fn lap_two_shows_both_banners() {
         game.step(NOTHING);
     }
     assert_eq!(game.field.lap, 2);
+    // VICTORY is never cut: the lap's banner waits for its end
+    let lap = "LAP 2 SECTOR 1".to_string();
+    assert!(game.next_banners.contains(&lap), "{:?}", game.next_banners);
+    // (and the news it brought: HEAT 1 OPEN, NEW BEST).
+    for _ in 0..3 * BANNER_STEPS {
+        if game
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.0 == "LAP 2 SECTOR 1")
+        {
+            break;
+        }
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(NOTHING);
+    }
     assert_eq!(
         game.banner.as_ref().map(|b| b.0.as_str()),
         Some("LAP 2 SECTOR 1")
@@ -5413,7 +5442,7 @@ fn the_title_planet_clears_the_title_text() {
             // The logo, the medal pips, the chip, the FULL button and the
             // waiting fighter (its keyline, flame and shadow).
             keep.push(Rect::new(area.x, area.y, area.w, 56));
-            keep.push(Rect::new(area.x, area.y + 138, area.w, 5));
+            keep.push(Rect::new(area.x, area.y + draw::MEDALS_Y, area.w, 5));
             keep.push(game.heat_chip_at(&layout));
             keep.push(layout.full);
             let (sx, sy) = layout.to_canvas(game.field.ship.pos());

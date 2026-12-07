@@ -270,7 +270,42 @@ name, ship, enemy, sound or stage layout from any commercial game.
   full pace), and a clear losing at most `CADET_GRADUATE_LOSSES` 2
   ships graduates (the tip after more: `NEXT: 2 LOSS MAX`).
 - The readability items (bigger pod letters, new R and B pod colours,
-  a keyline on HOUND darts, the empty pip) were cut this round.
+  a keyline on HOUND darts, the empty pip) were cut this round; the UI
+  audit below brought them.
+
+### UI audit (`plans/claude/ui/skyfire-ui-audit.md`)
+
+- Banners: `Game::show` queues behind a live banner (never cut), and
+  the plate and its words are drawn on the field after the station,
+  under every enemy, bullet, the ship and its callouts
+  (`draw_live_banner`), steady through a shake.
+- Pods: every pod wears a 5 x 7 letter (`POD_LETTERS`: F, R, H, S, B,
+  the font's capitals) white in a black keyline at `LETTER_AT` (3, 3);
+  S and B share a round `ITEM_POD`. RAY pod [NAVY, BLUE, SKY]; B pod
+  and the HUD's bomb icons [UMBER, BRONZE, SAND]; a gun's name in text
+  takes its shots' mid colour (`palette::gun_text`).
+- Shots: the HOUND dart is keyed in black; the RAY bolt has a black
+  line down both sides of its body and round its tail. FAN bolts as
+  before.
+- Empty cells: `draw_cell` draws a meter's empty cell or pip hollow, a
+  DIM rim round DUSK (gun level, DANGER, ACTIVE charge, ration, title
+  medals, game over pages).
+- Upright HUD: no SECTOR box; SCORE 120 px wide, nine digits at scale
+  2. The pause box says the sector under PAUSED (`PAUSE_LINES` 88,
+  `PAUSE_GAP` 24).
+- Title: `HEAT_CHIP` at field y 216, under the legend (`LEGEND_Y` 134;
+  `LOGO_Y` 30, `TAGLINE_Y` 72, `CALL_Y` 90, `BEST_Y` 107, `MEDALS_Y`
+  121), so a tap on the field's middle starts. Sideways, the corner
+  logo shows in play only and the title's BEST line gives way to the
+  BEST box.
+- First runs: `DRAG_HINT` (`TOUCH AND DRAG`, `TO FLY`) over a ship no
+  finger or key has flown `DRAG_HINT_STEPS` 90 after the first wave
+  came in, until the first drag or key.
+- `SHIELD GONE` at field y 296; LEAVE beside the beacon
+  (`LEAVE_BESIDE` 41) when the ship is above it; `QUICK` held
+  `QUICK_STEPS` 30 (`Game::quick_echoes`); `PRESS Q` under END RUN on
+  the desktop; `F: FULL SCREEN` under the sideways key help when full
+  screen is offered.
 
 ## Constants (per 1/60 s step; speeds px/step)
 
@@ -306,9 +341,11 @@ neighbouring bullets are wider apart than the ship's core plus a bullet.
 
 - Screens: ready (title, legend of the items, best), playing, paused,
   over (score, NEW BEST!, a pause before a tap restarts). Banners for
-  stages, WARNING, stage clear, ship lost and extra life.
+  stages, WARNING, stage clear, ship lost and extra life (since the UI
+  audit under the play, and queued, never cut).
 - Portrait 256 x 460: SCORE, STAGE, LIVES and a pause button on top, the
-  field, a wide BOMB button under it. Landscape 560 x 336: stats and help
+  field, a wide BOMB button under it (since the UI audit: SCORE, LIVES,
+  SOUND and PAUSE on top, the sector off the HUD). Landscape 560 x 336: stats and help
   left of the field, PAUSE and a big BOMB button right of it.
 - Keys: arrows or WASD move; space or J fire (and start); B or K bomb;
   enter starts; P pauses and goes on (starts from the ready screen, with

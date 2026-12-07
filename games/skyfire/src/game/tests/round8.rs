@@ -200,7 +200,7 @@ fn player_shots_draw_under_enemy_bullets() {
 
 #[test]
 fn gun_pods_show_their_letter() {
-    use crate::sprites::{GUN_LETTER_AT, GUN_LETTERS};
+    use crate::sprites::{LETTER_AT, POD_LETTERS};
     let layout = landscape();
     let mut seen = Vec::new();
     for family in Family::ALL {
@@ -216,8 +216,8 @@ fn gun_pods_show_their_letter() {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
         let (cx, cy) = layout.to_canvas(at);
-        let left = (cx - 6 + GUN_LETTER_AT.0, cy - 6 + GUN_LETTER_AT.1);
-        let letter = &GUN_LETTERS[draw::family_index(family)];
+        let left = (cx - 6 + LETTER_AT.0, cy - 6 + LETTER_AT.1);
+        let letter = &POD_LETTERS[draw::family_index(family)];
         for (y, row) in letter.iter().enumerate() {
             for (x, cell) in row.chars().enumerate() {
                 let p = canvas.get(left.0 + x as i32, left.1 + y as i32);
@@ -228,9 +228,10 @@ fn gun_pods_show_their_letter() {
         }
         let name = family.letter().to_string();
         assert_eq!(item_look(Pickup::Gun(family)).0, name);
-        // The diamond's body in the family's colours, beside the letter.
+        // The diamond's body in the family's colours, right of the
+        // letter (its keyline is left of it).
         let body = palette::gun_pod(family)[1];
-        assert_eq!(canvas.get(cx - 4, cy), Some(body), "{family:?}");
+        assert_eq!(canvas.get(cx + 4, cy), Some(body), "{family:?}");
         seen.push(letter);
     }
     seen.dedup();
@@ -239,21 +240,24 @@ fn gun_pods_show_their_letter() {
 
 #[test]
 fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
-    use crate::sprites::{GUN_LETTER_AT, GUN_LETTERS, GUN_POD};
+    use crate::sprites::{GUN_POD, LETTER_AT, POD_LETTERS};
     use sandbox_ui::pixel::palette::contrast;
     for frame in &GUN_POD {
         assert_eq!(frame.len() as f32, ITEM_SIZE);
         assert!(frame.iter().all(|row| row.len() as f32 == ITEM_SIZE));
     }
-    // A letter and its keyline sit inside the diamond.
-    for letter in &GUN_LETTERS {
+    // A 5 x 7 letter sits inside the diamond, its keyline inside the
+    // pod's 12 x 12 (on the diamond's rim at its corners: the UI audit's
+    // pods, where the letter is the pod's main shape).
+    for letter in &POD_LETTERS[..3] {
         for (y, row) in letter.iter().enumerate() {
-            for x in 0..row.len() {
-                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)] {
-                    let px = (GUN_LETTER_AT.0 + x as i32 + dx) as usize;
-                    let py = (GUN_LETTER_AT.1 + y as i32 + dy) as usize;
+            for (x, cell) in row.chars().enumerate() {
+                let px = (LETTER_AT.0 + x as i32) as usize;
+                let py = (LETTER_AT.1 + y as i32) as usize;
+                if cell == 'c' {
                     assert_ne!(GUN_POD[0][py].as_bytes()[px], b'.', "({px}, {py})");
                 }
+                assert!(px >= 1 && px + 1 < 12 && py >= 1 && py + 1 < 12);
             }
         }
     }
@@ -261,8 +265,14 @@ fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
         let tiles = palette::tiles(theme);
         for tone in tiles.hull.into_iter().chain(tiles.glow) {
             for family in Family::ALL {
+                // The body, its keyline or the white letter, now the
+                // pod's main shape (the RAY's blue body is darker than
+                // the S pod's sky, so on the darkest tones the letter
+                // carries it).
                 let body = palette::gun_pod(family)[1];
-                let edge = contrast(body, tone).max(contrast(palette::KEYLINE, tone));
+                let edge = contrast(body, tone)
+                    .max(contrast(palette::KEYLINE, tone))
+                    .max(contrast(master::WHITE, tone));
                 assert!(edge >= 3.0, "{family:?} on {theme:?} {tone:?}: {edge:.2}");
             }
         }
@@ -290,10 +300,11 @@ fn the_hud_shows_the_gun() {
                 game.field.ship.level = level;
                 let mut canvas = Canvas::new(layout.size.0, layout.size.1);
                 let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-                // The held family's pod, its body beside its letter.
+                // The held family's pod, its body right of its letter
+                // (5 x 7 from the pod's (3, 3)).
                 let body = palette::gun_pod(family)[1];
-                assert_eq!(canvas.get(icon.0 - 4, icon.1), Some(body), "{family:?}");
-                assert_eq!(canvas.get(icon.0 - 1, icon.1 - 3), Some(master::WHITE));
+                assert_eq!(canvas.get(icon.0 + 4, icon.1), Some(body), "{family:?}");
+                assert_eq!(canvas.get(icon.0 - 3, icon.1 - 3), Some(master::WHITE));
                 // The first level's pip, lit once the gun is up.
                 let lit = if level > 0 {
                     master::GOLD
@@ -320,7 +331,7 @@ fn the_pause_names_the_gun_and_its_level() {
         let line = log.said.iter().find(|s| s.text == "GUN RAY 1");
         let line = line.expect("the gun line");
         assert_eq!(line.size, Size::Scale(2));
-        assert_eq!(line.color, palette::GUN_RAY[1]);
+        assert_eq!(line.color, palette::gun_text(Family::Ray));
         // In the pause box, under NEXT SHIP and above the MUSIC chip.
         let pause = Game::pause_rect(area);
         let music = Game::music_chip(area);
@@ -366,11 +377,12 @@ fn a_gun_swap_calls_out_its_family_and_says_it_once() {
     game.step(NOTHING);
     assert_eq!(game.swap, Some((Family::Ray, game.steps)));
     assert!(bannered(&game, flavour(Family::Ray)));
-    // RAY over the ship, in the RAY's colour, for `SWAP_STEPS`.
+    // RAY over the ship, in the RAY's text colour (its shots' sky: the
+    // pod's blue is too dark for words), for `SWAP_STEPS`.
     let said = texts(&game);
     let call = said.iter().find(|s| s.text == "RAY").expect("the callout");
     assert!(call.outlined);
-    assert_eq!(call.color, palette::GUN_RAY[1]);
+    assert_eq!(call.color, palette::gun_text(Family::Ray));
     let ship = landscape().to_canvas(game.field.ship.pos());
     assert!(call.rect.y + call.rect.h <= ship.1 - 8, "{:?}", call.rect);
     for _ in 1..SWAP_STEPS {
@@ -635,7 +647,7 @@ fn the_legend_shows_the_three_gun_pods_on_one_line() {
         for (k, family) in Family::ALL.into_iter().enumerate() {
             let cx = area.x + LEGEND_X + 6 + k as i32 * LEGEND_POD_PITCH;
             let body = palette::gun_pod(family)[1];
-            assert_eq!(canvas.get(cx - 4, top + 6), Some(body), "{family:?}");
+            assert_eq!(canvas.get(cx + 4, top + 6), Some(body), "{family:?}");
             right = cx + 6;
         }
         let line = log.said.iter().find(|s| s.text == "GUN: NEW OR UP");

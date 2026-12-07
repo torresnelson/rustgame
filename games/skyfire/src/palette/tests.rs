@@ -29,6 +29,9 @@ const THREATS: [(&str, Palette); 15] = [
     ("elite", ELITE),
 ];
 
+/// The pods among them: each wears a white 5 x 7 letter in a keyline.
+const PODS: [&str; 3] = ["spread", "shield", "bomb"];
+
 /// Every tone a station draws: its hull's and its glow's.
 fn tones(theme: Theme) -> impl Iterator<Item = Rgb> {
     let tiles = tiles(theme);
@@ -42,8 +45,17 @@ fn threats_stand_out_on_every_hull() {
         for tone in tones(theme) {
             for (name, colors) in THREATS {
                 let body = colors[1];
-                // The body or its keyline stands off the plate.
-                let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
+                // The body or its keyline stands off the plate; a pod's
+                // white letter, its main shape, counts too (the B pod's
+                // bronze is darker than the F pod's gold).
+                let letter = if PODS.contains(&name) {
+                    contrast(WHITE, tone)
+                } else {
+                    0.0
+                };
+                let edge = contrast(body, tone)
+                    .max(contrast(KEYLINE, tone))
+                    .max(letter);
                 if edge < GRAPHICS {
                     misses.push(format!("{name} on {theme:?} {tone:?}: {edge:.2}"));
                 }

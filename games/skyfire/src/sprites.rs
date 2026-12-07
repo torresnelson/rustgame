@@ -242,7 +242,7 @@ pub const TURRET: [[&str; 16]; 2] = [
 
 /// A gun pod: a diamond (the item pods are round) in its family's
 /// colours, its outline pulsing; its letter is drawn on top
-/// ([`GUN_LETTERS`]).
+/// ([`POD_LETTERS`]).
 #[rustfmt::skip]
 pub const GUN_POD: [[&str; 12]; 2] = [
     [
@@ -275,79 +275,54 @@ pub const GUN_POD: [[&str; 12]; 2] = [
     ],
 ];
 
-/// The gun pods' letters, F, R and H (in `Family::ALL` order), drawn
-/// white with a black keyline at `GUN_LETTER_AT` on the pod.
+/// The pods' letters, the font's 5 x 7 capitals: F, R and H (in
+/// `Family::ALL` order), then S and B. Drawn white with a black keyline
+/// at `LETTER_AT` on the pod, they are the pod's main shape.
 #[rustfmt::skip]
-pub const GUN_LETTERS: [[&str; 5]; 3] = [
-    ["ccc", "c..", "cc.", "c..", "c.."],
-    ["cc.", "c.c", "cc.", "c.c", "c.c"],
-    ["c.c", "c.c", "ccc", "c.c", "c.c"],
+pub const POD_LETTERS: [[&str; 7]; 5] = [
+    ["ccccc", "c....", "c....", "cccc.", "c....", "c....", "c...."],
+    ["cccc.", "c...c", "c...c", "cccc.", "c.c..", "c..c.", "c...c"],
+    ["c...c", "c...c", "c...c", "ccccc", "c...c", "c...c", "c...c"],
+    [".cccc", "c....", "c....", ".ccc.", "....c", "....c", "cccc."],
+    ["cccc.", "c...c", "c...c", "cccc.", "c...c", "c...c", "cccc."],
 ];
-/// A letter's top left on its pod: centred, its keyline inside the
-/// diamond.
-pub const GUN_LETTER_AT: (i32, i32) = (5, 3);
+/// The S and B letters' places in `POD_LETTERS`.
+pub const LETTER_S: usize = 3;
+pub const LETTER_B: usize = 4;
+/// A letter's top left on its pod: rows 3 to 9, columns 3 to 7 of the
+/// 12 x 12 pod; its keyline (one more each side) inside the round pod,
+/// on the diamond's rim at its corners.
+pub const LETTER_AT: (i32, i32) = (3, 3);
 
-/// The S item (a shield).
+/// The S and B items' round pod (the gun pods are diamonds), its outline
+/// pulsing; its letter is drawn on top ([`POD_LETTERS`]).
 #[rustfmt::skip]
-pub const ITEM_SHIELD: [[&str; 12]; 2] = [
+pub const ITEM_POD: [[&str; 12]; 2] = [
     [
         "..aaaaaaaa..",
-        ".abbbbbbbba.",
-        "abbbcccbbbba",
-        "abbcbaacbbba",
-        "abbcabbbabba",
-        "abbbcccbbbba",
-        "abbbbaacbbba",
-        "abbcbbbcabba",
-        "abbbcccbabba",
-        "abbbbaaabbba",
-        ".abbbbbbbba.",
-        "..aaaaaaaa..",
-    ],
-    [
-        "..cccccccc..",
-        ".cbbbbbbbbc.",
-        "cbbbcccbbbbc",
-        "cbbcbaacbbbc",
-        "cbbcabbbabbc",
-        "cbbbcccbbbbc",
-        "cbbbbaacbbbc",
-        "cbbcbbbcabbc",
-        "cbbbcccbabbc",
-        "cbbbbaaabbbc",
-        ".cbbbbbbbbc.",
-        "..cccccccc..",
-    ],
-];
-
-/// The B item (one more bomb).
-#[rustfmt::skip]
-pub const ITEM_BOMB: [[&str; 12]; 2] = [
-    [
-        "..aaaaaaaa..",
-        ".abbbbbbbba.",
-        "abbccccbbbba",
-        "abbcaaacbbba",
-        "abbcabbcabba",
-        "abbccccbabba",
-        "abbcaaacbbba",
-        "abbcabbcabba",
-        "abbccccbabba",
-        "abbbaaaabbba",
+        ".acccccbbba.",
+        "acbbbbbbbbba",
+        "acbbbbbbbbba",
+        "acbbbbbbbbba",
+        "abbbbbbbbbba",
+        "abbbbbbbbbba",
+        "abbbbbbbbbba",
+        "abbbbbbbbbba",
+        "abbbbbbbbbba",
         ".abbbbbbbba.",
         "..aaaaaaaa..",
     ],
     [
         "..cccccccc..",
         ".cbbbbbbbbc.",
-        "cbbccccbbbbc",
-        "cbbcaaacbbbc",
-        "cbbcabbcabbc",
-        "cbbccccbabbc",
-        "cbbcaaacbbbc",
-        "cbbcabbcabbc",
-        "cbbccccbabbc",
-        "cbbbaaaabbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
+        "cbbbbbbbbbbc",
         ".cbbbbbbbbc.",
         "..cccccccc..",
     ],
