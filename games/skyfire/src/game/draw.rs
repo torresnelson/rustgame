@@ -156,7 +156,12 @@ fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
 fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
     widgets::draw_box(canvas, rect, name);
     #[cfg(test)]
-    log::with(|log| log.boxes.push(rect));
+    log::with(|log| {
+        log.boxes.push(rect);
+        log.frames.push((rect, 1));
+        let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
+        log.frames.push((inner, 1));
+    });
 }
 
 /// Text from its top left (`widgets::label`), noted.
@@ -2775,6 +2780,8 @@ pub mod log {
         pub bands: Vec<Rect>,
         /// Meter cells and pips, lit or empty.
         pub cells: Vec<(Rect, bool)>,
+        /// Frames and rings: their outer rect and line width.
+        pub frames: Vec<(Rect, i32)>,
     }
 
     thread_local! {

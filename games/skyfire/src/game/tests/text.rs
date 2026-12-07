@@ -407,6 +407,45 @@ fn text_over_the_field_is_outlined() {
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
+/// The lines of a frame `(rect, width)`: top, bottom, left, right.
+fn frame_lines((r, w): (Rect, i32)) -> [Rect; 4] {
+    [
+        Rect::new(r.x, r.y, r.w, w),
+        Rect::new(r.x, r.y + r.h - w, r.w, w),
+        Rect::new(r.x, r.y, w, r.h),
+        Rect::new(r.x + r.w - w, r.y, w, r.h),
+    ]
+}
+
+#[test]
+fn no_frame_crosses_text() {
+    // A box's lines or a focus ring through a line of text (round ten
+    // critique item 4: LAUNCH's ring through the first call).
+    let meet =
+        |a: Rect, b: Rect| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    let mut misses = Vec::new();
+    for layout in [landscape(), portrait()] {
+        for (name, game) in screens() {
+            let log = said(&game, &layout);
+            for line in &log.said {
+                let by = i32::from(line.outlined);
+                let r = line.rect;
+                let text = Rect::new(r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by);
+                for &frame in &log.frames {
+                    if frame_lines(frame).iter().any(|&l| meet(l, text)) {
+                        misses.push(format!(
+                            "{name} {:?}: {:?} {frame:?}",
+                            layout.size, line.text
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    misses.dedup();
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
 #[test]
 fn no_text_leaves_its_box() {
     // Each line lies inside the innermost box holding its centre, or else

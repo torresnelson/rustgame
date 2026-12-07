@@ -10,7 +10,7 @@ use crate::game::hangar::{self as rules, Station};
 /// A pilot back in the hangar after `runs` runs, the furthest (all at
 /// NORMAL) to `sector`, the hangar having shown `seen`; the light-up
 /// played out.
-fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
+pub(super) fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
     let mut game = Game::new(false, 1, 0);
     game.progress.runs = runs;
     game.progress.sector = sector;
@@ -25,7 +25,7 @@ fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
 
 /// The mock-up's "a few runs in": MEDALS, LOG lit; ARMORY and CHART
 /// new; DAILY shut at 3 of 4; a medal pinned; a NORMAL best.
-fn early() -> Game {
+pub(super) fn early() -> Game {
     let seen = [Station::Medals, Station::Log, Station::Armory]
         .iter()
         .fold(0, |m, &s| m | rules::Part::Station(s).bit());
@@ -40,7 +40,7 @@ fn early() -> Game {
 
 /// A veteran: every bay lit (DAILY new), three heats, twelve wins,
 /// every medal, HEAT 3 picked.
-fn veteran_pilot() -> Game {
+pub(super) fn veteran_pilot() -> Game {
     let mut game = pilot(212, 16, 0);
     game.progress.heat = 3;
     game.progress.wins = 12;
@@ -58,7 +58,7 @@ fn veteran_pilot() -> Game {
 }
 
 /// Open bay `station` on `game`.
-fn opened(mut game: Game, station: Station) -> Game {
+pub(super) fn opened(mut game: Game, station: Station) -> Game {
     game.hub.focus = Focus::Bay(station.index());
     key(&mut game, Key::Fire);
     assert!(game.hub.open.is_some(), "{station:?} opens");
@@ -133,6 +133,9 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
 /// states of some) and the game over with NEW INSIDE.
 pub(super) fn hangar_screens() -> Vec<(String, Game)> {
     let mut all = Vec::new();
+    let mut first = Game::new(false, 1, 0);
+    first.fullscreen = true;
+    all.push(("hangar-first".to_string(), first));
     let mut wall = early();
     wall.fullscreen = true;
     all.push(("hangar-early".to_string(), wall));
@@ -605,7 +608,7 @@ fn panels_never_launch_and_back_is_always_in_one_place() {
 
 /// A pilot whose last run lit three bays at once (ARMORY, CHART, LOG
 /// after MEDALS was seen), and two parts more (the shop, the racks).
-fn three_new() -> Game {
+pub(super) fn three_new() -> Game {
     let mut game = Game::new(false, 1, 0);
     game.progress.runs = 2;
     game.progress.sector = 3;

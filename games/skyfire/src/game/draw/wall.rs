@@ -68,11 +68,10 @@ fn pips_w(count: u32, size: (i32, i32)) -> i32 {
 
 /// The keyboard focus: a 2 px white ring 2 px outside `rect`.
 fn focus_ring(canvas: &mut Canvas, rect: Rect) {
-    canvas.outline(
-        Rect::new(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8),
-        master::WHITE,
-        2,
-    );
+    let ring = Rect::new(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8);
+    canvas.outline(ring, master::WHITE, 2);
+    #[cfg(test)]
+    log::with(|log| log.frames.push((ring, 2)));
 }
 
 /// A NEW tag at `tag`'s top left, letters at `scale`.
