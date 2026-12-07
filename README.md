@@ -239,7 +239,8 @@ https://torresnelson.github.io/rustgame/
   warms with it, from deep blue through violet and wine to ember. A
   boss pays a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, the chain
   held times its multiplier, your pace against
-  your best run), or escapes after 50 s. The eighth sector is the final,
+  your best run, and a row for each medal the clear won), or escapes
+  after 50 s. The eighth sector is the final,
   whose fall wins the lap; the run flies on, lap 2 opening as hot as
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, new hardware that opens before a
@@ -271,9 +272,14 @@ https://torresnelson.github.io/rustgame/
   run), and the run that first reaches sector 3 ends with ROOKIE DAYS
   OVER. A broken shield shatters with a jolt, and SHIELD GONE shows
   at the field's foot, under the play, while the ship blinks. Banners
-  (a sector, a warning, an item, a medal, a hint) lie on a plate under
-  the play, so bullets, enemies and your ship cross them, and each
-  waits for the one before it to end rather than cutting it short. On
+  (a sector, a warning, an item, a medal, a hint) lie on a framed plate
+  under the play, so bullets, enemies and your ship cross them. The
+  most urgent comes first: WARNING and SHIP DOWN cut in at once (a
+  banner they cut before you read it comes back in full), a sector
+  names itself as it starts, a banner gives way only once read, and a
+  message whose moment has passed (a pick made, a dock left, an item
+  swapped away) is dropped, never shown late; while an enemy crosses a
+  banner's words its clock waits, up to a second. On
   the title the mode chip sits under the legend, so a tap on the
   screen's middle starts a run; a tap beside the chip starts nothing
   but lights the call to play in gold. In your first runs a ship no

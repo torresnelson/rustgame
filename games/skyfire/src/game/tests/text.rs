@@ -33,7 +33,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     add("ready-legend", legend);
     let mut play = playing();
     busy(&mut play);
-    play.banner = None;
+    play.banners.live = None;
     play.field.chain.links = 1_057;
     play.field.chain.gauge = 60;
     play.field.score = 9_876_543;
@@ -45,11 +45,11 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     }
     add("playing", play);
     let mut music = playing();
-    music.banner = None;
+    music.banners.live = None;
     music.music_level = 0;
     add("music-off", music);
     let mut boss = playing();
-    boss.banner = None;
+    boss.banners.live = None;
     boss.field.start_boss();
     add("boss", boss);
     for text in [
@@ -58,8 +58,15 @@ pub(super) fn screens() -> Vec<(String, Game)> {
         Item::SeekerChip.info().name.to_string(),
     ] {
         let mut banner = playing();
+        // Each while it is true (round ten: a stale banner is dropped).
         if text == "SECTOR 2" {
             banner.field.stage = 2;
+        }
+        if text == "WARNING" {
+            banner.field.leg = Leg::Warning(100);
+        }
+        if text != "SECTOR 2" && text != "WARNING" {
+            banner.field.take_item(Item::SeekerChip);
         }
         banner.show(text.clone());
         banner.steps += BANNER_GROW_STEPS;
@@ -80,20 +87,20 @@ pub(super) fn screens() -> Vec<(String, Game)> {
         Pedestal::new(Item::Lance, 80.0, PEDESTAL_Y_TEST, 0),
         Pedestal::new(Item::Decoy, 160.0, PEDESTAL_Y_TEST, 0),
     ];
-    salvage.banner = None;
+    salvage.banners.live = None;
     salvage.steps -= salvage.steps % 60;
     add("salvage", salvage);
     let mut shop = docked(Node::Shop);
     shop.field.scrap = 0;
-    shop.banner = None;
+    shop.banners.live = None;
     shop.steps -= shop.steps % 60;
     add("shop", shop);
     let mut repair = docked(Node::Repair);
-    repair.banner = None;
+    repair.banners.live = None;
     repair.steps -= repair.steps % 60;
     add("dock", repair);
     let mut paused = playing();
-    paused.banner = None;
+    paused.banners.live = None;
     for item in Item::ALL {
         paused.field.take_item(item);
     }
@@ -184,8 +191,9 @@ fn the_tally_is_big() {
             .iter()
             .filter(|l| within(rect, l.rect) && !l.text.starts_with("TAKE"))
             .collect();
-        // The bonuses, the chain and the pace, name and value, at scale 2.
-        assert_eq!(rows.len(), 10, "{rows:#?}");
+        // The bonuses, the chain, the pace and (round ten) the medals the
+        // clear won, name and value, at scale 2.
+        assert_eq!(rows.len(), 2 * game.tally_rows().len(), "{rows:#?}");
         assert!(rows.iter().all(|l| l.size == Size::Scale(2)), "{rows:#?}");
     }
 }
@@ -195,7 +203,7 @@ fn the_route_is_big() {
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let mut route = screen("route");
-        route.banner = None;
+        route.banners.live = None;
         let log = said(&route, &layout);
         let small: Vec<&Said> = log
             .said
@@ -450,6 +458,8 @@ fn every_item_banner_reads_at_scale_two() {
     for layout in [landscape(), portrait()] {
         for item in Item::ALL.into_iter().chain(Item::SERVICES) {
             let mut game = playing();
+            // Held (round ten: a banner for an item gone is dropped).
+            game.field.take_item(item);
             game.show(item.info().name.to_string());
             game.steps += BANNER_GROW_STEPS;
             let log = said(&game, &layout);
@@ -469,7 +479,7 @@ fn the_meter_reads_past_ten() {
     let mut past = 0;
     for stage in 1..=skyfire_core::RUN_STAGES {
         let mut game = playing();
-        game.banner = None;
+        game.banners.live = None;
         game.field.lap = 7;
         game.field.start_stage(stage);
         let shown = game.field.shown_danger();
@@ -500,7 +510,7 @@ fn the_meter_reads_past_ten() {
     assert!(contrast(MAGENTA, BLACK) >= TEXT);
     // The route cards say the same number.
     let mut route = screen("route");
-    route.banner = None;
+    route.banners.live = None;
     route.field.lap = 3;
     let log = said(&route, &portrait());
     let node = route.field.route.choices(route.field.stage + 1).unwrap()[0];
@@ -515,7 +525,7 @@ fn the_meter_reads_past_ten() {
 #[test]
 fn the_sky_still_follows_the_table() {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.lap = 7;
     game.field.start_stage(1);
     game.step(NOTHING);

@@ -10,7 +10,7 @@ use skyfire_core::{BOSS_Y, CHAIN_DROP_GAUGE, CHAIN_STEPS, QUICK_LINE, Shot, Stat
 /// substep, while a still bullet sits on the ship (hit on the first).
 fn boss_falls_as_the_ship_is_lost() -> Game {
     let mut game = playing();
-    game.banner = None;
+    game.banners.live = None;
     game.field.stage = 3;
     game.field.start_boss();
     let boss = game.field.boss.as_mut().unwrap();
@@ -52,14 +52,8 @@ fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     assert_eq!(game.splits.len(), 3, "no split for sector 3");
     assert!(game.wreck.is_some(), "no wreck");
     // SECTOR CLEAR follows SHIP DOWN.
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("SHIP DOWN")
-    );
-    assert_eq!(
-        game.next_banners.first().map(String::as_str),
-        Some("SECTOR CLEAR")
-    );
+    assert_eq!(game.banner(), Some("SHIP DOWN"));
+    assert_eq!(game.waiting().first().copied(), Some("SECTOR CLEAR"));
 }
 
 #[test]
@@ -499,8 +493,8 @@ fn qa_screenshots() {
         medal.field.chain.links = 24;
         medal.field.chain.gauge = 80;
         medal.field.enemies.clear();
-        medal.next_banners.push("MEDAL: CLEAN SECTOR".to_string());
-        medal.banner = None;
+        medal.banners.live = None;
+        medal.show("MEDAL: CLEAN SECTOR");
         for _ in 0..12 {
             medal.step(NOTHING);
         }
@@ -1398,7 +1392,7 @@ fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
         for kind in skyfire_core::BossKind::ALL {
             for lap in [1, 2] {
                 let mut game = playing();
-                game.banner = None;
+                game.banners.live = None;
                 game.field.lap = lap;
                 game.field.stage = 3;
                 game.field.start_boss();
@@ -1542,7 +1536,7 @@ fn the_boss_bar_never_draws_past_the_field() {
     for layout in [landscape(), portrait()] {
         let draw = |hp: Option<u32>| {
             let mut game = playing();
-            game.banner = None;
+            game.banners.live = None;
             game.field.lap = 2;
             game.field.stage = 6;
             game.field.script.clear();
@@ -1820,4 +1814,155 @@ fn the_late_laps_arc_switches_on_bar_lines_in_play() {
     assert_eq!(clocked.stage_steps >> (lifted + 1), 0, "{clocked:?}");
     assert!(clocked.to_step[usize::from(lifted)] >= 2, "{clocked:?}");
     assert!(clocked.longest_wait_bars <= 1.0, "{clocked:?}");
+}
+
+/// The leg's name, for the banner probe.
+fn leg_name(leg: Leg) -> &'static str {
+    match leg {
+        Leg::Waves => "Waves",
+        Leg::Warning(_) => "Warning",
+        Leg::Boss => "Boss",
+        Leg::Salvage => "Salvage",
+        Leg::Route(_) => "Route",
+        Leg::Clear(_) => "Clear",
+        Leg::Dock(_) => "Dock",
+        Leg::Victory(_) => "Victory",
+    }
+}
+
+/// Banners on time (round ten, `plans/claude/ui/skyfire-banners.md`),
+/// flown by the critic's pilot: seeds 1 to `SKYFIRE_BANNER_SEEDS` (30),
+/// the ace with a 60 in 1000 lapse in fights, the hunter elsewhere, a
+/// pick as soon as the cards take one; `SKYFIRE_BANNER_SLOW` steps
+/// (120 for the slow pilot) waited on the cards and at each dock's and
+/// salvage's start, as a person reading. Prints a `SAID` line a
+/// message, then fails on any shown after its moment.
+#[test]
+#[ignore = "the banner timing probe, run by hand in release"]
+fn qa_banner_timing() {
+    let env = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(default)
+    };
+    let seeds = env("SKYFIRE_BANNER_SEEDS", 30);
+    let slow = env("SKYFIRE_BANNER_SLOW", 0) as u32;
+    let (mut fight_steps, mut banner_steps) = (0u64, 0u64);
+    // Each fight banner: steps up in a fight, of them with words crossed.
+    let mut reads: Vec<(u64, u64)> = Vec::new();
+    let mut late: Vec<String> = Vec::new();
+    let mut resumed = 0;
+    for seed in 1..=seeds {
+        let mut game = veteran(Game::new(false, seed, 20_000));
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut way = (0, 0);
+        key(&mut game, Key::Start);
+        let mut legs: Vec<(u64, &str, u32)> = Vec::new();
+        let mut current: Option<(u64, u64, u64)> = None;
+        for step in 0..36_000u32 {
+            if game.phase != Phase::Playing {
+                break;
+            }
+            if matches!(game.field.leg, Leg::Route(shown) if shown >= ROUTE_WAIT + slow) {
+                key(&mut game, if rng.bool() { Key::Left } else { Key::Right });
+                key(&mut game, Key::Fire);
+            }
+            let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+            let since = legs.last().map_or(0, |l| game.steps - l.0);
+            let held = if fight {
+                if step.is_multiple_of(ACE_REPLAN) && game.field.ship.in_play() {
+                    let (best, cornered) = ace_way(&game, rng.u32(..1_000) < 60);
+                    way = best;
+                    if cornered {
+                        key(&mut game, Key::Bomb);
+                    }
+                }
+                let charged = game.field.full_charge();
+                if charged.is_some_and(|full| game.field.charge >= full) {
+                    key(&mut game, Key::Active);
+                }
+                way_keys(way)
+            } else if since < u64::from(slow) {
+                NOTHING
+            } else {
+                hunter_keys(&game)
+            };
+            game.step(held);
+            let live = game.banners.shown(game.steps).map(|l| l.shown);
+            if current.is_some_and(|c| Some(c.0) != live) {
+                let (_, up, crossed) = current.take().unwrap();
+                if up > 0 {
+                    reads.push((up, crossed));
+                }
+            }
+            if let Some(shown) = live {
+                let c = current.get_or_insert((shown, 0, 0));
+                if fight {
+                    c.1 += 1;
+                    c.2 += u64::from(game.words_crossed());
+                }
+            }
+            if fight {
+                fight_steps += 1;
+                banner_steps += u64::from(live.is_some());
+            }
+            let leg = leg_name(game.field.leg);
+            let sector = game.field.run_sector();
+            if legs.last().is_none_or(|l| l.1 != leg || l.2 != sector) {
+                legs.push((game.steps, leg, sector));
+            }
+        }
+        resumed += game.banners.resumed;
+        let leg_at = |at: u64| {
+            legs.iter()
+                .rev()
+                .find(|l| l.0 <= at)
+                .map_or(String::new(), |l| format!("{}@{}", l.1, l.2))
+        };
+        for said in &game.banners.log {
+            let wait = said.shown.map(|shown| shown - said.asked);
+            let shown_leg = match said.shown {
+                _ if said.tally => "TALLY".to_string(),
+                Some(shown) => leg_at(shown),
+                None => String::new(),
+            };
+            let text = said.text.as_str();
+            let gone = if said.dropped { "dropped" } else { "never" };
+            println!(
+                "SAID seed={seed} asked={} wait={} askleg={} showleg={shown_leg} merged={} text={text}",
+                said.asked,
+                wait.map_or(gone.to_string(), |w| w.to_string()),
+                leg_at(said.asked),
+                said.merged,
+            );
+            let leg = shown_leg.split('@').next().unwrap_or("");
+            let after = match text {
+                "WARNING" => wait.is_some() && leg != "Warning",
+                "PICK NEXT SECTOR" => wait.is_some() && leg != "Route",
+                "FLY INTO A POD" => wait.is_some() && leg != "Dock" && leg != "Salvage",
+                "PODS COST SCRAP" => wait.is_some() && leg != "Dock",
+                "SHIP DOWN" => wait.is_some_and(|w| w > crate::game::banners::SHIP_DOWN_FRESH),
+                t if sector_title(t) => wait.is_some_and(|w| w > 60),
+                _ => false,
+            };
+            if after {
+                late.push(format!("seed {seed}: {text} {wait:?} in {shown_leg}"));
+            }
+        }
+    }
+    let clear = reads
+        .iter()
+        .filter(|r| r.0 >= 60 && r.0.saturating_sub(r.1) < 60)
+        .count();
+    let crossed = reads.iter().filter(|r| r.1 > 0).count();
+    println!(
+        "READS fight_banners={} crossed_any={crossed} under_1s_clear={clear}",
+        reads.len()
+    );
+    println!(
+        "TOTAL fight_steps={fight_steps} banner_steps={banner_steps} banner_share={:.1}% resumed={resumed}",
+        100.0 * banner_steps as f64 / fight_steps as f64
+    );
+    assert!(late.is_empty(), "{late:#?}");
 }

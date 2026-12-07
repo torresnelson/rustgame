@@ -242,8 +242,6 @@ const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
 ];
 /// The fighter's shadow falls this far right and down.
 const SHADOW: (i32, i32) = (6, 9);
-/// A banner's band grows to the field's width over this many steps.
-const BANNER_GROW: u64 = 8;
 /// Item icons are laid out this far apart in the CARGO box, the build
 /// list and the row at the foot of an upright field.
 pub(super) const ICON_PITCH: i32 = 16;
@@ -291,6 +289,50 @@ pub(crate) fn item_strip_y(area: Rect) -> i32 {
 /// are up.
 const BANNER_Y: i32 = 96;
 const ROUTE_BANNER_Y: i32 = 26;
+/// A banner's title line is centred this far down its band, its second
+/// line this far.
+const TITLE_LINE: i32 = 13;
+const SECOND_LINE: i32 = 32;
+
+/// A tally row's size inside `width`: big when its name and value fit
+/// with a space between them, or 8 px for a medal row (its gold name
+/// and white MEDAL also part by colour: CLEAN SECTOR fits just so).
+pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
+    let gap = if value == TALLY_MEDAL { 8 } else { 12 };
+    let wide = |text: &str| pixelfont::text_size(text, 2).0;
+    if wide(name) + gap + wide(value) <= width {
+        Size::Scale(2)
+    } else {
+        Size::Small(Small::Overflow)
+    }
+}
+
+/// A banner's plate (`banner::plate`) framed to stand off any deck
+/// (round ten, section 5.2): a 1 px black keyline above it, its light
+/// top line 2 px, and a 2 px light line above its 2 px black foot.
+pub(crate) fn framed_plate(
+    canvas: &mut Canvas,
+    band: Rect,
+    colors: Palette,
+    stripes: Option<(Rgb, i32)>,
+    area: Rect,
+) {
+    banner::plate(canvas, band, colors, stripes, area);
+    let row = |y: i32| Rect::new(band.x, y, band.w, 1);
+    fill(canvas, row(band.y - 1), area, master::BLACK);
+    fill(canvas, row(band.y + 1), area, colors[2]);
+    fill(canvas, row(band.y + 2), area, colors[1]);
+    let foot = Rect::new(band.x, band.y + band.h - 4, band.w, 2);
+    fill(canvas, foot, area, colors[2]);
+}
+
+/// The item (or service) a banner names, if any.
+fn banner_item(text: &str) -> Option<Item> {
+    Item::ALL
+        .into_iter()
+        .chain(Item::SERVICES)
+        .find(|i| i.info().name == text)
+}
 /// `SHIELD GONE` is centred this far down the field: just above its
 /// foot's icon row, out of the band the ship flies in (bar its lowest
 /// 24 px) and away from the gold pods and enemies there.
@@ -307,6 +349,11 @@ pub const SPITE_CORE: i32 = 2;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// A medal won at a clear is a row of the tally (decision 2 A): its
+/// name in gold, this in white; at most `TALLY_MEDALS` rows (the box
+/// then ends at field y 298, above the upright field's item row).
+pub(crate) const TALLY_MEDAL: &str = "MEDAL";
+pub(crate) const TALLY_MEDALS: usize = 4;
 /// The title's logo and the lines under it (field y of their middles):
 /// the tagline, the call to start, the best and the medal pips' top; the
 /// legend follows at `LEGEND_Y`, the mode chip under it.
@@ -1879,17 +1926,14 @@ impl Game {
         if self.phase != Phase::Playing {
             return;
         }
-        let banner = self
-            .banner
-            .as_ref()
-            .filter(|(_, until)| self.steps < *until);
-        if let Some((text, until)) = banner {
-            let age = self.steps + BANNER_STEPS - until;
+        if let Some(live) = self.banners.shown(self.steps) {
             let y = match self.field.leg {
                 Leg::Route(_) => ROUTE_BANNER_Y,
                 _ => BANNER_Y,
             };
-            self.draw_banner(canvas, area, (text, area.y + y), age);
+            let text = (live.message.text.as_str(), area.y + y);
+            let more = live.more.as_deref();
+            self.draw_banner(canvas, area, text, more, live.age(self.steps));
         }
     }
 
@@ -2029,6 +2073,10 @@ impl Game {
             };
             lines.push(("PACE".to_string(), text, color));
         }
+        // The medals the clear won.
+        for name in &self.tally_medals {
+            lines.push((name.to_string(), TALLY_MEDAL.to_string(), WHITE));
+        }
         lines
     }
 
@@ -2049,8 +2097,15 @@ impl Game {
         for (i, (name, value, color)) in lines.iter().enumerate() {
             let y = rect.y + 7 + i as i32 * TALLY_PITCH;
             // Big, unless a row's name and value cannot both fit.
-            let size = fit(&format!("{name} {value}"), rect.w - 16, Small::Overflow);
-            label(canvas, name, (rect.x + 8, y), WHITE, size);
+            let size = tally_row_size(name, value, rect.w - 16);
+            let medal = value == TALLY_MEDAL;
+            label(
+                canvas,
+                name,
+                (rect.x + 8, y),
+                if medal { GOLD } else { WHITE },
+                size,
+            );
             label_right(canvas, value, (rect.x + rect.w - 8, y), *color, size);
         }
     }
@@ -2303,43 +2358,67 @@ impl Game {
     /// colours (with its station's name, or what the sector holds, under
     /// SECTOR n), or hazard stripes for WARNING. The band opens out from
     /// the middle.
-    fn draw_banner(&self, canvas: &mut Canvas, area: Rect, (text, y): (&str, i32), age: u64) {
+    fn draw_banner(
+        &self,
+        canvas: &mut Canvas,
+        area: Rect,
+        (text, y): (&str, i32),
+        more: Option<&str>,
+        age: u64,
+    ) {
         let warning = text == "WARNING";
-        let sector = text == self.sector_name();
-        let item = Item::ALL
-            .into_iter()
-            .chain(Item::SERVICES)
-            .find(|i| i.info().name == text);
-        let height = if sector || item.is_some() { 44 } else { 26 };
-        let (band, open) = banner::opening(area, y, height, age, BANNER_GROW);
+        let item = banner_item(text);
+        let second = self.second_line(text, more);
+        let height = if second.is_some() { 44 } else { 26 };
+        let (band, open) = banner::opening(area, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
         let hull = palette::tiles(self.field.theme()).hull;
         if warning {
             let stripes = Some((master::BLACK, self.steps as i32 / 2));
-            let colors = [master::MAROON, hull[1], master::RED];
-            banner::plate(canvas, band, colors, stripes, area);
+            let colors = palette::warning_plate(self.field.theme());
+            framed_plate(canvas, band, colors, stripes, area);
         } else if item.is_some() {
-            banner::plate(canvas, band, palette::ITEM_BANNER, None, area);
+            framed_plate(canvas, band, palette::ITEM_BANNER, None, area);
         } else {
-            banner::plate(canvas, band, hull, None, area);
+            framed_plate(canvas, band, hull, None, area);
         }
         if !open || (warning && (self.steps / 10) % 2 == 1) {
             return;
         }
         let color = if warning { master::WHITE } else { master::GOLD };
-        title(canvas, text, (middle, band.y + 13), color, 2);
-        if sector {
-            let name = match self.field.node {
+        title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+        if let Some(second) = second {
+            centered(canvas, second, (middle, band.y + SECOND_LINE), WHITE, 2);
+        }
+    }
+
+    /// A banner's second line: under SECTOR n its station's name (or
+    /// what the sector holds), under an item what it does, under merged
+    /// records `more`.
+    pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
+        if text == self.sector_name() {
+            return Some(match self.field.node {
                 Node::Normal => self.field.theme().name(),
                 node => node.name(),
-            };
-            centered(canvas, name, (middle, band.y + 32), WHITE, 2);
+            });
         }
-        if let Some(item) = item {
-            let flavour = item.info().flavour;
-            centered(canvas, flavour, (middle, band.y + 32), WHITE, 2);
-        }
+        banner_item(text).map(|item| item.info().flavour).or(more)
+    }
+
+    /// Where a fight banner's words stand on the field (field px): its
+    /// title line, then its second line (empty if none), each as wide
+    /// as its text at scale 2.
+    pub(crate) fn banner_words(&self, text: &str, more: Option<&str>) -> [Rect; 2] {
+        let line = |words: &str, middle: i32| {
+            let (w, h) = pixelfont::text_size(words, 2);
+            Rect::new((FIELD_W as i32 - w) / 2, BANNER_Y + middle - h / 2, w, h)
+        };
+        let second = self.second_line(text, more);
+        [
+            line(text, TITLE_LINE),
+            second.map_or(Rect::new(0, 0, 0, 0), |s| line(s, SECOND_LINE)),
+        ]
     }
 
     /// The exit beacon of a dock or a salvage, blinking, with LEAVE on
