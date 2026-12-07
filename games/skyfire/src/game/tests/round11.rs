@@ -7,18 +7,18 @@ use super::hub::early;
 use super::*;
 
 /// What `game` draws on `layout`, as logged.
-fn logged(game: &Game, layout: &Layout) -> draw::log::Log {
+pub(super) fn logged(game: &Game, layout: &Layout) -> draw::log::Log {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     draw::log::record(|| game.draw(&mut canvas, layout))
 }
 
 /// `rect` grown by `by` on every side.
-fn grown(rect: Rect, by: i32) -> Rect {
+pub(super) fn grown(rect: Rect, by: i32) -> Rect {
     Rect::new(rect.x - by, rect.y - by, rect.w + 2 * by, rect.h + 2 * by)
 }
 
 /// Whether two rects share a pixel.
-fn meet(a: Rect, b: Rect) -> bool {
+pub(super) fn meet(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
@@ -67,7 +67,7 @@ fn pixels(game: &Game, layout: &Layout, rect: Rect) -> Vec<Rgb> {
 }
 
 /// A pilot a few runs in, the chip turned to the locked HEAT 1.
-fn locked() -> Game {
+pub(super) fn locked() -> Game {
     let mut game = early();
     key(&mut game, Key::Left);
     key(&mut game, Key::Left);

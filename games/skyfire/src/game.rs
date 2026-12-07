@@ -57,7 +57,7 @@ pub use progress::{PROGRESS_KEY, Progress, RULES};
 use hangar::{DAILY_KEY, Daily, Part};
 #[cfg(test)]
 pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
-pub use hub::{HangarLayout, Hub, KEY_HELP};
+pub use hub::{HangarLayout, Hub, KEY_HELP, LOCKED_LINE};
 
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};

@@ -23,6 +23,9 @@ pub const RATTLE_STEPS: u64 = 8;
 /// After a tap on a shut bay, the goal's two lines say how it opens,
 /// big, for this long (2 s) or until the next tap (round eleven, D3 A).
 pub const CAPTION_STEPS: u64 = 120;
+/// Under the chip on a heat not yet open: the condition is the pinned
+/// goal's, said once (round twelve, F1).
+pub const LOCKED_LINE: &str = "NOT OPEN YET";
 /// A NEW tag blinks on two thirds of this period (1.5 Hz).
 pub const NEW_PERIOD: u64 = 40;
 /// Round the game over's HANGAR plate, this far on every side, a tap
