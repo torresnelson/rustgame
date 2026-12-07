@@ -500,9 +500,19 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     }
     assert_eq!(game.phase, Phase::Playing, "the run goes on");
     assert_eq!((game.field.lap, game.field.stage), (2, 1));
-    // After VICTORY and its news, none of them cut.
-    let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
+    // The lap's title at once: the victory's records, too late to be
+    // read before the jump, wait for it (round eleven, F2).
+    assert_eq!(
+        game.banner(),
+        Some("LAP 2 SECTOR 1"),
+        "{:?}",
+        game.waiting()
+    );
+    assert!(
+        game.waiting().contains(&"HEAT 1 OPEN"),
+        "{:?}",
+        game.waiting()
+    );
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -4208,10 +4218,8 @@ fn lap_two_shows_both_banners() {
         game.step(NOTHING);
     }
     assert_eq!(game.field.lap, 2);
-    // VICTORY is never cut: the lap's banner waits for its end
-    let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
-    // (and the news it brought: HEAT 1 OPEN, NEW BEST).
+    // The lap's title shows as the lap starts; the victory's records
+    // wait for it (round eleven, F2).
     for _ in 0..3 * BANNER_STEPS {
         if game.banner() == Some("LAP 2 SECTOR 1") {
             break;
@@ -4237,8 +4245,10 @@ fn lap_two_shows_both_banners() {
             shown.push(text.clone());
         }
     }
-    assert!(
-        shown.ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
+    // The lap's news right after its title, the victory's records last.
+    assert_eq!(
+        shown[..3],
+        ["LAP 2 SECTOR 1", "BOSSES MK II", "REVENGE FIRE"],
         "{shown:?}"
     );
     let banners: Vec<_> = (1..=7).map(lap_banners).collect();

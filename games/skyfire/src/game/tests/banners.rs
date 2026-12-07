@@ -648,3 +648,52 @@ fn every_plate_is_framed() {
         }
     }
 }
+
+// Round eleven (`plans/claude/ui/skyfire-round11.md`, F2 and F5): news
+// that cannot be read before the jump waits, so the next sector's
+// title is never late behind it.
+
+impl World {
+    /// The Clear leg's last `left` steps, counting down, then the jump
+    /// into run sector `sector`'s waves.
+    fn clear_then_jump(&mut self, left: u32, sector: u32) {
+        for steps in (1..=left).rev() {
+            self.leg = Leg::Clear(steps);
+            self.wait(1);
+        }
+        self.leg = Leg::Waves;
+        self.run_sector = sector;
+    }
+}
+
+#[test]
+fn news_waits_for_the_jump() {
+    let mut world = World::new();
+    world.leg = Leg::Clear(40);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), None, "it cannot be read before the jump");
+    world.ask("MEDAL: FAST BOSS", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), None, "nor a record");
+    world.clear_then_jump(40, 2);
+    world.ask_two("SECTOR 2", Rank::Place, Expiry::RunSector(2));
+    assert_eq!(world.up(), Some("SECTOR 2"), "the title at once");
+    let waited = world.until_up("MISSILE RACK", BANNER_STEPS);
+    assert!(waited.is_some(), "the item after it");
+}
+
+#[test]
+fn news_that_fits_before_the_jump_still_shows() {
+    let mut world = World::new();
+    world.leg = Leg::Clear((GROW + READ_STEPS_TWO) as u32);
+    world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
+    assert_eq!(world.up(), Some("MISSILE RACK"));
+    let mut world = World::new();
+    world.leg = Leg::Victory((GROW + READ_STEPS) as u32);
+    world.ask("NEW BEST", Rank::Record, Expiry::Never);
+    assert_eq!(world.up(), Some("NEW BEST"));
+    // A prompt or a place is never held back.
+    let mut world = World::new();
+    world.leg = Leg::Clear(5);
+    world.ask("VICTORY", Rank::Place, Expiry::Never);
+    assert_eq!(world.up(), Some("VICTORY"));
+}
