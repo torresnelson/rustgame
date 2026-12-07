@@ -177,6 +177,38 @@ fn other_families_seek_for_life() {
     }
 }
 
+/// The family and gun level of the next ship after the one at `level`
+/// holding `family` is lost at `pace`.
+fn after_a_lost_ship(pace: Pace, family: Family, level: u32) -> (Family, u32) {
+    let mut field = empty();
+    field.set_pace(pace);
+    field.lives = 9;
+    field.ship.family = family;
+    field.ship.level = level;
+    field.ship.shield = false;
+    assert_eq!(shoot_ship(&mut field), Event::ShipLost);
+    (field.ship.family, field.ship.level)
+}
+
+#[test]
+fn a_lost_cadet_ship_keeps_its_gun() {
+    for family in Family::ALL {
+        for level in 0..=MAX_LEVEL {
+            let next = after_a_lost_ship(Pace::Cadet, family, level);
+            assert_eq!(next, (family, level));
+        }
+    }
+}
+
+#[test]
+fn a_lost_normal_ship_still_drops_a_level() {
+    for family in Family::ALL {
+        let next = after_a_lost_ship(Pace::Full, family, MAX_LEVEL);
+        assert_eq!(next, (family, MAX_LEVEL - 1));
+        assert_eq!(after_a_lost_ship(Pace::Full, family, 0), (family, 0));
+    }
+}
+
 /// Which way a HOUND dart at (120, 250) going up turns in one step with
 /// `enemies` about: negative is left, positive right.
 fn dart_turns_among(enemies: &[Enemy], boss: bool) -> f32 {

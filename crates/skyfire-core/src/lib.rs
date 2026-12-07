@@ -4360,8 +4360,8 @@ impl Field {
     }
 
     /// The ship is hit: the shield takes it (the chain drops a tier), or
-    /// a life is lost (the chain breaks). Reactive plating sends out a
-    /// pulse either way.
+    /// a life is lost (the chain breaks, and at full pace the gun drops
+    /// a level). Reactive plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
         if self.ship.shield {
@@ -4387,7 +4387,11 @@ impl Field {
         self.ease = EASE_STEPS;
         self.sector_losses += 1;
         self.ships_lost += 1;
-        ship.level = ship.level.saturating_sub(1);
+        // CADET's ships keep their gun, as they come shielded (round
+        // nine: lapsing clears 63 -> 93 of 200).
+        if self.pace == Pace::Full {
+            ship.level = ship.level.saturating_sub(1);
+        }
         ship.respawn = RESPAWN_STEPS;
         self.pops.push(Pop {
             x: ship.x,
