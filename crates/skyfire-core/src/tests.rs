@@ -441,12 +441,9 @@ fn an_enemy_that_rams_the_ship_costs_a_life_and_breaks() {
 
 #[test]
 fn each_extra_ship_costs_more_than_the_last() {
-    // 80 000, 240 000, 560 000, 1 200 000: each gap twice the last.
+    // 60 000, 180 000, 420 000, 900 000: each gap twice the last.
     let mut field = empty();
-    for (n, at) in [80_000, 240_000, 560_000, 1_200_000]
-        .into_iter()
-        .enumerate()
-    {
+    for (n, at) in [60_000, 180_000, 420_000, 900_000].into_iter().enumerate() {
         field.lives = START_LIVES;
         assert_eq!(field.next_ship_at(), at, "ship {}", n + 1);
         field.score = at - 1;
@@ -458,8 +455,8 @@ fn each_extra_ship_costs_more_than_the_last() {
         assert_eq!(field.step(NOTHING), Event::Nothing, "once per threshold");
         assert_eq!(field.ships_earned, n as u32 + 1);
     }
-    // The nth ship at 80 000 (2^n - 1).
-    assert_eq!(field.next_ship_at(), 80_000 * 31);
+    // The nth ship at 60 000 (2^n - 1).
+    assert_eq!(field.next_ship_at(), 60_000 * 31);
 }
 
 #[test]
@@ -504,7 +501,7 @@ fn a_big_score_jump_grants_one_ship_a_step() {
     assert_eq!(field.step(NOTHING), Event::ExtraLife);
     assert_eq!(field.lives, 3);
     assert_eq!(field.step(NOTHING), Event::Nothing);
-    assert_eq!(field.next_ship_at(), 560_000);
+    assert_eq!(field.next_ship_at(), 420_000);
 }
 
 #[test]
@@ -7246,6 +7243,45 @@ fn probe_metrics() {
             at(|d| d.2),
             at(|d| d.3),
         );
+        // Round eleven: ships lost a fight (lost over reach) in each lap
+        // 1 fight sector, then in act two's first and second fights,
+        // wherever the route put them; the runs reaching each in
+        // brackets. A flat rate runs three ships out around the fourth
+        // fight (the attrition clock).
+        let lost_a_fight = |fights: Vec<(&RunStats, u32)>| {
+            let lost: u32 = fights
+                .iter()
+                .map(|&(r, s)| r.sector_losses.get(s as usize - 1).copied().unwrap_or(0))
+                .sum();
+            (lost as f32 / fights.len().max(1) as f32, fights.len())
+        };
+        let mut line = format!("{bot} ships lost a fight, lap 1:");
+        for s in 1..=RUN_STAGES {
+            let fights = runs
+                .iter()
+                .filter(|(_, r)| r.danger.iter().any(|d| d.0 == s))
+                .map(|(_, r)| (r, s))
+                .collect();
+            let (rate, reach) = lost_a_fight(fights);
+            if reach > 0 {
+                line += &format!(" s{s} {rate:.2} ({reach})");
+            }
+        }
+        for (k, name) in ["opening", "second"].into_iter().enumerate() {
+            let fights = runs
+                .iter()
+                .filter_map(|(_, r)| {
+                    let mut act_two = r
+                        .danger
+                        .iter()
+                        .filter(|d| (PLATE_FROM..=RUN_STAGES).contains(&d.0));
+                    act_two.nth(k).map(|d| (r, d.0))
+                })
+                .collect();
+            let (rate, reach) = lost_a_fight(fights);
+            line += &format!(", act two's {name} {rate:.2} ({reach})");
+        }
+        println!("{line}");
         let lap3 = runs.iter().filter(|(_, r)| r.won && r.laps >= 3).count();
         println!("{bot} lap 1 winners alive at lap 3: {lap3} of {wins}");
         let mut line = format!("{bot} hits/min by lap 1 sector:");

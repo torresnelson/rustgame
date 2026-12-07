@@ -10,7 +10,7 @@ use crate::game::hangar::{self as rules, Station};
 /// A pilot back in the hangar after `runs` runs, the furthest (all at
 /// NORMAL) to `sector`, the hangar having shown `seen`; the light-up
 /// played out.
-fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
+pub(super) fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
     let mut game = Game::new(false, 1, 0);
     game.progress.runs = runs;
     game.progress.sector = sector;
@@ -25,7 +25,7 @@ fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
 
 /// The mock-up's "a few runs in": MEDALS, LOG lit; ARMORY and CHART
 /// new; DAILY shut at 3 of 4; a medal pinned; a NORMAL best.
-fn early() -> Game {
+pub(super) fn early() -> Game {
     let seen = [Station::Medals, Station::Log, Station::Armory]
         .iter()
         .fold(0, |m, &s| m | rules::Part::Station(s).bit());
@@ -40,7 +40,7 @@ fn early() -> Game {
 
 /// A veteran: every bay lit (DAILY new), three heats, twelve wins,
 /// every medal, HEAT 3 picked.
-fn veteran_pilot() -> Game {
+pub(super) fn veteran_pilot() -> Game {
     let mut game = pilot(212, 16, 0);
     game.progress.heat = 3;
     game.progress.wins = 12;
@@ -57,8 +57,17 @@ fn veteran_pilot() -> Game {
     game
 }
 
+/// A few runs in, the shut DAILY bay just asked (by key): its caption.
+fn shut_tapped() -> Game {
+    let mut game = early();
+    game.hub.focus = Focus::Bay(Station::Daily.index());
+    key(&mut game, Key::Fire);
+    assert!(game.caption().is_some());
+    game
+}
+
 /// Open bay `station` on `game`.
-fn opened(mut game: Game, station: Station) -> Game {
+pub(super) fn opened(mut game: Game, station: Station) -> Game {
     game.hub.focus = Focus::Bay(station.index());
     key(&mut game, Key::Fire);
     assert!(game.hub.open.is_some(), "{station:?} opens");
@@ -82,6 +91,17 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
     key(&mut locked, Key::Left);
     key(&mut locked, Key::Left);
     shot(&locked, "hangar-locked-heat");
+    shot(&shut_tapped(), "hangar-shut-tapped");
+    // Round eleven, D4 B: the rail falling away as the run starts.
+    for age in [0u64, 6, 12] {
+        let mut launch = early();
+        key(&mut launch, Key::Fire);
+        for _ in 0..age {
+            launch.field.ship.invulnerable = u32::MAX;
+            launch.step(NOTHING);
+        }
+        shot(&launch, &format!("launch-rail-{age:02}"));
+    }
     // CHART lighting up after a run that reached sector 2.
     for age in [0, 10, 15, 19, 26] {
         let seen = [Station::Medals, Station::Armory, Station::Log]
@@ -133,6 +153,9 @@ pub(super) fn hangar_shots(shot: &dyn Fn(&Game, &str)) {
 /// states of some) and the game over with NEW INSIDE.
 pub(super) fn hangar_screens() -> Vec<(String, Game)> {
     let mut all = Vec::new();
+    let mut first = Game::new(false, 1, 0);
+    first.fullscreen = true;
+    all.push(("hangar-first".to_string(), first));
     let mut wall = early();
     wall.fullscreen = true;
     all.push(("hangar-early".to_string(), wall));
@@ -141,6 +164,7 @@ pub(super) fn hangar_screens() -> Vec<(String, Game)> {
     key(&mut locked, Key::Left);
     key(&mut locked, Key::Left);
     all.push(("hangar-locked".to_string(), locked));
+    all.push(("hangar-shut-tapped".to_string(), shut_tapped()));
     for station in Station::ALL {
         let name = station.sign().to_lowercase();
         if station != Station::Daily {
@@ -488,12 +512,13 @@ fn later_only_the_rail_or_a_key_starts() {
                 assert_eq!(did, Did::Start, "{pos:?}");
             }
         }
-        // A shut bay (DAILY, 3 of 4) nudges and rattles; never starts.
+        // A shut bay (DAILY, 3 of 4) rattles; never starts (round
+        // eleven: LAUNCH is no longer lit by it).
         let daily = wall.bays[Station::Daily.index()];
         let mut game = early();
         press(&mut game, &layout, FINGER, center(daily));
         assert_eq!(game.phase, Phase::Ready);
-        assert!(game.hub.open.is_none() && game.nudged());
+        assert!(game.hub.open.is_none() && !game.nudged());
         assert_eq!(game.hub.rattle.map(|r| r.0), Some(Station::Daily.index()));
         // One key still starts from the hangar's default focus.
         for start in [Key::Fire, Key::Start, Key::Pause] {
@@ -605,7 +630,7 @@ fn panels_never_launch_and_back_is_always_in_one_place() {
 
 /// A pilot whose last run lit three bays at once (ARMORY, CHART, LOG
 /// after MEDALS was seen), and two parts more (the shop, the racks).
-fn three_new() -> Game {
+pub(super) fn three_new() -> Game {
     let mut game = Game::new(false, 1, 0);
     game.progress.runs = 2;
     game.progress.sector = 3;
@@ -673,9 +698,12 @@ fn the_light_up_plays_once_in_order_and_is_skippable() {
     key(&mut game, Key::Left);
     assert!(game.lighting().is_none(), "skipped");
     assert_eq!(game.mode_label(), "< CADET >", "and the key acted");
-    // A tap too: on the rail it launches in the same step.
+    // A tap only skips (round eleven, D1 A): the next one launches.
     let mut game = three_new();
     game.step(NOTHING);
+    press(&mut game, &layout, FINGER, center(layout.hangar.launch));
+    assert!(game.lighting().is_none());
+    assert_eq!(game.phase, Phase::Ready);
     press(&mut game, &layout, FINGER, center(layout.hangar.launch));
     assert_eq!(game.phase, Phase::Playing);
     // Once ever: entering again lights nothing, the tags stay.

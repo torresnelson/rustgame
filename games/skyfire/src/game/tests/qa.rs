@@ -1972,3 +1972,93 @@ fn qa_banner_timing() {
     );
     assert!(late.is_empty(), "{late:#?}");
 }
+
+/// Round eleven, decision 2 A (`plans/claude/ui/skyfire-round11.md`):
+/// on each late lap, when each twist first reaches the pilot, in steps
+/// from the lap's start. The critic's ace flies (the banner probe's
+/// pilot), never hurt, so every run sees the whole lap: the first
+/// revenge bullet, the first elite on screen, the first boss WARNING,
+/// the first free shield of the lap and the step its ration runs out.
+/// Seeds 1 to `SKYFIRE_TWIST_SEEDS` (30). Prints a median a twist a
+/// lap and fails only if a lap shows none of its twists.
+#[test]
+#[ignore = "the lap twists probe, run by hand in release"]
+fn qa_lap_twists() {
+    let seeds = std::env::var("SKYFIRE_TWIST_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(30u64);
+    for lap in 2..=5u32 {
+        // revenge, elite, warning, first free shield, ration gone
+        let mut firsts: [Vec<u64>; 5] = Default::default();
+        for seed in 1..=seeds {
+            let mut game = veteran(Game::new(false, seed, 20_000));
+            let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            key(&mut game, Key::Start);
+            game.field.lap = lap;
+            game.field.start_stage(1);
+            let start = game.steps;
+            let mut seen: [Option<u64>; 5] = [None; 5];
+            let mut way = (0, 0);
+            for step in 0..24_000u32 {
+                if game.phase != Phase::Playing || game.field.lap != lap {
+                    break;
+                }
+                game.field.ship.invulnerable = game.field.ship.invulnerable.max(2);
+                if matches!(game.field.leg, Leg::Route(shown) if shown >= ROUTE_WAIT) {
+                    key(&mut game, if rng.bool() { Key::Left } else { Key::Right });
+                    key(&mut game, Key::Fire);
+                }
+                let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+                let held = if fight {
+                    if step.is_multiple_of(ACE_REPLAN) && game.field.ship.in_play() {
+                        way = ace_way(&game, rng.u32(..1_000) < 60).0;
+                    }
+                    way_keys(way)
+                } else {
+                    hunter_keys(&game)
+                };
+                game.step(held);
+                let now = game.steps - start;
+                let field = &game.field;
+                let happened = [
+                    field.bullets.iter().any(|b| b.revenge),
+                    field.enemies.iter().any(|e| e.elite.is_some() && e.y > 0.0),
+                    matches!(field.leg, Leg::Warning(_)),
+                    field.free_shields > 0,
+                    field.free_shields_left() == Some(0),
+                ];
+                for (k, yes) in happened.into_iter().enumerate() {
+                    if yes && seen[k].is_none() {
+                        seen[k] = Some(now);
+                    }
+                }
+            }
+            for k in 0..5 {
+                if let Some(at) = seen[k] {
+                    firsts[k].push(at);
+                }
+            }
+        }
+        let names = ["revenge", "elite", "warning", "shield", "ration_gone"];
+        let mut line = format!("TWISTS lap={lap}");
+        for (k, name) in names.iter().enumerate() {
+            let mut v = firsts[k].clone();
+            v.sort_unstable();
+            let stat = match v.as_slice() {
+                [] => "none".to_string(),
+                v => format!(
+                    "{}/{} median={:.1}s min={:.1}s max={:.1}s",
+                    v.len(),
+                    seeds,
+                    v[v.len() / 2] as f64 / 60.0,
+                    v[0] as f64 / 60.0,
+                    v[v.len() - 1] as f64 / 60.0
+                ),
+            };
+            line.push_str(&format!(" {name}=[{stat}]"));
+        }
+        println!("{line}");
+        assert!(firsts.iter().any(|f| !f.is_empty()), "lap {lap}");
+    }
+}

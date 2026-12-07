@@ -500,9 +500,19 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     }
     assert_eq!(game.phase, Phase::Playing, "the run goes on");
     assert_eq!((game.field.lap, game.field.stage), (2, 1));
-    // After VICTORY and its news, none of them cut.
-    let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
+    // The lap's title at once: the victory's records, too late to be
+    // read before the jump, wait for it (round eleven, F2).
+    assert_eq!(
+        game.banner(),
+        Some("LAP 2 SECTOR 1"),
+        "{:?}",
+        game.waiting()
+    );
+    assert!(
+        game.waiting().contains(&"HEAT 1 OPEN"),
+        "{:?}",
+        game.waiting()
+    );
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
@@ -1852,6 +1862,18 @@ fn screenshots() {
                 shot(&late, "shields-scarce");
             }
         }
+        // Round eleven, D2 A: lap 2's title with its wave twist, its
+        // first WARNING with the boss twist.
+        let mut lap2 = over_hull(1);
+        lap2.field.lap = 2;
+        let title = lap2.sector_name();
+        put_banner(&mut lap2, &title, 40);
+        shot(&lap2, "plate-lap2-sector1");
+        let mut mk2 = over_hull(1);
+        mk2.field.lap = 2;
+        mk2.warning_twist = Some("BOSSES MK II");
+        put_banner(&mut mk2, "WARNING", 40);
+        shot(&mk2, "plate-warning-mk2");
         for (stage, theme) in [(1, "outpost"), (2, "refinery"), (3, "fortress")] {
             shot(&over_hull(stage), &format!("hull-{theme}"));
             // Each plate over the deck: an item's, the sector's, WARNING.
@@ -2596,7 +2618,7 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
     game.field.score = 250_000;
     game.step(NOTHING);
     game.step(NOTHING);
-    assert_eq!(game.next_ship_line(), "NEXT SHIP 560000");
+    assert_eq!(game.next_ship_line(), "NEXT SHIP 420000");
     key(&mut game, Key::Pause);
     for layout in [landscape(), portrait()] {
         let area = layout.field_rect();
@@ -2617,7 +2639,7 @@ fn the_pause_box_and_game_over_say_when_the_next_ship_comes() {
     }
     let game = over_with(4, 90_000, 500_000);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    assert!(lines.contains(&"NEXT SHIP 240000".to_string()), "{lines:?}");
+    assert!(lines.contains(&"NEXT SHIP 180000".to_string()), "{lines:?}");
 }
 
 #[test]
@@ -3097,6 +3119,7 @@ mod banners;
 mod cadet;
 mod hub;
 mod qa;
+mod round11;
 mod round7;
 mod round8;
 mod screens;
@@ -4207,10 +4230,8 @@ fn lap_two_shows_both_banners() {
         game.step(NOTHING);
     }
     assert_eq!(game.field.lap, 2);
-    // VICTORY is never cut: the lap's banner waits for its end
-    let lap = "LAP 2 SECTOR 1".to_string();
-    assert!(game.waiting().contains(&&*lap), "{:?}", game.waiting());
-    // (and the news it brought: HEAT 1 OPEN, NEW BEST).
+    // The lap's title shows as the lap starts; the victory's records
+    // wait for it (round eleven, F2).
     for _ in 0..3 * BANNER_STEPS {
         if game.banner() == Some("LAP 2 SECTOR 1") {
             break;
@@ -4219,27 +4240,16 @@ fn lap_two_shows_both_banners() {
         game.step(NOTHING);
     }
     assert_eq!(game.banner(), Some("LAP 2 SECTOR 1"));
-    // The bosses' second form, then revenge fire, in turn (after the
-    // victory's news).
-    assert!(
-        game.waiting().ends_with(&["BOSSES MK II", "REVENGE FIRE"]),
-        "{:?}",
-        game.waiting()
+    // Each twist at its moment (round eleven, D2 A): revenge fire on
+    // the title's second line, the bosses' second form on the first
+    // WARNING; neither waits in line.
+    assert_eq!(
+        game.second_line("LAP 2 SECTOR 1", None),
+        Some("REVENGE FIRE")
     );
-    let mut shown = Vec::new();
-    for _ in 0..(game.waiting().len() as u64 + 2) * BANNER_STEPS {
-        game.field.ship.invulnerable = u32::MAX;
-        game.step(NOTHING);
-        if let Some(text) = &game.banner().map(str::to_string)
-            && shown.last() != Some(text)
-        {
-            shown.push(text.clone());
-        }
+    for news in ["BOSSES MK II", "REVENGE FIRE"] {
+        assert!(!game.waiting().contains(&news), "{:?}", game.waiting());
     }
-    assert!(
-        shown.ends_with(&["BOSSES MK II".to_string(), "REVENGE FIRE".to_string()]),
-        "{shown:?}"
-    );
     let banners: Vec<_> = (1..=7).map(lap_banners).collect();
     let none: &[&str] = &[];
     assert_eq!(

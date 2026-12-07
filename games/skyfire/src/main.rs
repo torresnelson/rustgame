@@ -47,7 +47,7 @@
 //! start and plays a soft nudge, rather than starting a run. Eight medals for feats (long
 //! chains, a clean sector, a fast boss, a hard sector, a nest, the
 //! victory, the second lap) show as pips on the title screen.
-//! Three ships, a spare at 80 000 points and then at gaps that double
+//! Three ships, a spare at 60 000 points and then at gaps that double
 //! each time, four at most. The art
 //! (`sprites`, `palette`, `backdrop`) is all drawn in code.
 //!

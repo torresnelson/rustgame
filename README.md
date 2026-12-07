@@ -244,12 +244,15 @@ https://torresnelson.github.io/rustgame/
   whose fall wins the lap; the run flies on, lap 2 opening as hot as
   lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
   CARRIER II, LANCER II: new colours, new hardware that opens before a
-  third attack) among new mixed
-  squadrons, and REVENGE FIRE (shot-down fliers fire back unless you
+  third attack, told on the lap's first WARNING) among new mixed
+  squadrons, and REVENGE FIRE (told on the lap's first title; shot-down
+  fliers fire back unless you
   kill them up close; lap 1 teaches it from sector 4 with a few spite
-  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE, lap 4
-  a SHORT FUSE on the boss clock, and from lap 3 each lap brings bigger
-  waves, more elites and faster revenge fire, and SHIELDS SCARCE: free
+  fliers, a hot core blinking in each); lap 3 adds an ELITE TIDE (on
+  its first title), lap 4 a SHORT FUSE on the boss clock (on its first
+  WARNING), and from lap 3 each lap brings bigger
+  waves, more elites and faster revenge fire, and SHIELDS SCARCE (told
+  with the lap's first free shield): free
   shields (drops, the deflector rim) are rationed, 3 on lap 3, 2 on lap
   4, then 1, shown as pips beside the shield, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
   with its own best; CADET, offered from the first run, is a training
@@ -296,9 +299,13 @@ https://torresnelson.github.io/rustgame/
   chime the next time you are back, and wears NEW until you open it;
   a new heat lights a beacon over the door. On your very first launch
   a BRIEFING board stands where the bays will be and any tap but the
-  chip's starts the run; after that the rail (and LAUNCH) starts,
-  a tap on a bay opens it, and a stray tap only lights LAUNCH gold. The
-  chip also shows the next heat not yet open, dim, with what wins it.
+  chip's starts the run; after that the rail (and LAUNCH) starts and
+  says so under LAUNCH (TAP LAUNCH OR SPACE), a tap on a bay opens it,
+  a tap on a shut bay says big in the goal's place how it opens, a tap
+  during a bay's light-up only skips it, and a stray tap lights LAUNCH
+  gold. As a run starts the rail falls away under the ship. The chip
+  also shows the next heat not yet open, dim, with what wins it (and
+  LAUNCH goes dim, its flame out).
   In your first runs a ship no
   finger or key has flown 1.5 s into the first wave hears TOUCH AND
   DRAG TO FLY. Upright the SCORE box holds nine digits at full size;
@@ -313,8 +320,8 @@ https://torresnelson.github.io/rustgame/
   game over screen turns two pages every 4 s: your score against your
   best, how far you got and a tip, then the medals earned, the one you
   came nearest to with your number, the next ship and your best chain. Three ships, four at most;
-  the score gives more at doubling gaps (80 000, 240 000, 560 000, 1.2
-  million...; one earned with four in hand pays 20 000), and the pause
+  the score gives more at doubling gaps (60 000, 180 000, 420 000,
+  900 000...; one earned with four in hand pays 20 000), and the pause
   box and game over say when the next comes,
   with sound and "Acid Drive", chip techno made in code (kick and bass,
   a resonant acid line, stabs and the game's motif with an echo, noise

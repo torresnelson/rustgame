@@ -333,9 +333,25 @@ impl Banners {
             .filter(|m| m.rank == Rank::Record)
             .count();
         let one_line = |m: &Message| m.lines == 1 && (m.rank != Rank::Record || records == 1);
+        // News or a record that could not be read before the jump to the
+        // next sector (or lap) waits, so that sector's title is never
+        // held behind it (round eleven, F2).
+        let jump_in = match now.leg {
+            Leg::Clear(left) | Leg::Victory(left) => Some(u64::from(left)),
+            _ => None,
+        };
+        let too_late = |m: &Message| {
+            let read = if one_line(m) {
+                READ_STEPS
+            } else {
+                READ_STEPS_TWO
+            };
+            matches!(m.rank, Rank::News | Rank::Record)
+                && jump_in.is_some_and(|left| left < GROW + read)
+        };
         let mut best: Option<usize> = None;
         for (i, message) in self.waiting.iter().enumerate() {
-            if now.tally && !one_line(message) {
+            if (now.tally && !one_line(message)) || too_late(message) {
                 continue;
             }
             if best.is_none_or(|b| message.rank > self.waiting[b].rank) {
