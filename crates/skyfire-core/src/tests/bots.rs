@@ -90,6 +90,8 @@ pub struct RunStats {
     /// The score at each fight sector's end: (run sector, score).
     pub splits: Vec<(u32, u32)>,
     pub extra_lives: u32,
+    /// The run sector in which the score gave the first ship.
+    pub first_ship: Option<u32>,
     /// Danger at the start, the boss and the end of each fight sector:
     /// (run sector, start, boss, end).
     pub danger: Vec<(u32, u32, u32, u32)>,
@@ -497,6 +499,9 @@ pub fn bot_run_field(
         // full, which pays points).
         let gained = event == Event::ExtraLife && field.lives > lives;
         stats.extra_lives += u32::from(gained);
+        if gained {
+            stats.first_ship.get_or_insert(sector);
+        }
         let ships = &mut stats.lap_ships[lap as usize - 1];
         ships.0 += u32::from(gained);
         ships.1 += u32::from(lost);

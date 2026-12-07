@@ -7553,38 +7553,68 @@ fn probe_metrics() {
     );
 }
 
-/// Round seven's careers (`plans/claude/skyfire-round7.md`, section 7):
-/// 30 pilots at lapse 0.6 and 0.4 (or `SKYFIRE_PROBE_LAPSE`), each
-/// playing up to 8 lap 1 runs on fresh seeds, printed. CADET (seeds
-/// `2000 + 37c + i`): the run whose clear would first say `NOW TRY
-/// NORMAL` under each gate (no ship lost; at most 1 lost; at most 2
-/// lost, the game's gate from round nine). NORMAL (seeds
-/// `1000 + 37c + i`): each run launch-shielded ([`Field::launch_shield`])
-/// while the pilot is new, until a run reaches sector
-/// [`LAUNCH_SHIELD_UNTIL`]; the runs spent
-/// new, and the runs ending in sector 1 among each career's first 3. A
-/// career that never gets there counts 9 runs. Run by hand:
+/// Careers (`plans/claude/skyfire-round7.md`, section 7; round twelve's
+/// newcomer measure, `skyfire-round12.md`, section 2.2): 30 pilots (or
+/// `SKYFIRE_PROBE_SEEDS`) at lapse 0.6 and 0.4 (or `SKYFIRE_PROBE_LAPSE`),
+/// each playing 8 lap 1 runs on fresh seeds, printed. With
+/// `SKYFIRE_PROBE_LAPSE_TO` the lapse falls evenly over the 8 runs to
+/// it (a learning pilot: 0.6 to 0.3). CADET (seeds `2000 + 37c + i`):
+/// the run whose clear would first say `NOW TRY NORMAL` under each gate
+/// (no ship lost; at most 1 lost; at most 2 lost, the game's gate from
+/// round nine). NORMAL (seeds `1000 + 37c + i`): full lap 1 runs, each
+/// a rookie run ([`Field::launch_shield`]) until the pilot graduates,
+/// once a run reaches sector `SKYFIRE_PROBE_GRADUATE` (the game's rule:
+/// sector [`LAUNCH_SHIELD_UNTIL`]; 9 is the first clear). Per run:
+/// pilots still rookie, runs ending in each sector, clears, runs that
+/// earned a ship and the median score; then all runs' ends. Run by hand:
 /// `cargo test -p skyfire-core --release probe_careers -- --ignored --nocapture`.
 #[test]
 #[ignore = "a print-only balance probe, run by hand"]
 fn probe_careers() {
     use bots::{Bot, RunStats, median};
-    const PILOTS: u64 = 30;
     const RUNS: u32 = 8;
-    // A NORMAL run reaching this sector ends the pilot's new days.
-    const NEW_UNTIL: u32 = LAUNCH_SHIELD_UNTIL;
-    let lapses = match std::env::var("SKYFIRE_PROBE_LAPSE").map(|l| l.parse()) {
-        Ok(Ok(lapse)) => vec![lapse],
+    /// A run's end: its sector, or `CLEAR` for a lap 1 clear.
+    const CLEAR: usize = RUN_STAGES as usize + 1;
+    let env = |name: &str| std::env::var(name).ok();
+    let pilots: u64 = env("SKYFIRE_PROBE_SEEDS")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(30);
+    let graduate: usize = env("SKYFIRE_PROBE_GRADUATE")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(LAUNCH_SHIELD_UNTIL as usize);
+    let lapses = match env("SKYFIRE_PROBE_LAPSE").map(|l| l.parse()) {
+        Some(Ok(lapse)) => vec![lapse],
         _ => vec![0.6, 0.4],
     };
-    let play = |seed: u64, pace: Pace, lapse: f32, new: bool, last: u32| -> RunStats {
+    let lapse_to: Option<f32> = env("SKYFIRE_PROBE_LAPSE_TO").and_then(|l| l.parse().ok());
+    // Run `i`'s lapse (0 first), falling evenly from `from`.
+    let lapse_at = |from: f32, i: u32| {
+        let to = lapse_to.unwrap_or(from);
+        from + (to - from) * i as f32 / (RUNS - 1) as f32
+    };
+    let play = |seed: u64, pace: Pace, lapse: f32, rookie: bool| -> RunStats {
         let mut field = Field::new(seed);
         field.set_pace(pace);
-        if new {
+        if rookie {
             field.launch_shield();
         }
         let keys = bots::Steering::Keys;
-        bots::bot_run_field(field, seed, Bot::Greedy, lapse, keys, last, bots::RUN_CAP)
+        bots::bot_run_field(
+            field,
+            seed,
+            Bot::Greedy,
+            lapse,
+            keys,
+            RUN_STAGES,
+            bots::RUN_CAP,
+        )
+    };
+    let end = |r: &RunStats| {
+        if r.won {
+            CLEAR
+        } else {
+            (r.sector as usize).min(CLEAR - 1)
+        }
     };
     // The run (1 first) at which `done` first holds, or `RUNS + 1`.
     let first = |runs: &[bool]| {
@@ -7593,24 +7623,32 @@ fn probe_careers() {
             .map_or(RUNS + 1, |i| i as u32 + 1)
     };
     let within = |at: &[u32]| at.iter().filter(|&&r| r <= RUNS).count();
-    for lapse in lapses {
-        // CADET: every run plays the same whatever the gate says.
-        let cadet: Vec<Vec<(bool, u32)>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..PILOTS)
-                .map(|c| {
-                    scope.spawn(move || {
-                        (0..u64::from(RUNS))
-                            .map(|i| {
-                                let r =
-                                    play(2000 + 37 * c + i, Pace::Cadet, lapse, false, RUN_STAGES);
-                                (r.won, r.lap_ships[0].1)
-                            })
-                            .collect()
+    for from in lapses {
+        let to = lapse_at(from, RUNS - 1);
+        // Each pilot's runs in order, with whether each was a rookie run.
+        let careers = |pace: Pace, base: u64| -> Vec<Vec<(RunStats, bool)>> {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..pilots)
+                    .map(|c| {
+                        scope.spawn(move || {
+                            let mut furthest = 0;
+                            (0..RUNS)
+                                .map(|i| {
+                                    let rookie = pace == Pace::Full && furthest < graduate;
+                                    let seed = base + 37 * c + u64::from(i);
+                                    let r = play(seed, pace, lapse_at(from, i), rookie);
+                                    furthest = furthest.max(end(&r));
+                                    (r, rookie)
+                                })
+                                .collect()
+                        })
                     })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap()).collect()
+            })
+        };
+        // CADET: every run plays the same whatever the gate says.
+        let cadet = careers(Pace::Cadet, 2000);
         for (gate, most) in [
             ("no ship lost", 0),
             ("at most 1 lost", 1),
@@ -7621,48 +7659,50 @@ fn probe_careers() {
                 .map(|runs| {
                     let passed: Vec<bool> = runs
                         .iter()
-                        .map(|&(won, lost)| won && lost <= most)
+                        .map(|(r, _)| r.won && r.lap_ships[0].1 <= most)
                         .collect();
                     first(&passed)
                 })
                 .collect();
             println!(
-                "lapse {lapse} CADET gate {gate}: graduates within {RUNS} runs {}/{PILOTS}, median runs {}",
+                "lapse {from} -> {to} CADET gate {gate}: graduates within {RUNS} runs {}/{pilots}, median runs {}",
                 within(&at),
                 median(&mut at)
             );
         }
-        // NORMAL: new until a run reaches `NEW_UNTIL`, so careers run in
-        // order; a run stops as that sector starts (all it needs).
-        let normal: Vec<(u32, u32)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..PILOTS)
-                .map(|c| {
-                    scope.spawn(move || {
-                        let (mut new_runs, mut early) = (RUNS + 1, 0);
-                        for i in 0..RUNS {
-                            let new = new_runs > RUNS;
-                            let seed = 1000 + 37 * c + u64::from(i);
-                            let r = play(seed, Pace::Full, lapse, new, NEW_UNTIL - 1);
-                            if i < 3 && !r.won && r.sector <= 1 {
-                                early += 1;
-                            }
-                            if new && r.sector >= NEW_UNTIL {
-                                new_runs = i + 1;
-                            }
-                        }
-                        (new_runs, early)
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        let mut at: Vec<u32> = normal.iter().map(|n| n.0).collect();
-        let early: u32 = normal.iter().map(|n| n.1).sum();
+        // NORMAL: rookie runs until one reaches `graduate`.
+        let normal = careers(Pace::Full, 1000);
+        println!("lapse {from} -> {to} NORMAL, rookie until a run reaches sector {graduate}:");
+        let mut all = [0u32; CLEAR + 1];
+        for i in 0..RUNS as usize {
+            let mut ends = [0u32; CLEAR + 1];
+            let (mut rookies, mut earned) = (0, 0);
+            let mut scores = Vec::new();
+            for (r, rookie) in normal.iter().map(|runs| &runs[i]) {
+                ends[end(r)] += 1;
+                rookies += u32::from(*rookie);
+                earned += u32::from(r.first_ship.is_some());
+                scores.push(r.lap1_score);
+            }
+            for (a, e) in all.iter_mut().zip(ends) {
+                *a += e;
+            }
+            println!(
+                "  run {}: still rookie {rookies}/{pilots}, ends s1..s8 {:?}, clears {}, earned a ship {earned}, median score {}",
+                i + 1,
+                &ends[1..CLEAR],
+                ends[CLEAR],
+                median(&mut scores)
+            );
+        }
+        let failed: u32 = all[1..CLEAR].iter().sum();
+        let reach4: u32 = all[4..].iter().sum();
         println!(
-            "lapse {lapse} NORMAL: runs as a new pilot median {}, reach sector {NEW_UNTIL} within {RUNS} runs {}/{PILOTS}; sector 1 ends in the first 3 runs {early}/{}",
-            median(&mut at),
-            within(&at),
-            3 * PILOTS
+            "  all runs: ends s1..s8 {:?}, clears {}; failed {failed}, in s1 and s2 {}; s4 ends / reach {} / {reach4}",
+            &all[1..CLEAR],
+            all[CLEAR],
+            all[1] + all[2],
+            all[4]
         );
     }
 }
