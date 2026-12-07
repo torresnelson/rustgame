@@ -112,3 +112,61 @@ fn a_locked_heat_draws_launch_shut() {
         assert!(tried.nudged());
     }
 }
+
+// F4: big print where it fits (upright; sideways was already big).
+
+/// The size `text` is drawn at on `game`, upright; panics if absent.
+fn size_of(game: &Game, text: &str) -> (draw::Size, Rect) {
+    let log = logged(game, &portrait());
+    let line = log
+        .said
+        .iter()
+        .find(|s| s.text == text)
+        .unwrap_or_else(|| panic!("{text:?} not drawn"));
+    (line.size, line.rect)
+}
+
+#[test]
+fn upright_bay_values_and_panel_lines_are_scale_two() {
+    use super::hub::{opened, veteran_pilot};
+    use crate::game::hangar::Station;
+    let layout = portrait();
+    let two = draw::Size::Scale(2);
+    let inside = |station: Station| {
+        let r = layout.hangar.bays[station.index()];
+        Rect::new(r.x + 2, r.y + 22, r.w - 4, r.h - 24)
+    };
+    // Lit bays: the value alone, big, inside the bay.
+    let wall = early();
+    for (text, station) in [("4", Station::Log), ("ON", Station::Setup)] {
+        let (size, rect) = size_of(&wall, text);
+        assert_eq!(size, two, "{text}");
+        assert!(meet(rect, inside(station)) && grown(inside(station), 0).w >= rect.w);
+    }
+    let mut vet = veteran_pilot();
+    vet.hub.skipped = true;
+    let (size, rect) = size_of(&vet, "48210");
+    assert_eq!(size, two);
+    let daily = inside(Station::Daily);
+    assert!(rect.x >= daily.x && rect.x + rect.w <= daily.x + daily.w);
+    // A best past five digits is told in thousands; none is NONE.
+    vet.daily.best = 123_456;
+    size_of(&vet, "123K");
+    vet.daily.best = 0;
+    size_of(&vet, "NONE");
+    // MEDALS: every second line big.
+    let medals = opened(early(), Station::Medals);
+    for line in ["NO MISS, NO BOMB", "EARNED", "YOU 41 OF 60"] {
+        assert_eq!(size_of(&medals, line).0, two, "{line}");
+    }
+    // SETUP: the keys big, the long line split.
+    let setup = opened(early(), Station::Setup);
+    for line in [
+        "ARROWS, WASD: MOVE",
+        "B, K: BOMB",
+        "P: PAUSE",
+        "M: SOUND  N: MUSIC",
+    ] {
+        assert_eq!(size_of(&setup, line).0, two, "{line}");
+    }
+}
