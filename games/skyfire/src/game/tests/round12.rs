@@ -6,6 +6,7 @@
 use super::hub::early;
 use super::round11::{grown, locked, logged, meet};
 use super::*;
+use crate::game::hub::LOCKED_LINE;
 
 // F1: a locked heat says its condition once.
 
@@ -209,7 +210,7 @@ fn core_shown(lap: u32, spite: bool, kind: Kind) -> bool {
     enemy.kind = kind;
     enemy.y = 100.0;
     // Its beat starts at its x (see `draw_enemy`): gold first.
-    game.steps = (16 - 120 % 16) % 16;
+    game.steps = 16 - 120 % 16;
     let enemy = game.field.enemies[0];
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, &layout);
