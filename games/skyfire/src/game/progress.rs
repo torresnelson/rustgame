@@ -54,6 +54,11 @@ pub struct Progress {
     /// hangar: `Game::load` marks everything it
     /// already earns as seen, so a veteran sees no light-up.
     pub seen: Option<u32>,
+    /// What has lit up in the hangar, a bit per part: a part plays its
+    /// light-up once ever, recorded the moment it plays (or is skipped).
+    /// `None` for a save without it: `Game::load` counts what is seen
+    /// as lit (for a save from before the hangar, everything earned).
+    pub lit: Option<u32>,
     /// The medal the last run came nearest to, its index plus 1 (0 for
     /// none), and the pilot's number for it (0 for none): the hangar's
     /// pinned goal.
@@ -80,6 +85,10 @@ impl Progress {
                 progress.seen = Some(value);
                 continue;
             }
+            if name.trim() == "lit" {
+                progress.lit = Some(value);
+                continue;
+            }
             let field = match name.trim() {
                 "runs" => &mut progress.runs,
                 "wins" => &mut progress.wins,
@@ -103,8 +112,9 @@ impl Progress {
         let seen = self
             .seen
             .map_or(String::new(), |seen| format!(";seen={seen}"));
+        let lit = self.lit.map_or(String::new(), |lit| format!(";lit={lit}"));
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen};near={};mark={}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}",
             self.runs,
             self.wins,
             self.sector,

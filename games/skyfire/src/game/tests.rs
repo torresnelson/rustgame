@@ -2689,6 +2689,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         normal: 5,
         rules: RULES,
         seen: Some(5),
+        lit: Some(7),
         near: 2,
         mark: 41,
     };
@@ -2697,11 +2698,12 @@ fn progress_round_trips_and_tolerates_old_saves() {
     let odd = Progress::parse("runs=3;wins=x;junk;sector=;medals=5;more=9");
     assert_eq!((odd.runs, odd.wins, odd.sector, odd.medals), (3, 0, 0, 5));
     // An old save has only the best: it loads as a first run (with
-    // nothing seen in the hangar yet: the hangar's `seen` is set on load).
+    // nothing seen or lit in the hangar yet: both are set on load).
     let mut game = veteran(Game::new(false, 1, 0));
     game.load(|key| (key == STORAGE_KEY).then(|| "4200".to_string()));
     let first = Progress {
         seen: Some(0),
+        lit: Some(0),
         ..Progress::default()
     };
     assert_eq!((game.best, game.progress), (4200, first));

@@ -214,10 +214,12 @@ fn an_old_save_loads_unchanged_with_its_earned_bays_seen() {
     let mut game = Game::new(false, 1, 0);
     game.load(|key| (key == PROGRESS_KEY).then(|| text.to_string()));
     let old = Progress::parse(text);
-    // Every field as it was; only `seen` is filled in.
+    // Every field as it was; only `seen` and `lit` are filled in.
+    assert_eq!(game.progress.lit, game.progress.seen);
     assert_eq!(
         Progress {
             seen: None,
+            lit: None,
             ..game.progress
         },
         old
@@ -676,7 +678,7 @@ fn the_light_up_plays_once_in_order_and_is_skippable() {
     game.step(NOTHING);
     press(&mut game, &layout, FINGER, center(layout.hangar.launch));
     assert_eq!(game.phase, Phase::Playing);
-    // Once a session: entering again lights nothing, the tags stay.
+    // Once ever: entering again lights nothing, the tags stay.
     let mut game = three_new();
     game.enter_hangar();
     assert!(game.hub.queue.is_empty());
@@ -712,6 +714,68 @@ fn the_light_up_plays_once_in_order_and_is_skippable() {
             "{station:?}"
         );
     }
+}
+
+/// What `game` would save, read back by a fresh game (a reload).
+fn reloaded(game: &Game) -> Game {
+    let saves = game.saves();
+    let mut back = Game::new(false, 1, 0);
+    back.load(|k| {
+        saves
+            .iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, t)| t.clone())
+    });
+    back
+}
+
+#[test]
+fn a_reload_after_the_light_up_does_not_replay_it_but_keeps_new() {
+    // Played out, or skipped: either way it is recorded as lit at once,
+    // and the next step asks for a save.
+    for skip in [false, true] {
+        let mut game = three_new();
+        assert_eq!(game.hub.queue.len(), 3);
+        let outcome = if skip {
+            key(&mut game, Key::Left)
+        } else {
+            game.step(NOTHING)
+        };
+        assert_eq!(outcome, Outcome::Save, "skip {skip}: the light-up is kept");
+        let back = reloaded(&game);
+        assert!(back.hub.queue.is_empty(), "skip {skip}: no replay");
+        assert!(back.lighting().is_none());
+        // NEW stays, saved, until the bay's panel opens.
+        for station in [Station::Armory, Station::Chart, Station::Log] {
+            assert_eq!(
+                rules::bay(&back.progress, station),
+                rules::Light::New,
+                "skip {skip}: {station:?}"
+            );
+        }
+        let mut back = back;
+        back.hub.focus = Focus::Bay(Station::Armory.index());
+        key(&mut back, Key::Fire);
+        key(&mut back, Key::Escape);
+        let again = reloaded(&back);
+        assert_eq!(
+            rules::bay(&again.progress, Station::Armory),
+            rules::Light::Lit
+        );
+        assert_eq!(
+            rules::bay(&again.progress, Station::Chart),
+            rules::Light::New
+        );
+        assert!(again.hub.queue.is_empty());
+    }
+    // A save from before this field (but with `seen`) counts what it has
+    // seen as lit; one from before the hangar, everything it earned.
+    let mut old = Game::new(false, 1, 0);
+    old.load(|k| (k == PROGRESS_KEY).then(|| "runs=2;sector=3;normal=3;seen=1".to_string()));
+    assert_eq!(old.hub.queue.len(), 3, "seen only MEDALS: three to light");
+    let mut veteran = Game::new(false, 1, 0);
+    veteran.load(|k| (k == PROGRESS_KEY).then(|| "runs=2;sector=3;normal=3".to_string()));
+    assert!(veteran.hub.queue.is_empty());
 }
 
 #[test]

@@ -678,7 +678,8 @@ Differences from the spec:
   the ready screen) to SETUP's key list.
 - Mouse hover moving the focus (section 5.2) is **not built**: the
   shared pointer reports no hover; a `frontend` task.
-- The light-up is once a session (see the design's As built).
+- The light-up plays once ever, saved in `Progress::lit` as it
+  starts (see the design's As built).
 
 Measured (tests in `games/skyfire/src/game/tests/hub.rs`):
 
@@ -696,9 +697,12 @@ Measured (tests in `games/skyfire/src/game/tests/hub.rs`):
   and rattle; one key still starts (`later_only_the_rail_or_a_key_starts`);
 - the light-up: three bays in ladder order, over by step 100, a `lit`
   each, at most 2 sign flashes in any second, skipped by a key or tap
-  that still acts, once a session, NEW gone after the panel opens and
+  that still acts, once ever, NEW gone after the panel opens and
   after a reload; an old save lights nothing
-  (`the_light_up_plays_once_in_order_and_is_skippable`);
+  (`the_light_up_plays_once_in_order_and_is_skippable`); a reload after
+  the light-up (played or skipped) does not replay it and keeps NEW
+  until the panel opens
+  (`a_reload_after_the_light_up_does_not_replay_it_but_keeps_new`);
 - panels never start a run except DAILY's FLY TODAY; BACK in one place
   (`panels_never_launch_and_back_is_always_in_one_place`);
 - contrast of section 11 and every new sub-palette master

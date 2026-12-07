@@ -10,9 +10,9 @@ Skyfire's hangar hub: the screen between runs grows as you earn
   `bay`, `unseen`, `parts`, `see`), the goals (`pinned_goal`,
   `also_goals`; rule 7 `BEAT YOUR BEST` / `AT HEAT n`) and DAILY (the
   day's seed, route and `day,best,tries` record)
-- `Progress` gains `seen`, `near` and `mark`; old saves load field for
-  field, and what they earn counts as seen, so a veteran sees no
-  light-up
+- `Progress` gains `seen`, `lit`, `near` and `mark`; old saves load
+  field for field, and what they earn counts as seen and lit, so a
+  veteran sees no light-up
 - A first launch shows a BRIEFING board where the bays will be and
   starts on any tap but the chip's; afterwards only the rail band (or
   a key) starts, a bay opens on a tap, a shut bay rattles, a stray tap
@@ -26,9 +26,10 @@ Skyfire's hangar hub: the screen between runs grows as you earn
   pods and the chain page, CHART with the furthest sector and the
   nodes, SETUP with sound, music, full screen and the keys, DAILY with
   the day's route and FLY TODAY
-- What lit since it was last shown lights up once a session, three
-  bays at most, 30 steps each with the `lit` chime, skippable by any
-  key or tap (which still acts); NEW tags stay until the panel opens;
+- Each unlock lights up once ever (saved in `Progress::lit` as it
+  starts, so a skip or a reload never replays it), three bays at most, 30 steps each with the `lit` chime, skippable by any
+  key or tap (which still acts); NEW tags stay, saved, until the panel
+  opens;
   a new heat lights its beacon and tags the chip
 - From the second run the chip also shows the next heat not yet open,
   dim, with what wins it; launching on it only nudges
@@ -56,15 +57,14 @@ Skyfire's hangar hub: the screen between runs grows as you earn
   tested; the core's bots are test-only in its crate)
 - Mouse hover moving the focus (needs a hover position from the shared
   pointer crate: `frontend`)
-- The light-up is once a session, not saved; `lit` does not duck the
-  music
+- `lit` does not duck the music
 - The game-tester pass, the game-critic's look and the human checks
   of the UI spec's section 16
 
 ## Stats
 
-- 6 commits on `worktree-agent-a584886dca5848548`
-- `checks.sh`: all 6 steps pass, 2 369 tests (skyfire 337)
+- 7 commits on `worktree-agent-a584886dca5848548`
+- `checks.sh`: all 6 steps pass, 2 370 tests (skyfire 338)
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])

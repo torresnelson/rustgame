@@ -1149,10 +1149,12 @@ impl Game {
             if self.phase != Phase::Paused {
                 self.travel += 1.0;
             }
+            self.bank = 0;
             if self.phase == Phase::Ready {
                 self.hangar_step();
+                // A light-up recorded on entry is kept at once.
+                return self.outcome();
             }
-            self.bank = 0;
             return Outcome::Continue;
         }
         let moved = keys.left || keys.right || keys.up || keys.down || keys.fire;
@@ -1581,6 +1583,10 @@ impl Game {
         // seen, so a veteran's first visit lights nothing up.
         if self.progress.seen.is_none() {
             self.progress.seen = Some(hangar::lit_mask(&self.progress));
+        }
+        // What is seen has lit up (a save from before `lit`).
+        if self.progress.lit.is_none() {
+            self.progress.lit = self.progress.seen;
         }
         self.music_level = load(MUSIC_KEY)
             .and_then(|t| t.trim().parse().ok())

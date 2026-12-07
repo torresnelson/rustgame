@@ -212,9 +212,6 @@ pub struct Hub {
     pub queue: Vec<Lamp>,
     /// A key or tap skipped the light-up.
     pub skipped: bool,
-    /// The parts that have lit up in this session already: a part lights
-    /// up once, then wears its NEW tag until its panel opens.
-    pub shown: u32,
     /// A shut bay tapped and the step, for its rattle.
     pub rattle: Option<(usize, u64)>,
     /// The chip shows the next heat, not yet open (design rule 3).
@@ -255,9 +252,13 @@ impl Game {
     /// Enter the hangar: focus on LAUNCH, no panel, and what is lit but
     /// not yet shown queued to light up (three at most animate).
     pub fn enter_hangar(&mut self) {
+        // A part lights up once ever: recorded as lit (and saved) as its
+        // light-up starts, so a skip or a reload never replays it; its
+        // NEW tag (`seen`) stays until its panel opens.
+        let mut lit = self.progress.lit.or(self.progress.seen).unwrap_or(0);
         let new: Vec<Part> = hangar::unseen(&self.progress)
             .into_iter()
-            .filter(|part| self.hub.shown & part.bit() == 0)
+            .filter(|part| lit & part.bit() == 0)
             .collect();
         let mut queue = Vec::new();
         for &part in &new {
@@ -265,7 +266,11 @@ impl Game {
             if !queue.contains(&lamp) {
                 queue.push(lamp);
             }
-            self.hub.shown |= part.bit();
+            lit |= part.bit();
+        }
+        if !new.is_empty() {
+            self.progress.lit = Some(lit);
+            self.saving = true;
         }
         queue.truncate((LIGHT_MAX_STEPS / LIGHT_STEPS) as usize);
         self.hub = Hub {
@@ -273,7 +278,6 @@ impl Game {
             column: 1,
             entered: self.steps,
             queue,
-            shown: self.hub.shown,
             locked: false,
             ..Hub::default()
         };

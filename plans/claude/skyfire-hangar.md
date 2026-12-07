@@ -418,7 +418,7 @@ Built by `ui-expert` in one pass (including the build split's
   `Light`, `earned`, `light`, `bay`, `unseen`, `parts`, `see`,
   `lit_mask`, `pinned_goal`, `also_goals`, `Mode`, and DAILY's
   `day_of`, `hours_left`, `daily_seed`, `daily_route`, `Daily`.
-- `Progress` gains `seen` (`Option<u32>`: `None` is a save from before
+- `Progress` gains `seen` and `lit` (both `Option<u32>`; `seen`: `None` is a save from before
   the hangar; `Game::load` fills it with what the save earns, so a
   veteran sees no light-up), `near` and `mark` (set at each NORMAL
   game over from `medals::nearest`). Old saves parse field for field
@@ -445,10 +445,13 @@ Built by `ui-expert` in one pass (including the build split's
   its score is the day's best only (`skyfire.daily.r8`,
   `day,best,tries`); its game over hides the chip and FLY AGAIN flies
   the same day.
-- Announcing (decision 4 A): the light-up plays once a **session**
-  (`Hub::shown`, not saved), so a reload replays it for bays whose
-  panel was never opened; NEW tags stay until the panel opens (the
-  `seen` bits). A heat's NEW goes when it is picked or a run flies.
+- Announcing (decision 4 A): each unlock's light-up plays **once
+  ever**: `Progress` also saves `lit` (a bit per part), set the moment
+  its light-up starts (so a skip counts) and saved on the next step;
+  a reload never replays it. NEW tags (the `seen` bits) stay, saved,
+  until the bay's panel opens. A save without `lit` counts what it has
+  seen as lit; one from before the hangar, everything it earned, with
+  no animation. A heat's NEW goes when it is picked or a run flies.
 - `lit`, `open`, `close` are in `sounds.rs`, soft (peaks 0.28 and
   0.14, under take-off); `lit` does not duck the music (kept soft
   instead).

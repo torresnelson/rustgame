@@ -348,8 +348,8 @@ name, ship, enemy, sound or stage layout from any commercial game.
 - Light-up: `LIGHT_DELAY` 10 steps after entering, `LIGHT_STEPS` 30 a
   bay, at most three (`LIGHT_MAX_STEPS` 90), sign on at step 15 with
   `lit`, one blink (19 to 22), a white rim to 30; any key or tap skips
-  and acts. Once a session (`Hub::shown`); NEW tags until the panel
-  opens (`hangar::see`). Sounds `lit`, `open`, `close`.
+  and acts. Once ever (`Progress::lit`, saved as it starts); NEW tags,
+  saved, until the panel opens (`hangar::see`). Sounds `lit`, `open`, `close`.
 - Taps: a first launch (no run) starts on any tap but the chip and its
   moat; then the rail band starts, bays open (a shut one rattles
   `RATTLE_STEPS` 8 and nudges), anything else nudges. Keys: focus on
