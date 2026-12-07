@@ -23,6 +23,9 @@ pub const RATTLE_STEPS: u64 = 8;
 /// After a tap on a shut bay, the goal's two lines say how it opens,
 /// big, for this long (2 s) or until the next tap (round eleven, D3 A).
 pub const CAPTION_STEPS: u64 = 120;
+/// Under the chip on a heat not yet open: the condition is the pinned
+/// goal's, said once (round twelve, F1).
+pub const LOCKED_LINE: &str = "NOT OPEN YET";
 /// A NEW tag blinks on two thirds of this period (1.5 Hz).
 pub const NEW_PERIOD: u64 = 40;
 /// Round the game over's HANGAR plate, this far on every side, a tap
@@ -95,8 +98,11 @@ pub fn portrait_hangar() -> HangarLayout {
         band: Rect::new(0, 338, 256, 122),
         fighter: (128, 362),
         deck: Rect::new(64, 388, 128, 8),
-        launch: Rect::new(40, 402, 176, 36),
-        call: (128, 452),
+        // The plate's ring ends on row 440, the call's outline spans
+        // 443 to 458: two clear rows above it, the canvas's last row
+        // free under it (round twelve, F2).
+        launch: Rect::new(40, 402, 176, 35),
+        call: (128, 451),
         sound: Rect::new(214, 2, 40, 40),
         full: Rect::new(2, 2, 40, 40),
         small: 1,
@@ -199,6 +205,10 @@ pub struct Open {
     /// The parts that were new when it opened: their tags stay up
     /// while it is open.
     pub fresh: u32,
+    /// Where the keyboard focus was when it opened, and goes back to
+    /// when it closes: its bay when a key opened it, wherever the keys
+    /// left it (LAUNCH, mostly) when a tap did (round twelve, D1 A).
+    pub back_to: Focus,
 }
 
 /// The hangar's screen state.
@@ -359,15 +369,38 @@ impl Game {
     /// Input on the hangar, if it is the hangar's: `None` lets the
     /// common keys (sound, music, full screen, quit) act as anywhere.
     pub(super) fn hangar_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
-        if matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some() {
-            // Any key or tap skips to the end. A key then acts as usual;
-            // a tap only skips, so a "tap anywhere" learnt on the first
-            // launch never opens a bay still lighting (round eleven, D1).
-            self.hub.skipped = true;
-            if matches!(event, Event::Press { .. }) && self.hub.open.is_none() {
-                return Some(self.outcome());
-            }
+        if !(matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some()) {
+            return self.hangar_act(event, layout);
         }
+        // Any key or tap skips to the end. A key then acts as usual; a
+        // tap off the rail only skips, so a "tap anywhere" learnt on the
+        // first launch never opens a bay still lighting (round eleven,
+        // D1).
+        self.hub.skipped = true;
+        let heard = self.sounds.len();
+        let outcome = if let Event::Press { pos, .. } = event
+            && self.hub.open.is_none()
+        {
+            // The rail can only mean "launch": a tap there launches at
+            // once, as a key does (round twelve, D2 A).
+            let wall = &layout.hangar;
+            if full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
+                self.launch();
+            }
+            Some(self.outcome())
+        } else {
+            self.hangar_act(event, layout)
+        };
+        // Every sign still waiting comes on at once: one chime, unless
+        // the input was answered by a sound of its own (round twelve, F3).
+        if outcome.is_some() && self.phase == Phase::Ready && self.sounds.len() == heard {
+            self.sounds.push("lit");
+        }
+        outcome
+    }
+
+    /// Input on the hangar once no light-up is playing.
+    fn hangar_act(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
         match event {
             Event::Key(key) if self.hub.open.is_some() => self.panel_key(key, layout),
             Event::Key(key) => self.wall_key(key),
@@ -443,7 +476,8 @@ impl Game {
             return;
         }
         if let Some(bay) = Self::bay_at(layout, pos) {
-            self.hub.focus = Focus::Bay(bay);
+            // A tap acts on the bay without taking the keyboard focus,
+            // so Space still does what the call says (round twelve, D1 A).
             self.open_bay(bay);
             return;
         }
@@ -489,6 +523,7 @@ impl Game {
         if fresh != 0 {
             self.saving = true;
         }
+        let back_to = self.hub.focus;
         self.hub.focus = Focus::Bay(index);
         self.hub.open = Some(Open {
             station,
@@ -496,6 +531,7 @@ impl Game {
             focus: 0,
             splits: None,
             fresh,
+            back_to,
         });
         let start = self.panel_start();
         if let Some(open) = self.hub.open.as_mut() {
@@ -523,8 +559,8 @@ impl Game {
         targets.iter().position(|&t| t == want).unwrap_or(0)
     }
 
-    /// Close the panel open: focus back on its bay (LOG's splits go back
-    /// to its table first).
+    /// Close the panel open: the focus back where it was when it opened
+    /// (LOG's splits go back to its table first).
     fn close_panel(&mut self) {
         let Some(open) = self.hub.open.as_mut() else {
             return;
@@ -536,7 +572,7 @@ impl Game {
                 open.focus = at.unwrap_or(0);
             }
         } else {
-            self.hub.focus = Focus::Bay(open.station.index());
+            self.hub.focus = open.back_to;
             self.hub.open = None;
         }
         self.sounds.push("close");
