@@ -37,11 +37,14 @@ pub const MARKED: Palette = [BROWN, GOLD, CREAM];
 /// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
 /// the colours of their shots. (The FAN's keeps the spread pod's name,
 /// whose place it takes; its rim is umber, not the QUICK line's brown.)
+/// The RAY's body is the bolt's deep blue, not the S pod's sky, and the
+/// B pod is bronze, not the F pod's gold: no two pods share a body.
 pub const ITEM_SPREAD: Palette = [UMBER, GOLD, CREAM];
-pub const GUN_RAY: Palette = [NAVY, SKY, WHITE];
+pub const GUN_RAY: Palette = [NAVY, BLUE, SKY];
 pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
 pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
-pub const ITEM_BOMB: Palette = [RUST, GOLD, WHITE];
+/// The B pod and the bomb icons: bronze, apart from the FAN pod's gold.
+pub const ITEM_BOMB: Palette = [UMBER, BRONZE, SAND];
 /// An enemy pellet: red rim, salmon body, white core. Salmon, not a
 /// pink, so it stays warm for deuteranopes and protanopes and apart
 /// from the cool escort drones.
@@ -75,6 +78,13 @@ pub fn gun_pod(family: Family) -> Palette {
     }
 }
 
+/// A gun's name in text (the swap callout, the pause box): its shots'
+/// mid colour, light enough to read on black (the RAY pod's blue is
+/// not).
+pub fn gun_text(family: Family) -> Rgb {
+    shot(Some(family))[1]
+}
+
 /// The colours of a shot fired by `family` (`None`: not the gun's).
 pub fn shot(family: Option<Family>) -> Palette {
     match family {
@@ -88,7 +98,7 @@ pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
 /// The shield's slot at the field's foot with none held, on a late lap.
 pub const SHIELD_EMPTY: Palette = [MIDNIGHT, DUSK, DUSK];
-pub const BOMB_ICON: Palette = [RUST, GOLD, WHITE];
+pub const BOMB_ICON: Palette = ITEM_BOMB;
 
 /// The item icons: each item keeps its own colours everywhere.
 pub const FUSION: Palette = [UMBER, GOLD, CREAM];

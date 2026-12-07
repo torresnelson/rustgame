@@ -80,3 +80,130 @@ fn a_banner_never_covers_a_bullet() {
         }
     }
 }
+
+// Pods (decision 2 A).
+
+/// The five pods with letters, in `POD_LETTERS` order.
+const PODS: [(Pickup, char); 5] = [
+    (Pickup::Gun(Family::Fan), 'F'),
+    (Pickup::Gun(Family::Ray), 'R'),
+    (Pickup::Gun(Family::Hound), 'H'),
+    (Pickup::Shield, 'S'),
+    (Pickup::Bomb, 'B'),
+];
+
+#[test]
+fn pod_letters_are_five_by_seven() {
+    use crate::sprites::LETTER_AT;
+    use sandbox_ui::pixel::palette as master;
+    let layout = portrait();
+    for (item, letter) in PODS {
+        let mut game = playing();
+        game.steps = 0;
+        let at = (120.0, 150.0);
+        game.field.drops.push(Drop {
+            item,
+            x: at.0,
+            y: at.1,
+        });
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (cx, cy) = layout.to_canvas(at);
+        let left = (cx - 6 + LETTER_AT.0, cy - 6 + LETTER_AT.1);
+        let glyph = pixelfont::glyph_pixels(letter);
+        for y in 0..7 {
+            for x in 0..5 {
+                let p = canvas.get(left.0 + x, left.1 + y);
+                let ink = glyph.contains(&(x, y));
+                // The font's capital in white, its gaps not.
+                assert_eq!(p == Some(master::WHITE), ink, "{letter} ({x}, {y})");
+            }
+        }
+        // A black keyline round it: the pixel left of its top left ink.
+        let (x0, y0) = glyph[0];
+        let edge = canvas.get(left.0 + x0 - 1, left.1 + y0);
+        assert_eq!(edge, Some(palette::KEYLINE), "{letter}");
+        // The pod's body shows right of the letter.
+        let (_, colors) = draw::item_art(item);
+        assert_eq!(canvas.get(cx + 4, cy), Some(colors[1]), "{letter}");
+    }
+}
+
+/// CIE76 distance between `a` and `b` as seen through `matrix` (one of
+/// Machado 2009's at severity 1, in linear RGB).
+fn seen_apart(a: sandbox_ui::Rgb, b: sandbox_ui::Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
+    fn lin(c: u8) -> f32 {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let lab = |(r, g, b): sandbox_ui::Rgb| {
+        let v = [lin(r), lin(g), lin(b)];
+        let m = |i: usize| {
+            (0..3)
+                .map(|j| matrix[i][j] * v[j])
+                .sum::<f32>()
+                .clamp(0.0, 1.0)
+        };
+        let (r, g, b) = (m(0), m(1), m(2));
+        let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+        let f = |t: f32| {
+            if t > 0.008856 {
+                t.cbrt()
+            } else {
+                7.787 * t + 16.0 / 116.0
+            }
+        };
+        [
+            116.0 * f(y) - 16.0,
+            500.0 * (f(x) - f(y)),
+            200.0 * (f(y) - f(z)),
+        ]
+    };
+    let (p, q) = (lab(a), lab(b));
+    (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>().sqrt()
+}
+
+/// Normal sight, deuteranopia and protanopia (Machado 2009, severity 1).
+const SIGHTS: [(&str, [[f32; 3]; 3]); 3] = [
+    (
+        "normal",
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    ),
+    (
+        "deuteranopia",
+        [
+            [0.367322, 0.860646, -0.227968],
+            [0.280085, 0.672501, 0.047413],
+            [-0.011820, 0.042940, 0.968881],
+        ],
+    ),
+    (
+        "protanopia",
+        [
+            [0.152286, 1.052583, -0.204868],
+            [0.114503, 0.786281, 0.099216],
+            [-0.003882, -0.048116, 1.051998],
+        ],
+    ),
+];
+
+#[test]
+fn pod_bodies_stand_apart() {
+    for (i, (a, la)) in PODS.into_iter().enumerate() {
+        for (b, lb) in PODS.into_iter().skip(i + 1) {
+            let (ca, cb) = (draw::item_art(a).1[1], draw::item_art(b).1[1]);
+            for (sight, matrix) in &SIGHTS {
+                let apart = seen_apart(ca, cb, matrix);
+                assert!(apart >= 37.0, "{la} and {lb} {sight}: {apart:.1}");
+            }
+        }
+    }
+    // The HUD's bomb icons wear the B pod's colours.
+    assert_eq!(palette::BOMB_ICON, palette::ITEM_BOMB);
+}

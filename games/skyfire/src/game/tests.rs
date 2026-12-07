@@ -4,7 +4,7 @@ use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
 use crate::sprites::{
-    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_BOMB, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
+    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_POD, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
@@ -695,7 +695,7 @@ fn sprites_match_their_hit_boxes() {
     }
     // A mine is drawn like a pellet: centred, a little over its hit circle.
     assert_eq!(size(&MINE[0]), (6.0, 6.0));
-    assert_eq!(size(&ITEM_BOMB[0]), (ITEM_SIZE, ITEM_SIZE));
+    assert_eq!(size(&ITEM_POD[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
         assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));

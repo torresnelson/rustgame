@@ -10,15 +10,15 @@ use crate::palette::{self, Palette};
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUN_LETTER_AT, GUN_LETTERS, GUN_POD, GUNSHIP, HOLE, HOLES,
-    HOUND_SIDE, HOUND_SLANT, HOUND_UP, HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
-    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
-    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
-    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
-    ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_BOMB,
-    ITEM_SHIELD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER,
-    LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR,
-    NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
+    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
+    HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
+    ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
+    ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING,
+    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER,
+    ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
+    LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE,
+    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
     SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
     TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
     TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
@@ -368,34 +368,47 @@ pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
 }
 
 /// An item's two frames (the outline pulses, scrap glints) and palette:
-/// a gun pod's diamond without its letter ([`draw_gun_pod`]).
+/// a pod without its letter ([`draw_pod`]).
 pub fn item_art(item: Pickup) -> ([&'static [&'static str]; 2], Palette) {
     let (frames, colors): (&'static [[&'static str; 12]; 2], Palette) = match item {
         Pickup::Gun(family) => (&GUN_POD, palette::gun_pod(family)),
-        Pickup::Shield => (&ITEM_SHIELD, palette::ITEM_SHIELD),
-        Pickup::Bomb => (&ITEM_BOMB, palette::ITEM_BOMB),
+        Pickup::Shield => (&ITEM_POD, palette::ITEM_SHIELD),
+        Pickup::Bomb => (&ITEM_POD, palette::ITEM_BOMB),
         Pickup::Scrap => return ([&SCRAP[0], &SCRAP[1]], palette::SCRAP),
     };
     ([&frames[0], &frames[1]], colors)
 }
 
-/// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame:
-/// the diamond in the family's colours with a keyline, and its letter
-/// white in a black keyline on top.
-pub(crate) fn draw_gun_pod(
+/// A pod's letter in `POD_LETTERS` (scrap has none).
+pub(crate) fn pod_letter(item: Pickup) -> Option<usize> {
+    match item {
+        Pickup::Gun(family) => Some(family_index(family)),
+        Pickup::Shield => Some(LETTER_S),
+        Pickup::Bomb => Some(LETTER_B),
+        Pickup::Scrap => None,
+    }
+}
+
+/// An item centred on `(cx, cy)`, on its `pulse` frame, keyed: a pod
+/// (a gun's diamond, the S and B round) with its 5 x 7 letter white in
+/// a black keyline on top, or scrap.
+pub(crate) fn draw_pod(
     canvas: &mut Canvas,
-    family: Family,
+    item: Pickup,
     pulse: usize,
     (cx, cy): (i32, i32),
     area: Rect,
 ) {
-    let pod = Sprite::new(&GUN_POD[pulse]);
+    let (frames, colors) = item_art(item);
+    let pod = Sprite::new(frames[pulse]);
     let (w, h) = pod.size();
     let at = (cx - w / 2, cy - h / 2);
-    let colors = palette::gun_pod(family);
     pod.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
-    let letter = Sprite::new(&GUN_LETTERS[family_index(family)]);
-    let (lx, ly) = GUN_LETTER_AT;
+    let Some(index) = pod_letter(item) else {
+        return;
+    };
+    let letter = Sprite::new(&POD_LETTERS[index]);
+    let (lx, ly) = LETTER_AT;
     let white = master::solid(master::WHITE);
     letter.draw_keyed(
         canvas,
@@ -404,6 +417,17 @@ pub(crate) fn draw_gun_pod(
         palette::KEYLINE,
         area,
     );
+}
+
+/// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame.
+pub(crate) fn draw_gun_pod(
+    canvas: &mut Canvas,
+    family: Family,
+    pulse: usize,
+    at: (i32, i32),
+    area: Rect,
+) {
+    draw_pod(canvas, Pickup::Gun(family), pulse, at, area);
 }
 
 /// A family's place in `Family::ALL` (its letter's in `GUN_LETTERS`).
@@ -1389,20 +1413,7 @@ impl Game {
 
     fn draw_item(&self, canvas: &mut Canvas, area: Rect, item: Pickup, (cx, cy): (i32, i32)) {
         let pulse = ((self.steps / 8) % 2) as usize;
-        if let Pickup::Gun(family) = item {
-            draw_gun_pod(canvas, family, pulse, (cx, cy), area);
-            return;
-        }
-        let (frames, colors) = item_art(item);
-        let sprite = Sprite::new(frames[pulse]);
-        let (w, h) = sprite.size();
-        sprite.draw_keyed(
-            canvas,
-            (cx - w / 2, cy - h / 2),
-            &colors,
-            palette::KEYLINE,
-            area,
-        );
+        draw_pod(canvas, item, pulse, (cx, cy), area);
     }
 
     /// What the actives and the escort make: the lance's beam, the pulse's
@@ -1554,7 +1565,7 @@ impl Game {
         {
             let age = self.steps - step;
             let y = y - CALLOUT_RISE * age as i32 / SWAP_STEPS as i32;
-            let color = palette::gun_pod(family)[1];
+            let color = palette::gun_text(family);
             outlined(canvas, family.name(), (x, y), color, master::BLACK, 2, area);
             return;
         }
@@ -1856,7 +1867,7 @@ impl Game {
         let size = fit(&next, rect.w - 8, Small::Overflow);
         centered(canvas, &next, (middle, rect.y + 44), master::SKY, size);
         let gun = self.gun_line();
-        let color = palette::gun_pod(self.field.ship.family)[1];
+        let color = palette::gun_text(self.field.ship.family);
         centered(canvas, &gun, (middle, rect.y + 64), color, 2);
         let music = Self::music_chip(area);
         draw_box(canvas, music, None);
@@ -2584,9 +2595,8 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("SHIP_BANK", SHIP_BANK.iter().map(|f| &f[..]).collect()),
         ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
         ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
-        ("GUN_LETTERS", GUN_LETTERS.iter().map(|f| &f[..]).collect()),
-        ("ITEM_SHIELD", ITEM_SHIELD.iter().map(|f| &f[..]).collect()),
-        ("ITEM_BOMB", ITEM_BOMB.iter().map(|f| &f[..]).collect()),
+        ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),
+        ("ITEM_POD", ITEM_POD.iter().map(|f| &f[..]).collect()),
         ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
         ("HOUND_UP", vec![&HOUND_UP[..]]),
         ("HOUND_SLANT", vec![&HOUND_SLANT[..]]),
