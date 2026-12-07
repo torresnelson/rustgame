@@ -1,6 +1,6 @@
 # Skyfire: round twelve interface (spec)
 
-Status: spec, not built. Author: `ui-expert`. Base: `84ef4ab` (master
+Status: built (section 9, As built). Author: `ui-expert`. Base: `84ef4ab` (master
 `99d5dd7` plus the round eleven critique, PR #121). Input:
 `plans/claude/reviews/skyfire-critique-round11.md`, problems 2 to 5.
 Problem 1 (the newcomer's wall at sector 4) is `game-designer`'s and is
@@ -397,3 +397,95 @@ C is picked, `lap2-cores`.
 | `d3-words-over-before-after@2x.png` | lap 2's title and `SHIELDS SCARCE`: today, and C (A's words over plus B's cores) |
 | `d3-core-and-words@4x.png` | zoom on the lap 2 darts: today (no core, dart over `SECTOR`), then C (cores lit, dart under the words) |
 | `f-locked-before-after@2x.png` | F1: `WIN AT NORMAL` under the chip, then `NOT OPEN YET` |
+
+## 9. As built
+
+The user took D1 A, D2 A and D3 B. Everything is in the game crate
+(`games/skyfire/src`) and the README. There is no change to the core,
+the shared crates or `web/`, and the pinned goal and the hints are
+untouched. Each item was built as its own commit, with its test written
+first and seen to fail (F4's helper and its test went in together):
+
+| Commit | Item | What |
+|---|---|---|
+| `653b226` | F1 | `LOCKED_LINE` (`NOT OPEN YET`) under a locked chip; `a_locked_heat_says_its_condition_once` |
+| `4b0f52d` | F2 | upright `launch` 40, 402, 176, 35, `call` (128, 451); `the_call_clears_the_canvas_foot` |
+| `9fc87ce` | F3 | a skip that starts nothing and plays nothing pushes one `lit`; `hangar_act` split out of `hangar_event`; `a_skipped_light_up_chimes_once` |
+| `87588e2` | F4 | `qa::crossers` and a `Read` per banner; `qa_banner_timing` prints `CROSSERS`; `the_probe_tells_an_enemy_from_fire_on_the_words` |
+| `3d50958` | D1 A | a tap on a bay leaves `hub.focus` alone; `Open::back_to`; `a_click_leaves_space_on_launch` |
+| `5a5cbe5` | D2 A | mid light-up, a tap on the rail band (off the chip) launches; `a_rail_tap_in_a_light_up_launches`; two light-up tests changed on purpose (their skip-only taps are now off the rail) |
+| `8f239b4` | D3 B | `draw::fires_back`; `every_flier_that_fires_back_shows_its_core`; README |
+| `bc49962` | shots | `hangar-clicked-bay` in `screenshots` and the text screens |
+| `0b4a16d` | clippy | `LOCKED_LINE` imported from `hub` in the tests, not re-exported; an identity op in `core_shown` |
+
+### 9.1 D3 B: what the hot core means (checked in the code)
+
+`game-designer` was not on call, so I checked the meaning in the code.
+In `crates/skyfire-core/src/lib.rs`, `Enemy::spite` is written in one
+place only: `enemy.spite = enemy.avenges() && spite_roll(..) <
+spite_share()`, and `spite_share` is 0 from `REVENGE_LAP`. It is read
+in one place only: the gate of `Field::revenge`, `if !(self.lap >=
+REVENGE_LAP || enemy.spite) || !enemy.avenges() || ..`. Nothing in
+scoring, drops, health or movement reads it. In the game crate it is
+read only by `draw_enemy`, for the core. So on lap 1 the core marks
+exactly the fliers that pass the "may fire revenge" half of that gate,
+and means "fires back when shot", nothing else.
+
+`fires_back(lap, enemy)` is that same half of the gate:
+`spite || (lap >= REVENGE_LAP && avenges())`. The other limits of
+`revenge` (at most `REVENGE_MAX` in flight, `may_fire`, no revenge
+from closer than `revenge_distance`) depend on the moment, not on the
+enemy, and they applied to lap 1's spite fliers already. The core keeps
+its one meaning on every lap.
+
+### 9.2 Measured after the build
+
+- Hangar (`ui12_hangar` re-run on the prototype, then pinned by
+  `a_click_leaves_space_on_launch` and
+  `a_rail_tap_in_a_light_up_launches`, both layouts):
+  - Space after a click on shut DAILY: `start`, the run begins (was
+    `nudge` and DAILY again).
+  - Space after MEDALS and BACK: `start` (was MEDALS reopened).
+  - A tap on LAUNCH 5 steps into a light-up: `start` (was silent).
+  - A tap off the rail: one `lit` (was silent).
+- Upright foot: the call's text is on rows 444 to 457 and its outline
+  on 443 to 458. The ring ends on row 440 and row 459 is free.
+- `qa_banner_timing` (release, 30 seeds, `SKYFIRE_BANNER_SLOW=0`)
+  passes:
+  - `READS fight_banners=1133 crossed_any=151`, the same as the critic
+    found;
+  - `CROSSERS by_enemy=151 by_fire_only=199 no_clear_read=474` (a
+    clear two-line read counted from the step the banner shows,
+    opening included);
+  - fight time with a banner up 13.0 %.
+
+  D3 B does not move the words, so these numbers are the baseline for
+  the item and record plates of section 6.
+- Lap 2's darts show the gold and scarlet core (`built-lap2-cores.png`).
+
+### 9.3 Screenshots
+
+`screenshots` (both layouts) gains `hangar-clicked-bay`.
+`plate-lap2-sector1`, `late-lap3` and `late-lap5` now show the core
+on their fliers. Built renders, upright:
+
+| File | Shows |
+|---|---|
+| `built-wall.png` | a locked heat before (`WIN AT NORMAL` twice) and after (`NOT OPEN YET`), and the wall after a click on DAILY (ring on LAUNCH, the call clear of the foot) |
+| `built-lap2-cores.png` | lap 2's title, before and after: the darts carry the core |
+
+### 9.4 Still open
+
+- The human checks of section 7.
+- `game-tester`: mouse then keys on the wall, and taps on and off the
+  rail mid light-up, in a phone-size browser.
+- `game-designer`: a look at D3 B's reading of the core when back on
+  call (section 9.1 stands in for the sign-off).
+
+### 9.5 Checks
+
+`checks.sh` (full, after the last code commit, under the shared lock):
+all 6 steps passed (fmt, clippy, test, docs, clippy-wasm32,
+build-wasm32), 2395 tests passed, 0 failed. The first full run failed
+clippy on an unused re-export of `LOCKED_LINE` and an identity `% 16`
+in a test; `0b4a16d` fixes both.
