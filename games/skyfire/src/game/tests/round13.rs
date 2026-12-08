@@ -420,3 +420,96 @@ fn the_pause_list_tells_what_each_item_does() {
         assert!(list.y + list.h <= area.y + area.h, "{:?}", layout.size);
     }
 }
+
+// F2 and D3 C: the hot core keyed, 4 x 4, and cold inside the
+// point-blank zone.
+
+/// One `kind` flier at rest at (120, 100) on lap `lap` (spite or not),
+/// the ship `away` px below it, drawn at `steps`: the canvas and the
+/// flier's centre on it.
+fn core_frame(lap: u32, spite: bool, kind: Kind, away: f32, steps: u64) -> (Canvas, (i32, i32)) {
+    let layout = landscape();
+    let mut game = playing();
+    game.banners.live = None;
+    game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+    game.field.step(NOTHING);
+    game.field.lap = lap;
+    let enemy = &mut game.field.enemies[0];
+    enemy.spite = spite;
+    enemy.kind = kind;
+    enemy.x = 120.0;
+    enemy.y = 100.0;
+    game.field.ship.x = 120.0;
+    game.field.ship.y = 100.0 + away;
+    game.field.ship.invulnerable = 0;
+    game.steps = steps;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, &layout);
+    (canvas, layout.to_canvas((120.0, 100.0)))
+}
+
+/// The core's colours: its middle (one colour, or `None`) and whether
+/// the 1 px keyline round it is all BLACK.
+fn core_colours(canvas: &Canvas, (cx, cy): (i32, i32)) -> (Option<sandbox_ui::Rgb>, bool) {
+    use sandbox_ui::pixel::palette::BLACK;
+    let half = draw::SPITE_CORE / 2;
+    let inner =
+        |x: i32, y: i32| (cx - half..cx + half).contains(&x) && (cy - half..cy + half).contains(&y);
+    let first = canvas.get(cx - half, cy - half);
+    let core =
+        (cx - half..cx + half).all(|x| (cy - half..cy + half).all(|y| canvas.get(x, y) == first));
+    let ring = (cx - half - 1..=cx + half).all(|x| {
+        (cy - half - 1..=cy + half).all(|y| inner(x, y) || canvas.get(x, y) == Some(BLACK))
+    });
+    (if core { first } else { None }, ring)
+}
+
+#[test]
+fn the_hot_core_reads_on_both_beats() {
+    use sandbox_ui::pixel::palette::{BLACK, GOLD, SCARLET, contrast};
+    assert_eq!(draw::SPITE_CORE, 4);
+    // Each flier's beat starts at its x (120): gold at step 8, scarlet
+    // at 16.
+    let fliers = [
+        Kind::Dart,
+        Kind::Sweeper,
+        Kind::Gunship,
+        Kind::Layer,
+        Kind::Hunter,
+    ];
+    for kind in fliers {
+        let (w, h) = kind.size();
+        // The keyed core fits inside the flier.
+        let footprint = (draw::SPITE_CORE + 2) as f32;
+        assert!(w >= footprint && h >= footprint, "{kind:?}");
+        for (lap, spite) in [(1, true), (2, false)] {
+            for (steps, hot) in [(8, GOLD), (16, SCARLET)] {
+                let (canvas, at) = core_frame(lap, spite, kind, 120.0, steps);
+                let (core, keyed) = core_colours(&canvas, at);
+                assert_eq!(core, Some(hot), "{kind:?} lap {lap} step {steps}");
+                assert!(keyed, "{kind:?} lap {lap}: its keyline");
+                assert!(contrast(hot, BLACK) >= 3.0);
+            }
+        }
+        // Lap 1 without spite: no core.
+        let (canvas, at) = core_frame(1, false, kind, 120.0, 8);
+        assert!(!core_colours(&canvas, at).1, "{kind:?}");
+    }
+}
+
+#[test]
+fn the_core_goes_cold_inside_the_point_blank_zone() {
+    use sandbox_ui::pixel::palette::SILVER;
+    for lap in [1, 2, 4] {
+        let spite = lap == 1;
+        let zone = skyfire_core::revenge_distance(lap);
+        // Outside: hot. Inside: silver on both beats, still keyed.
+        let (canvas, at) = core_frame(lap, spite, Kind::Dart, zone + 4.0, 8);
+        let (core, keyed) = core_colours(&canvas, at);
+        assert!(keyed && core.is_some() && core != Some(SILVER), "lap {lap}");
+        for steps in [8, 16] {
+            let (canvas, at) = core_frame(lap, spite, Kind::Dart, zone - 4.0, steps);
+            assert_eq!(core_colours(&canvas, at), (Some(SILVER), true), "lap {lap}");
+        }
+    }
+}

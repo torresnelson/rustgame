@@ -758,16 +758,26 @@ fn a_spite_enemy_pulses_a_hot_core_inside_its_sprite() {
         for y in 0..layout.size.1 {
             for x in 0..layout.size.0 {
                 if lit.get(x, y) != plain.get(x, y) {
-                    // Only the core changes, inside the sprite's box.
-                    let core = (cx - 1..cx + 1).contains(&x) && (cy - 1..cy + 1).contains(&y);
-                    assert!(core, "({x}, {y})");
+                    // Only the core and its keyline change, inside the
+                    // sprite's box (round thirteen, F2: 4 x 4 in a 6 x 6
+                    // key).
+                    let half = draw::SPITE_CORE / 2;
+                    let core =
+                        (cx - half..cx + half).contains(&x) && (cy - half..cy + half).contains(&y);
+                    let key = (cx - half - 1..=cx + half).contains(&x)
+                        && (cy - half - 1..=cy + half).contains(&y);
+                    assert!(key, "({x}, {y})");
                     assert!(x >= x0 && y >= y0 && x < x0 + rect.w as i32 && y < y0 + rect.h as i32);
-                    assert_eq!(lit.get(x, y), Some(color));
-                    lit_px += 1;
+                    if core {
+                        assert_eq!(lit.get(x, y), Some(color));
+                        lit_px += 1;
+                    } else {
+                        assert_eq!(lit.get(x, y), Some(sandbox_ui::pixel::palette::BLACK));
+                    }
                 }
             }
         }
-        assert!(lit_px >= 2, "{lit_px}");
+        assert_eq!(lit_px, 16, "a 4 x 4 core");
     }
 }
 

@@ -382,8 +382,18 @@ pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
     enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
 }
 
-/// A spite enemy's blinking core is this many px square.
-pub const SPITE_CORE: i32 = 2;
+/// Whether a kill of `enemy` now would draw revenge: the ship is not in
+/// the point-blank zone (`revenge_distance`). The core is hot while it
+/// would, silver while it would not (round thirteen, D3 C). It stands
+/// in for the core's own answer until `Field::fires_back_now` is there.
+pub(crate) fn core_hot(field: &skyfire_core::Field, enemy: &Enemy) -> bool {
+    let (x, y) = field.ship.pos();
+    (enemy.x - x).hypot(enemy.y - y) >= skyfire_core::revenge_distance(field.lap)
+}
+
+/// The hot core is this many px square, inside a 1 px BLACK keyline so
+/// it reads on both beats on any flier's body (round thirteen, F2).
+pub const SPITE_CORE: i32 = 4;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
@@ -1434,14 +1444,21 @@ impl Game {
             draw_rim(canvas, frames[frame], at, area);
         }
         if fires_back(self.field.lap, enemy) {
-            // The hot core means "fires back when shot": it pulses gold
-            // and scarlet on its beat, inside its sprite (silhouette and
-            // hit box unchanged; scarlet alone melts into a red dart).
+            // The hot core means "a kill from here fires back": it pulses
+            // gold and scarlet on its beat, and goes a steady silver
+            // inside the point-blank zone. Keyed in BLACK, inside its
+            // sprite (silhouette and hit box unchanged).
             let (x, y) = layout.to_canvas((enemy.x, enemy.y));
             let half = SPITE_CORE / 2;
+            let key = Rect::new(x - half - 1, y - half - 1, SPITE_CORE + 2, SPITE_CORE + 2);
+            fill(canvas, key, area, master::BLACK);
             let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
-            let hot = [master::GOLD, master::SCARLET][frame];
-            fill(canvas, core, area, hot);
+            let color = if core_hot(&self.field, enemy) {
+                [master::GOLD, master::SCARLET][frame]
+            } else {
+                master::SILVER
+            };
+            fill(canvas, core, area, color);
         }
         if let Some(elite) = enemy.elite {
             // Its pip at the top right, and a ring while its ward holds.
