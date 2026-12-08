@@ -117,6 +117,28 @@ pub struct RunStats {
     pub boss_steps: Vec<u32>,
     /// The economy (round fourteen's `probe_economy`).
     pub economy: Economy,
+    /// The step each run sector started (index 0 is sector 1).
+    pub sector_starts: Vec<u32>,
+    /// Every boss met (round fifteen's `probe_bosses`).
+    pub bosses: Vec<BossFight>,
+}
+
+/// One boss met: where, how tough, and how it ended.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BossFight {
+    /// The run sector and the lap it came in.
+    pub sector: u32,
+    pub lap: u32,
+    /// Its hit points (tenths) as it came in, and the ship's power then.
+    pub max_hp: u32,
+    pub power: u32,
+    /// Steps from its arrival to its fall or escape (or the run's end).
+    pub steps: u32,
+    /// It fell, it got away (neither: the run ended first).
+    pub fell: bool,
+    pub escaped: bool,
+    /// The final of a lap.
+    pub last: bool,
 }
 
 /// What a run's items and scrap did.
@@ -447,6 +469,8 @@ pub fn bot_run_field(
     // The economy's bookkeeping: pods seen (by set and item), items
     // offered this lap, items taken, and the shop visit under way.
     let mut books = Books::default();
+    let mut boss_from: Option<u32> = None;
+    stats.sector_starts.push(0);
     stats.economy.offered.push(0);
     stats.economy.repeats.push(0);
     for step in 0..cap {
@@ -503,6 +527,35 @@ pub fn bot_run_field(
         let shield = field.ship.shield;
         let scrap = field.scrap;
         let event = field.step(held);
+        if run_sector(&field) != sector {
+            stats.sector_starts.push(step + 1);
+        }
+        if leg != Leg::Boss
+            && field.leg == Leg::Boss
+            && let Some(boss) = field.boss
+        {
+            boss_from = Some(step + 1);
+            stats.bosses.push(BossFight {
+                sector: run_sector(&field),
+                lap: field.lap,
+                max_hp: boss.max_hp,
+                power: field.power(),
+                last: field.is_final(),
+                ..BossFight::default()
+            });
+        }
+        if let Some(from) = boss_from {
+            let fell = event == Event::StageClear || field.cleared();
+            let escaped = event == Event::BossEscaped;
+            let over = event == Event::GameOver;
+            if fell || escaped || over {
+                let fight = stats.bosses.last_mut().unwrap();
+                fight.steps = step + 1 - from;
+                fight.fell = fell;
+                fight.escaped = escaped;
+                boss_from = None;
+            }
+        }
         books.step(&field, (leg, lap, scrap, event), &mut stats.economy);
         let wipes = field.take_wipes();
         stats
