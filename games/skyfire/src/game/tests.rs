@@ -120,7 +120,7 @@ fn docked(node: Node) -> Game {
 fn won() -> Game {
     let mut game = playing();
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     game
@@ -405,90 +405,24 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     let shown = game.banner() == Some(&*name);
     assert!(shown || game.waiting().contains(&&*name), "{name}");
     assert!(game.take_sounds().contains(&"item"));
-    // Then the route: the cards open, fire takes the left one, the jump.
+    // Then the map: it opens, fire takes the leftmost stop, the jump.
     assert_eq!(game.field.leg, Leg::Route(0));
     for _ in 0..ROUTE_WAIT {
         game.step(NOTHING);
     }
     assert!(game.take_sounds().contains(&"route"));
-    let node = game.field.route.choices(2).unwrap()[0];
+    let node = game.field.choices()[0].1;
     key(&mut game, Key::Fire);
     jump(&mut game);
     assert_eq!((game.field.stage, game.field.node), (2, node));
-    // SECTOR 2 shows, or waits for the news before it (this test flies
-    // the salvage and the route faster than any pilot).
-    let sector = "SECTOR 2".to_string();
+    // ZONE 1-B shows, or waits for the news before it (this test flies
+    // the salvage and the map faster than any pilot).
+    let sector = "ZONE 1-B".to_string();
     let shown = game.banner() == Some(&*sector);
     assert!(shown || game.waiting().contains(&&*sector));
 }
 
-#[test]
-fn route_cards_fit_the_field_and_are_at_least_44px() {
-    for layout in [landscape(), portrait()] {
-        let field = layout.field_rect();
-        let [left, right] = route_cards(&layout);
-        for card in [left, right] {
-            assert!(card.w >= 44 && card.h >= 44, "{card:?}");
-            assert!(
-                card.x >= field.x
-                    && card.y >= field.y
-                    && card.x + card.w <= field.x + field.w
-                    && card.y + card.h <= field.y + field.h,
-                "{card:?}"
-            );
-            assert!(layout.buttons.iter().all(|b| !overlaps(b.rect, card)));
-        }
-        assert!(!overlaps(left, right));
-    }
-}
-
-#[test]
-fn left_right_and_fire_pick_a_route_after_the_wait() {
-    // Too soon: the keys move the cursor, fire takes nothing.
-    let mut game = playing();
-    game.field.leg = Leg::Route(0);
-    key(&mut game, Key::Right);
-    assert_eq!(game.route_cursor, 1);
-    key(&mut game, Key::Fire);
-    assert!(matches!(game.field.leg, Leg::Route(_)));
-    // Once open, fire (or enter) takes the card under the cursor.
-    let mut game = on_route();
-    let pair = game.field.route.choices(2).unwrap();
-    key(&mut game, Key::Right);
-    key(&mut game, Key::Left);
-    key(&mut game, Key::Right);
-    assert_eq!(game.route_cursor, 1);
-    key(&mut game, Key::Start);
-    assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
-    assert_eq!(game.field.next_node, Some(pair[1]));
-    game.step(NOTHING);
-    assert!(game.take_sounds().contains(&"pick"));
-    // Off the route, left and right do nothing (they are held to move).
-    key(&mut game, Key::Left);
-    assert_eq!(game.route_cursor, 0);
-    key(&mut game, Key::Right);
-    assert_eq!(game.route_cursor, 0);
-    jump(&mut game);
-    assert_eq!(game.field.stage, 2);
-}
-
-#[test]
-fn a_tap_on_a_card_picks_it() {
-    for layout in [landscape(), portrait()] {
-        let mut game = on_route();
-        let pair = game.field.route.choices(2).unwrap();
-        // A tap beside the cards flies as usual.
-        let beside = layout.to_canvas((120.0, 300.0));
-        press(&mut game, &layout, FINGER, beside);
-        assert!(matches!(game.field.leg, Leg::Route(_)));
-        assert!(game.held(NOTHING).fire, "a drag");
-        game.handle(Event::Release { id: FINGER }, &layout);
-        press(&mut game, &layout, FINGER, center(route_cards(&layout)[1]));
-        assert_eq!(game.field.next_node, Some(pair[1]));
-        assert_eq!(game.field.leg, Leg::Clear(CLEAR_STEPS));
-        assert_eq!(game.held(NOTHING), NOTHING, "the tap does not fly");
-    }
-}
+// The lane map's plates, keys and taps: `tests/round15_ui.rs`.
 
 #[test]
 fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
@@ -519,7 +453,7 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     assert_eq!(game.progress.wins, 1);
@@ -1192,14 +1126,18 @@ fn every_route_node_has_its_own_icon_colours_and_a_line_that_fits() {
             assert_ne!(node_icon(*a), node_icon(*b), "{a:?} and {b:?}");
             assert_ne!(palette::node(*a), palette::node(*b), "{a:?} and {b:?}");
         }
-        // Name and hint at scale 2 inside a card (round four).
-        for text in [a.name(), node_hint(*a), "DANGER"] {
+        // The name at scale 1 inside a map plate, and at scale 2 with
+        // its hint across the map's foot (round fifteen).
+        for text in [a.name(), node_hint(*a), "DANGER 10"] {
             assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
-            let (w, _) = pixelfont::text_size(text, 2);
-            assert!(w <= ROUTE_CARDS[0].2 - 12, "{text}");
         }
+        let plate = crate::game::lanes::PLATE.0 - 8;
+        assert!(pixelfont::text_size(a.name(), 1).0 <= plate, "{a:?}");
+        let foot = pixelfont::text_size(a.name(), 2).0 + 12 + pixelfont::text_size(node_hint(*a), 2).0;
+        assert!(foot <= crate::game::lanes::PANEL.2 - 12, "{a:?}");
+        assert!(pixelfont::text_size(&format!("{} DANGER 10", a.name()), 2).0 <= 216);
     }
-    for text in ["CHOOSE A ROUTE", draw::ROUTE_HELP, "LEAVE", "VICTORY"] {
+    for text in [draw::map::MAP_HELP, "LEAVE", "GATE"] {
         assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
     }
 }
@@ -2142,7 +2080,7 @@ fn screenshots() {
         }
         let mut last = playing();
         last.field.stage = RUN_STAGES;
-        last.field.node = Node::Final;
+        last.field.node = Node::Boss;
         last.field.ship.invulnerable = u32::MAX;
         last.field.start_boss();
         for _ in 0..200 {
@@ -4437,19 +4375,19 @@ fn ration_pips(game: &Game, layout: &Layout) -> String {
 #[test]
 fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
     use draw::{ICON_PITCH, RATION_PITCH, STRIP_ITEMS};
-    use skyfire_core::{SHIELD_LAP, shield_supply};
+    use skyfire_core::{SHIELD_ZONE, shield_supply};
     assert_eq!(skyfire_core::SHIELD_SUPPLY, 3, "the strings below");
     for layout in [landscape(), portrait()] {
         let mut game = playing();
-        game.field.lap = SHIELD_LAP - 1;
+        game.field.lap = SHIELD_ZONE - 1;
         assert_ne!(ration_pips(&game, &layout).find(['L', 'E']), Some(0));
-        game.field.lap = SHIELD_LAP;
+        game.field.lap = SHIELD_ZONE;
         assert_eq!(ration_pips(&game, &layout), "LLL");
         game.field.free_shields = 1;
         assert_eq!(ration_pips(&game, &layout), "LLE");
         game.field.free_shields = 3;
         assert_eq!(ration_pips(&game, &layout), "EEE");
-        game.field.lap = SHIELD_LAP + 1;
+        game.field.lap = SHIELD_ZONE + 1;
         game.field.free_shields = 0;
         assert_eq!(ration_pips(&game, &layout), "LL.");
         game.field.lap = 9;
@@ -4459,7 +4397,7 @@ fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
     // ends before SOUND OFF.
     let layout = portrait();
     let area = layout.field_rect();
-    let supply = shield_supply(SHIELD_LAP).unwrap() as i32;
+    let supply = shield_supply(SHIELD_ZONE).unwrap() as i32;
     let strip_end =
         area.x + 92 + supply * RATION_PITCH + (STRIP_ITEMS as i32 - 1) * (ICON_PITCH - 3) + 12;
     assert!(strip_end <= area.x + area.w - 58, "{strip_end}");
@@ -5169,7 +5107,7 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     assert!(!game.take_sounds().contains(&"medal"));
     // A CADET win opens no heat.
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         game.step(NOTHING);
@@ -5185,7 +5123,7 @@ fn cadet_cleared() -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         if game.phase == Phase::Over {

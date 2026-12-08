@@ -526,3 +526,94 @@ Risks:
 8. FROM BELOW (UNDERTOW) and REACHES IN (HANGING LAMP): cut.
 
 Look decisions are in `plans/claude/ui/skyfire-hibit-look.md` (art bar B, 2x art density).
+
+## Round 15 API
+
+Branch `skyfire-round15-core` (phases 0 and 1, the lane map in phase 1).
+What the game crate and the ui-expert (`skyfire-ui-round15`) can use.
+Everything is in `skyfire_core` (`route.rs`, `zone.rs`, `lib.rs`).
+
+**Zones and legs**
+
+- `Field::stage` is now the run's leg, counted over the zones (zone 2's
+  leg A is 5); `Field::run_sector()` returns it (records, splits and
+  medals keep counting "sectors" as legs).
+- `Field::zone()` (1 first), `Field::zone_leg()` (1 is A to
+  `ZONE_LEGS` 4 is D), free `zone_of(stage)`, `leg_of(stage)`.
+- `Field::lap()`: two zones, the legs to a rung (zones 1 and 2 are 1).
+  Only for the old lap-keyed records, medals and music.
+- `RUN_STAGES` is 8: the legs to FIRST LIGHT (the old lap 1), so the
+  hangar's 8-sector chart and the splits keep their meaning.
+- `Field::is_final()` is true on leg D (the zone boss leg);
+  `Node::Final` is now `Node::Boss` (name `BOSS`).
+- `zone_danger(zone, leg)`: 0, 1, 1, 2 in zone 1, two more each zone,
+  10 from zone 6 (`PLATEAU_ZONE`). `zone_boss_hp(zone)`;
+  `BOSS_LEG_STEPS` (leg D's waves); `Field::stage_steps()`.
+- Late rules are keyed to zones: `REVENGE_ZONE` 3, `TIDE_ZONE` 5,
+  `SHIELD_ZONE` 7, `LATE_EXTRA_ZONE` 7, `SECOND_FORM_ZONE` 3, each
+  stepping up every `LATE_STEP_ZONES` 2; `late_extra`, `shield_supply`,
+  `revenge_speed_max`, `revenge_distance`, `tide_elite_chance` take a
+  zone. The short fuse is gone (`FUSE_*` deleted;
+  `Field::boss_timeout()` is `BOSS_TIMEOUT`). `Boss::zone` replaces
+  `Boss::lap`; `Boss::in_zone` replaces `Boss::on_lap`;
+  `BossKind::label(zone)`, `attacks(zone)`.
+- Events: `Event::ZoneStart` (replaces `LapStart`, leg A of zone 2 on),
+  `Event::GateOpen` (replaces `Victory`). Legs: `Leg::Gate` replaces
+  `Leg::Victory(_)`; no timer. Sounds: `Sound::Gate` (replaces
+  `Victory`), `Sound::Boon`, `Sound::Bank`, `Sound::Dive`.
+- Deleted: `Route`, `Field::route`, `Field::course_seed`, `LAP_BASE`,
+  `LAP_SALT`, `VICTORY_*`, `FINAL_HP_MUL`, `MAX_DIFFICULTY`,
+  `GEAR_MAX_BY_LAP` (now `GEAR_MAX_BY_ZONE`, `GEAR_LATE_ZONE`).
+
+**The lane map** (`route.rs`)
+
+- `Map { zone, nodes: [[Option<Node>; LANES]; ZONE_LEGS], links:
+  [[[bool; LANES]; LANES]; 3], boss: BossKind, fallback: bool }`.
+  `LANES` 3 (left, middle, right), `MIDDLE` 1. `nodes[0]` is leg A and
+  `nodes[3]` leg D, each one node in the middle lane; legs B and C hold
+  2 or 3 nodes. `links[k][from][to]` leads from leg `k + 1` to `k + 2`:
+  A to every B node, B to one or two C nodes in the same or a next
+  lane (never crossing), every C node to D.
+- `Map::new(seed, zone)`, `Map::with(seed, zone, unlocks)`,
+  `map.node(leg, lane)`, `map.next(leg, lane) -> Vec<(lane, Node)>`,
+  `map.paths() -> Vec<(b_lane, c_lane)>`.
+- `Field::map` (this zone's), `Field::lane` (the lane of the leg in
+  play), `Field::choices() -> Vec<(lane, Node)>` (the next leg's
+  reachable nodes, left to right; empty after leg C),
+  `Field::choose_lane(lane)` (on `Leg::Route` once `ROUTE_WAIT` has
+  passed) and `Field::choose(index)` (index into `choices()`, the old
+  left/right cards). Leg C goes straight to the boss (no route screen).
+- The DAILY preview: `hangar::daily_route(day, unlocks)` now returns
+  zone 1's `Map`.
+
+**Gates, boons, BANK and DIVE** (`zone.rs`)
+
+- After leg D's salvage, `Leg::Gate` and `Field::gate: Option<Gate>`:
+  `Gate { number, rung: Option<Rung>, boons: Vec<Boon>, boon:
+  Option<Boon> }`, `gate.open()` once a boon is taken. Nothing is timed.
+- `Boon::{ShieldRefit, Bombs, Restock, Ship}`, `.name()` (at most 12
+  characters), `.about()` (at most 20), `Boon::offer(seed, gate,
+  lives)` (three; `Ship` only at a rung with room in the stock).
+  `Field::pick_boon(index) -> bool` (once).
+- `Field::bank() -> bool` and `Field::dive() -> bool`: only at a gate
+  with its boon taken. BANK adds the bonus to the score and the next
+  step reports `Event::GameOver` (ships left); `Field::banked:
+  Option<u32>` is the bonus banked. DIVE jumps (`Leg::Clear`) to the
+  next zone's leg A (`Event::ZoneStart`).
+- `Field::bank_bonus()` (now), free `bank_bonus(gate, ships)`:
+  `BANK_POINTS` 5 000 x gate x (ships + 1), x`RUNG_BANK_MUL` 2 at a rung.
+- Depth multiplier on every point: `Field::depth_quarters()` (4 is
+  x1.0, +1 a zone), free `depth_quarters(zone)`, `depth_label(zone)`
+  (`X1.25`). Pops and tallies already carry the multiplied points.
+- `Rung::{FirstLight, OuterDark, Seam, Storm(n)}` at gates 2, 4, 6, 8
+  and on; `Rung::at(gate)`, `Rung::next_from(gate) -> (gate, Rung)`,
+  `.gate()`, `.name()` (`FIRST LIGHT`, `OUTER DARK`, `THE SEAM`,
+  `STORM`), `.label()` (`STORM 2`). `FIRST_LIGHT` is 2.
+- `Field::bank_at: Option<u32>`: the gate where the run banks itself
+  on arrival, with no boon. CADET sets it to FIRST LIGHT in
+  `set_pace`; the game sets it for DAILY. `Field::cadet_clear()` is a
+  CADET run that banked.
+- `Field::restock`: the next shop has `RESTOCK_SHELVES` 4 item shelves
+  (`RESTOCK_XS`, the service last).
+- Until the gate screen lands, `games/skyfire` takes the first boon and
+  dives at once (one `if` before `Field::step` in `Game::update`).

@@ -7,7 +7,7 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
 use sandbox_ui::pixel::{Dither, Logo};
-use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_LAP, Theme};
+use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_ZONE, Theme};
 
 pub use sandbox_ui::pixel::Palette;
 pub use sandbox_ui::pixel::palette::flash;
@@ -252,7 +252,7 @@ pub fn boss_mk2(kind: BossKind) -> Palette {
 
 /// The armour of a boss of `kind` met over `theme` on lap `lap`.
 pub fn boss_armour(kind: BossKind, theme: Theme, lap: u32) -> Palette {
-    if lap >= SECOND_FORM_LAP {
+    if lap >= SECOND_FORM_ZONE {
         boss_mk2(kind)
     } else {
         boss(kind, theme)

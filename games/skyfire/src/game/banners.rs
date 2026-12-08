@@ -337,7 +337,7 @@ impl Banners {
         // next sector (or lap) waits, so that sector's title is never
         // held behind it (round eleven, F2).
         let jump_in = match now.leg {
-            Leg::Clear(left) | Leg::Victory(left) => Some(u64::from(left)),
+            Leg::Clear(left) => Some(u64::from(left)),
             _ => None,
         };
         let too_late = |m: &Message| {

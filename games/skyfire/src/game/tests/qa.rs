@@ -110,7 +110,7 @@ fn a_corrupt_progress_save_cannot_overflow_the_counts() {
     let mut again = won.field.clone();
     again.lap = 1;
     again.stage = RUN_STAGES;
-    again.node = Node::Final;
+    again.node = Node::Boss;
     again.leg = Leg::Clear(1);
     won.field = again;
     won.step(NOTHING);

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::game::lanes::{
-    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LANE_X, LEG_Y,
+    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LEG_Y,
     NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};

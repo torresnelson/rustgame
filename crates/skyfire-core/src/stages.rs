@@ -333,7 +333,7 @@ pub const BLOCKS: [Block; 16] = [
     ),
 ];
 
-/// Blocks only laps 2 and later bring, mixing the enemies a pilot
+/// Blocks only zone [`LAP_BLOCKS_ZONE`] and later bring, mixing the enemies a pilot
 /// knows: a pincer of crossing sweeps over a dart column, a gunship with
 /// a hunter escort, a curtain of mines from both sides.
 pub const LAP_BLOCKS: [Block; 3] = [
@@ -461,16 +461,25 @@ pub fn plan_at(d: u32, rng: &mut Rng) -> Vec<Placed> {
     plan_from(d, rng, &BLOCKS, &[], budget(d))
 }
 
-/// [`plan_at`] on lap `lap`: from lap 2 the `LAP_BLOCKS` join the
-/// choices (lap 1 plans exactly as [`plan_at`]).
-pub fn plan_lap(d: u32, rng: &mut Rng, lap: u32) -> Vec<Placed> {
-    plan_budget(d, rng, lap, budget(d))
+/// The `LAP_BLOCKS` join the choices from this zone (the second lap's
+/// before round fifteen).
+pub const LAP_BLOCKS_ZONE: u32 = 3;
+
+/// [`plan_at`] in zone `zone`: from [`LAP_BLOCKS_ZONE`] the
+/// `LAP_BLOCKS` join the choices (zones before plan exactly as
+/// [`plan_at`]).
+pub fn plan_lap(d: u32, rng: &mut Rng, zone: u32) -> Vec<Placed> {
+    plan_budget(d, rng, zone, budget(d))
 }
 
 /// [`plan_lap`] spending `budget` instead of [`budget`]`(d)`, paced over
 /// the same cues (a smaller budget spaces its blocks further apart).
-pub fn plan_budget(d: u32, rng: &mut Rng, lap: u32, budget: u32) -> Vec<Placed> {
-    let extra: &'static [Block] = if lap >= 2 { &LAP_BLOCKS } else { &[] };
+pub fn plan_budget(d: u32, rng: &mut Rng, zone: u32, budget: u32) -> Vec<Placed> {
+    let extra: &'static [Block] = if zone >= LAP_BLOCKS_ZONE {
+        &LAP_BLOCKS
+    } else {
+        &[]
+    };
     plan_from(d, rng, &BLOCKS, extra, budget)
 }
 
@@ -556,16 +565,17 @@ pub fn generate_at(d: u32, rng: &mut Rng, nest: bool) -> Vec<Cue> {
     generate_lap(d, rng, nest, 1)
 }
 
-/// [`generate_at`] on lap `lap`: from lap 2 its plan may hold
-/// `LAP_BLOCKS` ([`plan_lap`]); lap 1 is exactly [`generate_at`].
-pub fn generate_lap(d: u32, rng: &mut Rng, nest: bool, lap: u32) -> Vec<Cue> {
-    generate_budget(d, rng, nest, lap, budget(d))
+/// [`generate_at`] in zone `zone`: from [`LAP_BLOCKS_ZONE`] its plan
+/// may hold `LAP_BLOCKS` ([`plan_lap`]); zone 1 is exactly
+/// [`generate_at`].
+pub fn generate_lap(d: u32, rng: &mut Rng, nest: bool, zone: u32) -> Vec<Cue> {
+    generate_budget(d, rng, nest, zone, budget(d))
 }
 
 /// [`generate_lap`] on `budget` instead of [`budget`]`(d)` ([`plan_budget`]):
 /// fewer blocks, the same elite rolls and the `DROPS` spread over the
 /// waves there are.
-pub fn generate_budget(d: u32, rng: &mut Rng, nest: bool, lap: u32, budget: u32) -> Vec<Cue> {
+pub fn generate_budget(d: u32, rng: &mut Rng, nest: bool, zone: u32, budget: u32) -> Vec<Cue> {
     let (chance, most) = if nest {
         (nest_elite_chance(d), NEST_ELITES_MAX)
     } else {
@@ -573,7 +583,7 @@ pub fn generate_budget(d: u32, rng: &mut Rng, nest: bool, lap: u32, budget: u32)
     };
     let mut cues = Vec::new();
     let mut elites = 0;
-    for placed in plan_budget(d, rng, lap, budget) {
+    for placed in plan_budget(d, rng, zone, budget) {
         let start = cues.len();
         cues.extend(placed.cues());
         // One roll per block, so the elites do not shift the blocks.

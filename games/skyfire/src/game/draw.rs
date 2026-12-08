@@ -34,7 +34,7 @@ use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
     PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    Shot, TILE, Tile,
+    Shot, TILE, Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -413,12 +413,12 @@ pub const RAIL_DECK: (i32, i32, i32) = (48, 4, 12);
 pub const RAIL_EDGE: (i32, i32) = (64, 4);
 
 /// Whether `enemy` shows the hot core on lap `lap`: it fires revenge as
-/// it dies. Lap 1's spite fliers, then from `REVENGE_LAP` every flier
+/// it dies. Lap 1's spite fliers, then from `REVENGE_ZONE` every flier
 /// that `avenges` (round twelve, D3 B); the core rule is
 /// `Field::revenge`'s gate, whose other limits (the cap, the distance)
 /// are of the moment, not of the enemy.
 pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
-    enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
+    enemy.spite || (lap >= skyfire_core::REVENGE_ZONE && enemy.avenges())
 }
 
 /// Whether the core is hot: a kill of `enemy` from here would draw
@@ -492,6 +492,11 @@ pub const SUMMARY_LINES: usize = 7;
 /// The longest line on a page: 18 characters at scale 2 fill the box.
 #[cfg(test)]
 pub const SUMMARY_CHARS: usize = 18;
+/// The game over's head after a BANK: the run ended as a clear.
+pub const BANKED_HEAD: &str = "BANKED";
+/// The game over's line after a loss past gate 1: the bank bonus it
+/// could have had is gone (the score stays).
+pub const DIVE_LOST: &str = "NO BANK BONUS";
 /// A run whose best chain stayed under this gets the chain tip.
 pub const CHAIN_TIP: u32 = 8;
 
@@ -746,7 +751,7 @@ pub type Mk2Frames = [&'static [&'static str]; 2];
 /// A boss's second-form part on lap `lap`: its closed and open frames
 /// and where it goes from the boss's top-left (`None` on lap 1).
 pub fn mk2_part(kind: BossKind, lap: u32) -> Option<(Mk2Frames, (i32, i32))> {
-    if lap < skyfire_core::SECOND_FORM_LAP {
+    if lap < skyfire_core::SECOND_FORM_ZONE {
         return None;
     }
     Some(match kind {
@@ -765,7 +770,7 @@ pub const MK2_POSE_STEPS: u32 = 30;
 
 /// Whether `boss`'s second-form part is open now.
 pub fn mk2_open(boss: &Boss) -> bool {
-    let attacks = boss.kind.attacks(boss.lap);
+    let attacks = boss.kind.attacks(boss.zone);
     attacks.len() > 2
         && boss
             .steps_to(attacks[2])
@@ -1097,7 +1102,7 @@ impl Game {
     /// The ZONE box's leg pips under its value: one a leg, A to D, the
     /// legs flown filled gold, the one in play white, the rest hollow.
     fn draw_legs(&self, canvas: &mut Canvas, rect: Rect) {
-        let legs = skyfire_core::route::ZONE_LEGS as i32;
+        let legs = ZONE_LEGS as i32;
         let (pip, gap) = (6, 2);
         let left = rect.x + (rect.w - (legs * pip + (legs - 1) * gap)) / 2;
         let at = self.field.zone_leg() as i32;
@@ -1520,8 +1525,8 @@ impl Game {
     fn draw_station(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let field = &self.field;
-        if let Leg::Victory(_) = field.leg {
-            // Jumped home: nothing below but space.
+        if let Leg::Gate = field.leg {
+            // At the gate: nothing below but space.
             return;
         }
         let theme = field.theme();
@@ -1574,7 +1579,7 @@ impl Game {
         if plated {
             draw_rim(canvas, frames[frame], at, area);
         }
-        if fires_back(self.field.lap, enemy) {
+        if fires_back(self.field.zone(), enemy) {
             // The hot core means "a kill from here fires back": it pulses
             // gold and scarlet on its beat, and goes a steady silver
             // inside the point-blank zone. Keyed in BLACK, inside its
@@ -1655,7 +1660,7 @@ impl Game {
         let area = layout.field_rect();
         let rect = boss.rect();
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.lap);
+        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.zone);
         let colors = if boss.flash > 0 {
             palette::flash(colors)
         } else {
@@ -1692,7 +1697,7 @@ impl Game {
         colors: Palette,
         area: Rect,
     ) {
-        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.lap) else {
+        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.zone) else {
             return;
         };
         let open = mk2_open(boss);
@@ -2054,7 +2059,7 @@ impl Game {
         let bars = self.phase != Phase::Paused;
         if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
             let name = if self.field.is_final() {
-                "FINAL"
+                "ZONE BOSS"
             } else {
                 boss.label()
             };
@@ -2079,7 +2084,7 @@ impl Game {
             let pip = Rect::new(x, bottom, 5, 7);
             draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
-        let rationed = skyfire_core::shield_supply(self.field.lap);
+        let rationed = skyfire_core::shield_supply(self.field.zone());
         if self.field.ship.shield || rationed.is_some() {
             // On a late lap the empty slot shows too, dark.
             let colors = if self.field.ship.shield {
@@ -2387,6 +2392,9 @@ impl Game {
         let score = if self.new_best { GOLD } else { WHITE };
         let head = if self.field.cadet_clear() {
             ("CADET CLEAR!".to_string(), GREEN)
+        } else if self.field.banked.is_some() {
+            // Banked: the run ended by choice, a clear.
+            (BANKED_HEAD.to_string(), GREEN)
         } else {
             ("GAME OVER".to_string(), GOLD)
         };
@@ -2497,11 +2505,7 @@ impl Game {
         let mut lines = Vec::new();
         if page == 0 {
             lines.extend(self.measure_lines());
-            let reached = match field.lap {
-                1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
-                lap => format!("LAP {lap} SECTOR {}", field.stage),
-            };
-            lines.push((reached, WHITE));
+            lines.extend(self.depth_lines());
             lines.push((self.summary_tip(), master::SKY));
             return lines;
         }
@@ -2536,6 +2540,27 @@ impl Game {
         }
         lines.push((self.next_ship_line(), master::SKY));
         lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
+        lines
+    }
+
+    /// Page 0's lines on how deep the run went: banked, where and for
+    /// how much (`FIRST LIGHT` or `AT GATE 3`, `+60000 BONUS`); or lost, the zone
+    /// and leg (`LOST IN ZONE 2-C`), and after a DIVE, that a loss pays
+    /// no bank bonus (the stakes, learnt where they bit).
+    pub fn depth_lines(&self) -> Vec<(String, Rgb)> {
+        let field = &self.field;
+        if let Some(bonus) = field.banked {
+            let gate = field.gate.as_ref().map_or(field.zone(), |g| g.number);
+            let place = match skyfire_core::zone::Rung::at(gate) {
+                Some(rung) => (rung.label(), master::ORCHID),
+                None => (format!("AT GATE {gate}"), GOLD),
+            };
+            return vec![place, (format!("+{bonus} BONUS"), GREEN)];
+        }
+        let mut lines = vec![(format!("LOST IN ZONE {}", self.sector_label()), WHITE)];
+        if field.zone() > 1 {
+            lines.push((DIVE_LOST.to_string(), master::SALMON));
+        }
         lines
     }
 
@@ -2734,7 +2759,7 @@ impl Game {
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
             if self.field.stage == 1
-                && let Some(twist) = lap_twist(self.field.lap, &WAVE_TWISTS)
+                && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
             {
                 return Some(twist);
             }
@@ -2839,9 +2864,6 @@ fn by(words: &str, points: u32) -> String {
         _ => format!("{words} BY {}K", points / 1_000),
     }
 }
-
-/// How to pick a route card, under the cards.
-pub const ROUTE_HELP: &str = "TAP OR FIRE";
 
 /// The legend's text (on the hangar's BRIEFING board) starts this far
 /// right of its icons.

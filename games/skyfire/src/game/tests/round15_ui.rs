@@ -81,7 +81,7 @@ pub(super) fn at_gate(number: u32) -> Game {
     game.field.gate = Some(Gate {
         number,
         rung: Rung::at(number),
-        boons: Boon::offer(game.field.seed, number, game.field.lives),
+        boons: Boon::offer(7, number, game.field.lives),
         boon: None,
     });
     game.take_sounds();
