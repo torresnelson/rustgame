@@ -101,8 +101,10 @@ use sandbox_ui::audio::{Audio, Music};
 use sandbox_ui::{Focus, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
 
-/// The desktop window is this many times the canvas size (as a fraction).
-const SCALE: (i32, i32) = (3, 2);
+/// The desktop window is this many times the canvas's logical size (as
+/// a fraction): one screen pixel per fine pixel at the render scale, so
+/// the hi-bit art is not thinned out by a smaller window.
+const SCALE: (i32, i32) = (game::RENDER_SCALE, 1);
 
 const LEFT_KEYS: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
 const RIGHT_KEYS: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
@@ -287,7 +289,8 @@ fn main() {
     sandbox_ui::game_app("Skyfire", window(width), window(height))
         .add_plugins(SandboxPlugin {
             canvas_size: (width, height),
-            scanlines: true,
+            // A setting (`Game::scanlines`), applied each frame.
+            scanlines: false,
         })
         .add_plugins(sandbox_ui::audio::plugin)
         .insert_resource(Audio::new(sounds::sounds()))
@@ -384,6 +387,7 @@ fn play(
     if pixel.canvas.size() != layout.size {
         pixel.canvas.resize(layout.size.0, layout.size.1);
     }
+    pixel.scanlines = game.scanlines;
     game.draw(&mut pixel.canvas, layout);
 }
 
@@ -544,5 +548,37 @@ mod tests {
         // The desktop never offers it.
         #[cfg(not(target_arch = "wasm32"))]
         assert!(!Page::now(&Focus::default()).fullscreen);
+    }
+
+    #[test]
+    fn skyfire_draws_at_its_render_scale_in_logical_layouts() {
+        use sandbox_ui::Canvas;
+        assert_eq!(game::RENDER_SCALE, 2);
+        for layout in [game::landscape(), game::portrait()] {
+            let (w, h) = layout.size;
+            // Any canvas the game is handed draws at the render scale;
+            // the layout stays in logical pixels.
+            let mut canvas = Canvas::new(w, h);
+            playing().draw(&mut canvas, &layout);
+            assert_eq!(canvas.size(), (w, h));
+            assert_eq!(canvas.fine_size(), (2 * w, 2 * h));
+            // Today's art is logical: every logical pixel a 2 x 2 block.
+            for y in 0..h {
+                for x in 0..w {
+                    let c = canvas.get(x, y);
+                    for (dx, dy) in [(1, 0), (0, 1), (1, 1)] {
+                        assert_eq!(canvas.get_fine(2 * x + dx, 2 * y + dy), c, "({x}, {y})");
+                    }
+                }
+            }
+        }
+        // The desktop window shows one screen pixel per fine pixel.
+        assert_eq!(SCALE, (2, 1));
+    }
+
+    #[test]
+    fn scanlines_are_a_setting_off_by_default() {
+        assert!(!Game::new(false, 1, 0).scanlines);
+        assert!(!Game::new(true, 1, 0).scanlines);
     }
 }

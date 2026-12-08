@@ -16,21 +16,38 @@
 //!   [`outlined`] text.
 //! - [`shots`]: headless screenshots of any screen to PPM files.
 //!
+//! The hi-bit look (Skyfire, on a canvas at render scale 2) adds:
+//!
+//! - [`ramp`]: named 15-bit palette ramps of eight steps.
+//! - [`fine`]: art on the fine grid: [`RampSprite`] (up to 15 ramp
+//!   colours plus clear, keylined by the blitter) and generated
+//!   [`Frame`]s, placed at half-logical-pixel positions.
+//! - [`rotate`]: RotSprite-style pre-rotated frames, made at start-up.
+//! - [`paint::add`], [`paint::mix`] (four levels) and
+//!   [`paint::row_gradient`].
+//!
 //! The style rules that go with it are in the `rustgame-pixel-art`
 //! project skill (`.claude/skills/rustgame-pixel-art/SKILL.md`).
 
 pub mod banner;
 pub mod blast;
+pub mod fine;
 pub mod paint;
 pub mod palette;
+pub mod ramp;
+pub mod rotate;
 pub mod shots;
 pub mod sprite;
 pub mod stars;
 pub mod text;
 
+pub use crate::canvas::{Blend, Level};
 pub use blast::{Blast, Burst};
-pub use paint::{Dither, dither, fill, gradient, hash, ring, sphere};
+pub use fine::{Art, Frame, RampSprite};
+pub use paint::{Dither, add, dither, fill, gradient, hash, mix, ring, row_gradient, sphere};
 pub use palette::Palette;
+pub use ramp::{Inks, Ramp};
+pub use rotate::Rotations;
 pub use sprite::{Look, Sprite, frame};
 pub use stars::{Drift, Layer, Starfield};
 pub use text::{Logo, logo, outlined};
