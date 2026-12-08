@@ -184,6 +184,15 @@ pub use banners::BANNER_STEPS;
 /// The game over screen ignores taps this many steps: half a second (a
 /// held key or finger never restarts, a new press is needed).
 pub const RESTART_STEPS: u64 = 30;
+/// A tap that changes the screen (HANGAR, FLY AGAIN, LAUNCH, BACK, the
+/// pause, END RUN's arming) leaves an echo: a press this many steps
+/// (0.5 s, a double tap's window) after it and within `ECHO_REACH` of
+/// it is the second half of a tap pair, and acts on nothing on the new
+/// screen (round thirteen, D1 A).
+pub const ECHO_STEPS: u64 = 30;
+/// An echo's reach from the first tap, each way in canvas px: 49 CSS px
+/// upright and 37 sideways on a phone, about a finger pad.
+pub const ECHO_REACH: i32 = 32;
 /// A fallen boss goes up in explosions for this many steps.
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
@@ -868,6 +877,9 @@ pub struct Game {
     /// The step END RUN was armed on, while the pause waits for the
     /// second tap.
     end_armed: Option<u64>,
+    /// Where and when the last tap that changed the screen landed: a
+    /// press near it soon after is its echo (`ECHO_STEPS`).
+    echo: Option<((i32, i32), u64)>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -955,6 +967,7 @@ impl Game {
             chip_tap: None,
             nudge: None,
             end_armed: None,
+            echo: None,
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -1935,6 +1948,56 @@ impl Game {
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        let Event::Press { id, pos } = event else {
+            return self.handle_now(event, layout);
+        };
+        if id == PointerId::MouseRight {
+            return self.handle_now(event, layout);
+        }
+        if self.echoes(pos) {
+            return self.echo_press(id, pos);
+        }
+        let before = self.screen();
+        let outcome = self.handle_now(event, layout);
+        if self.screen() != before {
+            self.echo = Some((pos, self.steps));
+        }
+        outcome
+    }
+
+    /// What a tap can change that a second tap must not act on: the
+    /// phase, a panel open, END RUN armed.
+    fn screen(&self) -> (Phase, bool, bool) {
+        (self.phase, self.hub.open.is_some(), self.end_armed())
+    }
+
+    /// A press at `pos` is the echo of the last tap that changed the
+    /// screen.
+    fn echoes(&self, (x, y): (i32, i32)) -> bool {
+        self.echo.is_some_and(|((ex, ey), at)| {
+            self.steps < at + ECHO_STEPS
+                && (x - ex).abs() <= ECHO_REACH
+                && (y - ey).abs() <= ECHO_REACH
+        })
+    }
+
+    /// An echo presses nothing: no plate, bay, rail or button, no skip
+    /// of a light-up, no sound. In play it still flies the ship.
+    fn echo_press(&mut self, id: PointerId, pos: (i32, i32)) -> Outcome {
+        if self.phase == Phase::Playing {
+            self.drags.retain(|d| d.id != id);
+            self.drags.push(Drag {
+                id,
+                start: pos,
+                pos,
+                ship: self.field.ship.pos(),
+            });
+        }
+        self.outcome()
+    }
+
+    /// Input as it acts, echoes aside.
+    fn handle_now(&mut self, event: Event, layout: &Layout) -> Outcome {
         // END RUN waits for its second tap or Q; any other press or key
         // disarms it.
         let armed = self.end_armed();
