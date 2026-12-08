@@ -25,8 +25,8 @@ use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held, Item, Leg,
-    Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, Setup, Sound, Tally,
-    Theme, WIDTH as FIELD_W,
+    Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound,
+    Tally, Theme, WIDTH as FIELD_W, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -116,18 +116,25 @@ pub fn flavour(family: Family) -> &'static str {
 pub const CHAIN_WAITS_HINT: &str = "CHAIN WAITS UP HIGH";
 pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
-/// Where the best score is saved. Round eight's rules score lower, so
-/// its bests start afresh under `.r8` keys (round eight, decision 5); the
-/// keys before it (`skyfire.best` and the rest) stay in storage
-/// untouched, for a revert to find.
-pub const STORAGE_KEY: &str = "skyfire.best.r8";
+/// Where the best score is saved. Round eight's rules scored lower, so
+/// its bests started afresh under `.r8` keys (round eight, decision 5);
+/// round fourteen's loot, pools and wipe awards start them afresh again
+/// under `.r9` keys (rules round 9). The keys before stay in storage
+/// untouched: the `.r8` bests are read for the LOG ([`Game::r8_best`]).
+pub const STORAGE_KEY: &str = "skyfire.best.r9";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits.r8";
+pub const SPLITS_KEY: &str = "skyfire.splits.r9";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r8";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r9";
+/// The rules round 8 bests, read only: NORMAL's (and the heats', with
+/// `.h1` and so on) and CADET's.
+pub const R8_BEST_KEY: &str = "skyfire.best.r8";
+pub const R8_CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
+/// The seed code typed last in the SETUP bay (eight symbols).
+pub const SEED_KEY: &str = "skyfire.seed";
 /// The title's tagline once for a pilot who flew before round eight:
 /// the guns and the bests are new.
 pub const NEW_RULES_LINE: &str = "NEW RULES";
@@ -589,9 +596,21 @@ pub fn chip_target(chip: Rect) -> Rect {
 fn slot_key(key: &str, slot: usize) -> String {
     match (slot, key) {
         (CADET_SLOT, STORAGE_KEY) => CADET_BEST_KEY.to_string(),
+        (CADET_SLOT, R8_BEST_KEY) => R8_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
         (heat, _) => heat_key(key, heat as u32),
     }
+}
+
+/// What a SEEDED run puts aside as it launches and gets back as it is put
+/// away: it saves nothing (decision 3).
+#[derive(Clone, Debug)]
+struct Kept {
+    progress: Progress,
+    records: Vec<(u32, Vec<u32>)>,
+    daily: Daily,
+    /// The best, its splits and the pace to beat, as they were.
+    best: (u32, Vec<u32>, u32, Vec<u32>),
 }
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
@@ -918,6 +937,15 @@ pub struct Game {
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
+    /// The rules round 8 bests by slot, as `records` (0: none), read
+    /// only, for the LOG.
+    r8_bests: Vec<u32>,
+    /// The code of the SEEDED run flying or over ([`Game::launch_seeded`]),
+    /// and the code typed last (saved under [`SEED_KEY`]).
+    pub seeded: Option<SeedCode>,
+    pub typed_code: Option<SeedCode>,
+    /// What a SEEDED run put aside.
+    kept: Option<Box<Kept>>,
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
@@ -955,6 +983,8 @@ pub struct Game {
 
 impl Game {
     pub fn new(web: bool, seed: u64, best: u32) -> Self {
+        // Every run's seed has a code: its low bits only.
+        let seed = run_seed(seed);
         Self {
             web,
             phase: Phase::Ready,
@@ -1026,6 +1056,10 @@ impl Game {
             item_taken: None,
             owed_lines: Vec::new(),
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
+            r8_bests: vec![0; CADET_SLOT + 1],
+            seeded: None,
+            typed_code: None,
+            kept: None,
         }
     }
 
@@ -1164,7 +1198,10 @@ impl Game {
             };
             return Field::with(hangar::daily_seed(self.daily.day), setup);
         }
-        let mut field = Field::with(self.seed, self.setup());
+        let mut field = match self.seeded {
+            Some(code) => Field::seeded(code, self.setup()),
+            None => Field::with(self.seed, self.setup()),
+        };
         if self.cadet {
             field.set_pace(Pace::Cadet);
         }
@@ -1714,10 +1751,22 @@ impl Game {
     /// What to keep, as storage keys and texts: the best score and the
     /// best run's splits.
     pub fn saves(&self) -> Vec<(String, String)> {
+        let code = self.typed_code.map(|c| (SEED_KEY.to_string(), c.text()));
+        if let Some(kept) = &self.kept {
+            // A SEEDED run saves nothing of its own: the progress as it
+            // launched, the music, the code.
+            let mut saves = vec![
+                (PROGRESS_KEY.to_string(), kept.progress.to_text()),
+                (MUSIC_KEY.to_string(), self.music_level.to_string()),
+            ];
+            saves.extend(code);
+            return saves;
+        }
         let mut saves = vec![
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
             (MUSIC_KEY.to_string(), self.music_level.to_string()),
         ];
+        saves.extend(code);
         if self.daily_run {
             // A DAILY run's score is the day's best only.
             let daily = Daily {
@@ -1769,6 +1818,12 @@ impl Game {
                 .unwrap_or_default();
             *record = (best, splits);
         }
+        for (slot, best) in self.r8_bests.iter_mut().enumerate() {
+            *best = load(&slot_key(R8_BEST_KEY, slot))
+                .and_then(|t| t.trim().parse().ok())
+                .unwrap_or(0);
+        }
+        self.typed_code = load(SEED_KEY).and_then(|t| SeedCode::parse(&t).ok());
         (self.best, self.best_splits) = self.records[0].clone();
         self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
@@ -2254,7 +2309,13 @@ impl Game {
             Phase::Paused => self.resume(),
             Phase::Playing => {}
             Phase::Over if self.restart_open() => {
-                self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                self.seed = run_seed(self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15));
+                if let Some(code) = self.seeded {
+                    // FLY AGAIN after a SEEDED run flies the same code.
+                    self.put_run_away();
+                    self.launch_seeded(code);
+                    return;
+                }
                 if self.daily_run {
                     // FLY AGAIN after a DAILY run flies the same day.
                     self.put_run_away();
@@ -2272,6 +2333,18 @@ impl Game {
     /// day's), the picked mode's comes in, and its screen's leftovers go.
     fn put_run_away(&mut self) {
         self.new_best = false;
+        if let Some(kept) = self.kept.take() {
+            // A SEEDED run leaves no trace: what it put aside comes back.
+            let kept = *kept;
+            self.progress = kept.progress;
+            self.records = kept.records;
+            self.daily = kept.daily;
+            (self.best, self.best_splits, self.old_best, self.rival) = kept.best;
+            self.seeded = None;
+            self.daily_run = false;
+            self.clear_run_screen();
+            return;
+        }
         if self.daily_run {
             self.daily.best = self.daily.best.max(self.best);
             self.daily_run = false;
@@ -2281,6 +2354,11 @@ impl Game {
             self.records[slot] = (self.best, self.best_splits.clone());
         }
         self.load_heat();
+        self.clear_run_screen();
+    }
+
+    /// A run's screen leftovers go.
+    fn clear_run_screen(&mut self) {
         self.splits.clear();
         self.wreck = None;
         self.route_cursor = 0;
@@ -2296,6 +2374,52 @@ impl Game {
         self.tally = None;
         self.tally_medals.clear();
         self.banners.clear();
+    }
+
+    /// The run's seed code: shown on pause, game over and the DAILY card.
+    pub fn run_code(&self) -> SeedCode {
+        self.field.code()
+    }
+
+    /// Whether the run flying (or over) is a SEEDED one.
+    pub fn seeded_run(&self) -> bool {
+        self.kept.is_some()
+    }
+
+    /// The rules round 8 best of the mode picked (CADET's, or the heat's),
+    /// if one was set: the LOG shows it as `R8`.
+    pub fn r8_best(&self) -> Option<u32> {
+        Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
+    }
+
+    /// SEEDED launch (decision 3): fly `code`'s run at the mode picked,
+    /// with every dock open; it saves nothing (no best, medals, bare
+    /// best, ladder or progress), so all it changes comes back as it is
+    /// put away. The code is kept as the last typed ([`SEED_KEY`]).
+    pub fn launch_seeded(&mut self, code: SeedCode) {
+        if self.phase == Phase::Over {
+            self.put_run_away();
+        }
+        self.typed_code = Some(code);
+        self.kept = Some(Box::new(Kept {
+            progress: self.progress.clone(),
+            records: self.records.clone(),
+            daily: self.daily,
+            best: (
+                self.best,
+                self.best_splits.clone(),
+                self.old_best,
+                self.rival.clone(),
+            ),
+        }));
+        self.seeded = Some(code);
+        self.daily_run = false;
+        // Nothing to beat: the run's score is its own.
+        self.best = 0;
+        self.old_best = 0;
+        self.best_splits.clear();
+        self.rival.clear();
+        self.begin();
     }
 
     /// A run starts: counted (and saved), with the docks and heat the

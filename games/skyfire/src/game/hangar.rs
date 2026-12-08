@@ -408,7 +408,7 @@ pub fn also_goals(progress: &Progress, mode: Mode, best: u32) -> Vec<String> {
 /// Where DAILY's record is saved: `day,best,tries` (the day number, that
 /// day's best score and how many times it was flown). Another day's
 /// record reads as none: yesterday's best is dropped.
-pub const DAILY_KEY: &str = "skyfire.daily.r8";
+pub const DAILY_KEY: &str = "skyfire.daily.r9";
 /// Mixed with the day number for DAILY's seed, so the day's route is
 /// none of the seeds a clock gives an ordinary run.
 pub const DAILY_SALT: u64 = 0xD417_5EED_0F5C_F1E5;
@@ -432,7 +432,8 @@ pub fn daily_seed(day: u64) -> u64 {
     let mut z = (day ^ DAILY_SALT).wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    // Its low bits only, so the day has a seed code.
+    skyfire_core::run_seed(z ^ (z >> 31))
 }
 
 /// What the seed alone fixes of a DAILY run with `unlocks` open: its

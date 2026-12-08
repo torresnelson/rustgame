@@ -22,7 +22,7 @@ pub const DERELICT_FROM_SECTOR: u32 = 5;
 pub const DERELICT_FROM_RUN: u32 = 6;
 /// The rules round this build flies: a pilot whose last run was under
 /// older rules (a save without `rules`, read 0) is told `NEW RULES`.
-pub const RULES: u32 = 8;
+pub const RULES: u32 = 9;
 /// First-time hints show in this many first runs.
 pub const HINT_RUNS: u32 = 2;
 
