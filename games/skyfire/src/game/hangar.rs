@@ -7,7 +7,7 @@
 
 use super::medals::{self, MEDALS};
 use super::progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, Progress, SHOP_FROM_RUN};
-use skyfire_core::{HEAT_LEVELS, LAUNCH_SHIELD_UNTIL, RUN_STAGES};
+use skyfire_core::{HEAT_LEVELS, ROOKIE_GRADUATE, RUN_STAGES};
 
 /// A bay on the hangar wall, in reading order (two rows of three).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -319,10 +319,10 @@ fn heat_goal(progress: &Progress, heat: u32) -> Goal {
 /// mode's best). The last always applies.
 fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
     let mut list = Vec::new();
-    if mode == Mode::Heat(0) && progress.normal < LAUNCH_SHIELD_UNTIL {
+    if mode == Mode::Heat(0) && progress.normal < ROOKIE_GRADUATE {
         list.push(goal(
-            format!("REACH SECTOR {LAUNCH_SHIELD_UNTIL}"),
-            you(progress.normal, LAUNCH_SHIELD_UNTIL),
+            format!("REACH SECTOR {ROOKIE_GRADUATE}"),
+            you(progress.normal, ROOKIE_GRADUATE),
         ));
     }
     let next = progress.runs.saturating_add(1);
