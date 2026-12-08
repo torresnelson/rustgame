@@ -133,6 +133,9 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     for (name, game) in super::round8::screens() {
         add(name, game);
     }
+    for (name, game) in super::round15_ui::screens() {
+        add(&name, game);
+    }
     for (name, game) in round14_ui::screens() {
         add(&name, game);
     }

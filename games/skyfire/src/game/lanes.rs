@@ -10,9 +10,10 @@ use super::Layout;
 use sandbox_ui::Rect;
 use skyfire_core::route::{LANES, ZONE_LEGS};
 
-/// The panel the map and the gate draw in: the whole field, black, so
-/// the links never read against a busy starfield.
-pub const PANEL: (i32, i32, i32, i32) = (4, 4, 232, 312);
+/// The panel the map and the gate draw in: the field down to the foot's
+/// status row (scrap and gun, field y 306 on), black, so the links never
+/// read against a busy starfield.
+pub const PANEL: (i32, i32, i32, i32) = (4, 4, 232, 302);
 /// Each lane's centre (left, middle, right).
 pub const LANE_X: [i32; LANES] = [44, 120, 196];
 /// Each leg's row centre, A first (at the foot) to D (the boss).
@@ -25,7 +26,7 @@ pub const NODE_BOX: i32 = 24;
 /// The gate line (its number, a rung's name) at the map's top.
 pub const GATE_LINE_Y: i32 = 22;
 /// The foot: the cursor's name and danger, then the help.
-pub const FOOT_Y: [i32; 2] = [290, 306];
+pub const FOOT_Y: [i32; 2] = [276, 294];
 
 /// The centre of the node at `leg` (1 is A) in `lane`.
 pub fn node_center(leg: u32, lane: usize) -> (i32, i32) {
@@ -70,13 +71,13 @@ pub const BOON_PITCH: i32 = 56;
 pub const BOON_CALL_Y: i32 = 262;
 /// The boon taken, said over BANK and DIVE.
 pub const TOOK_Y: i32 = 84;
-/// BANK and DIVE, left and right: as the route cards were.
-pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(4, 98, 112, 120), (124, 98, 112, 120)];
+/// BANK and DIVE, left and right, inside the panel's frame, 8 px apart.
+pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 98, 104, 120), (124, 98, 104, 120)];
 /// The stakes in words under the cards, then the next rung.
-pub const STAKES_Y: [i32; 3] = [232, 248, 264];
-pub const NEXT_RUNG_Y: i32 = 282;
+pub const STAKES_Y: [i32; 3] = [229, 246, 263];
+pub const NEXT_RUNG_Y: i32 = 280;
 /// The help at the panel's foot.
-pub const HELP_Y: i32 = 304;
+pub const HELP_Y: i32 = 296;
 
 /// Boon row `index`.
 pub fn boon_row(index: usize) -> Rect {

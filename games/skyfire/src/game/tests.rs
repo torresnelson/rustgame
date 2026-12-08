@@ -2118,6 +2118,7 @@ fn screenshots() {
         round7::round_seven_shots(&shot);
         round13::round13_shots(&shot);
         round14_ui::round14_shots(&shot);
+        round15_ui::round15_shots(&shot);
     }
 }
 

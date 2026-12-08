@@ -290,7 +290,7 @@ fn the_map_says_the_gate_the_zone_and_the_cursors_stop() {
         assert!(says(&log, node.name()));
         // Every word of the map inside the field.
         for line in &log.said {
-            if line.rect.y >= layout.field.1 && line.rect.x >= layout.field.0 {
+            if overlap(layout.field_rect(), line.rect) {
                 assert!(within(layout.field_rect(), line.rect), "{line:?}");
             }
         }
@@ -385,5 +385,93 @@ fn gate_words_fit_their_rows_and_cards() {
             let text = format!("GATE {gate} {}", rung.label());
             assert!(pixelfont::text_size(&text, 2).0 <= lanes::PANEL.2 - 8, "{text}");
         }
+    }
+}
+
+/// A gate with its boon taken, `age` steps ago.
+fn gate_chosen(number: u32, age: u64) -> Game {
+    let mut game = at_gate(number);
+    game.steps = 1_000;
+    key(&mut game, Key::Fire);
+    game.steps += age;
+    game
+}
+
+/// A run banked at gate `number`, its game over showing.
+pub(super) fn banked(number: u32) -> Game {
+    let mut game = gate_chosen(number, GATE_ARM_STEPS);
+    key(&mut game, Key::Left);
+    key(&mut game, Key::Fire);
+    assert!(game.field.banked.is_some());
+    game.step(NOTHING);
+    assert_eq!(game.phase, Phase::Over);
+    game.steps += RESTART_STEPS;
+    game
+}
+
+/// A run lost in zone 3 leg B, after a DIVE.
+pub(super) fn lost_deep() -> Game {
+    let mut game = playing();
+    game.field.stage = 2 * ZONE_LEGS + 2;
+    game.field.score = 184_250;
+    game.field.lives = 1;
+    game.field.leg = Leg::Boss;
+    let ship = game.field.ship;
+    game.field.bullets.push(skyfire_core::Bullet {
+        x: ship.x,
+        y: ship.y,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+        revenge: false,
+    });
+    game.step(NOTHING);
+    assert_eq!(game.phase, Phase::Over);
+    game.steps += RESTART_STEPS;
+    game
+}
+
+/// In play in zone 3 leg C (the HUD's ZONE box and multiplier).
+fn deep_in_play() -> Game {
+    let mut game = playing();
+    game.banners.live = None;
+    game.field.stage = 2 * ZONE_LEGS + 3;
+    game.field.score = 98_765;
+    game
+}
+
+/// Round fifteen's screens, named, for the text checks and the shots.
+pub(super) fn screens() -> Vec<(String, Game)> {
+    let mut all = Vec::new();
+    let mut add = |name: &str, game: Game| all.push((name.to_string(), game));
+    add("map-a", on_map(11, 1, 1, MIDDLE));
+    add("map-c", on_map_c(11, 2));
+    add("map-zone3", on_map(4, 3, 1, MIDDLE));
+    let mut fallback = (0..2_000)
+        .map(|seed| on_map(seed, 2, 1, MIDDLE))
+        .find(|g| g.field.map.fallback);
+    if let Some(game) = fallback.take() {
+        add("map-fallback", game);
+    }
+    let mut early = on_map(11, 1, 1, MIDDLE);
+    early.field.leg = Leg::Route(2);
+    add("map-arming", early);
+    add("gate-rung-boon", at_gate(2));
+    add("gate-boon", at_gate(3));
+    add("gate-arming", gate_chosen(2, 4));
+    add("gate-choose", gate_chosen(2, GATE_ARM_STEPS));
+    add("gate-choose-plain", gate_chosen(3, GATE_ARM_STEPS));
+    add("over-banked", banked(2));
+    add("over-banked-plain", banked(3));
+    add("over-lost-deep", lost_deep());
+    add("zone-hud", deep_in_play());
+    add("wipe-wall", wiped_at(FIELD_W - 2.0, 6));
+    all
+}
+
+/// Round fifteen's screenshots.
+pub(super) fn round15_shots(shot: &dyn Fn(&Game, &str)) {
+    for (name, game) in screens() {
+        shot(&game, &name);
     }
 }

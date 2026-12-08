@@ -2222,8 +2222,11 @@ impl Game {
             "PAUSED"
         };
         centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
-        // The sector: off the upright HUD, so said here.
-        centered(canvas, &self.sector_name(), (middle, rect.y + 38), WHITE, 2);
+        // The zone, the leg and the multiplier: off the upright HUD, so
+        // said here.
+        let depth = skyfire_core::zone::depth_label(self.field.zone());
+        let zone = format!("ZONE {} {depth}", self.sector_label());
+        centered(canvas, &zone, (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
         centered(canvas, &next, (middle, rect.y + 56), master::SKY, size);
