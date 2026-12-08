@@ -461,6 +461,17 @@ pub(super) fn arrived() -> Game {
     game
 }
 
+/// The hangar's SETUP panel open, a few runs in.
+fn setup_open() -> Game {
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = 5;
+    game.hub.skipped = true;
+    game.hub.focus = Focus::Bay(crate::game::hangar::Station::Setup.index());
+    key(&mut game, Key::Fire);
+    assert!(game.hub.open.is_some(), "SETUP opens");
+    game
+}
+
 /// Round fifteen's screens, named, for the text checks and the shots.
 pub(super) fn screens() -> Vec<(String, Game)> {
     let mut all = Vec::new();
@@ -488,6 +499,12 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     add("over-lost-deep", lost_deep());
     add("zone-hud", deep_in_play());
     add("wipe-wall", wiped_at(FIELD_W - 2.0, 6));
+    let mut setup = setup_open();
+    setup.toggle_scanlines();
+    add("setup-scanlines", setup);
+    let mut full = setup_open();
+    full.fullscreen = true;
+    add("setup-five-rows", full);
     all
 }
 
@@ -500,14 +517,8 @@ pub(super) fn round15_shots(shot: &dyn Fn(&Game, &str)) {
 
 #[test]
 fn setup_turns_scanlines_on_and_the_save_keeps_it() {
-    use crate::game::hangar::Station;
     use crate::game::hub::Control;
-    let mut game = Game::new(false, 1, 0);
-    game.progress.runs = 5;
-    game.hub.skipped = true;
-    game.hub.focus = Focus::Bay(Station::Setup.index());
-    key(&mut game, Key::Fire);
-    assert!(game.hub.open.is_some(), "SETUP opens");
+    let mut game = setup_open();
     // Off by default, in the game and in a save that never had it.
     assert!(!game.scanlines);
     assert!(!game.progress.scanlines);
