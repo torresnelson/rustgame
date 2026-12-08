@@ -538,11 +538,11 @@ fn the_sector_box_reads_lap_dash_sector() {
     let rect = layout
         .stat_boxes
         .iter()
-        .find(|b| b.0 == "SECTOR")
+        .find(|b| b.0 == "ZONE")
         .unwrap()
         .1;
     assert!(
-        pixelfont::text_size("9-8", 2).0 <= rect.w - 8,
+        pixelfont::text_size("9-B", 2).0 <= rect.w - 8,
         "fits the box"
     );
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);

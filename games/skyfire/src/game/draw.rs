@@ -38,6 +38,7 @@ use skyfire_core::{
 };
 use std::f32::consts::TAU;
 
+pub(crate) mod map;
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -69,6 +70,10 @@ pub enum Small {
     /// What an item does, under its name in the pause list: read while
     /// paused.
     ItemLine,
+    /// A stop's name and danger on its map plate, and the next rung under
+    /// the gate's stakes: read before a pick, with no time limit; the
+    /// cursor's stop is big at the map's foot.
+    MapNode,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -636,7 +641,7 @@ pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
-        Node::Final => &NODE_FINAL,
+        Node::Boss => &NODE_FINAL,
     }
 }
 
@@ -650,7 +655,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
-        Node::Final => "THE END",
+        Node::Boss => "THE BOSS",
     }
 }
 
@@ -912,12 +917,21 @@ impl Game {
                 _ => name,
             };
             draw_box(canvas, rect, Some(title));
+            if name == "SCORE" {
+                self.draw_depth(canvas, rect, title);
+            }
             let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score.to_string(),
                 "BEST" if seeded => self.run_code().spaced(),
                 "BEST" => self.best.to_string(),
-                "SECTOR" => self.sector_label(),
+                "ZONE" => {
+                    self.draw_legs(canvas, rect);
+                    let value = self.sector_label();
+                    let scale = fit(&value, rect.w - 8, Small::Overflow);
+                    centered(canvas, &value, (x, y - 1), WHITE, scale);
+                    continue;
+                }
                 "SCRAP" => self.field.scrap.to_string(),
                 _ => {
                     self.draw_lives(canvas, rect);
@@ -1063,6 +1077,38 @@ impl Game {
         if chain.links > 0 && full > 0 {
             canvas.fill_rect(Rect::new(bar.x, bar.y, full, bar.h), gauge_color);
             canvas.fill_rect(Rect::new(bar.x, bar.y, full, 1), edge);
+        }
+    }
+
+    /// The depth multiplier beside the SCORE box's title, green, from
+    /// zone 2 (`SCORE X1.25`): every point is worth that much more.
+    fn draw_depth(&self, canvas: &mut Canvas, rect: Rect, title: &str) {
+        let zone = self.field.zone();
+        if zone < 2 {
+            return;
+        }
+        let mul = skyfire_core::zone::depth_label(zone);
+        let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 6;
+        let (w, h) = pixelfont::text_size(&mul, 1);
+        canvas.fill_rect(Rect::new(x - 2, rect.y - 3, w + 4, h), master::BLACK);
+        label(canvas, &mul, (x, rect.y - 3), GREEN, Small::Label);
+    }
+
+    /// The ZONE box's leg pips under its value: one a leg, A to D, the
+    /// legs flown filled gold, the one in play white, the rest hollow.
+    fn draw_legs(&self, canvas: &mut Canvas, rect: Rect) {
+        let legs = skyfire_core::route::ZONE_LEGS as i32;
+        let (pip, gap) = (6, 2);
+        let left = rect.x + (rect.w - (legs * pip + (legs - 1) * gap)) / 2;
+        let at = self.field.zone_leg() as i32;
+        for i in 0..legs {
+            let cell = Rect::new(left + i * (pip + gap), rect.y + rect.h - 11, pip, 4);
+            let lit = match i + 1 {
+                l if l < at => Some((master::GOLD, master::CREAM)),
+                l if l == at => Some((WHITE, WHITE)),
+                _ => None,
+            };
+            draw_cell(canvas, cell, lit);
         }
     }
 
@@ -1405,7 +1451,8 @@ impl Game {
             blast(canvas, at, age, pop.big, seed, area);
         }
         self.draw_wreck(canvas, layout);
-        self.draw_route(canvas, layout);
+        self.draw_map(canvas, layout);
+        self.draw_gate(canvas, layout);
         if field.bomb_steps > 0 {
             // A ring of fire spreading out from the ship.
             let radius = (flash * 8 + 6) as i32;
@@ -2748,87 +2795,6 @@ impl Game {
         outlined(canvas, "LEAVE", at, master::LIME, master::BLACK, 2, area);
     }
 
-    /// The route screen over the field: the next sector's two cards (icon,
-    /// name, what it holds), the one picked outlined in gold and blinking,
-    /// the run's progress and the final; dim until the cards take picks.
-    fn draw_route(&self, canvas: &mut Canvas, layout: &Layout) {
-        let field = &self.field;
-        let Leg::Route(shown) = field.leg else {
-            return;
-        };
-        let Some(pair) = field.route.choices(field.stage + 1) else {
-            return;
-        };
-        let area = layout.field_rect();
-        let open = shown >= ROUTE_WAIT;
-        let middle = area.x + area.w / 2;
-        let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
-        let choose = (middle, area.y + 80);
-        outlined(
-            canvas,
-            "CHOOSE A ROUTE",
-            choose,
-            bright,
-            master::BLACK,
-            2,
-            area,
-        );
-        for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
-            draw_box(canvas, rect, None);
-            if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {
-                canvas.outline(rect, master::GOLD, 2);
-            }
-            let colors = if open {
-                palette::node(node)
-            } else {
-                master::solid(master::SLATE)
-            };
-            let (x, _) = center(rect);
-            let look = Look {
-                scale: 2,
-                ..Look::PLAIN
-            };
-            let icon = Sprite::new(node_icon(node));
-            icon.draw_as(canvas, (x - 16, rect.y + 12), &colors, look, area);
-            let name = node.name();
-            let size = fit(name, rect.w - 12, Small::Overflow);
-            centered(canvas, name, (x, rect.y + 60), bright, size);
-            centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
-            if node.fights() {
-                // The danger on two lines: its name, then its number.
-                let d = field.shown_base_for(field.stage + 1, node);
-                let color = if open { danger_color(d) } else { DIM };
-                centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
-                centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
-            }
-        }
-        // The run so far: sectors done in gold, the next blinking, the
-        // final in its own colour; the next sector's number under them.
-        let run = Rect::new(area.x + 16, area.y + 228, area.w - 32, 82);
-        draw_box(canvas, run, None);
-        let pips = RUN_STAGES as i32;
-        let left = middle - (pips * 12 - 4) / 2;
-        for stage in 1..=RUN_STAGES {
-            let pip = Rect::new(left + (stage as i32 - 1) * 12, area.y + 236, 8, 6);
-            let color = match stage {
-                s if s <= field.stage => master::GOLD,
-                s if s == field.stage + 1 && (self.steps / 15).is_multiple_of(2) => master::WHITE,
-                RUN_STAGES => master::MAGENTA,
-                _ => master::DUSK,
-            };
-            canvas.fill_rect(pip, color);
-        }
-        let sector = format!("SECTOR {} OF {RUN_STAGES}", field.stage + 1);
-        centered(canvas, &sector, (middle, area.y + 254), plain, 2);
-        let last = format!(
-            "FINAL {}",
-            self.field.route.final_boss.label(self.field.lap)
-        );
-        let size = fit(&last, run.w - 8, Small::Overflow);
-        centered(canvas, &last, (middle, area.y + 272), master::ORCHID, size);
-        centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
-    }
-
     /// The legend's first page: what marked enemies drop, the three gun
     /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
@@ -2977,7 +2943,7 @@ pub const NODES: [Node; 8] = [
     Node::Shop,
     Node::Derelict,
     Node::Repair,
-    Node::Final,
+    Node::Boss,
 ];
 
 /// Every sprite's frames by name, for tests.

@@ -155,7 +155,7 @@ pub fn node(node: Node) -> Palette {
         Node::Shop => [SLATE, TEAL, MINT],
         Node::Derelict => [SLATE, GREY, SILVER],
         Node::Repair => [NAVY, AZURE, SKY],
-        Node::Final => [PURPLE, MAGENTA, ORCHID],
+        Node::Boss => [PURPLE, MAGENTA, ORCHID],
     }
 }
 

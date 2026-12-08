@@ -36,6 +36,7 @@ mod draw;
 mod entry;
 mod hangar;
 mod hub;
+pub(crate) mod lanes;
 mod medals;
 mod progress;
 
@@ -230,6 +231,13 @@ pub const ECHO_STEPS: u64 = 30;
 /// An echo's reach from the first tap, each way in canvas px: 49 CSS px
 /// upright and 37 sideways on a phone, about a finger pad.
 pub const ECHO_REACH: i32 = 32;
+/// After the gate's boon is taken, BANK and DIVE are dim and take
+/// nothing this long (0.75 s): a key mashed or held through the boon
+/// never falls through to BANK, which ends the run (round fifteen).
+pub const GATE_ARM_STEPS: u64 = 45;
+/// The gate's cursor after the boon: DIVE, so Fire mashed past the arm
+/// time flies on rather than ending the run.
+pub const GATE_START: usize = 1;
 /// An item just taken pulses a gold rim round its icon in the item row
 /// (the CARGO box sideways) for this many steps, on and off this many
 /// steps each: 2 flashes a second, under the limit of 3 (round
@@ -474,15 +482,6 @@ pub const QUICK_TICK: (i32, i32) = (2, 1);
 pub const QUICK_DASH: i32 = 3;
 pub const QUICK_GAP: i32 = 5;
 
-/// The route cards on the field, left then right (field pixels: left,
-/// top, width, height).
-pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(4, 92, 112, 132), (124, 92, 112, 132)];
-
-/// The route cards in canvas pixels, left then right.
-pub fn route_cards(layout: &Layout) -> [Rect; 2] {
-    ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
-}
-
 /// Whether `pos` is on `rect` (the FULL button, a chip).
 fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
     rect.x <= x && x < rect.x + rect.w && rect.y <= y && y < rect.y + rect.h
@@ -687,7 +686,7 @@ pub fn landscape() -> Layout {
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 12, 144, 44)),
             ("BEST", Rect::new(4, 64, 144, 44)),
-            ("SECTOR", Rect::new(4, 116, 46, 44)),
+            ("ZONE", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
             ("CHAIN", Rect::new(4, 168, 70, 40)),
@@ -904,8 +903,13 @@ pub struct Game {
     /// -1 banking left, 1 right, 0 level.
     pub bank: i32,
     pub wreck: Option<Wreck>,
-    /// The route card picked so far (0 left, 1 right).
+    /// The map's choice under the keyboard cursor, left to right.
     pub route_cursor: usize,
+    /// The gate's cursor: a boon row, then BANK (0) or DIVE (1).
+    pub gate_cursor: usize,
+    /// When the gate's boon was taken: BANK and DIVE wait
+    /// `GATE_ARM_STEPS` from it.
+    pub boon_at: Option<u64>,
     /// Steps the field stays frozen (hit-stop).
     pub stop: u32,
     pub shake: Shake,
@@ -1054,6 +1058,8 @@ impl Game {
             bank: 0,
             wreck: None,
             route_cursor: 0,
+            gate_cursor: 0,
+            boon_at: None,
             stop: 0,
             shake: Shake::default(),
             danger_flash: 0,
@@ -1994,7 +2000,8 @@ impl Game {
         self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_))
     }
 
-    /// Take route card `index`, once the cards take picks.
+    /// Take the map's choice `index` (left to right), once the map
+    /// takes picks.
     fn pick(&mut self, index: usize) {
         self.route_cursor = index;
         if self.field.choose(index) {
@@ -2002,13 +2009,112 @@ impl Game {
         }
     }
 
-    /// The route card at `pos`, if the route is up.
+    /// The map's cursor a choice left (-1) or right (1), held at the
+    /// ends.
+    fn step_cursor(&mut self, by: i32) {
+        let last = self.field.choices().len().saturating_sub(1) as i32;
+        self.route_cursor = (self.route_cursor as i32 + by).clamp(0, last) as usize;
+    }
+
+    /// The map's choice whose plate is at `pos`, if the map is up.
     fn card_at(&self, pos: (i32, i32), layout: &Layout) -> Option<usize> {
-        let (x, y) = pos;
-        let inside = |r: &Rect| r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h;
-        self.on_route()
-            .then(|| route_cards(layout).iter().position(inside))
-            .flatten()
+        if !self.on_route() {
+            return None;
+        }
+        let next = self.field.zone_leg() + 1;
+        self.field
+            .choices()
+            .iter()
+            .position(|&(lane, _)| full_hit(lanes::on_canvas(lanes::plate(next, lane), layout), pos))
+    }
+
+    /// The gate the ship waits at, while its choice is open (not banked).
+    pub fn at_gate(&self) -> Option<&skyfire_core::zone::Gate> {
+        let here = self.phase == Phase::Playing && self.field.leg == Leg::Gate;
+        self.field
+            .gate
+            .as_ref()
+            .filter(|_| here && self.field.banked.is_none())
+    }
+
+    /// BANK and DIVE take presses: the boon is taken and
+    /// `GATE_ARM_STEPS` have passed since.
+    pub fn gate_armed(&self) -> bool {
+        self.at_gate().is_some_and(|gate| gate.open())
+            && self.boon_at.is_none_or(|at| self.steps >= at + GATE_ARM_STEPS)
+    }
+
+    /// Take boon `index`: the cursor moves to DIVE, and BANK and DIVE
+    /// arm after `GATE_ARM_STEPS`.
+    fn take_boon(&mut self, index: usize) {
+        if self.field.pick_boon(index) {
+            self.boon_at = Some(self.steps);
+            self.gate_cursor = GATE_START;
+        }
+    }
+
+    /// BANK (0) or DIVE (1), once armed.
+    fn gate_choose(&mut self, index: usize) {
+        if !self.gate_armed() {
+            return;
+        }
+        let done = if index == 0 {
+            self.field.bank()
+        } else {
+            self.field.dive()
+        };
+        if done {
+            self.gate_cursor = 0;
+            self.boon_at = None;
+        }
+    }
+
+    /// A key at the gate: Up and Down walk the boons, Left and Right
+    /// BANK and DIVE, Fire or Start takes. Whether it was the gate's.
+    fn gate_key(&mut self, key: Key) -> bool {
+        let Some(gate) = self.at_gate() else {
+            return false;
+        };
+        let open = gate.open();
+        let boons = gate.boons.len();
+        match key {
+            Key::Up | Key::Down if !open => {
+                let by = if key == Key::Up { boons - 1 } else { 1 };
+                self.gate_cursor = (self.gate_cursor + by) % boons.max(1);
+            }
+            Key::Left if open => self.gate_cursor = 0,
+            Key::Right if open => self.gate_cursor = 1,
+            Key::Fire | Key::Start if !open => self.take_boon(self.gate_cursor),
+            Key::Fire | Key::Start => self.gate_choose(self.gate_cursor),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A tap at the gate: a boon row takes it, BANK or DIVE (once armed)
+    /// chooses. Whether it landed on one of them.
+    fn gate_tap(&mut self, pos: (i32, i32), layout: &Layout) -> bool {
+        let Some(gate) = self.at_gate() else {
+            return false;
+        };
+        if !gate.open() {
+            let hit = (0..gate.boons.len()).find(|&i| full_hit(lanes::on_canvas(lanes::boon_row(i), layout), pos));
+            if let Some(i) = hit {
+                self.gate_cursor = i;
+                self.take_boon(i);
+                return true;
+            }
+            return false;
+        }
+        let hit = (0..2).find(|&i| full_hit(lanes::on_canvas(lanes::choice_card(i), layout), pos));
+        if let Some(i) = hit {
+            if self.gate_armed() {
+                self.gate_cursor = i;
+            }
+            self.gate_choose(i);
+            return true;
+        }
+        false
     }
 
     /// A fight is on: waves, a warning or a boss.
@@ -2259,14 +2365,28 @@ impl Game {
     }
 
     /// What a tap can change that a second tap must not act on: the
-    /// phase, a panel open, the seed entry open, END RUN armed.
-    fn screen(&self) -> (Phase, bool, bool, bool) {
+    /// phase, a panel open, the seed entry open, END RUN armed, the map
+    /// or the gate's step.
+    fn screen(&self) -> (Phase, bool, bool, bool, u8) {
         (
             self.phase,
             self.hub.open.is_some(),
             self.hub.entry.is_some(),
             self.end_armed(),
+            self.stop_screen(),
         )
+    }
+
+    /// Which pick screen is up: none, the map, the gate's boons, or
+    /// BANK and DIVE. A tap that moves between them leaves an echo.
+    fn stop_screen(&self) -> u8 {
+        if self.on_route() {
+            1
+        } else if let Some(gate) = self.at_gate() {
+            if gate.open() { 3 } else { 2 }
+        } else {
+            0
+        }
     }
 
     /// A press at `pos` is the echo of the last tap that changed the
@@ -2320,8 +2440,9 @@ impl Game {
             Event::Key(Key::Full) => self.full_asked = self.fullscreen,
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
-            Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
-            Event::Key(Key::Right) if self.on_route() => self.route_cursor = 1,
+            Event::Key(Key::Left) if self.on_route() => self.step_cursor(-1),
+            Event::Key(Key::Right) if self.on_route() => self.step_cursor(1),
+            Event::Key(key) if self.at_gate().is_some() && self.gate_key(key) => {}
             Event::Key(Key::Left) if self.heat_offered() => self.next_heat(-1),
             Event::Key(Key::Right) if self.heat_offered() => self.next_heat(1),
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
@@ -2363,6 +2484,7 @@ impl Game {
                         self.sounds.push("nudge");
                     }
                     _ if self.phase != Phase::Playing => self.go(),
+                    _ if self.gate_tap(pos, layout) => {}
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),
                         None => self.drags.push(Drag {
@@ -2449,6 +2571,8 @@ impl Game {
         self.splits.clear();
         self.wreck = None;
         self.route_cursor = 0;
+        self.gate_cursor = 0;
+        self.boon_at = None;
         self.stop = 0;
         self.shake = Shake::default();
         self.danger_flash = 0;
