@@ -2179,7 +2179,7 @@ fn screenshots() {
         cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
         round13::round13_shots(&shot);
-        round14::round14_shots(&shot);
+        round14_ui::round14_shots(&shot);
     }
 }
 
@@ -3143,7 +3143,7 @@ mod qa;
 mod round11;
 mod round12;
 mod round13;
-mod round14;
+mod round14_ui;
 mod round7;
 mod round8;
 mod screens;
