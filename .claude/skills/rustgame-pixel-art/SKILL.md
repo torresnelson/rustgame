@@ -1,6 +1,6 @@
 ---
 name: rustgame-pixel-art
-description: Style guide and toolkit for the graphics of the rustgame games - the 8-bit home console look (master palette, sprites of three colours plus clear, tiles, starfields, explosions, banners, title logos, HUD panels, screen effects) drawn with `sandbox_ui::pixel`, and the headless screenshot tool to look at the result. Use whenever you restyle a game, draw or change sprites, art, tiles, backgrounds, effects, a title screen or HUD, pick colours, or the user mentions graphics, look, style, retro, 8-bit, pixel art or screenshots in rustgame.
+description: Style guide and toolkit for the graphics of the rustgame games - the 8-bit home console look (master palette, sprites of three colours plus clear, tiles, starfields, explosions, banners, title logos, HUD panels, screen effects) drawn with `sandbox_ui::pixel`, Skyfire's hi-bit look (render scale 2, 15-bit palette ramps, ramp sprites with keylines, additive and translucent blends, row gradients, pre-rotated frames), and the headless screenshot tool to look at the result. Use whenever you restyle a game, draw or change sprites, art, tiles, backgrounds, effects, a title screen or HUD, pick colours, or the user mentions graphics, look, style, retro, 8-bit, pixel art or screenshots in rustgame.
 ---
 
 # Pixel art in rustgame
@@ -13,6 +13,10 @@ HUD boxes. Skyfire (`games/skyfire`) is the worked example and the quality
 bar: read its `game/draw.rs`, `sprites.rs`, `palette.rs` and `backdrop.rs`
 before restyling anything.
 
+Skyfire alone is moving to a hi-bit (1990s, 32-bit era) look on a canvas
+at render scale 2: see "Hi-bit (Skyfire only)" below. Every other game
+keeps the 8-bit rules of this page and render scale 1.
+
 ## The toolkit: `sandbox_ui::pixel`
 
 | Module | What it gives you |
@@ -24,7 +28,10 @@ before restyling anything.
 | `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
 | `banner` | `opening` (band opening from the middle), `plate` (lit band with shadow, optional hazard stripes), `hazard` |
 | `text` | `Logo { rows, outline, shadow }` + `logo`, `outlined`, `drawable` |
-| `shots` | `Shots::from_env(game)`, `.save(name, &canvas)`, `ppm`, `write_ppm` |
+| `shots` | `Shots::from_env(game)`, `.save(name, &canvas)`, `ppm`, `write_ppm` (PPMs at the canvas's fine size) |
+| `ramp` | hi-bit only: `Ramp` (8 steps, dark to light, 15-bit), named ramps (`STEEL`, `GLASS`, `GOLD`, `ROSE`, `VIOLET`, `CRIMSON`, `TOXIC`, `TEAL`, `COPPER`, `PLATE`, `BRONZE`, `ORGAN`, tints `EMBER` `GILT` `CHROME` `THORN` `QUICK`, `FIRE`, `SMOKE`, `SKY`, `DECK`, `NEBULA`, `MIST`), `RAMPS`, `Inks`, `WHITE`, `q5` / `q15`, `is_ramp_step` |
+| `fine` | hi-bit only: `RampSprite::new(&ROWS)` and generated `Frame`s, both `Art`: `.draw`, `.draw_keyed`, `.draw_blend`, `.keyline`, `.centred_at`, `.check`, `.symbols`; `fill` / `blend` on fine rects; `fine_area` |
+| `rotate` | hi-bit only: `Rotations::new(&art, 16)` (RotSprite-style, made once at start-up), `.frame(i)`, `.toward((dx, dy))`; `rotate`, `scale2x` |
 
 `sandbox_ui::widgets` stays the place for boxes, buttons and plain text
 (`draw_box`, `draw_button`, `label`, `centered`, `title`, `draw_tile`,
@@ -117,6 +124,108 @@ Rules crates (`crates/*-core`) never draw.
   middle of the field).
 - Pause and game over use a centred `draw_box` with a GOLD heading.
 
+## Hi-bit (Skyfire only)
+
+The user chose this bar for Skyfire (`plans/claude/ui/skyfire-hibit-look.md`,
+Decisions): twice the art density over the same 240 x 320 field, palette
+ramps, hand-placed shading and the era's blend effects. The rest of this
+page still holds for Skyfire where this section does not say otherwise
+(light from the top left, roles by colour, keylines on threats, steady
+seeded effects, originality, screenshots).
+
+### Render scale
+
+- `Canvas::with_scale(w, h, k)` / `set_scale(k)`: the canvas keeps its
+  logical size (layouts, hit boxes, touch rects, text sizes, `get`,
+  pointers) and holds k x k fine pixels per logical pixel. Skyfire's
+  `Game::draw` sets `RENDER_SCALE` (2); other games stay at 1, where the
+  buffer is byte for byte what it always was.
+- Everything drawn through the logical API (`fill_rect`, `text`,
+  `widgets`, `Sprite`, `paint`, `stars`, `blast`, `banner`) covers whole
+  k x k blocks, so the old art looks the same, only scaled. New art uses
+  the fine API: `canvas.fill_fine`, `blend_fine`, `get_fine`,
+  `fine_size`, and `canvas.to_fine(world_pos)` for half-pixel placement.
+- In `pixel::fine`, shape positions and sizes are fine pixels; the clip
+  `area` is always logical (the field rect from the layout).
+- World positions stay `f32` in the core; only drawing rounds them to
+  fine pixels. The core never learns about k.
+
+### Ramps and colours
+
+- Colours come from the named ramps in `pixel::ramp` (8 steps, 15-bit,
+  luminance rising strictly, hue shifted cool when dark and warm when
+  light: `every_ramp_is_15_bit_and_rises`, `every_ramp_keeps_its_hue`).
+  `palette::is_master` accepts ramp steps, so sub-palette tests still
+  work. Need a ramp? Add it to `ramp.rs` with a role, never inline.
+- Roles: STEEL and GLASS the player; GOLD pickups and FAN shots; ROSE
+  (pellets) and VIOLET (orbs) **enemy bullets only** (steps 4 to 7 on
+  nothing else); CRIMSON darts, TOXIC sweepers, TEAL gunships, COPPER
+  layers and mines; PLATE, BRONZE and ORGAN bosses; EMBER, GILT, CHROME,
+  THORN, QUICK champion tints (a ramp swap, not new art); FIRE and SMOKE
+  explosions; SKY (steps 0 to 3) and DECK (steps 0 to 4) the backdrop;
+  NEBULA and MIST translucent clouds only.
+- Backdrop ceiling: no backdrop pixel above DECK step 4 or SKY step 3,
+  except lights, which are square, at most 2 x 2 logical px, steady and
+  never in bullet hues.
+
+### Ramp sprites
+
+- Rows of symbols, one fine pixel each, `const` under
+  `#[rustfmt::skip]`: `.` clear, `0`-`7` steps of the first ramp,
+  `a`-`h` of the second, `p`-`w` of the third, `W` 15-bit white. The
+  sprite's ramps (`Inks`) are named in the game's `palette.rs`, as
+  sub-palettes are today.
+- Every pixel is a ramp step placed by hand. No shading at run time; a
+  shader may help author art, never draw it.
+- A fine-pixel sprite is twice its hit box in symbols: a 16 x 16 hit box
+  is 32 x 32 symbols at k = 2. Size tests become "fine size = k x hit
+  box"; hit boxes never change for art.
+- The keyline is drawn by the blitter (`draw_keyed`, 1 art pixel, dark),
+  never in the art.
+- Colour budgets (clear and keyline not counted; `Art::check` caps all at
+  15): ship 12; small enemies 10; big enemies 13; boss hulls 15; boss
+  parts 12; trait sigils 6; enemy pellets and orbs 4 (keyline, rim, body,
+  white core); player shots 4; pickups 8 plus the letter; tiles 5.
+- Rotation only through `Rotations` made at start-up (16 angles is the
+  default), and only for turrets, boss parts, homing shots and debris.
+  Never rotate the ship or enemy bodies (no mixels).
+
+### Effects
+
+- `paint::add` (additive light) and `paint::mix` (translucency) at four
+  levels (`Level::Quarter` to `Full`), integer maths, results quantised
+  to 15-bit; `Art::draw_blend` for blended sprites. Opaque fills stay the
+  fast path; blend only glows, shadows, smoke, shields and nebulae.
+- Budget: about 20,000 blended fine pixels a frame at k = 1 (80,000 at
+  k = 2); `canvas.blended()` counts them for a test. Keep glow radii
+  small and colours light (a wide dim glow turns brown on a dark sky).
+- `paint::row_gradient` (one colour a fine row) for skies and panels;
+  `Dither` stays allowed for big soft areas.
+- Scanlines are a setting, off by default (`Game::scanlines`, shown
+  through `PixelCanvas::scanlines`); one line per logical row.
+
+### Bullets (rules B1 to B8 of the spec)
+
+- Enemy bullets draw last, over everything; each has a dark keyline and
+  a white core, the rim colour is identity only. Keyline or core at least
+  4.5:1 on every backdrop tone and explosion step.
+- Round and small means danger: no player shot, pickup or backdrop light
+  is round and small; colour is never the only cue (shape, core, keyline
+  and blink carry it under colour blindness).
+- Halo: additive, radius at most 2.4 x the bullet's, drawn before the
+  body. `BULLETS_READABLE` (48) stays the ceiling.
+
+### The three-colours-per-sprite test
+
+- 8-bit games, and Skyfire's `.abc` sprites until each is redrawn, keep
+  `Sprite::check` and `every_sprite_has_three_colours_and_clear`.
+- Ramp sprites are walked by a sibling test,
+  `every_sprite_keeps_its_budget`: each passes `Art::check` (symbols,
+  even rows, at most 15 colours), stays within its class budget above,
+  and uses no ROSE or VIOLET step 4 to 7 unless it is an enemy bullet.
+- Once a Skyfire sprite is redrawn as a ramp sprite, take it out of the
+  three-colour test and put it in the budget test in the same commit.
+
 ## Originality
 
 Original designs only. Never copy or trace a specific commercial game's
@@ -167,7 +276,9 @@ Then render them (PNG via ImageMagick, PPM kept for byte comparisons):
     SHOTS_SCALE=3 .claude/skills/rustgame-pixel-art/scripts/shots.sh <name> /tmp/shots
 
 Default `out_dir` is `target/shots/<name>`. Open the PNGs with the Read
-tool to look at them. Take shots before you change anything and after:
+tool to look at them. Shots are written at the canvas's fine size, so
+Skyfire's (render scale 2) are twice as wide and tall as its layout
+already; a `SHOTS_SCALE` above 1 is rarely needed for them. Take shots before you change anything and after:
 for a refactor `cmp` the PPMs (they must be identical); for a restyle
 compare by eye, screen by screen, in both layouts.
 

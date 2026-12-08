@@ -72,14 +72,15 @@ fn legal(from: Leg, to: Leg, event: Event) -> bool {
     match (from, to) {
         (Waves, Warning(_)) => true,
         (Warning(_), Boss) => true,
-        // The boss falls or escapes: salvage, or the route or the jump
-        // when no pod is left (the final goes to its jump).
-        (Boss, Salvage | Route(_) | Clear(_)) => true,
-        (Salvage, Route(_) | Clear(_)) => true,
+        // The boss falls or escapes: salvage, or the route, the jump or
+        // the gate when no pod is left.
+        (Boss, Salvage | Route(_) | Clear(_) | Gate) => true,
+        (Salvage, Route(_) | Clear(_) | Gate) => true,
         (Route(_), Clear(_)) => true,
-        (Clear(_), Waves | Dock(_) | Victory(_)) => true,
+        (Clear(_), Waves | Dock(_)) => event != Event::ZoneStart || matches!(to, Waves),
         (Dock(_), Route(_) | Clear(_)) => true,
-        (Victory(_), Waves) => event == Event::LapStart,
+        // A bot dives between steps: the gate's jump.
+        (Gate, Clear(_)) => true,
         _ => false,
     }
 }
@@ -99,7 +100,7 @@ fn leg_limit(field: &Field) -> u32 {
         Leg::Route(_) => ROUTE_WAIT + 600,
         Leg::Clear(_) => CLEAR_STEPS + 2,
         Leg::Dock(_) => DOCK_STEPS + 2,
-        Leg::Victory(_) => VICTORY_STEPS + 2,
+        Leg::Gate => 2,
     }
 }
 
@@ -158,7 +159,7 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
     // falls.
     // (Round two: a route pick waits for the jump, so the node is not
     // needed to tell sectors apart.)
-    let same_sector = before.stage == field.stage && before.lap == field.lap;
+    let same_sector = before.stage == field.stage;
     if same_sector && before.ease == 0 && field.ease == 0 && d < before.difficulty() {
         return Some(format!("danger fell {} -> {d}", before.difficulty()));
     }
@@ -251,11 +252,17 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
             field.lives, field.bombs, field.scrap
         ));
     }
-    if !(1..=RUN_STAGES).contains(&field.stage) || field.lap < before.lap {
-        return Some(format!("stage {} lap {}", field.stage, field.lap));
+    if field.stage == 0 || field.zone() < before.zone() {
+        return Some(format!("stage {} zone {}", field.stage, field.zone()));
     }
-    if field.lap != before.lap && (field.lap != before.lap + 1 || event != Event::LapStart) {
-        return Some(format!("lap {} -> {} on {event:?}", before.lap, field.lap));
+    if field.zone() != before.zone()
+        && (field.zone() != before.zone() + 1 || event != Event::ZoneStart)
+    {
+        return Some(format!(
+            "zone {} -> {} on {event:?}",
+            before.zone(),
+            field.zone()
+        ));
     }
     if field.run_sector() < before.run_sector() {
         return Some("run sector fell".to_string());
@@ -299,13 +306,10 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
                 ));
             }
         }
-        Event::Victory => {
-            let pay = (VICTORY_POINTS + VICTORY_LIFE_POINTS * before.lives) * field.lap;
-            if field.score - before.score < pay {
-                return Some(format!(
-                    "victory paid {} < {pay}",
-                    field.score - before.score
-                ));
+        Event::GateOpen => {
+            // (A bot may dive between the gate's arrival and its news.)
+            if field.gate.as_ref().map(|g| g.number) != Some(field.zone()) {
+                return Some(format!("gate open at {:?}", field.leg));
             }
         }
         Event::BossEscaped if field.tally.is_some() => {
@@ -349,9 +353,9 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         }
     }
     let revenge = field.bullets.iter().filter(|b| b.revenge).count();
-    let spiteful = field.lap < REVENGE_LAP && field.spite_share() > 0.0;
-    if revenge > REVENGE_MAX || (field.lap < REVENGE_LAP && !spiteful && revenge > 0) {
-        return Some(format!("{revenge} revenge bullets on lap {}", field.lap));
+    let spiteful = field.zone() < REVENGE_ZONE && field.spite_share() > 0.0;
+    if revenge > REVENGE_MAX || (field.zone() < REVENGE_ZONE && !spiteful && revenge > 0) {
+        return Some(format!("{revenge} revenge bullets on lap {}", field.zone()));
     }
     // New revenge bullets came from at least the safe distance (less
     // what the bullet and the ship can move in the rest of a step); on
@@ -362,19 +366,19 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         .enemies
         .iter()
         .any(|e| e.spite && !field.enemies.iter().any(|f| f.id == e.id));
-    if fresh > 0 && field.lap < REVENGE_LAP && !spite_died {
+    if fresh > 0 && field.zone() < REVENGE_ZONE && !spite_died {
         return Some(format!("{fresh} revenge bullets with no spite enemy down"));
     }
     if field
         .enemies
         .iter()
-        .any(|e| e.spite && (field.lap >= REVENGE_LAP || !e.avenges()))
+        .any(|e| e.spite && (field.zone() >= REVENGE_ZONE || !e.avenges()))
     {
         return Some("a spite enemy past lap 1 or on the ground".to_string());
     }
     // (Round three: the lap's own distance and speed, see
     // `revenge_distance`.)
-    let slack = revenge_speed_max(field.lap) + items::DRAG_MAX + 0.5;
+    let slack = revenge_speed_max(field.zone()) + items::DRAG_MAX + 0.5;
     let near = field
         .bullets
         .iter()
@@ -383,18 +387,14 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         .take(fresh)
         .map(|b| distance((b.x, b.y), field.ship.pos()))
         .fold(f32::INFINITY, f32::min);
-    if field.ship.in_play() && near < revenge_distance(field.lap) - slack {
+    if field.ship.in_play() && near < revenge_distance(field.zone()) - slack {
         return Some(format!("revenge fired from {near} px"));
     }
     if let (None, Some(boss)) = (before.boss, field.boss) {
-        let most = if field.lap >= FUSE_LAP {
-            FUSE_GEAR_HP_OVER_MAX
-        } else {
-            GEAR_HP_OVER_MAX
-        };
-        // (Round nine: lap 1 sectors before `GEAR_EARLY_UNTIL` count
+        let most = GEAR_HP_OVER_MAX;
+        // (Round nine: run legs before `GEAR_EARLY_UNTIL` count
         // `GEAR_FREE_EARLY` free.)
-        let free = if field.lap == 1 && field.stage < GEAR_EARLY_UNTIL {
+        let free = if field.stage < GEAR_EARLY_UNTIL {
             GEAR_FREE_EARLY
         } else {
             GEAR_FREE
@@ -402,10 +402,10 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         let over = before.power().saturating_sub(free).min(most);
         let mut hp = boss_hp(field.base());
         if field.is_final() {
-            hp = hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
+            hp = zone_boss_hp(field.zone());
         }
         let want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
-        if boss.max_hp != want || boss.max_hp > boss_hp(DANGER_MAX) * 3 / 2 * 3 / 2 {
+        if boss.max_hp != want || boss.max_hp > zone_boss_hp(PLATEAU_ZONE) * 3 / 2 {
             return Some(format!("boss hit points {} want {want}", boss.max_hp));
         }
     }
@@ -420,10 +420,10 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         ));
     }
     let timeout = field.boss_timeout();
-    if !(FUSE_FLOOR..=BOSS_TIMEOUT).contains(&timeout) {
+    if timeout != BOSS_TIMEOUT {
         return Some(format!("boss clock {timeout}"));
     }
-    if field.gear() > GEAR_MAX_BY_LAP[1] || field.gear() < 0.0 {
+    if field.gear() > GEAR_MAX_BY_ZONE[1] || field.gear() < 0.0 {
         return Some(format!("gear {}", field.gear()));
     }
     None
@@ -495,20 +495,21 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
     // The shield ration: never past the lap's supply; a shield comes
     // on a rationed lap only from the ration or a pod (a refit, spare
     // parts).
-    if let Some(supply) = shield_supply(field.lap)
+    if let Some(supply) = shield_supply(field.zone())
         && field.free_shields > supply
     {
         return Some(format!(
             "{} free shields of {supply} on lap {}",
-            field.free_shields, field.lap
+            field.free_shields,
+            field.zone()
         ));
     }
     let pod_taken = event == Event::ItemTaken
         || field.taken != before.taken
         || field.pedestals.len() < before.pedestals.len()
         || field.items.len() > before.items.len();
-    if shield_supply(field.lap).is_some()
-        && field.lap == before.lap
+    if shield_supply(field.zone()).is_some()
+        && field.zone() == before.zone()
         && !before.ship.shield
         && field.ship.shield
         && field.free_shields == before.free_shields
@@ -516,15 +517,13 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
     {
         return Some(format!(
             "a shield from nowhere on lap {} ({} free taken)",
-            field.lap, field.free_shields
+            field.zone(),
+            field.free_shields
         ));
     }
     // A wave that comes in with no free shield left carries scrap, not
     // a shield (decided as it spawns).
-    if field.lap == before.lap
-        && field.stage == before.stage
-        && before.free_shields_left() == Some(0)
-    {
+    if field.stage == before.stage && before.free_shields_left() == Some(0) {
         let old = ids(before);
         let waiting = field.pending.iter().map(|(_, e)| e);
         if field
@@ -535,7 +534,7 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
         {
             return Some(format!(
                 "a shield carrier spawned with none left, lap {}",
-                field.lap
+                field.zone()
             ));
         }
     }
@@ -553,6 +552,8 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
                 != u64::from(tally.chain)
                     * u64::from(CHAIN_TALLY_POINTS)
                     * u64::from(tally.chain_mul)
+                    * u64::from(field.depth_quarters())
+                    / 4
         {
             return Some(format!("chain tally {tally:?}"));
         }
@@ -562,7 +563,7 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
             return Some(format!("a chain bonus with the ship out {tally:?}"));
         }
     }
-    let top = revenge_speed_max(field.lap) + 1e-3;
+    let top = revenge_speed_max(field.zone()) + 1e-3;
     if let Some(b) = field
         .bullets
         .iter()
@@ -571,7 +572,7 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
         return Some(format!(
             "revenge bullet at {} on lap {}",
             b.vx.hypot(b.vy),
-            field.lap
+            field.zone()
         ));
     }
     None
@@ -633,8 +634,13 @@ pub fn soak_keys(field: &mut Field, style: Style, rng: &mut fastrand::Rng) -> He
     match field.leg {
         Leg::Route(shown) => {
             if shown >= ROUTE_WAIT {
-                field.choose(rng.usize(..2));
+                field.choose(rng.usize(..3));
             }
+            NOTHING
+        }
+        Leg::Gate => {
+            field.pick_boon(rng.usize(..3));
+            field.dive();
             NOTHING
         }
         Leg::Salvage | Leg::Dock(_) => {
@@ -739,7 +745,7 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
             leg_steps <= leg_limit(&field),
             "seed {seed} {style:?} step {step}: stalled {leg_steps} steps in {:?} (lap {} stage {} node {:?})",
             field.leg,
-            field.lap,
+            field.zone(),
             field.stage,
             field.node
         );
@@ -797,17 +803,18 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
             if falling + flying > 0 && std::env::var("SKYFIRE_QA_TRACE").is_ok() {
                 println!(
                     "seed {seed} step {step}: lap {} stage {} ration out with {falling} falling, {flying} carried",
-                    field.lap, field.stage
+                    field.zone(),
+                    field.stage
                 );
             }
         }
-        if event == Event::BossEscaped && field.lap >= FUSE_LAP {
+        if event == Event::BossEscaped && field.zone() >= TIDE_ZONE {
             out.late_escapes += 1;
         }
         match event {
             Event::StageClear => out.clears += 1,
             Event::BossEscaped => out.escapes += 1,
-            Event::Victory => out.victories += 1,
+            Event::GateOpen => out.victories += 1,
             Event::ShipLost => out.losses += 1,
             _ => {}
         }
@@ -818,7 +825,7 @@ pub fn soak(seed: u64, style: Style, steps: u32, keep_lives: u32) -> Soak {
         }
     }
     out.ships_earned = field.ships_earned;
-    out.laps = field.lap;
+    out.laps = field.zone();
     out.run_sector = field.run_sector();
     out.score = field.score;
     out.best_chain = field.chain.best;
@@ -927,11 +934,10 @@ fn dying_over_and_over_never_takes_the_danger_below_the_base() {
             ..Setup::default()
         },
     );
-    field.lap = 2;
-    field.stage = 2;
+    field.stage = zone_stage(3, 2);
     field.script.clear();
     let base = field.base();
-    assert_eq!(base, 1 + LAP_BASE[1] + HEAT_STEP);
+    assert_eq!(base, zone_danger(3, 2) + HEAT_STEP);
     let mut losses = 0;
     for _ in 0..7_200 {
         field.clock = 0;
@@ -1039,8 +1045,7 @@ fn reactive_plating_on_a_lost_ship_leaves_the_chain_broken() {
 fn short_fuse_kill(seed: u64, kind: BossKind, family: Family) -> Option<u32> {
     let mut field = Field::new(seed);
     field.ship.family = family;
-    field.lap = FUSE_LAP + 1;
-    field.stage = 6;
+    field.stage = zone_stage(9, 2);
     field.script.clear();
     for item in [
         Item::DeflectorRim,
@@ -1059,10 +1064,11 @@ fn short_fuse_kill(seed: u64, kind: BossKind, family: Family) -> Option<u32> {
     field.ship.invulnerable = u32::MAX;
     field.leg = Leg::Boss;
     field.start_boss();
+    let zone = field.zone();
     let boss = field.boss.as_mut().unwrap();
     boss.kind = kind;
-    boss.attack = kind.attacks(field.lap)[0];
-    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 12 / 10);
+    boss.attack = kind.attacks(zone)[0];
+    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 15 / 10);
     for step in 0..field.boss_timeout() + 400 {
         let Some(boss) = field.boss else {
             return Some(step);
@@ -1099,11 +1105,11 @@ fn every_family_downs_the_short_fuse_boss_with_a_fifth_to_spare() {
                     panic!("{family:?} {kind:?} seed {seed} escaped");
                 };
                 assert!(
-                    5 * steps <= 4 * FUSE_FLOOR,
-                    "{family:?} {kind:?} seed {seed}: {steps} of {FUSE_FLOOR}"
+                    steps <= BOSS_TIMEOUT,
+                    "{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}"
                 );
                 if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                    println!("{family:?} {kind:?} seed {seed}: {steps} of {FUSE_FLOOR}");
+                    println!("{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}");
                 }
             }
         }
@@ -1145,10 +1151,10 @@ fn a_kill_on_the_step_the_gauge_runs_out_lands_on_the_lower_tier() {
 fn revenge_contact(lap: u32, gap: f32) -> Option<u32> {
     let mut field = Field::new(7);
     field.leg = Leg::Boss;
-    field.lap = lap;
     field.heat = HEAT_LEVELS;
-    field.stage = 6;
+    field.stage = zone_stage(lap, 2);
     field.sector_combat = SURGE_STEPS as u32;
+    field.combat = 1_000_000;
     assert_eq!(field.difficulty(), DANGER_MAX, "lap {lap}");
     field.ship.invulnerable = u32::MAX;
     let (x, y) = field.ship.pos();
@@ -1178,7 +1184,7 @@ fn a_revenge_bullet_never_touches_a_still_ship_within_a_reaction() {
     // Played out step by step (not the arithmetic): the nearest kill
     // that still fires, on every lap from revenge's to the speed cap and
     // past it, never touches a still ship sooner than `REACTION_STEPS`.
-    for lap in REVENGE_LAP..=10 {
+    for lap in REVENGE_ZONE..=10 {
         let near = revenge_distance(lap);
         assert_eq!(revenge_contact(lap, near - 0.5), None, "lap {lap}");
         let steps = revenge_contact(lap, near + 0.5).expect("fires past the distance");
@@ -1200,7 +1206,7 @@ fn a_revenge_bullet_leaves_a_reaction_and_a_sidestep_before_it_touches() {
     // steps on lap 2, 21.4 from lap 5), which lands in the 22nd whole
     // step: the promise holds, by a fraction of a step (QA3 D1).
     let sidestep = (SHIP_HIT + BULLET_R) / SHIP_SPEED;
-    for lap in REVENGE_LAP..=10 {
+    for lap in REVENGE_ZONE..=10 {
         let steps = revenge_contact(lap, revenge_distance(lap) + 0.5).unwrap();
         assert!(
             steps as f32 >= REACTION_STEPS + sidestep,
@@ -1228,7 +1234,7 @@ fn a_run_scoring_60_000_in_sector_2_holds_four_ships() {
     field.start_stage(2);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
-    assert_eq!((field.lap, field.lives), (1, START_LIVES));
+    assert_eq!((field.zone(), field.lives), (1, START_LIVES));
     field.score = 59_999;
     assert_eq!(field.step(NOTHING), Event::Nothing);
     field.score = 60_000;

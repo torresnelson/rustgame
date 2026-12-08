@@ -197,6 +197,8 @@ pub enum Target {
 pub enum Control {
     Sound,
     Music,
+    /// Scanlines over the screen, on or off (round fifteen).
+    Scanlines,
     Full,
     /// The seed entry: a run from a typed code (round fourteen).
     Seed,
@@ -661,7 +663,7 @@ impl Game {
 
     /// The SETUP rows: SOUND, MUSIC, and FULL SCREEN where offered.
     pub fn setup_rows(&self) -> Vec<Control> {
-        let mut rows = vec![Control::Sound, Control::Music];
+        let mut rows = vec![Control::Sound, Control::Music, Control::Scanlines];
         if self.fullscreen {
             rows.push(Control::Full);
         }
@@ -682,16 +684,19 @@ impl Game {
         }
     }
 
-    /// The rect of SETUP row `i`.
-    pub fn setup_row_rect(layout: &Layout, i: usize) -> Rect {
+    /// The rect of SETUP row `i` of `rows`. Upright, five rows (FULL
+    /// SCREEN offered) are 36 tall, 8 apart (55 CSS px, 12 between), so
+    /// the keys still fit under them; four keep 44 and 8.
+    pub fn setup_row_rect(layout: &Layout, i: usize, rows: usize) -> Rect {
         let content = layout.hangar.panel.content;
         let i = i as i32;
         if layout.hangar.portrait {
-            Rect::new(content.x, content.y + i * 52, content.w, 44)
+            let (h, pitch) = if rows > 4 { (36, 44) } else { (44, 52) };
+            Rect::new(content.x, content.y + i * pitch, content.w, h)
         } else {
-            // Two columns, so the keys still fit under four rows.
+            // Two columns of three, so the keys still fit under them.
             let w = content.w / 2 - 4;
-            let (col, row) = (i / 2, i % 2);
+            let (col, row) = (i / 3, i % 3);
             Rect::new(content.x + col * (w + 8), content.y + row * 52, w, 44)
         }
     }
@@ -710,7 +715,7 @@ impl Game {
                     Target::Back => panel.back,
                     Target::Action => panel.action,
                     Target::Row(i) if open.station == Station::Log => Self::log_row_rect(layout, i),
-                    Target::Row(i) => Self::setup_row_rect(layout, i),
+                    Target::Row(i) => Self::setup_row_rect(layout, i, self.setup_rows().len()),
                 };
                 (target, rect)
             })
@@ -817,6 +822,7 @@ impl Game {
             (Target::Row(i), Station::Setup) => match self.setup_rows().get(i) {
                 Some(Control::Sound) => self.toggle_sound(),
                 Some(Control::Music) => self.step_music(),
+                Some(Control::Scanlines) => self.toggle_scanlines(),
                 Some(Control::Full) => self.full_asked = true,
                 Some(Control::Seed) => {
                     let last = self.typed_code.map(|code| code.text());

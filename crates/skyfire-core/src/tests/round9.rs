@@ -47,8 +47,7 @@ fn only_a_hound_dart_carries_a_seek() {
 fn geared(pace: Pace, lap: u32, stage: u32, items: &[Item]) -> (f32, u32) {
     let mut field = Field::new(4);
     field.set_pace(pace);
-    field.lap = lap;
-    field.stage = stage;
+    field.stage = RUN_STAGES * (lap - 1) + stage;
     field.ship.level = MAX_LEVEL;
     for &item in items {
         field.take_item(item);

@@ -25,6 +25,22 @@ fn run(field: &mut Field, held: Held, steps: u32) -> Vec<Event> {
     (0..steps).map(|_| field.step(held)).collect()
 }
 
+/// Start the next zone's leg A (a new map, its pools and shields).
+fn next_zone(field: &mut Field) {
+    field.start_stage(zone_stage(field.zone() + 1, 1));
+}
+
+/// The field at the gate of zone `zone` (its leg D just left).
+fn at_gate(pace: Pace, zone: u32) -> Field {
+    let mut field = Field::new(5);
+    field.set_pace(pace);
+    field.start_stage(zone_stage(zone, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    field.leave_stage();
+    field
+}
+
 /// An enemy of `kind` standing still at `(x, y)`.
 fn parked(kind: Kind, x: f32, y: f32) -> Enemy {
     Enemy::new(kind, (x, y), Path::Line { vx: 0.0, vy: 0.0 })
@@ -586,7 +602,7 @@ fn the_waves_come_in_their_shapes() {
 
 #[test]
 fn later_stages_are_harder_up_to_fixed_caps() {
-    for d in 1..=MAX_DIFFICULTY + 3 {
+    for d in 1..=DANGER_MAX + 3 {
         assert!(bullet_speed(d) >= bullet_speed(d - 1));
         assert!(fire_gap(d) <= fire_gap(d - 1));
         assert!(enemy_speed(d) >= enemy_speed(d - 1));
@@ -599,11 +615,11 @@ fn later_stages_are_harder_up_to_fixed_caps() {
     assert!(bullet_speed(1) > bullet_speed(0));
     assert!(fire_gap(1) < fire_gap(0));
     assert_eq!(difficulty(1), 0);
-    assert_eq!(difficulty(100), MAX_DIFFICULTY);
+    assert_eq!(difficulty(100), DANGER_MAX);
     // The caps are reached, and hold for ever.
     let far = 1000;
     assert_eq!(bullet_speed(far), BULLET_SPEED_MAX);
-    assert_eq!(bullet_speed(MAX_DIFFICULTY), BULLET_SPEED_MAX);
+    assert_eq!(bullet_speed(DANGER_MAX), BULLET_SPEED_MAX);
     assert_eq!(fire_gap(far), FIRE_GAP_FLOOR);
     assert_eq!(enemy_speed(far), ENEMY_SPEED_MAX);
     assert_eq!(extra_enemies(far), EXTRA_MAX);
@@ -785,8 +801,8 @@ fn the_same_seed_makes_the_same_script() {
     }
     // A stage's script does not depend on the stages before it.
     let mut field = Field::new(5);
-    field.start_stage(4);
-    assert_eq!(unlettered(&field.script), script(5, 4));
+    field.start_stage(3);
+    assert_eq!(unlettered(&field.script), script(5, 3));
     assert_eq!(unlettered(&Field::new(5).script), script(5, 1));
 }
 
@@ -918,8 +934,9 @@ fn lap_one_scripts_are_unchanged_on_200_seeds() {
 }
 
 /// [`lap_one_scripts_hash`] before round two's lap blocks (round eight:
-/// re-recorded for the `Pickup::Gun` name, gun letters left out).
-const LAP_ONE_SCRIPTS: u64 = 11_743_589_469_944_697_895;
+/// re-recorded for the `Pickup::Gun` name, gun letters left out; round
+/// fifteen for the zones' bases and leg D's short waves).
+const LAP_ONE_SCRIPTS: u64 = 15_819_638_741_440_613_448;
 
 /// The hash of fights played by keys alone (no drag, no salvage), each
 /// set up by `setup` first: seeds 1 to 12, a random way held 15 steps,
@@ -972,7 +989,8 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 /// the gear's grace in lap 1 sectors 1 and 2; round fourteen for the
 /// per-sector loot streams: another cargo item, once taken, changes the
 /// gun).
-const FULL_PACE_FIGHTS: u64 = 7_829_289_307_711_341_476;
+/// Round fifteen: zones of four legs change every base past leg 2.
+const FULL_PACE_FIGHTS: u64 = 4_619_195_045_483_005_940;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -1064,20 +1082,16 @@ fn rookie_ships_come_shielded_only_in_sector_1() {
     }
     assert!(field.ship.shield, "sector 1: the next ship too");
     // Every new ship in lap 1 before `LAUNCH_SHIELD_UNTIL`, then none.
-    for (lap, stage, shielded) in [
-        (1, 1, true),
-        (1, 2, false),
-        (1, LAUNCH_SHIELD_UNTIL, false),
-        (1, ROOKIE_GRADUATE, false),
-        (1, RUN_STAGES, false),
-        (2, 1, false),
+    for (stage, shielded) in [
+        (1, true),
+        (2, false),
+        (LAUNCH_SHIELD_UNTIL, false),
+        (ROOKIE_GRADUATE, false),
+        (RUN_STAGES, false),
+        (RUN_STAGES + 1, false),
     ] {
-        (field.lap, field.stage) = (lap, stage);
-        assert_eq!(
-            next_ship_shielded(&mut field),
-            shielded,
-            "lap {lap} sector {stage}"
-        );
+        field.stage = stage;
+        assert_eq!(next_ship_shielded(&mut field), shielded, "run leg {stage}");
     }
     // A run without the launch shield: never.
     let mut field = Field::new(3);
@@ -1167,43 +1181,37 @@ fn cadet_bosses_have_half_their_hit_points() {
 
 /// A field at `pace` whose lap 1 final has just fallen: the step after
 /// reports the victory.
-fn final_fallen(pace: Pace) -> Field {
-    let mut field = Field::new(5);
-    field.set_pace(pace);
-    field.start_stage(RUN_STAGES);
-    field.enemies.clear();
-    field.pending.clear();
-    field.leg = Leg::Clear(1);
-    field
-}
-
 #[test]
-fn a_cadet_run_ends_at_its_first_victory() {
-    let mut field = final_fallen(Pace::Cadet);
-    assert_eq!(field.step(NOTHING), Event::Victory);
-    assert!(!field.cadet_clear(), "not before the victory's pause");
-    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
-    assert!(
-        pause[..VICTORY_STEPS as usize - 1]
-            .iter()
-            .all(|e| *e == Event::Nothing)
-    );
-    assert_eq!(pause.last(), Some(&Event::GameOver));
-    assert!(field.cadet_clear());
+fn a_cadet_run_banks_itself_at_first_light() {
+    let mut field = at_gate(Pace::Cadet, FIRST_LIGHT);
+    assert_eq!(field.leg, Leg::Gate);
+    assert!(!field.pick_boon(0) && !field.dive(), "no choice");
+    assert_eq!(field.step(NOTHING), Event::GateOpen, "the news first");
+    assert!(field.cadet_clear(), "then banked");
+    assert_eq!(field.banked, Some(bank_bonus(FIRST_LIGHT, field.lives)));
+    assert_eq!(field.step(NOTHING), Event::GameOver);
     assert!(field.lives > 0);
-    assert_eq!((field.lap, field.stage), (1, RUN_STAGES), "no lap 2");
+    assert_eq!(field.zone(), FIRST_LIGHT, "no zone 3");
     // Over once: the field stays as it is.
     let after = run(&mut field, NOTHING, 100);
     assert!(after.iter().all(|e| *e == Event::Nothing), "{after:?}");
-    assert!(field.cadet_clear());
-    assert_eq!(field.lap, 1);
-    // At full pace the run goes on to lap 2.
-    let mut field = final_fallen(Pace::Full);
-    assert_eq!(field.step(NOTHING), Event::Victory);
-    let pause = run(&mut field, NOTHING, VICTORY_STEPS);
-    assert_eq!(pause.last(), Some(&Event::LapStart));
+    assert!(!field.dive(), "no dive once banked");
+    // CADET's first gate does not bank.
+    let mut field = at_gate(Pace::Cadet, 1);
+    assert_eq!(field.step(NOTHING), Event::GateOpen);
     assert!(!field.cadet_clear());
-    assert_eq!(field.lap, 2);
+    // At full pace the gate waits for the pilot, then dives to zone 3.
+    let mut field = at_gate(Pace::Full, FIRST_LIGHT);
+    assert_eq!(field.step(NOTHING), Event::GateOpen);
+    let wait = run(&mut field, NOTHING, 600);
+    assert!(wait.iter().all(|e| *e == Event::Nothing), "the gate waits");
+    assert!(!field.dive(), "a boon first");
+    assert!(field.pick_boon(0));
+    assert!(field.dive());
+    let jump = run(&mut field, NOTHING, CLEAR_STEPS);
+    assert_eq!(jump.last(), Some(&Event::ZoneStart));
+    assert!(!field.cadet_clear());
+    assert_eq!((field.zone(), field.zone_leg()), (3, 1));
 }
 
 #[test]
@@ -1351,7 +1359,8 @@ fn script_at(seed: u64, stage: u32, pace: Pace) -> Vec<stages::Cue> {
 
 #[test]
 fn cadet_flies_half_the_waves() {
-    for stage in 1..=RUN_STAGES {
+    // Leg D's waves are cut short before the zone boss: not counted.
+    for stage in (1..=RUN_STAGES).filter(|&s| leg_of(s) != ZONE_LEGS) {
         let (mut full, mut cadet) = (0, 0);
         for seed in 1..=50 {
             let (f, c) = (
@@ -1395,7 +1404,7 @@ fn set_pace_plans_the_stage_for_the_pace() {
 fn every_block_comes_in_at_its_difficulty() {
     for (stage, blocks) in [(1, 11), (2, 13), (3, 16)] {
         let names: std::collections::HashSet<&str> = (1..=30)
-            .flat_map(|seed| stages::plan(stage, &mut plan_rng(seed, stage)))
+            .flat_map(|seed| stages::plan_at(stage - 1, &mut plan_rng(seed, stage)))
             .map(|p| p.block.name)
             .collect();
         assert_eq!(names.len(), blocks, "stage {stage}: {names:?}");
@@ -1486,29 +1495,45 @@ fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
 }
 
 #[test]
-fn stages_follow_the_route_harder_each_time_to_the_final() {
+fn legs_follow_the_map_harder_each_zone_to_the_boss() {
     let mut field = Field::new(5);
-    for stage in 1..RUN_STAGES {
+    for stage in 1..=RUN_STAGES {
         assert_eq!(field.stage, stage);
         let harder = u32::from(matches!(field.node, Node::Hard | Node::Nest));
-        let want = (stage - 1 + harder).min(MAX_DIFFICULTY);
+        let want = (difficulty(stage) + harder).min(DANGER_MAX);
         assert_eq!(field.difficulty(), want, "stage {stage} {:?}", field.node);
+        assert_eq!(
+            field.node,
+            field.map.node(field.zone_leg(), field.lane).unwrap()
+        );
         // As if its boss fell and a pod was taken, or its dock closed.
         field.leave_stage();
-        if stage + 1 < RUN_STAGES {
-            let pair = field.route.choices(stage + 1).unwrap();
-            assert_eq!(pick(&mut field, 0), Event::StageStart);
-            assert_eq!(field.node, pair[0]);
-        } else {
-            assert_eq!(
-                field.leg,
-                Leg::Clear(CLEAR_STEPS),
-                "no pick before the final"
-            );
-            assert_eq!(
-                run(&mut field, NOTHING, CLEAR_STEPS).last(),
-                Some(&Event::StageStart)
-            );
+        match field.zone_leg() {
+            1 | 2 => {
+                let next = field.choices()[0];
+                assert_eq!(pick(&mut field, 0), Event::StageStart);
+                assert_eq!((field.lane, field.node), next);
+            }
+            3 => {
+                assert_eq!(
+                    field.leg,
+                    Leg::Clear(CLEAR_STEPS),
+                    "no pick before the boss"
+                );
+                assert_eq!(
+                    run(&mut field, NOTHING, CLEAR_STEPS).last(),
+                    Some(&Event::StageStart)
+                );
+                assert_eq!((field.node, field.lane), (Node::Boss, MIDDLE));
+            }
+            _ => {
+                assert_eq!(field.leg, Leg::Gate);
+                assert!(field.pick_boon(0) && field.dive());
+                assert_eq!(
+                    run(&mut field, NOTHING, CLEAR_STEPS).last(),
+                    Some(&Event::ZoneStart)
+                );
+            }
         }
         let leg = if field.node.fights() {
             Leg::Waves
@@ -1517,9 +1542,11 @@ fn stages_follow_the_route_harder_each_time_to_the_final() {
         };
         assert_eq!((field.leg, field.clock, field.next_cue), (leg, 0, 0));
     }
-    assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
-    assert_eq!(field.difficulty(), MAX_DIFFICULTY);
-    // A later stage brings more enemies in each wave.
+    assert_eq!((field.zone(), field.zone_leg()), (3, 1));
+    // The plateau: zone 6 and on start at the top.
+    assert_eq!(difficulty(zone_stage(PLATEAU_ZONE, 1)), DANGER_MAX);
+    assert_eq!(difficulty(zone_stage(PLATEAU_ZONE - 1, 3)), DANGER_MAX - 1);
+    // A later leg brings more enemies in each wave.
     let count = |stage: u32| {
         let mut field = empty();
         field.stage = stage;
@@ -1528,8 +1555,11 @@ fn stages_follow_the_route_harder_each_time_to_the_final() {
         field.enemies.len() as u32
     };
     assert_eq!(count(1), 4);
-    assert_eq!(count(4), 5);
-    assert_eq!(count(50), 4 + extra_enemies(MAX_DIFFICULTY));
+    assert_eq!(count(zone_stage(2, 1)), 5);
+    assert_eq!(
+        count(zone_stage(PLATEAU_ZONE, 1)),
+        4 + extra_enemies(DANGER_MAX)
+    );
 }
 
 /// The rows of a plan with no hull (masts, pipes and arms may reach in).
@@ -1884,8 +1914,9 @@ fn every_wave_and_boss_attack_can_be_dodged_on_the_first_stages() {
 #[test]
 fn every_wave_and_boss_attack_can_be_dodged_at_the_hardest() {
     for seed in [1, 2] {
-        for stage in 7..=9 {
-            assert_eq!(difficulty(stage), MAX_DIFFICULTY);
+        // The old cap (base 6): zone 3's leg D and zone 4's leg A.
+        for stage in [zone_stage(3, 4), zone_stage(4, 1)] {
+            assert_eq!(difficulty(stage), 6);
             let (waves, boss, most) = dodge_stage(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
             assert!(
@@ -1902,11 +1933,11 @@ fn every_wave_and_boss_attack_can_be_dodged_at_the_hardest() {
 #[ignore]
 fn every_seed_can_be_dodged() {
     for seed in 1..=20 {
-        for stage in (1..=3).chain(7..=9) {
+        for stage in (1..=3).chain([zone_stage(3, 4), zone_stage(4, 1)]) {
             let (waves, boss, _) = dodge_stage(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
         }
-        for stage in 5..=7 {
+        for stage in 1..=3 {
             let (waves, boss, most) = dodge_at_max(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage} at max");
             assert!(
@@ -1916,8 +1947,8 @@ fn every_seed_can_be_dodged() {
         }
         // Laps 3 to 8, firing, every twist of each on (lap 3's dodge
         // above, without firing, meets lap 2's bosses and blocks).
-        for lap in TIDE_LAP..=8 {
-            for stage in [3, 6] {
+        for lap in PLATEAU_ZONE..=11 {
+            for stage in [2, 3] {
                 let (hits, most) = dodge_twists(seed, lap, stage);
                 assert_eq!(hits, 0, "seed {seed} stage {stage} lap {lap}");
                 assert!(
@@ -1933,8 +1964,8 @@ fn every_seed_can_be_dodged() {
     }
 }
 
-/// [`dodge_stage`] on a lap high enough that `stage`'s base is
-/// `DANGER_MAX`, the in-sector ramp full.
+/// [`dodge_stage`] at leg `stage` (1 to 3) of the plateau's first zone,
+/// whose base is `DANGER_MAX`, the in-leg ramp full.
 fn dodge_at_max(seed: u64, stage: u32) -> (u32, u32, usize) {
     dodge_at_max_paced(seed, stage, Pace::Full)
 }
@@ -1943,8 +1974,7 @@ fn dodge_at_max(seed: u64, stage: u32) -> (u32, u32, usize) {
 fn dodge_at_max_paced(seed: u64, stage: u32, pace: Pace) -> (u32, u32, usize) {
     let mut field = Field::new(seed);
     field.set_pace(pace);
-    field.lap = 3;
-    field.start_stage(stage);
+    field.start_stage(zone_stage(PLATEAU_ZONE, stage));
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
     let (mut waves, mut boss, mut most) = (0, 0, 0);
@@ -1965,7 +1995,7 @@ fn dodge_at_max_paced(seed: u64, stage: u32, pace: Pace) -> (u32, u32, usize) {
 #[test]
 fn every_wave_and_boss_attack_can_be_dodged_at_danger_max() {
     for seed in [1, 2] {
-        for stage in 5..=7 {
+        for stage in 1..=3 {
             let (waves, boss, most) = dodge_at_max(seed, stage);
             assert_eq!((waves, boss), (0, 0), "seed {seed} stage {stage}");
             assert!(
@@ -1978,7 +2008,7 @@ fn every_wave_and_boss_attack_can_be_dodged_at_danger_max() {
 
 #[test]
 fn every_wave_and_boss_attack_can_be_dodged_at_danger_max_in_cadet() {
-    for stage in 5..=7 {
+    for stage in 1..=3 {
         let (waves, boss, most) = dodge_at_max_paced(1, stage, Pace::Cadet);
         assert_eq!((waves, boss), (0, 0), "stage {stage}");
         assert!(most <= BULLETS_READABLE, "stage {stage}: {most} at once");
@@ -1991,7 +2021,6 @@ fn a_fully_geared_ship_can_dodge_everything_at_danger_max() {
     // again its hit points.
     for seed in [1, 2] {
         let mut field = Field::new(seed);
-        field.lap = 3;
         field.ship.level = MAX_LEVEL;
         for item in [
             Item::FusionCell,
@@ -2005,7 +2034,7 @@ fn a_fully_geared_ship_can_dodge_everything_at_danger_max() {
         }
         field.take_item(Item::Lance);
         assert_eq!(field.power(), 8);
-        field.start_stage(6);
+        field.start_stage(zone_stage(PLATEAU_ZONE, 2));
         assert_eq!(field.base(), DANGER_MAX);
         field.sector_combat = SURGE_STEPS as u32;
         let (mut hits, mut most) = (0, 0);
@@ -3090,42 +3119,27 @@ fn shield_drop_taken(field: &mut Field) -> bool {
 }
 
 #[test]
-fn shield_supply_is_unrationed_on_laps_one_and_two_then_falls_to_a_floor() {
-    assert_eq!(SHIELD_LAP, 3);
-    assert_eq!(shield_supply(1), None);
-    assert_eq!(shield_supply(SHIELD_LAP - 1), None);
-    assert_eq!(shield_supply(SHIELD_LAP), Some(SHIELD_SUPPLY));
-    let mut before = SHIELD_SUPPLY;
-    for lap in SHIELD_LAP + 1..=20 {
-        let supply = shield_supply(lap).expect("rationed from lap 3");
-        let want = SHIELD_SUPPLY
-            .saturating_sub(SHIELD_SUPPLY_STEP * (lap - SHIELD_LAP))
-            .max(SHIELD_SUPPLY_MIN);
-        assert_eq!(supply, want, "lap {lap}");
-        assert!(supply <= before && supply >= SHIELD_SUPPLY_MIN);
-        before = supply;
+fn shield_supply_is_unrationed_before_zone_seven_then_falls_to_a_floor() {
+    assert_eq!(SHIELD_ZONE, 7);
+    for zone in 1..SHIELD_ZONE {
+        assert_eq!(shield_supply(zone), None, "zone {zone}");
     }
-    assert!(
-        shield_supply(u32::MAX).is_some_and(|s| s >= 1),
-        "a late lap still has a shield"
-    );
-    assert_eq!(
-        shield_supply(20),
-        Some(SHIELD_SUPPLY_MIN),
-        "the floor holds"
-    );
-    assert!(shield_supply(SHIELD_LAP + 1) < shield_supply(SHIELD_LAP));
+    let want = [(7, 2), (8, 2), (9, 1), (10, 1), (20, 1), (u32::MAX, 1)];
+    for (zone, supply) in want {
+        assert_eq!(shield_supply(zone), Some(supply), "zone {zone}");
+    }
+    assert_eq!(SHIELD_SUPPLY_MIN, 1);
 }
 
 #[test]
-fn laps_one_and_two_give_every_free_shield() {
-    for lap in [1, 2] {
+fn the_zones_before_the_ration_give_every_free_shield() {
+    for lap in [1, SHIELD_ZONE - 1] {
         let mut field = Field::new(2);
-        field.lap = lap;
+        field.start_stage(zone_stage(lap, 1));
         field.take_item(Item::DeflectorRim);
-        for stage in 2..RUN_STAGES {
+        for stage in 2..ZONE_LEGS {
             next_stage_bare(&mut field);
-            assert_eq!(field.stage, stage);
+            assert_eq!(field.zone_leg(), stage);
             assert!(field.ship.shield, "lap {lap} stage {stage}: the rim's");
         }
         for _ in 0..20 {
@@ -3141,7 +3155,7 @@ fn laps_one_and_two_give_every_free_shield() {
 #[test]
 fn from_lap_three_free_shields_run_out() {
     let mut field = Field::new(2);
-    field.lap = SHIELD_LAP;
+    field.set_zone(SHIELD_ZONE);
     field.take_item(Item::DeflectorRim);
     let supply = SHIELD_SUPPLY;
     for given in 0..supply {
@@ -3163,7 +3177,7 @@ fn from_lap_three_free_shields_run_out() {
     assert_eq!(field.free_shields_left(), Some(0));
     // A drop taken with a shield held uses none of the supply.
     let mut field = Field::new(2);
-    field.lap = SHIELD_LAP;
+    field.set_zone(SHIELD_ZONE);
     field.leg = Leg::Boss;
     field.ship.shield = true;
     field.drops.push(Drop {
@@ -3178,17 +3192,17 @@ fn from_lap_three_free_shields_run_out() {
 #[test]
 fn each_late_lap_brings_its_own_smaller_supply_down_to_the_floor() {
     let mut field = Field::new(2);
-    field.lap = SHIELD_LAP;
-    for lap in SHIELD_LAP..SHIELD_LAP + 6 {
-        assert_eq!(field.lap, lap);
+    field.set_zone(SHIELD_ZONE);
+    for lap in SHIELD_ZONE..SHIELD_ZONE + 6 {
+        assert_eq!(field.zone(), lap);
         let supply = shield_supply(lap).unwrap();
         assert!(supply >= SHIELD_SUPPLY_MIN);
         let mut given = 0;
-        for _ in 0..RUN_STAGES {
+        for _ in 0..ZONE_LEGS {
             given += u32::from(shield_drop_taken(&mut field));
         }
         assert_eq!(given, supply, "lap {lap}");
-        field.next_lap(0);
+        next_zone(&mut field);
     }
 }
 
@@ -3336,7 +3350,7 @@ fn elites_are_seeded_capped_and_always_drop() {
     for elite in [Elite::Armoured, Elite::Shielded, Elite::Gunner] {
         assert!(found.contains(&elite), "no {elite:?}");
     }
-    assert!(stages::elite_chance(MAX_DIFFICULTY + 10) <= stages::ELITE_MAX);
+    assert!(stages::elite_chance(DANGER_MAX + 10) <= stages::ELITE_MAX);
     // The wave's last enemy, the one with the drop, is the elite.
     let mut field = empty();
     let wave = Wave::Column { x: 100.0, count: 3 };
@@ -3540,13 +3554,15 @@ fn lap_one_bosses_keep_two_attacks() {
 #[test]
 fn a_boss_counts_down_to_its_next_attack() {
     let mut field = boss_at_height(BossKind::Lancer, 2);
-    field.lap = 2;
-    let mut boss = Boss::on_lap(5, BossKind::Lancer, 2);
+    let mut boss = Boss::in_zone(5, BossKind::Lancer, SECOND_FORM_ZONE);
     boss.y = BOSS_Y;
     boss.hp = u32::MAX;
     field.boss = Some(boss);
     let [first, second, third] = [Attack::Sweep, Attack::Stream, Attack::Fan];
-    assert_eq!(BossKind::Lancer.attacks(2), [first, second, third]);
+    assert_eq!(
+        BossKind::Lancer.attacks(SECOND_FORM_ZONE),
+        [first, second, third]
+    );
     assert_eq!(field.boss.unwrap().steps_to(first), Some(0));
     assert_eq!(field.boss.unwrap().steps_to(third), None);
     // Through the second attack, the third's count falls to its lead,
@@ -3573,16 +3589,15 @@ fn a_boss_counts_down_to_its_next_attack() {
 #[test]
 fn lap_two_bosses_cycle_three_attacks_in_order() {
     for kind in BossKind::ALL {
-        let attacks = kind.attacks(2);
+        let attacks = kind.attacks(SECOND_FORM_ZONE);
         assert_eq!(attacks.len(), 3);
         assert_eq!(attacks[..2], *kind.attacks(1), "the first two stay");
         assert!(!kind.attacks(1).contains(&attacks[2]), "a new third");
-        let label = kind.label(2);
+        let label = kind.label(SECOND_FORM_ZONE);
         assert!(label.ends_with(" II") && label.len() <= 10, "{label}");
         let mut field = boss_at_height(kind, 1);
         field.ship.invulnerable = u32::MAX;
-        field.lap = 2;
-        let mut boss = Boss::on_lap(field.difficulty(), kind, 2);
+        let mut boss = Boss::in_zone(field.difficulty(), kind, SECOND_FORM_ZONE);
         boss.y = BOSS_Y;
         boss.hp = u32::MAX;
         field.boss = Some(boss);
@@ -3592,16 +3607,16 @@ fn lap_two_bosses_cycle_three_attacks_in_order() {
         assert_eq!(seen, want, "{kind:?}");
         assert_eq!(fired, attacks, "{kind:?}");
     }
-    // A field on lap 2 brings its bosses, the final too, in that form.
+    // A field in zone 3 brings its bosses, the zone boss too, in that
+    // form.
     let mut field = Field::new(5);
-    field.lap = 2;
-    field.start_stage(3);
+    field.start_stage(zone_stage(SECOND_FORM_ZONE, 2));
     field.start_boss();
-    assert_eq!(field.boss.unwrap().lap, 2);
-    field.start_stage(RUN_STAGES);
+    assert_eq!(field.boss.unwrap().zone, SECOND_FORM_ZONE);
+    field.start_stage(zone_stage(SECOND_FORM_ZONE, ZONE_LEGS));
     field.start_boss();
-    assert_eq!(field.boss.unwrap().kind.attacks(2).len(), 3);
-    assert_eq!(field.boss.unwrap().lap, 2);
+    assert_eq!(field.boss.unwrap().kind.attacks(SECOND_FORM_ZONE).len(), 3);
+    assert_eq!(field.boss.unwrap().zone, SECOND_FORM_ZONE);
 }
 
 #[test]
@@ -3615,7 +3630,11 @@ fn lap_blocks_appear_only_from_lap_two() {
                 .iter()
                 .filter(|p| lap_block(p))
                 .count();
-            let plan = stages::plan_lap(d, &mut plan_rng(seed, stage as u32), 2);
+            let plan = stages::plan_lap(
+                d,
+                &mut plan_rng(seed, stage as u32),
+                stages::LAP_BLOCKS_ZONE,
+            );
             lap2 += plan.iter().filter(|p| lap_block(p)).count();
             assert!(plan.iter().all(|p| p.block.from <= d), "seed {seed} d {d}");
         }
@@ -3627,15 +3646,16 @@ fn lap_blocks_appear_only_from_lap_two() {
         let mut seen = Vec::new();
         for seed in 0..40 {
             let mut field = Field::new(seed);
-            field.lap = lap;
-            field.start_stage(5);
-            let blocks = stages::plan_lap(field.base(), &mut plan_rng(field.course_seed(), 5), lap);
+            let stage = zone_stage(lap, 2);
+            field.start_stage(stage);
+            let blocks = stages::plan_lap(field.base(), &mut plan_rng(field.seed, stage), lap);
             seen.extend(blocks.iter().map(|p| p.block.name));
         }
         seen
     };
-    assert!(!names(1).contains(&"escort"));
-    assert!(names(2).contains(&"escort") && names(2).contains(&"pincer"));
+    assert!(!names(2).contains(&"escort"));
+    let late = names(stages::LAP_BLOCKS_ZONE);
+    assert!(late.contains(&"escort") && late.contains(&"pincer"));
 }
 
 #[test]
@@ -3679,8 +3699,8 @@ fn every_lap_block_fits_the_budget_and_screen() {
     }
 }
 
-/// A field on lap 2 (heat 1, sector 7) whose base is `DANGER_MAX`, its
-/// surge full.
+/// A field in zone 5 (heat 2, leg C) whose base is `DANGER_MAX`, its
+/// surge full: the second form, revenge fire and the late blocks.
 fn lap_two_at_max(seed: u64) -> Field {
     let mut field = Field::with(
         seed,
@@ -3689,8 +3709,7 @@ fn lap_two_at_max(seed: u64) -> Field {
             ..Setup::default()
         },
     );
-    field.lap = 2;
-    field.start_stage(7);
+    field.start_stage(zone_stage(5, 3));
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
     field
@@ -3705,17 +3724,20 @@ fn lap_two_attacks_and_blocks_can_be_dodged_at_danger_max() {
             let mut field = lap_two_at_max(seed);
             field.script.clear();
             field.leg = Leg::Boss;
-            let mut boss = Boss::on_lap(DANGER_MAX, kind, 2);
+            let mut boss = Boss::in_zone(DANGER_MAX, kind, SECOND_FORM_ZONE);
             boss.y = BOSS_Y;
             boss.hp = u32::MAX;
-            boss.attack = kind.attacks(2)[2];
+            boss.attack = kind.attacks(SECOND_FORM_ZONE)[2];
             field.boss = Some(boss);
             let (mut hits, mut most) = (0, 0);
             for _ in 0..ATTACK_STEPS / REPLAN - 1 {
                 hits += dodge(&mut field, REPLAN);
                 most = most.max(field.bullets.len());
             }
-            assert_eq!(field.boss.unwrap().attack, kind.attacks(2)[2]);
+            assert_eq!(
+                field.boss.unwrap().attack,
+                kind.attacks(SECOND_FORM_ZONE)[2]
+            );
             assert_eq!(field.difficulty(), DANGER_MAX);
             assert_eq!(hits, 0, "seed {seed} {kind:?}");
             assert!(most <= BULLETS_READABLE, "seed {seed} {kind:?}: {most}");
@@ -3754,7 +3776,7 @@ fn dodge_lap_two_firing(seed: u64) -> (u32, usize) {
 
 fn lap_two_firing(seed: u64) -> (u32, usize, usize) {
     let mut field = lap_two_at_max(seed);
-    assert!(field.lap >= REVENGE_LAP);
+    assert!(field.zone() >= REVENGE_ZONE);
     let (mut hits, mut most, mut revenge) = (0, 0, 0);
     let mut play = |field: &mut Field| {
         let flying = field.bullets.iter().filter(|b| b.revenge).count();
@@ -3809,7 +3831,7 @@ fn the_ring_leaves_gaps_wider_than_the_ship() {
         assert!(room > 2.0 * (SHIP_HIT + BULLET_R) + 2.0, "{kind:?}: {room}");
     }
     assert_eq!(ring_count(0), RING_COUNT);
-    assert_eq!(ring_count(MAX_DIFFICULTY), RING_COUNT_MAX);
+    assert_eq!(ring_count(DANGER_MAX), RING_COUNT_MAX);
     let angles = ring_angles(RING_COUNT_MAX, 0.0);
     assert_eq!(angles.len() as u32, RING_COUNT_MAX);
     assert_eq!(angles[0], 0.0, "one straight down");
@@ -3821,7 +3843,7 @@ fn the_ring_leaves_gaps_wider_than_the_ship() {
 fn the_sweep_line_can_be_crossed() {
     // At the hardest, every two bullets of the sweep in the ship's zone are
     // far enough apart for the ship's core and a bullet each side.
-    let mut field = boss_at_height(BossKind::Lancer, MAX_DIFFICULTY + 1);
+    let mut field = boss_at_height(BossKind::Lancer, zone_stage(PLATEAU_ZONE, 1));
     field.ship.invulnerable = u32::MAX;
     (field.ship.x, field.ship.y) = (WIDTH / 2.0, SHIP_BOTTOM);
     let room = 2.0 * (SHIP_HIT + BULLET_R) + 2.0;
@@ -3971,55 +3993,112 @@ fn take(field: &mut Field, pod: Pedestal) -> Event {
 }
 
 #[test]
-fn the_route_is_the_same_for_the_same_seed_and_differs_across_seeds() {
-    assert_eq!(Route::new(3), Route::new(3));
-    assert_eq!(Field::new(3).route, Route::new(3));
-    let first = Route::new(1);
-    let differ = (2..22).filter(|&seed| Route::new(seed) != first).count();
-    assert!(differ >= 15, "{differ}");
+fn the_map_is_the_same_for_the_same_seed_and_zone_and_differs_across_them() {
+    assert_eq!(Map::new(3, 1), Map::new(3, 1));
+    assert_eq!(Field::new(3).map, Map::new(3, 1));
+    let first = Map::new(1, 1);
+    let seeds = (2..22).filter(|&seed| Map::new(seed, 1) != first).count();
+    assert!(seeds >= 15, "{seeds}");
+    let zones = (2..12)
+        .filter(|&zone| Map::new(1, zone).nodes != first.nodes)
+        .count();
+    assert!(zones >= 7, "{zones}");
+}
+
+/// The links of `map` from leg `leg` (1 is A), as (from lane, to lane).
+fn links_of(map: &Map, leg: usize) -> Vec<(usize, usize)> {
+    let mut links = Vec::new();
+    for from in 0..LANES {
+        for to in 0..LANES {
+            if map.links[leg - 1][from][to] {
+                links.push((from, to));
+            }
+        }
+    }
+    links
 }
 
 #[test]
-fn every_pair_has_a_fight_where_required_and_a_shop_appears() {
+fn ten_thousand_maps_keep_every_rule() {
     use std::collections::HashSet;
-    let mut sides = [HashSet::new(), HashSet::new()];
-    for seed in 0..500 {
-        let route = Route::new(seed);
-        let mut derelicts = 0;
-        for (depth, pair) in route.picks.iter().enumerate() {
-            let fights = pair.iter().filter(|n| n.fights()).count();
-            assert!(!pair.contains(&Node::Final));
-            match depth {
-                0 | 2 | 4 => assert_eq!(fights, 2, "seed {seed} depth {depth}"),
-                5 => {
-                    let supplies = [Node::Shop, Node::Repair, Node::Treasure];
-                    assert!(pair.iter().all(|n| supplies.contains(n)), "{pair:?}");
+    let (mut fallbacks, mut maps) = (0, 0);
+    let mut kinds = HashSet::new();
+    let mut lanes_used = [false; LANES];
+    for seed in 0..1_000u64 {
+        let mut shops_in_pair = 0;
+        let mut derelicts_in_pair = 0;
+        for zone in 1..=10 {
+            let map = Map::new(seed, zone);
+            maps += 1;
+            fallbacks += usize::from(map.fallback);
+            let at = format!("seed {seed} zone {zone}");
+            // Legs A and D: one node each, in the middle.
+            assert_eq!(map.nodes[0], [None, Some(Node::Normal), None], "{at}");
+            assert_eq!(map.nodes[3], [None, Some(Node::Boss), None], "{at}");
+            for leg in [1, 2] {
+                let count = map.nodes[leg].iter().flatten().count();
+                assert!((2..=3).contains(&count), "{at}: {count} at leg {leg}");
+                for (lane, node) in map.nodes[leg].iter().enumerate() {
+                    if let Some(node) = node {
+                        assert_ne!(*node, Node::Boss, "{at}");
+                        kinds.insert(*node);
+                        lanes_used[lane] = true;
+                    }
                 }
-                _ => assert_eq!(fights, 1, "seed {seed} depth {depth}"),
             }
-            if depth != 1 && depth != 3 {
-                assert_ne!(pair[0], pair[1], "seed {seed} depth {depth}");
+            // B to C: next lanes only, one or two each, none crossing,
+            // every C node reached.
+            let bc = links_of(&map, 2);
+            for &(from, to) in &bc {
+                assert!(from.abs_diff(to) <= 1, "{at}: {from} -> {to}");
+                assert!(map.nodes[1][from].is_some() && map.nodes[2][to].is_some());
+                for &(f2, t2) in &bc {
+                    assert!(!(from < f2 && to > t2), "{at}: links cross");
+                }
             }
-            if pair.contains(&Node::Derelict) {
-                assert!(depth >= 3, "seed {seed}: a derelict at depth {depth}");
-                derelicts += 1;
+            for lane in 0..LANES {
+                let out = bc.iter().filter(|l| l.0 == lane).count();
+                if map.nodes[1][lane].is_some() {
+                    assert!((1..=2).contains(&out), "{at}: lane {lane} has {out}");
+                }
+                if map.nodes[2][lane].is_some() {
+                    assert!(bc.iter().any(|l| l.1 == lane), "{at}: C {lane} unreached");
+                }
             }
-            for (side, node) in pair.iter().enumerate() {
-                sides[side].insert(*node);
+            // A leads to every B node; every C node to the boss.
+            assert_eq!(
+                links_of(&map, 1).len(),
+                map.nodes[1].iter().flatten().count()
+            );
+            assert_eq!(
+                links_of(&map, 3).len(),
+                map.nodes[2].iter().flatten().count()
+            );
+            // Every path holds a fight at B or C.
+            let paths = map.paths();
+            assert!(!paths.is_empty(), "{at}");
+            for (b, c) in paths {
+                let fights = [map.node(2, b), map.node(3, c)];
+                assert!(fights.iter().flatten().any(|n| n.fights()), "{at}: {b} {c}");
+            }
+            // Zone 1's leg B teaches: a patrol, no nest.
+            if zone == 1 {
+                assert!(map.nodes[1].contains(&Some(Node::Normal)), "{at}");
+                assert!(!map.nodes[1].contains(&Some(Node::Nest)), "{at}");
+            }
+            let all: Vec<Node> = map.nodes.iter().flatten().flatten().copied().collect();
+            let derelicts = all.iter().filter(|&&n| n == Node::Derelict).count();
+            assert!(zone >= route::DERELICT_FROM || derelicts == 0, "{at}");
+            shops_in_pair += all.iter().filter(|&&n| n == Node::Shop).count();
+            derelicts_in_pair += derelicts;
+            if zone % 2 == 0 {
+                assert!(shops_in_pair >= 1, "{at}: no shop in two zones");
+                assert!(derelicts_in_pair <= 1, "{at}: two derelicts");
+                (shops_in_pair, derelicts_in_pair) = (0, 0);
             }
         }
-        assert!(derelicts <= 1, "seed {seed}");
-        let mut later = route.picks[1..].iter().flatten();
-        assert!(later.any(|&n| n == Node::Shop), "seed {seed}");
-        assert_eq!(route.choices(1), None);
-        assert_eq!(route.choices(2), Some(route.picks[0]));
-        assert_eq!(
-            route.choices(RUN_STAGES - 1),
-            Some(route.picks[route::PICKS - 1])
-        );
-        assert_eq!(route.choices(RUN_STAGES), None);
     }
-    // Every kind turns up, on either side.
+    assert!(fallbacks * 100 <= maps, "{fallbacks} fallbacks of {maps}");
     for node in [
         Node::Normal,
         Node::Hard,
@@ -4029,116 +4108,67 @@ fn every_pair_has_a_fight_where_required_and_a_shop_appears() {
         Node::Derelict,
         Node::Repair,
     ] {
-        assert!(
-            sides[0].contains(&node) && sides[1].contains(&node),
-            "{node:?}"
-        );
+        assert!(kinds.contains(&node), "{node:?}");
         assert!(node.name().len() <= route::NODE_NAME_MAX);
     }
+    assert_eq!(lanes_used, [true; LANES]);
 }
 
-/// The route generator before sector 2 lost its nests (round one's
-/// `Route::new`), to show that no later pick moved.
-fn route_before_round_two(seed: u64) -> Route {
-    use Node::*;
-    let fights = [Normal, Hard, Nest];
-    let docks = [Treasure, Shop, Repair, Derelict];
-    let supplies = [Shop, Repair, Treasure];
-    let two = |rng: &mut fastrand::Rng, from: &[Node]| {
-        let a = rng.usize(..from.len());
-        let b = (a + 1 + rng.usize(..from.len() - 1)) % from.len();
-        [from[a], from[b]]
+#[test]
+fn locked_docks_never_show_on_the_map() {
+    let locked = Unlocks {
+        shop: false,
+        derelict: false,
     };
-    let mut rng = fastrand::Rng::with_seed(seed ^ route::ROUTE_SALT);
-    let mut picks = [[Normal; 2]; route::PICKS];
-    let mut derelict = false;
-    for (depth, pair) in picks.iter_mut().enumerate() {
-        *pair = match depth {
-            0 | 2 | 4 => two(&mut rng, &fights),
-            5 => two(&mut rng, &supplies),
-            _ => {
-                let fight = fights[rng.usize(..fights.len())];
-                let open = if depth >= 3 && !derelict { 4 } else { 3 };
-                let dock = docks[rng.usize(..open)];
-                derelict |= dock == Derelict;
-                [fight, dock]
+    for seed in 0..200 {
+        for zone in 1..=4 {
+            let (open, shut) = (Map::new(seed, zone), Map::with(seed, zone, locked));
+            assert_eq!(open.links, shut.links);
+            for (a, b) in open.nodes.iter().flatten().zip(shut.nodes.iter().flatten()) {
+                match a {
+                    Some(Node::Shop | Node::Derelict) => {
+                        assert!(matches!(b, Some(Node::Treasure | Node::Repair)))
+                    }
+                    other => assert_eq!(other, b),
+                }
             }
-        };
-    }
-    if !picks.iter().flatten().any(|&n| n == Shop) {
-        let depth = [1, 3, 5][rng.usize(..3)];
-        let slot = if depth == 5 { 0 } else { 1 };
-        picks[depth][slot] = Shop;
-    }
-    for pair in &mut picks {
-        if rng.bool() {
-            pair.swap(0, 1);
         }
     }
-    let final_boss = BossKind::ALL[rng.usize(..BossKind::ALL.len())];
-    Route { picks, final_boss }
 }
 
 #[test]
-fn sector_two_is_never_a_nest() {
-    let mut hard_left = 0;
-    for seed in 0..200 {
-        let pair = Route::new(seed).choices(2).unwrap();
-        assert!(
-            pair.contains(&Node::Normal) && pair.contains(&Node::Hard),
-            "seed {seed}: {pair:?}"
-        );
-        hard_left += usize::from(pair[0] == Node::Hard);
-    }
-    // Either side.
-    assert!((60..=140).contains(&hard_left), "{hard_left}");
-}
-
-#[test]
-fn routes_past_sector_two_are_unchanged_on_200_seeds() {
-    let mut changed = 0;
-    for seed in 0..200 {
-        let (new, old) = (Route::new(seed), route_before_round_two(seed));
-        assert_eq!(new.picks[1..], old.picks[1..], "seed {seed}");
-        assert_eq!(new.final_boss, old.final_boss, "seed {seed}");
-        // Sector 2 keeps its side for a patrol or a hard fight drawn.
-        let kept = old.picks[0].iter().all(|n| *n != Node::Nest);
-        if kept {
-            assert_eq!(new.picks[0], old.picks[0], "seed {seed}");
-        }
-        changed += usize::from(!kept);
-    }
-    assert!(changed > 0, "some seeds had a nest at sector 2");
-}
-
-#[test]
-fn every_path_reaches_the_final() {
-    for seed in 0..4 {
-        for path in 0..1u32 << route::PICKS {
+fn every_path_of_a_zone_reaches_its_boss() {
+    for seed in 0..20 {
+        let map = Map::new(seed, 1);
+        for (b, c) in map.paths() {
             let mut field = Field::new(seed);
-            let (mut fights, mut docks) = (2, 0); // sector 1 and the final
-            for depth in 0..route::PICKS {
+            for lane in [b, c] {
                 field.leave_stage();
                 field.leg = Leg::Route(ROUTE_WAIT);
-                assert!(field.choose((path >> depth & 1) as usize));
+                assert!(field.choose_lane(lane), "seed {seed} lane {lane}");
                 field.leg = Leg::Clear(1);
                 assert_eq!(field.step(NOTHING), Event::StageStart);
-                if field.node.fights() {
-                    fights += 1;
-                } else {
-                    docks += 1;
-                }
+                assert_eq!(field.lane, lane);
             }
             field.leave_stage();
             assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
             field.leg = Leg::Clear(1);
             field.step(NOTHING);
-            assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
-            assert!(
-                (5..=7).contains(&fights),
-                "seed {seed} path {path}: {fights}"
-            );
-            assert!((1..=3).contains(&docks), "seed {seed} path {path}: {docks}");
+            assert_eq!((field.zone_leg(), field.node), (ZONE_LEGS, Node::Boss));
+        }
+        // A lane the map does not link to is refused.
+        let mut field = Field::new(seed);
+        field.leave_stage();
+        field.leg = Leg::Route(ROUTE_WAIT);
+        let b = field.choices()[0].0;
+        assert!(field.choose_lane(b));
+        field.leg = Leg::Clear(1);
+        field.step(NOTHING);
+        field.leave_stage();
+        field.leg = Leg::Route(ROUTE_WAIT);
+        let reached: Vec<usize> = field.choices().iter().map(|c| c.0).collect();
+        for lane in (0..LANES).filter(|l| !reached.contains(l)) {
+            assert!(!field.choose_lane(lane), "seed {seed}: lane {lane}");
         }
     }
 }
@@ -4156,10 +4186,10 @@ fn a_choice_waits_for_route_wait() {
     let opened = events.iter().filter(|&&e| e == Event::RouteOpen).count();
     assert_eq!((opened, events.last()), (1, Some(&Event::RouteOpen)));
     assert_eq!(field.take_sounds(), [Sound::Route]);
-    assert!(!field.choose(2), "two cards only");
-    let pair = field.route.choices(2).unwrap();
+    let choices = field.choices();
+    assert!(!field.choose(choices.len()), "the map's nodes only");
     assert!(field.choose(1));
-    assert_eq!(field.next_node, Some(pair[1]));
+    assert_eq!(field.next_node, Some(choices[1].1));
     assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
     assert_eq!(field.take_sounds(), [Sound::Pick]);
     assert!(!field.choose(0), "once");
@@ -4171,7 +4201,7 @@ fn the_picked_node_applies_when_the_next_sector_starts() {
         let mut field = Field::new(5);
         field.leave_stage();
         open_route(&mut field);
-        let pair = field.route.choices(2).unwrap();
+        let pair: Vec<Node> = field.choices().iter().map(|c| c.1).collect();
         let before = (field.node, field.base());
         assert!(field.choose(index));
         // Through the jump the sector is still the one just cleared.
@@ -4189,14 +4219,13 @@ fn the_picked_node_applies_when_the_next_sector_starts() {
 fn hard_and_nest_add_difficulty_and_pods() {
     for (node, extra, pods) in [(Node::Normal, 0, 2), (Node::Hard, 1, 3), (Node::Nest, 1, 2)] {
         let mut field = Field::new(3);
-        field.stage = 3;
+        field.stage = 2;
         field.node = node;
-        assert_eq!(field.difficulty(), difficulty(3) + extra, "{node:?}");
-        // The node's step comes on top of the stage's cap (only laps and
-        // heat reach `DANGER_MAX`).
-        field.stage = 7;
-        assert_eq!(field.difficulty(), MAX_DIFFICULTY + extra, "{node:?}");
-        field.stage = 3;
+        assert_eq!(field.difficulty(), difficulty(2) + extra, "{node:?}");
+        // On the plateau the node's step stops at the cap.
+        field.stage = zone_stage(PLATEAU_ZONE, 2);
+        assert_eq!(field.difficulty(), DANGER_MAX, "{node:?}");
+        field.stage = 2;
         kill_boss(&mut field);
         assert_eq!(field.pedestals.len(), pods, "{node:?}");
         let set = field.pedestals[0].set;
@@ -4387,21 +4416,16 @@ fn repair_services_are_not_items() {
 }
 
 #[test]
-fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
+fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_at_a_gate() {
     let fired = |leg: Leg| {
         let mut field = empty();
         field.leg = leg;
         field.enemies.push(parked(Kind::Turret, 120.0, 40.0));
         field.bullets.push(bullet_at(field.ship.x, field.ship.y));
-        // Under the victory's length: the next lap fights again.
-        run(&mut field, NOTHING, VICTORY_STEPS - 1);
+        run(&mut field, NOTHING, CLEAR_STEPS - 1);
         (field.hits, field.bullets.len())
     };
-    for leg in [
-        Leg::Route(0),
-        Leg::Dock(DOCK_STEPS),
-        Leg::Victory(VICTORY_STEPS),
-    ] {
+    for leg in [Leg::Route(0), Leg::Dock(DOCK_STEPS), Leg::Gate] {
         assert_eq!(fired(leg), (0, 1), "{leg:?}");
     }
     let (hits, bullets) = fired(Leg::Boss);
@@ -4409,51 +4433,56 @@ fn nothing_fires_and_nothing_hits_on_the_route_at_docks_or_after_the_final() {
 }
 
 #[test]
-fn the_final_boss_is_the_routes_kind_and_victory_starts_the_next_lap() {
+fn the_zone_boss_is_the_maps_kind_and_its_salvage_leads_to_the_gate() {
     let mut field = Field::new(2);
-    field.stage = RUN_STAGES - 1;
+    field.stage = zone_stage(1, ZONE_LEGS - 1);
     field.leave_stage();
     assert_eq!(
         field.leg,
         Leg::Clear(CLEAR_STEPS),
-        "no pick before the final"
+        "no pick before the boss"
     );
     let events = run(&mut field, NOTHING, CLEAR_STEPS);
     assert_eq!(events.last(), Some(&Event::StageStart));
-    assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+    assert_eq!((field.zone_leg(), field.node), (ZONE_LEGS, Node::Boss));
     assert_eq!((field.leg, field.theme()), (Leg::Waves, Theme::Fortress));
+    assert_eq!(field.stage_steps(), BOSS_LEG_STEPS);
+    assert!(field.script.iter().all(|c| c.at < BOSS_LEG_STEPS));
     field.start_boss();
     let boss = field.boss.unwrap();
-    assert_eq!(boss.kind, field.route.final_boss);
-    assert_eq!(boss.max_hp, boss_hp(MAX_DIFFICULTY) * 3 / 2);
-    // Its attacks start at the stage number's hardest.
-    let d = field.difficulty();
-    assert_eq!((field.base(), d), (MAX_DIFFICULTY, MAX_DIFFICULTY));
-    assert_eq!(fan_count(d), FAN_MAX);
-    assert_eq!(fan_gap(d), FAN_GAPS[MAX_DIFFICULTY as usize]);
-    assert_eq!(stream_gap(d), STREAM_GAPS[MAX_DIFFICULTY as usize]);
-    // Its fall leaves no pods: the jump home, then the victory.
+    assert_eq!(boss.kind, field.map.boss);
+    assert_eq!(boss.max_hp, zone_boss_hp(1));
+    // Its attacks start at the leg's danger.
+    assert_eq!(field.base(), zone_danger(1, ZONE_LEGS));
+    // It never escapes; its fall leaves pods, then the gate.
+    assert_eq!(field.boss_steps_left(), None);
     kill_boss(&mut field);
-    assert!(field.pedestals.is_empty());
-    assert_eq!(field.leg, Leg::Clear(CLEAR_STEPS));
-    let (score, lives) = (field.score, field.lives);
+    assert_eq!(field.leg, Leg::Salvage);
+    assert!(!field.pedestals.is_empty());
     field.take_sounds();
+    field.leave_stage();
+    assert_eq!(field.leg, Leg::Gate);
+    assert!(field.pedestals.is_empty());
+    assert!(field.take_sounds().contains(&Sound::Gate));
+    assert_eq!(field.step(NOTHING), Event::GateOpen);
+    let gate = field.gate.clone().unwrap();
+    assert_eq!((gate.number, gate.rung, gate.boon), (1, None, None));
+    assert_eq!(gate.boons.len(), zone::BOONS);
+    assert!(field.pick_boon(1));
+    assert!(!field.pick_boon(0), "one boon");
+    assert!(field.dive());
     let events = run(&mut field, NOTHING, CLEAR_STEPS);
-    assert_eq!(events.last(), Some(&Event::Victory));
-    assert_eq!(
-        field.score - score,
-        VICTORY_POINTS + VICTORY_LIFE_POINTS * lives
-    );
-    assert!(field.take_sounds().contains(&Sound::Victory));
-    assert_eq!(field.leg, Leg::Victory(VICTORY_STEPS));
-    let events = run(&mut field, NOTHING, VICTORY_STEPS);
-    assert_eq!(events.last(), Some(&Event::LapStart));
+    assert_eq!(events.last(), Some(&Event::ZoneStart));
     assert!(
         events[..events.len() - 1]
             .iter()
             .all(|&e| e == Event::Nothing)
     );
-    assert_eq!((field.lap, field.stage, field.leg), (2, 1, Leg::Waves));
+    assert_eq!(
+        (field.zone(), field.zone_leg(), field.leg),
+        (2, 1, Leg::Waves)
+    );
+    assert_eq!(field.map, Map::new(2, 2));
 }
 
 /// What `play_run` logs each step: stage, node, score and items held.
@@ -4498,67 +4527,72 @@ fn play_run(seed: u64) -> (RunLog, Field) {
             Leg::Route(_) => {
                 field.choose(0);
             }
-            Leg::Victory(0) => break,
             _ => {}
         }
         let event = field.step(held);
         log.push((field.stage, field.node, field.score, field.items.len()));
-        if event == Event::Victory {
+        if event == Event::GateOpen && field.zone() == FIRST_LIGHT {
             break;
+        }
+        if field.leg == Leg::Gate && field.zone() < FIRST_LIGHT {
+            field.pick_boon(0);
+            field.dive();
         }
     }
     (log, field)
 }
 
 #[test]
-fn the_same_seed_plays_the_same_run_to_victory_picking_left() {
+fn the_same_seed_plays_the_same_run_to_first_light_picking_left() {
     let (log, field) = play_run(9);
     assert_eq!(log, play_run(9).0);
-    assert_eq!(
-        (field.stage, field.leg),
-        (RUN_STAGES, Leg::Victory(VICTORY_STEPS))
-    );
+    assert_eq!((field.stage, field.leg), (RUN_STAGES, Leg::Gate));
     assert_eq!(field.hits, 0);
-    // It went the left way.
-    let nodes: Vec<Node> = log.iter().map(|l| l.1).collect();
-    for pair in Route::new(9).picks {
-        assert!(nodes.contains(&pair[0]), "{pair:?}");
-    }
+    // It went the leftmost way: zone 2's leg B is its map's leftmost.
+    let left = Map::new(9, 2).next(1, MIDDLE)[0].1;
+    assert_eq!(
+        log.iter().find(|l| l.0 == zone_stage(2, 2)).unwrap().1,
+        left
+    );
     assert!(!field.items.is_empty() || field.active.is_some());
 }
 
 #[test]
-fn the_final_boss_kind_is_seeded_and_stage_7_never_matches_it() {
+fn the_zone_boss_kind_is_seeded_and_leg_c_never_matches_it() {
     let mut kinds = Vec::new();
     for seed in 0..60 {
-        let route = Route::new(seed);
-        kinds.push(route.final_boss);
-        let mut field = Field::new(seed);
-        field.stage = RUN_STAGES - 1;
-        let seventh = field.boss_kind();
-        assert_ne!(seventh, route.final_boss, "seed {seed}");
-        assert_ne!(seventh, boss_kind(seed, RUN_STAGES - 2), "seed {seed}");
-        if boss_kind(seed, RUN_STAGES - 1) != route.final_boss {
-            assert_eq!(seventh, boss_kind(seed, RUN_STAGES - 1), "kept");
+        for zone in 1..=3 {
+            let map = Map::new(seed, zone);
+            kinds.push(map.boss);
+            let mut field = Field::new(seed);
+            field.set_zone(zone);
+            field.stage = zone_stage(zone, ZONE_LEGS - 1);
+            let third = field.boss_kind();
+            assert_ne!(third, map.boss, "seed {seed}");
+            assert_ne!(third, boss_kind(seed, field.stage - 1), "seed {seed}");
+            if boss_kind(seed, field.stage) != map.boss {
+                assert_eq!(third, boss_kind(seed, field.stage), "kept");
+            }
+            field.start_boss();
+            assert_eq!(field.boss.unwrap().kind, third);
         }
-        field.start_boss();
-        assert_eq!(field.boss.unwrap().kind, seventh);
     }
     assert!(BossKind::ALL.iter().all(|k| kinds.contains(k)));
 }
 
 #[test]
-fn every_final_boss_kind_can_be_dodged() {
+fn every_zone_boss_kind_can_be_dodged() {
     for kind in BossKind::ALL {
         for seed in [1, 2] {
+            // Zone 3's boss: base 6, the old final's.
             let mut field = Field::new(seed);
-            field.route.final_boss = kind;
-            field.start_stage(RUN_STAGES);
+            field.set_zone(3);
+            field.map.boss = kind;
+            field.start_stage(zone_stage(3, ZONE_LEGS));
             field.start_boss();
             let boss = field.boss.as_mut().unwrap();
             assert_eq!(boss.kind, kind);
-            let full = boss_hp(MAX_DIFFICULTY) * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
-            assert_eq!(boss.max_hp, full);
+            assert_eq!(boss.max_hp, zone_boss_hp(3));
             boss.hp = u32::MAX;
             let (mut hits, mut most) = (0, 0);
             for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
@@ -4574,11 +4608,11 @@ fn every_final_boss_kind_can_be_dodged() {
 #[test]
 fn a_nest_brings_more_elites() {
     use stages::{NEST_ELITE_MAX, NEST_ELITES_MAX, elite_chance, nest_elite_chance};
-    for d in 1..=MAX_DIFFICULTY {
+    for d in 1..=DANGER_MAX {
         let chance = nest_elite_chance(d);
         assert!(chance <= NEST_ELITE_MAX && chance >= elite_chance(d), "{d}");
     }
-    assert_eq!(nest_elite_chance(MAX_DIFFICULTY), NEST_ELITE_MAX);
+    assert_eq!(nest_elite_chance(DANGER_MAX), NEST_ELITE_MAX);
     let elites = |cues: &[Cue]| cues.iter().filter(|c| c.elite.is_some()).count();
     let at = |cues: &[Cue]| cues.iter().map(|c| (c.at, c.drop)).collect::<Vec<_>>();
     let (mut plain, mut nest) = (0, 0);
@@ -4595,10 +4629,10 @@ fn a_nest_brings_more_elites() {
     // A nest node plays its script this way, a difficulty up.
     let mut field = Field::new(3);
     field.node = Node::Nest;
-    field.start_stage(4);
+    field.start_stage(6);
     assert_eq!(
         unlettered(&field.script),
-        generate_for(5, &mut plan_rng(3, 4), true)
+        generate_at(difficulty(6) + 1, &mut plan_rng(3, 6), true)
     );
 }
 
@@ -4910,7 +4944,7 @@ fn the_gauge_never_drains_in_the_warning_salvage_route_or_dock() {
         Leg::Route(0),
         Leg::Clear(CLEAR_STEPS * 10),
         Leg::Dock(DOCK_STEPS),
-        Leg::Victory(VICTORY_STEPS * 10),
+        Leg::Gate,
     ] {
         let mut field = chained(5);
         engage(&mut field);
@@ -5321,10 +5355,12 @@ fn gear_adds_at_most_gear_max_and_never_passes_danger_max() {
     }
     field.take_item(Item::Lance);
     assert_eq!(field.power(), 10);
-    assert_eq!(field.gear(), GEAR_MAX_BY_LAP[0]);
-    assert_eq!(field.difficulty(), field.base() + GEAR_MAX_BY_LAP[0] as u32);
-    field.lap = 5;
-    field.stage = 3;
+    assert_eq!(field.gear(), GEAR_MAX_BY_ZONE[0]);
+    assert_eq!(
+        field.difficulty(),
+        field.base() + GEAR_MAX_BY_ZONE[0] as u32
+    );
+    field.stage = zone_stage(PLATEAU_ZONE, 3);
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;
     assert_eq!(field.base(), DANGER_MAX);
@@ -5405,24 +5441,24 @@ fn taking_an_item_that_raises_the_danger_sounds_danger_up() {
 /// the revenge bullets that brings.
 fn revenge_from(lap: u32, at: (f32, f32)) -> usize {
     let mut field = empty();
-    field.lap = lap;
+    field.set_zone(lap);
     field.enemies.push(parked(Kind::Dart, at.0, at.1));
     assert!(field.damage(0, u32::MAX, 0));
     field.bullets.iter().filter(|b| b.revenge).count()
 }
 
 #[test]
-fn revenge_fire_starts_on_lap_two() {
+fn revenge_fire_starts_in_zone_three() {
     // With the MK II bosses.
-    assert_eq!(REVENGE_LAP, SECOND_FORM_LAP);
+    assert_eq!(REVENGE_ZONE, SECOND_FORM_ZONE);
     let far = (SHIP_START.0, 60.0);
     assert_eq!(revenge_from(1, far), 0);
-    assert_eq!(revenge_from(2, far), 1);
-    assert_eq!(revenge_from(REVENGE_LAP, far), 1);
-    assert_eq!(revenge_from(REVENGE_LAP + 3, far), 1);
+    assert_eq!(revenge_from(REVENGE_ZONE - 1, far), 0);
+    assert_eq!(revenge_from(REVENGE_ZONE, far), 1);
+    assert_eq!(revenge_from(REVENGE_ZONE + 3, far), 1);
     // Aimed at the ship, at the danger's bullet speed.
     let mut field = empty();
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     field
         .enemies
         .push(parked(Kind::Sweeper, SHIP_START.0, 60.0));
@@ -5434,19 +5470,19 @@ fn revenge_fire_starts_on_lap_two() {
     // Never from ground guns, freighters or minions, nor in a bomb.
     for kind in [Kind::Turret, Kind::Freighter] {
         let mut field = empty();
-        field.lap = REVENGE_LAP;
+        field.set_zone(REVENGE_ZONE);
         field.enemies.push(parked(kind, 60.0, 60.0));
         field.damage(0, u32::MAX, 0);
         assert!(field.bullets.is_empty(), "{kind:?}");
     }
     let mut field = boss_at_height(BossKind::Carrier, 2);
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     field.launch(&field.boss.unwrap());
     let minion = field.enemies.iter().position(|e| e.minion).unwrap();
     field.damage(minion, u32::MAX, 0);
     assert!(field.bullets.iter().all(|b| !b.revenge));
     let mut field = empty();
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     field.enemies.push(parked(Kind::Dart, 60.0, 60.0));
     assert!(field.bomb());
     assert!(field.bullets.is_empty());
@@ -5456,11 +5492,11 @@ fn revenge_fire_starts_on_lap_two() {
 /// at the top danger, if it fires.
 fn revenge_speed(lap: u32, at: (f32, f32)) -> Option<f32> {
     let mut field = empty();
-    field.lap = lap;
     field.heat = HEAT_LEVELS;
-    field.stage = 6;
+    field.stage = zone_stage(lap, 2);
     field.sector_combat = SURGE_STEPS as u32;
-    assert_eq!(field.difficulty(), DANGER_MAX, "lap {lap}");
+    field.combat = 1_000_000;
+    assert_eq!(field.difficulty(), DANGER_MAX, "zone {lap}");
     field.enemies.push(parked(Kind::Dart, at.0, at.1));
     assert!(field.damage(0, u32::MAX, 0));
     let bullet = field.bullets.iter().find(|b| b.revenge)?;
@@ -5471,17 +5507,17 @@ fn revenge_speed(lap: u32, at: (f32, f32)) -> Option<f32> {
 fn revenge_bullets_speed_up_each_lap_from_lap_three() {
     let far = (SHIP_START.0, 40.0);
     let speed = |lap| revenge_speed(lap, far).expect("fired");
-    assert!((speed(REVENGE_LAP) - REVENGE_SPEED_MAX).abs() < 0.01);
-    let mut before = speed(REVENGE_LAP);
-    for lap in REVENGE_LAP + 1..=8 {
+    assert!((speed(REVENGE_ZONE) - REVENGE_SPEED_MAX).abs() < 0.01);
+    let mut before = speed(REVENGE_ZONE);
+    for lap in REVENGE_ZONE + 1..=12 {
         let now = speed(lap);
-        let want = (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * (lap - REVENGE_LAP) as f32)
-            .min(REVENGE_SPEED_LATE_MAX);
-        assert!((now - want).abs() < 0.01, "lap {lap}: {now}");
-        assert!(now >= before, "lap {lap}");
+        let steps = late_steps(lap, REVENGE_ZONE) as f32;
+        let want = (REVENGE_SPEED_MAX + REVENGE_SPEEDUP * steps).min(REVENGE_SPEED_LATE_MAX);
+        assert!((now - want).abs() < 0.01, "zone {lap}: {now}");
+        assert!(now >= before, "zone {lap}");
         before = now;
     }
-    assert!((speed(8) - REVENGE_SPEED_LATE_MAX).abs() < 0.01);
+    assert!((speed(9) - REVENGE_SPEED_LATE_MAX).abs() < 0.01);
     const { assert!(REVENGE_SPEED_LATE_MAX > REVENGE_SPEED_MAX) };
 }
 
@@ -5492,7 +5528,7 @@ fn a_faster_revenge_bullet_still_leaves_time_to_react() {
     // width: closer kills fire nothing, on every lap.
     let sidestep = (SHIP_HIT + BULLET_R) / SHIP_SPEED;
     assert!(REVENGE_WARN_STEPS >= REACTION_STEPS + sidestep);
-    for lap in REVENGE_LAP..=8 {
+    for lap in REVENGE_ZONE..=8 {
         for gap in (40..=120).step_by(2) {
             let at = (SHIP_START.0, SHIP_START.1 - gap as f32);
             if let Some(speed) = revenge_speed(lap, at) {
@@ -5537,8 +5573,7 @@ fn no_spite_enemy_before_sector_four() {
     // Nor from lap 2 (every flier fires back there), nor on the ground,
     // a freighter or a minion.
     let mut field = Field::new(3);
-    field.lap = REVENGE_LAP;
-    field.start_stage(8);
+    field.start_stage(zone_stage(REVENGE_ZONE, 2));
     for cue in field.script.clone() {
         field.spawn_led(cue.wave, cue.drop, cue.elite);
     }
@@ -5588,7 +5623,7 @@ fn a_spite_enemy_killed_point_blank_fires_nothing() {
 #[test]
 fn a_spite_enemy_shot_from_afar_fires_one_aimed_bullet() {
     let mut field = empty();
-    assert!(field.lap < REVENGE_LAP);
+    assert!(field.zone() < REVENGE_ZONE);
     let (x, _) = field.ship.pos();
     let mut dart = parked(Kind::Dart, x, 60.0);
     dart.spite = true;
@@ -5628,6 +5663,10 @@ fn every_lap_one_sector_with_spite_can_be_dodged() {
         field.start_stage(3);
         field.start_stage(RUN_STAGES);
         field.sector_combat = SURGE_STEPS as u32;
+        field.combat = 1_000_000;
+        field.ship.level = MAX_LEVEL;
+        field.take_item(Item::Lance);
+        field.take_item(Item::FusionCell);
         assert_eq!(field.difficulty(), DANGER_MAX);
         let (mut hits, mut most) = (0, 0);
         while field.leg == Leg::Waves {
@@ -5648,11 +5687,11 @@ fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
     let ship = SHIP_START;
     let near = (ship.0, ship.1 - SAFE_FIRE_DISTANCE + 1.0);
     let edge = (ship.0, ship.1 - SAFE_FIRE_DISTANCE);
-    assert_eq!(revenge_from(REVENGE_LAP, near), 0);
-    assert_eq!(revenge_from(REVENGE_LAP, edge), 1);
+    assert_eq!(revenge_from(REVENGE_ZONE, near), 0);
+    assert_eq!(revenge_from(REVENGE_ZONE, edge), 1);
     // A wiped line of ten sends at most six.
     let mut field = empty();
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     for i in 0..10 {
         field
             .enemies
@@ -5664,7 +5703,7 @@ fn no_revenge_within_the_safe_distance_or_past_revenge_max() {
     assert_eq!(field.bullets.len(), REVENGE_MAX);
     // Other bullets do not count against it.
     let mut field = empty();
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     for _ in 0..REVENGE_MAX {
         field.bullets.push(bullet_at(10.0, 10.0));
     }
@@ -5681,9 +5720,8 @@ fn the_tide_on_lap_three() {
         let (mut led, mut waves) = (0, 0);
         for seed in 0..200 {
             let mut field = Field::new(seed);
-            field.lap = lap;
             field.heat = 0;
-            field.start_stage(2);
+            field.start_stage(zone_stage(lap, 2));
             field.combat = 0;
             field.sector_combat = 0;
             assert_eq!(field.difficulty(), field.base());
@@ -5692,51 +5730,49 @@ fn the_tide_on_lap_three() {
         }
         led as f32 / waves as f32
     };
-    assert_eq!(TIDE_LAP, 3);
-    assert_eq!(led(TIDE_LAP - 1), 0.0);
-    let tide = led(TIDE_LAP);
+    assert_eq!(TIDE_ZONE, 5);
+    assert_eq!(led(TIDE_ZONE - 1), 0.0);
+    let tide = led(TIDE_ZONE);
     assert!((0.3..=0.5).contains(&tide), "{tide}");
     // The tide's cap is higher.
     let mut field = Field::new(3);
-    field.lap = TIDE_LAP;
-    field.start_stage(3);
+    field.start_stage(zone_stage(TIDE_ZONE, 3));
     let plain = stages::elites_max(field.base());
     assert_eq!(field.elites_cap(), plain + TIDE_ELITES_EXTRA);
-    field.lap = TIDE_LAP - 1;
+    field.start_stage(zone_stage(TIDE_ZONE - 1, 3));
     assert_eq!(field.elites_cap(), stages::elites_max(field.base()));
 }
 
 #[test]
 fn the_tide_rises_each_lap_after_lap_three() {
     // Promotion's least chance, and the elites a sector may bring.
-    assert_eq!(tide_elite_chance(TIDE_LAP - 1), 0.0);
-    assert_eq!(tide_elite_chance(TIDE_LAP), TIDE_ELITE_CHANCE);
+    assert_eq!(tide_elite_chance(TIDE_ZONE - 1), 0.0);
+    assert_eq!(tide_elite_chance(TIDE_ZONE), TIDE_ELITE_CHANCE);
     let mut before = 0.0;
-    for lap in TIDE_LAP..=10 {
+    for lap in TIDE_ZONE..=10 {
         let chance = tide_elite_chance(lap);
-        let want = (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * (lap - TIDE_LAP) as f32)
-            .min(TIDE_ELITE_CHANCE_MAX);
+        let steps = late_steps(lap, TIDE_ZONE) as f32;
+        let want = (TIDE_ELITE_CHANCE + TIDE_ELITE_STEP * steps).min(TIDE_ELITE_CHANCE_MAX);
         assert!((chance - want).abs() < 1e-6, "lap {lap}: {chance}");
         assert!(chance >= before && chance <= TIDE_ELITE_CHANCE_MAX);
         before = chance;
     }
-    assert!(tide_elite_chance(TIDE_LAP + 1) > TIDE_ELITE_CHANCE);
+    assert!(tide_elite_chance(TIDE_ZONE + LATE_STEP_ZONES) > TIDE_ELITE_CHANCE);
     let cap = |lap: u32| {
         let mut field = Field::new(3);
-        field.lap = lap;
-        field.start_stage(3);
+        field.start_stage(zone_stage(lap, 3));
         field.elites_cap() - stages::elites_max(field.base())
     };
-    assert_eq!(cap(TIDE_LAP), TIDE_ELITES_EXTRA);
-    assert_eq!(cap(TIDE_LAP + 1), TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP);
+    assert_eq!(cap(TIDE_ZONE), TIDE_ELITES_EXTRA);
+    assert_eq!(cap(TIDE_ZONE + 1), TIDE_ELITES_EXTRA);
+    assert_eq!(cap(TIDE_ZONE + 2), TIDE_ELITES_EXTRA + TIDE_ELITES_STEP);
     assert_eq!(cap(20), TIDE_ELITES_EXTRA_MAX);
     // In play: at base, about that share of plain waves is led.
     let led = |lap: u32| {
         let led: usize = (0..200)
             .map(|seed| {
                 let mut field = Field::new(seed);
-                field.lap = lap;
-                field.start_stage(2);
+                field.start_stage(zone_stage(lap, 2));
                 field.combat = 0;
                 field.sector_combat = 0;
                 usize::from(field.promotion().is_some())
@@ -5744,18 +5780,17 @@ fn the_tide_rises_each_lap_after_lap_three() {
             .sum();
         led as f32 / 200.0
     };
-    let late = led(TIDE_LAP + 2);
-    let want = tide_elite_chance(TIDE_LAP + 2);
+    let late = led(TIDE_ZONE + 2);
+    let want = tide_elite_chance(TIDE_ZONE + 2);
     assert!((late - want).abs() < 0.1, "{late} against {want}");
 }
 
 #[test]
 fn every_vee_fits_the_field() {
-    for lap in 1..=8 {
+    for lap in 1..=12 {
         for arm in 1..=4 {
             let mut field = empty();
-            field.lap = lap;
-            field.stage = 6;
+            field.stage = zone_stage(lap, 2);
             field.heat = HEAT_LEVELS;
             field.spawn(Wave::Vee { x: 120.0, arm }, None);
             for dart in &field.enemies {
@@ -5773,23 +5808,23 @@ fn every_vee_fits_the_field() {
 #[test]
 fn late_laps_bring_bigger_waves() {
     assert_eq!(late_extra(1), 0);
-    assert_eq!(late_extra(LATE_EXTRA_LAP - 1), 0);
-    for lap in LATE_EXTRA_LAP..=10 {
-        let want = (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX);
+    assert_eq!(late_extra(LATE_EXTRA_ZONE - 1), 0);
+    for lap in LATE_EXTRA_ZONE..=14 {
+        let steps = late_steps(lap, LATE_EXTRA_ZONE);
+        let want = (LATE_EXTRA_STEP * (steps + 1)).min(LATE_EXTRA_MAX);
         assert_eq!(late_extra(lap), want, "lap {lap}");
     }
-    assert!(late_extra(LATE_EXTRA_LAP) > 0);
+    assert!(late_extra(LATE_EXTRA_ZONE) > 0);
     // A column, a vee and a sweep at the same danger, lap by lap.
     let size = |lap: u32, wave: Wave| {
         let mut field = empty();
-        field.lap = lap;
-        field.stage = 6;
+        field.stage = zone_stage(lap.max(PLATEAU_ZONE), 2);
         field.heat = HEAT_LEVELS;
         assert_eq!(field.difficulty(), DANGER_MAX);
         field.spawn(wave, None);
         field.enemies.len() + field.pending.len()
     };
-    for lap in [2, LATE_EXTRA_LAP, LATE_EXTRA_LAP + 1, 9] {
+    for lap in [PLATEAU_ZONE, LATE_EXTRA_ZONE, LATE_EXTRA_ZONE + 1, 9] {
         let more = late_extra(lap) as usize;
         let column = Wave::Column { x: 100.0, count: 4 };
         let vee = Wave::Vee { x: 120.0, arm: 2 };
@@ -5806,42 +5841,22 @@ fn late_laps_bring_bigger_waves() {
 }
 
 #[test]
-fn the_fuse_on_lap_four() {
-    let timeout = |lap: u32| {
+fn bosses_keep_their_full_clock_in_every_zone() {
+    // Round fifteen drops the short fuse: the deep zones end runs by
+    // their twists, not by a shorter boss clock.
+    for zone in [1, 4, 9, 30] {
         let mut field = Field::new(1);
-        field.lap = lap;
-        field.boss_timeout()
-    };
-    for lap in 1..=3 {
-        assert_eq!(timeout(lap), BOSS_TIMEOUT);
+        field.set_zone(zone);
+        assert_eq!(field.boss_timeout(), BOSS_TIMEOUT, "zone {zone}");
     }
-    assert_eq!(timeout(4), BOSS_TIMEOUT - FUSE_STEP);
-    assert_eq!(timeout(5), FUSE_FLOOR);
-    assert_eq!(timeout(FUSE_LAP), BOSS_TIMEOUT - FUSE_STEP);
-    assert_eq!(timeout(FUSE_LAP + 1), FUSE_FLOOR);
-    assert_eq!(timeout(FUSE_LAP + 9), FUSE_FLOOR);
-    // The toughest boss under the fuse falls to the plain gun with a
-    // fifth of the clock to spare (by the gun's rate alone).
-    let worst = BOSS_HP_MAX * (GEAR_HP_DIV + FUSE_GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
-    assert!(5 * worst * FIRE_COOLDOWN < 4 * FUSE_FLOOR, "{worst} hits");
-    // In play: a lap 5 boss escapes at the shorter clock.
-    let mut field = boss_after(Node::Normal, 2, 0);
-    field.lap = FUSE_LAP;
-    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - FUSE_STEP - 1;
-    field.step(NOTHING);
-    assert!(!field.boss.unwrap().leaving);
-    field.step(NOTHING);
-    assert!(field.boss.unwrap().leaving);
 }
 
-/// A field on lap `lap`, at least `TIDE_LAP` (every twist on from
-/// `FUSE_LAP`), at sector `stage`, whose base is `DANGER_MAX`, the surge
-/// full.
-fn every_twist(seed: u64, lap: u32, stage: u32) -> Field {
-    assert!(lap >= TIDE_LAP);
+/// A field in zone `zone`, at least `TIDE_ZONE`, at leg `leg`, whose
+/// base is `DANGER_MAX`, the surge full.
+fn every_twist(seed: u64, zone: u32, leg: u32) -> Field {
+    assert!(zone >= TIDE_ZONE);
     let mut field = Field::new(seed);
-    field.lap = lap;
-    field.start_stage(stage);
+    field.start_stage(zone_stage(zone, leg));
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
     field
@@ -5868,19 +5883,14 @@ fn dodge_twists(seed: u64, lap: u32, stage: u32) -> (u32, usize) {
 #[test]
 fn every_lap_twist_is_dodgeable_at_danger_max() {
     let mut revenge = 0;
-    for (seed, lap) in [
-        (1, FUSE_LAP),
-        (2, FUSE_LAP),
-        (1, FUSE_LAP + 1),
-        (2, FUSE_LAP + 1),
-    ] {
-        // Sector 3 is base 10 from lap 4; its waves bring revenge fire
-        // and the tide's elites, its boss the short fuse.
-        let (hits, most) = dodge_twists(seed, lap, 3);
-        assert_eq!(hits, 0, "seed {seed} lap {lap}");
-        assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
+    for (seed, lap) in [(1, 9), (2, 9), (1, 10), (2, 10)] {
+        // Leg B is base 10 from zone 6; zone 9's waves bring revenge
+        // fire at its fastest, the tide's elites and bigger waves.
+        let (hits, most) = dodge_twists(seed, lap, 2);
+        assert_eq!(hits, 0, "seed {seed} zone {lap}");
+        assert!(most <= BULLETS_READABLE, "seed {seed} zone {lap}: {most}");
         // Revenge bullets did fly (counted as they appear).
-        let mut field = every_twist(seed, lap, 3);
+        let mut field = every_twist(seed, lap, 2);
         let mut flying = 0;
         for _ in 0..900 {
             dodge_firing(&mut field, 1);
@@ -5898,13 +5908,13 @@ fn late_laps_can_be_dodged_at_danger_max() {
     // revenge, the tide, bigger waves): the firing oracle takes no hit,
     // the field stays readable, and revenge flies.
     let mut revenge = 0;
-    for lap in [TIDE_LAP, 6, 7, 8] {
+    for lap in [PLATEAU_ZONE, 7, 9, 11] {
         for seed in [1, 2] {
-            let (hits, most) = dodge_twists(seed, lap, 3);
-            assert_eq!(hits, 0, "seed {seed} lap {lap}");
-            assert!(most <= BULLETS_READABLE, "seed {seed} lap {lap}: {most}");
+            let (hits, most) = dodge_twists(seed, lap, 2);
+            assert_eq!(hits, 0, "seed {seed} zone {lap}");
+            assert!(most <= BULLETS_READABLE, "seed {seed} zone {lap}: {most}");
         }
-        let mut field = every_twist(1, lap, 3);
+        let mut field = every_twist(1, lap, 2);
         let mut flying = 0;
         for _ in 0..900 {
             dodge_firing(&mut field, 1);
@@ -5951,7 +5961,7 @@ fn the_danger_table_rises_to_its_cap_and_holds() {
         }
     }
     // Rows 0 to 6 are the curves of the first version.
-    for d in 0..=MAX_DIFFICULTY {
+    for d in 0..=6 {
         let old_speed = (1.6 + 0.2 * d as f32).min(2.8);
         assert!((bullet_speed(d) - old_speed).abs() < 1e-5, "{d}");
         assert_eq!(fire_gap(d), 100u32.saturating_sub(10 * d).max(50));
@@ -6046,7 +6056,7 @@ fn danger_does_not_count_docks_route_or_respawn() {
         Leg::Dock(DOCK_STEPS),
         Leg::Salvage,
         Leg::Clear(CLEAR_STEPS),
-        Leg::Victory(VICTORY_STEPS),
+        Leg::Gate,
     ] {
         let mut field = empty();
         field.leg = leg;
@@ -6069,7 +6079,7 @@ fn danger_does_not_count_docks_route_or_respawn() {
 #[test]
 fn danger_eases_after_a_ship_is_lost_but_never_below_the_base() {
     let mut field = held_in_waves();
-    field.stage = 3;
+    field.stage = 4;
     hold(&mut field, 3600);
     let base = field.base();
     assert_eq!((base, field.difficulty()), (2, 3));
@@ -6105,14 +6115,13 @@ fn each_sector_starts_a_base_higher_and_resets_the_surge() {
     assert_eq!((field.base(), field.difficulty()), (1, 1));
     field.node = Node::Hard;
     field.start_stage(3);
-    assert_eq!(field.base(), 3);
-    // The route cards read the next sector's base.
-    assert_eq!(field.base_for(4, Node::Nest), 4);
-    field.lap = 2;
+    assert_eq!(field.base(), 2);
+    // The map reads the next leg's base.
+    assert_eq!(field.base_for(4, Node::Boss), 2);
+    assert_eq!(field.base_for(6, Node::Nest), 4);
     field.heat = 1;
-    assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[1] + 1);
-    field.lap = 5;
-    assert_eq!(field.base_for(8, Node::Final), DANGER_MAX);
+    assert_eq!(field.base_for(zone_stage(2, 1), Node::Normal), 3);
+    assert_eq!(field.base_for(zone_stage(5, 4), Node::Boss), DANGER_MAX);
 }
 
 #[test]
@@ -6132,7 +6141,7 @@ fn a_rise_past_the_sectors_highest_sounds_once() {
 fn a_raging_boss_fires_one_danger_level_harder() {
     // The core's fan: five bullets at level 2, seven at level 3.
     let fan = |hp_share: (u32, u32)| {
-        let mut field = boss_at_height(BossKind::Core, 3);
+        let mut field = boss_at_height(BossKind::Core, 4);
         field.ship.invulnerable = u32::MAX;
         assert_eq!(field.difficulty(), 2);
         let boss = field.boss.as_mut().unwrap();
@@ -6171,10 +6180,6 @@ fn the_boss_clock_counts_down_to_its_escape() {
     assert_eq!(field.boss_steps_left(), Some(BOSS_TIMEOUT));
     field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - 10;
     assert_eq!(field.boss_steps_left(), Some(10));
-    field.lap = FUSE_LAP + 1;
-    assert_eq!(field.boss_steps_left(), Some(0));
-    field.boss.as_mut().unwrap().sway = 10;
-    assert_eq!(field.boss_steps_left(), Some(FUSE_FLOOR - 10));
     field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT;
     assert_eq!(field.boss_steps_left(), Some(0));
     for _ in 0..3 {
@@ -6185,7 +6190,7 @@ fn the_boss_clock_counts_down_to_its_escape() {
     // No boss, or the final (it never escapes): no clock.
     field.boss = None;
     assert_eq!(field.boss_steps_left(), None);
-    let field = boss_after(Node::Normal, RUN_STAGES, 0);
+    let field = boss_after(Node::Normal, ZONE_LEGS, 0);
     assert!(field.is_final());
     assert_eq!(field.boss_steps_left(), None);
 }
@@ -6195,8 +6200,7 @@ fn the_gear_ceiling_rises_from_lap_two() {
     // A ship at power 12 (greedy's median at lap 2 sector 3).
     let geared = |lap: u32| {
         let mut field = held_in_waves();
-        field.lap = lap;
-        field.start_stage(1);
+        field.start_stage(zone_stage(lap, 1));
         field.ship.level = MAX_LEVEL;
         for item in [
             Item::FusionCell,
@@ -6215,20 +6219,22 @@ fn the_gear_ceiling_rises_from_lap_two() {
         field
     };
     let lap1 = geared(1);
-    assert_eq!(lap1.gear(), GEAR_MAX_BY_LAP[0]);
-    let lap2 = geared(2);
-    assert_eq!(lap2.gear(), GEAR_MAX_BY_LAP[1]);
+    assert_eq!(lap1.gear(), GEAR_MAX_BY_ZONE[0]);
+    assert_eq!(geared(2).gear(), GEAR_MAX_BY_ZONE[0]);
+    let lap2 = geared(GEAR_LATE_ZONE);
+    assert_eq!(lap2.gear(), GEAR_MAX_BY_ZONE[1]);
     assert!(lap2.gear() > lap1.gear());
-    // Lap 2 sector 1 (base 6) with a lap of combat behind it (the run's
-    // ramp at 1.1) reaches the top at once; lap 1's ceiling stops at 9.
-    let mut lap2 = lap2;
+    // Zone 4's leg A (base 6) with two zones of combat behind it (the
+    // run's ramp at 1.1) reaches the top; zone 2's ceiling stops lower.
+    let mut lap2 = geared(4);
     lap2.combat = 20_000;
-    assert_eq!(lap2.base(), LAP_BASE[1]);
+    assert_eq!(lap2.base(), 6);
     assert_eq!(lap2.difficulty(), DANGER_MAX);
-    lap2.lap = 1;
-    lap2.stage = 7;
-    assert_eq!(lap2.difficulty(), MAX_DIFFICULTY + 3);
-    assert_eq!(geared(6).gear(), GEAR_MAX_BY_LAP[1]);
+    let mut lap1 = geared(2);
+    lap1.combat = 20_000;
+    lap1.stage = zone_stage(2, 4);
+    assert!(lap1.difficulty() < DANGER_MAX);
+    assert_eq!(geared(9).gear(), GEAR_MAX_BY_ZONE[1]);
 }
 
 #[test]
@@ -6237,10 +6243,10 @@ fn a_strong_ship_meets_elites_at_the_cap() {
     // still brings elites (within the sector's cap and the chance cap).
     let mut promoted = 0;
     for id in 1..=1000 {
-        // Lap 2 sector 5 (before the tide).
+        // Zone 4's leg D at heat 2 (base 10, before the tide).
         let mut field = Field::new(11);
-        field.lap = 2;
-        field.start_stage(5);
+        field.heat = 2;
+        field.start_stage(zone_stage(4, 4));
         field.script.clear();
         assert_eq!(field.base(), DANGER_MAX);
         field.ship.level = MAX_LEVEL;
@@ -6350,10 +6356,18 @@ fn a_boss_fall_pays_the_chain_held_times_its_multiplier() {
         down(&mut field).chain_bonus,
         CHAIN_BOSS_LINKS * CHAIN_TALLY_POINTS
     );
-    let mut field = boss_after(Node::Final, RUN_STAGES, 0);
+    let mut field = boss_after(Node::Boss, ZONE_LEGS, 0);
     field.chain.links = 10;
     field.chain.gauge = CHAIN_STEPS;
     assert_eq!(down(&mut field).chain_bonus, 15 * CHAIN_TALLY_POINTS * 2);
+    // Deeper zones pay the depth multiplier on it.
+    let mut field = boss_after(Node::Boss, RUN_STAGES, 0);
+    field.chain.links = 10;
+    field.chain.gauge = CHAIN_STEPS;
+    assert_eq!(
+        down(&mut field).chain_bonus,
+        15 * CHAIN_TALLY_POINTS * 2 * depth_quarters(2) / 4
+    );
 }
 
 #[test]
@@ -6426,25 +6440,27 @@ fn a_boss_downed_fast_pays_the_time_bonus_falling_to_zero() {
 
 #[test]
 fn no_miss_and_no_bomb_pay_once_per_sector() {
-    let tally = down(&mut boss_after(Node::Normal, 4, 0));
+    let tally = down(&mut boss_after(Node::Normal, 3, 0));
     assert_eq!(
         (tally.sector, tally.no_miss, tally.no_bomb),
-        (4, 4 * NO_MISS_POINTS, 4 * NO_BOMB_POINTS)
+        (3, 3 * NO_MISS_POINTS, 3 * NO_BOMB_POINTS)
     );
-    let mut field = boss_after(Node::Normal, 4, 0);
+    let mut field = boss_after(Node::Normal, 3, 0);
     field.bomb();
     run(&mut field, NOTHING, BOMB_STEPS);
     let tally = down(&mut field);
-    assert_eq!((tally.no_miss, tally.no_bomb), (4 * NO_MISS_POINTS, 0));
+    assert_eq!((tally.no_miss, tally.no_bomb), (3 * NO_MISS_POINTS, 0));
     // The next sector counts afresh.
     field.leave_stage();
     field.node = Node::Normal;
     field.start_stage(5);
     assert_eq!((field.sector_losses, field.sector_bombs), (0, 0));
-    // Lap 2 sector 3 counts as sector 11.
-    let mut field = boss_after(Node::Normal, 3, 0);
-    field.lap = 2;
-    assert_eq!(down(&mut field).no_bomb, 11 * NO_BOMB_POINTS);
+    // Zone 3's leg C counts as leg 11, at zone 3's depth.
+    let mut field = boss_after(Node::Normal, 11, 0);
+    assert_eq!(
+        down(&mut field).no_bomb,
+        11 * NO_BOMB_POINTS * depth_quarters(3) / 4
+    );
 }
 
 #[test]
@@ -6508,7 +6524,7 @@ fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
 
 #[test]
 fn the_final_overloads_instead_of_escaping() {
-    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD - 1);
+    let mut field = boss_after(Node::Boss, RUN_STAGES, FINAL_OVERLOAD - 1);
     assert!(!field.overloaded());
     field.chain.links = 5;
     field.chain.gauge = CHAIN_STEPS;
@@ -6535,7 +6551,7 @@ fn the_final_overloads_instead_of_escaping() {
     }
     assert_eq!(most as u32, fan_count(DANGER_MAX));
     // A carrier final's minions are worth nothing.
-    let mut field = boss_after(Node::Final, RUN_STAGES, FINAL_OVERLOAD + 5);
+    let mut field = boss_after(Node::Boss, RUN_STAGES, FINAL_OVERLOAD + 5);
     field.boss.as_mut().unwrap().kind = BossKind::Carrier;
     field.launch(&field.boss.unwrap());
     let score = field.score;
@@ -6547,63 +6563,17 @@ fn the_final_overloads_instead_of_escaping() {
 // Unlocks.
 
 #[test]
-fn a_locked_shop_never_appears_on_200_seeds() {
-    let locked = Unlocks {
-        shop: false,
-        derelict: false,
-    };
-    for seed in 0..200 {
-        let route = Route::with(seed, locked);
-        for pair in route.picks {
-            assert!(!pair.contains(&Node::Shop), "seed {seed}: {pair:?}");
-            assert!(!pair.contains(&Node::Derelict), "seed {seed}: {pair:?}");
-            assert_ne!(pair[0], pair[1], "seed {seed}: never the same twice");
-        }
-        // The same fights and the same final as with everything open.
-        let open = Route::new(seed);
-        assert_eq!(route.final_boss, open.final_boss);
-        for (a, b) in route
-            .picks
-            .iter()
-            .flatten()
-            .zip(open.picks.iter().flatten())
-        {
-            assert_eq!(a.fights(), b.fights());
-            if a.fights() {
-                assert_eq!(a, b);
-            }
-        }
-        // The shop alone open keeps the derelict out, and the reverse.
-        let shop_only = Route::with(
-            seed,
-            Unlocks {
-                shop: true,
-                derelict: false,
-            },
-        );
-        assert!(
-            !shop_only
-                .picks
-                .iter()
-                .flatten()
-                .any(|&n| n == Node::Derelict)
-        );
-        assert!(shop_only.picks.iter().flatten().any(|&n| n == Node::Shop));
-    }
-}
-
-#[test]
-fn unlocking_everything_gives_todays_route() {
+fn unlocking_everything_gives_todays_map() {
     for seed in 0..50 {
-        assert_eq!(Route::with(seed, Unlocks::ALL), Route::new(seed));
+        assert_eq!(Map::with(seed, 1, Unlocks::ALL), Map::new(seed, 1));
     }
     let field = Field::with(3, Setup::default());
-    assert_eq!(field.route, Route::new(3));
+    assert_eq!(field.map, Map::new(3, 1));
     assert_eq!(field.script, Field::new(3).script);
 }
 
 #[test]
-fn every_path_still_reaches_the_final_with_docks_locked() {
+fn every_path_still_reaches_the_boss_with_docks_locked() {
     let setup = Setup {
         unlocks: Unlocks {
             shop: false,
@@ -6611,13 +6581,14 @@ fn every_path_still_reaches_the_final_with_docks_locked() {
         },
         heat: 0,
     };
-    for seed in 0..4 {
-        for path in 0..1u32 << route::PICKS {
+    for seed in 0..10 {
+        let map = Field::with(seed, setup).map;
+        for (b, c) in map.paths() {
             let mut field = Field::with(seed, setup);
-            for depth in 0..route::PICKS {
+            for lane in [b, c] {
                 field.leave_stage();
                 field.leg = Leg::Route(ROUTE_WAIT);
-                assert!(field.choose((path >> depth & 1) as usize));
+                assert!(field.choose_lane(lane));
                 field.leg = Leg::Clear(1);
                 assert_eq!(field.step(NOTHING), Event::StageStart);
                 assert!(!matches!(field.node, Node::Shop | Node::Derelict));
@@ -6625,135 +6596,103 @@ fn every_path_still_reaches_the_final_with_docks_locked() {
             field.leave_stage();
             field.leg = Leg::Clear(1);
             field.step(NOTHING);
-            assert_eq!((field.stage, field.node), (RUN_STAGES, Node::Final));
+            assert_eq!((field.zone_leg(), field.node), (ZONE_LEGS, Node::Boss));
         }
     }
 }
 
-// Laps.
+// Zones.
 
-/// A field whose lap 1 final has fallen, `lives` ships left, at the
-/// start of its victory.
-fn won_lap(seed: u64, lives: u32) -> Field {
-    let mut field = Field::new(seed);
-    field.lives = lives;
-    field.stage = RUN_STAGES;
-    field.node = Node::Final;
-    field.leg = Leg::Clear(1);
-    assert_eq!(field.step(NOTHING), Event::Victory);
-    field
-}
-
-/// Fly the victory to the next lap.
-fn to_next_lap(field: &mut Field) {
-    let events = run(field, NOTHING, VICTORY_STEPS);
-    assert_eq!(events.last(), Some(&Event::LapStart));
+/// Dive from the gate of the field's zone to the next zone's leg A.
+fn dive_on(field: &mut Field) {
+    assert!(field.pick_boon(0));
+    assert!(field.dive());
+    let events = run(field, NOTHING, CLEAR_STEPS);
+    assert_eq!(events.last(), Some(&Event::ZoneStart));
 }
 
 #[test]
-fn lap_two_sector_one_starts_at_lap_one_finals_base() {
-    let mut field = won_lap(4, 3);
-    let last = field.base_for(RUN_STAGES, Node::Final);
-    assert_eq!(last, MAX_DIFFICULTY);
-    to_next_lap(&mut field);
-    assert_eq!((field.lap, field.stage, field.node), (2, 1, Node::Normal));
-    assert_eq!(field.run_sector(), RUN_STAGES + 1);
-    assert_eq!(field.base(), last);
-    assert_eq!(field.base(), LAP_BASE[1]);
-    assert_eq!(field.leg, Leg::Waves);
-    assert!(!field.script.is_empty());
-    // Lap 2 climbs a level a sector to the top; lap 3 on starts at 9.
-    let bases: Vec<u32> = (1..=RUN_STAGES)
-        .map(|s| field.base_for(s, Node::Normal))
+fn zone_bases_climb_two_a_zone_and_plateau() {
+    let bases: Vec<Vec<u32>> = (1..=7)
+        .map(|zone| (1..=ZONE_LEGS).map(|leg| zone_danger(zone, leg)).collect())
         .collect();
-    assert_eq!(bases, [6, 7, 8, 9, 10, 10, 10, 10]);
-    for lap in 3..=6 {
-        field.lap = lap;
-        assert_eq!(field.base_for(1, Node::Normal), LAP_BASE[2]);
-        assert_eq!(field.base_for(2, Node::Normal), DANGER_MAX);
-    }
-}
-
-#[test]
-fn lap_bases_never_fall_from_one_lap_to_the_next() {
-    // Every sector's base on a lap is at least its base on the lap
-    // before; a lap starts within a level of the last lap's final.
+    assert_eq!(
+        bases,
+        [
+            [0, 1, 1, 2],
+            [2, 3, 3, 4],
+            [4, 5, 5, 6],
+            [6, 7, 7, 8],
+            [8, 9, 9, 10],
+            [10, 10, 10, 10],
+            [10, 10, 10, 10],
+        ]
+    );
+    // Never falling from one leg to the next, at any heat.
     for heat in 0..=HEAT_LEVELS {
-        let mut field = Field::with(
+        let field = Field::with(
             6,
             Setup {
                 unlocks: Unlocks::ALL,
                 heat,
             },
         );
-        for lap in 1..=6 {
-            field.lap = lap;
-            let now: Vec<u32> = (1..=RUN_STAGES)
-                .map(|s| field.base_for(s, Node::Normal))
-                .collect();
-            let last = field.base_for(RUN_STAGES, Node::Final);
-            field.lap = lap + 1;
-            for stage in 1..=RUN_STAGES {
-                let next = field.base_for(stage, Node::Normal);
-                assert!(
-                    next >= now[stage as usize - 1],
-                    "heat {heat} lap {lap} sector {stage}"
-                );
-            }
-            let first = field.base_for(1, Node::Normal);
-            assert!(
-                first + 1 >= last,
-                "heat {heat}: lap {} opens at {first} after {last}",
-                lap + 1
+        for stage in 2..=zone_stage(12, 4) {
+            let (a, b) = (
+                field.base_for(stage - 1, Node::Normal),
+                field.base_for(stage, Node::Normal),
             );
+            assert!(b >= a, "heat {heat} leg {stage}");
         }
     }
+    // Zone bosses: 150 hits, 60 more a zone, flat from the plateau.
+    assert_eq!(zone_boss_hp(1), 150 * HP_UNIT);
+    assert_eq!(zone_boss_hp(2), 210 * HP_UNIT);
+    assert_eq!(zone_boss_hp(PLATEAU_ZONE), 450 * HP_UNIT);
+    assert_eq!(zone_boss_hp(40), zone_boss_hp(PLATEAU_ZONE));
 }
 
 #[test]
-fn lap_two_keeps_items_lives_and_score() {
-    let mut field = won_lap(4, 3);
+fn a_dive_keeps_items_lives_and_score_and_brings_a_new_map() {
+    let mut field = at_gate(Pace::Full, 1);
     field.take_item(Item::SeekerChip);
     field.scrap = 17;
-    field.bombs = 4;
     field.chain.links = 33;
+    field.free_shields = 2;
+    field.seen = Item::ALL.iter().fold(0, |set, i| set | i.bit());
     let kept = (
         field.score,
         field.lives,
         field.scrap,
-        field.bombs,
         field.items.clone(),
+        field.chain.links,
     );
-    let chain = field.chain.links;
-    to_next_lap(&mut field);
+    field.step(NOTHING);
+    dive_on(&mut field);
+    let now = (
+        field.score,
+        field.lives,
+        field.scrap,
+        field.items.clone(),
+        field.chain.links,
+    );
+    assert_eq!(now, kept);
+    assert_eq!(field.map, Map::new(5, 2));
+    // Only this leg's own draws are seen again: the pools reset.
+    let drawn = field
+        .cargo
+        .iter()
+        .chain(field.boss_offer.iter().flat_map(|o| &o.1))
+        .fold(0, |set, i| set | i.bit());
     assert_eq!(
-        (
-            field.score,
-            field.lives,
-            field.scrap,
-            field.bombs,
-            field.items.clone()
-        ),
-        kept
+        (field.free_shields, field.seen & !field.claimed),
+        (0, drawn)
     );
-    assert_eq!(field.chain.links, chain);
+    assert_eq!(field.run_sector(), ZONE_LEGS + 1);
 }
 
 #[test]
-fn the_route_of_lap_two_differs_and_is_seeded() {
-    let mut differs = 0;
-    for seed in 0..20 {
-        let mut a = won_lap(seed, 3);
-        to_next_lap(&mut a);
-        let mut b = won_lap(seed, 3);
-        to_next_lap(&mut b);
-        assert_eq!(a.route, b.route, "seed {seed}");
-        assert_eq!(a.script, b.script, "seed {seed}");
-        differs += usize::from(a.route != Route::new(seed));
-        assert_ne!(a.script, Field::new(seed).script, "seed {seed}");
-    }
-    assert!(differs >= 18, "{differs}");
-    // The same docks stay locked.
+fn the_map_of_each_zone_is_seeded_and_keeps_the_docks_locked() {
     let locked = Setup {
         unlocks: Unlocks {
             shop: false,
@@ -6762,28 +6701,133 @@ fn the_route_of_lap_two_differs_and_is_seeded() {
         heat: 0,
     };
     let mut field = Field::with(5, locked);
-    field.stage = RUN_STAGES;
-    field.node = Node::Final;
-    field.leg = Leg::Clear(1);
-    field.step(NOTHING);
-    to_next_lap(&mut field);
-    assert!(!field.route.picks.iter().flatten().any(|&n| n == Node::Shop));
+    for zone in 2..=6 {
+        field.start_stage(zone_stage(zone, 1));
+        assert_eq!(field.map, Map::with(5, zone, locked.unlocks));
+        let all = field.map.nodes.iter().flatten().flatten();
+        assert!(!all.clone().any(|&n| n == Node::Shop));
+    }
 }
 
 #[test]
-fn victory_points_scale_with_the_lap() {
-    for lap in [1, 2, 3] {
-        let mut field = Field::new(4);
-        field.lap = lap;
-        field.lives = 2;
-        field.stage = RUN_STAGES;
-        field.node = Node::Final;
-        field.leg = Leg::Clear(1);
-        let score = field.score;
-        assert_eq!(field.step(NOTHING), Event::Victory);
-        let want = (VICTORY_POINTS + 2 * VICTORY_LIFE_POINTS) * lap;
-        assert_eq!(field.score - score, want, "lap {lap}");
+fn points_grow_a_quarter_each_zone() {
+    assert_eq!(depth_quarters(1), 4);
+    assert_eq!(depth_quarters(2), 5);
+    assert_eq!(depth_quarters(9), 12);
+    assert_eq!(
+        [1, 2, 3, 4, 5].map(depth_label),
+        ["X1", "X1.25", "X1.5", "X1.75", "X2"]
+    );
+    for zone in [1, 2, 5] {
+        let mut field = empty();
+        field.set_zone(zone);
+        field.enemies.push(aged(parked(Kind::Dart, 100.0, 100.0)));
+        field.chain = Chain::default();
+        assert!(field.damage(0, u32::MAX, 0));
+        let want = Kind::Dart.points() * depth_quarters(zone) / 4;
+        assert_eq!(field.score, want, "zone {zone}");
+        assert_eq!(field.pops.last().unwrap().points, want);
     }
+}
+
+#[test]
+fn bank_ends_the_run_with_the_bonus_doubled_at_a_rung() {
+    assert_eq!(bank_bonus(1, 2), 15_000);
+    assert_eq!(bank_bonus(FIRST_LIGHT, 2), 60_000, "the design's example");
+    assert_eq!(bank_bonus(3, 0), 15_000);
+    assert_eq!(bank_bonus(4, 1), 80_000);
+    for (zone, lives) in [(1, 3), (FIRST_LIGHT, 2), (3, 1)] {
+        let mut field = at_gate(Pace::Full, zone);
+        field.lives = lives;
+        assert!(!field.bank(), "a boon first");
+        assert!(
+            field.pick_boon(
+                field
+                    .gate
+                    .as_ref()
+                    .unwrap()
+                    .boons
+                    .iter()
+                    .position(|&b| b != Boon::Ship)
+                    .unwrap()
+            )
+        );
+        let score = field.score;
+        field.take_sounds();
+        assert!(field.bank());
+        assert!(!field.bank() && !field.dive(), "once");
+        assert_eq!(field.banked, Some(bank_bonus(zone, lives)));
+        assert_eq!(field.score - score, bank_bonus(zone, lives));
+        assert!(field.take_sounds().contains(&Sound::Bank));
+        let events = run(&mut field, NOTHING, 2);
+        assert!(events.contains(&Event::GameOver), "{events:?}");
+        assert!(field.lives > 0);
+        assert!(!field.cadet_clear(), "not CADET");
+    }
+    // A run that ends by a loss keeps its score, without a bonus.
+    let mut field = empty();
+    field.lives = 1;
+    assert_eq!(shoot_ship(&mut field), Event::GameOver);
+    assert_eq!(field.banked, None);
+}
+
+#[test]
+fn rungs_are_every_second_gate_with_names() {
+    assert_eq!(Rung::at(1), None);
+    assert_eq!(Rung::at(2), Some(Rung::FirstLight));
+    assert_eq!(Rung::at(4), Some(Rung::OuterDark));
+    assert_eq!(Rung::at(6), Some(Rung::Seam));
+    assert_eq!(Rung::at(8), Some(Rung::Storm(1)));
+    assert_eq!(Rung::at(10).map(Rung::label), Some("STORM 2".to_string()));
+    for gate in 1..40 {
+        if let Some(rung) = Rung::at(gate) {
+            assert_eq!(rung.gate(), gate);
+            assert!(rung.label().len() <= 12);
+        }
+        let (at, rung) = Rung::next_from(gate);
+        assert!(at >= gate && Rung::at(at) == Some(rung));
+    }
+    assert_eq!(Rung::FirstLight.name(), "FIRST LIGHT");
+    assert_eq!(Rung::FirstLight.gate(), FIRST_LIGHT);
+}
+
+#[test]
+fn the_boons_offer_three_and_a_ship_only_at_a_rung() {
+    for seed in 0..200 {
+        for gate in 1..=6 {
+            for lives in [1, MAX_LIVES] {
+                let boons = Boon::offer(seed, gate, lives);
+                assert_eq!(boons.len(), zone::BOONS);
+                let ship = boons.contains(&Boon::Ship);
+                assert_eq!(ship, Rung::at(gate).is_some() && lives < MAX_LIVES);
+                for (i, b) in boons.iter().enumerate() {
+                    assert!(!boons[i + 1..].contains(b));
+                    assert!(b.name().len() <= 12 && b.about().len() <= 20);
+                }
+                assert_eq!(boons, Boon::offer(seed, gate, lives));
+            }
+        }
+    }
+    // Each does what it says.
+    let take = |boon: Boon| {
+        let mut field = at_gate(Pace::Full, FIRST_LIGHT);
+        field.lives = 1;
+        field.bombs = 1;
+        field.ship.shield = false;
+        let gate = field.gate.as_mut().unwrap();
+        gate.boons = vec![boon];
+        assert!(field.pick_boon(0));
+        field
+    };
+    assert!(take(Boon::ShieldRefit).ship.shield);
+    assert_eq!(take(Boon::Bombs).bombs, 1 + zone::BOON_BOMBS);
+    assert_eq!(take(Boon::Ship).lives, 2);
+    let mut restocked = take(Boon::Restock);
+    assert!(restocked.restock);
+    restocked.next_node = Some(Node::Shop);
+    restocked.start_stage(zone_stage(3, 2));
+    assert_eq!(restocked.pedestals.len(), zone::RESTOCK_SHELVES + 1);
+    assert!(!restocked.restock, "once");
 }
 
 #[test]
@@ -6806,9 +6850,8 @@ fn heat_raises_every_sector_base() {
             );
         }
     }
-    // The top heat's lap 1 starts half way to where lap 2 starts.
-    let mut lap2 = Field::new(6);
-    lap2.lap = 2;
+    // The top heat's zone 1 starts where zone 2's leg C does.
+    let lap2 = Field::new(6);
     let hot = Field::with(
         6,
         Setup {
@@ -6816,7 +6859,7 @@ fn heat_raises_every_sector_base() {
             heat: HEAT_LEVELS,
         },
     );
-    assert_eq!(2 * hot.base(), lap2.base_for(1, Node::Normal));
+    assert_eq!(hot.base(), lap2.base_for(zone_stage(2, 3), Node::Normal));
     // The script follows the base.
     assert_ne!(hot.script, Field::new(6).script);
 }
@@ -6828,6 +6871,7 @@ mod qa;
 mod round10;
 mod round13;
 mod round14;
+mod round15;
 mod round8;
 mod round9;
 
@@ -7722,12 +7766,11 @@ fn probe_careers() {
 /// shields, and the boss's fuse (as steps taken off it).
 fn late_rules(lap: u32) -> Vec<f32> {
     let mut field = Field::new(1);
-    field.lap = lap;
-    field.start_stage(2);
+    field.start_stage(zone_stage(lap, 2));
     let elites = field.elites_cap() - stages::elites_max(field.base());
     let scarce = shield_supply(lap).map_or(0, |n| SHIELD_SUPPLY + 1 - n);
     vec![
-        f32::from(u8::from(lap >= REVENGE_LAP)),
+        f32::from(u8::from(lap >= REVENGE_ZONE)),
         revenge_speed_max(lap),
         tide_elite_chance(lap),
         elites as f32,
@@ -7739,66 +7782,73 @@ fn late_rules(lap: u32) -> Vec<f32> {
 
 #[test]
 fn each_late_level_raises_a_late_rule() {
-    for lap in 2..=1 + LATE_LEVELS {
+    // A zone whose late level is new raises a rule; one that is not
+    // raises none.
+    for lap in 2..=30 {
         let (before, now) = (late_rules(lap - 1), late_rules(lap));
         assert!(
             before.iter().zip(&now).all(|(b, n)| n >= b),
-            "lap {lap}: {before:?} -> {now:?}"
+            "zone {lap}: {before:?} -> {now:?}"
         );
-        assert_ne!(before, now, "lap {lap}: nothing rose");
+        let rose = late_level(lap) > late_level(lap - 1);
+        assert_eq!(before != now, rose, "zone {lap}: {before:?} -> {now:?}");
     }
+    assert_eq!(late_level(2), 0);
+    assert_eq!(late_level(3), 1);
+    assert_eq!(late_level(13), LATE_LEVELS);
 }
 
 #[test]
 fn no_late_rule_rises_after_the_last_late_level() {
-    let last = late_rules(1 + LATE_LEVELS);
-    for lap in 2 + LATE_LEVELS..=12 {
-        assert_eq!(late_rules(lap), last, "lap {lap}");
+    let last = late_rules(13);
+    for lap in 14..=30 {
+        assert_eq!(late_rules(lap), last, "zone {lap}");
     }
 }
 
 #[test]
-fn the_shown_danger_rises_each_lap_on_a_long_run() {
-    // A greedy run (the critic's seed 18 until round eight; seed 1
-    // until round fourteen's loot streams, seed 5 now) whose table danger
-    // sits at its cap from lap 2 on; the shown danger still climbs lap by
-    // lap.
-    let run = bots::bot_run_to(5, bots::Bot::Greedy, 24);
-    let late: Vec<_> = run.shown.iter().filter(|s| s.1 >= 2).collect();
-    assert!(run.sector >= 20, "{} {:?}", run.sector, run.shown);
-    assert!(late.iter().all(|s| s.2 == DANGER_MAX), "{late:?}");
-    for pair in run.shown.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        assert!(b.3 >= a.3 || b.1 == a.1, "falls between laps: {pair:?}");
-        if b.1 > a.1 {
-            assert!(b.3 > a.3, "rises at lap {}: {pair:?}", b.1);
+fn the_shown_danger_rises_with_the_late_levels_on_a_long_run() {
+    // A greedy run (seed 5) whose table danger reaches its cap on the
+    // plateau; the shown danger still climbs with each late level.
+    let run = (1..=40)
+        .map(|seed| bots::bot_run_to(seed, bots::Bot::Greedy, 40))
+        .find(|run| run.sector >= 24)
+        .expect("a long run");
+    for s in &run.shown {
+        let zone = zone_of(s.0);
+        assert_eq!(s.3, s.2 + late_level(zone), "{s:?}");
+        if zone >= PLATEAU_ZONE {
+            assert_eq!(s.2, DANGER_MAX, "{s:?}");
         }
     }
-    for s in late {
-        assert_eq!(s.3, DANGER_MAX + s.1 - 1, "{s:?}");
+    for pair in run.shown.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if late_level(zone_of(b.0)) > late_level(zone_of(a.0)) && a.2 == DANGER_MAX {
+            assert!(b.3 > a.3, "rises: {pair:?}");
+        }
     }
 }
 
 #[test]
 fn the_danger_up_sounds_when_a_late_level_starts() {
-    for lap in 2..=9 {
+    for lap in 2..=12 {
         let mut field = Field::new(18);
-        field.lap = lap - 1;
-        field.danger_peak = field.difficulty();
-        field.leg = Leg::Victory(1);
+        field.start_stage(zone_stage(lap - 1, ZONE_LEGS));
+        field.danger_peak = DANGER_MAX;
+        field.leg = Leg::Clear(1);
         field.take_sounds();
-        assert_eq!(field.step(NOTHING), Event::LapStart);
-        assert_eq!(field.lap, lap);
-        let rose = lap <= 1 + LATE_LEVELS;
+        assert_eq!(field.step(NOTHING), Event::ZoneStart);
+        assert_eq!(field.zone(), lap);
+        let rose = late_level(lap) > late_level(lap - 1);
         assert_eq!(
             field.take_sounds().contains(&Sound::DangerUp),
             rose,
-            "lap {lap}"
+            "zone {lap}"
         );
-        // The shown base on the route cards counts the late levels too.
+        // The shown base on the map counts the late levels too.
         assert_eq!(
-            field.shown_base_for(2, Node::Hard),
-            field.base_for(2, Node::Hard) + field.late_level()
+            field.shown_base_for(field.stage + 1, Node::Hard),
+            field.base_for(field.stage + 1, Node::Hard) + field.late_level()
         );
     }
 }

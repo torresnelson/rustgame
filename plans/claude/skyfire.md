@@ -442,6 +442,35 @@ name, ship, enemy, sound or stage layout from any commercial game.
   P1 wins 58 / 59 / 56. The full tables are in the design doc's "Round
   14 as built".
 
+### Round fifteen (`plans/claude/skyfire-endless-design.md`, phases 0 and 1)
+
+- The run is endless: zones of four legs (`ZONE_LEGS`). Leg A is a
+  fight, legs B and C are picked on the zone's lane map (`Map`: 2 or 3
+  lanes, links to the same or a next lane that never cross, stops by
+  priority, a two-lane fallback), leg D is 20 s of waves
+  (`BOSS_LEG_STEPS`) and the zone boss (`zone_boss_hp`: 150 hits, +60 a
+  zone to 450; it never escapes, overloads at `FINAL_OVERLOAD`, leaves
+  pods). `Field::stage` counts the run's legs; `run_sector()` is it.
+- Danger by zone (`zone_danger`): 0, 1, 1, 2, two more a zone, the
+  plateau at 10 from zone 6. Late rules by zone: revenge fire and the
+  bosses' second form from 3, the elite tide from 5, scarce shields and
+  bigger waves from 7, each stepping every two zones; the short fuse
+  and victory points are gone. Pools reset at each zone.
+- Gates after each zone boss (`Leg::Gate`, `Field::gate`): one boon of
+  three (SHIELD REFIT, +2 BOMBS, RE-STOCK, +1 SHIP at a rung), then
+  BANK (`bank_bonus`: 5 000 x gate x (ships + 1), x2 at a rung; the run
+  ends) or DIVE (every point x1.25 more a zone, `depth_quarters`).
+  Rungs: FIRST LIGHT (gate 2, the old lap 1 win), OUTER DARK, THE SEAM,
+  STORM n. CADET and DAILY bank themselves at FIRST LIGHT.
+- Probes (200 seeds, value route): zones 2.5 to 3.3 min (target 3.0 to
+  4.5); FIRST LIGHT reached by 85 greedy runs of 200 (round 14 lap 1
+  wins: 72) in 5.2 min; death depth zone medians lapsing 1, safe 4,
+  greedy 2, aiming 1; 40 % of greedy runs pass zone 10 (no wall before
+  the fractures); bosses fall in 6 to 16 s. Learning pilot runs 2 to 4
+  at 23 500, 24 000, 20 650 (round 14: 27 550, 24 800, 23 100) with
+  FIRST LIGHT clears 147 against 92. The full tables and the deviations
+  are in the design doc's "Round 15 as built".
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |

@@ -117,6 +117,34 @@ pub struct RunStats {
     pub boss_steps: Vec<u32>,
     /// The economy (round fourteen's `probe_economy`).
     pub economy: Economy,
+    /// The step each run sector started (index 0 is sector 1).
+    pub sector_starts: Vec<u32>,
+    /// The step FIRST LIGHT (gate 2) was reached.
+    pub win_steps: Option<u32>,
+    /// The bank bonus, if the run banked.
+    pub banked: Option<u32>,
+    /// Each gate reached: (gate, step, score, ships).
+    pub gates: Vec<(u32, u32, u32, u32)>,
+    /// Every boss met (round fifteen's `probe_bosses`).
+    pub bosses: Vec<BossFight>,
+}
+
+/// One boss met: where, how tough, and how it ended.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BossFight {
+    /// The run sector and the lap it came in.
+    pub sector: u32,
+    pub lap: u32,
+    /// Its hit points (tenths) as it came in, and the ship's power then.
+    pub max_hp: u32,
+    pub power: u32,
+    /// Steps from its arrival to its fall or escape (or the run's end).
+    pub steps: u32,
+    /// It fell, it got away (neither: the run ended first).
+    pub fell: bool,
+    pub escaped: bool,
+    /// The final of a lap.
+    pub last: bool,
 }
 
 /// What a run's items and scrap did.
@@ -315,9 +343,7 @@ fn route_by_value() -> bool {
 /// with no shield, a treasure dock, otherwise the left card. In a dock
 /// it also waits for the pods to come to rest before it leaves.
 pub fn value_card(field: &Field) -> usize {
-    let Some(pair) = field.route.choices(field.stage + 1) else {
-        return 0;
-    };
+    let pair: Vec<Node> = field.choices().iter().map(|c| c.1).collect();
     let wants = [
         (Node::Shop, field.scrap >= 40),
         (Node::Repair, !field.ship.shield),
@@ -328,6 +354,65 @@ pub fn value_card(field: &Field) -> usize {
         .filter(|(_, want)| *want)
         .find_map(|(node, _)| pair.iter().position(|n| n == node))
         .unwrap_or(0)
+}
+
+/// What the bots do at a gate: `SKYFIRE_PROBE_GATE=dive` (unset) always
+/// dives, `rung` banks at a rung with one ship or fewer, `first` banks at
+/// FIRST LIGHT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GatePolicy {
+    Dive,
+    BankAtRung(u32),
+    BankFirst,
+}
+
+/// The gate policy `SKYFIRE_PROBE_GATE` names.
+pub fn gate_policy() -> GatePolicy {
+    static POLICY: std::sync::OnceLock<GatePolicy> = std::sync::OnceLock::new();
+    *POLICY.get_or_init(|| match std::env::var("SKYFIRE_PROBE_GATE").as_deref() {
+        Ok("rung") => GatePolicy::BankAtRung(1),
+        Ok("first") => GatePolicy::BankFirst,
+        _ => GatePolicy::Dive,
+    })
+}
+
+/// The bots' boon: a ship, a shield with none on, bombs, else the first.
+pub fn boon_pick(field: &Field) -> usize {
+    let Some(gate) = &field.gate else {
+        return 0;
+    };
+    let wants = [
+        (Boon::Ship, true),
+        (Boon::ShieldRefit, !field.ship.shield),
+        (Boon::Bombs, true),
+    ];
+    wants
+        .iter()
+        .filter(|(_, want)| *want)
+        .find_map(|(boon, _)| gate.boons.iter().position(|b| b == boon))
+        .unwrap_or(0)
+}
+
+/// At a gate: a boon, then BANK or DIVE by `policy` (decided on the
+/// ships held as the gate opened, before a +1 SHIP boon).
+pub fn at_gate(field: &mut Field, policy: GatePolicy) {
+    let Some(gate) = field.gate.clone() else {
+        return;
+    };
+    let lives = field.lives;
+    if !gate.open() {
+        field.pick_boon(boon_pick(field));
+    }
+    let bank = match policy {
+        GatePolicy::Dive => false,
+        GatePolicy::BankAtRung(ships) => gate.rung.is_some() && lives <= ships,
+        GatePolicy::BankFirst => gate.rung == Some(Rung::FirstLight),
+    };
+    if bank {
+        field.bank();
+    } else {
+        field.dive();
+    }
 }
 
 /// Out of a fight: take the route's left card (or the value bot's), fly to the first pod the
@@ -342,6 +427,10 @@ fn errand(field: &mut Field) -> Held {
                 0
             };
             field.choose(card);
+            NOTHING
+        }
+        Leg::Gate => {
+            at_gate(field, gate_policy());
             NOTHING
         }
         Leg::Salvage | Leg::Dock(_) => {
@@ -371,9 +460,15 @@ pub fn fighting(field: &Field) -> bool {
     matches!(field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss) && field.ship.in_play()
 }
 
-/// The run's sector number over laps.
+/// The run's leg number over zones.
 fn run_sector(field: &Field) -> u32 {
     field.run_sector()
+}
+
+/// The bots' lap: two zones, the legs to a rung (zones 1 and 2 are lap
+/// 1), so their lap rows compare with the laps before round fifteen.
+pub fn lap_of(field: &Field) -> u32 {
+    field.zone().div_ceil(2)
 }
 
 /// Play one run with `bot` from `seed`, lap after lap, until game over,
@@ -447,6 +542,8 @@ pub fn bot_run_field(
     // The economy's bookkeeping: pods seen (by set and item), items
     // offered this lap, items taken, and the shop visit under way.
     let mut books = Books::default();
+    let mut boss_from: Option<u32> = None;
+    stats.sector_starts.push(0);
     stats.economy.offered.push(0);
     stats.economy.repeats.push(0);
     for step in 0..cap {
@@ -459,7 +556,10 @@ pub fn bot_run_field(
         }
         let sector = run_sector(&field);
         let fight = fighting(&field);
-        let held = if matches!(field.leg, Leg::Route(_) | Leg::Salvage | Leg::Dock(_)) {
+        let held = if matches!(
+            field.leg,
+            Leg::Route(_) | Leg::Salvage | Leg::Dock(_) | Leg::Gate
+        ) {
             errand(&mut field)
         } else {
             match bot {
@@ -497,12 +597,41 @@ pub fn bot_run_field(
         let hits = field.hits;
         let leg = field.leg;
         let links = field.chain.links;
-        let lap = field.lap;
+        let lap = lap_of(&field);
         let score = field.score;
         let lives = field.lives;
         let shield = field.ship.shield;
         let scrap = field.scrap;
         let event = field.step(held);
+        if run_sector(&field) != sector {
+            stats.sector_starts.push(step + 1);
+        }
+        if leg != Leg::Boss
+            && field.leg == Leg::Boss
+            && let Some(boss) = field.boss
+        {
+            boss_from = Some(step + 1);
+            stats.bosses.push(BossFight {
+                sector: run_sector(&field),
+                lap: lap_of(&field),
+                max_hp: boss.max_hp,
+                power: field.power(),
+                last: field.is_final(),
+                ..BossFight::default()
+            });
+        }
+        if let Some(from) = boss_from {
+            let fell = event == Event::StageClear || field.cleared();
+            let escaped = event == Event::BossEscaped;
+            let over = event == Event::GameOver;
+            if fell || escaped || over {
+                let fight = stats.bosses.last_mut().unwrap();
+                fight.steps = step + 1 - from;
+                fight.fell = fell;
+                fight.escaped = escaped;
+                boss_from = None;
+            }
+        }
         books.step(&field, (leg, lap, scrap, event), &mut stats.economy);
         let wipes = field.take_wipes();
         stats
@@ -510,7 +639,7 @@ pub fn bot_run_field(
             .wipe_steps
             .extend(wipes.iter().map(|w| w.steps));
         // A ship lost (a CADET clear ends the run with ships left).
-        let lost = matches!(event, Event::ShipLost | Event::GameOver) && !field.cadet_clear();
+        let lost = matches!(event, Event::ShipLost | Event::GameOver) && field.banked.is_none();
         let shields = &mut stats.lap_shields[lap as usize - 1];
         if !shield && field.ship.shield {
             match leg {
@@ -523,11 +652,11 @@ pub fn bot_run_field(
             shields.absorbed += 1;
         }
         match (leg, field.leg) {
-            (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
+            (Leg::Clear(_), Leg::Waves) | (_, Leg::Waves) if step == 0 => {
                 let d = field.difficulty();
                 stats.danger.push((run_sector(&field), d, d, d));
             }
-            (Leg::Clear(_) | Leg::Victory(_), Leg::Waves) => {
+            (Leg::Clear(_), Leg::Waves) => {
                 let d = field.difficulty();
                 stats.danger.push((run_sector(&field), d, d, d));
             }
@@ -536,7 +665,9 @@ pub fn bot_run_field(
                     last.2 = field.difficulty();
                 }
                 let (d, shown) = (field.difficulty(), field.shown_danger());
-                stats.shown.push((run_sector(&field), field.lap, d, shown));
+                stats
+                    .shown
+                    .push((run_sector(&field), lap_of(&field), d, shown));
                 let held = Family::ALL.iter().position(|&f| f == field.ship.family);
                 stats.boss_family[held.unwrap_or(0)] += 1;
             }
@@ -582,7 +713,7 @@ pub fn bot_run_field(
         let ships = &mut stats.lap_ships[lap as usize - 1];
         ships.0 += u32::from(gained);
         ships.1 += u32::from(lost);
-        if event == Event::LapStart {
+        if event == Event::ZoneStart && lap_of(&field) > lap {
             stats.lap_starts.push(step + 1);
             stats.lap_scores.push(field.score);
             stats.lap_ships.push((0, 0));
@@ -606,18 +737,28 @@ pub fn bot_run_field(
                 sources.chain += tally.chain_bonus;
                 stats.boss_steps.push(tally.steps);
             }
-            if event == Event::Victory {
-                // (The final fell steps before: this step pays the
-                // victory alone.)
-                stats.sources.victory += field.score - score;
+            if event == Event::GameOver
+                && let Some(bonus) = field.banked
+            {
+                // The bank bonus (credited as the bot banked).
+                stats.sources.victory += bonus;
             }
         }
+        let _ = score;
         if lost {
             stats.first_loss.get_or_insert(step + 1);
         }
-        if event == Event::Victory && field.lap == 1 {
+        // FIRST LIGHT reached (gate 2): the lap 1 win before round
+        // fifteen.
+        let first_light = field.leg == Leg::Gate && field.zone() == FIRST_LIGHT;
+        if field.leg == Leg::Gate && leg != Leg::Gate {
+            let gate = field.zone();
+            stats.gates.push((gate, step + 1, field.score, field.lives));
+        }
+        if first_light && !stats.won {
+            stats.win_steps = Some(step + 1);
             stats.won = true;
-            stats.win_score = Some(field.score);
+            stats.win_score = Some(field.score - field.banked.unwrap_or(0));
         }
         if event == Event::GameOver || run_sector(&field) > last {
             break;
@@ -626,7 +767,8 @@ pub fn bot_run_field(
     // The field counts the same ships the bot saw go.
     let lost: u32 = stats.lap_ships.iter().map(|s| s.1).sum();
     assert_eq!(field.ships_lost(), lost, "seed {seed}");
-    stats.laps = field.lap;
+    stats.laps = lap_of(&field);
+    stats.banked = field.banked;
     stats.economy.waves = field.waves;
     stats.economy.wipes = field.wipe_count;
     stats.sector = run_sector(&field);
@@ -657,22 +799,22 @@ impl Books {
         (leg, lap, scrap, event): (Leg, u32, u32, Event),
         economy: &mut Economy,
     ) {
-        if field.lap != lap {
+        if lap_of(field) != lap {
             self.lap_offers = 0;
             economy.offered.push(0);
             economy.repeats.push(0);
         }
-        if (field.lap, field.stage) != self.sector {
-            self.sector = (field.lap, field.stage);
+        if (lap_of(field), field.stage) != self.sector {
+            self.sector = (lap_of(field), field.stage);
             let held = field
                 .cargo
                 .iter()
                 .chain(field.boss_offer.iter().flat_map(|o| &o.1));
             let docked = field.pedestals.iter().filter(|_| !field.node.fights());
             let items = held.copied().chain(docked.map(|p| p.item)).collect();
-            economy.sectors.push((field.lap, field.stage, items));
+            economy.sectors.push((field.zone(), field.stage, items));
         }
-        let index = field.lap as usize - 1;
+        let index = lap_of(field) as usize - 1;
         for p in &field.pedestals {
             // A pod counts on its first step; an active swapped out (taken
             // before) and a service are not offers.
@@ -692,14 +834,14 @@ impl Books {
         }
         let in_shop = matches!(field.leg, Leg::Dock(_)) && field.node == Node::Shop;
         match (self.shop.as_mut(), in_shop) {
-            (None, true) => self.shop = Some((field.lap, field.scrap, 0)),
+            (None, true) => self.shop = Some((lap_of(field), field.scrap, 0)),
             (Some(visit), true) => visit.2 += u32::from(field.scrap < scrap),
             (Some(_), false) => economy.shops.extend(self.shop.take()),
             (None, false) => {}
         }
         economy.scrap += field.scrap.saturating_sub(scrap);
         let fell = event == Event::StageClear || field.cleared();
-        if fell && leg == Leg::Boss && field.node.fights() && !field.is_final() {
+        if fell && leg == Leg::Boss && field.node.fights() {
             let (mut pods, mut items) = (0, 0);
             if field.leg == Leg::Salvage {
                 let newest = field.pedestals.iter().map(|p| p.set).max();
@@ -708,7 +850,7 @@ impl Books {
                     items += u32::from(!p.item.is_service());
                 }
             }
-            economy.bosses.push((field.lap, pods, items));
+            economy.bosses.push((lap_of(field), pods, items));
         }
     }
 }

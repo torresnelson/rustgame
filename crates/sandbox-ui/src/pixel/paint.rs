@@ -2,11 +2,18 @@
 //! rectangles, rings, lit spheres, ordered dithering and dithered
 //! gradients. Everything is drawn in horizontal single-colour runs, so a
 //! row of one colour is one fill, which keeps the browser fast.
+//!
+//! The hi-bit effects work on the canvas's fine pixels (see
+//! [`super::fine`]): [`add`] (additive light) and [`mix`]
+//! (translucency) at four fixed levels, and [`row_gradient`], one colour
+//! a fine row. Their blends are integer maths quantised to 15-bit
+//! colour, so native and wasm builds draw the same bytes.
 
 use pixelfont::Rect;
 
+use super::fine;
 use super::palette::Palette;
-use crate::canvas::{Canvas, Rgb};
+use crate::canvas::{Blend, Canvas, Level, Rgb};
 
 /// Whether two rectangles share a pixel.
 pub fn overlaps(a: Rect, b: Rect) -> bool {
@@ -206,10 +213,43 @@ pub fn gradient(canvas: &mut Canvas, rect: Rect, colors: &[Rgb], area: Rect) {
     }
 }
 
+/// Add `color` as light over `rect` (fine pixels), clipped to `area`
+/// (logical): each channel plus the colour's at `level`, saturating.
+/// Glows, shots, flames, sparks; counted in [`Canvas::blended`].
+pub fn add(canvas: &mut Canvas, rect: Rect, level: Level, color: Rgb, area: Rect) {
+    fine::blend(canvas, rect, area, color, Blend::Add(level));
+}
+
+/// Move `rect` (fine pixels), clipped to `area` (logical), toward
+/// `color` by `level`: shadows, smoke, a shield, a nebula. Counted in
+/// [`Canvas::blended`].
+pub fn mix(canvas: &mut Canvas, rect: Rect, level: Level, color: Rgb, area: Rect) {
+    fine::blend(canvas, rect, area, color, Blend::Mix(level));
+}
+
+/// A top-to-bottom gradient over `rect` (logical, like a layout area),
+/// clipped to `area`: one colour a fine row, `colors` in equal bands
+/// (a ramp's steps make the era's line-colour sky). No dither: at K = 2
+/// the bands are half as tall as a logical row can make them.
+pub fn row_gradient(canvas: &mut Canvas, rect: Rect, colors: &[Rgb], area: Rect) {
+    if colors.is_empty() {
+        return;
+    }
+    let fine_rect = fine::fine_area(canvas, rect);
+    let rows = fine_rect.h.max(1);
+    let bands = colors.len() as i32;
+    for row in 0..fine_rect.h {
+        let color = colors[(row * bands / rows) as usize];
+        let line = Rect::new(fine_rect.x, fine_rect.y + row, fine_rect.w, 1);
+        fine::fill(canvas, line, area, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pixel::palette::{BLUE, GOLD, NAVY, WHITE};
+    use crate::pixel::ramp::{SKY, q5};
 
     fn count(canvas: &Canvas, color: Rgb) -> usize {
         let (w, h) = canvas.size();
@@ -293,6 +333,68 @@ mod tests {
         let mixed = row(29);
         assert!(mixed.contains(&NAVY) && mixed.contains(&BLUE), "{mixed:?}");
         assert_eq!(count(&canvas, NAVY) + count(&canvas, BLUE), 4 * 64);
+    }
+
+    #[test]
+    fn add_and_mix_blend_fine_rects_inside_the_area() {
+        let mut canvas = Canvas::with_scale(4, 4, 2);
+        canvas.fill((40, 40, 40));
+        let area = Rect::new(1, 1, 2, 2);
+        add(
+            &mut canvas,
+            Rect::new(0, 0, 8, 3),
+            Level::Half,
+            (200, 100, 0),
+            area,
+        );
+        // Fine (2..6, 2..3) is in the area: 4 pixels lit, nothing else.
+        assert_eq!(canvas.blended(), 4);
+        assert_eq!(canvas.get_fine(2, 2), Some((q5(140), q5(90), q5(40))));
+        assert_eq!(canvas.get_fine(2, 1), Some((40, 40, 40)));
+        assert_eq!(canvas.get_fine(1, 2), Some((40, 40, 40)));
+        mix(&mut canvas, Rect::new(5, 5, 3, 3), Level::Full, NAVY, area);
+        assert_eq!(canvas.blended(), 5);
+        assert_eq!(canvas.get_fine(5, 5), Some((0, 0, q5(188))));
+        assert_eq!(canvas.get_fine(6, 6), Some((40, 40, 40)));
+        // A shadow at half over white lands half way, quantised.
+        let mut white = Canvas::new(1, 1);
+        white.fill(WHITE);
+        mix(
+            &mut white,
+            Rect::new(0, 0, 1, 1),
+            Level::Half,
+            (0, 0, 0),
+            Rect::new(0, 0, 1, 1),
+        );
+        assert_eq!(white.get(0, 0), Some((q5(126), q5(126), q5(126))));
+    }
+
+    #[test]
+    fn a_row_gradient_is_one_colour_a_fine_row() {
+        let mut canvas = Canvas::with_scale(3, 4, 2);
+        let all = Rect::new(0, 0, 3, 4);
+        row_gradient(&mut canvas, all, &SKY[..4], all);
+        // Eight fine rows through four colours: two rows each, so the
+        // bands are a logical pixel tall but need not start on one.
+        let column: Vec<Rgb> = (0..8).filter_map(|y| canvas.get_fine(1, y)).collect();
+        assert_eq!(
+            column,
+            [
+                SKY[0], SKY[0], SKY[1], SKY[1], SKY[2], SKY[2], SKY[3], SKY[3]
+            ]
+        );
+        // Three colours over eight rows: no row skipped, in order.
+        let mut canvas = Canvas::with_scale(3, 4, 2);
+        row_gradient(&mut canvas, all, &[NAVY, BLUE, WHITE], all);
+        let column: Vec<Rgb> = (0..8).filter_map(|y| canvas.get_fine(0, y)).collect();
+        assert_eq!(column, [NAVY, NAVY, NAVY, BLUE, BLUE, BLUE, WHITE, WHITE]);
+        // Clipped to the area, and every pixel of a row the same.
+        let mut canvas = Canvas::with_scale(3, 4, 2);
+        row_gradient(&mut canvas, all, &[GOLD], Rect::new(1, 1, 1, 1));
+        assert_eq!(count(&canvas, GOLD), 1);
+        assert_eq!(canvas.get_fine(3, 3), Some(GOLD));
+        assert_eq!(canvas.get_fine(4, 3), Some((0, 0, 0)));
+        row_gradient(&mut canvas, all, &[], all);
     }
 
     #[test]

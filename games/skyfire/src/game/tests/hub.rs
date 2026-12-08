@@ -343,8 +343,8 @@ fn targets(layout: &Layout) -> Vec<(String, Rect)> {
     for i in 0..6 {
         all.push((format!("log row {i}"), Game::log_row_rect(layout, i)));
     }
-    for i in 0..3 {
-        all.push((format!("setup row {i}"), Game::setup_row_rect(layout, i)));
+    for i in 0..5 {
+        all.push((format!("setup row {i}"), Game::setup_row_rect(layout, i, 5)));
     }
     let over = over_from(early());
     let (hangar, again) = over.over_plates(layout).expect("plates");
@@ -381,8 +381,8 @@ fn hangar_rects_fit_and_do_not_overlap() {
             let row = Game::log_row_rect(&layout, i);
             assert!(inside_rect(panel.content, row), "log {i} {row:?}");
         }
-        for i in 0..3 {
-            let row = Game::setup_row_rect(&layout, i);
+        for i in 0..5 {
+            let row = Game::setup_row_rect(&layout, i, 5);
             assert!(inside_rect(panel.content, row), "setup {i} {row:?}");
         }
         assert!(!overlaps(panel.content, panel.back));
@@ -985,7 +985,7 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     assert!(game.daily_run && !game.rookie_run);
     assert_eq!(game.field.heat, 0);
     assert_eq!(
-        game.field.route,
+        game.field.map,
         rules::daily_route(game_day, game.field.unlocks)
     );
     assert_eq!(game.daily.tries, 1);
@@ -1013,7 +1013,7 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     press(&mut game, &layout, FINGER, center(again));
     assert!(game.daily_run);
     assert_eq!(
-        game.field.route,
+        game.field.map,
         rules::daily_route(game_day, game.field.unlocks)
     );
     assert_eq!((game.daily.tries, game.best), (2, 5_000));

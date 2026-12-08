@@ -34,10 +34,16 @@ use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
     PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    Shot, TILE, Tile,
+    Shot, TILE, Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
+/// Fine pixels per logical pixel, each way: Skyfire draws its hi-bit art
+/// at twice the density of its 240 x 320 field (layouts, hit boxes,
+/// touch targets and text sizes stay in logical pixels).
+pub const RENDER_SCALE: i32 = 2;
+
+pub(crate) mod map;
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -69,6 +75,10 @@ pub enum Small {
     /// What an item does, under its name in the pause list: read while
     /// paused.
     ItemLine,
+    /// A stop's name and danger on its map plate, and the next rung under
+    /// the gate's stakes: read before a pick, with no time limit; the
+    /// cursor's stop is big at the map's foot.
+    MapNode,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -263,6 +273,22 @@ fn outlined(
     rect
 }
 
+/// A pop-up word's centre `(x, y)` moved in from the field's side walls
+/// so the whole word and its 1 px outline stay on `area`: a wipe or a
+/// QUICK kill by the wall reads whole instead of as `WI` (round fourteen
+/// critique, item 3).
+pub(crate) fn inside_walls(
+    text: &str,
+    size: impl Into<Size>,
+    (x, y): (i32, i32),
+    area: Rect,
+) -> (i32, i32) {
+    let (w, _) = pixelfont::text_size(text, size.into().scale());
+    let left = area.x + 1 + w / 2;
+    let right = area.x + area.w - 1 - (w - w / 2);
+    (x.clamp(left, right.max(left)), y)
+}
+
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
 const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
@@ -397,12 +423,12 @@ pub const RAIL_DECK: (i32, i32, i32) = (48, 4, 12);
 pub const RAIL_EDGE: (i32, i32) = (64, 4);
 
 /// Whether `enemy` shows the hot core on lap `lap`: it fires revenge as
-/// it dies. Lap 1's spite fliers, then from `REVENGE_LAP` every flier
+/// it dies. Lap 1's spite fliers, then from `REVENGE_ZONE` every flier
 /// that `avenges` (round twelve, D3 B); the core rule is
 /// `Field::revenge`'s gate, whose other limits (the cap, the distance)
 /// are of the moment, not of the enemy.
 pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
-    enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
+    enemy.spite || (lap >= skyfire_core::REVENGE_ZONE && enemy.avenges())
 }
 
 /// Whether the core is hot: a kill of `enemy` from here would draw
@@ -476,6 +502,11 @@ pub const SUMMARY_LINES: usize = 7;
 /// The longest line on a page: 18 characters at scale 2 fill the box.
 #[cfg(test)]
 pub const SUMMARY_CHARS: usize = 18;
+/// The game over's head after a BANK: the run ended as a clear.
+pub const BANKED_HEAD: &str = "BANKED";
+/// The game over's line after a loss past gate 1: the bank bonus it
+/// could have had is gone (the score stays).
+pub const DIVE_LOST: &str = "NO BANK BONUS";
 /// A run whose best chain stayed under this gets the chain tip.
 pub const CHAIN_TIP: u32 = 8;
 
@@ -625,7 +656,7 @@ pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
-        Node::Final => &NODE_FINAL,
+        Node::Boss => &NODE_FINAL,
     }
 }
 
@@ -639,7 +670,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
-        Node::Final => "THE END",
+        Node::Boss => "THE BOSS",
     }
 }
 
@@ -730,7 +761,7 @@ pub type Mk2Frames = [&'static [&'static str]; 2];
 /// A boss's second-form part on lap `lap`: its closed and open frames
 /// and where it goes from the boss's top-left (`None` on lap 1).
 pub fn mk2_part(kind: BossKind, lap: u32) -> Option<(Mk2Frames, (i32, i32))> {
-    if lap < skyfire_core::SECOND_FORM_LAP {
+    if lap < skyfire_core::SECOND_FORM_ZONE {
         return None;
     }
     Some(match kind {
@@ -749,7 +780,7 @@ pub const MK2_POSE_STEPS: u32 = 30;
 
 /// Whether `boss`'s second-form part is open now.
 pub fn mk2_open(boss: &Boss) -> bool {
-    let attacks = boss.kind.attacks(boss.lap);
+    let attacks = boss.kind.attacks(boss.zone);
     attacks.len() > 2
         && boss
             .steps_to(attacks[2])
@@ -872,6 +903,7 @@ fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, ar
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
+        canvas.set_scale(RENDER_SCALE);
         canvas.fill(master::BLACK);
         if self.phase == Phase::Ready {
             // The hangar owns the whole canvas.
@@ -901,12 +933,21 @@ impl Game {
                 _ => name,
             };
             draw_box(canvas, rect, Some(title));
+            if name == "SCORE" {
+                self.draw_depth(canvas, rect, title);
+            }
             let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score.to_string(),
                 "BEST" if seeded => self.run_code().spaced(),
                 "BEST" => self.best.to_string(),
-                "SECTOR" => self.sector_label(),
+                "ZONE" => {
+                    self.draw_legs(canvas, rect);
+                    let value = self.sector_label();
+                    let scale = fit(&value, rect.w - 8, Small::Overflow);
+                    centered(canvas, &value, (x, y - 1), WHITE, scale);
+                    continue;
+                }
                 "SCRAP" => self.field.scrap.to_string(),
                 _ => {
                     self.draw_lives(canvas, rect);
@@ -1055,6 +1096,44 @@ impl Game {
         }
     }
 
+    /// The depth multiplier beside the SCORE box's title, green, from
+    /// zone 2 (`SCORE X1.25`): every point is worth that much more.
+    fn draw_depth(&self, canvas: &mut Canvas, rect: Rect, title: &str) {
+        let zone = self.field.zone();
+        if zone < 2 {
+            return;
+        }
+        let mul = skyfire_core::zone::depth_label(zone);
+        let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 6;
+        let (w, h) = pixelfont::text_size(&mul, 1);
+        let plate = Rect::new(x - 2, rect.y - 3, w + 4, h);
+        canvas.fill_rect(plate, master::BLACK);
+        #[cfg(test)]
+        log::with(|log| {
+            log.boxes.push(plate);
+            log.cuts.push(plate);
+        });
+        label(canvas, &mul, (x, rect.y - 3), GREEN, Small::Label);
+    }
+
+    /// The ZONE box's leg pips under its value: one a leg, A to D, the
+    /// legs flown filled gold, the one in play white, the rest hollow.
+    fn draw_legs(&self, canvas: &mut Canvas, rect: Rect) {
+        let legs = ZONE_LEGS as i32;
+        let (pip, gap) = (6, 2);
+        let left = rect.x + (rect.w - (legs * pip + (legs - 1) * gap)) / 2;
+        let at = self.field.zone_leg() as i32;
+        for i in 0..legs {
+            let cell = Rect::new(left + i * (pip + gap), rect.y + rect.h - 11, pip, 4);
+            let lit = match i + 1 {
+                l if l < at => Some((master::GOLD, master::CREAM)),
+                l if l == at => Some((WHITE, WHITE)),
+                _ => None,
+            };
+            draw_cell(canvas, cell, lit);
+        }
+    }
+
     /// The DANGER box: the level shown, flashing white then scarlet as it
     /// rises, and five cells filling towards the next (green to 3, gold
     /// to 6, scarlet to 10, magenta past it; full at the table's cap); a
@@ -1162,7 +1241,7 @@ impl Game {
                 outlined(
                     canvas,
                     "QUICK",
-                    (x, y - 9),
+                    inside_walls("QUICK", Small::Points, (x, y - 9), area),
                     master::LIME,
                     master::BLACK,
                     Small::Points,
@@ -1174,7 +1253,7 @@ impl Game {
         if let (Some(wipe), Some(age)) = (self.wipe, self.wipe_age(WIPE_POP_STEPS)) {
             let (x, y) = layout.to_canvas((wipe.x, wipe.y));
             let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
-            let at = (x, y - 20 - rise);
+            let at = inside_walls(WIPE_WORD, Small::Points, (x, y - 20 - rise), area);
             outlined(
                 canvas,
                 WIPE_WORD,
@@ -1189,7 +1268,7 @@ impl Game {
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
-            let at = (x, y - 12 - rise - 9);
+            let at = inside_walls("QUICK", Small::Points, (x, y - 12 - rise - 9), area);
             outlined(
                 canvas,
                 "QUICK",
@@ -1394,7 +1473,8 @@ impl Game {
             blast(canvas, at, age, pop.big, seed, area);
         }
         self.draw_wreck(canvas, layout);
-        self.draw_route(canvas, layout);
+        self.draw_map(canvas, layout);
+        self.draw_gate(canvas, layout);
         if field.bomb_steps > 0 {
             // A ring of fire spreading out from the ship.
             let radius = (flash * 8 + 6) as i32;
@@ -1462,8 +1542,8 @@ impl Game {
     fn draw_station(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let field = &self.field;
-        if let Leg::Victory(_) = field.leg {
-            // Jumped home: nothing below but space.
+        if let Leg::Gate = field.leg {
+            // At the gate: nothing below but space.
             return;
         }
         let theme = field.theme();
@@ -1516,7 +1596,7 @@ impl Game {
         if plated {
             draw_rim(canvas, frames[frame], at, area);
         }
-        if fires_back(self.field.lap, enemy) {
+        if fires_back(self.field.zone(), enemy) {
             // The hot core means "a kill from here fires back": it pulses
             // gold and scarlet on its beat, and goes a steady silver
             // inside the point-blank zone. Keyed in BLACK, inside its
@@ -1597,7 +1677,7 @@ impl Game {
         let area = layout.field_rect();
         let rect = boss.rect();
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.lap);
+        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.zone);
         let colors = if boss.flash > 0 {
             palette::flash(colors)
         } else {
@@ -1634,7 +1714,7 @@ impl Game {
         colors: Palette,
         area: Rect,
     ) {
-        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.lap) else {
+        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.zone) else {
             return;
         };
         let open = mk2_open(boss);
@@ -1996,7 +2076,7 @@ impl Game {
         let bars = self.phase != Phase::Paused;
         if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
             let name = if self.field.is_final() {
-                "FINAL"
+                "ZONE BOSS"
             } else {
                 boss.label()
             };
@@ -2021,7 +2101,7 @@ impl Game {
             let pip = Rect::new(x, bottom, 5, 7);
             draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
-        let rationed = skyfire_core::shield_supply(self.field.lap);
+        let rationed = skyfire_core::shield_supply(self.field.zone());
         if self.field.ship.shield || rationed.is_some() {
             // On a late lap the empty slot shows too, dark.
             let colors = if self.field.ship.shield {
@@ -2102,7 +2182,10 @@ impl Game {
     /// that flies (enemies, bullets, the ship and its callouts cross
     /// it), so it never hides a threat. It holds still through a shake.
     fn draw_live_banner(&self, canvas: &mut Canvas, area: Rect) {
-        if self.phase != Phase::Playing {
+        // The map and the gate cover the field: a banner waits under
+        // them, never over their words.
+        let pick = matches!(self.field.leg, Leg::Route(_) | Leg::Gate);
+        if self.phase != Phase::Playing || pick {
             return;
         }
         if let Some(live) = self.banners.shown(self.steps) {
@@ -2159,8 +2242,11 @@ impl Game {
             "PAUSED"
         };
         centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
-        // The sector: off the upright HUD, so said here.
-        centered(canvas, &self.sector_name(), (middle, rect.y + 38), WHITE, 2);
+        // The zone, the leg and the multiplier: off the upright HUD, so
+        // said here.
+        let depth = skyfire_core::zone::depth_label(self.field.zone());
+        let zone = format!("ZONE {} {depth}", self.sector_label());
+        centered(canvas, &zone, (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
         let size = fit(&next, rect.w - 8, Small::Overflow);
         centered(canvas, &next, (middle, rect.y + 56), master::SKY, size);
@@ -2291,20 +2377,16 @@ impl Game {
     }
 
     /// The run's code as the pause and game over boxes carry it on their
-    /// top edge: `CODE KX7M 4QPA`, `DAILY ...` or `SEEDED ...`.
+    /// top edge: `CODE KX7M 4QPA` or `DAILY ...`.
     pub(crate) fn code_lintel(&self) -> String {
-        let kind = if self.seeded_run() {
-            SEEDED_LINE
-        } else if self.daily_run {
-            "DAILY"
-        } else {
-            "CODE"
-        };
+        // A code run's lintel says CODE as any run's does (its colour
+        // and the HUD's CODE RUN tell it apart); DAILY names its day.
+        let kind = if self.daily_run { "DAILY" } else { "CODE" };
         format!("{kind} {}", self.run_code().spaced())
     }
 
     /// The lintel's colour: sky blue for a run that keeps nothing (so
-    /// SEEDED differs by more than its word), else white.
+    /// CODE RUN differs by more than its word), else white.
     fn code_color(&self) -> Rgb {
         if self.seeded_run() {
             master::SKY
@@ -2313,7 +2395,7 @@ impl Game {
         }
     }
 
-    /// The HUD box that says SEEDED in a seeded run: BEST where the
+    /// The HUD box that says CODE RUN in a seeded run: BEST where the
     /// layout has one (it shows the code), else SCORE.
     pub(crate) fn seeded_box(layout: &Layout) -> &'static str {
         if layout.stat_boxes.iter().any(|&(name, _)| name == "BEST") {
@@ -2329,6 +2411,9 @@ impl Game {
         let score = if self.new_best { GOLD } else { WHITE };
         let head = if self.field.cadet_clear() {
             ("CADET CLEAR!".to_string(), GREEN)
+        } else if self.field.banked.is_some() {
+            // Banked: the run ended by choice, a clear.
+            (BANKED_HEAD.to_string(), GREEN)
         } else {
             ("GAME OVER".to_string(), GOLD)
         };
@@ -2439,11 +2524,7 @@ impl Game {
         let mut lines = Vec::new();
         if page == 0 {
             lines.extend(self.measure_lines());
-            let reached = match field.lap {
-                1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
-                lap => format!("LAP {lap} SECTOR {}", field.stage),
-            };
-            lines.push((reached, WHITE));
+            lines.extend(self.depth_lines());
             lines.push((self.summary_tip(), master::SKY));
             return lines;
         }
@@ -2478,6 +2559,27 @@ impl Game {
         }
         lines.push((self.next_ship_line(), master::SKY));
         lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
+        lines
+    }
+
+    /// Page 0's lines on how deep the run went: banked, where and for
+    /// how much (`FIRST LIGHT` or `AT GATE 3`, `+60000 BONUS`); or lost, the zone
+    /// and leg (`LOST IN ZONE 2-C`), and after a DIVE, that a loss pays
+    /// no bank bonus (the stakes, learnt where they bit).
+    pub fn depth_lines(&self) -> Vec<(String, Rgb)> {
+        let field = &self.field;
+        if let Some(bonus) = field.banked {
+            let gate = field.gate.as_ref().map_or(field.zone(), |g| g.number);
+            let place = match skyfire_core::zone::Rung::at(gate) {
+                Some(rung) => (rung.label(), master::ORCHID),
+                None => (format!("AT GATE {gate}"), GOLD),
+            };
+            return vec![place, (format!("+{bonus} BONUS"), GREEN)];
+        }
+        let mut lines = vec![(format!("LOST IN ZONE {}", self.sector_label()), WHITE)];
+        if field.zone() > 1 {
+            lines.push((DIVE_LOST.to_string(), master::SALMON));
+        }
         lines
     }
 
@@ -2675,8 +2777,8 @@ impl Game {
         }
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
-            if self.field.stage == 1
-                && let Some(twist) = lap_twist(self.field.lap, &WAVE_TWISTS)
+            if self.field.zone_leg() == 1
+                && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
             {
                 return Some(twist);
             }
@@ -2737,87 +2839,6 @@ impl Game {
         outlined(canvas, "LEAVE", at, master::LIME, master::BLACK, 2, area);
     }
 
-    /// The route screen over the field: the next sector's two cards (icon,
-    /// name, what it holds), the one picked outlined in gold and blinking,
-    /// the run's progress and the final; dim until the cards take picks.
-    fn draw_route(&self, canvas: &mut Canvas, layout: &Layout) {
-        let field = &self.field;
-        let Leg::Route(shown) = field.leg else {
-            return;
-        };
-        let Some(pair) = field.route.choices(field.stage + 1) else {
-            return;
-        };
-        let area = layout.field_rect();
-        let open = shown >= ROUTE_WAIT;
-        let middle = area.x + area.w / 2;
-        let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
-        let choose = (middle, area.y + 80);
-        outlined(
-            canvas,
-            "CHOOSE A ROUTE",
-            choose,
-            bright,
-            master::BLACK,
-            2,
-            area,
-        );
-        for (i, (node, rect)) in pair.into_iter().zip(route_cards(layout)).enumerate() {
-            draw_box(canvas, rect, None);
-            if open && i == self.route_cursor && (self.steps / 12) % 4 != 3 {
-                canvas.outline(rect, master::GOLD, 2);
-            }
-            let colors = if open {
-                palette::node(node)
-            } else {
-                master::solid(master::SLATE)
-            };
-            let (x, _) = center(rect);
-            let look = Look {
-                scale: 2,
-                ..Look::PLAIN
-            };
-            let icon = Sprite::new(node_icon(node));
-            icon.draw_as(canvas, (x - 16, rect.y + 12), &colors, look, area);
-            let name = node.name();
-            let size = fit(name, rect.w - 12, Small::Overflow);
-            centered(canvas, name, (x, rect.y + 60), bright, size);
-            centered(canvas, node_hint(node), (x, rect.y + 80), plain, 2);
-            if node.fights() {
-                // The danger on two lines: its name, then its number.
-                let d = field.shown_base_for(field.stage + 1, node);
-                let color = if open { danger_color(d) } else { DIM };
-                centered(canvas, "DANGER", (x, rect.y + 100), plain, 2);
-                centered(canvas, &d.to_string(), (x, rect.y + 118), color, 2);
-            }
-        }
-        // The run so far: sectors done in gold, the next blinking, the
-        // final in its own colour; the next sector's number under them.
-        let run = Rect::new(area.x + 16, area.y + 228, area.w - 32, 82);
-        draw_box(canvas, run, None);
-        let pips = RUN_STAGES as i32;
-        let left = middle - (pips * 12 - 4) / 2;
-        for stage in 1..=RUN_STAGES {
-            let pip = Rect::new(left + (stage as i32 - 1) * 12, area.y + 236, 8, 6);
-            let color = match stage {
-                s if s <= field.stage => master::GOLD,
-                s if s == field.stage + 1 && (self.steps / 15).is_multiple_of(2) => master::WHITE,
-                RUN_STAGES => master::MAGENTA,
-                _ => master::DUSK,
-            };
-            canvas.fill_rect(pip, color);
-        }
-        let sector = format!("SECTOR {} OF {RUN_STAGES}", field.stage + 1);
-        centered(canvas, &sector, (middle, area.y + 254), plain, 2);
-        let last = format!(
-            "FINAL {}",
-            self.field.route.final_boss.label(self.field.lap)
-        );
-        let size = fit(&last, run.w - 8, Small::Overflow);
-        centered(canvas, &last, (middle, area.y + 272), master::ORCHID, size);
-        centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
-    }
-
     /// The legend's first page: what marked enemies drop, the three gun
     /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
@@ -2862,9 +2883,6 @@ fn by(words: &str, points: u32) -> String {
         _ => format!("{words} BY {}K", points / 1_000),
     }
 }
-
-/// How to pick a route card, under the cards.
-pub const ROUTE_HELP: &str = "TAP OR FIRE";
 
 /// The legend's text (on the hangar's BRIEFING board) starts this far
 /// right of its icons.
@@ -2966,7 +2984,7 @@ pub const NODES: [Node; 8] = [
     Node::Shop,
     Node::Derelict,
     Node::Repair,
-    Node::Final,
+    Node::Boss,
 ];
 
 /// Every sprite's frames by name, for tests.

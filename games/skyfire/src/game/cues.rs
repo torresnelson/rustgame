@@ -6,7 +6,7 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::{FUSE_LAP, Field};
+use skyfire_core::Field;
 
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
 use crate::music::{DUCK_SECONDS, DUCK_UNDER};
@@ -79,9 +79,6 @@ pub const TEMPO_TITLE: u8 = 0;
 /// the music falls to it ([`TempoFollow`]); rises come at once. Shorter
 /// than a lost ship's ease (`EASE_STEPS`, 6 s), so the ease is heard.
 pub const TEMPO_HOLD_STEPS: u64 = 90;
-/// The short fuse's last stretch that brings the final step: 10 s (a
-/// bar at 180 BPM is 80 steps, so it lands within 1.3 s).
-pub const FUSE_ALARM_STEPS: u32 = 600;
 /// The game over jingle plays this many steps (3 s) before the title
 /// comes back.
 pub const OVER_JINGLE_STEPS: u64 = 180;
@@ -117,8 +114,8 @@ pub fn stage_tempo(danger: u32, lap: u32) -> u8 {
 /// has [`ARC_STEPS`] of combat and no lost ship's ease lasts (the ease
 /// cancels the lift, never going under the floor).
 pub fn stage_step(field: &Field) -> u8 {
-    let start = stage_tempo(field.difficulty(), field.lap);
-    if field.lap <= 1 {
+    let start = stage_tempo(field.difficulty(), field.lap());
+    if field.lap() <= 1 {
         return start;
     }
     start + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
@@ -132,17 +129,13 @@ pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
 /// the boss rages (the third that makes its volleys harder: one rule,
-/// heard and seen), once the short fuse (from `FUSE_LAP`) has at most
-/// [`FUSE_ALARM_STEPS`] left, or once a final overloads (each only ever
-/// becomes true within a fight); else [`TEMPO_BOSS_TOP`] at the sky's
-/// top mood and [`TEMPO_BOSS`] under it.
+/// heard and seen), or once a zone boss overloads (each only ever
+/// becomes true within a fight; round fifteen dropped the short fuse and
+/// its alarm); else [`TEMPO_BOSS_TOP`] at the
+/// sky's top mood and [`TEMPO_BOSS`] under it.
 pub fn boss_tempo(field: &Field) -> u8 {
     let raging = field.boss.is_some_and(|b| b.raging());
-    let alarm = field.lap >= FUSE_LAP
-        && field
-            .boss_steps_left()
-            .is_some_and(|left| left <= FUSE_ALARM_STEPS);
-    if raging || alarm || field.overloaded() {
+    if raging || field.overloaded() {
         TEMPO_FINAL
     } else if palette::mood(field.difficulty()) == STAGE_TEMPOS.len() - 1 {
         TEMPO_BOSS_TOP
@@ -276,14 +269,15 @@ impl Game {
             Phase::Over if self.steps < self.over_step + OVER_JINGLE_STEPS => (None, TEMPO_TITLE),
             Phase::Over => (Some(SONG_TITLE), TEMPO_TITLE),
             Phase::Playing | Phase::Paused => match field.leg {
-                Leg::Waves => (Some(stage_song(field.lap, field.stage)), stage_step(field)),
+                Leg::Waves => (
+                    Some(stage_song(field.lap(), field.stage)),
+                    stage_step(field),
+                ),
                 Leg::Boss => (Some(SONG_BOSS), boss_tempo(field).max(self.stage_floor())),
                 Leg::Dock(_) => (Some(SONG_TITLE), TEMPO_TITLE),
-                Leg::Warning(_)
-                | Leg::Salvage
-                | Leg::Route(_)
-                | Leg::Clear(_)
-                | Leg::Victory(_) => (None, TEMPO_TITLE),
+                Leg::Warning(_) | Leg::Salvage | Leg::Route(_) | Leg::Clear(_) | Leg::Gate => {
+                    (None, TEMPO_TITLE)
+                }
             },
         }
     }

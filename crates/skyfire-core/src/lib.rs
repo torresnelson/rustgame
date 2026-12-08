@@ -15,28 +15,30 @@
 //! Some waves are led by an elite ([`Elite`]: armoured, shielded or an
 //! extra gun) that always drops a pickup or scrap. Bosses come in kinds
 //! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
-//! (three in its second form, from lap 2);
+//! (three in its second form, from zone 3);
 //! the first is always the core, then [`boss_kind`] picks by the seed.
 //! A fallen boss leaves two item pods: the fighter takes one, and that
 //! item ([`items`]) changes its gun for the rest of the run, or becomes
 //! its one active, which kills charge and a full charge fires. Shot-down
 //! enemies sometimes drop scrap, a count apart from the score; a cargo
 //! freighter that crosses some stages drops scrap and an item pod.
-//! A run is `RUN_STAGES` sectors: after each one the pilot picks the next
-//! from two on the [`route`] (a fight, a harder one, a nest of elites, or
-//! a dock with no enemies: treasure, a shop, a derelict, repairs), and
-//! the last is the final fight against the route's boss kind, whose fall
-//! wins the run.
+//! A run is endless, zone after zone ([`zone`]) of [`ZONE_LEGS`] legs:
+//! leg A is a fight, legs B and C are picked on the zone's lane map
+//! ([`route`]: a fight, a harder one, a nest of elites, or a dock with
+//! no enemies: treasure, a shop, a derelict, repairs), and leg D is a
+//! short fight and the zone boss. After it the ship reaches a gate: a
+//! boon, then BANK (the run ends as a clear with a bonus) or DIVE (the
+//! next zone, every point worth a quarter more).
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
 //! x2, x3 and x5; quick kills score triple, whatever the gun. A danger level (0 to
-//! [`DANGER_MAX`]) drives every live curve: each sector's base from its
-//! number, node, lap and heat, plus a ramp with combat time and the
-//! ship's gear past its free power ([`Field::gear_free`], more of it in
-//! lap 1's first two sectors), less a level through act two's first
-//! fight ([`ACT_TWO_EASE`]) ([`Field::difficulty`]).
+//! [`DANGER_MAX`]) drives every live curve: each leg's base from its
+//! zone and leg ([`zone_danger`]), node and heat, plus a ramp with combat
+//! time and the ship's gear past its free power ([`Field::gear_free`],
+//! more of it in the run's first two legs), less a level through act
+//! two's first fight ([`ACT_TWO_EASE`]) ([`Field::difficulty`]).
 //! All speeds are per 1/60 s step; positions are field pixels with the
 //! origin top-left, and things are placed by their centre.
 
@@ -48,15 +50,20 @@ pub mod route;
 pub mod seed;
 pub mod stages;
 pub mod station;
+pub mod zone;
 
 pub use items::{
     Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
     wipe_award,
 };
-pub use route::{Node, RUN_STAGES, Route, Unlocks};
+pub use route::{LANES, MIDDLE, Map, Node, RUN_STAGES, Unlocks, ZONE_LEGS};
 pub use seed::{CodeError, SeedCode, run_seed};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
+pub use zone::{
+    BOSS_LEG_STEPS, Boon, FIRST_LIGHT, Gate, PLATEAU_ZONE, Rung, bank_bonus, depth_label,
+    depth_quarters, zone_boss_hp, zone_danger,
+};
 
 pub const WIDTH: f32 = 240.0;
 pub const HEIGHT: f32 = 320.0;
@@ -220,9 +227,6 @@ pub const ENEMY_SPEED_MAX: f32 = ENEMY_SPEEDS[DANGER_MAX as usize];
 /// Enemies added to each column, sweep and V arm, by danger level.
 pub const EXTRAS: [u32; LEVELS] = [0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3];
 pub const EXTRA_MAX: u32 = EXTRAS[DANGER_MAX as usize];
-/// The highest base danger from the stage number alone: stage 7 and
-/// later start here (a hard node, a lap or heat add more).
-pub const MAX_DIFFICULTY: u32 = 6;
 /// The run-long ramp: combat time adds up to `RISE_MAX` levels, half of
 /// it after `RISE_HALF` steps (120 s); it never goes back in a run.
 pub const RISE_MAX: f32 = 1.5;
@@ -248,21 +252,20 @@ pub const ACT_TWO_EASE: f32 = 1.0;
 /// Gear draws danger: the ship's power ([`Field::power`]: gun level,
 /// passives held, one for an active) past the free power
 /// ([`Field::gear_free`]: `GEAR_FREE` at full pace) adds `GEAR_STEP`
-/// levels each to the live danger, at most `GEAR_MAX_BY_LAP` (lap 1,
-/// then lap 2 and later: a geared ship reaches the top in lap 2's
-/// first sector). A level 1 gun costs nothing; each item is three
+/// levels each to the live danger, at most `GEAR_MAX_BY_ZONE` (zones 1
+/// and 2, then zone `GEAR_LATE_ZONE` and later). A level 1 gun costs nothing; each item is three
 /// quarters of a level (round eight: `GEAR_FREE` 3 -> 1, the harshest
 /// option, with the gun capped at level 1). The meter shows it, so it
-/// is no hidden rank. In lap 1 before `GEAR_EARLY_UNTIL` the free power
+/// is no hidden rank. Before run leg `GEAR_EARLY_UNTIL` the free power
 /// is `GEAR_FREE_EARLY` instead.
 pub const GEAR_FREE: u32 = 1;
-/// Lap 1 sectors before `GEAR_EARLY_UNTIL` count this much power free:
+/// Run legs before `GEAR_EARLY_UNTIL` count this much power free:
 /// a level 1 gun and two items cost nothing (round seven's value, the
 /// one sector 2 was tuned for). Round nine: with `GEAR_FREE` there,
 /// the first boss's item tipped sector 2 a level up (greedy hits a
 /// minute 1.36 -> 1.88, runs ending there 56 -> 82 of 200).
 pub const GEAR_FREE_EARLY: u32 = 3;
-/// The grace ends at this lap 1 sector, with the plates
+/// The grace ends at this run leg, with the plates
 /// ([`PLATE_FROM`]) and a new pilot's rookie runs ([`ROOKIE_GRADUATE`];
 /// their shields end a sector sooner, [`LAUNCH_SHIELD_UNTIL`]): sectors
 /// 1 and 2 teach, sector 3 on tests.
@@ -271,7 +274,9 @@ pub const GEAR_EARLY_UNTIL: u32 = 3;
 /// (decision 1, C2: the training lap keeps round seven's gear).
 pub const CADET_GEAR_FREE: u32 = 3;
 pub const GEAR_STEP: f32 = 0.75;
-pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
+pub const GEAR_MAX_BY_ZONE: [f32; 2] = [2.0, 3.0];
+/// From this zone the second `GEAR_MAX_BY_ZONE` holds.
+pub const GEAR_LATE_ZONE: u32 = 3;
 /// A boss of a strong ship has this many tenths more hit points per
 /// power past the free power, counting at most `GEAR_HP_OVER_MAX` of them
 /// (half again at most). The hardest boss so made (240 hits times 1.5)
@@ -279,18 +284,9 @@ pub const GEAR_MAX_BY_LAP: [f32; 2] = [2.0, 3.0];
 /// `BOSS_TIMEOUT`.
 pub const GEAR_HP_DIV: u32 = 10;
 pub const GEAR_HP_OVER_MAX: u32 = 5;
-/// From `FUSE_LAP` a boss counts at most this many of those tenths
-/// (x1.2): the clock is the late game's danger, and the toughest boss
-/// (288 hits) falls to the plain gun with a fifth of the shortest clock
-/// to spare (QA D2: at x1.5 it was 3 to 4 percent).
-pub const FUSE_GEAR_HP_OVER_MAX: u32 = 2;
-/// Levels added to every sector's base on lap 1, lap 2, and lap 3 and
-/// later: lap 2 opens at lap 1's final base (`MAX_DIFFICULTY`), so the
-/// run never cools between laps, and reaches the top by its sector 5;
-/// lap 3 on opens at 9, then the top.
-pub const LAP_BASE: [u32; 3] = [0, 6, 9];
-/// Heat levels, earned by winning: each starts every sector this many
-/// levels higher, so the top one starts lap 1 half way to lap 2.
+/// Heat levels, earned by winning: each starts every leg this many
+/// levels higher. (Round fifteen keeps heat as it was until fractures
+/// replace it, decision 6.)
 pub const HEAT_LEVELS: u32 = 3;
 pub const HEAT_STEP: u32 = 1;
 /// A boss under this fraction of its hit points rages: its volleys come
@@ -412,43 +408,51 @@ pub const SPAWN_COUNT: usize = 2;
 pub const SPAWN_GAP: u32 = 240;
 pub const SPAWN_DX: f32 = 20.0;
 pub const MINIONS_MAX: usize = 6;
-/// From this lap every boss comes in its second form: a third attack,
-/// ` II` on its name, new colours.
-pub const SECOND_FORM_LAP: u32 = 2;
+/// From this zone every boss comes in its second form: a third attack,
+/// ` II` on its name, new colours (a stand-in until champion tints and
+/// traits, phase 6).
+pub const SECOND_FORM_ZONE: u32 = 3;
 /// Salts the seed for the choice of boss kinds.
 pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more per level of its
 /// sector's base danger.
 pub const BOSS_POINTS: u32 = 5000;
 pub const BOSS_POINTS_STEP: u32 = 1000;
-/// The final boss is the route's kind ([`Route::final_boss`]), with this
-/// fraction of the hit points of a boss at its base danger.
-pub const FINAL_HP_MUL: (u32, u32) = (3, 2);
 /// A boss downed fast pays up to this, at the moment it stops coming
 /// down (about one boss's own value), falling to nothing over
 /// `BOSS_TIME_STEPS` (30 s), in hundreds.
 pub const BOSS_TIME_POINTS: u32 = 5_000;
 pub const BOSS_TIME_STEPS: u32 = 1_800;
 /// A boss not downed this many steps (50 s) after it arrives escapes
-/// (sooner from `FUSE_LAP`, see [`Field::boss_timeout`]):
+/// ([`Field::boss_timeout`]; round fifteen drops the short fuse):
 /// no points, no time bonus, no scrap, one pod. The hardest boss falls to
 /// the plain gun in 24 s, under half of it.
 pub const BOSS_TIMEOUT: u32 = 3_000;
-/// The final cannot escape: after this many steps it overloads, its
+/// A zone boss cannot escape: after this many steps it overloads, its
 /// attacks at `DANGER_MAX`, its hits no longer feeding the chain and its
 /// minions worth nothing, so stalling it pays nothing.
 pub const FINAL_OVERLOAD: u32 = 3_600;
 /// An escaping boss climbs away this fast.
 pub const BOSS_LEAVE_SPEED: f32 = 1.2;
-/// A sector cleared with no ship lost pays this much per sector number
-/// over the run (lap 2 sector 3 is 11), twice on a hard node or a nest;
+/// A leg cleared with no ship lost pays this much per leg number
+/// over the run (zone 3 leg B is 10), twice on a hard node or a nest;
 /// with no bomb dropped, this much.
 pub const NO_MISS_POINTS: u32 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
 pub const NO_BOMB_POINTS: u32 = 500;
 
-/// Lap twists: each lap from the second adds one rule and keeps those
-/// before. From `REVENGE_LAP` (with the bosses' second form), a
+/// Late rules step up every this many zones (a lap before round
+/// fifteen was two zones' worth of legs).
+pub const LATE_STEP_ZONES: u32 = 2;
+
+/// Steps a late rule has taken by zone `zone` since it began at `from`:
+/// 0 in `from` and the zone after, 1 in the two after them, and so on.
+pub fn late_steps(zone: u32, from: u32) -> u32 {
+    zone.saturating_sub(from) / LATE_STEP_ZONES
+}
+
+/// Late twists: from these zones on, one rule each joins the run and
+/// stays. From `REVENGE_ZONE` (with the bosses' second form), a
 /// shot-down air enemy (not a turret, a
 /// freighter, a minion or the boss, nor in a bomb) fires one aimed
 /// bullet as it dies, at the danger's bullet speed (at most
@@ -457,19 +461,19 @@ pub const NO_BOMB_POINTS: u32 = 500;
 /// such bullets are flying: a wiped vee sends a volley to sidestep,
 /// never a wall. From 64 px at 2.8 px a step it takes 23 steps to
 /// arrive, over `REACTION_STEPS`.
-pub const REVENGE_LAP: u32 = 2;
+pub const REVENGE_ZONE: u32 = 3;
 pub const REVENGE_SPEED_MAX: f32 = 2.8;
 pub const REVENGE_MAX: usize = 6;
-/// Late laps end runs: each lap past `REVENGE_LAP` adds
-/// `REVENGE_LAP_SPEEDUP` px a step to a revenge bullet, up to
-/// `REVENGE_SPEED_LATE_MAX` (lap 3 3.0, lap 4 3.2, lap 5 on 3.4). A
-/// faster bullet keeps its warning: it never fires from closer than
+/// Deep zones end runs: every `LATE_STEP_ZONES` past `REVENGE_ZONE` adds
+/// `REVENGE_SPEEDUP` px a step to a revenge bullet, up to
+/// `REVENGE_SPEED_LATE_MAX` (zones 5 and 6 3.0, 7 and 8 3.2, 9 on 3.4).
+/// A faster bullet keeps its warning: it never fires from closer than
 /// [`revenge_distance`], so it always takes at least
-/// `REVENGE_WARN_STEPS` to arrive (64 px at 2.8, the lap 2 rule: 22.9
-/// steps, a reaction of `REACTION_STEPS` 20 plus 2 to sidestep its
-/// width, `SHIP_HIT` + `BULLET_R` 5 px at `SHIP_SPEED` 2.5; at 3.4 the
-/// point-blank zone grows to 78 px).
-pub const REVENGE_LAP_SPEEDUP: f32 = 0.2;
+/// `REVENGE_WARN_STEPS` to arrive (64 px at 2.8: 22.9 steps, a reaction
+/// of `REACTION_STEPS` 20 plus 2 to sidestep its width, `SHIP_HIT` +
+/// `BULLET_R` 5 px at `SHIP_SPEED` 2.5; at 3.4 the point-blank zone
+/// grows to 78 px).
+pub const REVENGE_SPEEDUP: f32 = 0.2;
 pub const REVENGE_SPEED_LATE_MAX: f32 = 3.4;
 pub const REVENGE_WARN_STEPS: f32 = SAFE_FIRE_DISTANCE / REVENGE_SPEED_MAX;
 /// A flier's core goes dark ([`Field::fires_back_now`]) this far inside
@@ -480,77 +484,62 @@ pub const REVENGE_WARN_STEPS: f32 = SAFE_FIRE_DISTANCE / REVENGE_SPEED_MAX;
 /// is a sweeper, 1.8 x 1.45 across while dipping 1.9, 3.2 px (a dart 2.9,
 /// a hunter 2.1). 8.5 + 3.2 = 11.7, rounded up. (Round thirteen,
 /// decision 3 B: the plan's first guess, 8, counted a straight drag at
-/// `DRAG_SPEED`.) On lap 2 the dark zone is 52 px round the ship, 66
-/// from lap 5.
+/// `DRAG_SPEED`.) In zone 3 the dark zone is 52 px round the ship, 66
+/// from zone 9.
 pub const DEFUSE_MARGIN: f32 = 12.0;
-/// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
-/// this share of the air enemies that could fire it (by lap 1 sector;
-/// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
-/// with [`spite_roll`]: shot down, one fires its revenge bullet under
-/// every rule of [`REVENGE_LAP`]. Alone and rare in sector 4, nearly
-/// half of them in sector 6 and the final, where the hunter's hits had
-/// fallen to a third of sector 2's; from `REVENGE_LAP` every flier
-/// fires. (Probed on 240 seeds: the plan's 0.25 and 0.35 for sectors 5
-/// and 6 left them under sector 4, its 0.5 in the final pushed it over
-/// lap 2.)
-pub const SPITE_SHARES: [f32; RUN_STAGES as usize] = [0.0, 0.0, 0.0, 0.15, 0.35, 0.45, 0.0, 0.4];
+/// Zones 1 and 2 teach revenge fire on a few marked fliers: from run leg
+/// 4, this share of the air enemies that could fire it (by run leg) are
+/// spite enemies ([`Enemy::spite`]), rolled with [`spite_roll`]: shot
+/// down, one fires its revenge bullet under every rule of
+/// [`REVENGE_ZONE`]. Alone and rare in leg 4, nearly half of them in legs
+/// 6 to 8; from `REVENGE_ZONE` every flier fires. (Probed on 240 seeds in
+/// round eleven; round fifteen gives leg 7, docks only before, leg 6's
+/// share.)
+pub const SPITE_SHARES: [f32; RUN_STAGES as usize] = [0.0, 0.0, 0.0, 0.15, 0.35, 0.45, 0.45, 0.4];
 /// Salts the seed for the spite rolls (apart from the elite rolls).
 pub const SPITE_SALT: u64 = 0x5917_E0F0_C0DE_0007;
-/// From `TIDE_LAP`, waves are led by elites far more often: promotion's
-/// chance is at least `TIDE_ELITE_CHANCE`, and a sector may bring
+/// From `TIDE_ZONE`, waves are led by elites far more often: promotion's
+/// chance is at least `TIDE_ELITE_CHANCE`, and a leg may bring
 /// `TIDE_ELITES_EXTRA` more elites.
-pub const TIDE_LAP: u32 = 3;
+pub const TIDE_ZONE: u32 = 5;
 pub const TIDE_ELITE_CHANCE: f32 = 0.4;
 pub const TIDE_ELITES_EXTRA: usize = 2;
-/// Late laps end runs: from `LATE_EXTRA_LAP` each wave of fliers
-/// grows by `LATE_EXTRA_STEP` a lap, at most `LATE_EXTRA_MAX`
-/// ([`late_extra`]): 3 more on lap 3, 5 from lap 4. More fliers mean
-/// more revenge fire, most of a late pilot's hits. The cap is the
-/// dodge oracle's: at 5 it takes no hit on 240 seeds (laps 3 to 8,
-/// firing, at danger 10); at 4 and at 6 it took one on 80 seeds.
-pub const LATE_EXTRA_LAP: u32 = 3;
+/// Deep zones end runs: from `LATE_EXTRA_ZONE` each wave of fliers
+/// grows by `LATE_EXTRA_STEP` every `LATE_STEP_ZONES`, at most
+/// `LATE_EXTRA_MAX` ([`late_extra`]): 3 more in zones 7 and 8, 5 from
+/// zone 9. The cap is the dodge oracle's: at 5 it takes no hit on 240
+/// seeds (at danger 10, firing); at 4 and at 6 it took one on 80 seeds.
+pub const LATE_EXTRA_ZONE: u32 = 7;
 pub const LATE_EXTRA_STEP: u32 = 3;
 pub const LATE_EXTRA_MAX: u32 = 5;
-/// Late laps end runs: each lap past `TIDE_LAP` raises promotion's
-/// chance by `TIDE_ELITE_LAP_STEP`, up to `TIDE_ELITE_CHANCE_MAX`, and
-/// lets a sector bring `TIDE_ELITES_LAP_STEP` more elites, up to
-/// `TIDE_ELITES_EXTRA_MAX` over the plain cap.
-pub const TIDE_ELITE_LAP_STEP: f32 = 0.1;
+/// Deep zones end runs: every `LATE_STEP_ZONES` past `TIDE_ZONE` raises
+/// promotion's chance by `TIDE_ELITE_STEP`, up to
+/// `TIDE_ELITE_CHANCE_MAX`, and lets a leg bring `TIDE_ELITES_STEP` more
+/// elites, up to `TIDE_ELITES_EXTRA_MAX` over the plain cap.
+pub const TIDE_ELITE_STEP: f32 = 0.1;
 pub const TIDE_ELITE_CHANCE_MAX: f32 = 0.8;
-pub const TIDE_ELITES_LAP_STEP: usize = 1;
+pub const TIDE_ELITES_STEP: usize = 1;
 pub const TIDE_ELITES_EXTRA_MAX: usize = 6;
-/// From `FUSE_LAP`, a boss escapes `FUSE_STEP` steps sooner each lap,
-/// never sooner than `FUSE_FLOOR` (40 s): the toughest boss of a strong
-/// ship (360 hits) falls to the plain gun in 36 s.
-pub const FUSE_LAP: u32 = 4;
-pub const FUSE_STEP: u32 = 300;
-pub const FUSE_FLOOR: u32 = 2_400;
-/// Late laps end runs: from `SHIELD_LAP` free shields (a sector's
-/// shield drop, the deflector rim's fresh one) are scarce, at most
-/// `SHIELD_SUPPLY` a lap, `SHIELD_SUPPLY_STEP` fewer each lap after,
-/// never fewer than `SHIELD_SUPPLY_MIN` ([`shield_supply`]). Once a
-/// lap's are gone, its shield drops come as scrap. A shield bought at a
-/// repair dock, or spare parts', is not rationed. Lap 3 3, lap 4 2, then
-/// 1: on 240 seeds greedy winners' median run is 23.6 min (34.2 with no
-/// ration), 4 greedy and 2 safe runs reach the hour (22 and 7); 4 a lap
-/// gave 25.5 min. With no floor no greedy run reaches it, but from lap 6
-/// there is no free shield at all.
-pub const SHIELD_LAP: u32 = 3;
-pub const SHIELD_SUPPLY: u32 = 3;
+/// Deep zones end runs: from `SHIELD_ZONE` free shields (a leg's shield
+/// drop, the deflector rim's fresh one) are scarce, at most
+/// `SHIELD_SUPPLY` a zone, `SHIELD_SUPPLY_STEP` fewer every
+/// `LATE_STEP_ZONES`, never fewer than `SHIELD_SUPPLY_MIN`
+/// ([`shield_supply`]). Once a zone's are gone, its shield drops come
+/// as scrap. A shield bought at a repair dock, spare parts' or a gate's
+/// boon is not rationed. (Round eleven's 3 a lap of eight legs, now 2 a
+/// zone of four, then 1.)
+pub const SHIELD_ZONE: u32 = 7;
+pub const SHIELD_SUPPLY: u32 = 2;
 pub const SHIELD_SUPPLY_STEP: u32 = 1;
 pub const SHIELD_SUPPLY_MIN: u32 = 1;
-/// Laps past the first on which some late rule still rises (laps 2 to
-/// 7: revenge fire and its speed, the tide and its elites, bigger
-/// waves, scarce shields, the short fuse); the shown danger counts them
-/// ([`Field::late_level`]).
+/// Zones in which some late rule joins or rises, every
+/// `LATE_STEP_ZONES` from zone 3 to zone 13 (revenge fire and its speed,
+/// the tide and its elites, bigger waves, scarce shields); the shown
+/// danger counts them ([`late_level`]).
 pub const LATE_LEVELS: u32 = 6;
 
-/// Winning a lap scores this, plus this much per ship left, times the
-/// lap.
-pub const VICTORY_POINTS: u32 = 20_000;
-pub const VICTORY_LIFE_POINTS: u32 = 5_000;
-
-/// Each stage's waves take this many steps (40 s) ...
+/// Each fight leg's waves take this many steps (40 s; leg D's
+/// [`BOSS_LEG_STEPS`]) ...
 pub const STAGE_STEPS: u32 = 2400;
 /// ... then the boss comes once the field is clear, or after this long.
 pub const LINGER_STEPS: u32 = 600;
@@ -570,13 +559,11 @@ pub const SALVAGE_STEPS: u32 = 600;
 pub const EXIT: (f32, f32) = (120.0, 296.0);
 pub const EXIT_REACH: f32 = 14.0;
 pub const EXIT_ARM: f32 = 8.0;
-/// A shop's shelves: pods this far across.
+/// A shop's shelves: pods this far across (the last is the service).
 pub const SHOP_XS: [f32; 4] = [36.0, 92.0, 148.0, 204.0];
-/// Mixed into the run's seed, times the lap, for each lap's course (its
-/// route, scripts, stations and boss kinds) after the first.
-pub const LAP_SALT: u64 = 0x1A95_2D0B_3C4E_5F61;
-/// After the final the victory shows this long before the next lap.
-pub const VICTORY_STEPS: u32 = 180;
+/// A restocked shop's shelves ([`Boon::Restock`]): four items and the
+/// service.
+pub const RESTOCK_XS: [f32; 5] = [24.0, 72.0, 120.0, 168.0, 216.0];
 
 /// Items fall this fast and are picked up this close to the ship.
 pub const ITEM_SIZE: f32 = 12.0;
@@ -761,10 +748,26 @@ pub const CHAIN_LOW_DRAIN: u32 = 2;
 /// 0.48, 1/6.7 0.81; the safe bot, hanging back, stays at 0.14.)
 pub const CADET_LULL_DRAIN: (u32, u32) = (1, 5);
 
-/// The stage's base danger from its number alone: 0 on stage 1, up to
-/// `MAX_DIFFICULTY`.
+/// The zone of run leg `stage` (1 first): legs 1 to 4 are zone 1.
+pub fn zone_of(stage: u32) -> u32 {
+    stage.saturating_sub(1) / ZONE_LEGS + 1
+}
+
+/// Run leg `stage`'s leg in its zone: 1 (A) to [`ZONE_LEGS`] (D).
+pub fn leg_of(stage: u32) -> u32 {
+    stage.saturating_sub(1) % ZONE_LEGS + 1
+}
+
+/// The run leg of `leg` (1 is A) of `zone`: zone 2's leg A is 5.
+pub fn zone_stage(zone: u32, leg: u32) -> u32 {
+    ZONE_LEGS * zone.max(1).saturating_sub(1) + leg.clamp(1, ZONE_LEGS)
+}
+
+/// Run leg `stage`'s base danger from its number alone
+/// ([`zone_danger`]): 0, 1, 1, 2 in zone 1, two more each zone, the top
+/// from zone [`PLATEAU_ZONE`].
 pub fn difficulty(stage: u32) -> u32 {
-    stage.saturating_sub(1).min(MAX_DIFFICULTY)
+    zone_danger(zone_of(stage), leg_of(stage))
 }
 
 /// The danger table's row for level `d` (any level past `DANGER_MAX`
@@ -777,49 +780,59 @@ pub fn bullet_speed(d: u32) -> f32 {
     BULLET_SPEEDS[level(d)]
 }
 
-/// Enemies added to each column, sweep and vee arm on lap `lap`, on
-/// top of the danger's: `LATE_EXTRA_STEP` a lap from `LATE_EXTRA_LAP`,
-/// at most `LATE_EXTRA_MAX`.
-pub fn late_extra(lap: u32) -> u32 {
-    if lap < LATE_EXTRA_LAP {
+/// Enemies added to each column, sweep and vee arm in zone `zone`, on
+/// top of the danger's: `LATE_EXTRA_STEP` every `LATE_STEP_ZONES` from
+/// `LATE_EXTRA_ZONE`, at most `LATE_EXTRA_MAX`.
+pub fn late_extra(zone: u32) -> u32 {
+    if zone < LATE_EXTRA_ZONE {
         return 0;
     }
-    (LATE_EXTRA_STEP * (lap + 1 - LATE_EXTRA_LAP)).min(LATE_EXTRA_MAX)
+    (LATE_EXTRA_STEP * (late_steps(zone, LATE_EXTRA_ZONE) + 1)).min(LATE_EXTRA_MAX)
 }
 
-/// The least chance a plain wave is led by an elite on lap `lap` in
-/// the elite tide: `TIDE_ELITE_CHANCE`, plus `TIDE_ELITE_LAP_STEP` a
-/// lap past `TIDE_LAP`, at most `TIDE_ELITE_CHANCE_MAX`; 0 before.
-pub fn tide_elite_chance(lap: u32) -> f32 {
-    if lap < TIDE_LAP {
+/// The least chance a plain wave is led by an elite in zone `zone` in
+/// the elite tide: `TIDE_ELITE_CHANCE`, plus `TIDE_ELITE_STEP` every
+/// `LATE_STEP_ZONES` past `TIDE_ZONE`, at most `TIDE_ELITE_CHANCE_MAX`;
+/// 0 before.
+pub fn tide_elite_chance(zone: u32) -> f32 {
+    if zone < TIDE_ZONE {
         return 0.0;
     }
-    let laps = (lap - TIDE_LAP) as f32;
-    (TIDE_ELITE_CHANCE + TIDE_ELITE_LAP_STEP * laps).min(TIDE_ELITE_CHANCE_MAX)
+    let steps = late_steps(zone, TIDE_ZONE) as f32;
+    (TIDE_ELITE_CHANCE + TIDE_ELITE_STEP * steps).min(TIDE_ELITE_CHANCE_MAX)
 }
 
-/// The free shields lap `lap` gives: none rationed (`None`) before
-/// `SHIELD_LAP`, then `SHIELD_SUPPLY` less `SHIELD_SUPPLY_STEP` a lap
-/// past it, at least `SHIELD_SUPPLY_MIN`.
-pub fn shield_supply(lap: u32) -> Option<u32> {
-    let laps = lap.checked_sub(SHIELD_LAP)?;
-    let fewer = SHIELD_SUPPLY_STEP.saturating_mul(laps);
+/// The free shields zone `zone` gives: none rationed (`None`) before
+/// `SHIELD_ZONE`, then `SHIELD_SUPPLY` less `SHIELD_SUPPLY_STEP` every
+/// `LATE_STEP_ZONES`, at least `SHIELD_SUPPLY_MIN`.
+pub fn shield_supply(zone: u32) -> Option<u32> {
+    if zone < SHIELD_ZONE {
+        return None;
+    }
+    let fewer = SHIELD_SUPPLY_STEP.saturating_mul(late_steps(zone, SHIELD_ZONE));
     Some(SHIELD_SUPPLY.saturating_sub(fewer).max(SHIELD_SUPPLY_MIN))
 }
 
-/// The fastest revenge bullet of lap `lap`: `REVENGE_SPEED_MAX`, plus
-/// `REVENGE_LAP_SPEEDUP` a lap past `REVENGE_LAP`, at most
-/// `REVENGE_SPEED_LATE_MAX`.
-pub fn revenge_speed_max(lap: u32) -> f32 {
-    let laps = lap.saturating_sub(REVENGE_LAP) as f32;
-    (REVENGE_SPEED_MAX + REVENGE_LAP_SPEEDUP * laps).min(REVENGE_SPEED_LATE_MAX)
+/// The fastest revenge bullet of zone `zone`: `REVENGE_SPEED_MAX`, plus
+/// `REVENGE_SPEEDUP` every `LATE_STEP_ZONES` past `REVENGE_ZONE`, at
+/// most `REVENGE_SPEED_LATE_MAX`.
+pub fn revenge_speed_max(zone: u32) -> f32 {
+    let steps = late_steps(zone, REVENGE_ZONE) as f32;
+    (REVENGE_SPEED_MAX + REVENGE_SPEEDUP * steps).min(REVENGE_SPEED_LATE_MAX)
 }
 
-/// Nothing fires revenge from closer to the ship than this on lap
-/// `lap`: `SAFE_FIRE_DISTANCE`, or the lap's fastest revenge bullet's
+/// Nothing fires revenge from closer to the ship than this in zone
+/// `zone`: `SAFE_FIRE_DISTANCE`, or the zone's fastest revenge bullet's
 /// `REVENGE_WARN_STEPS` of flight if that is further.
-pub fn revenge_distance(lap: u32) -> f32 {
-    SAFE_FIRE_DISTANCE.max(revenge_speed_max(lap) * REVENGE_WARN_STEPS)
+pub fn revenge_distance(zone: u32) -> f32 {
+    SAFE_FIRE_DISTANCE.max(revenge_speed_max(zone) * REVENGE_WARN_STEPS)
+}
+
+/// The late levels the shown danger adds in zone `zone`: one each
+/// `LATE_STEP_ZONES` from zone 3, where a late rule joins or steps up
+/// (3, 5, 7, ... 13), at most [`LATE_LEVELS`].
+pub fn late_level(zone: u32) -> u32 {
+    (zone.saturating_sub(1) / LATE_STEP_ZONES).min(LATE_LEVELS)
 }
 
 /// Steps between a turret's or a gunship's volleys.
@@ -1406,7 +1419,7 @@ pub struct Bullet {
     /// A mine's steps left (`None` for a bullet, which lasts until it
     /// leaves the field).
     pub ttl: Option<u32>,
-    /// Fired by a dying enemy ([`REVENGE_LAP`], [`SPITE_SHARES`]).
+    /// Fired by a dying enemy ([`REVENGE_ZONE`], [`SPITE_SHARES`]).
     pub revenge: bool,
 }
 
@@ -1502,8 +1515,8 @@ impl Ship {
     }
 }
 
-/// A boss's attacks, two per kind (three in its second form, from lap
-/// 2), taken in turn.
+/// A boss's attacks, two per kind (three in its second form, from zone
+/// [`SECOND_FORM_ZONE`]), taken in turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attack {
     /// Fans of bullets with even gaps.
@@ -1541,10 +1554,10 @@ impl BossKind {
         }
     }
 
-    /// Its name over the health bar on lap `lap`: ` II` for its second
-    /// form, from lap 2.
-    pub fn label(self, lap: u32) -> &'static str {
-        match (self, lap >= SECOND_FORM_LAP) {
+    /// Its name over the health bar in zone `zone`: ` II` for its
+    /// second form, from [`SECOND_FORM_ZONE`].
+    pub fn label(self, zone: u32) -> &'static str {
+        match (self, zone >= SECOND_FORM_ZONE) {
             (BossKind::Core, false) => "CORE",
             (BossKind::Carrier, false) => "CARRIER",
             (BossKind::Lancer, false) => "LANCER",
@@ -1554,10 +1567,10 @@ impl BossKind {
         }
     }
 
-    /// Its attacks on lap `lap`, the first first: two on lap 1, and a
-    /// third borrowed from its kin in its second form (no new bullet
-    /// patterns, only new company).
-    pub fn attacks(self, lap: u32) -> &'static [Attack] {
+    /// Its attacks in zone `zone`, the first first: two, and a third
+    /// borrowed from its kin in its second form (no new bullet patterns,
+    /// only new company).
+    pub fn attacks(self, zone: u32) -> &'static [Attack] {
         const CORE: [Attack; 3] = [Attack::Fan, Attack::Stream, Attack::Ring];
         const CARRIER: [Attack; 3] = [Attack::Ring, Attack::Spawn, Attack::Sweep];
         const LANCER: [Attack; 3] = [Attack::Sweep, Attack::Stream, Attack::Fan];
@@ -1566,7 +1579,7 @@ impl BossKind {
             BossKind::Carrier => &CARRIER,
             BossKind::Lancer => &LANCER,
         };
-        if lap >= SECOND_FORM_LAP {
+        if zone >= SECOND_FORM_ZONE {
             all
         } else {
             &all[..2]
@@ -1577,8 +1590,8 @@ impl BossKind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boss {
     pub kind: BossKind,
-    /// The lap it was met on: from `SECOND_FORM_LAP`, its second form.
-    pub lap: u32,
+    /// The zone it was met in: from `SECOND_FORM_ZONE`, its second form.
+    pub zone: u32,
     pub x: f32,
     pub y: f32,
     pub hp: u32,
@@ -1602,21 +1615,21 @@ pub struct Boss {
 impl Boss {
     /// A boss of `kind` for difficulty `d`, coming down from above.
     pub fn new(d: u32, kind: BossKind) -> Self {
-        Self::on_lap(d, kind, 1)
+        Self::in_zone(d, kind, 1)
     }
 
-    /// A boss of `kind` for difficulty `d` met on lap `lap` (its second
-    /// form from `SECOND_FORM_LAP`).
-    pub fn on_lap(d: u32, kind: BossKind, lap: u32) -> Self {
+    /// A boss of `kind` for difficulty `d` met in zone `zone` (its second
+    /// form from `SECOND_FORM_ZONE`).
+    pub fn in_zone(d: u32, kind: BossKind, zone: u32) -> Self {
         let hp = boss_hp(d);
         Self {
             kind,
-            lap,
+            zone,
             x: WIDTH / 2.0,
             y: -kind.size().1,
             hp,
             max_hp: hp,
-            attack: kind.attacks(lap)[0],
+            attack: kind.attacks(zone)[0],
             sway: 0,
             attack_left: ATTACK_STEPS,
             volley_timer: ATTACK_LEAD,
@@ -1636,7 +1649,7 @@ impl Boss {
 
     /// Its name over the health bar.
     pub fn label(&self) -> &'static str {
-        self.kind.label(self.lap)
+        self.kind.label(self.zone)
     }
 
     /// Still coming down (or escaping): it cannot be hit and does not
@@ -1662,7 +1675,7 @@ impl Boss {
         if self.attack == attack {
             return Some(0);
         }
-        let attacks = self.kind.attacks(self.lap);
+        let attacks = self.kind.attacks(self.zone);
         let now = attacks.iter().position(|&a| a == self.attack)?;
         let next = attacks[(now + 1) % attacks.len()];
         (next == attack).then_some(self.attack_left + ATTACK_LEAD)
@@ -1685,15 +1698,16 @@ pub enum Leg {
     /// The boss fell and left item pods: the stage goes on once one is
     /// taken, by the exit beacon, or `SALVAGE_STEPS` after the pods rest.
     Salvage,
-    /// Picking the next sector on the route, with the steps shown.
+    /// Picking the next leg on the map, with the steps shown.
     Route(u32),
     /// The pause after the boss falls (or the pick), with the steps left;
     /// the jump to the next sector at its end.
     Clear(u32),
     /// A dock with no enemies, with the steps left.
     Dock(u32),
-    /// The final has fallen, with the steps left before the next lap.
-    Victory(u32),
+    /// The zone boss has fallen: the ship waits at the gate
+    /// ([`Field::gate`]) for a boon, then BANK or DIVE. Nothing is timed.
+    Gate,
 }
 
 /// Things to hear, drained by [`Field::take_sounds`].
@@ -1734,15 +1748,21 @@ pub enum Sound {
     Route,
     /// A route card was picked.
     Pick,
-    /// The run is won.
-    Victory,
+    /// The ship reached a gate.
+    Gate,
+    /// A gate's boon was taken.
+    Boon,
+    /// The run was banked.
+    Bank,
+    /// The ship dove on to the next zone.
+    Dive,
     /// The chain reached a tier: its multiplier (2, 3 or `CHAIN_MAX_MUL`).
     ChainUp(u32),
     /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
     ChainBreak,
     /// The chain dropped a tier: its multiplier now (1 to 3).
     ChainDrop(u32),
-    /// The danger rose past its highest this sector, or a lap started a
+    /// The danger rose past its highest this leg, or a zone started a
     /// new late level ([`Field::late_level`]).
     DangerUp,
     /// The boss got away.
@@ -1753,7 +1773,7 @@ pub enum Sound {
 /// once (the count-up is only drawing).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
-    /// The run's sector number (lap 2 sector 3 is 11).
+    /// The run's leg number (zone 3 leg C is 11).
     pub sector: u32,
     /// The boss's own points, times the chain.
     pub boss: u32,
@@ -1795,10 +1815,11 @@ pub enum Event {
     BossEscaped,
     /// The boss fell ([`Field::tally`] says what it paid).
     StageClear,
-    /// The final fell: the lap is won.
-    Victory,
-    /// The next lap begins at its sector 1 ([`Field::lap`]).
-    LapStart,
+    /// The zone boss fell and its salvage ended: the ship is at a gate
+    /// ([`Field::gate`]).
+    GateOpen,
+    /// The next zone begins at its leg A ([`Field::zone`]).
+    ZoneStart,
     /// The ship was lost; the next comes after `RESPAWN_STEPS`.
     ShipLost,
     GameOver,
@@ -1820,9 +1841,9 @@ pub struct Setup {
 /// blinking, the bomb) keep full speed; but between waves, with the
 /// ship up high, the chain's gauge holds ([`CADET_LULL_DRAIN`]).
 ///
-/// CADET is also a training lap: half the waves ([`CADET_BUDGET`]),
-/// every ship shielded, bosses at [`CADET_BOSS_HP`], and the run ends at
-/// the lap 1 victory ([`Field::cadet_clear`]).
+/// CADET is also a training run: half the waves ([`CADET_BUDGET`]),
+/// every ship shielded, bosses at [`CADET_BOSS_HP`], and the run banks
+/// itself at FIRST LIGHT ([`Field::bank_at`], [`Field::cadet_clear`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pace {
     #[default]
@@ -1916,7 +1937,8 @@ pub struct Held {
 #[derive(Clone, Debug)]
 pub struct Field {
     rng: Rng,
-    /// The stage in play, 1 first.
+    /// The run's leg in play, 1 first, counted over the zones (zone 2's
+    /// leg A is 5): [`Field::zone`] and [`Field::zone_leg`] split it.
     pub stage: u32,
     pub leg: Leg,
     /// Steps into the stage's waves.
@@ -1943,13 +1965,25 @@ pub struct Field {
     pub pedestals: Vec<Pedestal>,
     /// The passives held, oldest first, and the gun they make.
     pub items: Vec<Item>,
-    /// The run's route, and what this sector holds.
-    pub route: Route,
+    /// This zone's lane map, the lane of the leg in play, and what the
+    /// leg holds.
+    pub map: Map,
+    pub lane: usize,
     pub node: Node,
-    /// The route card picked for the next sector: it becomes `node` when
-    /// that sector starts, so the danger moves with the jump, not the
-    /// pick.
+    /// The node picked for the next leg (and its lane): it becomes
+    /// `node` when that leg starts, so the danger moves with the jump,
+    /// not the pick.
     pub next_node: Option<Node>,
+    next_lane: Option<usize>,
+    /// The gate the ship waits at ([`Leg::Gate`]), or the last one passed.
+    pub gate: Option<Gate>,
+    /// The bonus the run banked ([`Field::bank`]): the run is over.
+    pub banked: Option<u32>,
+    /// The gate where the run banks itself on arrival, with no boon
+    /// (CADET and DAILY: FIRST LIGHT); `None` to let the pilot choose.
+    pub bank_at: Option<u32>,
+    /// The next shop has [`zone::RESTOCK_SHELVES`] item shelves.
+    pub restock: bool,
     /// The exit beacon takes the ship (it has been away from it).
     exit_armed: bool,
     /// Steps the salvage's pods have been at rest.
@@ -1979,11 +2013,11 @@ pub struct Field {
     /// This stage's cargo item, drawn at the stage's start so the offers
     /// do not depend on whether the freighter falls.
     cargo: Option<Item>,
-    /// Items offered this lap, and every item taken this run
-    /// ([`Item::bit`]): none of them is offered again this lap.
+    /// Items offered this zone, and every item taken this run
+    /// ([`Item::bit`]): none of them is offered again this zone.
     pub seen: u64,
     /// Items taken this run ([`Item::bit`], services left out): never
-    /// offered again. An item offered but left comes back next lap.
+    /// offered again. An item offered but left comes back next zone.
     pub claimed: u64,
     /// This sector's boss pods, drawn as the sector starts (from its own
     /// loot stream, [`Field::loot`]) so the offers do not depend on the
@@ -2033,10 +2067,9 @@ pub struct Field {
     pub sector_combat: u32,
     /// Steps the danger still eases after a lost ship.
     pub ease: u32,
-    /// The run's lap (1 first) and heat: each raises every base.
-    pub lap: u32,
+    /// The run's heat: it raises every base.
     pub heat: u32,
-    /// Free shields taken this lap (only counted against a late lap's
+    /// Free shields taken this zone (only counted against a deep zone's
     /// [`shield_supply`]).
     pub free_shields: u32,
     /// The docks open in this run.
@@ -2053,8 +2086,8 @@ pub struct Field {
     /// ([`CADET_LULL_DRAIN`]); 0 out of a hold.
     lull: u32,
     pub sector_bombs: u32,
-    /// Fight sectors started in lap 1 at or past [`PLATE_FROM`]: the
-    /// first is act two's opening ([`Field::act_two_opening`]).
+    /// Fight legs started in zones 1 and 2 at or past [`PLATE_FROM`]:
+    /// the first is act two's opening ([`Field::act_two_opening`]).
     act_two_fights: u32,
     /// What the last fallen boss paid.
     pub tally: Option<Tally>,
@@ -2067,8 +2100,6 @@ pub struct Field {
     sparks: Vec<(f32, f32)>,
     /// Steps before plating may clink again ([`CLINK_GAP`]).
     clink_wait: u32,
-    /// A CADET run whose lap 1 final fell is over ([`Field::cadet_clear`]).
-    cadet_won: bool,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
     /// the share of a beat (guns, the boss) and of a world step (waiting
     /// enemies, combat time) gathered so far, and the steps of this
@@ -2116,9 +2147,15 @@ impl Field {
             boss: None,
             pedestals: Vec::new(),
             items: Vec::new(),
-            route: Route::with(seed, setup.unlocks),
+            map: Map::with(seed, 1, setup.unlocks),
+            lane: MIDDLE,
             node: Node::Normal,
             next_node: None,
+            next_lane: None,
+            gate: None,
+            banked: None,
+            bank_at: None,
+            restock: false,
             exit_armed: false,
             salvage_rest: 0,
             stats: Stats::default(),
@@ -2161,7 +2198,6 @@ impl Field {
             combat: 0,
             sector_combat: 0,
             ease: 0,
-            lap: 1,
             heat: setup.heat,
             free_shields: 0,
             unlocks: setup.unlocks,
@@ -2178,7 +2214,6 @@ impl Field {
             sounds: Vec::new(),
             sparks: Vec::new(),
             clink_wait: 0,
-            cadet_won: false,
             pace: Pace::Full,
             beats: 0.0,
             world: 0.0,
@@ -2245,20 +2280,61 @@ impl Field {
         }
     }
 
-    /// The base danger of sector `stage` holding `node` on this lap and
-    /// heat: one more on a hard node or a nest, and the lap's
-    /// [`LAP_BASE`].
+    /// The base danger of run leg `stage` holding `node` at this heat:
+    /// its zone and leg's ([`zone_danger`]), one more on a hard node or a
+    /// nest.
     pub fn base_for(&self, stage: u32, node: Node) -> u32 {
         let harder = u32::from(matches!(node, Node::Hard | Node::Nest));
-        let laps = self.lap.saturating_sub(1) as usize;
-        let lap = LAP_BASE[laps.min(LAP_BASE.len() - 1)];
-        (difficulty(stage) + harder + lap + HEAT_STEP * self.heat).min(DANGER_MAX)
+        (difficulty(stage) + harder + HEAT_STEP * self.heat).min(DANGER_MAX)
     }
 
-    /// The late levels the shown danger adds on this lap: one a lap past
-    /// the first, at most [`LATE_LEVELS`].
+    /// The zone in play, 1 first.
+    pub fn zone(&self) -> u32 {
+        zone_of(self.stage)
+    }
+
+    /// The rung span in play: two zones, the legs to a rung (zones 1
+    /// and 2 are 1). It stands for the lap of the records, medals and
+    /// music before round fifteen, which counted eight sectors a lap.
+    pub fn lap(&self) -> u32 {
+        self.zone().div_ceil(RUN_STAGES / ZONE_LEGS)
+    }
+
+    /// Move the run to zone `zone`, at the same leg of it, with that
+    /// zone's map (for tests and tools: nothing else is set up; start a
+    /// leg after it with [`Field::start_stage`]).
+    pub fn set_zone(&mut self, zone: u32) {
+        self.stage = zone_stage(zone, self.zone_leg());
+        self.map = Map::with(self.seed, self.zone(), self.unlocks);
+    }
+
+    /// The leg in play within its zone: 1 (A) to [`ZONE_LEGS`] (D).
+    pub fn zone_leg(&self) -> u32 {
+        leg_of(self.stage)
+    }
+
+    /// This zone's depth multiplier on every point, in quarters
+    /// ([`depth_quarters`]: 4 is x1.0).
+    pub fn depth_quarters(&self) -> u32 {
+        depth_quarters(self.zone())
+    }
+
+    /// `points` at this zone's depth multiplier.
+    fn deep(&self, points: u32) -> u32 {
+        let points = u64::from(points) * u64::from(self.depth_quarters()) / 4;
+        points.min(u64::from(u32::MAX)) as u32
+    }
+
+    /// What banking now would pay: the bonus of this zone's gate with the
+    /// ships in stock ([`bank_bonus`]).
+    pub fn bank_bonus(&self) -> u32 {
+        bank_bonus(self.zone(), self.lives)
+    }
+
+    /// The late levels the shown danger adds in this zone
+    /// ([`late_level`]).
     pub fn late_level(&self) -> u32 {
-        self.lap.saturating_sub(1).min(LATE_LEVELS)
+        late_level(self.zone())
     }
 
     /// The danger the meter shows: the table's ([`Field::difficulty`],
@@ -2278,7 +2354,8 @@ impl Field {
     /// (`Full` unless set). The waiting stage's script is planned again
     /// for the pace's budget ([`CADET_BUDGET`]), from the seed, setup and
     /// pace alone; in CADET the ship comes shielded (every new ship
-    /// does); and the station is laid again, so its gun emplacements
+    /// does) and the run banks itself at FIRST LIGHT; and the station is
+    /// laid again, so its gun emplacements
     /// meet the turrets at this pace's wave clock.
     pub fn set_pace(&mut self, pace: Pace) {
         if pace != self.pace {
@@ -2286,6 +2363,7 @@ impl Field {
             self.script = self.plan_script();
             if pace == Pace::Cadet {
                 self.shield_on();
+                self.bank_at = Some(FIRST_LIGHT);
             }
             self.station = self.plan_station(self.scroll);
         }
@@ -2308,10 +2386,10 @@ impl Field {
         self.pace
     }
 
-    /// A CADET run whose lap 1 final fell: over (its last step reported
-    /// [`Event::GameOver`] with ships left), and won.
+    /// A CADET run that banked (itself, at FIRST LIGHT): over (its last
+    /// step reported [`Event::GameOver`] with ships left), and won.
     pub fn cadet_clear(&self) -> bool {
-        self.cadet_won
+        self.pace == Pace::Cadet && self.banked.is_some()
     }
 
     /// Ships lost so far this run (a shield's hit costs none).
@@ -2364,31 +2442,33 @@ impl Field {
     }
 
     /// The power that costs no danger: `GEAR_FREE` at full pace
-    /// (`GEAR_FREE_EARLY` in lap 1 before `GEAR_EARLY_UNTIL`),
+    /// (`GEAR_FREE_EARLY` before run leg `GEAR_EARLY_UNTIL`),
     /// `CADET_GEAR_FREE` in CADET.
     pub fn gear_free(&self) -> u32 {
         match self.pace {
-            Pace::Full if self.lap == 1 && self.stage < GEAR_EARLY_UNTIL => GEAR_FREE_EARLY,
+            Pace::Full if self.stage < GEAR_EARLY_UNTIL => GEAR_FREE_EARLY,
             Pace::Full => GEAR_FREE,
             Pace::Cadet => CADET_GEAR_FREE,
         }
     }
 
     /// The levels the ship's power adds to the danger: `GEAR_STEP` a
-    /// power past [`Field::gear_free`], at most the lap's
-    /// [`GEAR_MAX_BY_LAP`].
+    /// power past [`Field::gear_free`], at most the zone's
+    /// [`GEAR_MAX_BY_ZONE`].
     pub fn gear(&self) -> f32 {
-        let laps = self.lap.saturating_sub(1) as usize;
-        let most = GEAR_MAX_BY_LAP[laps.min(GEAR_MAX_BY_LAP.len() - 1)];
+        let most = GEAR_MAX_BY_ZONE[usize::from(self.zone() >= GEAR_LATE_ZONE)];
         let over = self.power().saturating_sub(self.gear_free());
         (GEAR_STEP * over as f32).min(most)
     }
 
-    /// Whether this sector is act two's opening: lap 1 at full pace, the
-    /// first fight sector at or past [`PLATE_FROM`]. Its live danger
-    /// counts [`ACT_TWO_EASE`] levels less.
+    /// Whether this leg is act two's opening: zones 1 and 2 at full
+    /// pace, the first fight leg at or past [`PLATE_FROM`]. Its live
+    /// danger counts [`ACT_TWO_EASE`] levels less.
     pub fn act_two_opening(&self) -> bool {
-        self.pace == Pace::Full && self.lap == 1 && self.act_two_fights == 1 && self.node.fights()
+        self.pace == Pace::Full
+            && self.stage <= RUN_STAGES
+            && self.act_two_fights == 1
+            && self.node.fights()
     }
 
     /// The danger before rounding: the base, the ramp of combat time and
@@ -2462,26 +2542,23 @@ impl Field {
         } else {
             stages::elites_max(self.base())
         };
-        if self.lap >= TIDE_LAP {
-            let laps = (self.lap - TIDE_LAP) as usize;
-            cap + (TIDE_ELITES_EXTRA + TIDE_ELITES_LAP_STEP * laps).min(TIDE_ELITES_EXTRA_MAX)
+        if self.zone() >= TIDE_ZONE {
+            let steps = late_steps(self.zone(), TIDE_ZONE) as usize;
+            cap + (TIDE_ELITES_EXTRA + TIDE_ELITES_STEP * steps).min(TIDE_ELITES_EXTRA_MAX)
         } else {
             cap
         }
     }
 
-    /// Steps a boss (not the final) stays before it escapes: shorter
-    /// each lap from `FUSE_LAP`, down to `FUSE_FLOOR`.
+    /// Steps a boss (not a zone boss) stays before it escapes:
+    /// [`BOSS_TIMEOUT`] (round fifteen drops the short fuse of late laps).
     pub fn boss_timeout(&self) -> u32 {
-        let laps = (self.lap + 1).saturating_sub(FUSE_LAP);
         BOSS_TIMEOUT
-            .saturating_sub(FUSE_STEP * laps)
-            .max(FUSE_FLOOR.min(BOSS_TIMEOUT))
     }
 
     /// Steps the boss in play has before it escapes
     /// ([`Field::boss_timeout`] less its time at its height, 0 once it
-    /// leaves); `None` with no boss, and for the final, which never
+    /// leaves); `None` with no boss, and for a zone boss, which never
     /// escapes. Read-only, for the music's alarm.
     pub fn boss_steps_left(&self) -> Option<u32> {
         let boss = self.boss.filter(|_| !self.is_final())?;
@@ -2500,13 +2577,11 @@ impl Field {
         let raw = self.danger_raw().max(0.0).floor() as u32;
         let over = raw.saturating_sub(self.base());
         let mut chance = (HEAT_ELITE_STEP * over as f32).min(HEAT_ELITE_MAX);
-        if self.lap >= TIDE_LAP {
-            chance = chance.max(tide_elite_chance(self.lap));
-        }
+        chance = chance.max(tide_elite_chance(self.zone()));
         if chance <= 0.0 || self.sector_elites >= self.elites_cap() {
             return None;
         }
-        let roll = promote_roll(self.course_seed(), self.next_id);
+        let roll = promote_roll(self.seed, self.next_id);
         if roll >= chance {
             return None;
         }
@@ -2519,35 +2594,37 @@ impl Field {
         Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind])
     }
 
-    /// The share of this sector's fliers that are spite enemies: lap 1's
-    /// [`SPITE_SHARES`], none from `REVENGE_LAP` (all fire back there).
+    /// The share of this leg's fliers that are spite enemies: zones 1
+    /// and 2's [`SPITE_SHARES`], none from `REVENGE_ZONE` (all fire back
+    /// there).
     pub fn spite_share(&self) -> f32 {
-        if self.lap >= REVENGE_LAP {
+        if self.zone() >= REVENGE_ZONE {
             return 0.0;
         }
         let index = self.stage.clamp(1, RUN_STAGES) as usize - 1;
         SPITE_SHARES[index]
     }
 
-    /// The run's sector number: lap 2 sector 3 is 11.
+    /// The run's leg number over the zones ([`Field::stage`]; the name
+    /// is the sector's of the records before round fifteen).
     pub fn run_sector(&self) -> u32 {
-        RUN_STAGES * self.lap.saturating_sub(1) + self.stage
+        self.stage
     }
 
-    /// The final has stalled past `FINAL_OVERLOAD`.
+    /// A zone boss has stalled past `FINAL_OVERLOAD`.
     pub fn overloaded(&self) -> bool {
         self.is_final() && self.boss.is_some_and(|b| b.sway >= FINAL_OVERLOAD)
     }
 
-    /// The run's last sector.
+    /// The zone's last leg, D: a short fight and the zone boss.
     pub fn is_final(&self) -> bool {
-        self.stage >= RUN_STAGES
+        self.zone_leg() == ZONE_LEGS
     }
 
-    /// On the route, at a dock or after the final: nothing fires and the
-    /// ship cannot be hit.
+    /// On the route, at a dock or at a gate: nothing fires and the ship
+    /// cannot be hit.
     pub fn safe(&self) -> bool {
-        matches!(self.leg, Leg::Route(_) | Leg::Dock(_) | Leg::Victory(_))
+        matches!(self.leg, Leg::Route(_) | Leg::Dock(_) | Leg::Gate)
     }
 
     /// Whether the ship can be hit now.
@@ -2609,7 +2686,7 @@ impl Field {
                 (0..guns.len as usize).map(move |i| (guns.xs[i], y))
             })
             .collect();
-        let seed = self.course_seed() ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
+        let seed = self.seed ^ (self.stage as u64).wrapping_mul(0xA076_1D64_78BD_642F);
         let theme = if self.is_final() {
             Theme::Fortress
         } else {
@@ -2745,7 +2822,7 @@ impl Field {
             *timed = timed.filter(|t| t.2 > 0);
         }
         let grace = self.stats.grace;
-        let rookie = self.rookie && self.lap == 1 && self.stage < LAUNCH_SHIELD_UNTIL;
+        let rookie = self.rookie && self.stage < LAUNCH_SHIELD_UNTIL;
         let shielded = (self.pace == Pace::Cadet || rookie) && !self.stats.no_shield;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
@@ -2775,9 +2852,8 @@ impl Field {
         self.pending = waiting;
     }
 
-    /// Run the stage's script, the warning, the boss and the pause after,
-    /// the route, a dock's clock and the victory (then the next lap, or
-    /// in CADET the run's end).
+    /// Run the leg's script, the warning, the boss and the pause after,
+    /// the route, a dock's clock; the gate waits.
     fn advance_stage(&mut self, from: usize) -> Event {
         match self.leg {
             Leg::Waves => {
@@ -2795,8 +2871,8 @@ impl Field {
                     self.next_cue += 1;
                 }
                 let clear = self.enemies.is_empty() && self.pending.is_empty();
-                if self.clock >= STAGE_STEPS && (clear || self.clock >= STAGE_STEPS + LINGER_STEPS)
-                {
+                let steps = self.stage_steps();
+                if self.clock >= steps && (clear || self.clock >= steps + LINGER_STEPS) {
                     self.leg = Leg::Warning(WARNING_STEPS);
                     self.sound(Sound::BossWarning, from);
                     return Event::BossWarning;
@@ -2822,29 +2898,27 @@ impl Field {
                 }
             }
             Leg::Clear(steps) if steps > 1 => self.leg = Leg::Clear(steps - 1),
-            Leg::Clear(_) if self.is_final() => return self.victory(from),
             Leg::Clear(_) => {
                 self.start_stage(self.stage + 1);
-                return Event::StageStart;
+                return if self.zone_leg() == 1 {
+                    Event::ZoneStart
+                } else {
+                    Event::StageStart
+                };
             }
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
-            Leg::Victory(steps) if steps > 1 => self.leg = Leg::Victory(steps - 1),
-            // CADET is one lap: its victory ends the run, once.
-            Leg::Victory(_) if self.pace == Pace::Cadet => {
-                if !self.cadet_won {
-                    self.cadet_won = true;
-                    return Event::GameOver;
-                }
-            }
-            Leg::Victory(_) => return self.next_lap(from),
+            // The gate waits for the pilot (`pick_boon`, `bank`, `dive`),
+            // or banks the run on the step after its news.
+            Leg::Gate if self.banks_itself() && self.banked.is_none() => self.bank_now(),
+            Leg::Gate => {}
         }
         Event::Nothing
     }
 
-    /// The free shields left this lap: `None` while not rationed.
+    /// The free shields left this zone: `None` while not rationed.
     pub fn free_shields_left(&self) -> Option<u32> {
-        shield_supply(self.lap).map(|supply| supply.saturating_sub(self.free_shields))
+        shield_supply(self.zone()).map(|supply| supply.saturating_sub(self.free_shields))
     }
 
     /// A free shield (a drop's, the rim's): on, if the ship has none, a
@@ -2863,41 +2937,39 @@ impl Field {
         self.ship.shield = !self.stats.no_shield;
     }
 
-    /// This stage's boss kind ([`boss_kind`]); stage 7's is redrawn as the
-    /// one kind that is neither stage 6's nor the final's, so the final
-    /// never meets the same kind twice in a row.
+    /// This leg's boss kind ([`boss_kind`]); leg C's is redrawn as the
+    /// one kind that is neither leg B's nor the zone boss's, so the zone
+    /// boss never meets the same kind twice in a row; leg D's is the
+    /// map's ([`Map::boss`]).
     pub fn boss_kind(&self) -> BossKind {
-        let kind = boss_kind(self.course_seed(), self.stage);
-        let last = self.route.final_boss;
-        if self.stage + 1 != RUN_STAGES || kind != last {
+        let last = self.map.boss;
+        if self.is_final() {
+            return last;
+        }
+        let kind = boss_kind(self.seed, self.stage);
+        if self.zone_leg() + 1 != ZONE_LEGS || kind != last {
             return kind;
         }
-        let before = boss_kind(self.course_seed(), self.stage - 1);
+        let before = boss_kind(self.seed, self.stage - 1);
         BossKind::ALL
             .into_iter()
             .find(|&k| k != last && k != before)
             .unwrap_or(kind)
     }
 
-    /// Bring the stage's boss in now, its hit points from the sector's
-    /// base (the final's is tougher), and more for a strong ship
-    /// (`GEAR_HP_DIV`; less of it under the short fuse); in CADET
+    /// Bring the leg's boss in now: its hit points from the leg's base
+    /// danger ([`boss_hp`]), or the zone's ([`zone_boss_hp`]) for the zone
+    /// boss, more for a strong ship (`GEAR_HP_DIV`); in CADET
     /// [`CADET_BOSS_HP`] of that.
     pub fn start_boss(&mut self) {
-        let mut boss = if self.is_final() {
-            // The route's kind, tougher.
-            let mut boss = Boss::on_lap(self.base(), self.route.final_boss, self.lap);
-            boss.hp = boss.hp * FINAL_HP_MUL.0 / FINAL_HP_MUL.1;
-            boss
-        } else {
-            Boss::on_lap(self.base(), self.boss_kind(), self.lap)
-        };
-        let most = if self.lap >= FUSE_LAP {
-            FUSE_GEAR_HP_OVER_MAX
-        } else {
-            GEAR_HP_OVER_MAX
-        };
-        let over = self.power().saturating_sub(self.gear_free()).min(most);
+        let mut boss = Boss::in_zone(self.base(), self.boss_kind(), self.zone());
+        if self.is_final() {
+            boss.hp = zone_boss_hp(self.zone());
+        }
+        let over = self
+            .power()
+            .saturating_sub(self.gear_free())
+            .min(GEAR_HP_OVER_MAX);
         boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         if self.pace == Pace::Cadet {
             boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
@@ -2907,94 +2979,197 @@ impl Field {
         self.leg = Leg::Boss;
     }
 
-    /// Pick route card `index` (0 left, 1 right) for the next sector: only
-    /// on the route once the cards have shown `ROUTE_WAIT` steps. The jump
-    /// follows; the pick ([`Field::next_node`]) holds until the next
-    /// sector starts.
+    /// The nodes the next leg can be, left to right, with their lanes:
+    /// after leg A every node of leg B, after leg B those its lane links
+    /// to; empty after leg C (the boss follows) and past it.
+    pub fn choices(&self) -> Vec<(usize, Node)> {
+        if self.zone_leg() >= ZONE_LEGS - 1 {
+            return Vec::new();
+        }
+        self.map.next(self.zone_leg(), self.lane)
+    }
+
+    /// Pick choice `index` of [`Field::choices`] (0 the leftmost) for
+    /// the next leg: only on the route once it has shown `ROUTE_WAIT`
+    /// steps ([`Field::choose_lane`]).
     pub fn choose(&mut self, index: usize) -> bool {
+        match self.choices().get(index) {
+            Some(&(lane, _)) => self.choose_lane(lane),
+            None => false,
+        }
+    }
+
+    /// Pick the next leg's node in `lane`, if the lane in play links to
+    /// it: only on the route once it has shown `ROUTE_WAIT` steps. The
+    /// jump follows; the pick ([`Field::next_node`]) holds until the next
+    /// leg starts.
+    pub fn choose_lane(&mut self, lane: usize) -> bool {
         let Leg::Route(shown) = self.leg else {
             return false;
         };
-        let Some(pair) = self.route.choices(self.stage + 1) else {
-            return false;
-        };
-        if shown < ROUTE_WAIT || index >= pair.len() {
+        if shown < ROUTE_WAIT {
             return false;
         }
+        let Some(&(lane, node)) = self.choices().iter().find(|c| c.0 == lane) else {
+            return false;
+        };
         let from = self.sounds.len();
-        self.next_node = Some(pair[index]);
+        self.next_node = Some(node);
+        self.next_lane = Some(lane);
         self.leg = Leg::Clear(CLEAR_STEPS);
         self.sound(Sound::Pick, from);
         true
     }
 
-    /// The sector is done: on to the route, or straight to the jump when
-    /// there is nothing to pick (the final comes next).
+    /// The leg is done: on to the route after legs A and B, straight to
+    /// the jump after leg C (the boss comes next), to the gate after the
+    /// zone boss.
     ///
     /// The closing set's pods and a shop's shelves go; a free pod of its
     /// own (a freighter's cargo, a swapped active) stays until the jump.
     fn leave_stage(&mut self) {
         let closing = self.closing_set;
         self.pedestals.retain(|p| p.price == 0 && p.set != closing);
-        self.leg = if self.route.choices(self.stage + 1).is_some() {
-            Leg::Route(0)
+        if self.is_final() {
+            self.open_gate();
+        } else if self.choices().is_empty() {
+            self.next_node = Some(Node::Boss);
+            self.next_lane = Some(MIDDLE);
+            self.leg = Leg::Clear(CLEAR_STEPS);
         } else {
-            Leg::Clear(CLEAR_STEPS)
-        };
-    }
-
-    /// The seed of this lap's course: the run's on lap 1, salted by the
-    /// lap after.
-    pub fn course_seed(&self) -> u64 {
-        if self.lap <= 1 {
-            self.seed
-        } else {
-            self.seed ^ LAP_SALT.wrapping_mul(u64::from(self.lap))
+            self.leg = Leg::Route(0);
         }
     }
 
-    /// The final fell: the lap is won.
-    fn victory(&mut self, from: usize) -> Event {
-        self.score += (VICTORY_POINTS + VICTORY_LIFE_POINTS * self.lives) * self.lap;
+    /// The ship reaches the zone's gate: the boons on offer. Where the
+    /// run banks itself ([`Field::bank_at`]) the next step banks it.
+    fn open_gate(&mut self) {
+        let from = self.sounds.len();
+        let number = self.zone();
+        self.pedestals.clear();
         self.bullets.clear();
-        self.leg = Leg::Victory(VICTORY_STEPS);
-        self.sound(Sound::Victory, from);
-        Event::Victory
+        self.leg = Leg::Gate;
+        self.gate = Some(Gate {
+            number,
+            rung: Rung::at(number),
+            boons: Boon::offer(self.seed, number, self.lives),
+            boon: None,
+        });
+        self.sound(Sound::Gate, from);
+        self.queued = self.queued.max(Event::GateOpen);
     }
 
-    /// The run goes on: the next lap's sector 1, on a route of its own
-    /// (the same docks open), every base higher ([`LAP_BASE`]); the ship keeps
-    /// its items, scrap, ships, bombs and chain. A new late level sounds
-    /// the danger up.
-    fn next_lap(&mut self, from: usize) -> Event {
-        let late = self.late_level();
-        self.lap += 1;
-        if self.late_level() > late {
+    /// The gate is one where the run banks itself: no boon, no choice.
+    fn banks_itself(&self) -> bool {
+        self.gate.as_ref().map(|g| g.number) == self.bank_at && self.bank_at.is_some()
+    }
+
+    /// Take boon `index` of the gate's: only at a gate, once. Then BANK
+    /// and DIVE are open.
+    pub fn pick_boon(&mut self, index: usize) -> bool {
+        let Some(gate) = self.gate.as_mut().filter(|_| self.leg == Leg::Gate) else {
+            return false;
+        };
+        if gate.boon.is_some() || self.banked.is_some() || self.bank_at == Some(gate.number) {
+            return false;
+        }
+        let Some(&boon) = gate.boons.get(index) else {
+            return false;
+        };
+        gate.boon = Some(boon);
+        let from = self.sounds.len();
+        match boon {
+            Boon::ShieldRefit => self.shield_on(),
+            Boon::Bombs => self.bombs = (self.bombs + zone::BOON_BOMBS).min(self.stats.bombs_max),
+            Boon::Restock => self.restock = true,
+            Boon::Ship => self.lives = (self.lives + 1).min(MAX_LIVES),
+        }
+        self.sound(Sound::Boon, from);
+        true
+    }
+
+    /// BANK: end the run here as a clear, the score plus
+    /// [`Field::bank_bonus`]. Only at a gate, once its boon is taken; the
+    /// next step reports [`Event::GameOver`].
+    pub fn bank(&mut self) -> bool {
+        let open = self.gate.as_ref().is_some_and(Gate::open);
+        if self.leg != Leg::Gate || !open || self.banked.is_some() {
+            return false;
+        }
+        self.bank_now();
+        true
+    }
+
+    /// Bank the run now.
+    fn bank_now(&mut self) {
+        let from = self.sounds.len();
+        let bonus = self.bank_bonus();
+        self.score = self.score.saturating_add(bonus);
+        self.banked = Some(bonus);
+        self.queued = Event::GameOver;
+        self.sound(Sound::Bank, from);
+    }
+
+    /// DIVE: on to the next zone, every point worth a quarter more. Only
+    /// at a gate, once its boon is taken; the jump follows, and the next
+    /// zone's leg A starts with [`Event::ZoneStart`].
+    pub fn dive(&mut self) -> bool {
+        let open = self.gate.as_ref().is_some_and(Gate::open);
+        if self.leg != Leg::Gate || !open || self.banked.is_some() {
+            return false;
+        }
+        let from = self.sounds.len();
+        self.next_node = Some(Node::Normal);
+        self.next_lane = Some(MIDDLE);
+        self.leg = Leg::Clear(CLEAR_STEPS);
+        self.sound(Sound::Dive, from);
+        true
+    }
+
+    /// A new zone begins (its leg A is starting): its own map (the same
+    /// docks open), its pools (what was offered and left comes back; what
+    /// was taken never), its free shields. A new late level sounds the
+    /// danger up.
+    fn enter_zone(&mut self, from: usize) {
+        let zone = self.zone();
+        if zone_of(self.stage - 1) == zone {
+            return;
+        }
+        if late_level(zone) > late_level(zone - 1) {
             self.sound(Sound::DangerUp, from);
         }
         self.free_shields = 0;
-        // What was offered and left comes back; what was taken never.
         self.seen = self.claimed;
-        self.route = Route::with(self.course_seed(), self.unlocks);
-        self.node = Node::Normal;
-        self.start_stage(1);
-        Event::LapStart
+        self.map = Map::with(self.seed, zone, self.unlocks);
     }
 
-    /// Start stage `stage` from here, as [`Field::next_node`] (the card
-    /// picked) or else [`Field::node`] says (the run's
-    /// last is always the final): its waves (from the seed, the stage and
-    /// its base danger alone), or a dock with no script; its station and
-    /// clock. The in-sector ramp starts afresh.
+    /// Start run leg `stage` from here, as [`Field::next_node`] (the
+    /// node picked) or else [`Field::node`] says (leg D is always the
+    /// zone boss): its waves (from the seed, the leg and its base danger
+    /// alone), or a dock with no script; its station and clock. The
+    /// in-leg ramp starts afresh. A new zone's leg A brings its map.
     pub fn start_stage(&mut self, stage: u32) {
-        self.stage = stage;
+        let from = self.sounds.len();
+        self.stage = stage.max(1);
+        if self.stage > 1 {
+            self.enter_zone(from);
+        }
         if let Some(node) = self.next_node.take() {
             self.node = node;
         }
+        self.lane = self.next_lane.take().unwrap_or(match self.zone_leg() {
+            1 | ZONE_LEGS => MIDDLE,
+            _ => self.lane,
+        });
         if self.is_final() {
-            self.node = Node::Final;
+            self.node = Node::Boss;
+        } else if self.node == Node::Boss {
+            self.node = self
+                .map
+                .node(self.zone_leg(), self.lane)
+                .unwrap_or(Node::Normal);
         }
-        if self.lap == 1 && stage >= PLATE_FROM && self.node.fights() {
+        if self.stage <= RUN_STAGES && self.stage >= PLATE_FROM && self.node.fights() {
             self.act_two_fights += 1;
         }
         self.script = self.plan_script();
@@ -3017,7 +3192,7 @@ impl Field {
         // The boss's pods are drawn now, after the cargo, whatever the
         // fight brings.
         self.boss_offer = None;
-        if self.node.fights() && !self.is_final() {
+        if self.node.fights() {
             self.boss_offer = Some((self.node, self.roll_boss_pods(self.boss_pods())));
         }
         if self.node.fights() {
@@ -3028,25 +3203,41 @@ impl Field {
         }
     }
 
-    /// The script of the stage at hand: its waves on the pace's budget
-    /// (from the seed, the stage, its base danger and the pace alone), or
-    /// none for a dock.
+    /// Steps of this leg's waves: [`STAGE_STEPS`], leg D's
+    /// [`BOSS_LEG_STEPS`].
+    pub fn stage_steps(&self) -> u32 {
+        if self.is_final() {
+            BOSS_LEG_STEPS
+        } else {
+            STAGE_STEPS
+        }
+    }
+
+    /// The script of the leg at hand: its waves on the pace's budget
+    /// (from the seed, the leg, its base danger and the pace alone), or
+    /// none for a dock. Leg D keeps the waves that come before its
+    /// [`BOSS_LEG_STEPS`] end.
     fn plan_script(&self) -> Vec<Cue> {
         if !self.node.fights() {
             return Vec::new();
         }
         let nest = self.node == Node::Nest;
-        let rng = || plan_rng(self.course_seed(), self.stage);
+        let rng = || plan_rng(self.seed, self.stage);
         let d = self.base();
+        let zone = self.zone();
         let budget = match self.pace {
             Pace::Full => stages::budget(d),
             Pace::Cadet => {
-                let full = stages::plan_lap(d, &mut rng(), self.lap);
+                let full = stages::plan_lap(d, &mut rng(), zone);
                 let spent: u32 = full.iter().map(|p| p.block.cost).sum();
                 (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
             }
         };
-        let mut cues = stages::generate_budget(d, &mut rng(), nest, self.lap, budget);
+        let mut cues = stages::generate_budget(d, &mut rng(), nest, zone, budget);
+        if self.is_final() {
+            let last = BOSS_LEG_STEPS.saturating_sub(STAGE_STEPS - stages::LAST_CUE);
+            cues.retain(|c| c.at <= last);
+        }
         let guns = cues
             .iter_mut()
             .filter(|c| matches!(c.drop, Some(Pickup::Gun(_))));
@@ -3100,8 +3291,15 @@ impl Field {
                 }
             }
             Node::Shop => {
+                // A gate's RE-STOCK fills a fourth item shelf, once.
+                let xs: &[f32] = if std::mem::take(&mut self.restock) {
+                    &RESTOCK_XS
+                } else {
+                    &SHOP_XS
+                };
+                let (shelves, service_x) = xs.split_at(xs.len() - 1);
                 let mut loot = self.loot(items::LOOT_DOCK);
-                for &x in &SHOP_XS[..3] {
+                for &x in shelves {
                     if let Some(item) = items::roll(&mut loot, &mut self.seen, Pool::Shop) {
                         let set = self.new_set();
                         pods.push((item, x, set));
@@ -3110,7 +3308,7 @@ impl Field {
                 let mut loot = self.loot(items::LOOT_SERVICE);
                 let service = Item::SERVICES[loot.usize(..Item::SERVICES.len())];
                 let set = self.new_set();
-                pods.push((service, SHOP_XS[3], set));
+                pods.push((service, service_x[0], set));
             }
             Node::Repair => {
                 let set = self.new_set();
@@ -3119,7 +3317,7 @@ impl Field {
                     pods.push((item, x, set));
                 }
             }
-            Node::Normal | Node::Hard | Node::Nest | Node::Final => {}
+            Node::Normal | Node::Hard | Node::Nest | Node::Boss => {}
         }
         let shop = self.node == Node::Shop;
         for (item, x, set) in pods {
@@ -3147,7 +3345,7 @@ impl Field {
         };
         let d = self.difficulty();
         let speed = enemy_speed(d);
-        let extra = extra_enemies(d) + late_extra(self.lap);
+        let extra = extra_enemies(d) + late_extra(self.zone());
         let mut group: Vec<(u32, Enemy)> = Vec::new();
         match wave {
             Wave::Column { x, count } => {
@@ -3243,7 +3441,7 @@ impl Field {
             Wave::Column { .. } | Wave::Sweep { .. } | Wave::Layers { .. } | Wave::Hunters { .. }
         );
         let spite = self.spite_share();
-        let seed = self.course_seed();
+        let seed = self.seed;
         // A wave of two or more can be wiped out.
         let wave = if group.len() >= 2 {
             self.next_wave += 1;
@@ -3624,7 +3822,7 @@ impl Field {
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
         boss.attack_left = boss.attack_left.saturating_sub(1);
         if boss.attack_left == 0 {
-            let attacks = boss.kind.attacks(boss.lap);
+            let attacks = boss.kind.attacks(boss.zone);
             let now = attacks.iter().position(|&a| a == boss.attack);
             boss.attack = attacks[now.map_or(0, |i| (i + 1) % attacks.len())];
             boss.attack_left = ATTACK_STEPS;
@@ -4026,7 +4224,7 @@ impl Field {
         let points = if enemy.worthless {
             0
         } else {
-            enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 }
+            self.deep(enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 })
         };
         self.score += points;
         self.pops.push(Pop {
@@ -4080,22 +4278,22 @@ impl Field {
         true
     }
 
-    /// From `REVENGE_LAP`, or a spite enemy on lap 1, a dying flier
-    /// fires one aimed bullet, within the rules of [`REVENGE_LAP`],
-    /// faster on later laps ([`REVENGE_LAP_SPEEDUP`]).
+    /// From `REVENGE_ZONE`, or a spite enemy on lap 1, a dying flier
+    /// fires one aimed bullet, within the rules of [`REVENGE_ZONE`],
+    /// faster on later laps ([`REVENGE_SPEEDUP`]).
     fn revenge(&mut self, enemy: &Enemy) {
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
         let silent = !self.avenging(enemy)
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
-            || distance(from, self.ship.pos()) < revenge_distance(self.lap);
+            || distance(from, self.ship.pos()) < revenge_distance(self.zone());
         #[cfg(test)]
         self.avenged.push((enemy.id, !silent));
         if silent {
             return;
         }
-        let late = revenge_speed_max(self.lap) - REVENGE_SPEED_MAX;
+        let late = revenge_speed_max(self.zone()) - REVENGE_SPEED_MAX;
         let speed =
             (bullet_speed(self.difficulty()) * self.stats.bullet_mul).min(REVENGE_SPEED_MAX) + late;
         let (x, y) = self.aim_point();
@@ -4111,10 +4309,10 @@ impl Field {
     }
 
     /// Whether `enemy` fires revenge as it dies, for its kind, the lap
-    /// and its spite flag (from [`REVENGE_LAP`] every flier, before it
+    /// and its spite flag (from [`REVENGE_ZONE`] every flier, before it
     /// the spite fliers), whatever the distance and the moment.
     fn avenging(&self, enemy: &Enemy) -> bool {
-        (self.lap >= REVENGE_LAP || enemy.spite) && enemy.avenges()
+        (self.zone() >= REVENGE_ZONE || enemy.spite) && enemy.avenges()
     }
 
     /// Whether a kill of `enemy` fires back, as its core shows (lit: it
@@ -4132,7 +4330,7 @@ impl Field {
         } else {
             SHIP_START
         };
-        let near = revenge_distance(self.lap) - DEFUSE_MARGIN;
+        let near = revenge_distance(self.zone()) - DEFUSE_MARGIN;
         self.avenging(enemy) && distance((enemy.x, enemy.y), ship) >= near
     }
 
@@ -4280,7 +4478,7 @@ impl Field {
         self.boss = None;
         self.cleared = true;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
-        let points = boss_points(self.base()) * mul;
+        let points = self.deep(boss_points(self.base()) * mul);
         let tally = self.tally_for(&boss, points);
         self.score += points + tally.bonus();
         self.tally = Some(tally);
@@ -4315,15 +4513,11 @@ impl Field {
             self.sound(Sound::Charged, from);
         }
         self.drop_scrap((boss.x, boss.y), BOSS_SCRAP);
-        if self.is_final() {
-            self.leg = Leg::Clear(CLEAR_STEPS);
-        } else {
-            // A pool run short is topped up with refits: a boss always
-            // leaves pods (round fourteen; the gun pod it left before is
-            // gone).
-            self.offer_pods(self.boss_pods(), true);
-            self.open_salvage();
-        }
+        // A pool run short is topped up with refits: a boss always leaves
+        // pods (round fourteen; the gun pod it left before is gone). The
+        // zone boss's salvage leads to the gate.
+        self.offer_pods(self.boss_pods(), true);
+        self.open_salvage();
         self.sound(Sound::BossDown, from);
         Event::StageClear
     }
@@ -4341,16 +4535,20 @@ impl Field {
         Tally {
             sector,
             boss: points,
-            boss_time,
-            no_miss: if self.sector_losses == 0 { no_miss } else { 0 },
+            boss_time: self.deep(boss_time),
+            no_miss: if self.sector_losses == 0 {
+                self.deep(no_miss)
+            } else {
+                0
+            },
             no_bomb: if self.sector_bombs == 0 {
-                NO_BOMB_POINTS * sector
+                self.deep(NO_BOMB_POINTS * sector)
             } else {
                 0
             },
             chain: self.chain.links,
             chain_mul: self.chain.mul(),
-            chain_bonus: self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul(),
+            chain_bonus: self.deep(self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul()),
             steps: boss.sway,
         }
     }
@@ -4362,7 +4560,7 @@ impl Field {
     pub(crate) fn loot(&self, site: u64) -> Rng {
         let stage = u64::from(self.stage).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let site = site.wrapping_mul(0xD1B5_4A32_D192_ED03);
-        Rng::with_seed(self.course_seed() ^ items::LOOT_SALT ^ stage ^ site)
+        Rng::with_seed(self.seed ^ items::LOOT_SALT ^ stage ^ site)
     }
 
     /// How many pods this sector's boss leaves: two, three on a hard node.
@@ -4644,7 +4842,7 @@ impl Field {
             if self.scrap < SCRAP_MAX {
                 self.scrap = (self.scrap + self.stats.scrap_per_drop).min(SCRAP_MAX);
             } else {
-                self.score += SCRAP_POINTS;
+                self.score += self.deep(SCRAP_POINTS);
             }
             self.sound(Sound::Scrap, from);
             return;
@@ -4669,7 +4867,7 @@ impl Field {
             _ => false,
         };
         if !raised {
-            self.score += ITEM_POINTS;
+            self.score += self.deep(ITEM_POINTS);
         }
         self.sound(Sound::PowerUp, from);
         self.raise_peak(from);
@@ -4753,9 +4951,10 @@ impl Field {
 
     /// A ship when the score reaches the next one's mark (one a step at
     /// most), or `FULL_STOCK_POINTS` with a FULL pop over the ship when
-    /// the stock is full.
+    /// the stock is full; none once the run has banked.
     fn check_extra_life(&mut self, from: usize) -> Event {
-        if self.score < self.next_extra {
+        // A banked run is over: its bonus buys no ship.
+        if self.score < self.next_extra || self.banked.is_some() {
             return Event::Nothing;
         }
         self.ships_earned += 1;
@@ -4763,7 +4962,7 @@ impl Field {
             .next_extra
             .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(16));
         if self.lives >= MAX_LIVES {
-            self.score += FULL_STOCK_POINTS;
+            self.score += self.deep(FULL_STOCK_POINTS);
             self.pops.push(Pop {
                 x: self.ship.x,
                 y: self.ship.y,

@@ -1,0 +1,107 @@
+//! Where the lane map and the gate stand on the field (round fifteen,
+//! `plans/claude/ui/skyfire-round15.md`). The map is read bottom to top
+//! like the flight: leg A at the foot, the zone boss at the top and the
+//! gate above it; a lane is a column. The next leg's nodes are plates,
+//! the touch targets; the gate's boons are rows, BANK and DIVE two
+//! cards. Everything here is in field pixels (the field is 240 x 320),
+//! so the screens draw the same in both layouts and at any render scale.
+
+use super::Layout;
+use sandbox_ui::Rect;
+use skyfire_core::route::{LANES, ZONE_LEGS};
+
+/// The panel the map and the gate draw in: the field down to the foot's
+/// status row (scrap and gun, field y 306 on), black, so the links never
+/// read against a busy starfield.
+pub const PANEL: (i32, i32, i32, i32) = (4, 4, 232, 302);
+/// Each lane's centre (left, middle, right).
+pub const LANE_X: [i32; LANES] = [44, 120, 196];
+/// Each leg's row centre, A first (at the foot) to D (the boss).
+pub const LEG_Y: [i32; ZONE_LEGS as usize] = [254, 190, 126, 62];
+/// A choice's plate: an icon at scale 2 (32 px) over its name at scale
+/// 1. 97 x 79 CSS px upright, 74 x 60 sideways; 12 px between plates.
+pub const PLATE: (i32, i32) = (64, 52);
+/// Any other node: its icon at scale 1 in a frame this big.
+pub const NODE_BOX: i32 = 24;
+/// The gate line (its number, a rung's name) at the map's top.
+pub const GATE_LINE_Y: i32 = 22;
+/// The foot: the cursor's name and danger, then the help.
+pub const FOOT_Y: [i32; 2] = [276, 294];
+
+/// The centre of the node at `leg` (1 is A) in `lane`.
+pub fn node_center(leg: u32, lane: usize) -> (i32, i32) {
+    let row = (leg.clamp(1, ZONE_LEGS) - 1) as usize;
+    (LANE_X[lane.min(LANES - 1)], LEG_Y[row])
+}
+
+/// The plate of a choice at `leg` in `lane`.
+pub fn plate(leg: u32, lane: usize) -> Rect {
+    let (x, y) = node_center(leg, lane);
+    let (w, h) = PLATE;
+    Rect::new(x - w / 2, y - h / 2, w, h)
+}
+
+/// The small frame of any other node.
+pub fn node_box(leg: u32, lane: usize) -> Rect {
+    let (x, y) = node_center(leg, lane);
+    Rect::new(x - NODE_BOX / 2, y - NODE_BOX / 2, NODE_BOX, NODE_BOX)
+}
+
+/// The panel in field pixels.
+pub fn panel() -> Rect {
+    let (x, y, w, h) = PANEL;
+    Rect::new(x, y, w, h)
+}
+
+/// A field rect in canvas pixels.
+pub fn on_canvas(rect: Rect, layout: &Layout) -> Rect {
+    Rect::new(
+        rect.x + layout.field.0,
+        rect.y + layout.field.1,
+        rect.w,
+        rect.h,
+    )
+}
+
+/// The gate's title (`GATE 2`), a rung's name (scale 3) and the note
+/// under it.
+pub const GATE_TITLE_Y: i32 = 20;
+pub const RUNG_Y: i32 = 44;
+pub const GATE_NOTE_Y: i32 = 66;
+/// The boon rows: full width, this tall, from this row down, this far
+/// apart. 341 x 73 CSS px upright, 260 x 56 sideways.
+pub const BOON_ROW: (i32, i32, i32, i32) = (8, 82, 224, 48);
+pub const BOON_PITCH: i32 = 56;
+/// `TAKE ONE` under the boons.
+pub const BOON_CALL_Y: i32 = 262;
+/// The boon taken, said over BANK and DIVE.
+pub const TOOK_Y: i32 = 84;
+/// BANK and DIVE, left and right, inside the panel's frame, 8 px apart.
+pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 98, 104, 120), (124, 98, 104, 120)];
+/// The stakes in words under the cards, then the next rung.
+pub const STAKES_Y: [i32; 3] = [229, 246, 263];
+pub const NEXT_RUNG_Y: i32 = 280;
+/// The help at the panel's foot.
+pub const HELP_Y: i32 = 296;
+
+/// Boon row `index`.
+pub fn boon_row(index: usize) -> Rect {
+    let (x, y, w, h) = BOON_ROW;
+    Rect::new(x, y + index as i32 * BOON_PITCH, w, h)
+}
+
+/// BANK (0) or DIVE (1).
+pub fn choice_card(index: usize) -> Rect {
+    let (x, y, w, h) = CHOICE_CARDS[index.min(1)];
+    Rect::new(x, y, w, h)
+}
+
+/// The leg letter: A to D.
+pub fn leg_letter(leg: u32) -> char {
+    char::from(b'A' + (leg.clamp(1, ZONE_LEGS) - 1) as u8)
+}
+
+/// A zone and leg as the HUD and banners say it: `2-B`.
+pub fn zone_leg(zone: u32, leg: u32) -> String {
+    format!("{zone}-{}", leg_letter(leg))
+}

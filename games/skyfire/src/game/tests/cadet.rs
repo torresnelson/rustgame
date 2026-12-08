@@ -49,8 +49,8 @@ fn cadet_cleared_losing(lost: u32) -> Game {
     assert_eq!(game.field.ships_lost(), lost);
     assert_eq!(game.phase, Phase::Playing);
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
-    game.field.leg = Leg::Clear(1);
+    game.field.node = Node::Boss;
+    game.field.leg = Leg::Dock(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         if game.phase == Phase::Over {
             break;

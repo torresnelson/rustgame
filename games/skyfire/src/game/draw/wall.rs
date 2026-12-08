@@ -46,7 +46,7 @@ pub const DAILY_DIGITS_MAX: u32 = 99_999;
 /// the status lines and the keys sideways.
 /// The LOG's mark on a best from round eight's rules.
 pub const OLD_MARK: &str = "R8";
-pub const ENTRY_INTRO: &str = "TYPE A RUN CODE";
+pub const ENTRY_INTRO: &str = "SET A CODE";
 pub const FLY_CODE: &str = "FLY CODE";
 pub const CODE_OK: &str = "CODE OK";
 pub const CODE_REFUSED: &str = "CODE REFUSED";
@@ -926,7 +926,7 @@ impl Game {
             },
             Station::Armory => format!("{} OF 2", open.page + 1),
             Station::Daily => sandbox_ui::clock::iso_date(self.today()),
-            Station::Setup if self.hub.entry.is_some() => "RUN CODE".to_string(),
+            Station::Setup if self.hub.entry.is_some() => "CODE".to_string(),
             Station::Chart | Station::Setup => String::new(),
         }
     }
@@ -1323,7 +1323,7 @@ impl Game {
         let content = layout.hangar.panel.content;
         let rows = self.setup_rows();
         for (i, control) in rows.iter().enumerate() {
-            let cell = Game::setup_row_rect(layout, i);
+            let cell = Game::setup_row_rect(layout, i, rows.len());
             draw_box(canvas, cell, None);
             let ty = cell.y + (cell.h - 14) / 2;
             let (name, value) = match control {
@@ -1339,12 +1339,16 @@ impl Game {
                     },
                 ),
                 Control::Full => ("FULL SCREEN", "TAP".to_string()),
+                Control::Scanlines => (
+                    "SCANLINES",
+                    if self.scanlines { "ON" } else { "OFF" }.to_string(),
+                ),
                 Control::Seed => {
                     // The last code flown, and the way in.
-                    label(canvas, "SEED", (cell.x + 10, ty), WHITE, 2);
+                    label(canvas, "CODE", (cell.x + 10, ty), WHITE, 2);
                     let code = self
                         .typed_code
-                        .map_or("TYPE".to_string(), |code| code.spaced());
+                        .map_or("SET".to_string(), |code| code.spaced());
                     let right = (cell.x + cell.w - 10, ty);
                     label_right(canvas, &format!("{code} >"), right, WHITE, 2);
                     if focused == Some(Target::Row(i)) {
@@ -1364,15 +1368,18 @@ impl Game {
             }
         }
         let wide = !layout.hangar.portrait;
-        let last = Game::setup_row_rect(layout, rows.len() - 1);
+        let last = Game::setup_row_rect(layout, rows.len() - 1, rows.len());
         let bottom = (0..rows.len())
             .map(|i| {
-                let r = Game::setup_row_rect(layout, i);
+                let r = Game::setup_row_rect(layout, i, rows.len());
                 r.y + r.h
             })
             .max()
             .unwrap_or(last.y + last.h);
-        let y = bottom + 12;
+        // Five rows upright (FULL SCREEN offered) leave the keys less room:
+        // they sit closer under the rows.
+        let tight = !wide && rows.len() > 4;
+        let y = bottom + if tight { 8 } else { 12 };
         label(canvas, "KEYS", (content.x + 4, y), DIM, Small::Label);
         // Upright the bomb and pause line is split to fit at scale 2.
         let mut keys: Vec<&str> = if wide {
@@ -1399,7 +1406,7 @@ impl Game {
                     y + 12 + (k / 2) * 16,
                 )
             } else {
-                (content.x + 4, y + 14 + k * 16)
+                (content.x + 4, y + if tight { 12 } else { 14 } + k * 16)
             };
             if at.1 + 14 <= content.y + content.h {
                 label(canvas, line, at, master::SILVER, 2);
@@ -1530,9 +1537,11 @@ impl Game {
         };
         let route = rules::daily_route(self.today(), next.unlocks());
         let pitch = if wide { 40 } else { 28 };
-        let mut columns: Vec<Vec<Node>> = vec![vec![Node::Normal]];
-        columns.extend(route.picks.iter().map(|pair| pair.to_vec()));
-        columns.push(vec![Node::Final]);
+        let columns: Vec<Vec<Node>> = route
+            .nodes
+            .iter()
+            .map(|column| column.iter().flatten().copied().collect())
+            .collect();
         for (i, column) in columns.iter().enumerate() {
             let x = content.x + 6 + i as i32 * pitch;
             for (k, &node) in column.iter().enumerate() {

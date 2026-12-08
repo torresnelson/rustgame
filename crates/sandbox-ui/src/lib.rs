@@ -25,7 +25,7 @@ pub mod web;
 mod web_display;
 pub mod widgets;
 
-pub use canvas::{BLACK, Canvas, Rgb};
+pub use canvas::{BLACK, Blend, Canvas, Level, Rgb};
 pub use display::PixelCanvas;
 pub use focus::Focus;
 pub use orientation::Orientation;

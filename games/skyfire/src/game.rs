@@ -36,16 +36,16 @@ mod draw;
 mod entry;
 mod hangar;
 mod hub;
+pub(crate) mod lanes;
 mod medals;
 mod progress;
 
 use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
-    ARC_STEPS, FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP,
-    SONG_BOSS, SONG_STAGE, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
-    TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song,
-    stage_step, stage_tempo,
+    ARC_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS, SONG_STAGE,
+    SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_HOLD_STEPS,
+    TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song, stage_step, stage_tempo,
 };
 use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
@@ -60,13 +60,13 @@ use hangar::{DAILY_KEY, Daily, Part};
 pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
+pub use draw::RENDER_SCALE;
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
 /// First-time hints, a bit each: the route, a dock, a shop; and the
 /// chain hints, once a run whatever the pilot's runs: CADET's gauge
 /// waiting in a lull, and a rookie's NORMAL chain draining in one.
-const HINT_ROUTE: u8 = 1;
 const HINT_DOCK: u8 = 2;
 const HINT_SHOP: u8 = 4;
 const HINT_HOLD: u8 = 8;
@@ -184,12 +184,13 @@ pub const CADET_GRADUATE_LOSSES: u32 = 2;
 pub const CADET_NEXT_TIP: &str = "NEXT: 2 LOSS MAX";
 /// The HUD's and the pause box's word for a run flown from a typed code:
 /// it keeps no best, medal, bare best or ladder step (round fourteen,
-/// decision 3).
-pub const SEEDED_LINE: &str = "SEEDED";
-/// The game over's line under SEEDED, in place of the best.
+/// decision 3). The feature has one name, CODE, everywhere it shows
+/// (round fifteen: the critique found four).
+pub const SEEDED_LINE: &str = "CODE RUN";
+/// The game over's line under CODE RUN, in place of the best.
 pub const SEEDED_OVER_LINE: &str = "NO BEST KEPT";
 /// The game over's medal page in a seeded run.
-pub const SEEDED_NO_MEDALS: &str = "SEEDED: NO MEDALS";
+pub const SEEDED_NO_MEDALS: &str = "NO MEDALS KEPT";
 /// The game over's tip after a seeded run: FLY AGAIN flies the code
 /// again, and the code is on the box's top edge.
 pub const SEEDED_TIP: &str = "SHARE THE CODE";
@@ -229,6 +230,13 @@ pub const ECHO_STEPS: u64 = 30;
 /// An echo's reach from the first tap, each way in canvas px: 49 CSS px
 /// upright and 37 sideways on a phone, about a finger pad.
 pub const ECHO_REACH: i32 = 32;
+/// After the gate's boon is taken, BANK and DIVE are dim and take
+/// nothing this long (0.75 s): a key mashed or held through the boon
+/// never falls through to BANK, which ends the run (round fifteen).
+pub const GATE_ARM_STEPS: u64 = 45;
+/// The gate's cursor after the boon: DIVE, so Fire mashed past the arm
+/// time flies on rather than ending the run.
+pub const GATE_START: usize = 1;
 /// An item just taken pulses a gold rim round its icon in the item row
 /// (the CARGO box sideways) for this many steps, on and off this many
 /// steps each: 2 flashes a second, under the limit of 3 (round
@@ -340,7 +348,10 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::Scrap => "scrap",
         Sound::Route => "route",
         Sound::Pick => "pick",
-        Sound::Victory => return None,
+        Sound::Gate => return None,
+        Sound::Boon => "item",
+        Sound::Bank => "life",
+        Sound::Dive => "pick",
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
@@ -355,17 +366,14 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
 /// sector's: the bosses' second form and each twist from its lap (the
 /// short fuse on each lap it shortens the boss clock).
 pub fn lap_banners(lap: u32) -> &'static [&'static str] {
-    use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, SHIELD_LAP, TIDE_LAP};
-    let shortening =
-        skyfire_core::BOSS_TIMEOUT.saturating_sub(skyfire_core::FUSE_FLOOR) / FUSE_STEP;
+    use skyfire_core::{REVENGE_ZONE, SECOND_FORM_ZONE, SHIELD_ZONE, TIDE_ZONE};
     // In lap order, so a lap's news is a run of the table
-    // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2, `TIDE_LAP` and
-    // `SHIELD_LAP` lap 3).
-    const LAPS: [u32; 4] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP, SHIELD_LAP];
+    // (`SECOND_FORM_ZONE` and `REVENGE_ZONE` are both lap 2, `TIDE_ZONE` and
+    // `SHIELD_ZONE` lap 3).
+    const LAPS: [u32; 4] = [SECOND_FORM_ZONE, REVENGE_ZONE, TIDE_ZONE, SHIELD_ZONE];
     let count = LAPS.iter().filter(|&&at| at == lap).count();
     match LAPS.iter().position(|&at| at == lap) {
         Some(first) => &LAP_NEWS[first..first + count],
-        None if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => &LAP_NEWS[4..],
         None => &[],
     }
 }
@@ -409,7 +417,7 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
         step,
         leg: field.leg,
         run_sector: field.run_sector(),
-        lap: field.lap,
+        lap: field.zone(),
         family: field.ship.family,
         items: &field.items,
         active: field.active,
@@ -418,9 +426,16 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
     }
 }
 
-/// A sector's banner title: `SECTOR 3` or `LAP 2 SECTOR 3`.
+/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`; and the
+/// words before round fifteen, `SECTOR 3` or `LAP 2 SECTOR 3`.
 pub fn sector_title(text: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(zone) = text.strip_prefix("ZONE ") {
+        return match zone.split_once('-') {
+            Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
+            None => number(zone),
+        };
+    }
     let rest = match text.strip_prefix("LAP ") {
         Some(lap) => match lap.split_once(' ') {
             Some((l, rest)) if number(l) => rest,
@@ -472,15 +487,6 @@ pub const QUICK_TICK: (i32, i32) = (2, 1);
 /// hide a 4 px bullet.
 pub const QUICK_DASH: i32 = 3;
 pub const QUICK_GAP: i32 = 5;
-
-/// The route cards on the field, left then right (field pixels: left,
-/// top, width, height).
-pub const ROUTE_CARDS: [(i32, i32, i32, i32); 2] = [(4, 92, 112, 132), (124, 92, 112, 132)];
-
-/// The route cards in canvas pixels, left then right.
-pub fn route_cards(layout: &Layout) -> [Rect; 2] {
-    ROUTE_CARDS.map(|(x, y, w, h)| Rect::new(layout.field.0 + x, layout.field.1 + y, w, h))
-}
 
 /// Whether `pos` is on `rect` (the FULL button, a chip).
 fn full_hit(rect: Rect, (x, y): (i32, i32)) -> bool {
@@ -686,7 +692,7 @@ pub fn landscape() -> Layout {
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 12, 144, 44)),
             ("BEST", Rect::new(4, 64, 144, 44)),
-            ("SECTOR", Rect::new(4, 116, 46, 44)),
+            ("ZONE", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
             ("CHAIN", Rect::new(4, 168, 70, 40)),
@@ -833,7 +839,7 @@ pub struct Wreck {
     pub step: u64,
     pub theme: Theme,
     pub kind: BossKind,
-    /// The lap it fell on (its colours).
+    /// The zone it fell in (its colours).
     pub lap: u32,
 }
 
@@ -883,6 +889,9 @@ pub struct Game {
     pub sound_on: bool,
     /// The music's level, 0 (OFF) to 3 (full); saved.
     pub music_level: u8,
+    /// Scanlines over the screen: a setting, off by default (the hi-bit
+    /// look); `main` passes it to the display each frame.
+    pub scanlines: bool,
     /// The step the music's level last changed, for its note.
     music_changed: Option<u64>,
     /// Seeds the next game's field.
@@ -903,8 +912,16 @@ pub struct Game {
     /// -1 banking left, 1 right, 0 level.
     pub bank: i32,
     pub wreck: Option<Wreck>,
-    /// The route card picked so far (0 left, 1 right).
+    /// The map's choice under the keyboard cursor, left to right.
     pub route_cursor: usize,
+    /// Banners asked while the map or the gate was up, to show once play
+    /// is back.
+    pub held_banners: Vec<String>,
+    /// The gate's cursor: a boon row, then BANK (0) or DIVE (1).
+    pub gate_cursor: usize,
+    /// When the gate's boon was taken: BANK and DIVE wait
+    /// `GATE_ARM_STEPS` from it.
+    pub boon_at: Option<u64>,
     /// Steps the field stays frozen (hit-stop).
     pub stop: u32,
     pub shake: Shake,
@@ -1041,6 +1058,7 @@ impl Game {
             banners: Banners::default(),
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
+            scanlines: false,
             music_changed: None,
             seed,
             sounds: Vec::new(),
@@ -1053,6 +1071,9 @@ impl Game {
             bank: 0,
             wreck: None,
             route_cursor: 0,
+            held_banners: Vec::new(),
+            gate_cursor: 0,
+            boon_at: None,
             stop: 0,
             shake: Shake::default(),
             danger_flash: 0,
@@ -1242,7 +1263,10 @@ impl Game {
                 heat: 0,
                 ..self.setup()
             };
-            return Field::with(hangar::daily_seed(self.daily.day), setup);
+            // DAILY banks itself at FIRST LIGHT.
+            let mut field = Field::with(hangar::daily_seed(self.daily.day), setup);
+            field.bank_at = Some(skyfire_core::FIRST_LIGHT);
+            return field;
         }
         let mut field = match self.seeded {
             Some(code) => Field::seeded(code, self.setup()),
@@ -1373,7 +1397,7 @@ impl Game {
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.zone));
         let theme = self.field.theme();
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -1465,7 +1489,9 @@ impl Game {
                     self.item_news(item);
                 }
             }
-            FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
+            // The map says how to pick on its own foot (`MAP_HELP`): no
+            // banner could read over it (round fifteen).
+            FieldEvent::RouteOpen => {}
             FieldEvent::StageStart => {
                 // A dock has no clear: its split is the score as it ends.
                 let done = self.field.run_sector() as usize - 1;
@@ -1493,11 +1519,16 @@ impl Game {
                 self.show("ESCAPED".to_string());
                 self.split();
             }
-            FieldEvent::Victory => {
-                // A won lap is kept at once: the best, the splits, a win.
-                self.show("VICTORY".to_string());
-                self.jingles.push(JINGLE_VICTORY);
-                if self.field.lap == 1 && !self.cadet_run() && self.seeded.is_none() {
+            FieldEvent::GateOpen => {
+                // FIRST LIGHT is kept at once: the best, the splits, a
+                // win (the lap 1 win before round fifteen).
+                // No banner of its own: the gate's panel names the gate
+                // and its rung.
+                let first = self.field.zone() == skyfire_core::FIRST_LIGHT;
+                if first {
+                    self.jingles.push(JINGLE_VICTORY);
+                }
+                if first && !self.cadet_run() && self.seeded.is_none() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1510,10 +1541,10 @@ impl Game {
                 self.pass_best();
                 self.saving = true;
             }
-            FieldEvent::LapStart => {
+            FieldEvent::ZoneStart => {
                 // The wave twist rides on the title (`second_line`); the
                 // boss twist and scarce shields wait for their moment.
-                let lap = self.field.lap;
+                let lap = self.field.zone();
                 self.boss_twist = lap_twist(lap, &BOSS_TWISTS);
                 self.shield_news = lap_banners(lap).contains(&SHIELD_NEWS);
                 self.show(self.sector_name());
@@ -1537,6 +1568,7 @@ impl Game {
                 return self.finish();
             }
         }
+        self.release_held();
         self.award(event);
         self.chain_hint();
         if self.shield_news && self.field.free_shields > 0 {
@@ -1550,21 +1582,18 @@ impl Game {
         self.outcome()
     }
 
-    /// The sector's banner: `SECTOR 3`, or `LAP 2 SECTOR 3` after the
-    /// first lap.
+    /// The leg's banner: `ZONE 2` at a zone's leg A, `ZONE 2-B` after.
     pub fn sector_name(&self) -> String {
-        match self.field.lap {
-            1 => format!("SECTOR {}", self.field.stage),
-            lap => format!("LAP {lap} SECTOR {}", self.field.stage),
+        let (zone, leg) = (self.field.zone(), self.field.zone_leg());
+        match leg {
+            1 => format!("ZONE {zone}"),
+            _ => format!("ZONE {}", lanes::zone_leg(zone, leg)),
         }
     }
 
-    /// The sector for the SECTOR box: `3`, or `2-3` after the first lap.
+    /// The zone and leg for the ZONE box and the pause box: `2-B`.
     pub fn sector_label(&self) -> String {
-        match self.field.lap {
-            1 => self.field.stage.to_string(),
-            lap => format!("{lap}-{}", self.field.stage),
-        }
+        lanes::zone_leg(self.field.zone(), self.field.zone_leg())
     }
 
     /// A boss fell: the sector's split and its tally (counting up), and
@@ -1592,7 +1621,7 @@ impl Game {
         let facts = &mut self.facts;
         facts.best_chain = field.chain.best;
         facts.run_sector = field.run_sector();
-        facts.lap = field.lap;
+        facts.lap = field.lap();
         facts.quick |= field.pops.iter().any(|pop| pop.quick);
         if event == FieldEvent::StageStart {
             facts.hard_fought |= field.node == Node::Hard;
@@ -1861,6 +1890,7 @@ impl Game {
     pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
         let saved = load(PROGRESS_KEY).unwrap_or_default();
         self.progress = Progress::parse(&saved);
+        self.scanlines = self.progress.scanlines;
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
         // A save from before the hangar (or none): what it has earned is
         // seen, so a veteran's first visit lights nothing up.
@@ -1988,12 +2018,30 @@ impl Game {
         }
     }
 
+    /// The map or the gate covers the field.
+    fn picking(&self) -> bool {
+        self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_) | Leg::Gate)
+    }
+
+    /// The banners held under the map or the gate, asked now that a leg
+    /// is under way (its title first: it was asked as the leg started).
+    fn release_held(&mut self) {
+        let jumping = matches!(self.field.leg, Leg::Clear(_));
+        if self.picking() || jumping || self.held_banners.is_empty() {
+            return;
+        }
+        for text in std::mem::take(&mut self.held_banners) {
+            self.show(text);
+        }
+    }
+
     /// Picking the next sector on the route.
     fn on_route(&self) -> bool {
         self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_))
     }
 
-    /// Take route card `index`, once the cards take picks.
+    /// Take the map's choice `index` (left to right), once the map
+    /// takes picks.
     fn pick(&mut self, index: usize) {
         self.route_cursor = index;
         if self.field.choose(index) {
@@ -2001,13 +2049,117 @@ impl Game {
         }
     }
 
-    /// The route card at `pos`, if the route is up.
+    /// The map's cursor a choice left (-1) or right (1), held at the
+    /// ends.
+    fn step_cursor(&mut self, by: i32) {
+        let last = self.field.choices().len().saturating_sub(1) as i32;
+        self.route_cursor = (self.route_cursor as i32 + by).clamp(0, last) as usize;
+    }
+
+    /// The map's choice whose plate is at `pos`, if the map is up.
     fn card_at(&self, pos: (i32, i32), layout: &Layout) -> Option<usize> {
-        let (x, y) = pos;
-        let inside = |r: &Rect| r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h;
-        self.on_route()
-            .then(|| route_cards(layout).iter().position(inside))
-            .flatten()
+        if !self.on_route() {
+            return None;
+        }
+        let next = self.field.zone_leg() + 1;
+        self.field.choices().iter().position(|&(lane, _)| {
+            full_hit(lanes::on_canvas(lanes::plate(next, lane), layout), pos)
+        })
+    }
+
+    /// The gate the ship waits at, while its choice is open (not banked).
+    pub fn at_gate(&self) -> Option<&skyfire_core::zone::Gate> {
+        let here = self.phase == Phase::Playing && self.field.leg == Leg::Gate;
+        // A gate that banks itself (CADET, DAILY at FIRST LIGHT) offers
+        // no choice: it is never shown as one.
+        let own = |gate: &&skyfire_core::zone::Gate| self.field.bank_at == Some(gate.number);
+        self.field
+            .gate
+            .as_ref()
+            .filter(|gate| here && self.field.banked.is_none() && !own(gate))
+    }
+
+    /// BANK and DIVE take presses: the boon is taken and
+    /// `GATE_ARM_STEPS` have passed since.
+    pub fn gate_armed(&self) -> bool {
+        self.at_gate().is_some_and(|gate| gate.open())
+            && self
+                .boon_at
+                .is_none_or(|at| self.steps >= at + GATE_ARM_STEPS)
+    }
+
+    /// Take boon `index`: the cursor moves to DIVE, and BANK and DIVE
+    /// arm after `GATE_ARM_STEPS`.
+    fn take_boon(&mut self, index: usize) {
+        if self.field.pick_boon(index) {
+            self.boon_at = Some(self.steps);
+            self.gate_cursor = GATE_START;
+        }
+    }
+
+    /// BANK (0) or DIVE (1), once armed.
+    fn gate_choose(&mut self, index: usize) {
+        if !self.gate_armed() {
+            return;
+        }
+        let done = if index == 0 {
+            self.field.bank()
+        } else {
+            self.field.dive()
+        };
+        if done {
+            self.gate_cursor = 0;
+            self.boon_at = None;
+        }
+    }
+
+    /// A key at the gate: Up and Down walk the boons, Left and Right
+    /// BANK and DIVE, Fire or Start takes. Whether it was the gate's.
+    fn gate_key(&mut self, key: Key) -> bool {
+        let Some(gate) = self.at_gate() else {
+            return false;
+        };
+        let open = gate.open();
+        let boons = gate.boons.len();
+        match key {
+            Key::Up | Key::Down if !open => {
+                let by = if key == Key::Up { boons - 1 } else { 1 };
+                self.gate_cursor = (self.gate_cursor + by) % boons.max(1);
+            }
+            Key::Left if open => self.gate_cursor = 0,
+            Key::Right if open => self.gate_cursor = 1,
+            Key::Fire | Key::Start if !open => self.take_boon(self.gate_cursor),
+            Key::Fire | Key::Start => self.gate_choose(self.gate_cursor),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A tap at the gate: a boon row takes it, BANK or DIVE (once armed)
+    /// chooses. Whether it landed on one of them.
+    fn gate_tap(&mut self, pos: (i32, i32), layout: &Layout) -> bool {
+        let Some(gate) = self.at_gate() else {
+            return false;
+        };
+        if !gate.open() {
+            let hit = (0..gate.boons.len())
+                .find(|&i| full_hit(lanes::on_canvas(lanes::boon_row(i), layout), pos));
+            if let Some(i) = hit {
+                self.gate_cursor = i;
+                self.take_boon(i);
+                return true;
+            }
+            return false;
+        }
+        let hit = (0..2).find(|&i| full_hit(lanes::on_canvas(lanes::choice_card(i), layout), pos));
+        if let Some(i) = hit {
+            if self.gate_armed() {
+                self.gate_cursor = i;
+            }
+            self.gate_choose(i);
+            return true;
+        }
+        false
     }
 
     /// A fight is on: waves, a warning or a boss.
@@ -2067,7 +2219,14 @@ impl Game {
     /// [`Game::plan`]: it shows now if it may, else it waits
     /// ([`Banners`]).
     fn show(&mut self, text: impl Into<String>) {
-        let message = self.message(text.into());
+        let text = text.into();
+        if self.picking() {
+            // Under the map or the gate no banner reads: it waits until
+            // the next leg's title is up (`release_held`).
+            self.held_banners.push(text);
+            return;
+        }
+        let message = self.message(text);
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.ask(message, &now);
     }
@@ -2131,7 +2290,7 @@ impl Game {
     pub fn plan(&self, text: &str) -> Option<(Rank, Expiry, u8)> {
         let field = &self.field;
         let sector = Expiry::RunSector(field.run_sector());
-        let lap = Expiry::Lap(field.lap);
+        let lap = Expiry::Lap(field.zone());
         let families = [Family::Fan, Family::Ray, Family::Hound];
         let item = Item::ALL
             .into_iter()
@@ -2146,9 +2305,11 @@ impl Game {
             ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
             "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
+            // A prompt kind the banner tests keep using (no longer asked:
+            // the map has its own help).
+            "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
             "VICTORY" => (Rank::Place, lap, 1),
             _ if sector_title(text) => (Rank::Place, sector, 2),
-            "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
             "FLY INTO A POD" => (Rank::Prompt, Expiry::DockOrSalvage, 1),
             "PODS COST SCRAP" => (Rank::Prompt, Expiry::Dock, 1),
             CHAIN_WAITS_HINT | CHAIN_NEVER_WAITS_HINT => {
@@ -2191,6 +2352,19 @@ impl Game {
         if self.sound_on {
             self.sounds.push("start");
         }
+    }
+
+    /// SETUP's SCANLINES row: scanlines on or off, kept in the progress
+    /// at once.
+    pub(crate) fn toggle_scanlines(&mut self) {
+        self.scanlines = !self.scanlines;
+        self.progress.scanlines = self.scanlines;
+        if let Some(kept) = self.kept.as_mut() {
+            // A code run saves its launch progress: the setting rides on it.
+            kept.progress.scanlines = self.scanlines;
+        }
+        self.sounds.push("pick");
+        self.saving = true;
     }
 
     /// N or the MUSIC chip: the music a step quieter, OFF back to full;
@@ -2258,14 +2432,28 @@ impl Game {
     }
 
     /// What a tap can change that a second tap must not act on: the
-    /// phase, a panel open, the seed entry open, END RUN armed.
-    fn screen(&self) -> (Phase, bool, bool, bool) {
+    /// phase, a panel open, the seed entry open, END RUN armed, the map
+    /// or the gate's step.
+    fn screen(&self) -> (Phase, bool, bool, bool, u8) {
         (
             self.phase,
             self.hub.open.is_some(),
             self.hub.entry.is_some(),
             self.end_armed(),
+            self.stop_screen(),
         )
+    }
+
+    /// Which pick screen is up: none, the map, the gate's boons, or
+    /// BANK and DIVE. A tap that moves between them leaves an echo.
+    fn stop_screen(&self) -> u8 {
+        if self.on_route() {
+            1
+        } else if let Some(gate) = self.at_gate() {
+            if gate.open() { 3 } else { 2 }
+        } else {
+            0
+        }
     }
 
     /// A press at `pos` is the echo of the last tap that changed the
@@ -2319,8 +2507,9 @@ impl Game {
             Event::Key(Key::Full) => self.full_asked = self.fullscreen,
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(Key::Start | Key::Fire) if self.on_route() => self.pick(self.route_cursor),
-            Event::Key(Key::Left) if self.on_route() => self.route_cursor = 0,
-            Event::Key(Key::Right) if self.on_route() => self.route_cursor = 1,
+            Event::Key(Key::Left) if self.on_route() => self.step_cursor(-1),
+            Event::Key(Key::Right) if self.on_route() => self.step_cursor(1),
+            Event::Key(key) if self.at_gate().is_some() && self.gate_key(key) => {}
             Event::Key(Key::Left) if self.heat_offered() => self.next_heat(-1),
             Event::Key(Key::Right) if self.heat_offered() => self.next_heat(1),
             Event::Key(Key::Bomb) => self.bomb_queued = self.phase == Phase::Playing,
@@ -2362,6 +2551,7 @@ impl Game {
                         self.sounds.push("nudge");
                     }
                     _ if self.phase != Phase::Playing => self.go(),
+                    _ if self.gate_tap(pos, layout) => {}
                     _ => match self.card_at(pos, layout) {
                         Some(card) => self.pick(card),
                         None => self.drags.push(Drag {
@@ -2448,6 +2638,9 @@ impl Game {
         self.splits.clear();
         self.wreck = None;
         self.route_cursor = 0;
+        self.held_banners.clear();
+        self.gate_cursor = 0;
+        self.boon_at = None;
         self.stop = 0;
         self.shake = Shake::default();
         self.danger_flash = 0;
@@ -2551,7 +2744,7 @@ impl Game {
         self.saving = true;
         self.phase = Phase::Playing;
         self.launched = Some(self.steps);
-        self.show("SECTOR 1".to_string());
+        self.show(self.sector_name());
         self.sounds.push("start");
     }
 
