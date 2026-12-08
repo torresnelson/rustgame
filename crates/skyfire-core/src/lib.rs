@@ -1198,7 +1198,7 @@ pub struct Enemy {
     /// Launched by a boss: it drops nothing, not even scrap.
     minion: bool,
     /// The wave it came in with (0: none, or a wave of one): shoot the
-    /// whole wave down for a wipe award ([`Field::wipes`]).
+    /// whole wave down for a wipe award ([`Field::take_wipes`]).
     pub wave: u32,
     /// Comes in after its group's leader, in single file (a column's,
     /// a sweep's, a layer line's or a hunter pack's later ones): never

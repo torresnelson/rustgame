@@ -82,7 +82,7 @@ fn the_alphabet_has_32_symbols_that_read_apart() {
     symbols.sort_unstable();
     symbols.dedup();
     assert_eq!(symbols.len(), 32);
-    for c in [b'0', b'1', b'I', b'O'] {
+    for c in *b"01IO" {
         assert!(!symbols.contains(&c), "{}", c as char);
     }
     for (value, &c) in seed::ALPHABET.iter().enumerate() {
