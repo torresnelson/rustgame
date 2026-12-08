@@ -83,6 +83,7 @@ impl Entry {
 
     /// The code as typed, blank wheels as `-`, in two groups of four:
     /// `KX7M 4QPA`.
+    #[cfg(test)]
     pub fn text(&self) -> String {
         let mut text = String::new();
         for (i, slot) in self.slots.iter().enumerate() {

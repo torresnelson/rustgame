@@ -2466,14 +2466,12 @@ impl Game {
     /// The run's seed code: shown on pause, game over and the DAILY card.
     // The screens that show it are the ui-expert's (round fourteen's UI
     // branch); until they land only the tests read it.
-    #[allow(dead_code)]
     pub fn run_code(&self) -> SeedCode {
         self.field.code()
     }
 
     /// Whether the run flying (or over) is a SEEDED one.
     // Read by the ui-expert's SEEDED labels (round fourteen's UI branch).
-    #[allow(dead_code)]
     pub fn seeded_run(&self) -> bool {
         self.kept.is_some()
     }
@@ -2481,7 +2479,6 @@ impl Game {
     /// The rules round 8 best of the mode picked (CADET's, or the heat's),
     /// if one was set: the LOG shows it as `R8`.
     // Read by the ui-expert's LOG (round fourteen's UI branch).
-    #[allow(dead_code)]
     pub fn r8_best(&self) -> Option<u32> {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
     }

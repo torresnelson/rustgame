@@ -893,7 +893,7 @@ impl Game {
                 self.draw_danger(canvas, rect);
                 continue;
             }
-            let seeded = self.seeded.is_some();
+            let seeded = self.seeded_run();
             // A seeded run keeps no best: its BEST box shows the code,
             // and upright (no BEST box) the SCORE box says SEEDED.
             let title = match name {
@@ -2293,7 +2293,7 @@ impl Game {
     /// The run's code as the pause and game over boxes carry it on their
     /// top edge: `CODE KX7M 4QPA`, `DAILY ...` or `SEEDED ...`.
     pub(crate) fn code_lintel(&self) -> String {
-        let kind = if self.seeded.is_some() {
+        let kind = if self.seeded_run() {
             SEEDED_LINE
         } else if self.daily_run {
             "DAILY"
@@ -2306,7 +2306,7 @@ impl Game {
     /// The lintel's colour: sky blue for a run that keeps nothing (so
     /// SEEDED differs by more than its word), else white.
     fn code_color(&self) -> Rgb {
-        if self.seeded.is_some() {
+        if self.seeded_run() {
             master::SKY
         } else {
             WHITE
@@ -2447,7 +2447,7 @@ impl Game {
             lines.push((self.summary_tip(), master::SKY));
             return lines;
         }
-        if self.seeded.is_some() {
+        if self.seeded_run() {
             // No medals in a seeded run: none earned, none to chase.
             lines.push((SEEDED_NO_MEDALS.to_string(), master::SKY));
             lines.push((self.next_ship_line(), master::SKY));
@@ -2494,7 +2494,7 @@ impl Game {
                 (format!("{mode}BEST {}", game.best), DIM)
             }
         };
-        if self.seeded.is_some() {
+        if self.seeded_run() {
             // Nothing kept, said where the best would be.
             return vec![
                 (SEEDED_LINE.to_string(), master::SKY),
@@ -2558,7 +2558,7 @@ impl Game {
     /// for QUICK kills, or the nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
-        if self.seeded.is_some() {
+        if self.seeded_run() {
             return SEEDED_TIP.to_string();
         }
         if self.rookie_days_over() {

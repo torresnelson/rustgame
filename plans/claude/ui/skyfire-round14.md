@@ -79,7 +79,23 @@ The pause and game over with the code on the box's top edge:
 
 ## 3. Built in this round (no decision needed)
 
-See section 7 for commits and the measurements.
+- **I1 to I8** above, on the core's `SeedCode`, `Game::launch_seeded`,
+  `typed_code`, `run_code`, `seeded_run`.
+- **LOG `R8`.** A mode's round 8 best (`Game::r8_best` for the mode
+  picked, the core's `r8_bests` for the rest) shows under its name as
+  `R8 48200` (silver; upright scale 1, 10.7 CSS px; sideways scale 2,
+  16 CSS px); the round 9 best stays on the right, unmarked, `-` until
+  one is set.
+- **SALVAGE** (`Stats::salvage`, 0 to `SALVAGE_MAX` 3), where it acts
+  on what the player sees: sideways, three pips in the SCRAP box under
+  the number, lit gold (only once an item gives any); both layouts,
+  the pause list's title `CARGO 2 OF 3  SALVAGE 3`. Upright there is no
+  room at the field's foot (scrap, then the item row), so the pause list
+  carries it there.
+- **Wipe award, option A** of section 4 (the recommendation; built so
+  it can be judged in play).
+- **The pause box's top** is the code's: paused, the boss and dock bars
+  are not drawn behind it.
 
 ## 4. Decision for the user: wipe award feedback
 
@@ -94,23 +110,24 @@ So no option here puts a plate on the field.
     field: WIPE rises off      field: nothing          field: WIPE +4 SCRAP
       the last kill, small,    HUD: as A               plate across the
       outlined (like QUICK)                            field (1 s)
-    HUD: the gear that took    tally row at the
-      it pulses its gold rim   clear: WIPES 3 OF 5
-      2 a second for 1 s;
-      scrap shows +n beside
-      the number
+    drops: scrap, bomb,        tally row at the
+      shield come down there   clear: WIPES 3 OF 5
+    HUD: a charge pulses the
+      ACTIVE plate's rim
+      2 a second for 1 s
 
 - **A. Show the wipe where it happened, the award on the gear
   (recommended, built).** `WIPE` (sky blue, the size and outline of a
   QUICK, `WIPE_POP_STEPS` 40) rises off the formation's last kill, so
-  the player learns which act paid. The award goes to the HUD: the
-  SCRAP box's rim (sideways) or the scrap icon (upright) pulses gold on
+  the player learns which act paid. The core pays scrap, a bomb and a
+  shield as **drops** at that spot (`Award` docs), so those are shown
+  by the drops themselves and the usual pickup feedback; a charge goes
+  into the active at once, so the ACTIVE plate's rim pulses gold on
   `ITEM_PULSE_BEAT` 15 for `WIPE_PULSE_STEPS` 60 (2 flashes a second,
-  under 3) with `+n` beside the number; charge pulses the ACTIVE plate,
-  a bomb the BOMB plate, a shield the shield icon. A wipe that paid
-  nothing shows `WIPE` alone: the roll happened. Cost: built, about 60
-  lines. Inferred risk: `WIPE` over a busy field is read late or not
-  at all, which costs nothing (the award is on the HUD).
+  under 3). A wipe that paid nothing shows `WIPE` alone: the roll
+  happened. Each wipe plays `tally` (`WIPE_SOUND`) until `game-music`
+  gives it its own. Cost: built, about 50 lines. Inferred risk: `WIPE`
+  over a busy field is read late or not at all, which costs nothing.
 - **B. HUD only, and a tally row.** No word on the field; the sector
   tally gains `WIPES 3 OF 5` (needs the core to count). Quieter, but
   the player may never connect the scrap to the wipe. Cost: A's HUD
@@ -121,7 +138,17 @@ So no option here puts a plate on the field.
 Recommendation: **A**, with B's tally row added if the core counts
 wipes per sector (`game-designer`).
 
-## 5. Human checks
+## 5. Who builds what next
+
+| Who | What |
+|---|---|
+| user | section 4: keep A, or B (needs a core count) |
+| `game-designer` | whether a seeded run keeps rookie shields (today it does: `begin` is shared; a code may fly differently for a rookie); per-sector wipe counts if B |
+| `game-music` | a wipe sound (now `tally`) |
+| `game-tester` | the entry with a thumb on a phone in both layouts; a double tap on SEED; a stray tap on FLY CODE while refused |
+| `frontend` | nothing: letters and digits reach the game through bevy's keyboard input on the web as on the desktop (inferred; check a phone's hardware keyboard) |
+
+## 6. Human checks
 
 1. Phone upright: open SETUP, SEED, and enter a friend's code with the
    wheels only. How long does it take, and is any symbol hard to tell
@@ -134,3 +161,75 @@ wipes per sector (`game-designer`).
    or medal was kept?
 5. Read the code off the pause box to someone else on a phone held
    sideways (16 CSS px letters).
+
+## 7. As built
+
+| Commit | What |
+|---|---|
+| `3ce59ca` | SETUP's SEED row and entry (`game/entry.rs`, `hub.rs`), `Key::Type` and `main.rs`'s typing, the lintel, the HUD's SEEDED box, the seeded game over, DAILY's CODE row (on a stand-in for the core's code rules) |
+| `ae75130` | LOG `R8` rows |
+| `7dc1a76` | wipe feedback, the pause box's top cleared |
+| `c58304a` | the UI tests renamed `tests/round14_ui.rs` |
+| `8f898c7` | merge of the core (`250c16f`): the stand-ins replaced by `SeedCode`, `launch_seeded`, `typed_code`, `r8_bests`, `take_wipes`, `Stats::salvage`; SALVAGE pips and title |
+| `51dae45` | merge of the core's final `af960e7` |
+| (last) | `#[allow(dead_code)]` gone from `run_code`, `seeded_run`, `r8_best`; shots and this record |
+
+### 7.1 Where it differs from the plan or the brief
+
+- A seeded run's in-run banners are quiet as well as unsaved: no medal
+  plate, NEW BEST or HEAT n OPEN (`award`, `pass_best` and the victory's
+  heat step skip it); the core restores the progress afterwards anyway.
+- The wipe award's scrap, bomb and shield are drops (the core's rule),
+  so only a charge pulses the gear; the brief's "HUD/gear first" holds
+  for the one award that goes straight to the gear.
+- SETUP sideways now lays its rows out in two columns (SOUND, MUSIC |
+  FULL, SEED) so the keys still fit; upright the keys' lines are 16 px
+  apart (was 18) so the seventh still fits.
+- The core's `seed::check_of` (what the eighth symbol must be) is not
+  shown: it would turn the check into a hint and hide typos.
+- WRECK SCANNER keeps the core's first-draft icon (`ICON_SCANNER`,
+  `palette::SCANNER`): it reads as a scanner at 12 px and passes the
+  sprite checks; a redraw is optional.
+
+### 7.2 Measured after the build
+
+Phone size (section 0's scales):
+
+| Thing | Canvas px | Upright CSS px | Sideways CSS px |
+|---|---|---|---|
+| a wheel half (tap target) | 52 x 48 / 58 x 48 | 79 x 73 | 67 x 56 |
+| gap between wheels | 8 (12 between the groups sideways) | 12 | 9 to 14 |
+| the window's symbol (scale 3) | 21 tall | 32 | 24 |
+| a neighbour symbol (scale 2) | 14 | 21 | 16 |
+| the code on the lintel (scale 2) | 14 | 21 | 16 |
+| `R8` line | 7 / 14 | 10.7 | 16 |
+| FLY CODE, BACK plates | 116 x 48 / 144 x 48 | 177 x 73 | 167 x 56 |
+
+- Contrast: every new line passes `text.rs`'s 4.5:1 on its ground
+  (CODE OK green, CODE REFUSED salmon, SEEDED sky, R8 silver). The
+  refusal is two lines of words, not colour alone.
+- Flashing: the ACTIVE rim's wipe pulse is 2 a second; nothing new
+  flashes faster.
+- Echo guard: opening the entry is a screen change, so a double tap on
+  SEED turns no wheel (`a_double_tap_on_seed_turns_no_wheel`, both
+  layouts); FLY CODE launching is a phase change, already guarded.
+- Tests: `tests/round14_ui.rs` (16 tests) and `entry.rs` (5); the text
+  checks (fits its box, size, contrast, frames) run over the new
+  screens.
+
+### 7.3 Screenshots (`plans/claude/ui/skyfire-round14/`)
+
+| File | Shows |
+|---|---|
+| `before-upright@2x.png` | before: SETUP, pause, game over, DAILY |
+| `built-entry-upright@2x.png` | SETUP with the SEED row; the entry blank, OK, refused |
+| `built-entry-sideways.png` | the same sideways, and DAILY's CODE row |
+| `built-seeded-upright@2x.png` | a seeded run in play (SEEDED box), paused, over; a normal game over's CODE; DAILY |
+| `built-seeded-sideways.png` | the same sideways (the BEST box shows the code) |
+| `built-wipe-salvage-log-upright@2x.png` | WIPE off a kill, a charge's ACTIVE rim, the pause list with SALVAGE, the LOG's R8 rows |
+| `built-wipe-salvage-log-sideways.png` | the same sideways, with the SCRAP box's SALVAGE pips |
+
+`screenshots` gains: `setup-seed-row`, `seed-entry-blank`,
+`seed-entry-ok`, `seed-entry-refused`, `seeded-playing`,
+`seeded-paused`, `seeded-over`, `daily-code`, `log-r8`, `wipe-scrap`,
+`wipe-charge`, `salvage-hud`, `salvage-paused`, `over-code`.

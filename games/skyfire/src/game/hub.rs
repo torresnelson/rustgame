@@ -635,7 +635,11 @@ impl Game {
                 slot: Some(slot),
                 best,
                 cleared,
-                old: self.r8_bests.get(slot).copied().unwrap_or(0),
+                old: if slot == self.slot() {
+                    self.r8_best().unwrap_or(0)
+                } else {
+                    self.r8_bests.get(slot).copied().unwrap_or(0)
+                },
             }
         };
         let mut rows = vec![row("CADET".to_string(), CADET_SLOT)];
