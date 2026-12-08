@@ -16,8 +16,7 @@ fn late_lap_at_max(seed: u64, lap: u32) -> Field {
             ..Setup::default()
         },
     );
-    field.lap = lap;
-    field.start_stage(7);
+    field.start_stage(zone_stage(lap.max(PLATEAU_ZONE), 3));
     field.sector_combat = SURGE_STEPS as u32;
     assert_eq!(field.difficulty(), DANGER_MAX);
     field
@@ -44,8 +43,8 @@ fn the_defuse_margin_covers_a_step_of_closing() {
     // The dark zone is still a place to fly to: more than three ship
     // lengths round the ship on lap 2, growing with the revenge speed.
     let zone = |lap| revenge_distance(lap) - DEFUSE_MARGIN;
-    assert!(zone(REVENGE_LAP) >= 3.0 * SHIP_H, "{}", zone(REVENGE_LAP));
-    assert!(zone(5) > zone(REVENGE_LAP));
+    assert!(zone(REVENGE_ZONE) >= 3.0 * SHIP_H, "{}", zone(REVENGE_ZONE));
+    assert!(zone(5) > zone(REVENGE_ZONE));
 }
 
 #[test]
@@ -54,9 +53,9 @@ fn the_core_goes_dark_inside_the_revenge_distance() {
         enemy.spite = true;
         enemy
     };
-    for lap in [1, REVENGE_LAP, REVENGE_LAP + 1, 5] {
+    for lap in [1, REVENGE_ZONE, REVENGE_ZONE + 1, 5] {
         let mut field = empty();
-        field.lap = lap;
+        field.set_zone(lap);
         let (x, y) = field.ship.pos();
         let edge = revenge_distance(lap) - DEFUSE_MARGIN;
         let dart = |gap: f32| spite(parked(Kind::Dart, x, y - gap));
@@ -68,7 +67,7 @@ fn the_core_goes_dark_inside_the_revenge_distance() {
         // A plain flier: lit only from the revenge lap (lap 1 marks its
         // spite fliers alone).
         let plain = parked(Kind::Sweeper, x, y - 200.0);
-        assert_eq!(field.fires_back_now(&plain), lap >= REVENGE_LAP);
+        assert_eq!(field.fires_back_now(&plain), lap >= REVENGE_ZONE);
         // Never what cannot fire back: a ground gun, a freighter, a
         // boss's minion.
         let mut minion = dart(200.0);
@@ -95,9 +94,9 @@ fn a_dark_core_is_never_shot_into_revenge() {
     // The rule under the core: a dark flier shot down where it stands
     // fires nothing; a lit one far enough out fires.
     let mut field = empty();
-    field.lap = REVENGE_LAP;
+    field.set_zone(REVENGE_ZONE);
     let (x, y) = field.ship.pos();
-    let edge = revenge_distance(REVENGE_LAP) - DEFUSE_MARGIN;
+    let edge = revenge_distance(REVENGE_ZONE) - DEFUSE_MARGIN;
     field.enemies.push(parked(Kind::Dart, x, y - edge + 1.0));
     assert!(!field.fires_back_now(&field.enemies[0]));
     assert!(field.damage(0, u32::MAX, 0));
@@ -146,7 +145,7 @@ fn a_dark_core_never_fires_back() {
     // a flier whose core was dark after the step before draws no
     // revenge.
     let (mut dark, mut lit, mut fired) = (0, 0, 0);
-    for lap in [REVENGE_LAP, 5] {
+    for lap in [REVENGE_ZONE, 5] {
         for seed in 1..=4 {
             let mut field = late_lap_at_max(seed, lap);
             field.stats.drag = items::DRAG_MAX;

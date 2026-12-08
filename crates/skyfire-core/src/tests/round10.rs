@@ -172,18 +172,14 @@ fn cadet_and_lap_2_have_no_act_two_ease() {
     assert!(!eased(&field));
     let field = through(Pace::Cadet, &[Node::Normal, Node::Treasure, Node::Normal]);
     assert!(!eased(&field));
-    // Lap 2's sectors 3 and 4, after a lap 1 that docked in sector 3
-    // and never fought in act two.
+    // Zone 3's legs, after zones 1 and 2 that docked in leg 3 and
+    // never fought in act two.
     let mut field = through(Pace::Full, &[Node::Normal, Node::Treasure]);
-    field.lap = 2;
-    for (stage, node) in [(1, Node::Normal), (2, Node::Normal), (3, Node::Normal)] {
-        field.next_node = Some(node);
+    for stage in RUN_STAGES + 1..=RUN_STAGES + 3 {
+        field.next_node = Some(Node::Normal);
         field.start_stage(stage);
-        assert!(!eased(&field), "lap 2 sector {stage}");
+        assert!(!eased(&field), "run leg {stage}");
     }
-    field.next_node = Some(Node::Normal);
-    field.start_stage(4);
-    assert!(!eased(&field), "lap 2 sector 4");
 }
 
 #[test]

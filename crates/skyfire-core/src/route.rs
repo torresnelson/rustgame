@@ -10,7 +10,8 @@
 //! (treasure early, a shop at least every two zones, repairs late,
 //! derelicts from zone 2), fights fill the rest, every path holds a
 //! fight at B or C; a draw that breaks a rule is redrawn up to
-//! [`MAP_TRIES`] times, then the map falls back to two straight lanes.
+//! [`MAP_TRIES`] times (the least wanted stops giving way after a few),
+//! then the map falls back to two straight lanes.
 
 use crate::BossKind;
 use fastrand::Rng;
@@ -212,7 +213,17 @@ impl Map {
             Rng::with_seed(seed ^ ROUTE_SALT ^ u64::from(zone).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let boss = BossKind::ALL[rng.usize(..BossKind::ALL.len())];
         let stops = Stops::of(seed, zone, &mut rng);
-        for _ in 0..MAP_TRIES {
+        let mut stops = stops;
+        for tries in 0..MAP_TRIES {
+            // Stops that keep breaking the rules give way, the least
+            // wanted first: the derelict, the repair yard, then (past
+            // zone 1) the treasure. The shop stays.
+            match tries {
+                8 => stops.derelict = false,
+                16 => stops.repair = false,
+                24 => stops.treasure &= zone == 1,
+                _ => {}
+            }
             if let Some(map) = Self::attempt(&mut rng, zone, &stops, boss) {
                 return map;
             }

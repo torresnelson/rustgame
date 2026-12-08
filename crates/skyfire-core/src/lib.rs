@@ -532,10 +532,10 @@ pub const SHIELD_ZONE: u32 = 7;
 pub const SHIELD_SUPPLY: u32 = 2;
 pub const SHIELD_SUPPLY_STEP: u32 = 1;
 pub const SHIELD_SUPPLY_MIN: u32 = 1;
-/// Zones past the second in which some late rule still rises (zones 3
-/// to 8: revenge fire and its speed, the tide and its elites, bigger
-/// waves, scarce shields); the shown danger counts them
-/// ([`Field::late_level`]).
+/// Zones in which some late rule joins or rises, every
+/// `LATE_STEP_ZONES` from zone 3 to zone 13 (revenge fire and its speed,
+/// the tide and its elites, bigger waves, scarce shields); the shown
+/// danger counts them ([`late_level`]).
 pub const LATE_LEVELS: u32 = 6;
 
 /// Each fight leg's waves take this many steps (40 s; leg D's
@@ -758,6 +758,11 @@ pub fn leg_of(stage: u32) -> u32 {
     stage.saturating_sub(1) % ZONE_LEGS + 1
 }
 
+/// The run leg of `leg` (1 is A) of `zone`: zone 2's leg A is 5.
+pub fn zone_stage(zone: u32, leg: u32) -> u32 {
+    ZONE_LEGS * zone.max(1).saturating_sub(1) + leg.clamp(1, ZONE_LEGS)
+}
+
 /// Run leg `stage`'s base danger from its number alone
 /// ([`zone_danger`]): 0, 1, 1, 2 in zone 1, two more each zone, the top
 /// from zone [`PLATEAU_ZONE`].
@@ -821,6 +826,13 @@ pub fn revenge_speed_max(zone: u32) -> f32 {
 /// `REVENGE_WARN_STEPS` of flight if that is further.
 pub fn revenge_distance(zone: u32) -> f32 {
     SAFE_FIRE_DISTANCE.max(revenge_speed_max(zone) * REVENGE_WARN_STEPS)
+}
+
+/// The late levels the shown danger adds in zone `zone`: one each
+/// `LATE_STEP_ZONES` from zone 3, where a late rule joins or steps up
+/// (3, 5, 7, ... 13), at most [`LATE_LEVELS`].
+pub fn late_level(zone: u32) -> u32 {
+    (zone.saturating_sub(1) / LATE_STEP_ZONES).min(LATE_LEVELS)
 }
 
 /// Steps between a turret's or a gunship's volleys.
@@ -2288,6 +2300,14 @@ impl Field {
         self.zone().div_ceil(RUN_STAGES / ZONE_LEGS)
     }
 
+    /// Move the run to zone `zone`, at the same leg of it, with that
+    /// zone's map (for tests and tools: nothing else is set up; start a
+    /// leg after it with [`Field::start_stage`]).
+    pub fn set_zone(&mut self, zone: u32) {
+        self.stage = zone_stage(zone, self.zone_leg());
+        self.map = Map::with(self.seed, self.zone(), self.unlocks);
+    }
+
     /// The leg in play within its zone: 1 (A) to [`ZONE_LEGS`] (D).
     pub fn zone_leg(&self) -> u32 {
         leg_of(self.stage)
@@ -2311,10 +2331,10 @@ impl Field {
         bank_bonus(self.zone(), self.lives)
     }
 
-    /// The late levels the shown danger adds in this zone: one a zone
-    /// past the second, at most [`LATE_LEVELS`].
+    /// The late levels the shown danger adds in this zone
+    /// ([`late_level`]).
     pub fn late_level(&self) -> u32 {
-        self.zone().saturating_sub(2).min(LATE_LEVELS)
+        late_level(self.zone())
     }
 
     /// The danger the meter shows: the table's ([`Field::difficulty`],
@@ -3112,7 +3132,7 @@ impl Field {
         if zone_of(self.stage - 1) == zone {
             return;
         }
-        if self.late_level() > zone.saturating_sub(3).min(LATE_LEVELS) {
+        if late_level(zone) > late_level(zone - 1) {
             self.sound(Sound::DangerUp, from);
         }
         self.free_shields = 0;

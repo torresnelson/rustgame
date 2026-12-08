@@ -114,7 +114,7 @@ fn a_seeded_run_flies_its_code_with_every_dock_open() {
             ..Setup::default()
         },
     );
-    assert_eq!(field.route, plain.route);
+    assert_eq!(field.map, plain.map);
     assert_eq!(field.script, plain.script);
     assert_eq!(field.boss_offer, plain.boss_offer);
 }
@@ -129,14 +129,24 @@ fn a_sectors_offers_do_not_depend_on_the_fights() {
     // the same cargo, boss pods and dock pods.
     let mut compared = 0;
     for seed in 1..=6 {
-        let greedy = bots::bot_run_to(seed, Bot::Greedy, RUN_STAGES);
-        let safe = bots::bot_run_to(seed, Bot::Safe, RUN_STAGES);
-        let (a, b) = (&greedy.economy.sectors, &safe.economy.sectors);
+        // Zone 1: the next zone's pools hold what each left, which
+        // differs (taken items never come back).
+        let greedy = bots::bot_run_to(seed, Bot::Greedy, ZONE_LEGS);
+        let safe = bots::bot_run_to(seed, Bot::Safe, ZONE_LEGS);
+        let zone_one = |r: &bots::RunStats| -> Vec<_> {
+            r.economy
+                .sectors
+                .iter()
+                .filter(|s| s.1 <= ZONE_LEGS)
+                .cloned()
+                .collect()
+        };
+        let (a, b) = (&zone_one(&greedy), &zone_one(&safe));
         let both = a.len().min(b.len());
         assert_eq!(a[..both], b[..both], "seed {seed}");
         compared += both;
     }
-    assert!(compared >= 20, "{compared} sectors compared");
+    assert!(compared >= 12, "{compared} sectors compared");
 }
 
 #[test]
@@ -189,8 +199,8 @@ fn an_item_left_comes_back_next_lap_and_one_taken_never() {
     let lap1 = drain_boss_pool(&mut field);
     assert!(!lap1.contains(&taken) && !lap1.contains(&left), "{lap1:?}");
     // Lap 2: everything left in lap 1 is back, the taken one is not.
-    field.next_lap(0);
-    assert_eq!(field.lap, 2);
+    next_zone(&mut field);
+    assert_eq!(field.zone(), 2);
     assert_eq!(field.seen & !field.claimed, {
         let (_, drawn) = field.boss_offer.clone().unwrap();
         let cargo = field.cargo.iter().chain(&drawn);

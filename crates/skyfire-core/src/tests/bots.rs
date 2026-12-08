@@ -810,7 +810,7 @@ impl Books {
                 .chain(field.boss_offer.iter().flat_map(|o| &o.1));
             let docked = field.pedestals.iter().filter(|_| !field.node.fights());
             let items = held.copied().chain(docked.map(|p| p.item)).collect();
-            economy.sectors.push((field.lap, field.stage, items));
+            economy.sectors.push((field.zone(), field.stage, items));
         }
         let index = lap_of(field) as usize - 1;
         for p in &field.pedestals {
