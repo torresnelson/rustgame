@@ -193,6 +193,12 @@ pub const ECHO_STEPS: u64 = 30;
 /// An echo's reach from the first tap, each way in canvas px: 49 CSS px
 /// upright and 37 sideways on a phone, about a finger pad.
 pub const ECHO_REACH: i32 = 32;
+/// An item just taken pulses a gold rim round its icon in the item row
+/// (the CARGO box sideways) for this many steps, on and off this many
+/// steps each: 2 flashes a second, under the limit of 3 (round
+/// thirteen, D2 B: shown on the gear, then told).
+pub const ITEM_PULSE_STEPS: u64 = 60;
+pub const ITEM_PULSE_BEAT: u64 = 15;
 /// A fallen boss goes up in explosions for this many steps.
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
@@ -880,6 +886,11 @@ pub struct Game {
     /// Where and when the last tap that changed the screen landed: a
     /// press near it soon after is its echo (`ECHO_STEPS`).
     echo: Option<((i32, i32), u64)>,
+    /// The item last taken and the step, for its pulse in the item row.
+    item_taken: Option<(Item, u64)>,
+    /// Items taken in a fight, whose plate named them only: what they
+    /// do is told at the next calm, if still held.
+    owed_lines: Vec<Item>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -968,6 +979,8 @@ impl Game {
             nudge: None,
             end_armed: None,
             echo: None,
+            item_taken: None,
+            owed_lines: Vec::new(),
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -1229,6 +1242,7 @@ impl Game {
             self.stop -= 1;
             return Outcome::Continue;
         }
+        self.tell_owed_lines();
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
@@ -1310,7 +1324,7 @@ impl Game {
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
             FieldEvent::ItemTaken => {
                 if let Some(item) = self.field.taken {
-                    self.show(item.info().name.to_string());
+                    self.item_news(item);
                 }
             }
             FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
@@ -1778,6 +1792,44 @@ impl Game {
             .flatten()
     }
 
+    /// A fight is on: waves, a warning or a boss.
+    fn fighting(&self) -> bool {
+        matches!(self.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss)
+    }
+
+    /// `item` taken: its icon pulses in the item row and its plate is
+    /// asked (in a fight, its name alone; what it does is owed to the
+    /// calm). A service is used up as taken: its plate keeps both lines.
+    fn item_news(&mut self, item: Item) {
+        self.item_taken = Some((item, self.steps));
+        if self.fighting() && !item.is_service() {
+            self.owed_lines.push(item);
+        }
+        self.show(item.info().name.to_string());
+    }
+
+    /// At the calm after a fight, the items taken in it and still held
+    /// come back on the banner with what they do.
+    fn tell_owed_lines(&mut self) {
+        if self.fighting() {
+            return;
+        }
+        for item in std::mem::take(&mut self.owed_lines) {
+            let held = self.field.items.contains(&item) || self.field.active == Some(item);
+            if held {
+                self.show(item.info().name.to_string());
+            }
+        }
+    }
+
+    /// Whether `item`'s icon shows its pulse's rim now.
+    pub fn item_pulse(&self, item: Item) -> bool {
+        self.item_taken.is_some_and(|(taken, at)| {
+            let age = self.steps.saturating_sub(at);
+            taken == item && age < ITEM_PULSE_STEPS && (age / ITEM_PULSE_BEAT).is_multiple_of(2)
+        })
+    }
+
     /// Ask for `text` on the banner, with its rank and expiry from
     /// [`Game::plan`]: it shows now if it may, else it waits
     /// ([`Banners`]).
@@ -1879,7 +1931,14 @@ impl Game {
             SHIELD_NEWS => (Rank::News, lap, 1),
             _ if item.is_some() => {
                 let held = item.filter(|i| !i.is_service());
-                (Rank::News, held.map_or(Expiry::Never, Expiry::Held), 2)
+                // In a fight a kept item's plate names it alone, read
+                // in a second (round thirteen, D2 B).
+                let lines = if held.is_some() && self.fighting() {
+                    1
+                } else {
+                    2
+                };
+                (Rank::News, held.map_or(Expiry::Never, Expiry::Held), lines)
             }
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS
@@ -2162,6 +2221,8 @@ impl Game {
             self.field.launch_shield();
         }
         self.run_medals = 0;
+        self.item_taken = None;
+        self.owed_lines.clear();
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;

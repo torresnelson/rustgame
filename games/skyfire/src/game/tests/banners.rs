@@ -127,6 +127,8 @@ fn a_warning_never_shows_after_the_boss_comes() {
 #[test]
 fn an_alert_interrupts_and_the_banner_comes_back() {
     let mut world = World::new();
+    // Records show at the calm (round thirteen, D2 B).
+    world.leg = Leg::Salvage;
     world.ask("MEDAL: FAST BOSS", Rank::Record, Expiry::Never);
     world.wait(20);
     world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
@@ -246,6 +248,8 @@ fn equal_ranks_wait_their_full_time() {
     );
     // Lower too.
     let mut world = World::new();
+    // Records show at the calm (round thirteen, D2 B).
+    world.leg = Leg::Salvage;
     world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
     world.ask("NEW BEST", Rank::Record, Expiry::Never);
     assert_eq!(
@@ -325,6 +329,8 @@ fn crossed_words_hold_the_clock_up_to_a_second() {
 #[test]
 fn records_waiting_together_share_a_plate() {
     let mut world = World::new();
+    // Records show at the calm (round thirteen, D2 B).
+    world.leg = Leg::Salvage;
     world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
     world.ask("MEDAL: CHAIN 25", Rank::Record, Expiry::Never);
     world.ask("NEW BEST", Rank::Record, Expiry::Never);
@@ -339,6 +345,8 @@ fn records_waiting_together_share_a_plate() {
     );
     // Three or more: a count.
     let mut world = World::new();
+    // Records show at the calm (round thirteen, D2 B).
+    world.leg = Leg::Salvage;
     world.ask("EXTRA SHIP", Rank::News, Expiry::Never);
     for record in [
         "NEW BEST",
@@ -373,6 +381,7 @@ fn a_two_line_plate_waits_for_the_tally() {
     world.wait(1);
     assert_eq!(world.up(), Some("DILATOR"));
     let mut world = World::new();
+    world.leg = Leg::Salvage;
     world.tally = true;
     world.ask("NEW BEST", Rank::Record, Expiry::Never);
     world.ask("HEAT 2 OPEN", Rank::Record, Expiry::Never);
@@ -598,13 +607,14 @@ fn medals_at_a_clear_are_tally_rows() {
     let mut again = cleared_from(game);
     assert!(again.tally_medals.is_empty(), "earned before");
     again.step(NOTHING);
-    // A medal with no tally up is a plate.
+    // A medal with no tally up is a plate, once the fight is over
+    // (round thirteen, D2 B).
     let mut chain = playing();
     chain.field.chain.best = 30;
     chain.step(NOTHING);
     chain.step(NOTHING);
     assert!(chain.tally_medals.is_empty());
-    assert_eq!(chain.banner(), Some("MEDAL: CHAIN 25"));
+    assert!(chain.waiting().contains(&"MEDAL: CHAIN 25"));
 }
 
 #[test]

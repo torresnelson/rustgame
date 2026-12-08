@@ -2117,11 +2117,14 @@ fn qa_banner_timing() {
         let of: Vec<&Read> = reads.iter().filter(|r| r.class == class).collect();
         let n = |f: fn(&Read) -> bool| of.iter().filter(|r| f(r)).count();
         println!(
-            "BY_CLASS {class} n={} enemy={} bullet={} no_read={}",
+            "BY_CLASS {class} n={} enemy={} bullet={} no_read={} one_line={} one_line_no_read={} up_short={}",
             of.len(),
             n(|r| r.enemy > 0),
             n(|r| r.bullet > 0),
             n(Read::unread),
+            n(|r| r.lines == 1),
+            n(|r| r.lines == 1 && r.unread()),
+            n(|r| r.up < 60),
         );
     }
     println!(

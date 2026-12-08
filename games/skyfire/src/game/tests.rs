@@ -2524,7 +2524,8 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     assert_eq!(game.step(NOTHING), Outcome::Continue);
     game.field.score = 501;
     assert_eq!(game.step(NOTHING), Outcome::Save);
-    assert_eq!(game.banner(), Some("NEW BEST"));
+    // Its plate waits out the fight (round thirteen, D2 B).
+    assert!(game.waiting().contains(&"NEW BEST"));
     assert_eq!(game.take_jingles(), [JINGLE_BEST]);
     assert_eq!((game.best, game.new_best), (501, true));
     // Once only, but the best follows the score from then on.
@@ -3065,7 +3066,11 @@ fn a_medal_is_announced_once() {
     game.field.chain.best = 30;
     assert_eq!(game.step(NOTHING), Outcome::Save, "kept at once");
     assert!(game.take_sounds().contains(&"medal"));
-    // Its banner comes on the next step.
+    // Its banner waits out the fight (round thirteen, D2 B), then
+    // comes at the calm.
+    game.step(NOTHING);
+    assert_eq!(game.waiting(), ["MEDAL: CHAIN 25"]);
+    game.field.leg = Leg::Salvage;
     game.step(NOTHING);
     assert_eq!(game.banner(), Some("MEDAL: CHAIN 25"));
     for _ in 0..3 * BANNER_STEPS {

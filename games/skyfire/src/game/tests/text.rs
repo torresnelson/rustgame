@@ -501,6 +501,9 @@ fn every_item_banner_reads_at_scale_two() {
     for layout in [landscape(), portrait()] {
         for item in Item::ALL.into_iter().chain(Item::SERVICES) {
             let mut game = playing();
+            // At a calm, where a kept item's plate has both lines
+            // (round thirteen, D2 B).
+            game.field.leg = Leg::Salvage;
             // Held (round ten: a banner for an item gone is dropped).
             game.field.take_item(item);
             game.show(item.info().name.to_string());

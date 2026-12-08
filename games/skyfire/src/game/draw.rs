@@ -66,6 +66,9 @@ pub enum Small {
     /// A value too long for its box at scale 2 (a seven-digit score in
     /// the upright SCORE box, a four-digit chain in the CHAIN box).
     Overflow,
+    /// What an item does, under its name in the pause list: read while
+    /// paused.
+    ItemLine,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -278,9 +281,11 @@ pub(crate) const PAUSE_GAP: i32 = 24;
 /// (the CARGO box beside the field shows the rest), and upright, where
 /// they end 12 px above the item row at the field's foot (which shows
 /// the latest six).
-const BUILD_ROWS: usize = 4;
-const BUILD_ROWS_UPRIGHT: usize = 3;
-const BUILD_PITCH: i32 = 18;
+const BUILD_ROWS: usize = 3;
+const BUILD_ROWS_UPRIGHT: usize = 2;
+/// A row: the name at scale 2, what it does at scale 1 under it.
+const BUILD_PITCH: i32 = 26;
+const BUILD_LINE: i32 = 16;
 
 /// How many items the pause screen lists on `layout`.
 pub(crate) fn build_rows(layout: &Layout) -> usize {
@@ -611,6 +616,19 @@ fn draw_icon(canvas: &mut Canvas, item: Item, at: (i32, i32), area: Rect) {
     Sprite::new(rows).draw(canvas, at, &colors, area);
 }
 
+/// A 1 px gold rim round the 12 x 12 item icon at `at`: a pickup's
+/// pulse.
+fn pulse_rim(canvas: &mut Canvas, (x, y): (i32, i32), area: Rect) {
+    for side in [
+        Rect::new(x - 1, y - 1, 14, 1),
+        Rect::new(x - 1, y + 12, 14, 1),
+        Rect::new(x - 1, y, 1, 12),
+        Rect::new(x + 12, y, 1, 12),
+    ] {
+        fill(canvas, side, area, master::GOLD);
+    }
+}
+
 /// Draw a sprite centred on `at`.
 fn centred(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), colors: &Palette, area: Rect) {
     let sprite = Sprite::new(rows);
@@ -915,6 +933,9 @@ impl Game {
                 rect.y + 12 + row * ICON_PITCH,
             );
             draw_icon(canvas, item, at, rect);
+            if self.item_pulse(item) {
+                pulse_rim(canvas, at, rect);
+            }
         }
     }
 
@@ -1938,6 +1959,9 @@ impl Game {
                     item_strip_y(area),
                 );
                 draw_icon(canvas, item, at, area);
+                if self.item_pulse(item) {
+                    pulse_rim(canvas, at, area);
+                }
             }
         }
         let note = if self.sound_on {
@@ -2412,9 +2436,11 @@ impl Game {
         for (i, &item) in items.iter().rev().take(rows).enumerate() {
             let y = rect.y + 10 + i as i32 * BUILD_PITCH;
             draw_icon(canvas, item, (rect.x + 10, y + 1), area);
-            let name = item.info().name;
-            let size = fit(name, rect.w - 34, Small::Overflow);
-            label(canvas, name, (rect.x + 28, y), WHITE, size);
+            let info = item.info();
+            let size = fit(info.name, rect.w - 34, Small::Overflow);
+            label(canvas, info.name, (rect.x + 28, y), WHITE, size);
+            let line = (rect.x + 28, y + BUILD_LINE);
+            label(canvas, info.flavour, line, master::SILVER, Small::ItemLine);
         }
     }
 
@@ -2479,7 +2505,17 @@ impl Game {
                 node => node.name(),
             });
         }
-        banner_item(text).map(|item| item.info().flavour).or(more)
+        // In a fight a kept item's plate names it alone (round
+        // thirteen, D2 B).
+        let one_line = self
+            .banners
+            .live
+            .as_ref()
+            .is_some_and(|live| live.message.text == text && live.message.lines == 1);
+        banner_item(text)
+            .filter(|_| !one_line)
+            .map(|item| item.info().flavour)
+            .or(more)
     }
 
     /// Where a fight banner's words stand on the field (field px): its

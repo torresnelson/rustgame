@@ -47,11 +47,13 @@ fn the_probe_counts_a_banner_only_while_its_words_show() {
     let read = watched(&mut game, GROW + READ_STEPS).unwrap();
     assert_eq!(read.up, READ_STEPS + 1);
     assert!(!read.unread());
-    // ...a two-line one needs its longer read.
-    let mut game = fresh_banner("DILATOR");
+    // ...a two-line one (a sector's title) needs its longer read.
+    let title = playing().sector_name();
+    let mut game = fresh_banner(&title);
     let read = watched(&mut game, GROW + READ_STEPS).unwrap();
+    assert_eq!(read.lines, 2);
     assert!(read.unread());
-    let mut game = fresh_banner("DILATOR");
+    let mut game = fresh_banner(&title);
     assert!(!watched(&mut game, GROW + READ_STEPS_TWO).unwrap().unread());
     // Each is filed by what it tells.
     assert_eq!(super::qa::banner_class("DILATOR"), "item");
@@ -245,5 +247,176 @@ fn a_tap_after_the_echo_or_elsewhere_acts() {
         tap(&mut game, &layout, pos);
         key(&mut game, Key::Fire);
         assert_eq!(game.phase, Phase::Playing);
+    }
+}
+
+// D2 B: an item's news on its gear first, then one line; what it does
+// at the calm and in the pause; records wait for the calm.
+
+/// The first passive item (kept in the item row, not the ACTIVE slot).
+fn passive() -> Item {
+    use skyfire_core::items::Slot;
+    Item::ALL
+        .into_iter()
+        .find(|i| i.info().slot == Slot::Passive)
+        .unwrap()
+}
+
+/// A game on leg `leg` that has just taken `item`, its news asked.
+fn taken(leg: Leg, item: Item) -> Game {
+    let mut game = playing();
+    game.banners.clear();
+    game.field.leg = leg;
+    game.field.take_item(item);
+    game.item_news(item);
+    game
+}
+
+#[test]
+fn an_item_in_a_fight_shows_its_name_on_one_line() {
+    let item = passive();
+    let name = item.info().name;
+    let mut game = taken(Leg::Waves, item);
+    game.steps += crate::game::banners::GROW;
+    let live = game.banners.live.as_ref().expect("its plate");
+    assert_eq!((live.message.text.as_str(), live.message.lines), (name, 1));
+    assert_eq!(game.second_line(name, None), None);
+    for layout in [landscape(), portrait()] {
+        let log = super::round11::logged(&game, &layout);
+        assert!(log.said.iter().any(|s| s.text == name));
+        assert!(!log.said.iter().any(|s| s.text == item.info().flavour));
+    }
+    // Off a fight, both lines as before.
+    let game = taken(Leg::Salvage, item);
+    let live = game.banners.live.as_ref().unwrap();
+    assert_eq!(live.message.lines, 2);
+    assert_eq!(game.second_line(name, None), Some(item.info().flavour));
+}
+
+#[test]
+fn an_item_held_at_the_calm_tells_what_it_does() {
+    let item = passive();
+    let name = item.info().name;
+    let mut game = taken(Leg::Waves, item);
+    // Still fighting: nothing more yet.
+    game.banners.live = None;
+    game.tell_owed_lines();
+    assert!(game.banners.live.is_none());
+    // At the calm, its plate again, with what it does.
+    game.field.leg = Leg::Salvage;
+    game.tell_owed_lines();
+    let live = game.banners.live.as_ref().expect("told at the calm");
+    assert_eq!((live.message.text.as_str(), live.message.lines), (name, 2));
+    assert_eq!(game.second_line(name, None), Some(item.info().flavour));
+    // Once only.
+    game.banners.clear();
+    game.tell_owed_lines();
+    assert!(game.banners.live.is_none());
+    // An item no longer held by the calm is not told.
+    let mut game = taken(Leg::Waves, item);
+    game.banners.clear();
+    game.field.items.clear();
+    game.field.leg = Leg::Salvage;
+    game.tell_owed_lines();
+    assert!(game.banners.live.is_none());
+    // A service (used up as taken) owes no line.
+    let service = Item::SERVICES[0];
+    let mut game = taken(Leg::Waves, service);
+    game.banners.clear();
+    game.field.leg = Leg::Salvage;
+    game.tell_owed_lines();
+    assert!(game.banners.live.is_none());
+}
+
+#[test]
+fn a_record_in_a_fight_waits_for_the_calm() {
+    let mut game = playing();
+    game.banners.clear();
+    game.field.leg = Leg::Waves;
+    game.show("NEW BEST");
+    assert!(game.banners.live.is_none());
+    assert_eq!(game.waiting(), ["NEW BEST"]);
+    // An extra ship is not a record: it shows at once.
+    game.show("EXTRA SHIP");
+    assert_eq!(game.banner(), Some("EXTRA SHIP"));
+    game.banners.clear();
+    game.show("NEW BEST");
+    game.field.leg = Leg::Salvage;
+    let now = banner_now(&game.field, game.steps, (false, false));
+    game.banners.step(&now);
+    assert_eq!(game.banner(), Some("NEW BEST"));
+}
+
+/// Whether the rim of the item icon at `at` (its top left) is gold.
+fn rimmed(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
+    use sandbox_ui::pixel::palette::GOLD as RIM;
+    (x - 1..x + 13).all(|px| canvas.get(px, y - 1) == Some(RIM))
+}
+
+#[test]
+fn the_item_taken_pulses_in_its_row() {
+    let item = passive();
+    for layout in [landscape(), portrait()] {
+        let mut game = taken(Leg::Waves, item);
+        game.banners.clear();
+        let area = layout.field_rect();
+        let at = match layout.cargo {
+            Some(cargo) => (cargo.x + 8, cargo.y + 12),
+            None => (area.x + 92, draw::item_strip_y(area)),
+        };
+        let start = game.steps;
+        let mut on = Vec::new();
+        for age in 0..ITEM_PULSE_STEPS + 30 {
+            game.steps = start + age;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            on.push(rimmed(&canvas, at));
+        }
+        let size = layout.size;
+        assert!(on[0], "{size:?}: lit as taken");
+        assert!(!on[ITEM_PULSE_BEAT as usize], "{size:?}: its beat");
+        assert!(on[2 * ITEM_PULSE_BEAT as usize], "{size:?}");
+        assert!(
+            on[ITEM_PULSE_STEPS as usize..].iter().all(|&o| !o),
+            "{size:?}"
+        );
+        // At most 3 flashes a second.
+        let flashes = on.windows(2).filter(|w| !w[0] && w[1]).count() + 1;
+        let seconds = on.len() as f32 / 60.0;
+        assert!(flashes as f32 / seconds <= 3.0, "{flashes} in {seconds} s");
+    }
+}
+
+#[test]
+fn the_pause_list_tells_what_each_item_does() {
+    for (layout, rows) in [(landscape(), 3), (portrait(), 2)] {
+        assert_eq!(draw::build_rows(&layout), rows);
+        let mut game = playing();
+        let items: Vec<Item> = Item::ALL
+            .into_iter()
+            .filter(|i| !i.is_service() && i.info().slot != skyfire_core::items::Slot::Curse)
+            .filter(|i| matches!(i.info().slot, skyfire_core::items::Slot::Passive))
+            .take(5)
+            .collect();
+        for &item in &items {
+            game.field.take_item(item);
+        }
+        key(&mut game, Key::Pause);
+        let log = super::round11::logged(&game, &layout);
+        let area = layout.field_rect();
+        let list = Game::build_rect(area, rows);
+        for &item in items.iter().rev().take(rows) {
+            let info = item.info();
+            let name = log.said.iter().find(|s| s.text == info.name).unwrap();
+            let line = log.said.iter().find(|s| s.text == info.flavour);
+            let line = line.unwrap_or_else(|| panic!("{} told", info.flavour));
+            assert!(line.rect.y > name.rect.y, "under its name");
+            let inside = |r: Rect| {
+                r.x >= list.x && r.x + r.w <= list.x + list.w && r.y + r.h <= list.y + list.h
+            };
+            assert!(inside(line.rect), "{:?} in {list:?}", line.rect);
+        }
+        // The list still ends on the field.
+        assert!(list.y + list.h <= area.y + area.h, "{:?}", layout.size);
     }
 }
