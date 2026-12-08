@@ -43,6 +43,8 @@ pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 pub const DAILY_DIGITS_MAX: u32 = 99_999;
 /// The seed entry's words (round fourteen): what a code is, the action,
 /// the status lines and the keys sideways.
+/// The LOG's mark on a best from round eight's rules.
+pub const OLD_MARK: &str = "R8";
 pub const ENTRY_INTRO: &str = "TYPE A RUN CODE";
 pub const FLY_CODE: &str = "FLY CODE";
 pub const CODE_OK: &str = "CODE OK";
@@ -1014,7 +1016,22 @@ impl Game {
             match row.slot {
                 Some(_) => {
                     draw_box(canvas, cell, None);
-                    label(canvas, &row.name, (cell.x + 8, ty), WHITE, 2);
+                    if row.old > 0 {
+                        // The round eight best under the name, marked.
+                        // Upright small (10.7 CSS px), sideways at scale 2.
+                        let (size, old_h, space) = if portrait {
+                            (Size::Small(Small::Label), 7, 2)
+                        } else {
+                            (Size::Scale(2), 14, 4)
+                        };
+                        let top = cell.y + (cell.h - 14 - space - old_h) / 2;
+                        label(canvas, &row.name, (cell.x + 8, top), WHITE, 2);
+                        let old = format!("{OLD_MARK} {}", row.old);
+                        let at = (cell.x + 8, top + 14 + space);
+                        label(canvas, &old, at, master::SILVER, size);
+                    } else {
+                        label(canvas, &row.name, (cell.x + 8, ty), WHITE, 2);
+                    }
                     let best = if row.best > 0 {
                         row.best.to_string()
                     } else {

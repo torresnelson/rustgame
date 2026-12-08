@@ -358,6 +358,36 @@ fn every_entry_text_fits_and_can_be_drawn() {
     }
 }
 
+/// A veteran's LOG with round eight's bests kept apart: NORMAL has a
+/// new best too, HEAT 1 only an old one.
+fn log_r8() -> Game {
+    let mut game = super::hub::veteran_pilot();
+    game.pick_heat(0);
+    game.best = 12_300;
+    game.old_bests[0] = 48_200;
+    game.old_bests[1] = 9_150;
+    game.records[1] = (0, Vec::new());
+    opened(game, Station::Log)
+}
+
+#[test]
+fn the_log_marks_round_eight_bests_r8_and_new_ones_plain() {
+    let game = log_r8();
+    let rows = game.log_rows();
+    assert_eq!(
+        (rows[1].name.as_str(), rows[1].best, rows[1].old),
+        ("NORMAL", 12_300, 48_200)
+    );
+    for layout in [portrait(), landscape()] {
+        let log = drawn(&game, &layout);
+        assert!(says(&log, "R8 48200"), "{layout:?}");
+        assert!(says(&log, "R8 9150"));
+        // The new best is unmarked.
+        assert!(log.said.iter().any(|l| l.text.starts_with("12300")));
+        assert!(!log.said.iter().any(|l| l.text.starts_with("R8 12300")));
+    }
+}
+
 /// Round fourteen's screens with text, for `text`'s checks (fits its
 /// box, readable size and contrast).
 pub(super) fn screens() -> Vec<(String, Game)> {
@@ -377,6 +407,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     let mut over = seeded();
     end_at(&mut over, 3, 4_200);
     add("seeded-over", over);
+    add("log-r8", log_r8());
     all
 }
 
@@ -409,6 +440,7 @@ pub(super) fn round14_shots(shot: &dyn Fn(&Game, &str)) {
     let mut daily = opened(super::hub::veteran_pilot(), Station::Daily);
     daily.hub.skipped = true;
     shot(&daily, "daily-code");
+    shot(&log_r8(), "log-r8");
     let mut normal = over_with(3, 1_000, 2_000);
     normal.steps += RESTART_STEPS;
     shot(&normal, "over-code");

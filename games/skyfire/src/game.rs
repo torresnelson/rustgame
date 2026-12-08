@@ -960,6 +960,9 @@ pub struct Game {
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
+    /// Each record slot's best under round eight's rules (0 for none),
+    /// for the LOG's `R8` marks.
+    pub old_bests: Vec<u32>,
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
@@ -1071,6 +1074,7 @@ impl Game {
             item_taken: None,
             owed_lines: Vec::new(),
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
+            old_bests: vec![0; CADET_SLOT + 1],
         }
     }
 

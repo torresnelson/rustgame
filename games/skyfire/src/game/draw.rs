@@ -185,7 +185,9 @@ fn lintel(canvas: &mut Canvas, rect: Rect, text: &str, color: Rgb) {
 /// Where `lintel` puts `text`'s plate on the box at `rect`.
 pub(crate) fn lintel_plate(rect: Rect, text: &str) -> Rect {
     let (w, h) = pixelfont::text_size(text, 2);
-    Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h / 2, w + 6, h)
+    // Mostly above the edge (its foot covers the frame's three rows),
+    // so the box's first line keeps its room.
+    Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h + 3, w + 6, h)
 }
 
 /// Text from its top left (`widgets::label`), noted.

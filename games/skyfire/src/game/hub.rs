@@ -251,6 +251,9 @@ pub struct LogRow {
     pub best: u32,
     /// Sectors its best run cleared.
     pub cleared: usize,
+    /// Its best under round eight's rules, kept apart (0 for none):
+    /// shown marked `R8` (round fourteen, decision 6).
+    pub old: u32,
 }
 
 impl Game {
@@ -633,6 +636,7 @@ impl Game {
                 slot: Some(slot),
                 best,
                 cleared,
+                old: self.old_bests.get(slot).copied().unwrap_or(0),
             }
         };
         let mut rows = vec![row("CADET".to_string(), CADET_SLOT)];
@@ -646,6 +650,7 @@ impl Game {
                 slot: None,
                 best: 0,
                 cleared: 0,
+                old: 0,
             });
         }
         rows
