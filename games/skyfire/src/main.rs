@@ -39,8 +39,12 @@
 //! every ship shielded, bosses at half strength, the chain held between
 //! waves while the ship flies high, and the run ends at the lap's final
 //! with CADET CLEAR (NORMAL is offered next after a lap with at most
-//! two ships lost; its lost ships keep their gun level). A new pilot's NORMAL ships come shielded in sectors
-//! 1 and 2 (the rookie shield) until a NORMAL run reaches sector 3. The mode chip on the title and game
+//! two ships lost; its lost ships keep their gun level). A new pilot's
+//! NORMAL runs are rookie runs until one reaches sector 3: the first
+//! ship and the ships lost in sector 1 come shielded (the rookie
+//! shield). After that promotion a NORMAL run is judged against the
+//! bare best (the best run without rookie shields) while that is under
+//! the NORMAL best. The mode chip on the title and game
 //! over screens picks CADET, NORMAL or a heat: left and right, or a tap
 //! on its left half (back) or right half (on); a tap just beside it
 //! changes the mode, and one a little further only lights the call to

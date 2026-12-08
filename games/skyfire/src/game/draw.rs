@@ -66,6 +66,9 @@ pub enum Small {
     /// A value too long for its box at scale 2 (a seven-digit score in
     /// the upright SCORE box, a four-digit chain in the CHAIN box).
     Overflow,
+    /// What an item does, under its name in the pause list: read while
+    /// paused.
+    ItemLine,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -278,9 +281,11 @@ pub(crate) const PAUSE_GAP: i32 = 24;
 /// (the CARGO box beside the field shows the rest), and upright, where
 /// they end 12 px above the item row at the field's foot (which shows
 /// the latest six).
-const BUILD_ROWS: usize = 4;
-const BUILD_ROWS_UPRIGHT: usize = 3;
-const BUILD_PITCH: i32 = 18;
+const BUILD_ROWS: usize = 3;
+const BUILD_ROWS_UPRIGHT: usize = 2;
+/// A row: the name at scale 2, what it does at scale 1 under it.
+const BUILD_PITCH: i32 = 26;
+const BUILD_LINE: i32 = 16;
 
 /// How many items the pause screen lists on `layout`.
 pub(crate) fn build_rows(layout: &Layout) -> usize {
@@ -377,8 +382,17 @@ pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
     enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
 }
 
-/// A spite enemy's blinking core is this many px square.
-pub const SPITE_CORE: i32 = 2;
+/// Whether the core is hot: a kill of `enemy` from here would draw
+/// revenge, as the core rules it (`Field::fires_back_now`: outside the
+/// revenge distance less `DEFUSE_MARGIN`, from `SHIP_START` while the
+/// ship is away). Silver otherwise (round thirteen, D3 C).
+pub(crate) fn core_hot(field: &skyfire_core::Field, enemy: &Enemy) -> bool {
+    field.fires_back_now(enemy)
+}
+
+/// The hot core is this many px square, inside a 1 px BLACK keyline so
+/// it reads on both beats on any flier's body (round thirteen, F2).
+pub const SPITE_CORE: i32 = 4;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
@@ -609,6 +623,19 @@ pub fn node_hint(node: Node) -> &'static str {
 fn draw_icon(canvas: &mut Canvas, item: Item, at: (i32, i32), area: Rect) {
     let (rows, colors) = item_icon(item);
     Sprite::new(rows).draw(canvas, at, &colors, area);
+}
+
+/// A 1 px gold rim round the 12 x 12 item icon at `at`: a pickup's
+/// pulse.
+fn pulse_rim(canvas: &mut Canvas, (x, y): (i32, i32), area: Rect) {
+    for side in [
+        Rect::new(x - 1, y - 1, 14, 1),
+        Rect::new(x - 1, y + 12, 14, 1),
+        Rect::new(x - 1, y, 1, 12),
+        Rect::new(x + 12, y, 1, 12),
+    ] {
+        fill(canvas, side, area, master::GOLD);
+    }
 }
 
 /// Draw a sprite centred on `at`.
@@ -915,6 +942,9 @@ impl Game {
                 rect.y + 12 + row * ICON_PITCH,
             );
             draw_icon(canvas, item, at, rect);
+            if self.item_pulse(item) {
+                pulse_rim(canvas, at, rect);
+            }
         }
     }
 
@@ -1177,6 +1207,9 @@ impl Game {
         let width = 12 + 4 + pips * 7 - 2;
         let left = x - width / 2;
         draw_icon(canvas, item, (left, y + 1), rect);
+        if self.item_pulse(item) {
+            pulse_rim(canvas, (left, y + 1), rect);
+        }
         for i in 0..pips {
             let lit = (i as u32) < field.charge;
             let pip = Rect::new(left + 16 + i * 7, y + 4, 5, 7);
@@ -1413,14 +1446,21 @@ impl Game {
             draw_rim(canvas, frames[frame], at, area);
         }
         if fires_back(self.field.lap, enemy) {
-            // The hot core means "fires back when shot": it pulses gold
-            // and scarlet on its beat, inside its sprite (silhouette and
-            // hit box unchanged; scarlet alone melts into a red dart).
+            // The hot core means "a kill from here fires back": it pulses
+            // gold and scarlet on its beat, and goes a steady silver
+            // inside the point-blank zone. Keyed in BLACK, inside its
+            // sprite (silhouette and hit box unchanged).
             let (x, y) = layout.to_canvas((enemy.x, enemy.y));
             let half = SPITE_CORE / 2;
+            let key = Rect::new(x - half - 1, y - half - 1, SPITE_CORE + 2, SPITE_CORE + 2);
+            fill(canvas, key, area, master::BLACK);
             let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
-            let hot = [master::GOLD, master::SCARLET][frame];
-            fill(canvas, core, area, hot);
+            let color = if core_hot(&self.field, enemy) {
+                [master::GOLD, master::SCARLET][frame]
+            } else {
+                master::SILVER
+            };
+            fill(canvas, core, area, color);
         }
         if let Some(elite) = enemy.elite {
             // Its pip at the top right, and a ring while its ward holds.
@@ -1938,6 +1978,9 @@ impl Game {
                     item_strip_y(area),
                 );
                 draw_icon(canvas, item, at, area);
+                if self.item_pulse(item) {
+                    pulse_rim(canvas, at, area);
+                }
             }
         }
         let note = if self.sound_on {
@@ -2284,19 +2327,7 @@ impl Game {
         let field = &self.field;
         let mut lines = Vec::new();
         if page == 0 {
-            if self.new_best {
-                lines.push(("NEW BEST!".to_string(), GREEN));
-            } else {
-                let mode = if self.cadet_run() { "CADET " } else { "" };
-                lines.push((format!("{mode}BEST {}", self.best), DIM));
-            }
-            if self.new_best && self.old_best > 0 {
-                let margin = field.score - self.old_best;
-                lines.push((by("BEATEN", margin), GREEN));
-            } else if !self.new_best && self.best > 0 {
-                let gap = self.best.saturating_sub(field.score);
-                lines.push((by("MISSED", gap), GOLD));
-            }
+            lines.extend(self.measure_lines());
             let reached = match field.lap {
                 1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
                 lap => format!("LAP {lap} SECTOR {}", field.stage),
@@ -2330,6 +2361,46 @@ impl Game {
         lines.push((self.next_ship_line(), master::SKY));
         lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
         lines
+    }
+
+    /// Page 0's first lines: the run against its yardstick
+    /// (`Game::yardstick`), or the wings it earned (round thirteen,
+    /// decision 2 C).
+    fn measure_lines(&self) -> Vec<(String, Rgb)> {
+        let score = self.field.score;
+        let best = |game: &Self| {
+            if game.new_best {
+                ("NEW BEST!".to_string(), GREEN)
+            } else {
+                let mode = if game.cadet_run() { "CADET " } else { "" };
+                (format!("{mode}BEST {}", game.best), DIM)
+            }
+        };
+        if self.rookie_days_over() {
+            return vec![(WINGS_LINE.to_string(), GREEN), best(self)];
+        }
+        let yardstick = self.yardstick();
+        match yardstick.mark {
+            Mark::BareSet => vec![(BARE_SET_LINE.to_string(), GREEN), best(self)],
+            Mark::Bare if yardstick.beaten => vec![
+                (NEW_BARE_LINE.to_string(), GREEN),
+                (by("BEATEN", score - yardstick.value), GREEN),
+            ],
+            Mark::Bare => vec![
+                (format!("BARE BEST {}", yardstick.value), DIM),
+                (by("MISSED", yardstick.value - score), GOLD),
+            ],
+            Mark::Best => {
+                let mut lines = vec![best(self)];
+                if self.new_best && self.old_best > 0 {
+                    lines.push((by("BEATEN", score - self.old_best), GREEN));
+                } else if !self.new_best && self.best > 0 {
+                    let gap = self.best.saturating_sub(score);
+                    lines.push((by("MISSED", gap), GOLD));
+                }
+                lines
+            }
+        }
     }
 
     /// Both game over pages' scale 2 lines, the run's first.
@@ -2412,9 +2483,11 @@ impl Game {
         for (i, &item) in items.iter().rev().take(rows).enumerate() {
             let y = rect.y + 10 + i as i32 * BUILD_PITCH;
             draw_icon(canvas, item, (rect.x + 10, y + 1), area);
-            let name = item.info().name;
-            let size = fit(name, rect.w - 34, Small::Overflow);
-            label(canvas, name, (rect.x + 28, y), WHITE, size);
+            let info = item.info();
+            let size = fit(info.name, rect.w - 34, Small::Overflow);
+            label(canvas, info.name, (rect.x + 28, y), WHITE, size);
+            let line = (rect.x + 28, y + BUILD_LINE);
+            label(canvas, info.flavour, line, master::SILVER, Small::ItemLine);
         }
     }
 
@@ -2479,7 +2552,17 @@ impl Game {
                 node => node.name(),
             });
         }
-        banner_item(text).map(|item| item.info().flavour).or(more)
+        // In a fight a kept item's plate names it alone (round
+        // thirteen, D2 B).
+        let one_line = self
+            .banners
+            .live
+            .as_ref()
+            .is_some_and(|live| live.message.text == text && live.message.lines == 1);
+        banner_item(text)
+            .filter(|_| !one_line)
+            .map(|item| item.info().flavour)
+            .or(more)
     }
 
     /// Where a fight banner's words stand on the field (field px): its

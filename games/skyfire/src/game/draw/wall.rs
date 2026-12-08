@@ -366,6 +366,8 @@ impl Game {
         let goal = self.pinned_goal();
         let tagline = match &goal {
             _ if self.new_rules() => Some(NEW_RULES_LINE),
+            // News once, over any goal (round thirteen, 2 C).
+            _ if self.first_bare_launch() => Some(ROOKIE_OFF_LINE),
             None if self.cadet => Some(CADET_LINE),
             None if self.launch_shielded() => Some(ROOKIE_LINE),
             None => Some(TAGLINE),

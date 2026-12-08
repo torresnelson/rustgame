@@ -1836,41 +1836,130 @@ fn leg_name(leg: Leg) -> &'static str {
     }
 }
 
-/// One fight banner in the banner probe: its steps up in a fight, of
-/// them with an enemy on its words (`words_crossed`, the clock's rule),
-/// and what crossed them step by step.
+/// One fight banner in the banner probe, counted from the step its
+/// words show and only while the leg (after the step) is a fight: its
+/// steps up, of them with an enemy on its words (`words_crossed`, the
+/// clock's rule), and what covered them step by step (round thirteen,
+/// F1).
 #[derive(Clone, Copy, Debug, Default)]
-struct Read {
-    up: u64,
-    crossed: u64,
+pub(super) struct Read {
+    /// What it tells (`banner_class`), and its lines.
+    pub class: &'static str,
+    pub lines: u8,
+    pub up: u64,
+    pub crossed: u64,
     /// Steps with an enemy on its words.
-    enemy: u64,
-    /// Steps with only bullets or the ship on them.
-    fire: u64,
-    /// The longest run of steps with nothing on them, and the current.
-    clear: u64,
+    pub enemy: u64,
+    /// Steps with enemy bullets on them and no enemy.
+    pub bullet: u64,
+    /// Steps with only the ship on them.
+    pub ship: u64,
+    /// The longest run of steps with no enemy or bullet on them, and
+    /// the current one (the pilot's own ship hides no word they need).
+    pub clear: u64,
     run: u64,
 }
 
 impl Read {
-    fn see(&mut self, (enemy, fire): (bool, bool)) {
-        self.enemy += u64::from(enemy);
-        self.fire += u64::from(fire && !enemy);
-        if enemy || fire {
+    fn of(live: &crate::game::banners::Live) -> Self {
+        Self {
+            class: banner_class(&live.message.text),
+            lines: live.message.lines.max(u8::from(live.more.is_some()) + 1),
+            ..Self::default()
+        }
+    }
+
+    fn see(&mut self, cover: Cover) {
+        self.enemy += u64::from(cover.enemy);
+        self.bullet += u64::from(cover.bullet && !cover.enemy);
+        self.ship += u64::from(cover.ship && !cover.enemy && !cover.bullet);
+        if cover.enemy || cover.bullet {
             self.run = 0;
         } else {
             self.run += 1;
             self.clear = self.clear.max(self.run);
         }
     }
+
+    /// Never clear for a read of its lines in a row: `READ_STEPS` for
+    /// one line, `READ_STEPS_TWO` for two.
+    pub fn unread(&self) -> bool {
+        use crate::game::banners::{READ_STEPS, READ_STEPS_TWO};
+        self.clear
+            < if self.lines >= 2 {
+                READ_STEPS_TWO
+            } else {
+                READ_STEPS
+            }
+    }
 }
 
-/// What crosses the live fight banner's words now: an enemy, and enemy
-/// bullets or the ship (`(false, false)` off a fight or with no banner).
-pub(super) fn crossers(game: &Game) -> (bool, bool) {
+/// What a banner tells, for the probe's split: an alert, a place, a
+/// lap title, a prompt (gun hints among them), an item, a record.
+pub(super) fn banner_class(text: &str) -> &'static str {
+    let item = Item::ALL
+        .into_iter()
+        .chain(Item::SERVICES)
+        .any(|i| i.info().name == text);
+    match text {
+        "WARNING" | "SHIP DOWN" => "alert",
+        "SECTOR CLEAR" | "ESCAPED" | "VICTORY" => "place",
+        "EXTRA SHIP" | "NEW BEST" => "record",
+        _ if text.starts_with("LAP ") => "lap",
+        _ if sector_title(text) => "place",
+        _ if text.starts_with("MEDAL: ") || heat_news(text) => "record",
+        _ if item => "item",
+        _ => "prompt",
+    }
+}
+
+/// One step of the banner probe, after `game.step`: the live banner's
+/// read goes on, or the last one is filed in `reads` once it is gone.
+pub(super) fn watch(current: &mut Option<(u64, Read)>, reads: &mut Vec<Read>, game: &Game) {
+    let live = game.banners.shown(game.steps);
+    if current
+        .as_ref()
+        .is_some_and(|c| Some(c.0) != live.map(|l| l.shown))
+    {
+        file(current, reads);
+    }
+    let Some(live) = live else { return };
+    let read = &mut current
+        .get_or_insert_with(|| (live.shown, Read::of(live)))
+        .1;
+    let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+    if fight && live.age(game.steps) >= crate::game::banners::GROW {
+        read.up += 1;
+        read.crossed += u64::from(game.words_crossed());
+        read.see(crossers(game));
+    }
+}
+
+/// File the banner watched, if it was up in a fight.
+fn file(current: &mut Option<(u64, Read)>, reads: &mut Vec<Read>) {
+    if let Some((_, read)) = current.take()
+        && read.up > 0
+    {
+        reads.push(read);
+    }
+}
+
+/// What covers the live fight banner's words now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Cover {
+    pub enemy: bool,
+    /// Enemy bullets.
+    pub bullet: bool,
+    /// The pilot's ship.
+    pub ship: bool,
+}
+
+/// What covers the live fight banner's words now (nothing off a fight
+/// or with no banner).
+pub(super) fn crossers(game: &Game) -> Cover {
     let fight = matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
     let Some(live) = game.banners.shown(game.steps).filter(|_| fight) else {
-        return (false, false);
+        return Cover::default();
     };
     let words = game.banner_words(&live.message.text, live.more.as_deref());
     let on = |r: skyfire_core::FRect| {
@@ -1882,15 +1971,19 @@ pub(super) fn crossers(game: &Game) -> (bool, bool) {
                 && r.y + r.h > w.y as f32
         })
     };
-    let enemy = game.field.enemies.iter().any(|e| on(e.rect()));
-    let ship = skyfire_core::FRect::centred(game.field.ship.pos(), 16.0, 16.0);
-    let fire = on(ship)
-        || game
+    Cover {
+        enemy: game.field.enemies.iter().any(|e| on(e.rect())),
+        bullet: game
             .field
             .bullets
             .iter()
-            .any(|b| on(skyfire_core::FRect::centred((b.x, b.y), 6.0, 6.0)));
-    (enemy, fire)
+            .any(|b| on(skyfire_core::FRect::centred((b.x, b.y), 6.0, 6.0))),
+        ship: on(skyfire_core::FRect::centred(
+            game.field.ship.pos(),
+            16.0,
+            16.0,
+        )),
+    }
 }
 
 /// Banners on time (round ten, `plans/claude/ui/skyfire-banners.md`),
@@ -1952,24 +2045,12 @@ fn qa_banner_timing() {
                 hunter_keys(&game)
             };
             game.step(held);
-            let live = game.banners.shown(game.steps).map(|l| l.shown);
-            if current.as_ref().is_some_and(|c| Some(c.0) != live) {
-                let (_, read) = current.take().unwrap();
-                if read.up > 0 {
-                    reads.push(read);
-                }
-            }
-            if let Some(shown) = live {
-                let c = &mut current.get_or_insert((shown, Read::default())).1;
-                if fight {
-                    c.up += 1;
-                    c.crossed += u64::from(game.words_crossed());
-                    c.see(crossers(&game));
-                }
-            }
-            if fight {
+            // The leg after the step: a plate that opens as the boss
+            // falls is not a fight banner (round thirteen, F1).
+            watch(&mut current, &mut reads, &game);
+            if matches!(game.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss) {
                 fight_steps += 1;
-                banner_steps += u64::from(live.is_some());
+                banner_steps += u64::from(game.banners.shown(game.steps).is_some());
             }
             let leg = leg_name(game.field.leg);
             let sector = game.field.run_sector();
@@ -1977,6 +2058,7 @@ fn qa_banner_timing() {
                 legs.push((game.steps, leg, sector));
             }
         }
+        file(&mut current, &mut reads);
         resumed += game.banners.resumed;
         let leg_at = |at: u64| {
             legs.iter()
@@ -2022,14 +2104,29 @@ fn qa_banner_timing() {
         reads.len(),
         count(|r| r.crossed > 0),
     );
-    // Round twelve (F4): who crossed the words, and the banners never
-    // uncrossed for a two-line read (`READ_STEPS_TWO`).
+    // Round thirteen (F1): what covered the words, and the banners
+    // never clear of enemies and bullets for a read of their lines.
     println!(
-        "CROSSERS by_enemy={} by_fire_only={} no_clear_read={}",
+        "CROSSERS by_enemy={} by_bullet={} by_ship_only={} no_read={}",
         count(|r| r.enemy > 0),
-        count(|r| r.fire > 0 && r.enemy == 0),
-        count(|r| r.clear < crate::game::banners::READ_STEPS_TWO),
+        count(|r| r.bullet > 0 && r.enemy == 0),
+        count(|r| r.ship > 0 && r.enemy == 0 && r.bullet == 0),
+        count(Read::unread),
     );
+    for class in ["alert", "place", "lap", "prompt", "item", "record"] {
+        let of: Vec<&Read> = reads.iter().filter(|r| r.class == class).collect();
+        let n = |f: fn(&Read) -> bool| of.iter().filter(|r| f(r)).count();
+        println!(
+            "BY_CLASS {class} n={} enemy={} bullet={} no_read={} one_line={} one_line_no_read={} up_short={}",
+            of.len(),
+            n(|r| r.enemy > 0),
+            n(|r| r.bullet > 0),
+            n(Read::unread),
+            n(|r| r.lines == 1),
+            n(|r| r.lines == 1 && r.unread()),
+            n(|r| r.up < 60),
+        );
+    }
     println!(
         "TOTAL fight_steps={fight_steps} banner_steps={banner_steps} banner_share={:.1}% resumed={resumed}",
         100.0 * banner_steps as f64 / fight_steps as f64

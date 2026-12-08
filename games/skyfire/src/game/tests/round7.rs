@@ -297,7 +297,9 @@ fn paused_holding(count: usize) -> Game {
 
 #[test]
 fn the_pause_lists_the_newest_items() {
-    for (layout, rows) in [(landscape(), 4), (portrait(), 3)] {
+    // Three and two rows: each tells what its item does (round
+    // thirteen, D2 B).
+    for (layout, rows) in [(landscape(), 3), (portrait(), 2)] {
         assert_eq!(draw::build_rows(&layout), rows);
         let game = paused_holding(7);
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);

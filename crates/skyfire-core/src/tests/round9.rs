@@ -71,9 +71,11 @@ fn gear_is_free_to_three_power_in_lap_1_sectors_1_and_2() {
 
 #[test]
 fn gear_bites_from_sector_3_and_in_lap_2() {
-    // The grace ends with the plates and the rookie shields.
+    // The grace ends with the plates and the rookie runs (round
+    // thirteen: their shields end a sector sooner).
     assert_eq!(GEAR_EARLY_UNTIL, PLATE_FROM);
-    assert_eq!(GEAR_EARLY_UNTIL, LAUNCH_SHIELD_UNTIL);
+    assert_eq!(GEAR_EARLY_UNTIL, ROOKIE_GRADUATE);
+    const { assert!(LAUNCH_SHIELD_UNTIL < GEAR_EARLY_UNTIL) };
     for (lap, stage) in [(1, GEAR_EARLY_UNTIL), (1, RUN_STAGES), (2, 1), (2, 2)] {
         let (gear, free) = geared(Pace::Full, lap, stage, &TWO);
         assert_eq!(free, GEAR_FREE, "lap {lap} sector {stage}");

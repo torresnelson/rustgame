@@ -1,12 +1,14 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8;seen=5;near=2;mark=41`):
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8;seen=5;near=2;mark=41;bare=48200`):
 //! the docks and heat levels it opens, the medals earned, how far
 //! its NORMAL runs have got (the launch shield's end), what the hangar
-//! has shown lit and the medal the last run came nearest to. Missing or
-//! unreadable fields read as 0, so old saves (with none) load as a first
-//! run; a save with no `seen` is from before the hangar (see
-//! [`Progress::seen`]).
+//! has shown lit, the medal the last run came nearest to and the best
+//! run without rookie shields. Missing or unreadable fields read as 0,
+//! so old saves (with none) load as a first run; a save with no `seen`
+//! is from before the hangar (see [`Progress::seen`]), one with no
+//! `bare` from before round thirteen (see [`Progress::bare`]).
 
+use super::LAUNCH_SHIELD_SECTOR;
 use skyfire_core::Unlocks;
 
 /// Where the progress is saved.
@@ -64,6 +66,13 @@ pub struct Progress {
     /// pinned goal.
     pub near: u32,
     pub mark: u32,
+    /// The bare best: the best NORMAL score (heat 0, not DAILY) of a run
+    /// without rookie shields, the mark a graduate's runs are judged
+    /// against while it is under the NORMAL best (round thirteen,
+    /// decision 2 C). `None` until the first such run starts; a save
+    /// without it from a pilot past the rookie runs reads the NORMAL
+    /// best ([`Progress::settle_bare`]).
+    pub bare: Option<u32>,
 }
 
 impl Progress {
@@ -89,6 +98,10 @@ impl Progress {
                 progress.lit = Some(value);
                 continue;
             }
+            if name.trim() == "bare" {
+                progress.bare = Some(value);
+                continue;
+            }
             let field = match name.trim() {
                 "runs" => &mut progress.runs,
                 "wins" => &mut progress.wins,
@@ -107,14 +120,21 @@ impl Progress {
         progress
     }
 
-    /// The save's text (`seen` only once the hangar has set it).
+    /// The save's text (`seen`, `lit` and `bare` only once set).
     pub fn to_text(self) -> String {
         let seen = self
             .seen
             .map_or(String::new(), |seen| format!(";seen={seen}"));
         let lit = self.lit.map_or(String::new(), |lit| format!(";lit={lit}"));
+        // A graduate before its first bare run writes `bare=-` (read as
+        // `None`), so the load rule tells it from a save before the field.
+        let bare = match self.bare {
+            Some(bare) => format!(";bare={bare}"),
+            None if self.normal >= LAUNCH_SHIELD_SECTOR => ";bare=-".to_string(),
+            None => String::new(),
+        };
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}{bare}",
             self.runs,
             self.wins,
             self.sector,
@@ -134,6 +154,22 @@ impl Progress {
         Unlocks {
             shop: self.runs >= SHOP_FROM_RUN,
             derelict: self.sector >= DERELICT_FROM_SECTOR || self.runs >= DERELICT_FROM_RUN,
+        }
+    }
+
+    /// The load rule for [`Progress::bare`]: a save (`saved`, the text
+    /// this was parsed from) with no `bare` field at all, from a pilot
+    /// past the rookie runs (`normal` at least `LAUNCH_SHIELD_SECTOR`),
+    /// is from before round thirteen and reads `best`, its NORMAL best,
+    /// so a veteran is never told `BARE BEST SET`. A rookie's stays
+    /// unset, and so does a graduate's `bare=-`.
+    pub fn settle_bare(&mut self, saved: &str, best: u32) {
+        let has_bare = saved.split(';').any(|part| {
+            part.split_once('=')
+                .is_some_and(|(n, _)| n.trim() == "bare")
+        });
+        if self.bare.is_none() && !has_bare && self.normal >= LAUNCH_SHIELD_SECTOR {
+            self.bare = Some(best);
         }
     }
 

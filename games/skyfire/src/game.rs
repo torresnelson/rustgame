@@ -137,17 +137,34 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
 /// A new pilot's NORMAL runs come with rookie shields (the first ship,
-/// and each new ship in sectors 1 and 2) until one of them reaches this
-/// sector (`Progress::normal`): where the core's rookie shields stop.
-/// (Probed, the lapsing pilot, 100 seeds: runs ending in sector 1
-/// 51 -> 7.)
-pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::LAUNCH_SHIELD_UNTIL;
+/// and each new ship in sector 1, `skyfire_core::LAUNCH_SHIELD_UNTIL`)
+/// until one of them reaches this sector (`Progress::normal`): the
+/// graduation. (Probed, the lapsing pilot, 100 seeds: runs ending in
+/// sector 1 51 -> 7. Round thirteen: the core's own
+/// `ROOKIE_GRADUATE`, as the shields inside a run now end at sector 2.)
+pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::ROOKIE_GRADUATE;
 /// The title's tagline while a new pilot has NORMAL picked: the rookie
 /// shields are on.
 pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
+/// The hangar's line, over any goal, until the first run without rookie
+/// shields starts (`Game::first_bare_launch`), and the tip of the game
+/// over that earns the wings: what changes (round thirteen, decision
+/// 2 C).
+pub const ROOKIE_OFF_LINE: &str = "ROOKIE SHIELD OFF";
 /// The game over tip of the run that first reaches
 /// `LAUNCH_SHIELD_SECTOR` at NORMAL: the rookie shields are over.
-pub const ROOKIE_DONE_TIP: &str = "ROOKIE DAYS OVER";
+pub const ROOKIE_DONE_TIP: &str = ROOKIE_OFF_LINE;
+/// The green headline of that game over, in place of the best: a
+/// promotion, not a loss.
+pub const WINGS_LINE: &str = "WINGS EARNED";
+/// The game over of the pilot's first run without rookie shields: it
+/// sets the bare best (`Mark::BareSet`).
+pub const BARE_SET_LINE: &str = "BARE BEST SET";
+/// A run without rookie shields past the bare best (`Mark::Bare`).
+pub const NEW_BARE_LINE: &str = "NEW BARE BEST!";
+/// The pinned goal's last rule while the bare best trails the NORMAL
+/// best.
+pub const BARE_GOAL: &str = "BEAT YOUR BARE BEST";
 /// A CADET clear losing at most this many ships says NOW TRY NORMAL and
 /// turns the chip to NORMAL. (Round seven, 30 careers of the lapsing
 /// pilot: at 0 a median of 8 CADET runs to graduate, at 1 a median of 3.
@@ -184,6 +201,21 @@ pub use banners::BANNER_STEPS;
 /// The game over screen ignores taps this many steps: half a second (a
 /// held key or finger never restarts, a new press is needed).
 pub const RESTART_STEPS: u64 = 30;
+/// A tap that changes the screen (HANGAR, FLY AGAIN, LAUNCH, BACK, the
+/// pause, END RUN's arming) leaves an echo: a press this many steps
+/// (0.5 s, a double tap's window) after it and within `ECHO_REACH` of
+/// it is the second half of a tap pair, and acts on nothing on the new
+/// screen (round thirteen, D1 A).
+pub const ECHO_STEPS: u64 = 30;
+/// An echo's reach from the first tap, each way in canvas px: 49 CSS px
+/// upright and 37 sideways on a phone, about a finger pad.
+pub const ECHO_REACH: i32 = 32;
+/// An item just taken pulses a gold rim round its icon in the item row
+/// (the CARGO box sideways) for this many steps, on and off this many
+/// steps each: 2 flashes a second, under the limit of 3 (round
+/// thirteen, D2 B: shown on the gear, then told).
+pub const ITEM_PULSE_STEPS: u64 = 60;
+pub const ITEM_PULSE_BEAT: u64 = 15;
 /// A fallen boss goes up in explosions for this many steps.
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
@@ -746,6 +778,30 @@ pub struct Wreck {
     pub lap: u32,
 }
 
+/// Which mark a run's game over judges it against ([`Yardstick`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The mode's best, as ever (`Game::old_best`, beaten: `new_best`).
+    Best,
+    /// The bare best (`Progress::bare`): a run without rookie shields
+    /// while that is under the NORMAL best.
+    Bare,
+    /// The pilot's first run without rookie shields: it sets the bare
+    /// best.
+    BareSet,
+}
+
+/// What a run's game over measures it against ([`Game::yardstick`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Yardstick {
+    pub mark: Mark,
+    /// The number to beat as the run started (the best, or the bare
+    /// best); for `BareSet`, the bare best this run set (its score).
+    pub value: u32,
+    /// The run's score passed `value` (`BareSet`: always).
+    pub beaten: bool,
+}
+
 pub struct Game {
     pub web: bool,
     pub phase: Phase,
@@ -850,6 +906,8 @@ pub struct Game {
     /// The run under way is a new pilot's NORMAL run, with rookie
     /// shields (`launch_shielded` as it started).
     pub rookie_run: bool,
+    /// The bare best (`Progress::bare`) as the run under way started.
+    bare_before: Option<u32>,
     /// The heat picked for the next run, and each heat's best score and
     /// splits, then CADET's (the picked one's mirror `best` and
     /// `best_splits`).
@@ -868,6 +926,14 @@ pub struct Game {
     /// The step END RUN was armed on, while the pause waits for the
     /// second tap.
     end_armed: Option<u64>,
+    /// Where and when the last tap that changed the screen landed: a
+    /// press near it soon after is its echo (`ECHO_STEPS`).
+    echo: Option<((i32, i32), u64)>,
+    /// The item last taken and the step, for its pulse in the item row.
+    item_taken: Option<(Item, u64)>,
+    /// Items taken in a fight, whose plate named them only: what they
+    /// do is told at the next calm, if still held.
+    owed_lines: Vec<Item>,
     /// The page can go full screen (the FULL button and key work).
     pub fullscreen: bool,
     /// A full screen toggle asked for, waiting for `main`.
@@ -949,12 +1015,16 @@ impl Game {
             facts: RunFacts::default(),
             heat_before: 0,
             rookie_run: false,
+            bare_before: None,
             heat: 0,
             cadet: false,
             short_runs: 0,
             chip_tap: None,
             nudge: None,
             end_armed: None,
+            echo: None,
+            item_taken: None,
+            owed_lines: Vec::new(),
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
         }
     }
@@ -1216,6 +1286,7 @@ impl Game {
             self.stop -= 1;
             return Outcome::Continue;
         }
+        self.tell_owed_lines();
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
@@ -1297,7 +1368,7 @@ impl Game {
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
             FieldEvent::ItemTaken => {
                 if let Some(item) = self.field.taken {
-                    self.show(item.info().name.to_string());
+                    self.item_news(item);
                 }
             }
             FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
@@ -1520,6 +1591,58 @@ impl Game {
         self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
     }
 
+    /// The next launch is the pilot's first without rookie shields
+    /// (NORMAL, heat 0, no bare best yet): the title and hangar say so
+    /// until that run starts.
+    pub fn first_bare_launch(&self) -> bool {
+        !self.cadet && self.heat == 0 && !self.launch_shielded() && self.progress.bare.is_none()
+    }
+
+    /// The run under way (or just over) counts for the bare best: no
+    /// rookie shields, NORMAL, heat 0, not DAILY.
+    fn bare_run(&self) -> bool {
+        !self.rookie_run && !self.daily_run && !self.cadet_run() && self.field.heat == 0
+    }
+
+    /// Keep the bare best live in a run that counts for it (the first
+    /// such run sets it as it starts).
+    fn pass_bare(&mut self) {
+        if self.bare_run() {
+            let bare = self.progress.bare.unwrap_or(0).max(self.field.score);
+            self.progress.bare = Some(bare);
+        }
+    }
+
+    /// What the game over judges the run under way (or just over)
+    /// against: the mode's best as ever; for a run that counts for the
+    /// bare best while that was under the NORMAL best as it started, the
+    /// bare best (`Bare`), or `BareSet` if it had none. A new best of
+    /// the mode is always judged as one.
+    pub fn yardstick(&self) -> Yardstick {
+        let best = Yardstick {
+            mark: Mark::Best,
+            value: self.old_best,
+            beaten: self.new_best,
+        };
+        if !self.bare_run() || self.new_best {
+            return best;
+        }
+        let score = self.field.score;
+        match self.bare_before {
+            None => Yardstick {
+                mark: Mark::BareSet,
+                value: score,
+                beaten: true,
+            },
+            Some(bare) if bare < self.old_best => Yardstick {
+                mark: Mark::Bare,
+                value: bare,
+                beaten: score > bare,
+            },
+            Some(_) => best,
+        }
+    }
+
     /// A first-time hint (bit `which`), in the first runs only, after the
     /// banner up now.
     fn hint(&mut self, which: u8, text: &str) {
@@ -1568,6 +1691,7 @@ impl Game {
     /// passes a best of the last runs, NEW BEST with a jingle. True when
     /// that moment came (time to save).
     fn pass_best(&mut self) -> bool {
+        self.pass_bare();
         if self.field.score <= self.best {
             return false;
         }
@@ -1620,9 +1744,8 @@ impl Game {
     /// Read what [`Game::saves`] wrote, through `load` (a storage key to
     /// its text, if any).
     pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
-        self.progress = load(PROGRESS_KEY)
-            .map(|t| Progress::parse(&t))
-            .unwrap_or_default();
+        let saved = load(PROGRESS_KEY).unwrap_or_default();
+        self.progress = Progress::parse(&saved);
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
         // A save from before the hangar (or none): what it has earned is
         // seen, so a veteran's first visit lights nothing up.
@@ -1647,6 +1770,7 @@ impl Game {
             *record = (best, splits);
         }
         (self.best, self.best_splits) = self.records[0].clone();
+        self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
         self.pick_mode(self.progress.cadet, self.progress.pick);
         let today = self.today();
@@ -1765,6 +1889,44 @@ impl Game {
             .flatten()
     }
 
+    /// A fight is on: waves, a warning or a boss.
+    fn fighting(&self) -> bool {
+        matches!(self.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss)
+    }
+
+    /// `item` taken: its icon pulses in the item row and its plate is
+    /// asked (in a fight, its name alone; what it does is owed to the
+    /// calm). A service is used up as taken: its plate keeps both lines.
+    fn item_news(&mut self, item: Item) {
+        self.item_taken = Some((item, self.steps));
+        if self.fighting() && !item.is_service() {
+            self.owed_lines.push(item);
+        }
+        self.show(item.info().name.to_string());
+    }
+
+    /// At the calm after a fight, the items taken in it and still held
+    /// come back on the banner with what they do.
+    fn tell_owed_lines(&mut self) {
+        if self.fighting() {
+            return;
+        }
+        for item in std::mem::take(&mut self.owed_lines) {
+            let held = self.field.items.contains(&item) || self.field.active == Some(item);
+            if held {
+                self.show(item.info().name.to_string());
+            }
+        }
+    }
+
+    /// Whether `item`'s icon shows its pulse's rim now.
+    pub fn item_pulse(&self, item: Item) -> bool {
+        self.item_taken.is_some_and(|(taken, at)| {
+            let age = self.steps.saturating_sub(at);
+            taken == item && age < ITEM_PULSE_STEPS && (age / ITEM_PULSE_BEAT).is_multiple_of(2)
+        })
+    }
+
     /// Ask for `text` on the banner, with its rank and expiry from
     /// [`Game::plan`]: it shows now if it may, else it waits
     /// ([`Banners`]).
@@ -1866,7 +2028,14 @@ impl Game {
             SHIELD_NEWS => (Rank::News, lap, 1),
             _ if item.is_some() => {
                 let held = item.filter(|i| !i.is_service());
-                (Rank::News, held.map_or(Expiry::Never, Expiry::Held), 2)
+                // In a fight a kept item's plate names it alone, read
+                // in a second (round thirteen, D2 B).
+                let lines = if held.is_some() && self.fighting() {
+                    1
+                } else {
+                    2
+                };
+                (Rank::News, held.map_or(Expiry::Never, Expiry::Held), lines)
             }
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS
@@ -1935,6 +2104,56 @@ impl Game {
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        let Event::Press { id, pos } = event else {
+            return self.handle_now(event, layout);
+        };
+        if id == PointerId::MouseRight {
+            return self.handle_now(event, layout);
+        }
+        if self.echoes(pos) {
+            return self.echo_press(id, pos);
+        }
+        let before = self.screen();
+        let outcome = self.handle_now(event, layout);
+        if self.screen() != before {
+            self.echo = Some((pos, self.steps));
+        }
+        outcome
+    }
+
+    /// What a tap can change that a second tap must not act on: the
+    /// phase, a panel open, END RUN armed.
+    fn screen(&self) -> (Phase, bool, bool) {
+        (self.phase, self.hub.open.is_some(), self.end_armed())
+    }
+
+    /// A press at `pos` is the echo of the last tap that changed the
+    /// screen.
+    fn echoes(&self, (x, y): (i32, i32)) -> bool {
+        self.echo.is_some_and(|((ex, ey), at)| {
+            self.steps < at + ECHO_STEPS
+                && (x - ex).abs() <= ECHO_REACH
+                && (y - ey).abs() <= ECHO_REACH
+        })
+    }
+
+    /// An echo presses nothing: no plate, bay, rail or button, no skip
+    /// of a light-up, no sound. In play it still flies the ship.
+    fn echo_press(&mut self, id: PointerId, pos: (i32, i32)) -> Outcome {
+        if self.phase == Phase::Playing {
+            self.drags.retain(|d| d.id != id);
+            self.drags.push(Drag {
+                id,
+                start: pos,
+                pos,
+                ship: self.field.ship.pos(),
+            });
+        }
+        self.outcome()
+    }
+
+    /// Input as it acts, echoes aside.
+    fn handle_now(&mut self, event: Event, layout: &Layout) -> Outcome {
         // END RUN waits for its second tap or Q; any other press or key
         // disarms it.
         let armed = self.end_armed();
@@ -2098,7 +2317,11 @@ impl Game {
         if self.rookie_run {
             self.field.launch_shield();
         }
+        self.bare_before = self.progress.bare;
+        self.pass_bare();
         self.run_medals = 0;
+        self.item_taken = None;
+        self.owed_lines.clear();
         self.facts = RunFacts::default();
         self.heat_before = self.progress.heat;
         self.hints = 0;
@@ -2193,6 +2416,11 @@ impl Game {
             self.jingles.push(JINGLE_OVER);
         }
         self.reach();
+        if self.rookie_days_over() {
+            // The wings: the medal chime, no new sound (round thirteen,
+            // decision 2 C).
+            self.sounds.push("medal");
+        }
         // Lost in the first sector at the normal pace, again: CADET is
         // suggested.
         if !self.cadet_run() && self.field.run_sector() <= 1 {

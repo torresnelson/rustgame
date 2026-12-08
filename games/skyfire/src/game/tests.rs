@@ -37,9 +37,12 @@ fn game() -> Game {
     veteran(Game::new(false, 1, 500))
 }
 
-/// `game` with a pilot past the launch shield.
+/// `game` with a pilot past the launch shield. Its bare best is its
+/// best, as the load rule reads a veteran's save (round thirteen): kept
+/// at the top so a best set later by a test stays one with it.
 fn veteran(mut game: Game) -> Game {
     game.progress.normal = LAUNCH_SHIELD_SECTOR;
+    game.progress.bare = Some(u32::MAX);
     game
 }
 
@@ -758,16 +761,26 @@ fn a_spite_enemy_pulses_a_hot_core_inside_its_sprite() {
         for y in 0..layout.size.1 {
             for x in 0..layout.size.0 {
                 if lit.get(x, y) != plain.get(x, y) {
-                    // Only the core changes, inside the sprite's box.
-                    let core = (cx - 1..cx + 1).contains(&x) && (cy - 1..cy + 1).contains(&y);
-                    assert!(core, "({x}, {y})");
+                    // Only the core and its keyline change, inside the
+                    // sprite's box (round thirteen, F2: 4 x 4 in a 6 x 6
+                    // key).
+                    let half = draw::SPITE_CORE / 2;
+                    let core =
+                        (cx - half..cx + half).contains(&x) && (cy - half..cy + half).contains(&y);
+                    let key = (cx - half - 1..=cx + half).contains(&x)
+                        && (cy - half - 1..=cy + half).contains(&y);
+                    assert!(key, "({x}, {y})");
                     assert!(x >= x0 && y >= y0 && x < x0 + rect.w as i32 && y < y0 + rect.h as i32);
-                    assert_eq!(lit.get(x, y), Some(color));
-                    lit_px += 1;
+                    if core {
+                        assert_eq!(lit.get(x, y), Some(color));
+                        lit_px += 1;
+                    } else {
+                        assert_eq!(lit.get(x, y), Some(sandbox_ui::pixel::palette::BLACK));
+                    }
                 }
             }
         }
-        assert!(lit_px >= 2, "{lit_px}");
+        assert_eq!(lit_px, 16, "a 4 x 4 core");
     }
 }
 
@@ -2165,6 +2178,7 @@ fn screenshots() {
         hub::hangar_shots(&shot);
         cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
+        round13::round13_shots(&shot);
     }
 }
 
@@ -2524,7 +2538,8 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
     assert_eq!(game.step(NOTHING), Outcome::Continue);
     game.field.score = 501;
     assert_eq!(game.step(NOTHING), Outcome::Save);
-    assert_eq!(game.banner(), Some("NEW BEST"));
+    // Its plate waits out the fight (round thirteen, D2 B).
+    assert!(game.waiting().contains(&"NEW BEST"));
     assert_eq!(game.take_jingles(), [JINGLE_BEST]);
     assert_eq!((game.best, game.new_best), (501, true));
     // Once only, but the best follows the score from then on.
@@ -2714,6 +2729,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         lit: Some(7),
         near: 2,
         mark: 41,
+        bare: Some(48_200),
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -3065,7 +3081,11 @@ fn a_medal_is_announced_once() {
     game.field.chain.best = 30;
     assert_eq!(game.step(NOTHING), Outcome::Save, "kept at once");
     assert!(game.take_sounds().contains(&"medal"));
-    // Its banner comes on the next step.
+    // Its banner waits out the fight (round thirteen, D2 B), then
+    // comes at the calm.
+    game.step(NOTHING);
+    assert_eq!(game.waiting(), ["MEDAL: CHAIN 25"]);
+    game.field.leg = Leg::Salvage;
     game.step(NOTHING);
     assert_eq!(game.banner(), Some("MEDAL: CHAIN 25"));
     for _ in 0..3 * BANNER_STEPS {
@@ -3121,6 +3141,7 @@ mod hub;
 mod qa;
 mod round11;
 mod round12;
+mod round13;
 mod round7;
 mod round8;
 mod screens;

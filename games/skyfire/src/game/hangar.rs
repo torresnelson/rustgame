@@ -7,7 +7,7 @@
 
 use super::medals::{self, MEDALS};
 use super::progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, Progress, SHOP_FROM_RUN};
-use skyfire_core::{HEAT_LEVELS, LAUNCH_SHIELD_UNTIL, RUN_STAGES};
+use skyfire_core::{HEAT_LEVELS, ROOKIE_GRADUATE, RUN_STAGES};
 
 /// A bay on the hangar wall, in reading order (two rows of three).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -319,10 +319,11 @@ fn heat_goal(progress: &Progress, heat: u32) -> Goal {
 /// mode's best). The last always applies.
 fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
     let mut list = Vec::new();
-    if mode == Mode::Heat(0) && progress.normal < LAUNCH_SHIELD_UNTIL {
+    if mode == Mode::Heat(0) && progress.normal < ROOKIE_GRADUATE {
+        // A promotion to chase, not a prize (round thirteen, 2 C).
         list.push(goal(
-            format!("REACH SECTOR {LAUNCH_SHIELD_UNTIL}"),
-            you(progress.normal, LAUNCH_SHIELD_UNTIL),
+            format!("WINGS AT SECTOR {ROOKIE_GRADUATE}"),
+            you(progress.normal, ROOKIE_GRADUATE),
         ));
     }
     let next = progress.runs.saturating_add(1);
@@ -364,10 +365,11 @@ fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
     if progress.heat < HEAT_LEVELS {
         list.push(heat_goal(progress, progress.heat + 1));
     }
-    let first = if best > 0 {
-        "BEAT YOUR BEST"
-    } else {
-        "SET A BEST"
+    let trails = mode == Mode::Heat(0) && progress.bare.is_some_and(|bare| bare < best);
+    let first = match best {
+        0 => "SET A BEST",
+        _ if trails => super::BARE_GOAL,
+        _ => "BEAT YOUR BEST",
     };
     list.push(goal(first, format!("AT {}", mode.name())));
     list
@@ -710,7 +712,7 @@ mod tests {
         );
         assert_eq!(
             goal(&rookie, Mode::Heat(0)).unwrap(),
-            "REACH SECTOR 3 / YOU 1 OF 3"
+            "WINGS AT SECTOR 3 / YOU 1 OF 3"
         );
         // Past the rookie shields, the shop opening next run.
         let one = pilot(1, 3, 0);

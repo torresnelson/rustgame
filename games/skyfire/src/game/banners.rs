@@ -349,9 +349,12 @@ impl Banners {
             matches!(m.rank, Rank::News | Rank::Record)
                 && jump_in.is_some_and(|left| left < GROW + read)
         };
+        // A record waits out a fight for the calm (round thirteen, D2 B).
+        let fight = matches!(now.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss);
+        let held_back = |m: &Message| fight && m.rank == Rank::Record;
         let mut best: Option<usize> = None;
         for (i, message) in self.waiting.iter().enumerate() {
-            if (now.tally && !one_line(message)) || too_late(message) {
+            if (now.tally && !one_line(message)) || too_late(message) || held_back(message) {
                 continue;
             }
             if best.is_none_or(|b| message.rank > self.waiting[b].rank) {

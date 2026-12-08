@@ -1038,8 +1038,11 @@ fn next_ship_shielded(field: &mut Field) -> bool {
 }
 
 #[test]
-fn rookie_ships_come_shielded_until_sector_3() {
-    assert_eq!(LAUNCH_SHIELD_UNTIL, 3, "sectors 1 and 2 (decision 1 C)");
+fn rookie_ships_come_shielded_only_in_sector_1() {
+    // Round thirteen, decision 1 B: sector 1 only (round seven's 1 C
+    // shielded sectors 1 and 2); the graduation keeps its sector.
+    assert_eq!(LAUNCH_SHIELD_UNTIL, 2, "sector 1 only (round 13, 1 B)");
+    assert_eq!(ROOKIE_GRADUATE, 3);
     let mut field = Field::new(3);
     assert!(!field.ship.shield, "no launch shield unless asked");
     field.launch_shield();
@@ -1061,8 +1064,9 @@ fn rookie_ships_come_shielded_until_sector_3() {
     // Every new ship in lap 1 before `LAUNCH_SHIELD_UNTIL`, then none.
     for (lap, stage, shielded) in [
         (1, 1, true),
-        (1, 2, true),
+        (1, 2, false),
         (1, LAUNCH_SHIELD_UNTIL, false),
+        (1, ROOKIE_GRADUATE, false),
         (1, RUN_STAGES, false),
         (2, 1, false),
     ] {
@@ -6821,6 +6825,7 @@ fn heat_raises_every_sector_base() {
 mod bots;
 mod qa;
 mod round10;
+mod round13;
 mod round8;
 mod round9;
 
@@ -7564,7 +7569,7 @@ fn probe_metrics() {
 /// round nine). NORMAL (seeds `1000 + 37c + i`): full lap 1 runs, each
 /// a rookie run ([`Field::launch_shield`]) until the pilot graduates,
 /// once a run reaches sector `SKYFIRE_PROBE_GRADUATE` (the game's rule:
-/// sector [`LAUNCH_SHIELD_UNTIL`]; 9 is the first clear). Per run:
+/// sector [`ROOKIE_GRADUATE`]; 9 is the first clear). Per run:
 /// pilots still rookie, runs ending in each sector, clears, runs that
 /// earned a ship and the median score; then all runs' ends. Run by hand:
 /// `cargo test -p skyfire-core --release probe_careers -- --ignored --nocapture`.
@@ -7581,7 +7586,7 @@ fn probe_careers() {
         .unwrap_or(30);
     let graduate: usize = env("SKYFIRE_PROBE_GRADUATE")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(LAUNCH_SHIELD_UNTIL as usize);
+        .unwrap_or(ROOKIE_GRADUATE as usize);
     let lapses = match env("SKYFIRE_PROBE_LAPSE").map(|l| l.parse()) {
         Some(Ok(lapse)) => vec![lapse],
         _ => vec![0.6, 0.4],
