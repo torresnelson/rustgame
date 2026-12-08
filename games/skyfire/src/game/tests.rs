@@ -2178,6 +2178,7 @@ fn screenshots() {
         hub::hangar_shots(&shot);
         cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
+        round13::round13_shots(&shot);
     }
 }
 

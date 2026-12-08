@@ -524,6 +524,7 @@ fn rookie() -> Game {
     let mut game = Game::new(false, 1, 0);
     game.progress.runs = 1;
     game.progress.normal = 1;
+    game.progress.rules = RULES;
     game
 }
 
@@ -706,5 +707,60 @@ fn an_item_into_the_active_slot_pulses_there_too() {
         let after = gold(&game);
         // The rim: 14 + 14 + 12 + 12 px of gold more than the pips.
         assert_eq!(lit, after + 52, "{:?}", layout.size);
+    }
+}
+
+/// Round thirteen's screens for `screenshots`: the pause list with what
+/// each item does, lap 2's cores with the ship close to the vee (silver
+/// near, hot far), an item's pulse, and the graduation: the wings goal,
+/// the game over that earns them, `ROOKIE SHIELD OFF` on the hangar and
+/// the bare best's three game overs.
+pub(super) fn round13_shots(shot: &dyn Fn(&Game, &str)) {
+    let mut paused = playing();
+    for item in Item::ALL.into_iter().take(5) {
+        paused.field.take_item(item);
+    }
+    key(&mut paused, Key::Pause);
+    shot(&paused, "pause-cargo-lines");
+    let mut near = super::over_hull(1);
+    near.field.lap = 2;
+    near.banners.live = None;
+    near.field.bullets.clear();
+    near.flown = true;
+    let left = near
+        .field
+        .enemies
+        .iter()
+        .map(|e| (e.x, e.y))
+        .fold((f32::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+    near.field.ship.x = left.0 + 10.0;
+    near.field.ship.y = left.1 + 40.0;
+    near.field.ship.invulnerable = 0;
+    near.steps = 1_000;
+    shot(&near, "lap2-cores-near");
+    let mut pulse = taken(Leg::Waves, passive());
+    pulse.steps += crate::game::banners::GROW + 2;
+    shot(&pulse, "item-pulse");
+    let mut rookie = rookie();
+    rookie.hub.skipped = true;
+    shot(&rookie, "hangar-wings-goal");
+    key(&mut rookie, Key::Start);
+    end_at(&mut rookie, LAUNCH_SHIELD_SECTOR, 9_000);
+    shot(&rookie, "over-wings-earned");
+    key(&mut rookie, Key::Hangar);
+    rookie.hub.skipped = true;
+    shot(&rookie, "hangar-rookie-off");
+    shot(&bare_over(None, 700), "over-bare-set");
+    shot(&bare_over(Some(1_000), 700), "over-bare-missed");
+    shot(&bare_over(Some(1_000), 1_800), "over-new-bare-best");
+}
+
+#[test]
+fn round13_screens_draw_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        round13_shots(&|game: &Game, _: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+        });
     }
 }
