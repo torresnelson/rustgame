@@ -112,7 +112,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     add("paused", paused);
     let mut over = over_with(8, 1_234_567, 987_654);
     over.field.heat = 3;
-    over.field.lap = 2;
+    over.field.set_zone(3);
     over.field.chain.best = 9_999;
     over.progress.heat = 3;
     over.heat = 3;
@@ -533,8 +533,7 @@ fn the_meter_reads_past_ten() {
     for stage in 1..=skyfire_core::RUN_STAGES {
         let mut game = playing();
         game.banners.live = None;
-        game.field.lap = 7;
-        game.field.start_stage(stage);
+        game.field.start_stage(skyfire_core::RUN_STAGES * 6 + stage);
         let shown = game.field.shown_danger();
         assert_eq!(shown, game.field.difficulty() + 6);
         for layout in [landscape(), portrait()] {
@@ -564,9 +563,9 @@ fn the_meter_reads_past_ten() {
     // The route cards say the same number.
     let mut route = screen("route");
     route.banners.live = None;
-    route.field.lap = 3;
+    route.field.set_zone(5);
     let log = said(&route, &portrait());
-    let node = route.field.route.choices(route.field.stage + 1).unwrap()[0];
+    let node = route.field.choices()[0].1;
     let want = route.field.shown_base_for(route.field.stage + 1, node);
     assert_eq!(want, route.field.base_for(route.field.stage + 1, node) + 2);
     assert!(
@@ -579,8 +578,7 @@ fn the_meter_reads_past_ten() {
 fn the_sky_still_follows_the_table() {
     let mut game = playing();
     game.banners.live = None;
-    game.field.lap = 7;
-    game.field.start_stage(1);
+    game.field.start_stage(skyfire_core::RUN_STAGES * 6 + 1);
     game.step(NOTHING);
     assert!(game.field.shown_danger() > game.field.difficulty());
     assert_eq!(game.sky.to, palette::mood(game.field.difficulty()));

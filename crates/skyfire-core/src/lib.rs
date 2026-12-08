@@ -2908,7 +2908,9 @@ impl Field {
             }
             Leg::Dock(steps) if steps > 1 => self.leg = Leg::Dock(steps - 1),
             Leg::Dock(_) => self.leave_stage(),
-            // The gate waits for the pilot (`pick_boon`, `bank`, `dive`).
+            // The gate waits for the pilot (`pick_boon`, `bank`, `dive`),
+            // or banks the run on the step after its news.
+            Leg::Gate if self.banks_itself() && self.banked.is_none() => self.bank_now(),
             Leg::Gate => {}
         }
         Event::Nothing
@@ -3039,8 +3041,8 @@ impl Field {
         }
     }
 
-    /// The ship reaches the zone's gate: the boons on offer, or the bank
-    /// at once where the run banks itself ([`Field::bank_at`]).
+    /// The ship reaches the zone's gate: the boons on offer. Where the
+    /// run banks itself ([`Field::bank_at`]) the next step banks it.
     fn open_gate(&mut self) {
         let from = self.sounds.len();
         let number = self.zone();
@@ -3054,11 +3056,12 @@ impl Field {
             boon: None,
         });
         self.sound(Sound::Gate, from);
-        if self.bank_at == Some(number) {
-            self.bank_now();
-        } else {
-            self.queued = self.queued.max(Event::GateOpen);
-        }
+        self.queued = self.queued.max(Event::GateOpen);
+    }
+
+    /// The gate is one where the run banks itself: no boon, no choice.
+    fn banks_itself(&self) -> bool {
+        self.gate.as_ref().map(|g| g.number) == self.bank_at && self.bank_at.is_some()
     }
 
     /// Take boon `index` of the gate's: only at a gate, once. Then BANK
@@ -3067,7 +3070,7 @@ impl Field {
         let Some(gate) = self.gate.as_mut().filter(|_| self.leg == Leg::Gate) else {
             return false;
         };
-        if gate.boon.is_some() || self.banked.is_some() {
+        if gate.boon.is_some() || self.banked.is_some() || self.bank_at == Some(gate.number) {
             return false;
         }
         let Some(&boon) = gate.boons.get(index) else {

@@ -1185,7 +1185,9 @@ fn cadet_bosses_have_half_their_hit_points() {
 fn a_cadet_run_banks_itself_at_first_light() {
     let mut field = at_gate(Pace::Cadet, FIRST_LIGHT);
     assert_eq!(field.leg, Leg::Gate);
-    assert!(field.cadet_clear(), "banked on arrival");
+    assert!(!field.pick_boon(0) && !field.dive(), "no choice");
+    assert_eq!(field.step(NOTHING), Event::GateOpen, "the news first");
+    assert!(field.cadet_clear(), "then banked");
     assert_eq!(field.banked, Some(bank_bonus(FIRST_LIGHT, field.lives)));
     assert_eq!(field.step(NOTHING), Event::GameOver);
     assert!(field.lives > 0);

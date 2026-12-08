@@ -42,10 +42,9 @@ mod progress;
 use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
-    ARC_STEPS, FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP,
-    SONG_BOSS, SONG_STAGE, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
-    TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song,
-    stage_step, stage_tempo,
+    ARC_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS, SONG_STAGE,
+    SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_HOLD_STEPS,
+    TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song, stage_step, stage_tempo,
 };
 use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
@@ -1502,16 +1501,13 @@ impl Game {
                 self.show("ESCAPED".to_string());
                 self.split();
             }
-            FieldEvent::GateOpen => {
-                // FIRST LIGHT is kept at once: the best, the splits, a
-                // win (the lap 1 win before round fifteen).
-                let rung = self.field.gate.as_ref().and_then(|g| g.rung);
-                self.show(rung.map_or("GATE".to_string(), |r| r.label()));
+            // Until the gate screen lands, only FIRST LIGHT is told, as
+            // the lap's victory was, and kept at once: the best, the
+            // splits, a win.
+            FieldEvent::GateOpen if self.field.zone() == skyfire_core::FIRST_LIGHT => {
+                self.show("VICTORY".to_string());
                 self.jingles.push(JINGLE_VICTORY);
-                if self.field.zone() == skyfire_core::FIRST_LIGHT
-                    && !self.cadet_run()
-                    && self.seeded.is_none()
-                {
+                if !self.cadet_run() && self.seeded.is_none() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1524,6 +1520,7 @@ impl Game {
                 self.pass_best();
                 self.saving = true;
             }
+            FieldEvent::GateOpen => {}
             FieldEvent::ZoneStart => {
                 // The wave twist rides on the title (`second_line`); the
                 // boss twist and scarce shields wait for their moment.
@@ -1564,16 +1561,27 @@ impl Game {
         self.outcome()
     }
 
-    /// The leg's banner: `ZONE 2 LEG B`.
+    /// The leg's banner, in the words before round fifteen (until the
+    /// zone banners land, `skyfire-ui-round15`): `SECTOR 3` for the
+    /// run's legs 1 to 8, `LAP 2 SECTOR 3` for every eight after.
     pub fn sector_name(&self) -> String {
-        let leg = draw::leg_letter(self.field.zone_leg());
-        format!("ZONE {} LEG {leg}", self.field.zone())
+        match self.field.lap() {
+            1 => format!("SECTOR {}", self.lap_sector()),
+            lap => format!("LAP {lap} SECTOR {}", self.lap_sector()),
+        }
     }
 
-    /// The leg for the SECTOR box: `2-B`.
+    /// The leg for the SECTOR box: `3`, or `2-3` past the first eight.
     pub fn sector_label(&self) -> String {
-        let leg = draw::leg_letter(self.field.zone_leg());
-        format!("{}-{leg}", self.field.zone())
+        match self.field.lap() {
+            1 => self.lap_sector().to_string(),
+            lap => format!("{lap}-{}", self.lap_sector()),
+        }
+    }
+
+    /// The leg counted within its eight (two zones): 1 to `RUN_STAGES`.
+    pub fn lap_sector(&self) -> u32 {
+        (self.field.stage.max(1) - 1) % skyfire_core::RUN_STAGES + 1
     }
 
     /// A boss fell: the sector's split and its tally (counting up), and

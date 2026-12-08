@@ -108,7 +108,6 @@ fn a_corrupt_progress_save_cannot_overflow_the_counts() {
     let mut won = won();
     won.progress.wins = u32::MAX;
     let mut again = won.field.clone();
-    again.lap = 1;
     again.stage = RUN_STAGES;
     again.node = Node::Boss;
     again.leg = Leg::Clear(1);
@@ -256,12 +255,11 @@ fn big_hud_values_stay_inside_their_boxes() {
             g.field.chain.gauge = 45;
         }),
         ("SECTOR", |g| {
-            g.field.lap = 12;
-            g.field.stage = 8;
+            g.field.stage = skyfire_core::RUN_STAGES * 11 + 8;
         }),
         ("SCORE", |g| g.field.score = 123_456_789),
         ("DANGER", |g| {
-            g.field.lap = 4;
+            g.field.set_zone(7);
             g.danger_flash = DANGER_FLASH;
         }),
     ];
@@ -475,21 +473,19 @@ fn qa_screenshots() {
         let mut late = chained();
         late.field.chain.links = 1_057;
         late.field.chain.best = 1_057;
-        late.field.lap = 12;
-        late.field.stage = 8;
+        late.field.stage = skyfire_core::RUN_STAGES * 11 + 8;
         late.field.score = 19_090_550;
         late.danger_flash = DANGER_FLASH - 10;
         shot(&late, "late-lap");
         let mut tally = cleared();
-        tally.field.lap = 12;
+        tally.field.set_zone(23);
         for _ in 0..TALLY_STEPS + 10 {
             tally.step(NOTHING);
         }
         shot(&tally, "late-tally");
         let mut over = playing();
         over.field.heat = 3;
-        over.field.lap = 12;
-        over.field.stage = 8;
+        over.field.stage = skyfire_core::RUN_STAGES * 11 + 8;
         over.field.chain.best = 1_057;
         over.run_medals = 1 << 2;
         over.field.lives = 1;
@@ -616,7 +612,7 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
                 // Lap 1: the sky's moods. Later: the sector arc, the
                 // lap's floor, one up after 15 s of the sector's
                 // combat unless a lost ship's ease lasts.
-                let step = match field.lap {
+                let step = match field.lap() {
                     0 | 1 => match d {
                         0..=2 => 0,
                         3..=5 => 1,
@@ -632,11 +628,7 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
             }
             Leg::Boss => {
                 let boss = field.boss.expect("a boss in its fight");
-                let fuse = field.lap >= skyfire_core::FUSE_LAP
-                    && field
-                        .boss_steps_left()
-                        .is_some_and(|l| l <= FUSE_ALARM_STEPS);
-                let last = boss.raging() || fuse || field.overloaded();
+                let last = boss.raging() || field.overloaded();
                 let tempo = match (last, d >= 9) {
                     (true, _) => 5,
                     (false, true) => 4,
@@ -939,7 +931,6 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
                 follow.lower_for = 0;
             }
         }
-        let leg = game.field.leg;
         let ease_before = game.field.ease;
         let (phase, was_best) = (game.phase, game.new_best);
         let held = match pilot {
@@ -975,7 +966,7 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
         assert!(cue.tempo >= want.tempo, "{}", at("under the step wanted"));
         let id = Some((cue.song, game.field.run_sector()));
         let waves = cue.song == Some(SONG_STAGE);
-        let lap = &mut heard.by_lap[(game.field.lap.max(1) as usize).min(HEARD_LAPS) - 1];
+        let lap = &mut heard.by_lap[(game.field.lap().max(1) as usize).min(HEARD_LAPS) - 1];
         let new_loop = id != follow.id;
         if new_loop {
             // A new loop starts on its own step.
@@ -1036,7 +1027,7 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
                 lap.tempos[usize::from(cue.tempo)] += 1;
                 lap.losses += u32::from(game.field.ease > ease_before);
             }
-            if game.field.lap == 1 && game.field.stage <= 6 {
+            if game.field.lap() == 1 && game.field.stage <= 6 {
                 heard.lap_one_steps |= 1 << cue.tempo;
                 if heard.lap_one_steps == 0b1111 && heard.lap_one_full_at.is_none() {
                     heard.lap_one_full_at = Some(step);
@@ -1052,8 +1043,10 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
             let ok = match jingle {
                 JINGLE_OVER => phase == Phase::Playing && game.phase == Phase::Over,
                 JINGLE_CLEAR => game.field.cleared() && !game.field.is_final(),
+                // FIRST LIGHT's gate (the game dives on at once until
+                // the gate screen lands).
                 JINGLE_VICTORY => {
-                    matches!(game.field.leg, Leg::Victory(_)) && !matches!(leg, Leg::Victory(_))
+                    game.field.zone() == skyfire_core::FIRST_LIGHT && game.field.gate.is_some()
                 }
                 JINGLE_BEST => game.new_best && !was_best,
                 _ => false,
@@ -1120,17 +1113,17 @@ fn music_session_with(seed: u64, steps: u32, pilot: Pilot, pace: Option<f64>) ->
         }
         // Tap to fly again once the game over takes taps.
         if game.phase == Phase::Over && game.steps >= game.over_step + RESTART_STEPS + 200 {
-            heard.run_laps.push(game.field.lap);
+            heard.run_laps.push(game.field.lap());
             heard.rendering_restarts += u32::from(music.pending() > 0);
             press(&mut game, &layout, FINGER, center(layout.field_rect()));
             assert_eq!(game.phase, Phase::Playing, "{}", at("no restart"));
             asked = None;
             heard.runs += 1;
         }
-        heard.laps = heard.laps.max(game.field.lap);
+        heard.laps = heard.laps.max(game.field.lap());
         heard.steps = step + 1;
     }
-    heard.run_laps.push(game.field.lap);
+    heard.run_laps.push(game.field.lap());
     heard
 }
 
@@ -1180,7 +1173,9 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // seed 3.)
     let heard = music_session(3, 20_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
-    assert_eq!(heard.lap_one_steps, 0b1111, "{heard:?}");
+    // (Round fifteen: zones 1 and 2 climb to base 4, so lap 1 asks for
+    // steps 0 to 2; step 3 comes in zone 3.)
+    assert_eq!(heard.lap_one_steps, 0b0111, "{heard:?}");
     // Round eight's harsher rules: a bot with its ships topped up loses
     // far more of them in lap 1 (seed 2: 13 in 4 minutes of waves), and
     // each lost ship's ease is a fall and a rise back, by design. So the
@@ -1199,9 +1194,10 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
             let all = heard.by_lap[0].changes_per_minute();
             assert!(all <= 4.0, "seed {seed}: {all:.2} a minute {heard:?}");
         }
-        // Steps 0 to 2 come in every lap 1 that gets past its sector 5.
+        // Steps 0 and 1 come in every lap 1 (zones 1 and 2) that gets
+        // past its sector 5 (round fifteen's slower climb).
         if heard.furthest > 5 {
-            assert_eq!(heard.lap_one_steps & 0b0111, 0b0111, "seed {seed}");
+            assert_eq!(heard.lap_one_steps & 0b0011, 0b0011, "seed {seed}");
         }
     }
 }
@@ -1401,8 +1397,7 @@ fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
             for lap in [1, 2] {
                 let mut game = playing();
                 game.banners.live = None;
-                game.field.lap = lap;
-                game.field.stage = 3;
+                game.field.stage = skyfire_core::RUN_STAGES * (lap - 1) + 3;
                 game.field.start_boss();
                 let boss = game.field.boss.as_mut().unwrap();
                 boss.kind = kind;
@@ -1545,8 +1540,7 @@ fn the_boss_bar_never_draws_past_the_field() {
         let draw = |hp: Option<u32>| {
             let mut game = playing();
             game.banners.live = None;
-            game.field.lap = 2;
-            game.field.stage = 6;
+            game.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
             game.field.script.clear();
             game.field.start_boss();
             let boss = game.field.boss.as_mut().unwrap();
@@ -1638,13 +1632,13 @@ fn clocked_session(seed: u64, steps: u32, lap: u32, pace: Option<f64>) -> Clocke
     let mut waited = 0.0;
     key(&mut game, Key::Start);
     if lap > 1 {
-        game.field.lap = lap;
-        game.field.start_stage(1);
+        game.field
+            .start_stage(skyfire_core::RUN_STAGES * (lap - 1) + 1);
     }
     for step in 0..steps {
         let at = |what: &str| format!("seed {seed} step {step}: {what}");
         clocked.steps = step + 1;
-        clocked.laps = clocked.laps.max(game.field.lap);
+        clocked.laps = clocked.laps.max(game.field.lap());
         if game.phase == Phase::Playing && rng.u32(..1_500) == 0 {
             key(&mut game, Key::Pause);
             paused_for = rng.u32(..300);
@@ -1834,7 +1828,7 @@ fn leg_name(leg: Leg) -> &'static str {
         Leg::Route(_) => "Route",
         Leg::Clear(_) => "Clear",
         Leg::Dock(_) => "Dock",
-        Leg::Victory(_) => "Victory",
+        Leg::Gate => "Victory",
     }
 }
 
@@ -2158,13 +2152,13 @@ fn qa_lap_twists() {
             let mut game = veteran(Game::new(false, seed, 20_000));
             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             key(&mut game, Key::Start);
-            game.field.lap = lap;
-            game.field.start_stage(1);
+            game.field
+                .start_stage(skyfire_core::RUN_STAGES * (lap - 1) + 1);
             let start = game.steps;
             let mut seen: [Option<u64>; 5] = [None; 5];
             let mut way = (0, 0);
             for step in 0..24_000u32 {
-                if game.phase != Phase::Playing || game.field.lap != lap {
+                if game.phase != Phase::Playing || game.field.lap() != lap {
                     break;
                 }
                 game.field.ship.invulnerable = game.field.ship.invulnerable.max(2);

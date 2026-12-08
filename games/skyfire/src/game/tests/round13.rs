@@ -433,7 +433,7 @@ fn core_frame(lap: u32, spite: bool, kind: Kind, away: f32, steps: u64) -> (Canv
     game.banners.live = None;
     game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
     game.field.step(NOTHING);
-    game.field.lap = lap;
+    game.field.set_zone(2 * lap - 1);
     let enemy = &mut game.field.enemies[0];
     enemy.spite = spite;
     enemy.kind = kind;
@@ -504,7 +504,7 @@ fn the_core_goes_cold_inside_the_point_blank_zone() {
         let spite = lap == 1;
         // Dark from `DEFUSE_MARGIN` inside the revenge distance, as
         // `Field::fires_back_now` rules.
-        let zone = skyfire_core::revenge_distance(lap) - skyfire_core::DEFUSE_MARGIN;
+        let zone = skyfire_core::revenge_distance(2 * lap - 1) - skyfire_core::DEFUSE_MARGIN;
         // Outside: hot. Inside: silver on both beats, still keyed.
         let (canvas, at) = core_frame(lap, spite, Kind::Dart, zone + 4.0, 8);
         let (core, keyed) = core_colours(&canvas, at);
@@ -723,7 +723,7 @@ pub(super) fn round13_shots(shot: &dyn Fn(&Game, &str)) {
     key(&mut paused, Key::Pause);
     shot(&paused, "pause-cargo-lines");
     let mut near = super::over_hull(1);
-    near.field.lap = 2;
+    near.field.set_zone(3);
     near.banners.live = None;
     near.field.bullets.clear();
     near.flown = true;

@@ -644,7 +644,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
-        Node::Boss => "ZONE BOSS",
+        Node::Boss => "BOSS",
     }
 }
 
@@ -2444,7 +2444,10 @@ impl Game {
         let mut lines = Vec::new();
         if page == 0 {
             lines.extend(self.measure_lines());
-            let reached = format!("ZONE {} LEG {}", field.zone(), leg_letter(field.zone_leg()));
+            let reached = match field.lap() {
+                1 => format!("SECTOR {} OF {RUN_STAGES}", self.lap_sector()),
+                lap => format!("LAP {lap} SECTOR {}", self.lap_sector()),
+            };
             lines.push((reached, WHITE));
             lines.push((self.summary_tip(), master::SKY));
             return lines;
@@ -2677,7 +2680,7 @@ impl Game {
         }
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
-            if self.field.stage == 1
+            if self.field.zone_leg() == 1
                 && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
             {
                 return Some(twist);

@@ -218,7 +218,7 @@ fn core_shown(lap: u32, spite: bool, kind: Kind) -> bool {
     game.banners.live = None;
     game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
     game.field.step(NOTHING);
-    game.field.lap = lap;
+    game.field.set_zone(2 * lap - 1);
     let enemy = &mut game.field.enemies[0];
     enemy.spite = spite;
     enemy.kind = kind;

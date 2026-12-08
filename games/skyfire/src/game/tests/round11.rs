@@ -270,16 +270,16 @@ fn a_shut_bay_tap_rattles_and_leaves_launch_alone() {
 /// A run that has just won lap `lap - 1` and started lap `lap`.
 fn lap_start(lap: u32) -> Game {
     let mut game = playing();
-    game.field.lap = lap - 1;
-    game.field.stage = RUN_STAGES;
+    game.field.stage = skyfire_core::RUN_STAGES * (lap - 2) + RUN_STAGES;
     game.field.node = Node::Boss;
-    game.field.leg = Leg::Clear(1);
+    game.field.leg = Leg::Dock(1);
+    game.step(NOTHING);
     game.step(NOTHING);
     for _ in 0..VICTORY_STEPS {
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);
     }
-    assert_eq!((game.field.lap, game.field.stage), (lap, 1));
+    assert_eq!((game.field.lap(), game.lap_sector()), (lap, 1));
     game
 }
 
@@ -341,8 +341,9 @@ fn the_boss_twist_rides_on_the_first_warning() {
     let twists = [
         (2, Some("BOSSES MK II")),
         (3, None),
-        (4, Some("SHORT FUSE")),
-        (5, Some("SHORT FUSE")),
+        // Round fifteen drops the short fuse.
+        (4, None),
+        (5, None),
     ];
     for (lap, twist) in twists {
         let mut game = lap_start(lap);
@@ -390,7 +391,8 @@ fn the_warning_twist_is_drawn_steady_under_the_blinking_word() {
 
 #[test]
 fn shields_scarce_shows_at_the_first_free_shield() {
-    let mut game = lap_start(3);
+    // Zone 7 (`SHIELD_ZONE`): lap 4 in the old count.
+    let mut game = lap_start(4);
     for _ in 0..200 {
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);

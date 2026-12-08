@@ -310,8 +310,7 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
                 asked.insert(stage_tempo(danger, lap));
             }
             let mut field = skyfire_core::Field::new(1);
-            field.lap = lap;
-            field.start_stage(stage);
+            field.start_stage(skyfire_core::RUN_STAGES * (lap - 1) + stage);
             for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {
                 for ease in [0, 1, 360] {
                     field.sector_combat = combat;
