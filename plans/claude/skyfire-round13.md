@@ -1,6 +1,8 @@
 # Skyfire round thirteen: a smaller rookie peak, and a core that answers "from here?"
 
-**Status (2026-12-07):** plan, not built. Every number comes from
+**Status (2026-12-07):** parts A, G and D built on
+`skyfire-round13-core` (section 10, "As built"); U, T and C to come.
+Every number in sections 1 to 9 comes from
 throwaway probes on a scratch copy of the core at 0bc3326 (master
 dff8574 plus the round twelve critique; section 8).
 
@@ -537,3 +539,104 @@ Lap 1 spite kills too close: greedy 3 124 of 31 270 (10.0 %), safe
 - **A bare-ship sector ladder** in place of the bare best (`deeper`
   rows in 2.3: 161, 117, 87 against 68, 42, 26 now): the bare best
   reuses the game over's existing lines, so it is the smaller change.
+
+## 10. As built (A, G, D)
+
+Branch `skyfire-round13-core`, on the plan's e1a3785.
+
+**A, core.**
+
+- `LAUNCH_SHIELD_UNTIL` 3 -> 2; new `ROOKIE_GRADUATE` 3, the default
+  of `probe_careers`' `SKYFIRE_PROBE_GRADUATE`.
+- `Field::fires_back_now(&self, enemy: &Enemy) -> bool` and
+  `DEFUSE_MARGIN`. **The margin is 12 px, not the first guess 8.** The
+  builder's check of the fastest closing in one step: the ship drags at
+  most `items::DRAG_MAX` 6 px on each axis, 8.5 px on a diagonal (8 had
+  counted a straight drag at `DRAG_SPEED` 5); the fastest flier at the
+  top danger is a sweeper, 1.8 x 1.45 across while dipping 1.9 px, 3.2
+  px a step (a dart 2.9, a hunter 2.1). 8.5 + 3.2 = 11.7. The dark zone
+  is 52 px round the ship on lap 2 (not 56), 66 px from lap 5.
+- While the ship is away the core reads its distance from `SHIP_START`,
+  where the next ship comes in: a respawn moves the ship further than
+  any margin, so measuring from the wreck would break the promise.
+- `Field::revenge` and `fires_back_now` share one kind, lap and spite
+  rule (`Field::avenging`). Under `cfg(test)` the field logs each
+  kill's check (enemy id, fired), so the sweep is exact.
+- Tests: `rookie_ships_come_shielded_only_in_sector_1` (rewritten
+  from `..._until_sector_3`); `tests/round13.rs`:
+  `the_defuse_margin_covers_a_step_of_closing`,
+  `the_core_goes_dark_inside_the_revenge_distance`,
+  `a_dark_core_is_never_shot_into_revenge`, and
+  `a_dark_core_never_fires_back`. The sweep runs laps 2 and 5 at the
+  top danger, seeds 1 to 4, with a ship dragging at `DRAG_MAX` at the
+  nearest flier for 12 steps, then away from it for 12. That flight
+  closes and opens gaps faster than the greedy bot. 64 kills of dark
+  fliers fire nothing. The sweep fails at a margin of 0 and passes at
+  4, 8 and 12. Round nine's grace test now pins
+  `GEAR_EARLY_UNTIL == ROOKIE_GRADUATE` and
+  `LAUNCH_SHIELD_UNTIL < GEAR_EARLY_UNTIL`.
+
+**G, game rule.**
+
+- `LAUNCH_SHIELD_SECTOR` = `skyfire_core::ROOKIE_GRADUATE`.
+- `Progress::bare: Option<u32>`, saved as `bare=<n>`. A graduate
+  before its first bare run saves `bare=-`, read as `None`.
+  `Progress::settle_bare(saved, best)` is the load rule: a save with
+  no `bare` field at all, with `normal` at least 3, reads its NORMAL
+  best. Without the `bare=-` marker, a graduate who quit before the
+  next launch would reload as a veteran and lose `BARE BEST SET`.
+- `Game::first_bare_launch(&self) -> bool`: NORMAL picked, heat 0,
+  past the rookie runs, no bare best yet. It holds until that run
+  starts; the run's first step already sets the bare best (0).
+- `Game::yardstick(&self) -> Yardstick` with `Yardstick { mark: Mark,
+  value: u32, beaten: bool }` and `Mark::{Best, Bare, BareSet}`. A run
+  counts as bare when it is not a rookie run, not CADET, not DAILY and
+  at heat 0. `Best` is `old_best` and `new_best`, as the game over has
+  them today. `Bare` applies when the bare best, as the run started, was
+  under `old_best`: `value` is that bare best, and `beaten` means the
+  score passed it. `BareSet` is a first bare run: `value` is its score
+  and `beaten` is true. A new NORMAL best is always `Best`. The bare
+  best is kept live in `pass_best`.
+- Tests in `tests/cadet.rs`: `rookie_shields_still_end_at_sector_3`,
+  `a_bare_run_is_judged_against_the_bare_best`,
+  `a_daily_run_leaves_the_bare_best_alone`,
+  `a_veterans_save_reads_its_best_as_bare`,
+  `the_first_bare_launch_is_flagged_until_it_starts` (the rule; the
+  plan's `..._says_rookie_shield_off` is a drawing test, U's).
+  Outside G's files, two test edits for the new field: the progress
+  round trip in `game/tests.rs` and the old-save test in
+  `game/tests/hub.rs` (`bare` is now filled in, like `seen` and `lit`).
+
+**Probes, on the real code at `SKYFIRE_PROBE_SEEDS=200`.** Equal to
+section 2.2's "sector 1 only; at sector 3" row:
+
+| Row | Plan (2.2) | As built |
+|---|---|---|
+| Learning, medians runs 1-4 | 34.7, 28.1, 26.2, 23.0 k | 34 700, 28 150, 26 250, 23 000 |
+| Learning, runs 2-4 % of run 1 | 81, 76, 66 | 81, 76, 66 |
+| Learning, still rookie at runs 2; 4; 8 | 116; 35; 1 | 116; 35; 1 |
+| Learning, rookie runs; clears; s1+s2 ends; run 1 s1 ends | 450; 93; 1 045; 12 | 450; 93; 1 045; 12 |
+| Fixed 0.6, medians runs 1-4; clears | 34.7, 26.4, 21.4, 17.4; 14 | 34 700, 26 350, 21 400, 17 400; 14 |
+| Practised 0.2, clears; rookie runs | 505; 238 | 505; 238 |
+| Rookie 0.6 every run, s4 ends / reach; clears | 43 / 71 (61 %); 4 | 43 / 71 (61 %); 4 |
+| P1, greedy / safe / aiming wins | 62 / 54 / 57 | 62 / 54 / 57 |
+
+N1 is met for runs 2 and 3 but not for run 4 (66 %), as the plan said.
+N1b is mixed: run 2 is 1 750 lower than today, and runs 3 and 4 are 600
+and 1 600 higher. N5 (the good news with a bare best) comes from the
+scratch probe's `news` lines, which the real `probe_careers` does not
+print, so it was not re-run.
+
+**Open for U** (the ui-expert):
+
+- `game/hangar.rs` still reads `LAUNCH_SHIELD_UNTIL` for the pinned
+  newcomer goal. With its new value 2, the goal reads `REACH SECTOR 2`.
+  `hangar::tests::the_pinned_goal_takes_the_first_rule_that_applies`
+  fails on this branch until that file reads `ROOKIE_GRADUATE` (or
+  `LAUNCH_SHIELD_SECTOR`). The file is U's, so it was not edited here.
+- `draw.rs`'s `fires_back(lap, enemy)` is to be replaced by
+  `Field::fires_back_now`.
+- Test games built with `veteran()` (`progress.normal = 3`, no load)
+  have `bare` unset, so `first_bare_launch()` is true for them and
+  their first NORMAL run reads `BareSet`. Drawing tests that expect a
+  veteran's screens should set `progress.bare = Some(game.best)`.

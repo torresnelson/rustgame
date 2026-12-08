@@ -247,9 +247,10 @@ https://torresnelson.github.io/rustgame/
   third attack, told on the lap's first WARNING) among new mixed
   squadrons, and REVENGE FIRE (told on the lap's first title; shot-down
   fliers fire back unless you
-  kill them up close; lap 1 teaches it from sector 4 with a few spite
-  fliers, a hot core blinking in each, and from lap 2 every flier that
-  fires back shows the same core); lap 3 adds an ELITE TIDE (on
+  kill them up close; a lit core in a flier means a kill from where you
+  are fires back, and the core goes out as you close in, where a kill
+  is free: lap 1 teaches it from sector 4 with a few spite fliers, and
+  from lap 2 every flier carries one); lap 3 adds an ELITE TIDE (on
   its first title), lap 4 a SHORT FUSE on the boss clock (on its first
   WARNING), and from lap 3 each lap brings bigger
   waves, more elites and faster revenge fire, and SHIELDS SCARCE (told
@@ -270,11 +271,14 @@ https://torresnelson.github.io/rustgame/
   free of danger. CADET has its own best and earns no medals or heats.
   Round eight's guns score lower, so its bests are kept apart from the
   older ones (the hangar says NEW RULES once). Until one of
-  your NORMAL runs reaches sector 3, the hangar says ROOKIE SHIELD ON
-  and every ship you fly in sectors 1 and 2 comes shielded; the
-  chain's gauge never waits at NORMAL (the game says so once a rookie
-  run), and the run that first reaches sector 3 ends with ROOKIE DAYS
-  OVER. A broken shield shatters with a jolt, and SHIELD GONE shows
+  your NORMAL runs reaches sector 3, you fly rookie runs: the hangar
+  says ROOKIE SHIELD ON, and your first ship and every ship lost in
+  sector 1 come shielded; the chain's gauge never waits at NORMAL (the
+  game says so once a rookie run). The run that first reaches sector 3
+  ends with your promotion, and the next launch is the first without
+  the rookie shield; from then on a NORMAL run is judged against your
+  bare best (your best run without rookie shields) until that catches
+  up with your NORMAL best. A broken shield shatters with a jolt, and SHIELD GONE shows
   at the field's foot, under the play, while the ship blinks. Banners
   (a sector, a warning, an item, a medal, a hint) lie on a framed plate
   under the play, so bullets, enemies and your ship cross them. The
