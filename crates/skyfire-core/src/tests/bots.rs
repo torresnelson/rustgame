@@ -393,17 +393,19 @@ pub fn boon_pick(field: &Field) -> usize {
         .unwrap_or(0)
 }
 
-/// At a gate: a boon, then BANK or DIVE by `policy`.
+/// At a gate: a boon, then BANK or DIVE by `policy` (decided on the
+/// ships held as the gate opened, before a +1 SHIP boon).
 pub fn at_gate(field: &mut Field, policy: GatePolicy) {
-    if field.gate.as_ref().is_some_and(|g| !g.open()) {
-        field.pick_boon(boon_pick(field));
-    }
     let Some(gate) = field.gate.clone() else {
         return;
     };
+    let lives = field.lives;
+    if !gate.open() {
+        field.pick_boon(boon_pick(field));
+    }
     let bank = match policy {
         GatePolicy::Dive => false,
-        GatePolicy::BankAtRung(ships) => gate.rung.is_some() && field.lives <= ships,
+        GatePolicy::BankAtRung(ships) => gate.rung.is_some() && lives <= ships,
         GatePolicy::BankFirst => gate.rung == Some(Rung::FirstLight),
     };
     if bank {

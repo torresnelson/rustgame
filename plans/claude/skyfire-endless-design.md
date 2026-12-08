@@ -542,6 +542,10 @@ Everything is in `skyfire_core` (`route.rs`, `zone.rs`, `lib.rs`).
   `ZONE_LEGS` 4 is D), free `zone_of(stage)`, `leg_of(stage)`.
 - `Field::lap()`: two zones, the legs to a rung (zones 1 and 2 are 1).
   Only for the old lap-keyed records, medals and music.
+  `Field::set_zone(zone)` (tests and tools), `zone_stage(zone, leg)`
+  (the run leg of a zone's leg).
+- `late_level(zone)` (shown danger's late levels): one each two zones
+  from zone 3 (3, 5, ..., 13), where a late rule joins or steps up.
 - `RUN_STAGES` is 8: the legs to FIRST LIGHT (the old lap 1), so the
   hangar's 8-sector chart and the splits keep their meaning.
 - `Field::is_final()` is true on leg D (the zone boss leg);
@@ -598,7 +602,7 @@ Everything is in `skyfire_core` (`route.rs`, `zone.rs`, `lib.rs`).
 - `Field::bank() -> bool` and `Field::dive() -> bool`: only at a gate
   with its boon taken. BANK adds the bonus to the score and the next
   step reports `Event::GameOver` (ships left); `Field::banked:
-  Option<u32>` is the bonus banked. DIVE jumps (`Leg::Clear`) to the
+  Option<u32>` is the bonus banked (it buys no extra ship). DIVE jumps (`Leg::Clear`) to the
   next zone's leg A (`Event::ZoneStart`).
 - `Field::bank_bonus()` (now), free `bank_bonus(gate, ships)`:
   `BANK_POINTS` 5 000 x gate x (ships + 1), x`RUNG_BANK_MUL` 2 at a rung.
@@ -609,11 +613,189 @@ Everything is in `skyfire_core` (`route.rs`, `zone.rs`, `lib.rs`).
   and on; `Rung::at(gate)`, `Rung::next_from(gate) -> (gate, Rung)`,
   `.gate()`, `.name()` (`FIRST LIGHT`, `OUTER DARK`, `THE SEAM`,
   `STORM`), `.label()` (`STORM 2`). `FIRST_LIGHT` is 2.
-- `Field::bank_at: Option<u32>`: the gate where the run banks itself
-  on arrival, with no boon. CADET sets it to FIRST LIGHT in
-  `set_pace`; the game sets it for DAILY. `Field::cadet_clear()` is a
-  CADET run that banked.
+- `Field::bank_at: Option<u32>`: the gate where the run banks itself,
+  with no boon and no choice (`pick_boon`, `bank`, `dive` refuse
+  there): the step after arrival reports `Event::GateOpen`, the next
+  banks, the one after reports `Event::GameOver`. CADET sets it to
+  FIRST LIGHT in `set_pace`; the game sets it for DAILY.
+  `Field::cadet_clear()` is a CADET run that banked.
 - `Field::restock`: the next shop has `RESTOCK_SHELVES` 4 item shelves
   (`RESTOCK_XS`, the service last).
 - Until the gate screen lands, `games/skyfire` takes the first boon and
-  dives at once (one `if` before `Field::step` in `Game::update`).
+  dives at once (one `if` before `Field::step` in `Game::update`), tells
+  only FIRST LIGHT (as the old VICTORY: banner, jingle, win, heat) and
+  keeps the old sector words (`SECTOR 3`, `LAP 2 SECTOR 3`: a lap is
+  two zones, `Game::lap_sector()`), so its records and banners are
+  unchanged. The route cards show the first two of `Field::choices()`.
+  The short fuse's music alarm is gone with the fuse.
+
+## Round 15 as built (phases 0 and 1, core)
+
+All probes at `SKYFIRE_PROBE_SEEDS=200` with round 14's bots: Lapsing
+(greedy at lapse 0.6), Safe, Greedy, Aiming; the left card unless
+the row says value (`SKYFIRE_PROBE_ROUTE=value`). New probes in
+`crates/skyfire-core/src/tests/round15.rs`: `probe_zones` (zone length,
+time to FIRST LIGHT, death depth, survival by zone, bank results) and
+`probe_bosses` (time to kill, hit points, escapes, effective damage per
+second, power, by lap and by zone). Run them with
+`cargo test -p skyfire-core --release probe_zones -- --ignored --nocapture`.
+
+### Phase 0: today's run (round 14 code, measured)
+
+Zones of today's run are four sectors (half a lap).
+
+| Row | Lapsing | Safe | Greedy | Aiming |
+|---|---|---|---|---|
+| Zone-sized stretch, median min (zones 1 / 2 / 3), left | 3.64 / 2.16 / - | 4.05 / 3.24 / 4.10 | 3.64 / 2.42 / 3.11 | 3.64 / 2.85 / 3.14 |
+| The same, value route | - | 3.62 / 3.05 / 3.54 | 3.09 / 2.25 / 2.97 | 3.15 / 2.21 / 2.98 |
+| Lap length median min, left (value) | 5.02 (-) | 6.80 (6.02) | 5.61 (5.03) | 5.68 (4.99) |
+| Lap 1 wins of 200, left (value) | 1 | 59 (79) | 58 (72) | 56 (73) |
+| Time to the lap 1 win, median min, left (value) | 5.02 | 7.18 (6.69) | 5.93 (5.66) | 6.02 (5.81) |
+| Death depth, zone median (p10, p90), left | 1 (1, 1) | 2 (1, 4) | 1 (1, 15) | 1 (1, 12) |
+| Runs past zone 10, left (value) | 0 | 4 (11) | 30 (34) | 22 (37) |
+
+Death depth is bimodal for the greedy and aiming bots: 120 and 116
+of 200 end in the first four sectors (the gear spike of round eight),
+while 30 and 22 fly past zone 10 (the hour cap ends some).
+
+Bosses, left route (value route within a second):
+
+| Row | Safe | Greedy | Aiming |
+|---|---|---|---|
+| Lap 1: time to kill median (p90) s | 16.5 (36.7) | 10.2 (16.9) | 10.2 (16.3) |
+| Lap 1: hit points median, damage a second median | 154, 8.8 | 120, 15.9 | 120, 15.8 |
+| Lap 2 | 13.7 s; 330; 24.8 | 8.4 s; 345; 42.9 | 8.4 s; 360; 42.9 |
+| Lap 3 | 8.4 s; 360; 43.6 | 6.9 s; 360; 54.8 | 6.8 s; 360; 56.5 |
+| Lap 4 | 7.8 s; 288; 44.6 | 5.2 s; 288; 60.8 | 5.3 s; 288; 59.7 |
+| Escapes of bosses that ended | 1 to 5 % | 0 % | 0 % |
+| Power (gun level + items) at the boss, laps 1 to 4 | 2, 8, 15, 19 | 3, 12, 18, 21 | 3, 12, 18, 21 |
+
+The design's first guess for a lap 1 boss (about 5 hits a second,
+25 to 35 s to kill) is wrong by three: the greedy bot does 13 to 16
+hits a second in lap 1 and 60 by lap 4, so a boss falls in 10 s, then
+in 5 s. Effective damage grows x4 over four laps while boss hit points
+grow x3 and stop. This is the gap the phase 3 damage cap exists for.
+
+### Phase 1: zones, the lane map and gates (measured)
+
+What was built (the API above): zones of four legs; danger by zone
+(0, 1, 1, 2 then two more a zone, the plateau at 10 from zone 6);
+zone bosses at `zone_boss_hp` (150 hits + 60 a zone to 450) that never
+escape and leave pods; leg D's waves cut to `BOSS_LEG_STEPS` (1200);
+the lane map (2 or 3 lanes at legs B and C, links that never cross,
+stops by priority, a shop in every pair of zones, retries with the
+least wanted stops giving way, then a two-lane fallback); gates with
+three boons, BANK (bonus `5 000 x gate x (ships + 1)`, x2 at a rung)
+and DIVE (+0.25 depth multiplier a zone on every point); rungs named
+(FIRST LIGHT at gate 2, OUTER DARK, THE SEAM, STORM n); late rules
+keyed to zones (revenge and MK II 3, tide 5, scarce shields and bigger
+waves 7, each stepping every two zones; the short fuse dropped);
+pools reset each zone; DAILY and CADET bank themselves at FIRST LIGHT.
+Seeds, SEEDED runs, rookie shields (run leg 1), docks, wipes and
+SALVAGE are unchanged. Records keep rules round 9: the run's legs
+count as its sectors (FIRST LIGHT is the old lap 1 win at sector 8).
+
+Map rules on 10 000 maps (seeds 0 to 999, zones 1 to 10,
+`ten_thousand_maps_keep_every_rule`): every node reachable, links next
+lane only and never crossing, every path holds a fight at B or C, zone
+1's leg B has a patrol and no nest, a shop in every pair of zones,
+derelicts from zone 2 and at most one a pair, every node kind and every
+lane used; fallbacks under 1 % (12 % before the give-way rule).
+
+Zones and depth, gate policy DIVE (value route; left route in
+brackets):
+
+| Row | Target | Lapsing | Safe | Greedy | Aiming |
+|---|---|---|---|---|---|
+| Zone length, median min, zones 1 / 3 / 6 | 3.0-4.5 | 2.55 / 2.58 / - (2.53) | 3.18 / 3.01 / 2.73 (3.30 / 3.26 / 2.74) | 2.62 / 2.62 / 2.50 (2.68 / 2.64 / 2.50) | 2.63 / 2.59 / 2.50 (2.66 / 2.62 / 2.50) |
+| Zone length, p90 min, worst zone | under 5.5 | 3.28 | 4.16 (4.59) | 3.33 (3.60) | 3.43 (3.52) |
+| FIRST LIGHT reached of 200 (round 14 lap 1 wins) | - | 4 (6) | 120 (111; r14 79) | 85 (73; r14 72) | 79 (69; r14 73) |
+| Time to FIRST LIGHT, median min | 7-9 (greedy) | 5.14 | 6.35 (6.93) | 5.23 (5.73) | 5.22 (5.73) |
+| Death depth, zone median (p10, p90) | lapsing 1-2, safe 3-4, greedy 5-7, aiming 4-6 | 1 (1, 1) | 4 (1, 22) (3) | 2 (1, 24) (1) | 1 (1, 23) (1) |
+| Runs past zone 10 | greedy 10 % | 0 | 74 (60) | 79 (63) | 70 (60) |
+| Runs ending in zone 1 (round 14 phase 0, four sectors) | - | 181 (174; 192) | 34 (26; 60) | 99 (106; 107) | 103 (104; 111) |
+| Survival zone to zone, zones 1-6 | never halves | 200, 19, 4, 2, 1, 1 | 200, 166, 120, 103, 91, 88 | 200, 101, 85, 82, 81, 81 | 200, 97, 79, 74, 72, 72 |
+
+Zone bosses (all bosses by zone, value route):
+
+| Row | Target | Safe | Greedy | Aiming |
+|---|---|---|---|---|
+| Time to kill median, zones 1 / 3 / 6 | 25-35 s | 16.1 / 12.5 / 7.3 s | 10.1 / 7.7 / 6.3 s | 10.2 / 7.4 / 6.3 s |
+| Damage a second, zones 1 / 3 / 6 (hits/s) | x0.7-1.3 of the 2.6 table (5, 9, 14) | 8.7 / 24.4 / 57.1 | 13.3 / 40.4 / 71.7 | 10.5 / 40.6 / 71.0 |
+| Escapes of bosses that ended | under 15 % | 0-1 % | 0 % | 0 % |
+
+Newcomer career (`probe_careers`, learning pilot 0.6 to 0.3, 200
+pilots, runs to FIRST LIGHT):
+
+| Run | 1 | 2 | 3 | 4 | 8 |
+|---|---|---|---|---|---|
+| Median score, round 15 | 35 200 | 23 500 | 24 000 | 20 650 | 30 450 |
+| Of run 1 | 100 % | 67 % | 68 % | 59 % | 87 % |
+| Round 14 (its critique) | 32 150 | 27 550 (86 %) | 24 800 (77 %) | 23 100 (72 %) | - |
+| Runs ending in sector 1 | 13 | 65 | 77 | 79 | 35 |
+| FIRST LIGHT clears | 7 | 9 | 11 | 12 | 45 |
+| Run 2 to 4 with graduation at leg 4 (`SKYFIRE_PROBE_GRADUATE=4`, not adopted) | - | 27 550 (78 %) | 28 750 (82 %) | 24 500 (70 %) | 30 950 |
+
+Round 14's numbers reproduce exactly on the round 14 code
+(`probe_careers` on the phase 0 archive: 32 150, 27 550, 24 800, 23 100).
+All runs: FIRST LIGHT clears 147 against round 14's 92 lap 1 wins; runs
+ending in sectors 1 and 2, 759 against 1 027.
+
+BANK against DIVE (value route, `SKYFIRE_PROBE_GATE`):
+
+| Policy | Safe | Greedy | Aiming |
+|---|---|---|---|
+| DIVE always: mean score | 9 490 685 | 18 426 290 | 16 345 421 |
+| BANK at a rung with 1 ship or less (`rung`): runs banked, mean bonus, mean banked score | 54, 271 111, 8 224 220 | 26, 362 308, 20 221 825 | 17, 412 941, 20 987 560 |
+| BANK at FIRST LIGHT (`first`): runs banked, mean bonus, mean banked score | 120, 89 500, 281 055 | 85, 93 882, 414 646 | 79, 96 456, 424 238 |
+
+The bots decide on the ships they hold as the gate opens (a +1 SHIP boon
+taken first had hidden every bank in the first measurement).
+
+### Phase 1 against its targets
+
+| Target | Measured | Verdict |
+|---|---|---|
+| Zone length median 3.0-4.5 min, p90 under 5.5 | 2.5-2.7 min greedy and aiming, 2.7-3.3 safe; p90 at most 4.6 | short by about half a minute; p90 met |
+| Time to rung 1 (greedy) 7-9 min | 5.2 (value), 5.7 (left) | short, for the same reason |
+| Death depth: lapsing 1-2, safe 3-4, greedy 5-7, aiming 4-6 | 1, 4 (3 left), 2 (1 left), 1 | lapsing and safe met; greedy and aiming missed |
+| 10 % of greedy runs past zone 10 | 40 % (32 % left) | missed: no wall before the fractures |
+| No wall in zones 1-6 (survival never halves) | greedy 200, 101, 85, 82, 81, 81: only zone 1 to 2 halves (49 %) | missed at zone 1 only (it was 40 % in round 14) |
+| BANK a real choice (rung bank within 0.7-1.3 of diving) | 1.10 greedy, 1.28 aiming, 0.87 safe on banked runs; FIRST LIGHT banks 2-3 % of diving's mean | met for the rung rule; diving means are inflated by runs that reach the hour cap |
+| Newcomer career not worse than round 14 | runs 2-4 at 23 500, 24 000, 20 650 (67, 68, 59 % of run 1) against 27 550, 24 800, 23 100; clears 147 against 92 | missed on runs 2 and 4 (inside the 23 % loot noise, but the same seeds); graduating at leg 4 instead of 3 meets it (27 550, 28 750, 24 500) |
+| Zone boss time to kill 25-35 s (section 5, phase 3's cap) | 6-16 s | missed, as phase 0 predicted; phase 3 |
+
+Why the zones are short and the deep runs endless: bosses fall in 6 to
+10 s (phase 0: the design's damage guess was a third of the real one),
+and nothing walls a strong ship once the plateau is reached: the late
+rules now step every two zones, so a ship that survives zone 3 meets
+each of them at half the old pace, and fractures (the wall the design
+chose) are phase 8. The greedy and aiming bots' zone 1 losses (half of
+all runs, 106 of 200) are the round eight gear spike, as in round 14
+(120 of 200 ended in the first four sectors).
+
+Deviations:
+
+- Heat is kept as it was (one level a heat on every base) until
+  fractures exist (decision 6 needs fractures, phase 8).
+- The bosses' second form stays, keyed to zone 3, as a stand-in until
+  champion tints (phase 6); the design deletes it.
+- The short fuse is dropped (the design's "fuse dropped"); the music's
+  fuse alarm goes with it.
+- Shield ration: 2 free shields a zone from zone 7, 1 from zone 9 (the
+  old 3 a lap of eight legs).
+- `late_level` (the shown danger's late levels) counts the zones where a
+  rule rises (3, 5, ... 13), not every zone.
+- Spite share for run leg 7 (old sector 7 was always docks): 0.45.
+- CADET banks itself at FIRST LIGHT (the design lets it dive on); the
+  core supports diving by clearing `Field::bank_at`.
+- REPAIR A RANK is not offered (ranks are phase 3).
+- `ROOKIE_GRADUATE` stays at sector (leg) 3 so the saved progress keeps
+  its meaning; leg 4 measured better (above) and is the phase 6 taper's
+  call.
+- The lane map spans one zone (columns A to D), not eight columns; its
+  stops follow direction B's priorities scaled to a zone (treasure at
+  B, shop at C or B and in one zone of each pair, repair at C,
+  derelict from zone 2, at most one a pair), and every path holds a
+  fight at B or C. TRIAL, VAULT and SIGNAL are not built.
+- Records keep rules round 9: no key changes (phase 2).

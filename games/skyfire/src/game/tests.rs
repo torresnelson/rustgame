@@ -1747,7 +1747,7 @@ fn screenshots() {
             for open in [false, true] {
                 let mut mk2 = playing();
                 mk2.banners.live = None;
-                mk2.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
+                mk2.field.stage = skyfire_core::RUN_STAGES + 6;
                 mk2.field.script.clear();
                 mk2.field.ship.invulnerable = u32::MAX;
                 mk2.sky = SkyChange {
@@ -3519,7 +3519,7 @@ fn each_lap_has_its_tempo_floor() {
     assert_eq!(TEMPO_LAP_MIN, [0, 2, 3]);
     // Lap 2's first sector opens at its base (6): step 2.
     let mut game = playing();
-    game.field.start_stage(skyfire_core::RUN_STAGES * 1 + 1);
+    game.field.start_stage(skyfire_core::RUN_STAGES + 1);
     game.field.leg = Leg::Waves;
     assert_eq!(game.field.difficulty(), 4);
     assert_eq!(game.music().tempo, TEMPO_LAP_MIN[1]);
@@ -3986,7 +3986,7 @@ fn the_sky_mood_follows_the_danger() {
     assert_eq!(game.skies().now, palette::SKIES[0]);
     // The danger jumps to the top: the old sky a third of the fade,
     // both half dithered the next, then the fury sky.
-    game.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
+    game.field.stage = skyfire_core::RUN_STAGES + 6;
     old_base(&mut game.field, 2, 6);
     assert_eq!(game.field.difficulty(), skyfire_core::DANGER_MAX);
     game.step(NOTHING);

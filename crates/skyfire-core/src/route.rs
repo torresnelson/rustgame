@@ -145,7 +145,7 @@ impl Stops {
     /// pair come from a generator of the pair alone, so a pair holds one
     /// guaranteed shop and at most one derelict whatever the draws.
     fn of(seed: u64, zone: u32, rng: &mut Rng) -> Self {
-        let pair = (zone + 1) / 2;
+        let pair = zone.div_ceil(2);
         let mut pair_rng =
             Rng::with_seed(seed ^ ROUTE_SALT ^ u64::from(pair).wrapping_mul(0xA24B_AED4_963E_E407));
         let first = zone % 2 == 1;

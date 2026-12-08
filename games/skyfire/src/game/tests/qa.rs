@@ -1550,7 +1550,7 @@ fn the_boss_bar_never_draws_past_the_field() {
         let draw = |hp: Option<u32>| {
             let mut game = playing();
             game.banners.live = None;
-            game.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
+            game.field.stage = skyfire_core::RUN_STAGES + 6;
             game.field.script.clear();
             game.field.start_boss();
             let boss = game.field.boss.as_mut().unwrap();
