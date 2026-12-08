@@ -15,9 +15,9 @@ use crate::canvas::Canvas;
 pub const ENV: &str = "RUSTGAME_SHOTS";
 
 /// The canvas as a binary PPM image: a `P6` header, then RGB bytes row
-/// by row.
+/// by row, at the canvas's fine size (its logical size at render scale 1).
 pub fn ppm(canvas: &Canvas) -> Vec<u8> {
-    let (w, h) = canvas.size();
+    let (w, h) = canvas.fine_size();
     let mut bytes = format!("P6\n{w} {h}\n255\n").into_bytes();
     bytes.reserve((w * h * 3) as usize);
     for pixel in canvas.pixels().as_chunks::<4>().0 {
@@ -87,6 +87,23 @@ mod tests {
         assert_eq!(&body[3..6], [10, 20, 30]);
         assert_eq!(&body[15..18], [250, 251, 252]);
         assert!(body[..3].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn ppm_is_written_at_the_fine_size() {
+        let mut canvas = Canvas::with_scale(3, 2, 2);
+        canvas.fill_rect(Rect::new(1, 0, 1, 1), (10, 20, 30));
+        let bytes = ppm(&canvas);
+        let header = b"P6\n6 4\n255\n";
+        assert_eq!(&bytes[..header.len()], header);
+        let body = &bytes[header.len()..];
+        assert_eq!(body.len(), 6 * 4 * 3);
+        // Logical (1, 0) is fine (2..4, 0..2).
+        for (x, y) in [(2, 0), (3, 0), (2, 1), (3, 1)] {
+            let i = (y * 6 + x) * 3;
+            assert_eq!(&body[i..i + 3], [10, 20, 30], "({x}, {y})");
+        }
+        assert_eq!(&body[12..15], [0, 0, 0]);
     }
 
     #[test]

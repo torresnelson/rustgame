@@ -60,6 +60,7 @@ use hangar::{DAILY_KEY, Daily, Part};
 pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
+pub use draw::RENDER_SCALE;
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
 
@@ -883,6 +884,9 @@ pub struct Game {
     pub sound_on: bool,
     /// The music's level, 0 (OFF) to 3 (full); saved.
     pub music_level: u8,
+    /// Scanlines over the screen: a setting, off by default (the hi-bit
+    /// look); `main` passes it to the display each frame.
+    pub scanlines: bool,
     /// The step the music's level last changed, for its note.
     music_changed: Option<u64>,
     /// Seeds the next game's field.
@@ -1041,6 +1045,7 @@ impl Game {
             banners: Banners::default(),
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
+            scanlines: false,
             music_changed: None,
             seed,
             sounds: Vec::new(),

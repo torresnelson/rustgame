@@ -38,6 +38,11 @@ use skyfire_core::{
 };
 use std::f32::consts::TAU;
 
+/// Fine pixels per logical pixel, each way: Skyfire draws its hi-bit art
+/// at twice the density of its 240 x 320 field (layouts, hit boxes,
+/// touch targets and text sizes stay in logical pixels).
+pub const RENDER_SCALE: i32 = 2;
+
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -872,6 +877,7 @@ fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, ar
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
+        canvas.set_scale(RENDER_SCALE);
         canvas.fill(master::BLACK);
         if self.phase == Phase::Ready {
             // The hangar owns the whole canvas.

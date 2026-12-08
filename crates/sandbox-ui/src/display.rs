@@ -1,6 +1,8 @@
 //! Shows the `PixelCanvas` on screen, scaled with hard pixel edges,
 //! letterboxed to fit the window, and optionally overlaid with scanlines (the
-//! tetris look).
+//! tetris look; a setting in Skyfire). The screen gets the canvas's fine
+//! pixels (its logical size times its render scale, see [`Canvas`]); the
+//! scanlines follow its logical rows, so they look the same at any scale.
 //!
 //! On the desktop the canvas is uploaded to a texture each frame and drawn by
 //! bevy's renderer (`gpu`). In the browser it is drawn with the page
@@ -21,7 +23,20 @@ const SCANLINE_ALPHA: u8 = 65;
 #[derive(Resource, Debug)]
 pub struct PixelCanvas {
     pub canvas: Canvas,
+    /// Overlay scanlines, one dark line per logical row; a game may let
+    /// the player switch them each frame.
     pub scanlines: bool,
+}
+
+/// Where a `width` x `height` frame shows on a `page_w` x `page_h` page
+/// or window (x, y, w, h), letterboxed, on whole pixels: sharp edges,
+/// and every frame covers exactly the same pixels, so only the bars
+/// need clearing, and only when the box moves.
+pub fn shown_box(page_w: f32, page_h: f32, width: f32, height: f32) -> (f32, f32, f32, f32) {
+    let (x, y, w, h) = touch::fit_box(page_w, page_h, width, height);
+    let (x, y) = (x.round().max(0.0), y.round().max(0.0));
+    let (w, h) = (w.round().min(page_w - x), h.round().min(page_h - y));
+    (x, y, w, h)
 }
 
 /// Two screen rows per canvas row: clear, then a translucent black line.
@@ -90,8 +105,9 @@ mod gpu {
         image
     }
 
+    /// A texture of the canvas's fine pixels.
     pub(super) fn canvas_image(canvas: &Canvas) -> Image {
-        let (width, height) = canvas.size();
+        let (width, height) = canvas.fine_size();
         texture(width, height, canvas.pixels().to_vec())
     }
 
@@ -122,7 +138,8 @@ mod gpu {
         mut canvas_sprite: Single<&mut Sprite, (With<CanvasSprite>, Without<ScanlineSprite>)>,
         mut scanline_sprite: Single<(&mut Sprite, &mut Visibility), With<ScanlineSprite>>,
     ) {
-        let (width, height) = canvas.canvas.size();
+        let (width, height) = canvas.canvas.fine_size();
+        let rows = canvas.canvas.height();
         let (sprite, visibility) = &mut *scanline_sprite;
         if canvas.is_changed() {
             let same_size = images
@@ -130,7 +147,12 @@ mod gpu {
                 .is_some_and(|image| image.size() == UVec2::new(width as u32, height as u32));
             if same_size {
                 if let Some(mut image) = images.get_mut(&handles.canvas) {
-                    image.data = Some(canvas.canvas.pixels().to_vec());
+                    // Into the texture's own bytes: no new buffer a frame.
+                    let pixels = canvas.canvas.pixels();
+                    match &mut image.data {
+                        Some(data) if data.len() == pixels.len() => data.copy_from_slice(pixels),
+                        data => *data = Some(pixels.to_vec()),
+                    }
                 }
             } else {
                 // A new size (e.g. the phone was turned): new textures, old ones dropped.
@@ -138,7 +160,7 @@ mod gpu {
                     &mut *handles,
                     DisplayImages {
                         canvas: images.add(canvas_image(&canvas.canvas)),
-                        scanlines: images.add(scanline_image(height)),
+                        scanlines: images.add(scanline_image(rows)),
                     },
                 );
                 images.remove(&old.canvas);
@@ -181,5 +203,39 @@ mod tests {
         let image = gpu::canvas_image(&Canvas::new(4, 3));
         assert_eq!(image.size(), UVec2::new(4, 3));
         assert_eq!(image.data.as_deref(), Some(Canvas::new(4, 3).pixels()));
+    }
+
+    #[test]
+    fn the_screen_gets_the_fine_pixels() {
+        let canvas = Canvas::with_scale(4, 3, 2);
+        let image = gpu::canvas_image(&canvas);
+        assert_eq!(image.size(), UVec2::new(8, 6));
+        assert_eq!(image.data.as_deref(), Some(canvas.pixels()));
+    }
+
+    #[test]
+    fn the_shown_box_is_on_whole_pixels_inside_the_page() {
+        // A 560 x 336 frame on a 1080 x 2340 phone: full width, centred.
+        assert_eq!(
+            shown_box(1080.0, 2340.0, 560.0, 336.0),
+            (0.0, 846.0, 1080.0, 648.0)
+        );
+        // Fractional fits round to whole pixels and stay on the page.
+        for (page, frame) in [
+            ((1001.0, 777.0), (1120.0, 672.0)),
+            ((390.0, 844.0), (512.0, 920.0)),
+            ((333.0, 333.0), (7.0, 3.0)),
+        ] {
+            let (x, y, w, h) = shown_box(page.0, page.1, frame.0, frame.1);
+            for v in [x, y, w, h] {
+                assert_eq!(v, v.round(), "{page:?} {frame:?}");
+            }
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= page.0 && y + h <= page.1);
+            // The aspect holds within a pixel.
+            assert!(
+                (w / h - frame.0 / frame.1).abs() * h < 1.0,
+                "{page:?} {frame:?}"
+            );
+        }
     }
 }

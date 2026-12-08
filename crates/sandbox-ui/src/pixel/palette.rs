@@ -140,7 +140,7 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 }
 
 /// WCAG relative luminance, 0.0 to 1.0.
-fn relative_luminance((r, g, b): Rgb) -> f32 {
+pub(crate) fn relative_luminance((r, g, b): Rgb) -> f32 {
     let linear = |c: u8| {
         let c = c as f32 / 255.0;
         if c <= 0.04045 {
@@ -152,9 +152,10 @@ fn relative_luminance((r, g, b): Rgb) -> f32 {
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
-/// Whether `color` is in the master palette.
+/// Whether `color` is in the master palette, or a step of one of the
+/// hi-bit ramps (see [`super::ramp`]; Skyfire only).
 pub fn is_master(color: Rgb) -> bool {
-    MASTER.contains(&color)
+    MASTER.contains(&color) || super::ramp::is_ramp_step(color)
 }
 
 /// A sprite's colours for its letters `a` (dark), `b` (mid), `c` (light).
