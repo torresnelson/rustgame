@@ -220,7 +220,8 @@ States, each by shape as well as colour:
 | `03e5299` | layout fit over the foot row, shots, the pause line |
 | `a05814e` | merge of `skyfire-hires-round15` (render scale 2) |
 | `ea76f6e` | SETUP's SCANLINES row, kept in the progress |
-| later | merges of the core's test conversions, this record |
+| `1980477`, `7bf4a84`, `d623e62` | merges of the core's test conversions and final (`aa4095f`): its stand-ins (auto-dive, `VICTORY` at FIRST LIGHT, sector words) replaced; held banners; the tests read zones |
+| (last) | a self-banking gate shows no choice; checks; this record |
 
 ### 7.1 Where it differs from sections 2 to 4
 
@@ -242,6 +243,23 @@ States, each by shape as well as colour:
   `LOST IN ZONE 2-C` and, past zone 1, `NO BANK BONUS` (salmon). What
   the bank would have paid is not shown: the core does not keep the
   ships at the last gate.
+- Banners asked while the map or the gate covers the field (an item's
+  name taken as the salvage ends, NEW BEST, HEAT n OPEN) wait in
+  `Game::held_banners` and are asked once the next leg is under way,
+  after its title; nothing draws a banner over the map or the gate.
+  The route's first-run `PICK NEXT SECTOR` hint is gone: the map's
+  foot says `TAP A LIT STOP`.
+- A gate that banks itself (CADET, DAILY at FIRST LIGHT; core rule)
+  is never shown as a choice: the game over says `BANKED` and the bonus.
+- The victory jingle plays at FIRST LIGHT only (the core's rule for
+  the old lap win); other gates are quiet until `game-music` gives the
+  gate its own cue.
+- `SECTOR CLEAR` (a leg's boss down) and the hangar ladder's
+  `SECTOR 3` / `LAP 2` words are unchanged: they count legs as the
+  records do (rules round 9); renaming them waits for the records'
+  round 10.
+- Upright SETUP with five rows (FULL SCREEN offered): rows 36 tall,
+  44 apart (55 CSS px, 12 between), the keys closer under them.
 - The LOG is unchanged: depth records are phase 2's (records round 10).
 - SETUP (asked by the coordinator after the hi-res merge): a SCANLINES
   row (ON or OFF, default OFF) after MUSIC, kept in `skyfire.progress`
@@ -256,7 +274,7 @@ States, each by shape as well as colour:
 | gap between plates | 12 | 18 | 14 |
 | boon row | 224 x 48, 8 apart | 341 x 73, 12 | 260 x 56, 9 |
 | BANK / DIVE card | 104 x 120, 8 apart | 158 x 183, 12 | 121 x 139, 9 |
-| SETUP row | 44 tall | 67 | 51 |
+| SETUP row | 44 tall (36 upright with five rows) | 67 (55) | 51 |
 | map, gate and HUD words (scale 2 caps) | 14 | 21.3 | 16.3 |
 | a plate's stop name, danger digit, the next rung line (scale 1) | 7 | 10.7 | 8.1 |
 | the multiplier on the SCORE title (scale 1) | 7 | 10.7 | 8.1 |
@@ -287,7 +305,7 @@ States, each by shape as well as colour:
 | `built-gate-sideways.png` | a plain gate's boons; BANK and DIVE |
 | `built-over-hud-upright.png` | banked and lost game overs, the zone HUD, `WIPE` by the right wall |
 | `built-over-hud-sideways.png` | a banked game over at gate 3, the ZONE box with leg pips |
-| `built-setup-scanlines.png` | SETUP with SCANLINES upright, and five rows sideways |
+| `built-setup-scanlines.png` | SETUP with SCANLINES and FULL SCREEN (five rows), upright and sideways |
 
 `screenshots` gains `map-a`, `map-c`, `map-zone3`, `map-fallback` (when
 a seed under 2 000 falls back), `map-arming`, `gate-rung-boon`,
