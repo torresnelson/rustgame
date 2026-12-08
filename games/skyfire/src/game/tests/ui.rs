@@ -267,7 +267,7 @@ fn every_empty_cell_reads_on_black() {
     // the title's medal pips and the game over's page pips.
     let mut hud = playing();
     hud.field.active = Some(Item::PulseWave);
-    hud.field.lap = 3;
+    hud.field.set_zone(5);
     // (The title's medal pips are the hangar's MEDALS and CHART pips.)
     let mut title = game_on_ready();
     title.progress.runs = 4;
@@ -324,11 +324,11 @@ fn the_upright_score_stays_big_to_nine_digits() {
 fn the_pause_box_names_the_sector() {
     for layout in [portrait(), landscape()] {
         let mut game = playing();
-        (game.field.lap, game.field.stage) = (2, 3);
+        game.field.stage = RUN_STAGES + 3;
         key(&mut game, Key::Pause);
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-        let line = log.said.iter().find(|s| s.text == "LAP 2 SECTOR 3");
+        let line = log.said.iter().find(|s| s.text == "ZONE 3-C X1.5");
         let line = line.expect("the sector line").rect;
         let pause = Game::pause_rect(layout.field_rect());
         assert!(inside_rect(pause, line), "{line:?} in {pause:?}");

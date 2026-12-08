@@ -1323,7 +1323,7 @@ impl Game {
         let content = layout.hangar.panel.content;
         let rows = self.setup_rows();
         for (i, control) in rows.iter().enumerate() {
-            let cell = Game::setup_row_rect(layout, i);
+            let cell = Game::setup_row_rect(layout, i, rows.len());
             draw_box(canvas, cell, None);
             let ty = cell.y + (cell.h - 14) / 2;
             let (name, value) = match control {
@@ -1368,15 +1368,18 @@ impl Game {
             }
         }
         let wide = !layout.hangar.portrait;
-        let last = Game::setup_row_rect(layout, rows.len() - 1);
+        let last = Game::setup_row_rect(layout, rows.len() - 1, rows.len());
         let bottom = (0..rows.len())
             .map(|i| {
-                let r = Game::setup_row_rect(layout, i);
+                let r = Game::setup_row_rect(layout, i, rows.len());
                 r.y + r.h
             })
             .max()
             .unwrap_or(last.y + last.h);
-        let y = bottom + 12;
+        // Five rows upright (FULL SCREEN offered) leave the keys less room:
+        // they sit closer under the rows.
+        let tight = !wide && rows.len() > 4;
+        let y = bottom + if tight { 8 } else { 12 };
         label(canvas, "KEYS", (content.x + 4, y), DIM, Small::Label);
         // Upright the bomb and pause line is split to fit at scale 2.
         let mut keys: Vec<&str> = if wide {
@@ -1403,7 +1406,7 @@ impl Game {
                     y + 12 + (k / 2) * 16,
                 )
             } else {
-                (content.x + 4, y + 14 + k * 16)
+                (content.x + 4, y + if tight { 12 } else { 14 } + k * 16)
             };
             if at.1 + 14 <= content.y + content.h {
                 label(canvas, line, at, master::SILVER, 2);

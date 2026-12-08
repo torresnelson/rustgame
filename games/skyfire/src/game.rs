@@ -43,10 +43,9 @@ mod progress;
 use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
-    ARC_STEPS, FUSE_ALARM_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP,
-    SONG_BOSS, SONG_STAGE, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL,
-    TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song,
-    stage_step, stage_tempo,
+    ARC_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS, SONG_STAGE,
+    SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_HOLD_STEPS,
+    TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song, stage_step, stage_tempo,
 };
 use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
@@ -68,7 +67,6 @@ use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_a
 /// First-time hints, a bit each: the route, a dock, a shop; and the
 /// chain hints, once a run whatever the pilot's runs: CADET's gauge
 /// waiting in a lull, and a rookie's NORMAL chain draining in one.
-const HINT_ROUTE: u8 = 1;
 const HINT_DOCK: u8 = 2;
 const HINT_SHOP: u8 = 4;
 const HINT_HOLD: u8 = 8;
@@ -428,9 +426,16 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
     }
 }
 
-/// A sector's banner title: `SECTOR 3` or `LAP 2 SECTOR 3`.
+/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`; and the
+/// words before round fifteen, `SECTOR 3` or `LAP 2 SECTOR 3`.
 pub fn sector_title(text: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(zone) = text.strip_prefix("ZONE ") {
+        return match zone.split_once('-') {
+            Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
+            None => number(zone),
+        };
+    }
     let rest = match text.strip_prefix("LAP ") {
         Some(lap) => match lap.split_once(' ') {
             Some((l, rest)) if number(l) => rest,
@@ -909,6 +914,9 @@ pub struct Game {
     pub wreck: Option<Wreck>,
     /// The map's choice under the keyboard cursor, left to right.
     pub route_cursor: usize,
+    /// Banners asked while the map or the gate was up, to show once play
+    /// is back.
+    pub held_banners: Vec<String>,
     /// The gate's cursor: a boon row, then BANK (0) or DIVE (1).
     pub gate_cursor: usize,
     /// When the gate's boon was taken: BANK and DIVE wait
@@ -1063,6 +1071,7 @@ impl Game {
             bank: 0,
             wreck: None,
             route_cursor: 0,
+            held_banners: Vec::new(),
             gate_cursor: 0,
             boon_at: None,
             stop: 0,
@@ -1480,7 +1489,9 @@ impl Game {
                     self.item_news(item);
                 }
             }
-            FieldEvent::RouteOpen => self.hint(HINT_ROUTE, "PICK NEXT SECTOR"),
+            // The map says how to pick on its own foot (`MAP_HELP`): no
+            // banner could read over it (round fifteen).
+            FieldEvent::RouteOpen => {}
             FieldEvent::StageStart => {
                 // A dock has no clear: its split is the score as it ends.
                 let done = self.field.run_sector() as usize - 1;
@@ -1513,11 +1524,11 @@ impl Game {
                 // win (the lap 1 win before round fifteen).
                 // No banner of its own: the gate's panel names the gate
                 // and its rung.
-                self.jingles.push(JINGLE_VICTORY);
-                if self.field.zone() == skyfire_core::FIRST_LIGHT
-                    && !self.cadet_run()
-                    && self.seeded.is_none()
-                {
+                let first = self.field.zone() == skyfire_core::FIRST_LIGHT;
+                if first {
+                    self.jingles.push(JINGLE_VICTORY);
+                }
+                if first && !self.cadet_run() && self.seeded.is_none() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1557,6 +1568,7 @@ impl Game {
                 return self.finish();
             }
         }
+        self.release_held();
         self.award(event);
         self.chain_hint();
         if self.shield_news && self.field.free_shields > 0 {
@@ -2006,6 +2018,23 @@ impl Game {
         }
     }
 
+    /// The map or the gate covers the field.
+    fn picking(&self) -> bool {
+        self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_) | Leg::Gate)
+    }
+
+    /// The banners held under the map or the gate, asked now that a leg
+    /// is under way (its title first: it was asked as the leg started).
+    fn release_held(&mut self) {
+        let jumping = matches!(self.field.leg, Leg::Clear(_));
+        if self.picking() || jumping || self.held_banners.is_empty() {
+            return;
+        }
+        for text in std::mem::take(&mut self.held_banners) {
+            self.show(text);
+        }
+    }
+
     /// Picking the next sector on the route.
     fn on_route(&self) -> bool {
         self.phase == Phase::Playing && matches!(self.field.leg, Leg::Route(_))
@@ -2185,7 +2214,14 @@ impl Game {
     /// [`Game::plan`]: it shows now if it may, else it waits
     /// ([`Banners`]).
     fn show(&mut self, text: impl Into<String>) {
-        let message = self.message(text.into());
+        let text = text.into();
+        if self.picking() {
+            // Under the map or the gate no banner reads: it waits until
+            // the next leg's title is up (`release_held`).
+            self.held_banners.push(text);
+            return;
+        }
+        let message = self.message(text);
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.ask(message, &now);
     }
@@ -2264,9 +2300,11 @@ impl Game {
             ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
             "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
+            // A prompt kind the banner tests keep using (no longer asked:
+            // the map has its own help).
+            "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
             "VICTORY" => (Rank::Place, lap, 1),
             _ if sector_title(text) => (Rank::Place, sector, 2),
-            "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
             "FLY INTO A POD" => (Rank::Prompt, Expiry::DockOrSalvage, 1),
             "PODS COST SCRAP" => (Rank::Prompt, Expiry::Dock, 1),
             CHAIN_WAITS_HINT | CHAIN_NEVER_WAITS_HINT => {
@@ -2595,6 +2633,7 @@ impl Game {
         self.splits.clear();
         self.wreck = None;
         self.route_cursor = 0;
+        self.held_banners.clear();
         self.gate_cursor = 0;
         self.boon_at = None;
         self.stop = 0;
@@ -2700,7 +2739,7 @@ impl Game {
         self.saving = true;
         self.phase = Phase::Playing;
         self.launched = Some(self.steps);
-        self.show("SECTOR 1".to_string());
+        self.show(self.sector_name());
         self.sounds.push("start");
     }
 

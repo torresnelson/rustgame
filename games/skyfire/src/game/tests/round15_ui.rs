@@ -526,17 +526,18 @@ fn setup_turns_scanlines_on_and_the_save_keeps_it() {
     let row = rows.iter().position(|&c| c == Control::Scanlines).unwrap();
     for layout in [portrait(), landscape()] {
         assert!(says(&drawn(&game, &layout), "SCANLINES"));
-        let rect = Game::setup_row_rect(&layout, row);
+        let rect = Game::setup_row_rect(&layout, row, game.setup_rows().len());
         assert!(rect.h as f32 * css(&layout) >= 44.0);
         let content = layout.hangar.panel.content;
         for i in 0..rows.len() {
-            let r = Game::setup_row_rect(&layout, i);
+            let r = Game::setup_row_rect(&layout, i, game.setup_rows().len());
             assert!(within(content, r), "row {i} {r:?}");
         }
     }
     // A tap on the row turns them on, at once and in the save.
     let layout = portrait();
-    tap(&mut game, &layout, Game::setup_row_rect(&layout, row));
+    let n = game.setup_rows().len();
+    tap(&mut game, &layout, Game::setup_row_rect(&layout, row, n));
     assert!(game.scanlines);
     let saves = game.saves();
     let mut loaded = Game::new(true, 1, 0);
@@ -544,6 +545,7 @@ fn setup_turns_scanlines_on_and_the_save_keeps_it() {
     assert!(loaded.scanlines);
     // A second tap, later, turns them off again.
     game.steps += ECHO_STEPS + 1;
-    tap(&mut game, &layout, Game::setup_row_rect(&layout, row));
+    let n = game.setup_rows().len();
+    tap(&mut game, &layout, Game::setup_row_rect(&layout, row, n));
     assert!(!game.scanlines && !game.progress.scanlines);
 }

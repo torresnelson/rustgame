@@ -18,10 +18,13 @@ use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
     BOSS_H, BOSS_W, Boss, Bullet, CLEAR_STEPS, DANGER_MAX, Drop, Elite, Guns, ITEM_SIZE, Item,
     Kind, Leg, MAX_LEVEL, MINE_STEPS, Node, Pedestal, Pickup, Pop, RESPAWN_STEPS, ROUTE_WAIT,
-    RUN_STAGES, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, VICTORY_STEPS, Wave,
+    RUN_STAGES, SHIP_H, SHIP_SPEED, SHIP_W, START_BOMBS, START_LIVES, Tile, Wave,
 };
 
 const FINGER: PointerId = PointerId::Touch(1);
+/// Steps through a gate's jump (round fifteen: the jump after a dive
+/// stands where the lap's victory did).
+const VICTORY_STEPS: u32 = CLEAR_STEPS + 2;
 const NOTHING: Held = Held {
     left: false,
     right: false,
@@ -131,7 +134,22 @@ fn won() -> Game {
         game.step(NOTHING);
     }
     assert_eq!(game.field.leg, Leg::Gate);
+    // (Round fifteen: no victory points; a score that is a new best
+    // as the gate opens, as the victory's points were.) The next step
+    // reports the gate.
+    game.field.score = 20_000;
+    game.step(NOTHING);
     game
+}
+
+/// One step, diving at once through a gate that waits for the pilot
+/// (the old laps' victory flew on by itself).
+fn pass(game: &mut Game) -> Outcome {
+    if game.field.leg == Leg::Gate && game.field.banked.is_none() && game.field.bank_at.is_none() {
+        game.field.pick_boon(0);
+        game.field.dive();
+    }
+    game.step(NOTHING)
 }
 
 /// Take the gate's first boon and DIVE, then fly the jump to the next
@@ -166,7 +184,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
         assert_eq!(game.take_sounds(), ["start"]);
-        assert_eq!(game.banner(), Some("SECTOR 1"));
+        assert_eq!(game.banner(), Some("ZONE 1"));
     }
     let mut game = veteran(Game::new(true, 1, 0));
     let layout = portrait();
@@ -422,7 +440,10 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     // Its name shows now, or after the medal up now (never cut).
     let name = pod.item.info().name.to_string();
     let shown = game.banner() == Some(&*name);
-    assert!(shown || game.waiting().contains(&&*name), "{name}");
+    // (The map opens in the same step: the name waits under it for
+    // the next leg, round fifteen.)
+    let held = game.held_banners.contains(&name);
+    assert!(shown || held || game.waiting().contains(&&*name), "{name}");
     assert!(game.take_sounds().contains(&"item"));
     // Then the map: it opens, fire takes the leftmost stop, the jump.
     assert_eq!(game.field.leg, Leg::Route(0));
@@ -1130,10 +1151,10 @@ fn every_screen_draws_in_both_layouts() {
         let mut game = won();
         game.draw(&mut canvas, &layout);
         for _ in 0..VICTORY_STEPS {
-            game.step(NOTHING);
+            pass(&mut game);
         }
         game.draw(&mut canvas, &layout);
-        assert_eq!(game.field.lap, 2);
+        assert_eq!(game.field.lap(), 2);
     }
 }
 
@@ -1332,8 +1353,8 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Clink,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
-    // The victory jingle plays instead of an effect.
-    assert_eq!(sound_name(Sound::Victory), None);
+    // The gate's jingle plays instead of an effect.
+    assert_eq!(sound_name(Sound::Gate), None);
     for name in played.iter().chain(&[
         "start",
         "pause",
@@ -1570,6 +1591,7 @@ fn dangerous(flash: u32) -> Game {
     let mut game = playing();
     game.banners.live = None;
     game.field.stage = 6;
+    old_base(&mut game.field, 1, 6);
     game.field.combat = 30_000;
     game.field.sector_combat = 3_500;
     // The rise to 7 sounds on the first step.
@@ -1696,8 +1718,7 @@ fn screenshots() {
         for (d, lap, stage) in [(0, 1, 1), (4, 1, 5), (7, 2, 2), (10, 2, 6)] {
             let mut sky = playing();
             sky.banners.live = None;
-            sky.field.lap = lap;
-            sky.field.stage = stage;
+            sky.field.stage = skyfire_core::RUN_STAGES * (lap - 1) + stage;
             sky.field.leg = Leg::Waves;
             assert_eq!(sky.field.difficulty(), d);
             let mood = palette::mood(d);
@@ -1726,8 +1747,7 @@ fn screenshots() {
             for open in [false, true] {
                 let mut mk2 = playing();
                 mk2.banners.live = None;
-                mk2.field.lap = 2;
-                mk2.field.stage = 6;
+                mk2.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
                 mk2.field.script.clear();
                 mk2.field.ship.invulnerable = u32::MAX;
                 mk2.sky = SkyChange {
@@ -1735,10 +1755,10 @@ fn screenshots() {
                     to: 3,
                     at: 0,
                 };
-                let mut boss = Boss::on_lap(skyfire_core::DANGER_MAX, kind, 2);
+                let mut boss = Boss::in_zone(skyfire_core::DANGER_MAX, kind, 2);
                 boss.y = skyfire_core::BOSS_Y;
                 if open {
-                    boss.attack = kind.attacks(2)[2];
+                    boss.attack = kind.attacks(3)[2];
                 }
                 mk2.field.boss = Some(boss);
                 let steps = if open { 60 } else { 1 };
@@ -1791,8 +1811,8 @@ fn screenshots() {
             let mut late = playing();
             late.banners.live = None;
             late.best = 2_400_000;
-            late.field.lap = lap;
-            late.field.start_stage(stage);
+            late.field
+                .start_stage(skyfire_core::RUN_STAGES * (lap - 1) + stage);
             late.field.script.clear();
             late.field.sector_combat = skyfire_core::SURGE_STEPS as u32;
             late.sky = SkyChange {
@@ -1835,12 +1855,12 @@ fn screenshots() {
         // Round eleven, D2 A: lap 2's title with its wave twist, its
         // first WARNING with the boss twist.
         let mut lap2 = over_hull(1);
-        lap2.field.lap = 2;
+        lap2.field.set_zone(3);
         let title = lap2.sector_name();
         put_banner(&mut lap2, &title, 40);
         shot(&lap2, "plate-lap2-sector1");
         let mut mk2 = over_hull(1);
-        mk2.field.lap = 2;
+        mk2.field.set_zone(3);
         mk2.warning_twist = Some("BOSSES MK II");
         put_banner(&mut mk2, "WARNING", 40);
         shot(&mk2, "plate-warning-mk2");
@@ -1879,8 +1899,7 @@ fn screenshots() {
         shot(&leave, "salvage-leave");
         let mut late = playing();
         late.banners.live = None;
-        late.field.lap = 3;
-        late.field.start_stage(8);
+        late.field.start_stage(skyfire_core::RUN_STAGES * 2 + 8);
         shot(&late, "meter-late");
         let mut ending = salvaging();
         while ending.field.salvage_left().is_some_and(|left| left > 150) {
@@ -2036,9 +2055,9 @@ fn screenshots() {
             let name = kind.label(1).to_lowercase();
             shot(&bosses, &format!("boss-{name}"));
             // Its second form, from lap 2.
-            bosses.field.lap = 2;
+            bosses.field.set_zone(3);
             let mut second = boss;
-            second.lap = 2;
+            second.zone = 3;
             second.hp = boss.max_hp / 4;
             bosses.field.boss = Some(second);
             shot(&bosses, &format!("boss-{name}-mk2"));
@@ -2112,7 +2131,7 @@ fn screenshots() {
         }
         shot(&victory, "victory-banner");
         for _ in 0..VICTORY_STEPS + 30 {
-            victory.step(NOTHING);
+            pass(&mut victory);
         }
         shot(&victory, "lap-2");
         game.field.lives = 1;
@@ -2519,11 +2538,12 @@ fn passing_the_best_mid_run_shows_new_best_once_and_saves() {
 
 #[test]
 fn pace_compares_with_the_best_runs_splits() {
+    // (Sector 2 since round fifteen: sector 3 goes straight to the boss.)
     let mut game = cleared_with_rival(&[1_000, 2_000, 3_000]);
     let (_, _, pace) = game.tally.unwrap();
-    assert_eq!(pace, Some(i64::from(game.field.score) - 3_000));
-    assert_eq!(game.splits.len(), 3);
-    assert_eq!(game.splits[2], game.field.score);
+    assert_eq!(pace, Some(i64::from(game.field.score) - 2_000));
+    assert_eq!(game.splits.len(), 2);
+    assert_eq!(game.splits[1], game.field.score);
     // The best run never got here: no pace.
     game = cleared_with_rival(&[1_000]);
     assert_eq!(game.tally.unwrap().2, None);
@@ -2549,9 +2569,9 @@ fn cleared_with_rival(rival: &[u32]) -> Game {
     done
 }
 
-/// A game whose sector 3 boss has just fallen.
+/// A game whose sector 2 boss (of its zone) has just fallen.
 fn cleared_from(mut game: Game) -> Game {
-    game.field.stage = 3;
+    game.field.stage = skyfire_core::zone_stage(game.field.zone(), 2);
     game.field.ship.invulnerable = u32::MAX;
     game.field.start_boss();
     let boss = game.field.boss.as_mut().unwrap();
@@ -2658,7 +2678,7 @@ fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
     game.field.lives = 1;
     shoot_ship(&mut game);
     let lines: Vec<String> = game.summary_lines().into_iter().map(|l| l.0).collect();
-    for line in ["SECTOR 5 OF 8", "BEST CHAIN 27"] {
+    for line in ["LOST IN ZONE 2-A", "NO BANK BONUS", "BEST CHAIN 27"] {
         assert!(lines.contains(&line.to_string()), "{lines:?}");
     }
     // Five sectors of eight is nearer VICTORY than 27 links are CHAIN 60.
@@ -2689,6 +2709,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         near: 2,
         mark: 41,
         bare: Some(48_200),
+        scanlines: true,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2764,7 +2785,9 @@ fn the_first_run_sees_the_route_hint_once() {
         }
         seen
     };
-    assert_eq!(hints(&mut first), ["PICK NEXT SECTOR"]);
+    // Round fifteen: the map carries its own help (`MAP_HELP`), so no
+    // banner hint shows on it, first run or not.
+    assert!(hints(&mut first).is_empty());
     // Not past the first runs.
     let mut later = veteran(Game::new(false, 1, 0));
     later.progress.runs = HINT_RUNS;
@@ -2886,7 +2909,8 @@ fn heat_is_offered_only_once_unlocked() {
     // A win opens heat 1, once.
     let won = won();
     assert_eq!(won.progress.heat, 1);
-    assert!(won.waiting().contains(&"HEAT 1 OPEN"));
+    // Under the gate's panel it waits for play (round fifteen).
+    assert!(won.held_banners.contains(&"HEAT 1 OPEN".to_string()));
     // Then the chip and the keys pick it, and the run starts at it.
     let mut game = game_on_ready();
     game.progress.heat = 2;
@@ -3024,12 +3048,12 @@ fn hard_won_and_nest_raider_need_their_nodes() {
 fn victory_and_second_lap_medals() {
     assert_ne!(won().progress.medals & medal("VICTORY"), 0);
     let mut second = playing();
-    second.field.lap = 2;
+    second.field.set_zone(3);
     let game = cleared_from(second);
     assert_ne!(game.progress.medals & medal("SECOND LAP"), 0);
     assert_eq!(game.progress.medals & medal("VICTORY"), 0);
     let mut lap1 = playing();
-    lap1.field.lap = 1;
+    lap1.field.set_zone(1);
     assert_eq!(cleared_from(lap1).progress.medals & medal("SECOND LAP"), 0);
 }
 
@@ -3114,9 +3138,25 @@ mod ui;
 
 /// A game in play in sector `stage`'s waves (heat `heat`), the script
 /// held back so nothing comes in.
+/// The base danger of lap `lap`'s sector `sector` before round fifteen.
+fn base_before_zones(lap: u32, sector: u32) -> u32 {
+    let lap_base = [0, 6, 9][(lap.max(1) - 1).min(2) as usize];
+    (sector.saturating_sub(1).min(6) + lap_base).min(DANGER_MAX)
+}
+
+/// Round fifteen's zones climb more slowly than the laps did: heat
+/// stands in for the difference, so a test written for lap `lap`'s
+/// sector `sector` meets the danger it was written for.
+fn old_base(field: &mut skyfire_core::Field, lap: u32, sector: u32) {
+    let now = skyfire_core::difficulty(field.stage);
+    field.heat += base_before_zones(lap, sector).saturating_sub(now);
+}
+
 fn in_waves(stage: u32, heat: u32) -> Game {
     let mut game = playing();
     game.field.heat = heat;
+    game.field.stage = stage;
+    old_base(&mut game.field, 1, stage);
     // Fly act two's eased opening first, as a real run would, so the
     // sector's danger (and the music's tempo) is its full value.
     if stage >= skyfire_core::PLATE_FROM {
@@ -3403,7 +3443,7 @@ fn the_warning_silences_the_stage_and_the_boss_brings_its_theme() {
         }
     );
     // The breathers are quiet.
-    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Gate] {
         game.field.leg = leg;
         assert_eq!(game.music().song, None, "{leg:?}");
     }
@@ -3429,7 +3469,7 @@ fn each_jingle_is_queued_once() {
     // points pass).
     let mut game = won();
     for _ in 0..VICTORY_STEPS + 10 {
-        game.step(NOTHING);
+        pass(&mut game);
     }
     assert_eq!(game.take_jingles(), [JINGLE_VICTORY]);
     // The last ship is lost, with a new best: only the game over.
@@ -3479,10 +3519,9 @@ fn each_lap_has_its_tempo_floor() {
     assert_eq!(TEMPO_LAP_MIN, [0, 2, 3]);
     // Lap 2's first sector opens at its base (6): step 2.
     let mut game = playing();
-    game.field.lap = 2;
-    game.field.start_stage(1);
+    game.field.start_stage(skyfire_core::RUN_STAGES * 1 + 1);
     game.field.leg = Leg::Waves;
-    assert_eq!(game.field.difficulty(), skyfire_core::LAP_BASE[1]);
+    assert_eq!(game.field.difficulty(), 4);
     assert_eq!(game.music().tempo, TEMPO_LAP_MIN[1]);
 }
 
@@ -3490,8 +3529,10 @@ fn each_lap_has_its_tempo_floor() {
 /// so nothing comes in.
 fn in_lap_waves(lap: u32, stage: u32) -> Game {
     let mut game = in_waves(1, 0);
-    game.field.lap = lap;
-    game.field.start_stage(stage);
+    game.field.stage = skyfire_core::RUN_STAGES * (lap - 1) + stage;
+    old_base(&mut game.field, lap, stage);
+    game.field
+        .start_stage(skyfire_core::RUN_STAGES * (lap - 1) + stage);
     game.field.script.clear();
     game
 }
@@ -3521,7 +3562,7 @@ fn late_laps_climb_within_each_sector() {
                 assert_eq!(game.music().tempo, floor + 1, "{at} holds");
             }
             // ... and the next sector opens on the floor again.
-            game.field.start_stage(stage + 1);
+            game.field.start_stage(game.field.stage + 1);
             game.field.script.clear();
             assert_eq!(game.music().tempo, floor, "{at}: the next sector");
             game.step(NOTHING);
@@ -3646,8 +3687,10 @@ fn the_boss_is_never_slower_than_the_stage() {
 /// height, the ship unhittable.
 fn in_boss_fight(lap: u32, stage: u32) -> Game {
     let mut game = playing();
-    game.field.lap = lap;
-    game.field.start_stage(stage);
+    game.field.stage = skyfire_core::RUN_STAGES * (lap - 1) + stage;
+    old_base(&mut game.field, lap, stage);
+    game.field
+        .start_stage(skyfire_core::RUN_STAGES * (lap - 1) + stage);
     game.field.script.clear();
     game.field.leg = Leg::Boss;
     game.field.start_boss();
@@ -3705,21 +3748,6 @@ fn a_raging_boss_brings_the_final_step() {
 }
 
 #[test]
-fn the_short_fuses_last_ten_seconds_bring_the_final_step() {
-    let mut game = in_boss_fight(skyfire_core::FUSE_LAP, 3);
-    let timeout = game.field.boss_timeout();
-    game.field.boss.as_mut().unwrap().sway = timeout - FUSE_ALARM_STEPS - 1;
-    assert_eq!(game.music().tempo, TEMPO_BOSS_TOP);
-    game.step(NOTHING);
-    assert_eq!(game.field.boss_steps_left(), Some(FUSE_ALARM_STEPS));
-    assert_eq!(game.music().tempo, TEMPO_FINAL);
-    // Before the fuse the same clock is only the clock.
-    let mut game = in_boss_fight(skyfire_core::FUSE_LAP - 1, 3);
-    game.field.boss.as_mut().unwrap().sway = game.field.boss_timeout() - 10;
-    assert_eq!(game.music().tempo, TEMPO_BOSS_TOP);
-}
-
-#[test]
 fn an_overloaded_final_brings_the_final_step() {
     let mut game = in_boss_fight(1, RUN_STAGES);
     assert!(game.field.is_final());
@@ -3732,9 +3760,11 @@ fn an_overloaded_final_brings_the_final_step() {
 
 #[test]
 fn the_boss_tempo_never_falls_within_a_fight() {
-    // A lap 5 boss under fire, through its fuse to the escape: the
-    // tempo rises once, from the top fight step to the final, and holds.
-    let mut game = in_boss_fight(skyfire_core::FUSE_LAP + 1, 3);
+    // A lap 3 boss under fire to its fall: the tempo rises once, from
+    // the top fight step to the final as it rages, and holds.
+    let mut game = in_boss_fight(3, 3);
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp / 3 + 30;
     let mut tempo = game.music().tempo;
     assert_eq!(tempo, TEMPO_BOSS_TOP);
     let mut rose = 0;
@@ -3814,7 +3844,7 @@ fn the_music_plays_what_the_game_cues() {
     frame(&mut game, &mut music);
     assert_eq!(music.playing(), Some((SONG_BOSS, 1)));
     assert_cued_tempo(&game, &music, "boss");
-    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Victory(9)] {
+    for leg in [Leg::Salvage, Leg::Route(0), Leg::Clear(9), Leg::Gate] {
         game.field.leg = leg;
         frame(&mut game, &mut music);
         assert_eq!(music.playing(), None, "{leg:?}");
@@ -3956,8 +3986,8 @@ fn the_sky_mood_follows_the_danger() {
     assert_eq!(game.skies().now, palette::SKIES[0]);
     // The danger jumps to the top: the old sky a third of the fade,
     // both half dithered the next, then the fury sky.
-    game.field.lap = 2;
-    game.field.stage = 6;
+    game.field.stage = skyfire_core::RUN_STAGES * 1 + 6;
+    old_base(&mut game.field, 2, 6);
     assert_eq!(game.field.difficulty(), skyfire_core::DANGER_MAX);
     game.step(NOTHING);
     let third = backdrop::SKY_FADE / 3;
@@ -4061,12 +4091,7 @@ fn the_quick_line_crosses_the_field() {
             quick_row(&game_on_ready(), &layout, &[NIGHT, BROWN]),
             [0, 0]
         );
-        for leg in [
-            Leg::Route(0),
-            Leg::Dock(100),
-            Leg::Salvage,
-            Leg::Victory(10),
-        ] {
+        for leg in [Leg::Route(0), Leg::Dock(100), Leg::Salvage, Leg::Gate] {
             game.field.leg = leg;
             assert_eq!(
                 quick_row(&game, &layout, &[NIGHT, BROWN]),
@@ -4211,24 +4236,24 @@ fn the_quick_line_never_covers_a_bullet() {
 fn lap_two_shows_both_banners() {
     let mut game = won();
     for _ in 0..VICTORY_STEPS + 2 {
-        game.step(NOTHING);
+        pass(&mut game);
     }
-    assert_eq!(game.field.lap, 2);
+    assert_eq!(game.field.lap(), 2);
     // The lap's title shows as the lap starts; the victory's records
     // wait for it (round eleven, F2).
     for _ in 0..3 * BANNER_STEPS {
-        if game.banner() == Some("LAP 2 SECTOR 1") {
+        if game.banner() == Some("ZONE 3") {
             break;
         }
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);
     }
-    assert_eq!(game.banner(), Some("LAP 2 SECTOR 1"));
+    assert_eq!(game.banner(), Some("ZONE 3"));
     // Each twist at its moment (round eleven, D2 A): revenge fire on
     // the title's second line, the bosses' second form on the first
     // WARNING; neither waits in line.
     assert_eq!(
-        game.second_line("LAP 2 SECTOR 1", None),
+        game.second_line("ZONE 3", None),
         Some("REVENGE FIRE")
     );
     for news in ["BOSSES MK II", "REVENGE FIRE"] {
@@ -4240,12 +4265,12 @@ fn lap_two_shows_both_banners() {
         banners,
         [
             none,
-            &["BOSSES MK II", "REVENGE FIRE"],
-            &["ELITE TIDE", "SHIELDS SCARCE"],
-            &["SHORT FUSE"],
-            &["SHORT FUSE"],
             none,
-            none
+            &["BOSSES MK II", "REVENGE FIRE"],
+            none,
+            &["ELITE TIDE"],
+            none,
+            &["SHIELDS SCARCE"]
         ]
     );
     for lap in 2..=8 {
@@ -4278,12 +4303,12 @@ fn every_second_form_boss_has_a_part_the_first_lacks() {
     for kind in BossKind::ALL {
         let first = boss_mask(kind, 1, false);
         for open in [false, true] {
-            let second = boss_mask(kind, 2, open);
+            let second = boss_mask(kind, 3, open);
             let new = first.iter().zip(&second).filter(|(a, b)| a != b).count();
             assert!(new >= 40, "{kind:?} open {open}: {new} px");
         }
         // The part fits inside the boss's box (its hit box), both frames.
-        let (frames, (x, y)) = draw::mk2_part(kind, 2).unwrap();
+        let (frames, (x, y)) = draw::mk2_part(kind, 3).unwrap();
         let (w, h) = kind.size();
         for frame in frames {
             assert!(x >= 0 && y >= 0, "{kind:?}");
@@ -4300,14 +4325,14 @@ fn every_second_form_boss_has_a_part_the_first_lacks() {
 fn the_mk2_part_opens_before_the_third_attack() {
     for kind in BossKind::ALL {
         let mut game = playing();
-        game.field.lap = 2;
+        game.field.set_zone(3);
         game.field.script.clear();
         game.field.ship.invulnerable = u32::MAX;
-        let mut boss = Boss::on_lap(5, kind, 2);
+        let mut boss = Boss::in_zone(5, kind, 3);
         boss.y = skyfire_core::BOSS_Y;
         boss.hp = u32::MAX;
         game.field.boss = Some(boss);
-        let third = kind.attacks(2)[2];
+        let third = kind.attacks(3)[2];
         let mut opened = None;
         for step in 0..3 * skyfire_core::ATTACK_STEPS {
             game.field.ship.invulnerable = u32::MAX;
@@ -4342,8 +4367,8 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
             let layout = landscape();
             let mut game = playing();
             game.banners.live = None;
-            game.field.lap = lap;
-            let mut boss = Boss::on_lap(0, kind, lap);
+            game.field.set_zone(2 * lap - 1);
+            let mut boss = Boss::in_zone(0, kind, lap);
             boss.y = skyfire_core::BOSS_Y;
             game.field.boss = Some(boss);
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -4358,7 +4383,7 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
             }
             colours
         };
-        let (first, second) = (draw(1), draw(2));
+        let (first, second) = (draw(1), draw(3));
         assert!(second.contains(&palette::boss_mk2(kind)[1]), "{kind:?}");
         assert!(
             first.contains(&palette::boss(kind, Theme::Outpost)[1]),
@@ -4396,22 +4421,20 @@ fn ration_pips(game: &Game, layout: &Layout) -> String {
 fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
     use draw::{ICON_PITCH, RATION_PITCH, STRIP_ITEMS};
     use skyfire_core::{SHIELD_ZONE, shield_supply};
-    assert_eq!(skyfire_core::SHIELD_SUPPLY, 3, "the strings below");
+    assert_eq!(skyfire_core::SHIELD_SUPPLY, 2, "the strings below");
     for layout in [landscape(), portrait()] {
         let mut game = playing();
-        game.field.lap = SHIELD_ZONE - 1;
+        game.field.set_zone(SHIELD_ZONE - 1);
         assert_ne!(ration_pips(&game, &layout).find(['L', 'E']), Some(0));
-        game.field.lap = SHIELD_ZONE;
-        assert_eq!(ration_pips(&game, &layout), "LLL");
+        game.field.set_zone(SHIELD_ZONE);
+        assert_eq!(ration_pips(&game, &layout), "LL");
         game.field.free_shields = 1;
-        assert_eq!(ration_pips(&game, &layout), "LLE");
-        game.field.free_shields = 3;
-        assert_eq!(ration_pips(&game, &layout), "EEE");
-        game.field.lap = SHIELD_ZONE + 1;
+        assert_eq!(ration_pips(&game, &layout), "LE");
+        game.field.free_shields = 2;
+        assert_eq!(ration_pips(&game, &layout), "EE");
+        game.field.set_zone(SHIELD_ZONE + 2);
         game.field.free_shields = 0;
-        assert_eq!(ration_pips(&game, &layout), "LL.");
-        game.field.lap = 9;
-        assert_eq!(ration_pips(&game, &layout), "L..", "the floor's one");
+        assert_eq!(ration_pips(&game, &layout), "L.", "the floor's one");
     }
     // Upright, scrap moves over for the pips and the item strip still
     // ends before SOUND OFF.
@@ -4760,7 +4783,7 @@ fn the_summary_fits_the_field_in_both_layouts() {
     for layout in [landscape(), portrait()] {
         let mut game = over_with(8, 123_456_789, 987_654_321);
         game.field.heat = 3;
-        game.field.lap = 12;
+        game.field.set_zone(23);
         game.field.chain.best = 9_999;
         game.progress.heat = 3;
         game.heat = 3;
@@ -5128,9 +5151,9 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     // A CADET win opens no heat.
     game.field.stage = RUN_STAGES;
     game.field.node = Node::Boss;
-    game.field.leg = Leg::Clear(1);
+    game.field.leg = Leg::Dock(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
-        game.step(NOTHING);
+        pass(&mut game);
     }
     assert_eq!(game.progress.heat, 0);
     assert!(game.waiting().into_iter().all(|b| !b.starts_with("HEAT")));
@@ -5144,7 +5167,7 @@ fn cadet_cleared() -> Game {
     assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
     game.field.stage = RUN_STAGES;
     game.field.node = Node::Boss;
-    game.field.leg = Leg::Clear(1);
+    game.field.leg = Leg::Dock(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         if game.phase == Phase::Over {
             break;

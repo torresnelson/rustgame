@@ -684,12 +684,15 @@ impl Game {
         }
     }
 
-    /// The rect of SETUP row `i`.
-    pub fn setup_row_rect(layout: &Layout, i: usize) -> Rect {
+    /// The rect of SETUP row `i` of `rows`. Upright, five rows (FULL
+    /// SCREEN offered) are 36 tall, 8 apart (55 CSS px, 12 between), so
+    /// the keys still fit under them; four keep 44 and 8.
+    pub fn setup_row_rect(layout: &Layout, i: usize, rows: usize) -> Rect {
         let content = layout.hangar.panel.content;
         let i = i as i32;
         if layout.hangar.portrait {
-            Rect::new(content.x, content.y + i * 52, content.w, 44)
+            let (h, pitch) = if rows > 4 { (36, 44) } else { (44, 52) };
+            Rect::new(content.x, content.y + i * pitch, content.w, h)
         } else {
             // Two columns of three, so the keys still fit under them.
             let w = content.w / 2 - 4;
@@ -712,7 +715,7 @@ impl Game {
                     Target::Back => panel.back,
                     Target::Action => panel.action,
                     Target::Row(i) if open.station == Station::Log => Self::log_row_rect(layout, i),
-                    Target::Row(i) => Self::setup_row_rect(layout, i),
+                    Target::Row(i) => Self::setup_row_rect(layout, i, self.setup_rows().len()),
                 };
                 (target, rect)
             })

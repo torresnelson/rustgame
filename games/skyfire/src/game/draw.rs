@@ -1101,7 +1101,13 @@ impl Game {
         let mul = skyfire_core::zone::depth_label(zone);
         let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 6;
         let (w, h) = pixelfont::text_size(&mul, 1);
-        canvas.fill_rect(Rect::new(x - 2, rect.y - 3, w + 4, h), master::BLACK);
+        let plate = Rect::new(x - 2, rect.y - 3, w + 4, h);
+        canvas.fill_rect(plate, master::BLACK);
+        #[cfg(test)]
+        log::with(|log| {
+            log.boxes.push(plate);
+            log.cuts.push(plate);
+        });
         label(canvas, &mul, (x, rect.y - 3), GREEN, Small::Label);
     }
 
@@ -2171,7 +2177,10 @@ impl Game {
     /// that flies (enemies, bullets, the ship and its callouts cross
     /// it), so it never hides a threat. It holds still through a shake.
     fn draw_live_banner(&self, canvas: &mut Canvas, area: Rect) {
-        if self.phase != Phase::Playing {
+        // The map and the gate cover the field: a banner waits under
+        // them, never over their words.
+        let pick = matches!(self.field.leg, Leg::Route(_) | Leg::Gate);
+        if self.phase != Phase::Playing || pick {
             return;
         }
         if let Some(live) = self.banners.shown(self.steps) {
@@ -2767,7 +2776,7 @@ impl Game {
         }
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
-            if self.field.stage == 1
+            if self.field.zone_leg() == 1
                 && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
             {
                 return Some(twist);

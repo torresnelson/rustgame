@@ -79,9 +79,6 @@ pub const TEMPO_TITLE: u8 = 0;
 /// the music falls to it ([`TempoFollow`]); rises come at once. Shorter
 /// than a lost ship's ease (`EASE_STEPS`, 6 s), so the ease is heard.
 pub const TEMPO_HOLD_STEPS: u64 = 90;
-/// The short fuse's last stretch that brings the final step: 10 s (a
-/// bar at 180 BPM is 80 steps, so it lands within 1.3 s).
-pub const FUSE_ALARM_STEPS: u32 = 600;
 /// The game over jingle plays this many steps (3 s) before the title
 /// comes back.
 pub const OVER_JINGLE_STEPS: u64 = 180;
@@ -132,16 +129,13 @@ pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
 /// the boss rages (the third that makes its volleys harder: one rule,
-/// heard and seen), once the short fuse (from `FUSE_LAP`) has at most
-/// [`FUSE_ALARM_STEPS`] left, or once a final overloads (each only ever
-/// becomes true within a fight); else [`TEMPO_BOSS_TOP`] at the sky's
-/// top mood and [`TEMPO_BOSS`] under it.
+/// heard and seen), or once a zone boss overloads (each only ever
+/// becomes true within a fight; round fifteen dropped the short fuse and
+/// its alarm); else [`TEMPO_BOSS_TOP`] at the
+/// sky's top mood and [`TEMPO_BOSS`] under it.
 pub fn boss_tempo(field: &Field) -> u8 {
     let raging = field.boss.is_some_and(|b| b.raging());
-    let alarm = field
-        .boss_steps_left()
-        .is_some_and(|left| left <= FUSE_ALARM_STEPS);
-    if raging || alarm || field.overloaded() {
+    if raging || field.overloaded() {
         TEMPO_FINAL
     } else if palette::mood(field.difficulty()) == STAGE_TEMPOS.len() - 1 {
         TEMPO_BOSS_TOP

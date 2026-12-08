@@ -419,7 +419,7 @@ fn every_banner_text() -> Vec<String> {
         let own = lap_banners(lap).iter().filter(|&&t| t == SHIELD_NEWS);
         texts.extend(own.map(|t| t.to_string()));
         for stage in 1..=RUN_STAGES {
-            (game.field.lap, game.field.stage) = (lap, stage);
+            game.field.stage = RUN_STAGES * (lap - 1) + stage;
             texts.push(game.sector_name());
         }
     }
@@ -506,8 +506,9 @@ fn the_next_sector_names_itself_as_it_starts() {
         }
         game.step(NOTHING);
     }
-    assert!(prompt, "the prompt shows on the route");
-    while game.field.stage == 3 {
+    // Round fifteen: no banner over the map; its foot says how to pick.
+    assert!(!prompt, "no prompt banner over the map");
+    while game.field.stage == 2 {
         game.step(NOTHING);
     }
     let start = game.steps;
@@ -523,7 +524,7 @@ fn a_banners_words_sit_on_its_band() {
     game.field.stage = 2;
     for (text, more, two) in [
         ("EXTRA SHIP", None, false),
-        ("SECTOR 2", None, true),
+        ("ZONE 1-B", None, true),
         ("DILATOR", None, true),
         ("NEW BEST", Some("+ FAST BOSS"), true),
     ] {
@@ -714,7 +715,7 @@ fn news_that_fits_before_the_jump_still_shows() {
     world.ask_two("MISSILE RACK", Rank::News, Expiry::Never);
     assert_eq!(world.up(), Some("MISSILE RACK"));
     let mut world = World::new();
-    world.leg = Leg::Victory((GROW + READ_STEPS) as u32);
+    world.leg = Leg::Clear((GROW + READ_STEPS) as u32);
     world.ask("NEW BEST", Rank::Record, Expiry::Never);
     assert_eq!(world.up(), Some("NEW BEST"));
     // A prompt or a place is never held back.

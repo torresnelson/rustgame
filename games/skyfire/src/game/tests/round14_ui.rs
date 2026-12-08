@@ -327,7 +327,7 @@ fn a_double_tap_on_seed_turns_no_wheel() {
     for layout in [portrait(), landscape()] {
         let mut game = setup();
         let row = game.setup_rows().len() - 1;
-        let rect = Game::setup_row_rect(&layout, row);
+        let rect = Game::setup_row_rect(&layout, row, game.setup_rows().len());
         let at = center(rect);
         game.steps += 60;
         press(&mut game, &layout, FINGER, at);

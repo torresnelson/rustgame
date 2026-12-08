@@ -112,7 +112,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     add("paused", paused);
     let mut over = over_with(8, 1_234_567, 987_654);
     over.field.heat = 3;
-    over.field.lap = 2;
+    over.field.set_zone(3);
     over.field.chain.best = 9_999;
     over.progress.heat = 3;
     over.heat = 3;
@@ -489,18 +489,22 @@ fn no_text_leaves_its_box() {
 
 #[test]
 fn a_banner_on_the_route_covers_no_text() {
-    // An item taken just before the route: its two-line banner sits
-    // above CHOOSE A ROUTE and the cards.
+    // An item taken just before the map: its banner waits under the
+    // map, never over its words.
     use sandbox_ui::pixel::paint::overlaps;
     for layout in [landscape(), portrait()] {
         let mut route = screen("route");
         route.show(Item::Lance.info().name.to_string());
         route.steps += BANNER_GROW_STEPS;
         let log = said(&route, &layout);
-        assert_eq!(log.bands.len(), 1);
-        let band = log.bands[0];
-        for line in log.said.iter().filter(|l| !within(band, l.rect)) {
-            assert!(!overlaps(band, line.rect), "{line:?} under {band:?}");
+        // Round fifteen: the map covers the field, so the banner waits
+        // for play instead of crossing the map's words.
+        assert!(log.bands.is_empty(), "{:?}", log.bands);
+        assert!(route.held_banners.contains(&Item::Lance.info().name.to_string()));
+        for band in &log.bands {
+            for line in log.said.iter().filter(|l| !within(*band, l.rect)) {
+                assert!(!overlaps(*band, line.rect), "{line:?} under {band:?}");
+            }
         }
     }
 }
@@ -536,8 +540,7 @@ fn the_meter_reads_past_ten() {
     for stage in 1..=skyfire_core::RUN_STAGES {
         let mut game = playing();
         game.banners.live = None;
-        game.field.lap = 7;
-        game.field.start_stage(stage);
+        game.field.start_stage(skyfire_core::RUN_STAGES * 6 + stage);
         let shown = game.field.shown_danger();
         assert_eq!(shown, game.field.difficulty() + 6);
         for layout in [landscape(), portrait()] {
@@ -567,9 +570,9 @@ fn the_meter_reads_past_ten() {
     // The route cards say the same number.
     let mut route = screen("route");
     route.banners.live = None;
-    route.field.lap = 3;
+    route.field.set_zone(5);
     let log = said(&route, &portrait());
-    let node = route.field.route.choices(route.field.stage + 1).unwrap()[0];
+    let node = route.field.choices()[0].1;
     let want = route.field.shown_base_for(route.field.stage + 1, node);
     assert_eq!(want, route.field.base_for(route.field.stage + 1, node) + 2);
     assert!(
@@ -582,8 +585,7 @@ fn the_meter_reads_past_ten() {
 fn the_sky_still_follows_the_table() {
     let mut game = playing();
     game.banners.live = None;
-    game.field.lap = 7;
-    game.field.start_stage(1);
+    game.field.start_stage(skyfire_core::RUN_STAGES * 6 + 1);
     game.step(NOTHING);
     assert!(game.field.shown_danger() > game.field.difficulty());
     assert_eq!(game.sky.to, palette::mood(game.field.difficulty()));
