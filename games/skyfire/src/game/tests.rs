@@ -159,7 +159,11 @@ fn dive_on(game: &mut Game) {
     game.steps += GATE_ARM_STEPS;
     key(game, Key::Right);
     key(game, Key::Fire);
-    assert!(matches!(game.field.leg, Leg::Clear(_)), "{:?}", game.field.leg);
+    assert!(
+        matches!(game.field.leg, Leg::Clear(_)),
+        "{:?}",
+        game.field.leg
+    );
     jump(game);
 }
 
@@ -481,9 +485,18 @@ fn first_light_is_saved_and_a_dive_goes_on_to_zone_three() {
     // The zone's title at once; the gate's records wait for it (round
     // eleven, F2).
     let title = Some("ZONE 3");
-    assert!(game.banner() == title || game.waiting().first() == title.as_ref(), "{:?} {:?}", game.banner(), game.waiting());
+    assert!(
+        game.banner() == title || game.waiting().first() == title.as_ref(),
+        "{:?} {:?}",
+        game.banner(),
+        game.waiting()
+    );
     let heat = "HEAT 1 OPEN";
-    assert!(game.banner() == Some(heat) || game.waiting().contains(&heat), "{:?}", game.waiting());
+    assert!(
+        game.banner() == Some(heat) || game.waiting().contains(&heat),
+        "{:?}",
+        game.waiting()
+    );
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // Zone 4's gate (no rung) is no second win.
     game.field.stage = 2 * RUN_STAGES;
@@ -509,12 +522,7 @@ fn the_zone_box_reads_zone_dash_leg() {
     assert_eq!(game.sector_name(), "ZONE 3");
     // Sideways only: upright, the score has the sector's room.
     let layout = landscape();
-    let rect = layout
-        .stat_boxes
-        .iter()
-        .find(|b| b.0 == "ZONE")
-        .unwrap()
-        .1;
+    let rect = layout.stat_boxes.iter().find(|b| b.0 == "ZONE").unwrap().1;
     assert!(
         pixelfont::text_size("9-B", 2).0 <= rect.w - 8,
         "fits the box"
@@ -1173,7 +1181,8 @@ fn every_route_node_has_its_own_icon_colours_and_a_line_that_fits() {
         }
         let plate = crate::game::lanes::PLATE.0 - 8;
         assert!(pixelfont::text_size(a.name(), 1).0 <= plate, "{a:?}");
-        let foot = pixelfont::text_size(a.name(), 2).0 + 12 + pixelfont::text_size(node_hint(*a), 2).0;
+        let foot =
+            pixelfont::text_size(a.name(), 2).0 + 12 + pixelfont::text_size(node_hint(*a), 2).0;
         assert!(foot <= crate::game::lanes::PANEL.2 - 12, "{a:?}");
         assert!(pixelfont::text_size(&format!("{} DANGER 10", a.name()), 2).0 <= 216);
     }
@@ -1715,10 +1724,11 @@ fn screenshots() {
         }
         // The sky at danger 0, 4, 7 and 10, a busy field over it, and a
         // boss at the top.
-        for (d, lap, stage) in [(0, 1, 1), (4, 1, 5), (7, 2, 2), (10, 2, 6)] {
+        // (Run legs: zone 1 A, zone 2 D, zone 4 B, zone 6 A.)
+        for (d, stage) in [(0, 1), (4, 8), (7, 14), (10, 21)] {
             let mut sky = playing();
             sky.banners.live = None;
-            sky.field.stage = skyfire_core::RUN_STAGES * (lap - 1) + stage;
+            sky.field.stage = stage;
             sky.field.leg = Leg::Waves;
             assert_eq!(sky.field.difficulty(), d);
             let mood = palette::mood(d);
@@ -4252,10 +4262,7 @@ fn lap_two_shows_both_banners() {
     // Each twist at its moment (round eleven, D2 A): revenge fire on
     // the title's second line, the bosses' second form on the first
     // WARNING; neither waits in line.
-    assert_eq!(
-        game.second_line("ZONE 3", None),
-        Some("REVENGE FIRE")
-    );
+    assert_eq!(game.second_line("ZONE 3", None), Some("REVENGE FIRE"));
     for news in ["BOSSES MK II", "REVENGE FIRE"] {
         assert!(!game.waiting().contains(&news), "{:?}", game.waiting());
     }

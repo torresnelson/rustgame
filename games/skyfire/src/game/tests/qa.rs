@@ -297,7 +297,8 @@ fn big_hud_values_stay_inside_their_boxes() {
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                     // The zone's multiplier rides on the SCORE box's title
                     // (round fifteen).
-                    if let Some(&(_, score)) = layout.stat_boxes.iter().find(|(n, _)| *n == "SCORE") {
+                    if let Some(&(_, score)) = layout.stat_boxes.iter().find(|(n, _)| *n == "SCORE")
+                    {
                         let title = Rect::new(score.x, score.y - 4, score.w, score.h + 4);
                         canvas.fill_rect(title, sandbox_ui::pixel::palette::BLACK);
                     }

@@ -55,7 +55,12 @@ pub fn panel() -> Rect {
 
 /// A field rect in canvas pixels.
 pub fn on_canvas(rect: Rect, layout: &Layout) -> Rect {
-    Rect::new(rect.x + layout.field.0, rect.y + layout.field.1, rect.w, rect.h)
+    Rect::new(
+        rect.x + layout.field.0,
+        rect.y + layout.field.1,
+        rect.w,
+        rect.h,
+    )
 }
 
 /// The gate's title (`GATE 2`), a rung's name (scale 3) and the note

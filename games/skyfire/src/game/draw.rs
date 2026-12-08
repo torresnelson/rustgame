@@ -277,7 +277,12 @@ fn outlined(
 /// so the whole word and its 1 px outline stay on `area`: a wipe or a
 /// QUICK kill by the wall reads whole instead of as `WI` (round fourteen
 /// critique, item 3).
-pub(crate) fn inside_walls(text: &str, size: impl Into<Size>, (x, y): (i32, i32), area: Rect) -> (i32, i32) {
+pub(crate) fn inside_walls(
+    text: &str,
+    size: impl Into<Size>,
+    (x, y): (i32, i32),
+    area: Rect,
+) -> (i32, i32) {
     let (w, _) = pixelfont::text_size(text, size.into().scale());
     let left = area.x + 1 + w / 2;
     let right = area.x + area.w - 1 - (w - w / 2);
@@ -2376,11 +2381,7 @@ impl Game {
     pub(crate) fn code_lintel(&self) -> String {
         // A code run's lintel says CODE as any run's does (its colour
         // and the HUD's CODE RUN tell it apart); DAILY names its day.
-        let kind = if self.daily_run {
-            "DAILY"
-        } else {
-            "CODE"
-        };
+        let kind = if self.daily_run { "DAILY" } else { "CODE" };
         format!("{kind} {}", self.run_code().spaced())
     }
 

@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::game::lanes::{
-    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LEG_Y,
-    NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
+    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y,
+    RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};
 use skyfire_core::zone::{Rung, depth_label};
@@ -65,7 +65,11 @@ pub const MAP_HELP: &str = "TAP A LIT STOP";
 /// The gate's words.
 pub const TAKE_ONE: &str = "TAKE ONE";
 pub const RUNG_NOTE: &str = "BANK BONUS X2 HERE";
-pub const STAKES: [&str; 3] = ["DIE AFTER A DIVE:", "THIS BONUS IS LOST", "YOUR SCORE IS KEPT"];
+pub const STAKES: [&str; 3] = [
+    "DIE AFTER A DIVE:",
+    "THIS BONUS IS LOST",
+    "YOUR SCORE IS KEPT",
+];
 pub const BANK_WORDS: [&str; 2] = ["BANK", "RUN ENDS"];
 pub const DIVE_WORDS: [&str; 2] = ["DIVE", "DEEPER"];
 pub const GATE_HELP: &str = "TAP OR FIRE";
@@ -137,7 +141,14 @@ impl Game {
 
     /// How the link from `leg`'s `from` lane to the next leg's `to` is
     /// drawn, given the stops and the cursor's choice lane.
-    pub fn link(&self, leg: u32, from: usize, to: usize, stops: &[[Option<Stop>; LANES]], cursor: Option<usize>) -> Link {
+    pub fn link(
+        &self,
+        leg: u32,
+        from: usize,
+        to: usize,
+        stops: &[[Option<Stop>; LANES]],
+        cursor: Option<usize>,
+    ) -> Link {
         let at = self.field.zone_leg();
         let k = leg as usize - 1;
         let (a, b) = (stops[k][from], stops.get(k + 1).and_then(|s| s[to]));
@@ -196,14 +207,20 @@ impl Game {
                     let look = self.link(leg, from, to, &stops, cursor);
                     let a = lanes::node_center(leg, from);
                     let b = lanes::node_center(leg + 1, to);
-                    draw_link(canvas, (fx + a.0, fy + a.1), (fx + b.0, fy + b.1), look, area);
+                    draw_link(
+                        canvas,
+                        (fx + a.0, fy + a.1),
+                        (fx + b.0, fy + b.1),
+                        look,
+                        area,
+                    );
                 }
             }
         }
         // The nodes.
         for leg in 1..=ZONE_LEGS {
-            for lane in 0..LANES {
-                let (Some(node), Some(stop)) = (map.node(leg, lane), stops[leg as usize - 1][lane]) else {
+            for (lane, &stop) in stops[leg as usize - 1].iter().enumerate() {
+                let (Some(node), Some(stop)) = (map.node(leg, lane), stop) else {
                     continue;
                 };
                 if node == Node::Boss {
@@ -221,7 +238,13 @@ impl Game {
         }
         // The ship on the node it flew.
         let (x, y) = lanes::node_center(at, field.lane);
-        Sprite::new(&SHIP).draw_keyed(canvas, (fx + x - 8, fy + y - 8), &palette::SHIP, palette::KEYLINE, area);
+        Sprite::new(&SHIP).draw_keyed(
+            canvas,
+            (fx + x - 8, fy + y - 8),
+            &palette::SHIP,
+            palette::KEYLINE,
+            area,
+        );
         // Zone and multiplier either side of leg A.
         let row = fy + LEG_Y[0] - 7;
         label(canvas, &format!("ZONE {zone}"), (fx + 10, row), GOLD, 2);
@@ -247,7 +270,15 @@ impl Game {
 
     /// A choice's plate: its icon at scale 2 over its name; a fight's
     /// danger in its corner; the cursor's outlined gold, blinking.
-    fn draw_plate(&self, canvas: &mut Canvas, layout: &Layout, (leg, lane): (u32, usize), node: Node, open: bool, lit: bool) {
+    fn draw_plate(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        (leg, lane): (u32, usize),
+        node: Node,
+        open: bool,
+        lit: bool,
+    ) {
         let area = layout.field_rect();
         let rect = on_canvas(lanes::plate(leg, lane), layout);
         draw_box(canvas, rect, None);
@@ -266,11 +297,23 @@ impl Game {
         };
         Sprite::new(node_icon(node)).draw_as(canvas, (x - 16, rect.y + 4), &colors, look, area);
         let color = if open { WHITE } else { DIM };
-        centered(canvas, node.name(), (x, rect.y + rect.h - 9), color, Small::MapNode);
+        centered(
+            canvas,
+            node.name(),
+            (x, rect.y + rect.h - 9),
+            color,
+            Small::MapNode,
+        );
         if node.fights() {
             let d = self.field.shown_base_for(self.field.stage + 1, node);
             let color = if open { danger_color(d) } else { DIM };
-            label_right(canvas, &d.to_string(), (rect.x + rect.w - 5, rect.y + 5), color, Small::MapNode);
+            label_right(
+                canvas,
+                &d.to_string(),
+                (rect.x + rect.w - 5, rect.y + 5),
+                color,
+                Small::MapNode,
+            );
         }
     }
 
@@ -298,11 +341,21 @@ impl Game {
         let middle = fx + 120;
         draw_box(canvas, on_canvas(lanes::panel(), layout), None);
         let number = gate.number;
-        centered(canvas, &format!("GATE {number}"), (middle, fy + GATE_TITLE_Y), GOLD, 2);
+        centered(
+            canvas,
+            &format!("GATE {number}"),
+            (middle, fy + GATE_TITLE_Y),
+            GOLD,
+            2,
+        );
         match gate.rung {
             Some(rung) => {
                 let name = rung.label();
-                let size = if pixelfont::text_size(&name, 3).0 <= 220 { 3 } else { 2 };
+                let size = if pixelfont::text_size(&name, 3).0 <= 220 {
+                    3
+                } else {
+                    2
+                };
                 title(canvas, &name, (middle, fy + RUNG_Y), master::ORCHID, size);
                 centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
             }
@@ -337,8 +390,22 @@ impl Game {
         let armed = self.gate_armed();
         let zone = self.field.zone() + 1;
         let cards: [(&str, String, &str, String, Rgb, Rgb); 2] = [
-            (BANK_WORDS[0], format!("+{}", self.field.bank_bonus()), BANK_WORDS[1], "NOW".to_string(), GOLD, WHITE),
-            (DIVE_WORDS[0], format!("ZONE {zone}"), DIVE_WORDS[1], depth_label(zone), master::SKY, GREEN),
+            (
+                BANK_WORDS[0],
+                format!("+{}", self.field.bank_bonus()),
+                BANK_WORDS[1],
+                "NOW".to_string(),
+                GOLD,
+                WHITE,
+            ),
+            (
+                DIVE_WORDS[0],
+                format!("ZONE {zone}"),
+                DIVE_WORDS[1],
+                depth_label(zone),
+                master::SKY,
+                GREEN,
+            ),
         ];
         for (i, (name, value, foot, more, head, more_color)) in cards.into_iter().enumerate() {
             let rect = on_canvas(lanes::choice_card(i), layout);
@@ -365,7 +432,13 @@ impl Game {
         if gate.rung.is_none() {
             let (at, rung) = Rung::next_from(number + 1);
             let text = format!("BANK X2 AT GATE {at}: {}", rung.label());
-            centered(canvas, &text, (middle, fy + NEXT_RUNG_Y), master::ORCHID, Small::MapNode);
+            centered(
+                canvas,
+                &text,
+                (middle, fy + NEXT_RUNG_Y),
+                master::ORCHID,
+                Small::MapNode,
+            );
         }
         centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
     }
@@ -374,7 +447,13 @@ impl Game {
 /// A node that is not a choice: a small frame and its icon at scale 1,
 /// in colour when it can still be reached, slate when flown, dusk when
 /// cut off.
-fn draw_node(canvas: &mut Canvas, layout: &Layout, (leg, lane): (u32, usize), node: Node, stop: Stop) {
+fn draw_node(
+    canvas: &mut Canvas,
+    layout: &Layout,
+    (leg, lane): (u32, usize),
+    node: Node,
+    stop: Stop,
+) {
     let area = layout.field_rect();
     let rect = on_canvas(lanes::node_box(leg, lane), layout);
     canvas.fill_rect(rect, master::BLACK);

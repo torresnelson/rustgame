@@ -2062,26 +2062,30 @@ impl Game {
             return None;
         }
         let next = self.field.zone_leg() + 1;
-        self.field
-            .choices()
-            .iter()
-            .position(|&(lane, _)| full_hit(lanes::on_canvas(lanes::plate(next, lane), layout), pos))
+        self.field.choices().iter().position(|&(lane, _)| {
+            full_hit(lanes::on_canvas(lanes::plate(next, lane), layout), pos)
+        })
     }
 
     /// The gate the ship waits at, while its choice is open (not banked).
     pub fn at_gate(&self) -> Option<&skyfire_core::zone::Gate> {
         let here = self.phase == Phase::Playing && self.field.leg == Leg::Gate;
+        // A gate that banks itself (CADET, DAILY at FIRST LIGHT) offers
+        // no choice: it is never shown as one.
+        let own = |gate: &&skyfire_core::zone::Gate| self.field.bank_at == Some(gate.number);
         self.field
             .gate
             .as_ref()
-            .filter(|_| here && self.field.banked.is_none())
+            .filter(|gate| here && self.field.banked.is_none() && !own(gate))
     }
 
     /// BANK and DIVE take presses: the boon is taken and
     /// `GATE_ARM_STEPS` have passed since.
     pub fn gate_armed(&self) -> bool {
         self.at_gate().is_some_and(|gate| gate.open())
-            && self.boon_at.is_none_or(|at| self.steps >= at + GATE_ARM_STEPS)
+            && self
+                .boon_at
+                .is_none_or(|at| self.steps >= at + GATE_ARM_STEPS)
     }
 
     /// Take boon `index`: the cursor moves to DIVE, and BANK and DIVE
@@ -2138,7 +2142,8 @@ impl Game {
             return false;
         };
         if !gate.open() {
-            let hit = (0..gate.boons.len()).find(|&i| full_hit(lanes::on_canvas(lanes::boon_row(i), layout), pos));
+            let hit = (0..gate.boons.len())
+                .find(|&i| full_hit(lanes::on_canvas(lanes::boon_row(i), layout), pos));
             if let Some(i) = hit {
                 self.gate_cursor = i;
                 self.take_boon(i);

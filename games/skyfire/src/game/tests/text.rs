@@ -500,7 +500,11 @@ fn a_banner_on_the_route_covers_no_text() {
         // Round fifteen: the map covers the field, so the banner waits
         // for play instead of crossing the map's words.
         assert!(log.bands.is_empty(), "{:?}", log.bands);
-        assert!(route.held_banners.contains(&Item::Lance.info().name.to_string()));
+        assert!(
+            route
+                .held_banners
+                .contains(&Item::Lance.info().name.to_string())
+        );
         for band in &log.bands {
             for line in log.said.iter().filter(|l| !within(*band, l.rect)) {
                 assert!(!overlaps(*band, line.rect), "{line:?} under {band:?}");

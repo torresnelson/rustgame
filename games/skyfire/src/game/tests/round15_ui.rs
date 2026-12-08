@@ -166,7 +166,10 @@ fn map_and_gate_targets_are_thumb_sized_on_a_phone() {
     for layout in [portrait(), landscape()] {
         let k = css(&layout);
         let (w, h) = lanes::PLATE;
-        assert!(w as f32 * k >= 48.0 && h as f32 * k >= 48.0, "{w}x{h} at {k}");
+        assert!(
+            w as f32 * k >= 48.0 && h as f32 * k >= 48.0,
+            "{w}x{h} at {k}"
+        );
         let gap = (lanes::LANE_X[1] - lanes::LANE_X[0] - w) as f32 * k;
         assert!(gap >= 8.0, "{gap}");
         for i in 0..3 {
@@ -206,7 +209,11 @@ fn a_tap_on_each_plate_picks_its_lane_in_both_layouts() {
                     let mut game = on_map_c(seed, zone);
                     let plate = lanes::on_canvas(lanes::plate(3, lane), &layout);
                     tap(&mut game, &layout, plate);
-                    assert_eq!(game.field.next_node, Some(node), "seed {seed} C lane {lane}");
+                    assert_eq!(
+                        game.field.next_node,
+                        Some(node),
+                        "seed {seed} C lane {lane}"
+                    );
                 }
             }
         }
@@ -252,12 +259,12 @@ fn the_map_shows_flown_choice_ahead_and_cut_stops() {
         let stops = game.stops();
         assert_eq!(stops[0][MIDDLE], Some(Stop::Flown));
         // After A every B node is a choice, every C ahead, the boss ahead.
-        for lane in 0..LANES {
+        for (lane, (&b, &c)) in stops[1].iter().zip(&stops[2]).enumerate() {
             if game.field.map.node(2, lane).is_some() {
-                assert_eq!(stops[1][lane], Some(Stop::Choice));
+                assert_eq!(b, Some(Stop::Choice));
             }
             if game.field.map.node(3, lane).is_some() {
-                assert_eq!(stops[2][lane], Some(Stop::Ahead));
+                assert_eq!(c, Some(Stop::Ahead));
             }
         }
         assert_eq!(stops[3][MIDDLE], Some(Stop::Ahead));
@@ -266,13 +273,13 @@ fn the_map_shows_flown_choice_ahead_and_cut_stops() {
         let stops = game.stops();
         let linked: Vec<usize> = game.field.choices().iter().map(|c| c.0).collect();
         assert_eq!(stops[1][game.field.lane], Some(Stop::Flown));
-        for lane in 0..LANES {
+        for (lane, &c) in stops[2].iter().enumerate() {
             let want = match game.field.map.node(3, lane) {
                 Some(_) if linked.contains(&lane) => Some(Stop::Choice),
                 Some(_) => Some(Stop::Cut),
                 None => None,
             };
-            assert_eq!(stops[2][lane], want, "seed {seed} lane {lane}");
+            assert_eq!(c, want, "seed {seed} lane {lane}");
         }
     }
 }
@@ -313,7 +320,11 @@ fn the_gate_takes_a_boon_then_waits_before_bank_or_dive() {
             assert!(says(&log, boon.name()) && says(&log, boon.about()));
         }
         // A tap on the second row takes it.
-        tap(&mut game, &layout, lanes::on_canvas(lanes::boon_row(1), &layout));
+        tap(
+            &mut game,
+            &layout,
+            lanes::on_canvas(lanes::boon_row(1), &layout),
+        );
         assert_eq!(game.field.gate.as_ref().unwrap().boon, Some(boons[1]));
         // Its echo on BANK does nothing, nor a tap before the arm time.
         let bank = lanes::on_canvas(lanes::choice_card(0), &layout);
@@ -348,7 +359,11 @@ fn fire_mashed_through_the_gate_dives_and_never_banks() {
         }
     }
     assert_eq!(game.field.banked, None);
-    assert!(matches!(game.field.leg, Leg::Clear(_)), "{:?}", game.field.leg);
+    assert!(
+        matches!(game.field.leg, Leg::Clear(_)),
+        "{:?}",
+        game.field.leg
+    );
 }
 
 #[test]
@@ -378,12 +393,18 @@ fn gate_words_fit_their_rows_and_cards() {
         assert!(pixelfont::text_size(word, 2).0 <= inner, "{word}");
     }
     for line in STAKES {
-        assert!(pixelfont::text_size(line, 2).0 <= lanes::PANEL.2 - 8, "{line}");
+        assert!(
+            pixelfont::text_size(line, 2).0 <= lanes::PANEL.2 - 8,
+            "{line}"
+        );
     }
     for gate in 1..30 {
         if let Some(rung) = Rung::at(gate) {
             let text = format!("GATE {gate} {}", rung.label());
-            assert!(pixelfont::text_size(&text, 2).0 <= lanes::PANEL.2 - 8, "{text}");
+            assert!(
+                pixelfont::text_size(&text, 2).0 <= lanes::PANEL.2 - 8,
+                "{text}"
+            );
         }
     }
 }
@@ -548,4 +569,24 @@ fn setup_turns_scanlines_on_and_the_save_keeps_it() {
     let n = game.setup_rows().len();
     tap(&mut game, &layout, Game::setup_row_rect(&layout, row, n));
     assert!(!game.scanlines && !game.progress.scanlines);
+}
+
+#[test]
+fn a_gate_that_banks_itself_offers_no_choice() {
+    // CADET (and DAILY at FIRST LIGHT) bank on arrival: no boons, no
+    // BANK or DIVE, keys and taps do nothing there.
+    for layout in [portrait(), landscape()] {
+        let mut game = at_gate(2);
+        game.field.bank_at = Some(2);
+        assert!(game.at_gate().is_none());
+        let log = drawn(&game, &layout);
+        assert!(!says(&log, TAKE_ONE) && !says(&log, BANK_WORDS[0]));
+        tap(
+            &mut game,
+            &layout,
+            lanes::on_canvas(lanes::boon_row(0), &layout),
+        );
+        key(&mut game, Key::Fire);
+        assert_eq!(game.field.gate.as_ref().unwrap().boon, None);
+    }
 }
