@@ -263,6 +263,17 @@ fn outlined(
     rect
 }
 
+/// A pop-up word's centre `(x, y)` moved in from the field's side walls
+/// so the whole word and its 1 px outline stay on `area`: a wipe or a
+/// QUICK kill by the wall reads whole instead of as `WI` (round fourteen
+/// critique, item 3).
+pub(crate) fn inside_walls(text: &str, size: impl Into<Size>, (x, y): (i32, i32), area: Rect) -> (i32, i32) {
+    let (w, _) = pixelfont::text_size(text, size.into().scale());
+    let left = area.x + 1 + w / 2;
+    let right = area.x + area.w - 1 - (w - w / 2);
+    (x.clamp(left, right.max(left)), y)
+}
+
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
 const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
@@ -1162,7 +1173,7 @@ impl Game {
                 outlined(
                     canvas,
                     "QUICK",
-                    (x, y - 9),
+                    inside_walls("QUICK", Small::Points, (x, y - 9), area),
                     master::LIME,
                     master::BLACK,
                     Small::Points,
@@ -1174,7 +1185,7 @@ impl Game {
         if let (Some(wipe), Some(age)) = (self.wipe, self.wipe_age(WIPE_POP_STEPS)) {
             let (x, y) = layout.to_canvas((wipe.x, wipe.y));
             let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
-            let at = (x, y - 20 - rise);
+            let at = inside_walls(WIPE_WORD, Small::Points, (x, y - 20 - rise), area);
             outlined(
                 canvas,
                 WIPE_WORD,
@@ -1189,7 +1200,7 @@ impl Game {
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
-            let at = (x, y - 12 - rise - 9);
+            let at = inside_walls("QUICK", Small::Points, (x, y - 12 - rise - 9), area);
             outlined(
                 canvas,
                 "QUICK",
@@ -2291,11 +2302,11 @@ impl Game {
     }
 
     /// The run's code as the pause and game over boxes carry it on their
-    /// top edge: `CODE KX7M 4QPA`, `DAILY ...` or `SEEDED ...`.
+    /// top edge: `CODE KX7M 4QPA` or `DAILY ...`.
     pub(crate) fn code_lintel(&self) -> String {
-        let kind = if self.seeded_run() {
-            SEEDED_LINE
-        } else if self.daily_run {
+        // A code run's lintel says CODE as any run's does (its colour
+        // and the HUD's CODE RUN tell it apart); DAILY names its day.
+        let kind = if self.daily_run {
             "DAILY"
         } else {
             "CODE"
@@ -2304,7 +2315,7 @@ impl Game {
     }
 
     /// The lintel's colour: sky blue for a run that keeps nothing (so
-    /// SEEDED differs by more than its word), else white.
+    /// CODE RUN differs by more than its word), else white.
     fn code_color(&self) -> Rgb {
         if self.seeded_run() {
             master::SKY
@@ -2313,7 +2324,7 @@ impl Game {
         }
     }
 
-    /// The HUD box that says SEEDED in a seeded run: BEST where the
+    /// The HUD box that says CODE RUN in a seeded run: BEST where the
     /// layout has one (it shows the code), else SCORE.
     pub(crate) fn seeded_box(layout: &Layout) -> &'static str {
         if layout.stat_boxes.iter().any(|&(name, _)| name == "BEST") {

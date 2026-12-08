@@ -46,7 +46,7 @@ pub const DAILY_DIGITS_MAX: u32 = 99_999;
 /// the status lines and the keys sideways.
 /// The LOG's mark on a best from round eight's rules.
 pub const OLD_MARK: &str = "R8";
-pub const ENTRY_INTRO: &str = "TYPE A RUN CODE";
+pub const ENTRY_INTRO: &str = "SET A CODE";
 pub const FLY_CODE: &str = "FLY CODE";
 pub const CODE_OK: &str = "CODE OK";
 pub const CODE_REFUSED: &str = "CODE REFUSED";
@@ -926,7 +926,7 @@ impl Game {
             },
             Station::Armory => format!("{} OF 2", open.page + 1),
             Station::Daily => sandbox_ui::clock::iso_date(self.today()),
-            Station::Setup if self.hub.entry.is_some() => "RUN CODE".to_string(),
+            Station::Setup if self.hub.entry.is_some() => "CODE".to_string(),
             Station::Chart | Station::Setup => String::new(),
         }
     }
@@ -1341,10 +1341,10 @@ impl Game {
                 Control::Full => ("FULL SCREEN", "TAP".to_string()),
                 Control::Seed => {
                     // The last code flown, and the way in.
-                    label(canvas, "SEED", (cell.x + 10, ty), WHITE, 2);
+                    label(canvas, "CODE", (cell.x + 10, ty), WHITE, 2);
                     let code = self
                         .typed_code
-                        .map_or("TYPE".to_string(), |code| code.spaced());
+                        .map_or("SET".to_string(), |code| code.spaced());
                     let right = (cell.x + cell.w - 10, ty);
                     label_right(canvas, &format!("{code} >"), right, WHITE, 2);
                     if focused == Some(Target::Row(i)) {

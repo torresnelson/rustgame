@@ -184,12 +184,13 @@ pub const CADET_GRADUATE_LOSSES: u32 = 2;
 pub const CADET_NEXT_TIP: &str = "NEXT: 2 LOSS MAX";
 /// The HUD's and the pause box's word for a run flown from a typed code:
 /// it keeps no best, medal, bare best or ladder step (round fourteen,
-/// decision 3).
-pub const SEEDED_LINE: &str = "SEEDED";
-/// The game over's line under SEEDED, in place of the best.
+/// decision 3). The feature has one name, CODE, everywhere it shows
+/// (round fifteen: the critique found four).
+pub const SEEDED_LINE: &str = "CODE RUN";
+/// The game over's line under CODE RUN, in place of the best.
 pub const SEEDED_OVER_LINE: &str = "NO BEST KEPT";
 /// The game over's medal page in a seeded run.
-pub const SEEDED_NO_MEDALS: &str = "SEEDED: NO MEDALS";
+pub const SEEDED_NO_MEDALS: &str = "NO MEDALS KEPT";
 /// The game over's tip after a seeded run: FLY AGAIN flies the code
 /// again, and the code is on the box's top edge.
 pub const SEEDED_TIP: &str = "SHARE THE CODE";

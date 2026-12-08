@@ -250,11 +250,11 @@ fn the_code_shows_on_pause_and_game_over_and_the_daily_card() {
     let mut game = seeded();
     let code = good().1.spaced();
     assert_eq!(game.run_code().spaced(), code);
-    assert_eq!(game.code_lintel(), format!("SEEDED {code}"));
+    assert_eq!(game.code_lintel(), format!("CODE {code}"));
     key(&mut game, Key::Pause);
     for layout in [portrait(), landscape()] {
         let log = drawn(&game, &layout);
-        assert!(says(&log, &format!("SEEDED {code}")), "pause");
+        assert!(says(&log, &format!("CODE {code}")), "pause");
     }
     let mut over = over_with(3, 1_000, 2_000);
     let code = over.run_code().spaced();
@@ -266,7 +266,7 @@ fn the_code_shows_on_pause_and_game_over_and_the_daily_card() {
     // The longest lintel keeps clear of both boxes' corners.
     for layout in [portrait(), landscape()] {
         let area = layout.field_rect();
-        let longest = format!("{SEEDED_LINE} {code}");
+        let longest = format!("CODE {code}");
         for rect in [Game::pause_rect(area), over.summary_rect(area)] {
             let plate = draw::lintel_plate(rect, &longest);
             assert!(plate.x >= rect.x + 4 && plate.x + plate.w <= rect.x + rect.w - 4);
