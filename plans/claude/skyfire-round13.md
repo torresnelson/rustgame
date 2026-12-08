@@ -409,6 +409,12 @@ tagline (item 3).
 
 ## 6. Open decisions for the user
 
+**Taken (2026-12-07, the user):** decision 1 B (rookie shields in
+sector 1 only; graduation stays at sector 3 as `ROOKIE_GRADUATE`),
+decision 2 C (the graduation as a promotion plus a saved bare best),
+decision 3 B (a lit core only where a kill fires back, from lap 1;
+drawn as the ui-expert's D3 C: a 4 x 4 keyed core, silver up close).
+
 **Decision 1: the newcomer's rule**
 
 | Option | Respects decision 7 | N1: runs 2-4 % of run 1 (medians, k) | Run 1 s1 ends | Learning clears; s1+s2 ends | P2 clears | N3 |
