@@ -245,6 +245,12 @@ If D3 picks a size, F2 is built in the same commit.
 
 ## 4. Decisions for the user
 
+**Taken (2026-12-07, the user):** D1 A (the echo guard), D2 B (show
+it on the gear; records wait for the tally or the next calm; the user
+accepts D2's marked rules), D3 C (4 x 4 keyed core, hot only while a
+kill from the ship's place draws revenge, silver up close; the meaning
+is the game-designer's decision 3 B, through `Field::fires_back_now`).
+
 ### D1. The second tap of a pair (P1)
 
 Every option keeps D2 A: a tap that began on the wall still launches
