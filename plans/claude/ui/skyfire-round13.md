@@ -1,6 +1,6 @@
 # Skyfire: round thirteen interface (spec)
 
-Status: spec, not built. Author: `ui-expert`. Base: `0bc3326` (master
+Status: built (section 8, As built). Author: `ui-expert`. Base: `0bc3326` (master
 `dff8574` plus the round twelve critique, PR #123). Input:
 `plans/claude/reviews/skyfire-critique-round12.md`, problems 2, 3 and 4,
 and its note on the banner probe. Problem 1 (the newcomer's fall after
@@ -447,3 +447,108 @@ and `screenshots` gain `pause-cargo-lines` (if D2 B) and `lap2-cores-near`
 | `d3-core-styles-upright-phone.png` | core styles 0 to 5 at phone size upright (2 device px a CSS px) |
 | `d3-core-styles-sideways-phone.png` | the same sideways |
 | `d3-core-styles-cvd@3x.png` | styles 0 to 5 at 3x: normal, deuteranopia, protanopia |
+
+## 8. As built
+
+The user took D1 A, D2 B and D3 C (`0112c3b`). With them, part U of
+`plans/claude/skyfire-round13.md` (decision 2 C's wording and
+drawing, decision 3 B's lit and silver core) is built on the core
+branch's `60889be`, merged as `272667a`. Everything is in the game
+crate (`games/skyfire/src`); no core, shared crate or `web/` change.
+Each item's test was written first and seen to fail.
+
+| Commit | Item | What |
+|---|---|---|
+| `e500fe1` | F1 | `qa_banner_timing` reads the leg after the step, counts a read from the words showing, one line or two; `Cover` (enemy, bullet, ship); `CROSSERS` and `BY_CLASS` lines |
+| `f4f3e7f` | D1 A | the echo guard: `ECHO_STEPS` 30, `ECHO_REACH` 32, `Game::handle` wraps `handle_now` |
+| `1c2cd34` | D2 B | `ITEM_PULSE_STEPS` 60 / `ITEM_PULSE_BEAT` 15 rim in the item row; one-line item plate in a fight, its line owed to the calm (`item_news`, `tell_owed_lines`); records wait out a fight; pause list lines (`Small::ItemLine`) |
+| `d35cd54` | F2, D3 C | `SPITE_CORE` 4 in a 1 px BLACK key; hot while `draw::core_hot`, silver otherwise |
+| `ac3a8cf` | plan U | `hangar::goals` reads `ROOKIE_GRADUATE` |
+| `9d1a8b1` | plan U, 3 B | `core_hot` calls `Field::fires_back_now` (silver from `DEFUSE_MARGIN` 12 px inside the revenge distance) |
+| `472df57` | plan U, 2 C | the wings goal, the wings game over, `ROOKIE SHIELD OFF`, the yardstick's lines, `BEAT YOUR BARE BEST`; the ACTIVE slot's pulse; `#[allow(dead_code)]` gone |
+| `7070eb2` | shots | `round13_shots` in `screenshots`, `round13_screens_draw_in_both_layouts` |
+
+### 8.1 Where it differs from the spec
+
+- **D1 A.** "Changes the screen" is the phase, a panel open or shut,
+  or END RUN armed. So the pause button's echo keeps the pause, and a
+  bay's echo lands on its panel and does nothing.
+- **D2 B.** The rim pulses on every pickup, in a fight or not, so every
+  new item is signalled the same way. A service (used up as taken) keeps
+  its two-line plate in a fight and owes nothing. An item into the
+  ACTIVE slot pulses the same rim on the ACTIVE button. The pause list
+  shows 3 items sideways and 2 upright, each with its line in SILVER at
+  scale 1 (10.7 CSS px upright, 8.1 sideways), read while paused.
+- **Decision 2 C wording.** The plan's examples were too long for the
+  game over box (`SUMMARY_CHARS` 18):
+  - pinned goal: `WINGS AT SECTOR 3 / YOU n OF 3`;
+  - the graduation's game over: green `WINGS EARNED`, then `NEW BEST!`
+    or `BEST n`, the sector, and the tip `ROOKIE SHIELD OFF`
+    (`ROOKIE_DONE_TIP`), with the medal chime;
+  - the hangar: `ROOKIE SHIELD OFF` in the tagline's place **over any
+    goal**, since a graduate always has a pinned goal and the tagline
+    slot would never show;
+  - the yardstick: `BARE BEST SET` / `BEST n`; `BARE BEST n` /
+    `MISSED BY m`; green `NEW BARE BEST!` / `BEATEN BY m`; a new
+    NORMAL best as ever; `BEAT YOUR BARE BEST` (19 characters, fits
+    upright with 2 px to spare) as the last pinned goal while the bare
+    best trails.
+- **Test fixtures.** `veteran()` and the hub's graduate pilots carry a
+  bare best of `u32::MAX`, one with any best a test sets later (the
+  load rule reads a veteran's bare best as its best). `cadet::new_pilot`
+  (game-rust-dev's file, one line) clears it.
+
+### 8.2 Measured after the build
+
+- Double taps (`a_double_tap_never_acts_on_the_next_screen`, both
+  layouts, gaps 2, 15 and 28): HANGAR, FLY AGAIN, LAUNCH, the first
+  launch, BACK, FLY TODAY, pause and END RUN all keep the screen the
+  first tap opened, with no sound and no bomb; at gap 30 each acts as
+  before.
+- Banner probe (`qa_banner_timing`, release, 30 seeds):
+
+  | | before (F1 baseline) | after D2 B |
+  |---|---|---|
+  | fight banners | 888 | 850 |
+  | no read (enemy or bullet on the words for every read window) | 169 | 136 |
+  | item plates in a fight | 145, 101 unread | 188 (143 one-line, 59 unread) |
+  | record plates in a fight | 127, 38 unread | 46, 14 unread |
+
+  Items count more plates because a plate retold at the calm can still
+  be up when the next fight starts. Records still in a fight are the
+  ones shown at a calm that ran into the next sector.
+- The core: 4 x 4 px, 6.1 CSS px upright, 4.6 sideways; gold on BLACK
+  11.8:1, scarlet 5.5:1, silver 11.1:1 (computed); the keyline reads under deuteranopia
+  and protanopia (section 1.4).
+
+### 8.3 Screenshots
+
+`screenshots` gains, in both layouts: `pause-cargo-lines`,
+`lap2-cores-near`, `item-pulse`, `hangar-wings-goal`,
+`over-wings-earned`, `hangar-rookie-off`, `over-bare-set`,
+`over-bare-missed`, `over-new-bare-best`. Built renders:
+
+| File | Shows |
+|---|---|
+| `built-graduation-upright@2x.png` | the wings goal, the wings game over, `ROOKIE SHIELD OFF` on the hangar |
+| `built-bare-best-upright@2x.png` | `BARE BEST SET`, `BARE BEST 1000 / MISSED BY 300`, `NEW BARE BEST! / BEATEN BY 800` |
+| `built-cores-pulse-pause-upright@2x.png` | lap 2's vee with silver cores near the ship and gold far; an item's rim in the foot row; the pause list with lines |
+| `built-sideways@2x.png` | the wings game over and the cores, sideways |
+| `built-pause-sideways@2x.png` | the pause list and `ROOKIE SHIELD OFF`, sideways |
+
+### 8.4 Checks
+
+`checks.sh` (full, under the shared lock, after `7070eb2`): all 6 steps
+passed (fmt, clippy, test, docs, clippy-wasm32, build-wasm32), 2421
+tests passed, 0 failed. The skyfire crate alone: 383 passed, 9
+ignored (probes).
+
+### 8.5 Still open
+
+- The human checks of section 6, and the plan's check 1 (a newcomer's
+  five runs).
+- `game-tester`: double taps in a phone-size browser; a silver core
+  never fires (the core's sweep covers the rule; the drawing reads the
+  same function).
+- The `over-rookie-days-over` screenshot name (game-rust-dev's
+  `cadet.rs`) now shows the wings game over.
