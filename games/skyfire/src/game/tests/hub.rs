@@ -985,7 +985,7 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     assert!(game.daily_run && !game.rookie_run);
     assert_eq!(game.field.heat, 0);
     assert_eq!(
-        game.field.route,
+        game.field.map,
         rules::daily_route(game_day, game.field.unlocks)
     );
     assert_eq!(game.daily.tries, 1);
@@ -1013,7 +1013,7 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     press(&mut game, &layout, FINGER, center(again));
     assert!(game.daily_run);
     assert_eq!(
-        game.field.route,
+        game.field.map,
         rules::daily_route(game_day, game.field.unlocks)
     );
     assert_eq!((game.daily.tries, game.best), (2, 5_000));

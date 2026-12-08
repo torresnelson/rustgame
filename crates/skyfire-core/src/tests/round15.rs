@@ -2,7 +2,7 @@
 //! (`plans/claude/skyfire-endless-design.md`, phases 0 and 1).
 
 use super::*;
-use bots::{Bot, BossFight, RunStats, median};
+use bots::{BossFight, Bot, RunStats, median};
 
 /// The probes' pilots: name, bot and lapse.
 const PILOTS: [(&str, Bot, f32); 4] = [
@@ -70,6 +70,7 @@ const ZONE_SECTORS: usize = 4;
 #[ignore = "a print-only balance probe, run by hand"]
 fn probe_zones() {
     let all = probe_runs();
+    println!("gate policy {:?}", bots::gate_policy());
     for ((name, _, _), runs) in PILOTS.iter().zip(&all) {
         let n = runs.len();
         // Zone lengths, by zone (1 is sectors 1 to 4).
@@ -98,17 +99,25 @@ fn probe_zones() {
             .iter()
             .flat_map(|r| r.lap_starts.windows(2).map(|w| w[1] - w[0]))
             .collect();
-        let mut wins: Vec<u32> = runs
+        let mut wins: Vec<u32> = runs.iter().filter_map(|r| r.win_steps).collect();
+        let banks: Vec<u32> = runs.iter().filter_map(|r| r.banked).collect();
+        let mean = |v: &[u32]| v.iter().map(|&s| s as f64).sum::<f64>() / v.len().max(1) as f64;
+        let all: Vec<u32> = runs.iter().map(|r| r.score).collect();
+        let banked: Vec<u32> = runs
             .iter()
-            .filter(|r| r.won)
-            .filter_map(|r| r.lap_starts.get(1).copied())
+            .filter(|r| r.banked.is_some())
+            .map(|r| r.score)
             .collect();
         println!(
-            "{name} laps: {} flown, median {:.2} min; lap 1 wins {} of {n}, median time {:.2} min",
+            "{name} laps (two zones): {} flown, median {:.2} min; FIRST LIGHT reached {} of {n}, median time {:.2} min; banked {} (mean bonus {:.0}, mean banked score {:.0}); mean score {:.0}",
             laps.len(),
             minutes(median(&mut laps)),
             wins.len(),
             minutes(median(&mut wins)),
+            banks.len(),
+            mean(&banks),
+            mean(&banked),
+            mean(&all),
         );
         // Where runs end, in zones of four sectors.
         let mut depth: Vec<u32> = runs

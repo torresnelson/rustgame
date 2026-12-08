@@ -1530,9 +1530,11 @@ impl Game {
         };
         let route = rules::daily_route(self.today(), next.unlocks());
         let pitch = if wide { 40 } else { 28 };
-        let mut columns: Vec<Vec<Node>> = vec![vec![Node::Normal]];
-        columns.extend(route.picks.iter().map(|pair| pair.to_vec()));
-        columns.push(vec![Node::Final]);
+        let columns: Vec<Vec<Node>> = route
+            .nodes
+            .iter()
+            .map(|column| column.iter().flatten().copied().collect())
+            .collect();
         for (i, column) in columns.iter().enumerate() {
             let x = content.x + 6 + i as i32 * pitch;
             for (k, &node) in column.iter().enumerate() {

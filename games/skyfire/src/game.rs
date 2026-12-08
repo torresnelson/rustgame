@@ -340,7 +340,10 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::Scrap => "scrap",
         Sound::Route => "route",
         Sound::Pick => "pick",
-        Sound::Victory => return None,
+        Sound::Gate => return None,
+        Sound::Boon => "item",
+        Sound::Bank => "life",
+        Sound::Dive => "pick",
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
@@ -355,17 +358,14 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
 /// sector's: the bosses' second form and each twist from its lap (the
 /// short fuse on each lap it shortens the boss clock).
 pub fn lap_banners(lap: u32) -> &'static [&'static str] {
-    use skyfire_core::{FUSE_LAP, FUSE_STEP, REVENGE_LAP, SECOND_FORM_LAP, SHIELD_LAP, TIDE_LAP};
-    let shortening =
-        skyfire_core::BOSS_TIMEOUT.saturating_sub(skyfire_core::FUSE_FLOOR) / FUSE_STEP;
+    use skyfire_core::{REVENGE_ZONE, SECOND_FORM_ZONE, SHIELD_ZONE, TIDE_ZONE};
     // In lap order, so a lap's news is a run of the table
-    // (`SECOND_FORM_LAP` and `REVENGE_LAP` are both lap 2, `TIDE_LAP` and
-    // `SHIELD_LAP` lap 3).
-    const LAPS: [u32; 4] = [SECOND_FORM_LAP, REVENGE_LAP, TIDE_LAP, SHIELD_LAP];
+    // (`SECOND_FORM_ZONE` and `REVENGE_ZONE` are both lap 2, `TIDE_ZONE` and
+    // `SHIELD_ZONE` lap 3).
+    const LAPS: [u32; 4] = [SECOND_FORM_ZONE, REVENGE_ZONE, TIDE_ZONE, SHIELD_ZONE];
     let count = LAPS.iter().filter(|&&at| at == lap).count();
     match LAPS.iter().position(|&at| at == lap) {
         Some(first) => &LAP_NEWS[first..first + count],
-        None if lap >= FUSE_LAP && lap < FUSE_LAP + shortening => &LAP_NEWS[4..],
         None => &[],
     }
 }
@@ -409,7 +409,7 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
         step,
         leg: field.leg,
         run_sector: field.run_sector(),
-        lap: field.lap,
+        lap: field.zone(),
         family: field.ship.family,
         items: &field.items,
         active: field.active,
@@ -833,7 +833,7 @@ pub struct Wreck {
     pub step: u64,
     pub theme: Theme,
     pub kind: BossKind,
-    /// The lap it fell on (its colours).
+    /// The zone it fell in (its colours).
     pub lap: u32,
 }
 
@@ -1242,7 +1242,10 @@ impl Game {
                 heat: 0,
                 ..self.setup()
             };
-            return Field::with(hangar::daily_seed(self.daily.day), setup);
+            // DAILY banks itself at FIRST LIGHT.
+            let mut field = Field::with(hangar::daily_seed(self.daily.day), setup);
+            field.bank_at = Some(skyfire_core::FIRST_LIGHT);
+            return field;
         }
         let mut field = match self.seeded {
             Some(code) => Field::seeded(code, self.setup()),
@@ -1373,7 +1376,7 @@ impl Game {
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.lap));
+        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.zone));
         let theme = self.field.theme();
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -1384,6 +1387,12 @@ impl Game {
         let x = self.field.ship.x;
         let ship = &self.field.ship;
         let gear = (ship.level, ship.shield, self.field.bombs);
+        // Until the gate screen lands (`skyfire-ui-round15`), a gate
+        // takes its first boon and dives at once.
+        if self.field.leg == Leg::Gate && self.field.banked.is_none() {
+            self.field.pick_boon(0);
+            self.field.dive();
+        }
         let event = self.field.step(self.held(keys));
         if let Some(wipe) = self.field.take_wipes().pop() {
             // A formation shot down whole: WIPE off its last kill, and a
@@ -1493,11 +1502,16 @@ impl Game {
                 self.show("ESCAPED".to_string());
                 self.split();
             }
-            FieldEvent::Victory => {
-                // A won lap is kept at once: the best, the splits, a win.
-                self.show("VICTORY".to_string());
+            FieldEvent::GateOpen => {
+                // FIRST LIGHT is kept at once: the best, the splits, a
+                // win (the lap 1 win before round fifteen).
+                let rung = self.field.gate.as_ref().and_then(|g| g.rung);
+                self.show(rung.map_or("GATE".to_string(), |r| r.label()));
                 self.jingles.push(JINGLE_VICTORY);
-                if self.field.lap == 1 && !self.cadet_run() && self.seeded.is_none() {
+                if self.field.zone() == skyfire_core::FIRST_LIGHT
+                    && !self.cadet_run()
+                    && self.seeded.is_none()
+                {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1510,10 +1524,10 @@ impl Game {
                 self.pass_best();
                 self.saving = true;
             }
-            FieldEvent::LapStart => {
+            FieldEvent::ZoneStart => {
                 // The wave twist rides on the title (`second_line`); the
                 // boss twist and scarce shields wait for their moment.
-                let lap = self.field.lap;
+                let lap = self.field.zone();
                 self.boss_twist = lap_twist(lap, &BOSS_TWISTS);
                 self.shield_news = lap_banners(lap).contains(&SHIELD_NEWS);
                 self.show(self.sector_name());
@@ -1550,21 +1564,16 @@ impl Game {
         self.outcome()
     }
 
-    /// The sector's banner: `SECTOR 3`, or `LAP 2 SECTOR 3` after the
-    /// first lap.
+    /// The leg's banner: `ZONE 2 LEG B`.
     pub fn sector_name(&self) -> String {
-        match self.field.lap {
-            1 => format!("SECTOR {}", self.field.stage),
-            lap => format!("LAP {lap} SECTOR {}", self.field.stage),
-        }
+        let leg = draw::leg_letter(self.field.zone_leg());
+        format!("ZONE {} LEG {leg}", self.field.zone())
     }
 
-    /// The sector for the SECTOR box: `3`, or `2-3` after the first lap.
+    /// The leg for the SECTOR box: `2-B`.
     pub fn sector_label(&self) -> String {
-        match self.field.lap {
-            1 => self.field.stage.to_string(),
-            lap => format!("{lap}-{}", self.field.stage),
-        }
+        let leg = draw::leg_letter(self.field.zone_leg());
+        format!("{}-{leg}", self.field.zone())
     }
 
     /// A boss fell: the sector's split and its tally (counting up), and
@@ -1592,7 +1601,7 @@ impl Game {
         let facts = &mut self.facts;
         facts.best_chain = field.chain.best;
         facts.run_sector = field.run_sector();
-        facts.lap = field.lap;
+        facts.lap = field.lap();
         facts.quick |= field.pops.iter().any(|pop| pop.quick);
         if event == FieldEvent::StageStart {
             facts.hard_fought |= field.node == Node::Hard;
@@ -2131,7 +2140,7 @@ impl Game {
     pub fn plan(&self, text: &str) -> Option<(Rank, Expiry, u8)> {
         let field = &self.field;
         let sector = Expiry::RunSector(field.run_sector());
-        let lap = Expiry::Lap(field.lap);
+        let lap = Expiry::Lap(field.zone());
         let families = [Family::Fan, Family::Ray, Family::Hound];
         let item = Item::ALL
             .into_iter()

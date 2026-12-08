@@ -120,7 +120,7 @@ fn docked(node: Node) -> Game {
 fn won() -> Game {
     let mut game = playing();
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     game
@@ -519,7 +519,7 @@ fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
     // The second lap's final does not count as another win.
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     assert_eq!(game.progress.wins, 1);
@@ -2142,7 +2142,7 @@ fn screenshots() {
         }
         let mut last = playing();
         last.field.stage = RUN_STAGES;
-        last.field.node = Node::Final;
+        last.field.node = Node::Boss;
         last.field.ship.invulnerable = u32::MAX;
         last.field.start_boss();
         for _ in 0..200 {
@@ -4436,19 +4436,19 @@ fn ration_pips(game: &Game, layout: &Layout) -> String {
 #[test]
 fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
     use draw::{ICON_PITCH, RATION_PITCH, STRIP_ITEMS};
-    use skyfire_core::{SHIELD_LAP, shield_supply};
+    use skyfire_core::{SHIELD_ZONE, shield_supply};
     assert_eq!(skyfire_core::SHIELD_SUPPLY, 3, "the strings below");
     for layout in [landscape(), portrait()] {
         let mut game = playing();
-        game.field.lap = SHIELD_LAP - 1;
+        game.field.lap = SHIELD_ZONE - 1;
         assert_ne!(ration_pips(&game, &layout).find(['L', 'E']), Some(0));
-        game.field.lap = SHIELD_LAP;
+        game.field.lap = SHIELD_ZONE;
         assert_eq!(ration_pips(&game, &layout), "LLL");
         game.field.free_shields = 1;
         assert_eq!(ration_pips(&game, &layout), "LLE");
         game.field.free_shields = 3;
         assert_eq!(ration_pips(&game, &layout), "EEE");
-        game.field.lap = SHIELD_LAP + 1;
+        game.field.lap = SHIELD_ZONE + 1;
         game.field.free_shields = 0;
         assert_eq!(ration_pips(&game, &layout), "LL.");
         game.field.lap = 9;
@@ -4458,7 +4458,7 @@ fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
     // ends before SOUND OFF.
     let layout = portrait();
     let area = layout.field_rect();
-    let supply = shield_supply(SHIELD_LAP).unwrap() as i32;
+    let supply = shield_supply(SHIELD_ZONE).unwrap() as i32;
     let strip_end =
         area.x + 92 + supply * RATION_PITCH + (STRIP_ITEMS as i32 - 1) * (ICON_PITCH - 3) + 12;
     assert!(strip_end <= area.x + area.w - 58, "{strip_end}");
@@ -5168,7 +5168,7 @@ fn cadet_earns_no_medal_and_opens_no_heat() {
     assert!(!game.take_sounds().contains(&"medal"));
     // A CADET win opens no heat.
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         game.step(NOTHING);
@@ -5184,7 +5184,7 @@ fn cadet_cleared() -> Game {
     key(&mut game, Key::Start);
     assert_eq!(game.field.pace(), skyfire_core::Pace::Cadet);
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     for _ in 0..VICTORY_STEPS as usize + 10 {
         if game.phase == Phase::Over {

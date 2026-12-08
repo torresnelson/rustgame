@@ -12,9 +12,7 @@ use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{Dither, Drift, Layer, Starfield, dither, fill, hash, sphere};
-use skyfire_core::{
-    DOCK_STEPS, Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, VICTORY_STEPS, WIDTH as FIELD_W,
-};
+use skyfire_core::{DOCK_STEPS, Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, WIDTH as FIELD_W};
 
 /// Far, mid and near stars: dimmer and slower the farther, and all slower
 /// than the stations, which scroll at `SCROLL_SPEED` (they are nearer).
@@ -91,7 +89,6 @@ fn arrived(field: &Field) -> Option<u32> {
     match field.leg {
         Leg::Waves if field.stage > 1 => Some(field.clock),
         Leg::Dock(left) => Some(DOCK_STEPS.saturating_sub(left)),
-        Leg::Victory(left) => Some(VICTORY_STEPS.saturating_sub(left)),
         _ => None,
     }
 }

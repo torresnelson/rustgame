@@ -34,7 +34,7 @@ use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
     PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    Shot, TILE, Tile,
+    Shot, TILE, Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -397,12 +397,12 @@ pub const RAIL_DECK: (i32, i32, i32) = (48, 4, 12);
 pub const RAIL_EDGE: (i32, i32) = (64, 4);
 
 /// Whether `enemy` shows the hot core on lap `lap`: it fires revenge as
-/// it dies. Lap 1's spite fliers, then from `REVENGE_LAP` every flier
+/// it dies. Lap 1's spite fliers, then from `REVENGE_ZONE` every flier
 /// that `avenges` (round twelve, D3 B); the core rule is
 /// `Field::revenge`'s gate, whose other limits (the cap, the distance)
 /// are of the moment, not of the enemy.
 pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
-    enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
+    enemy.spite || (lap >= skyfire_core::REVENGE_ZONE && enemy.avenges())
 }
 
 /// Whether the core is hot: a kill of `enemy` from here would draw
@@ -625,8 +625,13 @@ pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
-        Node::Final => &NODE_FINAL,
+        Node::Boss => &NODE_FINAL,
     }
+}
+
+/// A leg's letter in its zone: A to D (1 to 4).
+pub fn leg_letter(leg: u32) -> char {
+    (b'A' + (leg.clamp(1, 26) - 1) as u8) as char
 }
 
 /// The line under a route card's name: what the sector holds.
@@ -639,7 +644,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
-        Node::Final => "THE END",
+        Node::Boss => "ZONE BOSS",
     }
 }
 
@@ -730,7 +735,7 @@ pub type Mk2Frames = [&'static [&'static str]; 2];
 /// A boss's second-form part on lap `lap`: its closed and open frames
 /// and where it goes from the boss's top-left (`None` on lap 1).
 pub fn mk2_part(kind: BossKind, lap: u32) -> Option<(Mk2Frames, (i32, i32))> {
-    if lap < skyfire_core::SECOND_FORM_LAP {
+    if lap < skyfire_core::SECOND_FORM_ZONE {
         return None;
     }
     Some(match kind {
@@ -749,7 +754,7 @@ pub const MK2_POSE_STEPS: u32 = 30;
 
 /// Whether `boss`'s second-form part is open now.
 pub fn mk2_open(boss: &Boss) -> bool {
-    let attacks = boss.kind.attacks(boss.lap);
+    let attacks = boss.kind.attacks(boss.zone);
     attacks.len() > 2
         && boss
             .steps_to(attacks[2])
@@ -1462,8 +1467,8 @@ impl Game {
     fn draw_station(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let field = &self.field;
-        if let Leg::Victory(_) = field.leg {
-            // Jumped home: nothing below but space.
+        if let Leg::Gate = field.leg {
+            // At the gate: nothing below but space.
             return;
         }
         let theme = field.theme();
@@ -1516,7 +1521,7 @@ impl Game {
         if plated {
             draw_rim(canvas, frames[frame], at, area);
         }
-        if fires_back(self.field.lap, enemy) {
+        if fires_back(self.field.zone(), enemy) {
             // The hot core means "a kill from here fires back": it pulses
             // gold and scarlet on its beat, and goes a steady silver
             // inside the point-blank zone. Keyed in BLACK, inside its
@@ -1597,7 +1602,7 @@ impl Game {
         let area = layout.field_rect();
         let rect = boss.rect();
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.lap);
+        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.zone);
         let colors = if boss.flash > 0 {
             palette::flash(colors)
         } else {
@@ -1634,7 +1639,7 @@ impl Game {
         colors: Palette,
         area: Rect,
     ) {
-        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.lap) else {
+        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.zone) else {
             return;
         };
         let open = mk2_open(boss);
@@ -1996,7 +2001,7 @@ impl Game {
         let bars = self.phase != Phase::Paused;
         if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
             let name = if self.field.is_final() {
-                "FINAL"
+                "ZONE BOSS"
             } else {
                 boss.label()
             };
@@ -2021,7 +2026,7 @@ impl Game {
             let pip = Rect::new(x, bottom, 5, 7);
             draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
-        let rationed = skyfire_core::shield_supply(self.field.lap);
+        let rationed = skyfire_core::shield_supply(self.field.zone());
         if self.field.ship.shield || rationed.is_some() {
             // On a late lap the empty slot shows too, dark.
             let colors = if self.field.ship.shield {
@@ -2439,10 +2444,7 @@ impl Game {
         let mut lines = Vec::new();
         if page == 0 {
             lines.extend(self.measure_lines());
-            let reached = match field.lap {
-                1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
-                lap => format!("LAP {lap} SECTOR {}", field.stage),
-            };
+            let reached = format!("ZONE {} LEG {}", field.zone(), leg_letter(field.zone_leg()));
             lines.push((reached, WHITE));
             lines.push((self.summary_tip(), master::SKY));
             return lines;
@@ -2676,7 +2678,7 @@ impl Game {
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
             if self.field.stage == 1
-                && let Some(twist) = lap_twist(self.field.lap, &WAVE_TWISTS)
+                && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
             {
                 return Some(twist);
             }
@@ -2745,9 +2747,10 @@ impl Game {
         let Leg::Route(shown) = field.leg else {
             return;
         };
-        let Some(pair) = field.route.choices(field.stage + 1) else {
+        let pair: Vec<Node> = field.choices().iter().map(|c| c.1).take(2).collect();
+        if pair.is_empty() {
             return;
-        };
+        }
         let area = layout.field_rect();
         let open = shown >= ROUTE_WAIT;
         let middle = area.x + area.w / 2;
@@ -2795,24 +2798,22 @@ impl Game {
         // final in its own colour; the next sector's number under them.
         let run = Rect::new(area.x + 16, area.y + 228, area.w - 32, 82);
         draw_box(canvas, run, None);
-        let pips = RUN_STAGES as i32;
+        let pips = ZONE_LEGS as i32;
         let left = middle - (pips * 12 - 4) / 2;
-        for stage in 1..=RUN_STAGES {
+        let leg = field.zone_leg();
+        for stage in 1..=ZONE_LEGS {
             let pip = Rect::new(left + (stage as i32 - 1) * 12, area.y + 236, 8, 6);
             let color = match stage {
-                s if s <= field.stage => master::GOLD,
-                s if s == field.stage + 1 && (self.steps / 15).is_multiple_of(2) => master::WHITE,
-                RUN_STAGES => master::MAGENTA,
+                s if s <= leg => master::GOLD,
+                s if s == leg + 1 && (self.steps / 15).is_multiple_of(2) => master::WHITE,
+                ZONE_LEGS => master::MAGENTA,
                 _ => master::DUSK,
             };
             canvas.fill_rect(pip, color);
         }
-        let sector = format!("SECTOR {} OF {RUN_STAGES}", field.stage + 1);
+        let sector = format!("ZONE {} LEG {}", field.zone(), leg_letter(leg + 1));
         centered(canvas, &sector, (middle, area.y + 254), plain, 2);
-        let last = format!(
-            "FINAL {}",
-            self.field.route.final_boss.label(self.field.lap)
-        );
+        let last = format!("BOSS {}", self.field.map.boss.label(self.field.zone()));
         let size = fit(&last, run.w - 8, Small::Overflow);
         centered(canvas, &last, (middle, area.y + 272), master::ORCHID, size);
         centered(canvas, ROUTE_HELP, (middle, area.y + 292), DIM, 2);
@@ -2966,7 +2967,7 @@ pub const NODES: [Node; 8] = [
     Node::Shop,
     Node::Derelict,
     Node::Repair,
-    Node::Final,
+    Node::Boss,
 ];
 
 /// Every sprite's frames by name, for tests.

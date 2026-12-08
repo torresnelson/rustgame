@@ -2,7 +2,7 @@
 //! and kept in the progress, a bit each. The rules crate reports the
 //! facts (the chain, the tally, the node, the lap); this decides.
 
-use skyfire_core::{Event as FieldEvent, Field, Leg, Node, RUN_STAGES};
+use skyfire_core::{Event as FieldEvent, Field, Node, RUN_STAGES};
 
 /// A medal: its name on the banner and title, and the hint for it on
 /// the game over screen.
@@ -71,11 +71,12 @@ pub fn earned(field: &Field, event: FieldEvent) -> u32 {
         give(3, tally.steps <= FAST_BOSS_STEPS);
         give(4, no_miss && field.node == Node::Hard);
         give(5, field.node == Node::Nest);
-        give(7, field.lap >= 2);
+        give(7, field.lap() >= 2);
     }
     give(
         6,
-        event == FieldEvent::Victory && field.lap == 1 && matches!(field.leg, Leg::Victory(_)),
+        event == FieldEvent::GateOpen && field.zone() == skyfire_core::FIRST_LIGHT
+            || field.banked.is_some() && field.zone() == skyfire_core::FIRST_LIGHT,
     );
     bits
 }

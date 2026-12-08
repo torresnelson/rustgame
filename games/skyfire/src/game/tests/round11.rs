@@ -272,7 +272,7 @@ fn lap_start(lap: u32) -> Game {
     let mut game = playing();
     game.field.lap = lap - 1;
     game.field.stage = RUN_STAGES;
-    game.field.node = Node::Final;
+    game.field.node = Node::Boss;
     game.field.leg = Leg::Clear(1);
     game.step(NOTHING);
     for _ in 0..VICTORY_STEPS {

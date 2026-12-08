@@ -234,12 +234,12 @@ fn core_shown(lap: u32, spite: bool, kind: Kind) -> bool {
 
 #[test]
 fn every_flier_that_fires_back_shows_its_core() {
-    use skyfire_core::REVENGE_LAP;
+    use skyfire_core::REVENGE_ZONE;
     // Lap 1: the spite fliers only.
     assert!(core_shown(1, true, Kind::Dart));
     assert!(!core_shown(1, false, Kind::Dart));
     // From the revenge lap: every flier, spite or not.
-    for lap in [REVENGE_LAP, REVENGE_LAP + 1, 5] {
+    for lap in [REVENGE_ZONE, REVENGE_ZONE + 1, 5] {
         assert!(core_shown(lap, false, Kind::Dart), "lap {lap}");
         // Never what cannot fire back: a ground gun, a freighter.
         assert!(!core_shown(lap, false, Kind::Turret), "lap {lap}");
