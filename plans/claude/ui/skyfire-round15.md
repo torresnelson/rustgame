@@ -1,6 +1,6 @@
 # Skyfire: round fifteen interface (spec and as built)
 
-Status: spec (sections 1 to 6); as built in section 7. Author:
+Status: built (section 7). Author:
 `ui-expert`. Base: `15d6c57` (`skyfire-endless-plan`). Input:
 `plans/claude/skyfire-endless-design.md` (zones of four legs, gates,
 BANK or DIVE, the depth multiplier, rungs, and its "Decisions
@@ -209,3 +209,102 @@ States, each by shape as well as colour:
 | `game-designer` | the core API above; the depth record for the LOG (phase 2) |
 | `game-music` | `Gate`, `Boon`, `Bank`, `Dive` sounds if the core's are placeholders |
 | `game-tester` | the gate with a thumb: mash Fire, double tap a boon, both layouts |
+
+## 7. As built
+
+| Commit | What |
+|---|---|
+| `c08abfa` | `WIPE` and `QUICK` kept inside the walls (`inside_walls`); one name, CODE, for the code feature |
+| `7856397` | the map, the gate and the ZONE box against the Round 15 API (`game/lanes.rs`, `draw/map.rs`) |
+| `3c69572` | merge of the core's API (`066fd9f`): its stand-in route cards and auto-dive replaced; banners, game over lines |
+| `03e5299` | layout fit over the foot row, shots, the pause line |
+| `a05814e` | merge of `skyfire-hires-round15` (render scale 2) |
+| `ea76f6e` | SETUP's SCANLINES row, kept in the progress |
+| later | merges of the core's test conversions, this record |
+
+### 7.1 Where it differs from sections 2 to 4
+
+- The panel stops at field y 306 (`PANEL` 232 x 302), above the
+  field's foot status row (scrap and gun), which kept drawing over the
+  map's help; the map's foot is at y 276 and 294, the gate's stakes at
+  229, 246 and 263, the next rung at 280, the help at 296.
+- BANK and DIVE cards are 104 x 120 inside the panel's frame (the
+  route cards' 112 merged with the frame); `RUN ENDS` and `+120000`
+  still fit at scale 2.
+- The gate shows no banner of its own: the core's stand-in showed the
+  rung's name as a banner (which also had no banner rank and panicked
+  in the shots); the panel names the gate and the rung. Records (NEW
+  BEST, HEAT n OPEN) still queue as before.
+- The pause box says `ZONE 2-B X1.25`; it has no room for the next
+  rung (the map and the gate carry it).
+- The game over after a BANK heads `BANKED` (green), then the rung's
+  name (orchid) or `AT GATE 3`, then `+60000 BONUS`; a loss says
+  `LOST IN ZONE 2-C` and, past zone 1, `NO BANK BONUS` (salmon). What
+  the bank would have paid is not shown: the core does not keep the
+  ships at the last gate.
+- The LOG is unchanged: depth records are phase 2's (records round 10).
+- SETUP (asked by the coordinator after the hi-res merge): a SCANLINES
+  row (ON or OFF, default OFF) after MUSIC, kept in `skyfire.progress`
+  as `scan=1` only when on; sideways the rows go in columns of three
+  so five rows (with FULL SCREEN) fit above the keys.
+
+### 7.2 Measured
+
+| Thing | Field or canvas px | Upright CSS px | Sideways CSS px |
+|---|---|---|---|
+| map choice plate | 64 x 52 | 97 x 79 | 74 x 60 |
+| gap between plates | 12 | 18 | 14 |
+| boon row | 224 x 48, 8 apart | 341 x 73, 12 | 260 x 56, 9 |
+| BANK / DIVE card | 104 x 120, 8 apart | 158 x 183, 12 | 121 x 139, 9 |
+| SETUP row | 44 tall | 67 | 51 |
+| map, gate and HUD words (scale 2 caps) | 14 | 21.3 | 16.3 |
+| a plate's stop name, danger digit, the next rung line (scale 1) | 7 | 10.7 | 8.1 |
+| the multiplier on the SCORE title (scale 1) | 7 | 10.7 | 8.1 |
+| rung name at a rung gate (scale 3) | 21 | 32 | 24 |
+
+- Scale 1 is used only where the reading is untimed (the map and gate
+  wait for the pilot) or repeated big elsewhere (the cursor's stop at
+  scale 2 in the foot; the multiplier on the map, the gate and the
+  pause box at scale 2).
+- Contrast: every line drawn on the new screens is in the `text.rs`
+  checks (`round15_ui::screens`): 4.5:1 or more on black. Links are
+  told apart by width and dash as well as colour (gold 3 px, silver
+  2 px, slate 2 px for flown, dusk 1 px dotted for cut off); stops by
+  shape (plate, framed icon, filled slate, dusk).
+- Flashing: the cursor's outline blinks 3 beats in 4 of 12 steps
+  (1.25 a second), as the route cards did.
+- Guards: a pick and a boon are screen changes for the echo guard;
+  BANK and DIVE are dead for `GATE_ARM_STEPS` 45 after the boon and the
+  keyboard cursor starts on DIVE (`fire_mashed_through_the_gate_dives_and_never_banks`).
+
+### 7.3 Screenshots (`plans/claude/ui/skyfire-round15/`, at render scale 2)
+
+| File | Shows |
+|---|---|
+| `built-map-upright.png` | before: the route cards; after: the map after leg A (zone 1), after leg B (zone 2, cut-off stops), zone 3 |
+| `built-map-sideways.png` | the map after A and after B, sideways |
+| `built-gate-upright.png` | FIRST LIGHT's boons; BANK and DIVE arming (dim), armed; a plain gate with the next rung |
+| `built-gate-sideways.png` | a plain gate's boons; BANK and DIVE |
+| `built-over-hud-upright.png` | banked and lost game overs, the zone HUD, `WIPE` by the right wall |
+| `built-over-hud-sideways.png` | a banked game over at gate 3, the ZONE box with leg pips |
+| `built-setup-scanlines.png` | SETUP with SCANLINES upright, and five rows sideways |
+
+`screenshots` gains `map-a`, `map-c`, `map-zone3`, `map-fallback` (when
+a seed under 2 000 falls back), `map-arming`, `gate-rung-boon`,
+`gate-arrived`, `gate-boon`, `gate-arming`, `gate-choose`,
+`gate-choose-plain`, `over-banked`, `over-banked-plain`,
+`over-lost-deep`, `zone-hud`, `wipe-wall`, `setup-scanlines`,
+`setup-five-rows`.
+
+### 7.4 Human checks
+
+1. Phone upright, after leg A: without help, can a newcomer say which
+   stop the run will reach after the one they tap (the gold links)?
+2. Phone sideways: are the map's plates easy to hit with a thumb, and
+   is the plate's stop name (8 CSS px) readable, or is the foot's big
+   name what people read?
+3. At FIRST LIGHT, ask a newcomer what BANK and DIVE do before they
+   press either; do the three stake lines answer it?
+4. Mash Fire through a gate on a desktop: it should dive, never bank.
+5. Turn SCANLINES on in SETUP on a phone and desktop; does the setting
+   survive a reload?
