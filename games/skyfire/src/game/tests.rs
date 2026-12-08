@@ -2714,6 +2714,7 @@ fn progress_round_trips_and_tolerates_old_saves() {
         lit: Some(7),
         near: 2,
         mark: 41,
+        bare: Some(48_200),
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());

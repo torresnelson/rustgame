@@ -262,12 +262,15 @@ fn an_old_save_loads_unchanged_with_its_earned_bays_seen() {
     let mut game = Game::new(false, 1, 0);
     game.load(|key| (key == PROGRESS_KEY).then(|| text.to_string()));
     let old = Progress::parse(text);
-    // Every field as it was; only `seen` and `lit` are filled in.
+    // Every field as it was; only `seen` and `lit` are filled in, and
+    // `bare` (round thirteen: a veteran's bare best is its best, 0 here).
     assert_eq!(game.progress.lit, game.progress.seen);
+    assert_eq!(game.progress.bare, Some(0));
     assert_eq!(
         Progress {
             seen: None,
             lit: None,
+            bare: None,
             ..game.progress
         },
         old
