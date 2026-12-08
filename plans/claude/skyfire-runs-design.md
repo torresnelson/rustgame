@@ -259,3 +259,155 @@ game-tester's pass, and a critique before the next.
 6. Records: new best and DAILY keys for rules round 9; old bests shown as `R8` in the LOG.
 7. Lane map: 2 or 3 lanes per column.
 8. Gates: visible (TRIAL sealed by a loss, VAULT price at the door).
+
+## Round 14 API
+
+Branch `skyfire-round14-core` (direction A, phases 0 to 4). What the
+game crate and the ui-expert (`skyfire-ui-round14`) can use:
+
+**Seed codes** (`skyfire_core::seed`, re-exported at the crate root):
+
+- `SeedCode` (`Copy`, `Eq`, `Hash`, `Display` as `KX7M 4QPA`).
+  `SeedCode::from_seed(u64)` (keeps the low 35 bits),
+  `.seed() -> u64`, `.text() -> String` (`KX7M4QPA`),
+  `.spaced() -> String` (`KX7M 4QPA`), `.symbols() -> [u8; 8]`
+  (values 0 to 31, the check last).
+- Typing: `SeedCode::parse(&str) -> Result<SeedCode, CodeError>`
+  (either case; spaces and dashes ignored) and
+  `SeedCode::from_symbols([u8; 8]) -> Result<SeedCode, CodeError>` for
+  the touch wheel. `CodeError::{Length(n), Symbol(at), Check}`: `Check`
+  is a typo (any single wrong symbol is always caught).
+- Helpers: `seed::ALPHABET` (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`),
+  `seed::symbol(value) -> char`, `seed::symbol_value(char) ->
+  Option<u8>`, `seed::check_of(&[u8; 8]) -> u8` (the check of the first
+  seven: a wheel can show the eighth as it will have to be),
+  `seed::CODE_LEN` 8, `seed::SEED_BITS` 35, `run_seed(u64) -> u64`.
+
+**SEEDED runs** (core):
+
+- `Field::seeded(code, setup) -> Field`: the code's run, every dock open
+  whatever the progress (so a shared code flies the same route), the
+  setup's heat; pace is set after as usual (`set_pace`).
+- `Field::is_seeded() -> bool`, `Field::code() -> SeedCode` (every run
+  has one: the game masks its seeds to 35 bits).
+
+**SEEDED runs** (game, `games/skyfire/src/game.rs`; the rules only, no
+screens):
+
+- `Game::launch_seeded(code)`: puts the progress, the bests and DAILY
+  aside, flies the code at the mode picked (no best to beat), and keeps
+  the code as the last typed. FLY AGAIN flies the same code again;
+  putting the run away gives everything back, so it saves nothing (no
+  best, medals, bare best, ladder or progress).
+- `Game::seeded: Option<SeedCode>` (the code flying or over),
+  `Game::seeded_run() -> bool`, `Game::run_code() -> SeedCode` (any
+  run's code, for pause, game over and DAILY), `Game::typed_code:
+  Option<SeedCode>` (saved under `SEED_KEY` = `skyfire.seed`, text of
+  eight symbols; a bad stored text is dropped).
+
+**Records** (rules round 9): `RULES` 9; `STORAGE_KEY`, `SPLITS_KEY`,
+`CADET_*_KEY` and `DAILY_KEY` end in `.r9`. The round 8 bests stay in
+storage and are read only: `Game::r8_best() -> Option<u32>` for the mode
+picked (`R8_BEST_KEY`, `R8_CADET_BEST_KEY`, heats as `.h1` and so on).
+The DAILY seed is masked to 35 bits, so the day has a code.
+
+**Wipe award and SALVAGE** (core):
+
+- `Field::take_wipes() -> Vec<Wipe>`: the waves wiped out since the last
+  call (drain it every frame). `Wipe { x, y, award: Award, steps }`:
+  where the last enemy fell, what came (`Award::{Nothing, Scrap(n),
+  Charge(n), Bomb, Shield}`; `Nothing` is still a wipe, the news) and
+  how many world steps after its last enemy came in.
+- `Field::waves` and `Field::wipe_count` (waves of two or more this run,
+  and those wiped), `Enemy::wave` (0: no wave to wipe).
+- A wipe: every enemy of a wave of two or more shot down (none away)
+  within `WIPE_STEPS` (25) world steps of its last enemy coming in.
+- `Stats::salvage` (0 to `items::SALVAGE_MAX` 3): SALVAGE RIG, the new
+  WRECK SCANNER (q2 passive, boss/cargo/shop pools) and BLACK MARKET
+  give 1 each. `wipe_award(seed, wave, salvage) -> Award`,
+  `items::WIPE_TABLE`.
+- No new `Sound`: the game can play its own on a `Wipe`.
+- `Item::WreckScanner` borrows SALVAGE RIG's icon in `draw.rs` until it
+  has its own (ui-expert).
+
+**Boss pods**: a pool run short tops the boss's set up with refits
+(`Item::SERVICES`), so a boss always leaves pods; the old gun pod
+fallback is gone.
+
+## Round 14 as built (direction A, core)
+
+All probes at `SKYFIRE_PROBE_SEEDS=200`, bots on the left card unless
+the row says value (`SKYFIRE_PROBE_ROUTE=value`: picks by value and
+waits for a dock's pods to land).
+
+**How big is noise?** Under round 13's rules, only changing `LOOT_SALT`
+(another shuffle of the same loot) moves the greedy bot's wins 62 -> 55,
+its median score 64 850 -> 54 950 (-15 %), the aiming bot's 73 300 ->
+56 600 (-23 %), the safe bot's wins 54 -> 42, and greedy lap 1 runs
+ending in sectors 1 and 2 from 64 to 75. Any change of which items
+come when moves the medians this much at 200 seeds.
+
+**Phase 0, baseline** (round 13 code, `probe_economy`):
+
+| Row | Greedy | Safe |
+|---|---|---|
+| Lap 1 items offered a run | 10.3 | 11.6 |
+| Lap 2 bosses with 2+ pods (gun pod fallbacks) | 43 % (98 of 201) | 51 % (56 of 140) |
+| Lap 3 bosses with 2+ pods | 0 % | 0 % |
+| Runs whose first boss under 2 pods is in lap 2 | 40 | 27 |
+| Shop visits buying 1+ item, left bot | 0 % (it leaves before the pods land) | 0 % |
+| Shop visits buying 1+, value bot, lap 1 (all laps) | 78 % (26 %) | 65 % (45 %) |
+| Median scrap on arrival, value bot, lap 1 | 30 | 20 |
+
+The plain bot flies to the exit while a dock's pods come down, so it
+never shops; the value bot waits. Late-lap shops buy little because
+their shelves are empty (all items seen).
+
+**Phase 1, per-sector loot streams.** `Field::loot(site)` seeds a stream
+from the lap's seed, the sector and the draw site (`LOOT_BOSS`,
+`LOOT_CARGO`, `LOOT_DOCK`, `LOOT_SERVICE`); the boss's pods are drawn
+as the sector starts (after the cargo). Test: greedy and safe bots on
+seeds 1 to 6, same route, different fights: every shared sector holds
+the same cargo, boss pods and dock pods. `probe_metrics` medians against
+round 13: greedy score +3.4 %, run steps +7.8 %; safe score -9.6 %,
+steps -9.7 %, first loss -9.4 %; aiming score +0.7 %; lapsing 0 %. Not
+all within 5 %, but all inside the noise above; the draw law is
+unchanged (same pools, same counts), only which item comes when.
+
+**Phase 2, pools by lap.** `Field::claimed` (taken, never again);
+`Field::seen` resets to it at each lap. Items offered twice in a lap: 0
+in every run. Bosses with 2+ pods: lap 2 93 % greedy, 99 % safe; lap 3
+54 % and 73 %. With 25 boss items and items never returning once taken,
+a lap 3 pool cannot fill 2 pods at every boss. **Deviation:** a boss
+whose pool runs short tops its set up with refits (shield refit, bomb
+refill; services are never marked seen), replacing the gun pod
+fallback. Now 100 % of bosses in every lap leave 2+ pods; 2+ *items*
+stay as above (lap 3: greedy 128 of 216, safe 54 of 67 after phase 4).
+
+**Phase 3, seed codes.** Round trip over 10 000 seeds; every single
+wrong symbol at each of 8 places over those 10 000 codes is refused
+(check: weights 1, 3, ... 13, sum mod 32); SEEDED launch in core and
+game; nothing saved; rules round 9. No balance change.
+
+**Phase 4, wipe award and SALVAGE.**
+
+| Target | Measured | Verdict |
+|---|---|---|
+| Greedy wipes 30-60 % of waves | 77 % with no time limit; 50 % with `WIPE_STEPS` 25 (value bot 51 %) | met after tuning |
+| Safe under 20 % | 44 % no limit; 17 % at 25 (value bot 23 %) | met for the left bot |
+| Shop visits buying 1+ toward 60 %+ (value bot) | lap 1: greedy 82 % (78), safe 69 % (65); all laps 27 % (26), 51 % (45) | lap 1 yes; late laps no (empty shelves) |
+| Lap 1 runs ending in sectors 1-2 up by at most 5 % | greedy 77 (phase 2: 77; base 64, reshuffle 75), safe 14 (10; 6), lapsing 164 (162; 164) | phase 4 itself: +0 to +4 of 200 |
+| Learning pilot runs 2-4 at 75 %+ of run 1 | 32 150; 27 550, 24 800, 23 100 = 86, 77, 72 % (round 13: 81, 76, 66) | run 4 missed |
+
+**Tuning (deviation):** the plan's wipe counted any wave shot down
+whole; the greedy bot wiped 77 % and the safe 44 %. `WIPE_STEPS` 25:
+the last enemy must fall within 25 world steps of the wave's last enemy
+coming in (probed 20 to 90: 42/16, 48/18, 53/20, 59/24, 66/33, 70/41).
+Waves of one (a gunship, a freighter) are no wave to wipe. Two smaller
+deviations: a `Charge` award with no active held pays 2 scrap instead,
+and SALVAGE RIG no longer doubles a kill's scrap chance (the plan's
+"replacing its extra scrap chance"; boss scrap is plain `BOSS_SCRAP`).
+
+The learning pilot's run 4 (72 %) is the round 13 rookie-shield gap
+(66 % then); the economy does not reach it. P1 wins greedy / safe /
+aiming: 58 / 59 / 56 (round 13 62 / 54 / 57).

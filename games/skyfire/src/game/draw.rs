@@ -14,10 +14,10 @@ use crate::sprites::{
     HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
     ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
     ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING,
-    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER,
-    ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
-    LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE,
-    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER,
+    ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN,
+    LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON,
+    MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
     NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
     SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
     TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
@@ -38,7 +38,7 @@ use skyfire_core::{
 };
 use std::f32::consts::TAU;
 
-mod wall;
+pub(crate) mod wall;
 
 #[cfg(test)]
 pub(crate) use wall::board_origin;
@@ -165,6 +165,29 @@ fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
         let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
         log.frames.push((inner, 1));
     });
+}
+
+/// `text` at scale 2 cut into the top edge of the box at `rect` (on a
+/// black plate over the frame), centred: the run's code on the pause
+/// and game over boxes (round fourteen). The plate keeps clear of the
+/// box's corners.
+fn lintel(canvas: &mut Canvas, rect: Rect, text: &str, color: Rgb) {
+    let plate = lintel_plate(rect, text);
+    canvas.fill_rect(plate, master::BLACK);
+    #[cfg(test)]
+    log::with(|log| {
+        log.boxes.push(plate);
+        log.cuts.push(plate);
+    });
+    label(canvas, text, (plate.x + 3, plate.y), color, 2);
+}
+
+/// Where `lintel` puts `text`'s plate on the box at `rect`.
+pub(crate) fn lintel_plate(rect: Rect, text: &str) -> Rect {
+    let (w, h) = pixelfont::text_size(text, 2);
+    // Mostly above the edge (its foot covers the frame's three rows),
+    // so the box's first line keeps its room.
+    Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h + 3, w + 6, h)
 }
 
 /// Text from its top left (`widgets::label`), noted.
@@ -581,6 +604,7 @@ pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
         Item::Overclock => (&ICON_OVERCLOCK, palette::OVERCLOCK),
         Item::PhaseShunt => (&ICON_PHASE, palette::PHASE),
         Item::SalvageRig => (&ICON_SALVAGE, palette::SALVAGE),
+        Item::WreckScanner => (&ICON_SCANNER, palette::SCANNER),
         Item::SpareParts => (&ICON_SPARE, palette::SPARE),
         Item::ScrapMagnet => (&ICON_MAGNET, palette::MAGNET),
         Item::GlassReactor => (&ICON_GLASS, palette::GLASS),
@@ -869,10 +893,18 @@ impl Game {
                 self.draw_danger(canvas, rect);
                 continue;
             }
-            draw_box(canvas, rect, Some(name));
+            let seeded = self.seeded_run();
+            // A seeded run keeps no best: its BEST box shows the code,
+            // and upright (no BEST box) the SCORE box says SEEDED.
+            let title = match name {
+                "BEST" | "SCORE" if seeded && Self::seeded_box(layout) == name => SEEDED_LINE,
+                _ => name,
+            };
+            draw_box(canvas, rect, Some(title));
             let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score.to_string(),
+                "BEST" if seeded => self.run_code().spaced(),
                 "BEST" => self.best.to_string(),
                 "SECTOR" => self.sector_label(),
                 "SCRAP" => self.field.scrap.to_string(),
@@ -891,6 +923,9 @@ impl Game {
                 WHITE
             };
             centered(canvas, &value, (x, y + 2), color, scale);
+            if name == "SCRAP" {
+                self.draw_salvage(canvas, rect);
+            }
         }
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
@@ -923,6 +958,23 @@ impl Game {
             let rect = layout.full;
             draw_box(canvas, rect, None);
             centered(canvas, "FULL", center(rect), WHITE, 2);
+        }
+    }
+
+    /// SALVAGE (round fourteen) in the SCRAP box, once an item gives
+    /// any: a pip a point of `SALVAGE_MAX` under the number, lit gold.
+    fn draw_salvage(&self, canvas: &mut Canvas, rect: Rect) {
+        let salvage = self.field.stats.salvage;
+        if salvage == 0 {
+            return;
+        }
+        let max = skyfire_core::items::SALVAGE_MAX as i32;
+        let width = max * 7 - 2;
+        let (x, _) = center(rect);
+        for i in 0..max {
+            let pip = Rect::new(x - width / 2 + i * 7, rect.y + rect.h - 10, 5, 5);
+            let lit = (i as u32) < salvage;
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
     }
 
@@ -1118,6 +1170,21 @@ impl Game {
                 );
             }
         }
+        // A wipe: WIPE rises off the formation's last kill.
+        if let (Some(wipe), Some(age)) = (self.wipe, self.wipe_age(WIPE_POP_STEPS)) {
+            let (x, y) = layout.to_canvas((wipe.x, wipe.y));
+            let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
+            let at = (x, y - 20 - rise);
+            outlined(
+                canvas,
+                WIPE_WORD,
+                at,
+                master::SKY,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
+        }
         // QUICK held where its points rose to, after they go.
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
@@ -1190,6 +1257,10 @@ impl Game {
     /// icon and a pip for each kill of charge, blinking once full.
     fn draw_active(&self, canvas: &mut Canvas, button: &Button) {
         let rect = button.rect;
+        if self.wipe_pulse() {
+            // A wipe's charge: the plate's rim pulses gold.
+            canvas.outline(rect, GOLD, 1);
+        }
         let (x, y) = center(rect);
         let field = &self.field;
         let (Some(item), Some(full)) = (field.active, field.full_charge()) else {
@@ -1920,7 +1991,10 @@ impl Game {
     /// and its level, the shield and the rest at the bottom.
     fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
-        if let Some(boss) = &self.field.boss {
+        // Paused, the pause box (and the code on its top edge) has the
+        // field's top: no boss or dock bar behind it.
+        let bars = self.phase != Phase::Paused;
+        if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
             let name = if self.field.is_final() {
                 "FINAL"
             } else {
@@ -1929,7 +2003,9 @@ impl Game {
             let health = (boss.hp, boss.max_hp);
             Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
         }
-        if let Leg::Dock(left) = self.field.leg {
+        if let Leg::Dock(left) = self.field.leg
+            && bars
+        {
             let time = (left, DOCK_STEPS);
             let name = self.field.node.name();
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
@@ -2076,6 +2152,7 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
+        lintel(canvas, rect, &self.code_lintel(), self.code_color());
         let paused = if self.cadet_run() {
             "CADET PAUSED"
         } else {
@@ -2213,6 +2290,39 @@ impl Game {
         }
     }
 
+    /// The run's code as the pause and game over boxes carry it on their
+    /// top edge: `CODE KX7M 4QPA`, `DAILY ...` or `SEEDED ...`.
+    pub(crate) fn code_lintel(&self) -> String {
+        let kind = if self.seeded_run() {
+            SEEDED_LINE
+        } else if self.daily_run {
+            "DAILY"
+        } else {
+            "CODE"
+        };
+        format!("{kind} {}", self.run_code().spaced())
+    }
+
+    /// The lintel's colour: sky blue for a run that keeps nothing (so
+    /// SEEDED differs by more than its word), else white.
+    fn code_color(&self) -> Rgb {
+        if self.seeded_run() {
+            master::SKY
+        } else {
+            WHITE
+        }
+    }
+
+    /// The HUD box that says SEEDED in a seeded run: BEST where the
+    /// layout has one (it shows the code), else SCORE.
+    pub(crate) fn seeded_box(layout: &Layout) -> &'static str {
+        if layout.stat_boxes.iter().any(|&(name, _)| name == "BEST") {
+            "BEST"
+        } else {
+            "SCORE"
+        }
+    }
+
     /// The game over screen's big lines (scale 3): GAME OVER and the
     /// score, gold once it beat the best.
     pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
@@ -2256,6 +2366,7 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
+        lintel(canvas, rect, &self.code_lintel(), self.code_color());
         let page = self.summary_page_shown();
         let mut y = rect.y + 20;
         if page == 0 {
@@ -2336,6 +2447,13 @@ impl Game {
             lines.push((self.summary_tip(), master::SKY));
             return lines;
         }
+        if self.seeded_run() {
+            // No medals in a seeded run: none earned, none to chase.
+            lines.push((SEEDED_NO_MEDALS.to_string(), master::SKY));
+            lines.push((self.next_ship_line(), master::SKY));
+            lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
+            return lines;
+        }
         let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()
@@ -2376,6 +2494,13 @@ impl Game {
                 (format!("{mode}BEST {}", game.best), DIM)
             }
         };
+        if self.seeded_run() {
+            // Nothing kept, said where the best would be.
+            return vec![
+                (SEEDED_LINE.to_string(), master::SKY),
+                (SEEDED_OVER_LINE.to_string(), master::SKY),
+            ];
+        }
         if self.rookie_days_over() {
             return vec![(WINGS_LINE.to_string(), GREEN), best(self)];
         }
@@ -2433,6 +2558,9 @@ impl Game {
     /// for QUICK kills, or the nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if self.seeded_run() {
+            return SEEDED_TIP.to_string();
+        }
         if self.rookie_days_over() {
             return ROOKIE_DONE_TIP.to_string();
         }
@@ -2463,9 +2591,14 @@ impl Game {
     /// `CARGO` when all are named, else how many of how many
     /// (`CARGO 3 OF 7`).
     pub(crate) fn cargo_title(&self, rows: usize) -> String {
-        match self.field.items.len() {
+        let title = match self.field.items.len() {
             held if held > rows => format!("CARGO {rows} OF {held}"),
             _ => "CARGO".to_string(),
+        };
+        // The scrap luck the cargo adds up to (round fourteen).
+        match self.field.stats.salvage {
+            0 => title,
+            salvage => format!("{title}  SALVAGE {salvage}"),
         }
     }
 
@@ -2928,6 +3061,9 @@ pub mod log {
         pub cells: Vec<(Rect, bool)>,
         /// Frames and rings: their outer rect and line width.
         pub frames: Vec<(Rect, i32)>,
+        /// Black plates cut into a frame (a lintel): the frame's lines
+        /// stop under them.
+        pub cuts: Vec<Rect>,
     }
 
     thread_local! {

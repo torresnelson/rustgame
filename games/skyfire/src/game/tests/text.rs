@@ -133,6 +133,9 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     for (name, game) in super::round8::screens() {
         add(name, game);
     }
+    for (name, game) in round14_ui::screens() {
+        add(&name, game);
+    }
     all
 }
 
@@ -431,6 +434,10 @@ fn no_frame_crosses_text() {
                 let by = i32::from(line.outlined);
                 let r = line.rect;
                 let text = Rect::new(r.x - by, r.y - by, r.w + 2 * by, r.h + 2 * by);
+                // Text on a plate cut into a frame (a lintel) breaks it.
+                if log.cuts.iter().any(|&cut| within(cut, text)) {
+                    continue;
+                }
                 for &frame in &log.frames {
                     if frame_lines(frame).iter().any(|&l| meet(l, text)) {
                         misses.push(format!(

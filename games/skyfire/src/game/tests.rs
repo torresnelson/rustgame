@@ -2179,6 +2179,7 @@ fn screenshots() {
         cadet::round_seven_shots(&shot);
         round7::round_seven_shots(&shot);
         round13::round13_shots(&shot);
+        round14_ui::round14_shots(&shot);
     }
 }
 
@@ -2983,13 +2984,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.r8.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r9.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r8.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r9.h2");
 }
 
 // Medals.
@@ -3142,6 +3143,8 @@ mod qa;
 mod round11;
 mod round12;
 mod round13;
+mod round14;
+mod round14_ui;
 mod round7;
 mod round8;
 mod screens;

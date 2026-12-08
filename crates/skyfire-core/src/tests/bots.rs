@@ -115,6 +115,33 @@ pub struct RunStats {
     pub boss_family: [u32; 3],
     /// Lap 1 bosses' steps from arrival to fall.
     pub boss_steps: Vec<u32>,
+    /// The economy (round fourteen's `probe_economy`).
+    pub economy: Economy,
+}
+
+/// What a run's items and scrap did.
+#[derive(Clone, Debug, Default)]
+pub struct Economy {
+    /// Each shop visit: (lap, scrap on arrival, items bought).
+    pub shops: Vec<(u32, u32, u32)>,
+    /// Items offered from a pool, per lap (index 0 is lap 1), and items
+    /// offered a second time in the same lap.
+    pub offered: Vec<u32>,
+    pub repeats: Vec<u32>,
+    /// Each fallen boss but the final: (lap, pods it left, items among
+    /// them; the rest are refits, and no pod at all is the gun pod
+    /// fallback before round fourteen).
+    pub bosses: Vec<(u32, u32, u32)>,
+    /// Waves of two or more enemies that came in, and those wiped out;
+    /// each wipe's steps from its last enemy coming in.
+    pub waves: u32,
+    pub wipes: u32,
+    pub wipe_steps: Vec<u32>,
+    /// Scrap gathered over the run.
+    pub scrap: u32,
+    /// What each sector held for the taking as it started: (lap, stage,
+    /// its cargo, its boss's pods and a dock's pods).
+    pub sectors: Vec<(u32, u32, Vec<Item>)>,
 }
 
 /// Where a lap's shields came from, and the hits they took.
@@ -277,13 +304,44 @@ fn steer(field: &Field, goal: (f32, f32), lapse: bool, steering: Steering) -> ((
     (best, true)
 }
 
-/// Out of a fight: take the route's left card, fly to the first pod the
+/// How the bots pick route cards: `SKYFIRE_PROBE_ROUTE=value` picks by
+/// [`value_card`], otherwise the left card.
+fn route_by_value() -> bool {
+    static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *VALUE.get_or_init(|| std::env::var("SKYFIRE_PROBE_ROUTE").is_ok_and(|v| v == "value"))
+}
+
+/// The value bot's card: a shop with 40 scrap or more, a repair dock
+/// with no shield, a treasure dock, otherwise the left card. In a dock
+/// it also waits for the pods to come to rest before it leaves.
+pub fn value_card(field: &Field) -> usize {
+    let Some(pair) = field.route.choices(field.stage + 1) else {
+        return 0;
+    };
+    let wants = [
+        (Node::Shop, field.scrap >= 40),
+        (Node::Repair, !field.ship.shield),
+        (Node::Treasure, true),
+    ];
+    wants
+        .iter()
+        .filter(|(_, want)| *want)
+        .find_map(|(node, _)| pair.iter().position(|n| n == node))
+        .unwrap_or(0)
+}
+
+/// Out of a fight: take the route's left card (or the value bot's), fly to the first pod the
 /// scrap pays for (and armed: a pod left under the ship waits for it to
 /// move away), or to a dock's exit.
 fn errand(field: &mut Field) -> Held {
     match field.leg {
         Leg::Route(_) => {
-            field.choose(0);
+            let card = if route_by_value() {
+                value_card(field)
+            } else {
+                0
+            };
+            field.choose(card);
             NOTHING
         }
         Leg::Salvage | Leg::Dock(_) => {
@@ -294,6 +352,13 @@ fn errand(field: &mut Field) -> Held {
                 .find(|p| p.stopped() && p.armed && p.price <= scrap)
                 .map(|p| (p.x, p.y));
             let dock = matches!(field.leg, Leg::Dock(_));
+            // The value bot waits for a dock's pods to come to rest
+            // before it heads for the exit (the plain bot does not, as
+            // the probes before round fourteen measured it).
+            let landing = field.pedestals.iter().any(|p| !p.stopped());
+            if dock && landing && route_by_value() {
+                return NOTHING;
+            }
             let target = pod.or(dock.then_some(EXIT));
             Held { target, ..NOTHING }
         }
@@ -379,6 +444,11 @@ pub fn bot_run_field(
     let mut planned = keys(way);
     let mut salvage = 0;
     let forced = probe_family();
+    // The economy's bookkeeping: pods seen (by set and item), items
+    // offered this lap, items taken, and the shop visit under way.
+    let mut books = Books::default();
+    stats.economy.offered.push(0);
+    stats.economy.repeats.push(0);
     for step in 0..cap {
         if let Some(family) = forced {
             for drop in &mut field.drops {
@@ -431,7 +501,14 @@ pub fn bot_run_field(
         let score = field.score;
         let lives = field.lives;
         let shield = field.ship.shield;
+        let scrap = field.scrap;
         let event = field.step(held);
+        books.step(&field, (leg, lap, scrap, event), &mut stats.economy);
+        let wipes = field.take_wipes();
+        stats
+            .economy
+            .wipe_steps
+            .extend(wipes.iter().map(|w| w.steps));
         // A ship lost (a CADET clear ends the run with ships left).
         let lost = matches!(event, Event::ShipLost | Event::GameOver) && !field.cadet_clear();
         let shields = &mut stats.lap_shields[lap as usize - 1];
@@ -550,9 +627,90 @@ pub fn bot_run_field(
     let lost: u32 = stats.lap_ships.iter().map(|s| s.1).sum();
     assert_eq!(field.ships_lost(), lost, "seed {seed}");
     stats.laps = field.lap;
+    stats.economy.waves = field.waves;
+    stats.economy.wipes = field.wipe_count;
     stats.sector = run_sector(&field);
     stats.score = field.score;
     stats
+}
+
+/// The economy's bookkeeping between steps.
+#[derive(Default)]
+struct Books {
+    /// Pods seen, by set and item.
+    pods: std::collections::HashSet<(u32, Item)>,
+    /// Items offered this lap, and taken this run.
+    lap_offers: u64,
+    taken: u64,
+    /// The shop visit under way: (lap, scrap on arrival, bought).
+    shop: Option<(u32, u32, u32)>,
+    /// The sector seen last: (lap, stage).
+    sector: (u32, u32),
+}
+
+impl Books {
+    /// One step: `before` is the leg, lap and scrap before it, and its
+    /// event.
+    fn step(
+        &mut self,
+        field: &Field,
+        (leg, lap, scrap, event): (Leg, u32, u32, Event),
+        economy: &mut Economy,
+    ) {
+        if field.lap != lap {
+            self.lap_offers = 0;
+            economy.offered.push(0);
+            economy.repeats.push(0);
+        }
+        if (field.lap, field.stage) != self.sector {
+            self.sector = (field.lap, field.stage);
+            let held = field
+                .cargo
+                .iter()
+                .chain(field.boss_offer.iter().flat_map(|o| &o.1));
+            let docked = field.pedestals.iter().filter(|_| !field.node.fights());
+            let items = held.copied().chain(docked.map(|p| p.item)).collect();
+            economy.sectors.push((field.lap, field.stage, items));
+        }
+        let index = field.lap as usize - 1;
+        for p in &field.pedestals {
+            // A pod counts on its first step; an active swapped out (taken
+            // before) and a service are not offers.
+            let fresh = self.pods.insert((p.set, p.item));
+            if fresh && !p.item.is_service() && self.taken & p.item.bit() == 0 {
+                economy.offered[index] += 1;
+                if self.lap_offers & p.item.bit() != 0 {
+                    economy.repeats[index] += 1;
+                }
+                self.lap_offers |= p.item.bit();
+            }
+        }
+        if let Some(item) = field.taken
+            && !item.is_service()
+        {
+            self.taken |= item.bit();
+        }
+        let in_shop = matches!(field.leg, Leg::Dock(_)) && field.node == Node::Shop;
+        match (self.shop.as_mut(), in_shop) {
+            (None, true) => self.shop = Some((field.lap, field.scrap, 0)),
+            (Some(visit), true) => visit.2 += u32::from(field.scrap < scrap),
+            (Some(_), false) => economy.shops.extend(self.shop.take()),
+            (None, false) => {}
+        }
+        economy.scrap += field.scrap.saturating_sub(scrap);
+        let fell = event == Event::StageClear || field.cleared();
+        if fell && leg == Leg::Boss && field.node.fights() && !field.is_final() {
+            let (mut pods, mut items) = (0, 0);
+            if field.leg == Leg::Salvage {
+                let newest = field.pedestals.iter().map(|p| p.set).max();
+                for p in field.pedestals.iter().filter(|p| Some(p.set) == newest) {
+                    pods += 1;
+                    items += u32::from(!p.item.is_service());
+                }
+            }
+            economy.bosses.push((field.lap, pods, items));
+        }
+    }
 }
 
 /// The median of `values` (0 for none).

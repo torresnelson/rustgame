@@ -157,6 +157,66 @@ fn key_for(code: KeyCode) -> Option<Key> {
     }
 }
 
+/// The letter or digit a key types on the seed entry, if any.
+fn symbol_for(code: KeyCode) -> Option<char> {
+    const LETTERS: [KeyCode; 26] = [
+        KeyCode::KeyA,
+        KeyCode::KeyB,
+        KeyCode::KeyC,
+        KeyCode::KeyD,
+        KeyCode::KeyE,
+        KeyCode::KeyF,
+        KeyCode::KeyG,
+        KeyCode::KeyH,
+        KeyCode::KeyI,
+        KeyCode::KeyJ,
+        KeyCode::KeyK,
+        KeyCode::KeyL,
+        KeyCode::KeyM,
+        KeyCode::KeyN,
+        KeyCode::KeyO,
+        KeyCode::KeyP,
+        KeyCode::KeyQ,
+        KeyCode::KeyR,
+        KeyCode::KeyS,
+        KeyCode::KeyT,
+        KeyCode::KeyU,
+        KeyCode::KeyV,
+        KeyCode::KeyW,
+        KeyCode::KeyX,
+        KeyCode::KeyY,
+        KeyCode::KeyZ,
+    ];
+    const DIGITS: [(KeyCode, KeyCode); 10] = [
+        (KeyCode::Digit0, KeyCode::Numpad0),
+        (KeyCode::Digit1, KeyCode::Numpad1),
+        (KeyCode::Digit2, KeyCode::Numpad2),
+        (KeyCode::Digit3, KeyCode::Numpad3),
+        (KeyCode::Digit4, KeyCode::Numpad4),
+        (KeyCode::Digit5, KeyCode::Numpad5),
+        (KeyCode::Digit6, KeyCode::Numpad6),
+        (KeyCode::Digit7, KeyCode::Numpad7),
+        (KeyCode::Digit8, KeyCode::Numpad8),
+        (KeyCode::Digit9, KeyCode::Numpad9),
+    ];
+    if let Some(i) = LETTERS.iter().position(|&k| k == code) {
+        return Some(char::from(b'A' + i as u8));
+    }
+    DIGITS
+        .iter()
+        .position(|&(d, n)| d == code || n == code)
+        .map(|i| char::from(b'0' + i as u8))
+}
+
+/// The game key of a pressed key: while the seed entry is open letters
+/// and digits type, the rest act as ever.
+fn event_for(code: KeyCode, typing: bool) -> Option<Key> {
+    match symbol_for(code) {
+        Some(c) if typing => Some(Key::Type(c)),
+        _ => key_for(code),
+    }
+}
+
 fn held_keys(keys: &ButtonInput<KeyCode>) -> Held {
     Held {
         left: keys.any_pressed(LEFT_KEYS),
@@ -263,9 +323,10 @@ fn play(
     };
 
     let keys = &input.keys;
+    let typing = game.typing();
     let mut events: Vec<Event> = keys
         .get_just_pressed()
-        .filter_map(|&code| key_for(code))
+        .filter_map(|&code| event_for(code, typing))
         .map(Event::Key)
         .collect();
     let pointers = &input.pointers;
@@ -357,6 +418,16 @@ mod tests {
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::Backspace), Some(Key::Back));
         assert_eq!(key_for(KeyCode::KeyH), Some(Key::Hangar));
+        // On the seed entry letters and digits type; arrows, Space,
+        // Enter, Backspace and Esc act as ever.
+        assert_eq!(event_for(KeyCode::KeyK, true), Some(Key::Type('K')));
+        assert_eq!(event_for(KeyCode::KeyA, true), Some(Key::Type('A')));
+        assert_eq!(event_for(KeyCode::Digit7, true), Some(Key::Type('7')));
+        assert_eq!(event_for(KeyCode::Numpad0, true), Some(Key::Type('0')));
+        assert_eq!(event_for(KeyCode::KeyA, false), Some(Key::Left));
+        assert_eq!(event_for(KeyCode::ArrowLeft, true), Some(Key::Left));
+        assert_eq!(event_for(KeyCode::Space, true), Some(Key::Fire));
+        assert_eq!(event_for(KeyCode::Backspace, true), Some(Key::Back));
         // Left and right pick route cards; all four (held to move) also
         // walk the hangar's focus when pressed.
         assert_eq!(key_for(KeyCode::ArrowLeft), Some(Key::Left));

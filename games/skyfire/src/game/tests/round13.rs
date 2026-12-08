@@ -530,7 +530,7 @@ fn rookie() -> Game {
 
 /// Fly the run under way on to sector `stage` with `score`, then end it
 /// (END RUN), its game over taking taps.
-fn end_at(game: &mut Game, stage: u32, score: u32) {
+pub(super) fn end_at(game: &mut Game, stage: u32, score: u32) {
     game.field.score = score;
     while game.field.stage < stage {
         game.field.leg = Leg::Clear(1);

@@ -126,6 +126,7 @@ pub const PLATING: Palette = [UMBER, BROWN, SAND];
 pub const OVERCLOCK: Palette = [MAROON, MAGENTA, ORCHID];
 pub const PHASE: Palette = [PURPLE, ORCHID, WHITE];
 pub const SALVAGE: Palette = [UMBER, COPPER, SAND];
+pub const SCANNER: Palette = [FOREST, TEAL, LIME];
 pub const SPARE: Palette = [SLATE, GREY, GOLD];
 pub const MAGNET: Palette = [MAROON, RED, SILVER];
 

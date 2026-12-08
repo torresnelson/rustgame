@@ -1175,8 +1175,10 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // laps move by the sector arc and lost ships: `qa_music_laps`.
     // (Round seven's freeze on a shield break moved the bot's runs:
     // seed 23 no longer asks for step 3 in lap 1; 15 of seeds 1 to 30
-    // do in 20 000 steps, seed 1 among them.)
-    let heard = music_session(1, 20_000, true);
+    // do in 20 000 steps, seed 1 among them. Round fourteen's loot
+    // streams moved them again: seeds 3, 4, 9 and 11 of 1 to 12 do, so
+    // seed 3.)
+    let heard = music_session(3, 20_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     assert_eq!(heard.lap_one_steps, 0b1111, "{heard:?}");
     // Round eight's harsher rules: a bot with its ships topped up loses
