@@ -922,6 +922,17 @@ impl Game {
                 WHITE
             };
             centered(canvas, &value, (x, y + 2), color, scale);
+            if name == "SCRAP" {
+                // A wipe's scrap: the box's rim pulses gold, `+n` under
+                // the number.
+                if self.wipe_pulse(|a| matches!(a, WipeAward::Scrap(_))) {
+                    canvas.outline(rect, GOLD, 1);
+                }
+                if let Some(text) = self.wipe_gain() {
+                    let at = (x, rect.y + rect.h - 7);
+                    centered(canvas, &text, at, GOLD, Small::Status);
+                }
+            }
         }
         match layout.cargo {
             Some(rect) if self.phase != Phase::Ready => self.draw_cargo(canvas, rect),
@@ -1149,6 +1160,21 @@ impl Game {
                 );
             }
         }
+        // A wipe: WIPE rises off the formation's last kill.
+        if let (Some(wipe), Some(age)) = (self.wipe, self.wipe_age(WIPE_POP_STEPS)) {
+            let (x, y) = layout.to_canvas((wipe.x, wipe.y));
+            let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
+            let at = (x, y - 20 - rise);
+            outlined(
+                canvas,
+                WIPE_WORD,
+                at,
+                master::SKY,
+                master::BLACK,
+                Small::Points,
+                area,
+            );
+        }
         // QUICK held where its points rose to, after they go.
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
@@ -1207,6 +1233,10 @@ impl Game {
             centered(canvas, text, (x, y), WHITE, 2);
             return;
         }
+        if self.wipe_pulse(|a| a == WipeAward::Bomb) {
+            // A wipe's bomb: the plate's rim pulses gold.
+            canvas.outline(rect, GOLD, 1);
+        }
         let bombs = self.field.bombs as i32;
         let color = if bombs > 0 { WHITE } else { DIM };
         centered(canvas, button.label, (x, y - 9), color, 2);
@@ -1221,6 +1251,10 @@ impl Game {
     /// icon and a pip for each kill of charge, blinking once full.
     fn draw_active(&self, canvas: &mut Canvas, button: &Button) {
         let rect = button.rect;
+        if self.wipe_pulse(|a| matches!(a, WipeAward::Charge(_))) {
+            // A wipe's charge: the plate's rim pulses gold.
+            canvas.outline(rect, GOLD, 1);
+        }
         let (x, y) = center(rect);
         let field = &self.field;
         let (Some(item), Some(full)) = (field.active, field.full_charge()) else {
@@ -1951,7 +1985,10 @@ impl Game {
     /// and its level, the shield and the rest at the bottom.
     fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
-        if let Some(boss) = &self.field.boss {
+        // Paused, the pause box (and the code on its top edge) has the
+        // field's top: no boss or dock bar behind it.
+        let bars = self.phase != Phase::Paused;
+        if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
             let name = if self.field.is_final() {
                 "FINAL"
             } else {
@@ -1960,7 +1997,9 @@ impl Game {
             let health = (boss.hp, boss.max_hp);
             Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
         }
-        if let Leg::Dock(left) = self.field.leg {
+        if let Leg::Dock(left) = self.field.leg
+            && bars
+        {
             let time = (left, DOCK_STEPS);
             let name = self.field.node.name();
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
@@ -1986,6 +2025,9 @@ impl Game {
             };
             let at = (area.x + 50, bottom);
             Sprite::new(&SHIELD_ICON).draw(canvas, at, &colors, area);
+            if self.wipe_pulse(|a| a == WipeAward::Shield) {
+                canvas.outline(Rect::new(at.0 - 2, at.1 - 2, 11, 11), GOLD, 1);
+            }
         }
         let shift = rationed.map_or(0, |supply| self.draw_ration(canvas, area, supply));
         if layout.cargo.is_none() {
@@ -1994,13 +2036,21 @@ impl Game {
             let at = (area.x + 62 + shift, bottom);
             Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
             let scrap = self.field.scrap.to_string();
-            label(
+            let said = label(
                 canvas,
                 &scrap,
                 (area.x + 70 + shift, bottom),
                 WHITE,
                 Small::Status,
             );
+            if self.wipe_pulse(|a| matches!(a, WipeAward::Scrap(_))) {
+                canvas.outline(Rect::new(at.0 - 2, at.1 - 2, 10, 10), GOLD, 1);
+            }
+            if let Some(text) = self.wipe_gain() {
+                let (w, h) = pixelfont::text_size(&text, 1);
+                let at = (said.x + said.w + 4 + w / 2, said.y + h / 2);
+                outlined(canvas, &text, at, GOLD, master::BLACK, Small::Status, area);
+            }
             let items = &self.field.items;
             let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
             for (i, &item) in latest.iter().enumerate() {
@@ -2275,6 +2325,15 @@ impl Game {
             "BEST"
         } else {
             "SCORE"
+        }
+    }
+
+    /// The `+n` of a wipe's scrap while its pulse lasts.
+    pub(crate) fn wipe_gain(&self) -> Option<String> {
+        self.wipe_age(WIPE_PULSE_STEPS)?;
+        match self.wipe?.award {
+            WipeAward::Scrap(n) => Some(format!("+{n}")),
+            _ => None,
         }
     }
 

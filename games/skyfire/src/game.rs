@@ -790,6 +790,37 @@ pub struct Callout {
     pub step: u64,
 }
 
+/// What a formation wiped out paid (round fourteen's wipe award), as
+/// the interface shows it: on the gear that took it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WipeAward {
+    Nothing,
+    Scrap(u32),
+    Charge(u32),
+    Bomb,
+    Shield,
+}
+
+/// A wipe: its award, where the formation's last enemy fell (field px)
+/// and the step ([`Game::steps`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wipe {
+    pub award: WipeAward,
+    pub x: f32,
+    pub y: f32,
+    pub step: u64,
+}
+
+/// A wipe's `WIPE` rises off the formation's last kill this long (the
+/// size and life of a QUICK: juice, the award itself is on the HUD).
+pub const WIPE_POP_STEPS: u64 = 40;
+/// The gear that took a wipe's award pulses its gold rim this long, on
+/// `ITEM_PULSE_BEAT` and off (2 flashes a second, as an item's), and
+/// its `+n` stays as long.
+pub const WIPE_PULSE_STEPS: u64 = 60;
+/// The word that rises off a wiped formation's last kill.
+pub const WIPE_WORD: &str = "WIPE";
+
 /// A shield broke: where the ship was (field px) and the step it broke
 /// ([`Game::steps`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -892,6 +923,8 @@ pub struct Game {
     pub callout: Option<Callout>,
     /// The last shield break, for its shatter (and `SHIELD GONE`).
     pub shatter: Option<Shatter>,
+    /// The last wipe award, for its `WIPE` and the pulse on the gear.
+    pub wipe: Option<Wipe>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1033,6 +1066,7 @@ impl Game {
             sky: SkyChange::default(),
             callout: None,
             shatter: None,
+            wipe: None,
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -2014,6 +2048,22 @@ impl Game {
     }
 
     /// Whether `item`'s icon shows its pulse's rim now.
+    /// The wipe award's gear pulses now: `pick` says which award's
+    /// gear asks (scrap, charge, bomb, shield).
+    pub fn wipe_pulse(&self, pick: impl Fn(WipeAward) -> bool) -> bool {
+        self.wipe_age(WIPE_PULSE_STEPS)
+            .zip(self.wipe)
+            .is_some_and(|(age, wipe)| {
+                pick(wipe.award) && (age / ITEM_PULSE_BEAT).is_multiple_of(2)
+            })
+    }
+
+    /// The last wipe's age in steps, while under `steps`.
+    pub fn wipe_age(&self, steps: u64) -> Option<u64> {
+        let age = self.steps.saturating_sub(self.wipe?.step);
+        (age < steps).then_some(age)
+    }
+
     pub fn item_pulse(&self, item: Item) -> bool {
         self.item_taken.is_some_and(|(taken, at)| {
             let age = self.steps.saturating_sub(at);
@@ -2396,6 +2446,7 @@ impl Game {
         self.danger_flash = 0;
         self.callout = None;
         self.shatter = None;
+        self.wipe = None;
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();

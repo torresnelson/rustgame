@@ -388,6 +388,43 @@ fn the_log_marks_round_eight_bests_r8_and_new_ones_plain() {
     }
 }
 
+/// A fight just after a formation was wiped out for `award`, `age`
+/// steps ago, its last enemy at the field's middle.
+fn wiped(award: WipeAward, age: u64) -> Game {
+    let mut game = playing();
+    game.steps = 1_000;
+    game.field.scrap = 14;
+    game.wipe = Some(Wipe {
+        award,
+        x: FIELD_W / 2.0,
+        y: 120.0,
+        step: game.steps - age,
+    });
+    game
+}
+
+#[test]
+fn a_wipe_shows_on_the_gear_that_took_it() {
+    for layout in [portrait(), landscape()] {
+        let scrap = drawn(&wiped(WipeAward::Scrap(4), 2), &layout);
+        assert!(says(&scrap, "+4"), "the scrap's +n");
+        assert!(says(&scrap, WIPE_WORD), "WIPE off the last kill");
+        // WIPE is on the field, small and outlined (juice); the award
+        // is on the HUD.
+        let word = scrap.said.iter().find(|l| l.text == WIPE_WORD).unwrap();
+        assert!(word.outlined);
+        // The pulse beats like an item's: on, off, on, then done.
+        let pulsing = |age| wiped(WipeAward::Bomb, age).wipe_pulse(|a| a == WipeAward::Bomb);
+        assert!(pulsing(0) && !pulsing(ITEM_PULSE_BEAT) && pulsing(2 * ITEM_PULSE_BEAT));
+        assert!(!pulsing(WIPE_PULSE_STEPS));
+        let late = drawn(&wiped(WipeAward::Scrap(4), WIPE_PULSE_STEPS), &layout);
+        assert!(!says(&late, "+4") && !says(&late, WIPE_WORD));
+        // Nothing paid: WIPE alone, no +n.
+        let none = drawn(&wiped(WipeAward::Nothing, 2), &layout);
+        assert!(says(&none, WIPE_WORD) && !none.said.iter().any(|l| l.text.starts_with('+')));
+    }
+}
+
 /// Round fourteen's screens with text, for `text`'s checks (fits its
 /// box, readable size and contrast).
 pub(super) fn screens() -> Vec<(String, Game)> {
@@ -408,6 +445,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     end_at(&mut over, 3, 4_200);
     add("seeded-over", over);
     add("log-r8", log_r8());
+    add("wipe-scrap", wiped(WipeAward::Scrap(4), 2));
     all
 }
 
@@ -441,6 +479,9 @@ pub(super) fn round14_shots(shot: &dyn Fn(&Game, &str)) {
     daily.hub.skipped = true;
     shot(&daily, "daily-code");
     shot(&log_r8(), "log-r8");
+    shot(&wiped(WipeAward::Scrap(4), 2), "wipe-scrap");
+    shot(&wiped(WipeAward::Bomb, 2), "wipe-bomb");
+    shot(&wiped(WipeAward::Charge(2), 2), "wipe-charge");
     let mut normal = over_with(3, 1_000, 2_000);
     normal.steps += RESTART_STEPS;
     shot(&normal, "over-code");
