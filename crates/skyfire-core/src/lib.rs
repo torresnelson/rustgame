@@ -45,11 +45,16 @@ use std::f32::consts::{PI, TAU};
 
 pub mod items;
 pub mod route;
+pub mod seed;
 pub mod stages;
 pub mod station;
 
-pub use items::{Item, ItemInfo, Pedestal, Pool, ShotMods, Slot, Stats, scrap_roll};
+pub use items::{
+    Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
+    wipe_award,
+};
 pub use route::{Node, RUN_STAGES, Route, Unlocks};
+pub use seed::{CodeError, SeedCode, run_seed};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
 
@@ -731,6 +736,13 @@ pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// quick kills, so it is pure pay for flying high (probed: risk pays
 /// 1.91 -> 2.13 in score a minute).
 pub const QUICK_AGE: u32 = 45;
+/// A wave of two or more wiped out (every enemy shot down, none away)
+/// within this many world steps of its last enemy coming in rolls the
+/// wipe award ([`wipe_award`]). Probed (round fourteen, 200 seeds, whole
+/// runs): with no limit the greedy bot wipes 77 % of waves and the safe
+/// bot 44 %; at 25 steps 48 % and 18 %, inside the plan's 30 to 60 %
+/// and under 20 %. Meeting a wave as it comes in is the risk it pays.
+pub const WIPE_STEPS: u32 = 25;
 pub const QUICK_MUL: u32 = 3;
 /// The ship's centre must be this high (field y, at most) for a quick
 /// kill: the upper 60 px of its 140 to 310 zone. Up there a dart at the
@@ -1185,6 +1197,9 @@ pub struct Enemy {
     vx: f32,
     /// Launched by a boss: it drops nothing, not even scrap.
     minion: bool,
+    /// The wave it came in with (0: none, or a wave of one): shoot the
+    /// whole wave down for a wipe award ([`Field::wipes`]).
+    pub wave: u32,
     /// Comes in after its group's leader, in single file (a column's,
     /// a sweep's, a layer line's or a hunter pack's later ones): never
     /// quick.
@@ -1219,6 +1234,7 @@ impl Enemy {
             ward: 0,
             vx: 0.0,
             minion: false,
+            wave: 0,
             follower: false,
             worthless: false,
             spite: false,
@@ -1859,6 +1875,32 @@ impl Pace {
     }
 }
 
+/// A wave of two or more enemies on the field or still to come.
+#[derive(Clone, Copy, Debug)]
+struct Formation {
+    /// Its number ([`Enemy::wave`]).
+    wave: u32,
+    /// Enemies of it not yet shot down or gone.
+    left: u32,
+    /// One got away: no award.
+    escaped: bool,
+    /// World steps since it was sent.
+    age: u32,
+    /// The world step its last enemy comes in, from when it was sent.
+    spread: u32,
+}
+
+/// A wave shot down whole: where its last enemy fell and what it
+/// brought (also [`Award::Nothing`]: the wipe-out itself is news).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wipe {
+    pub x: f32,
+    pub y: f32,
+    pub award: Award,
+    /// World steps from its last enemy coming in to its fall.
+    pub steps: u32,
+}
+
 /// What is held during a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -1937,13 +1979,27 @@ pub struct Field {
     /// This stage's cargo item, drawn at the stage's start so the offers
     /// do not depend on whether the freighter falls.
     cargo: Option<Item>,
-    /// Items offered this run, never offered again ([`Item::bit`]).
+    /// Items offered this lap, and every item taken this run
+    /// ([`Item::bit`]): none of them is offered again this lap.
     pub seen: u64,
-    /// Draws the items on offer, apart from `rng` so the offers depend on
-    /// the seed alone.
-    loot: Rng,
+    /// Items taken this run ([`Item::bit`], services left out): never
+    /// offered again. An item offered but left comes back next lap.
+    pub claimed: u64,
+    /// This sector's boss pods, drawn as the sector starts (from its own
+    /// loot stream, [`Field::loot`]) so the offers do not depend on the
+    /// fight, for the node they were drawn for; `None` once offered.
+    boss_offer: Option<(Node, Vec<Item>)>,
     /// The next enemy's id.
     next_id: u32,
+    /// The waves of two or more on the field or coming, the last wave's
+    /// number, and the wipe-outs not yet taken by the game
+    /// ([`Field::take_wipes`]).
+    formations: Vec<Formation>,
+    next_wave: u32,
+    wipes: Vec<Wipe>,
+    /// Waves of two or more that came in this run, and those wiped out.
+    pub waves: u32,
+    pub wipe_count: u32,
     pub pops: Vec<Pop>,
     /// Steps a bomb still clears bullets.
     pub bomb_steps: u32,
@@ -1951,6 +2007,8 @@ pub struct Field {
     pub scroll: f32,
     /// Seeds the stations' plans.
     seed: u64,
+    /// A run flown from a typed seed code ([`Field::seeded`]).
+    seeded: bool,
     /// This stage's station, its row 0 at world row `origin`; open space
     /// below (the fighter jumped there from the last stage).
     station: Station,
@@ -2078,12 +2136,19 @@ impl Field {
             closing_set: 0,
             cargo: None,
             seen: 0,
-            loot: Rng::with_seed(seed ^ items::LOOT_SALT),
+            claimed: 0,
+            boss_offer: None,
             next_id: 1,
+            formations: Vec::new(),
+            next_wave: 0,
+            wipes: Vec::new(),
+            waves: 0,
+            wipe_count: 0,
             pops: Vec::new(),
             bomb_steps: 0,
             scroll: HEIGHT,
             seed,
+            seeded: false,
             station: Station::new(Theme::Outpost, seed, &[]),
             origin: 0,
             cooldown: 0,
@@ -2121,6 +2186,31 @@ impl Field {
         };
         field.start_stage(1);
         field
+    }
+
+    /// A SEEDED run: the run of `code`, with every dock open whatever
+    /// the progress (so a code shared flies the same route for everyone)
+    /// and `setup`'s heat. The rules are a normal run's; the game saves
+    /// nothing from it ([`Field::is_seeded`]).
+    pub fn seeded(code: SeedCode, setup: Setup) -> Self {
+        let setup = Setup {
+            unlocks: Unlocks::ALL,
+            ..setup
+        };
+        let mut field = Self::with(code.seed(), setup);
+        field.seeded = true;
+        field
+    }
+
+    /// Whether this run was flown from a typed code ([`Field::seeded`]).
+    pub fn is_seeded(&self) -> bool {
+        self.seeded
+    }
+
+    /// The run's seed code (of its seed's low [`seed::SEED_BITS`] bits:
+    /// the game's seeds have no more).
+    pub fn code(&self) -> SeedCode {
+        SeedCode::from_seed(self.seed)
     }
 
     /// Whether the boss fell in the last step (or by a bomb or an active
@@ -2487,7 +2577,11 @@ impl Field {
             .iter()
             .any(|cue| matches!(cue.wave, Wave::Freighter { .. }));
         self.cargo = if freighter {
-            items::roll(&mut self.loot, &mut self.seen, Pool::Cargo)
+            items::roll(
+                &mut self.loot(items::LOOT_CARGO),
+                &mut self.seen,
+                Pool::Cargo,
+            )
         } else {
             None
         };
@@ -2666,6 +2760,9 @@ impl Field {
         }
         if !world {
             return;
+        }
+        for formation in &mut self.formations {
+            formation.age += 1;
         }
         let mut waiting = std::mem::take(&mut self.pending);
         for (steps, enemy) in &mut waiting {
@@ -2876,6 +2973,8 @@ impl Field {
             self.sound(Sound::DangerUp, from);
         }
         self.free_shields = 0;
+        // What was offered and left comes back; what was taken never.
+        self.seen = self.claimed;
         self.route = Route::with(self.course_seed(), self.unlocks);
         self.node = Node::Normal;
         self.start_stage(1);
@@ -2915,6 +3014,12 @@ impl Field {
         self.exit_armed = false;
         self.closing_set = 0;
         self.lay_station();
+        // The boss's pods are drawn now, after the cargo, whatever the
+        // fight brings.
+        self.boss_offer = None;
+        if self.node.fights() && !self.is_final() {
+            self.boss_offer = Some((self.node, self.roll_boss_pods(self.boss_pods())));
+        }
         if self.node.fights() {
             self.leg = Leg::Waves;
         } else {
@@ -2987,20 +3092,23 @@ impl Field {
                 };
                 let set = self.new_set();
                 self.closing_set = set;
+                let mut loot = self.loot(items::LOOT_DOCK);
                 for x in pair {
-                    if let Some(item) = items::roll(&mut self.loot, &mut self.seen, pool) {
+                    if let Some(item) = items::roll(&mut loot, &mut self.seen, pool) {
                         pods.push((item, x, set));
                     }
                 }
             }
             Node::Shop => {
+                let mut loot = self.loot(items::LOOT_DOCK);
                 for &x in &SHOP_XS[..3] {
-                    if let Some(item) = items::roll(&mut self.loot, &mut self.seen, Pool::Shop) {
+                    if let Some(item) = items::roll(&mut loot, &mut self.seen, Pool::Shop) {
                         let set = self.new_set();
                         pods.push((item, x, set));
                     }
                 }
-                let service = Item::SERVICES[self.loot.usize(..Item::SERVICES.len())];
+                let mut loot = self.loot(items::LOOT_SERVICE);
+                let service = Item::SERVICES[loot.usize(..Item::SERVICES.len())];
                 let set = self.new_set();
                 pods.push((service, SHOP_XS[3], set));
             }
@@ -3136,7 +3244,23 @@ impl Field {
         );
         let spite = self.spite_share();
         let seed = self.course_seed();
+        // A wave of two or more can be wiped out.
+        let wave = if group.len() >= 2 {
+            self.next_wave += 1;
+            self.formations.push(Formation {
+                wave: self.next_wave,
+                left: group.len() as u32,
+                escaped: false,
+                age: 0,
+                spread: group.iter().map(|g| g.0).max().unwrap_or(0),
+            });
+            self.waves += 1;
+            self.next_wave
+        } else {
+            0
+        };
         for (delay, enemy) in &mut group {
+            enemy.wave = wave;
             enemy.id = self.next_id;
             self.next_id += 1;
             enemy.follower = single_file && *delay > 0;
@@ -3580,7 +3704,7 @@ impl Field {
     fn escaped(&mut self, _from: usize) -> Event {
         self.boss = None;
         self.tally = None;
-        if self.offer_pods(1) {
+        if self.offer_pods(1, true) {
             self.open_salvage();
         } else {
             self.leave_stage();
@@ -3797,6 +3921,59 @@ impl Field {
         self.next_set
     }
 
+    /// One of wave `wave`'s enemies is gone: shot down at `at`, or away
+    /// (`None`). The last one shot down of a wave none got away from,
+    /// within [`WIPE_STEPS`] of its last enemy coming in, wipes it out:
+    /// its award ([`wipe_award`]) comes where it fell.
+    fn leave_wave(&mut self, wave: u32, at: Option<(f32, f32)>, from: usize) {
+        let Some(k) = self.formations.iter().position(|f| f.wave == wave) else {
+            return;
+        };
+        let formation = &mut self.formations[k];
+        formation.left = formation.left.saturating_sub(1);
+        formation.escaped |= at.is_none();
+        if formation.left > 0 {
+            return;
+        }
+        let formation = self.formations.remove(k);
+        let steps = formation.age.saturating_sub(formation.spread);
+        let Some(at) = at.filter(|_| !formation.escaped && steps <= WIPE_STEPS) else {
+            return;
+        };
+        let award = match wipe_award(self.seed, wave, self.stats.salvage) {
+            // Charge with no active held would be lost: scrap instead.
+            Award::Charge(_) if self.active.is_none() => SALVAGE_AWARD,
+            award => award,
+        };
+        self.wipe_count += 1;
+        self.wipes.push(Wipe {
+            x: at.0,
+            y: at.1,
+            award,
+            steps,
+        });
+        let drop = |item| Drop {
+            item,
+            x: at.0.clamp(ITEM_SIZE, WIDTH - ITEM_SIZE),
+            y: at.1,
+        };
+        match award {
+            Award::Nothing => {}
+            Award::Scrap(count) => self.drop_scrap(at, count),
+            Award::Charge(amount) => self.gain_charge(amount, from),
+            Award::Bomb => self.drops.push(drop(Pickup::Bomb)),
+            Award::Shield if self.free_shields_left() == Some(0) => {
+                self.drop_scrap(at, 2);
+            }
+            Award::Shield => self.drops.push(drop(Pickup::Shield)),
+        }
+    }
+
+    /// The waves wiped out since the last call, for the game to show.
+    pub fn take_wipes(&mut self) -> Vec<Wipe> {
+        std::mem::take(&mut self.wipes)
+    }
+
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
         self.damage_by(index, amount, from, None)
@@ -3864,6 +4041,7 @@ impl Field {
         });
         let at = (enemy.x, enemy.y);
         self.revenge(&enemy);
+        self.leave_wave(enemy.wave, Some(at), from);
         if let Some(item) = enemy.carries {
             self.drops.push(Drop {
                 item,
@@ -3888,8 +4066,7 @@ impl Field {
                 } else {
                     SCRAP_CHANCE_SMALL
                 };
-                let chances = (1 + self.stats.scrap_bonus) as f32;
-                if scrap_roll(self.seed, enemy.id) < chance * chances {
+                if scrap_roll(self.seed, enemy.id) < chance {
                     self.drop_scrap(at, 1);
                 }
             }
@@ -4137,21 +4314,15 @@ impl Field {
             self.charge = full;
             self.sound(Sound::Charged, from);
         }
-        let scrap = BOSS_SCRAP * (1 + self.stats.scrap_bonus);
-        self.drop_scrap((boss.x, boss.y), scrap);
+        self.drop_scrap((boss.x, boss.y), BOSS_SCRAP);
         if self.is_final() {
             self.leg = Leg::Clear(CLEAR_STEPS);
-        } else if self.offer_items() {
-            self.open_salvage();
         } else {
-            // Every item has been offered: a gun pod of the held family
-            // instead.
-            self.drops.push(Drop {
-                item: Pickup::Gun(self.ship.family),
-                x: boss.x,
-                y: boss.y,
-            });
-            self.leave_stage();
+            // A pool run short is topped up with refits: a boss always
+            // leaves pods (round fourteen; the gun pod it left before is
+            // gone).
+            self.offer_pods(self.boss_pods(), true);
+            self.open_salvage();
         }
         self.sound(Sound::BossDown, from);
         Event::StageClear
@@ -4184,25 +4355,63 @@ impl Field {
         }
     }
 
-    /// Leave pods from the boss pool where the boss fell, one set to take
-    /// one from: two, three on a hard node. False when the pool is used
-    /// up.
-    fn offer_items(&mut self) -> bool {
-        self.offer_pods(if self.node == Node::Hard { 3 } else { 2 })
+    /// This sector's loot stream for draw site `site` ([`items::LOOT_BOSS`]
+    /// and the rest): from the lap's seed, the sector and the site alone,
+    /// so what a sector offers never depends on what came before it in
+    /// the fights, only on the seed and the items already offered.
+    pub(crate) fn loot(&self, site: u64) -> Rng {
+        let stage = u64::from(self.stage).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let site = site.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        Rng::with_seed(self.course_seed() ^ items::LOOT_SALT ^ stage ^ site)
     }
 
-    /// Leave `count` pods from the boss pool (the rare ones first in a
-    /// nest), one set to take one from; false when the pool is used up.
-    fn offer_pods(&mut self, count: u32) -> bool {
+    /// How many pods this sector's boss leaves: two, three on a hard node.
+    fn boss_pods(&self) -> u32 {
+        if self.node == Node::Hard { 3 } else { 2 }
+    }
+
+    /// Draw `count` items from the boss pool (the rare ones first in a
+    /// nest) from this sector's boss stream, marked seen.
+    fn roll_boss_pods(&mut self, count: u32) -> Vec<Item> {
+        let mut loot = self.loot(items::LOOT_BOSS);
         let mut offers = Vec::new();
         for _ in 0..count {
-            let (loot, seen) = (&mut self.loot, &mut self.seen);
+            let seen = &mut self.seen;
             let rare = if self.node == Node::Nest {
-                items::roll_where(loot, seen, Pool::Boss, |i| i.info().quality == 3)
+                items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality == 3)
             } else {
                 None
             };
-            offers.extend(rare.or_else(|| items::roll(loot, seen, Pool::Boss)));
+            offers.extend(rare.or_else(|| items::roll(&mut loot, seen, Pool::Boss)));
+        }
+        offers
+    }
+
+    /// Leave the boss's pods where the boss fell, one set to take one
+    /// from: two, three on a hard node. False when the pool is used up.
+    /// (The boss's fall tops its pods up: [`Field::offer_pods`].)
+    #[cfg(test)]
+    fn offer_items(&mut self) -> bool {
+        self.offer_pods(self.boss_pods(), false)
+    }
+
+    /// Leave up to `count` of the boss's pods (the ones drawn as the
+    /// sector started, or fresh ones from its stream once those are
+    /// offered), one set to take one from; with `top_up`, a pool run short
+    /// (a late lap, most items taken) fills the set with refits
+    /// ([`Item::SERVICES`], never marked seen) up to `count`, at most one
+    /// of each. False when nothing is left.
+    fn offer_pods(&mut self, count: u32, top_up: bool) -> bool {
+        let mut offers = match self.boss_offer.take() {
+            Some((node, offers)) if node == self.node => offers,
+            _ => self.roll_boss_pods(count),
+        };
+        offers.truncate(count as usize);
+        if top_up {
+            let mut refits = Item::SERVICES;
+            self.loot(items::LOOT_SERVICE).shuffle(&mut refits);
+            let short = (count as usize).saturating_sub(offers.len());
+            offers.extend(refits.into_iter().take(short));
         }
         let (middle, gap) = (WIDTH / 2.0, items::PEDESTAL_GAP);
         let xs: &[f32] = match offers.len() {
@@ -4243,6 +4452,7 @@ impl Field {
         let from = self.sounds.len();
         if !item.is_service() {
             self.seen |= item.bit();
+            self.claimed |= item.bit();
         }
         match item.info().slot {
             Slot::Active { charge } => {
@@ -4523,6 +4733,15 @@ impl Field {
         self.shots.retain(|s| inside(s.x, s.y, SHOT_H));
         self.bullets.retain(|b| inside(b.x, b.y, BULLET_R));
         self.drops.retain(|d| d.y < HEIGHT + ITEM_SIZE);
+        let away: Vec<u32> = self
+            .enemies
+            .iter()
+            .filter(|e| e.gone())
+            .map(|e| e.wave)
+            .collect();
+        for wave in away {
+            self.leave_wave(wave, None, 0);
+        }
         self.enemies.retain(|e| !e.gone());
     }
 

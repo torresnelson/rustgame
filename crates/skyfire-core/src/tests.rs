@@ -969,8 +969,10 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 
 /// [`fights_hash`] on master before round four's pace (round eight:
 /// re-recorded for the gun families and the level cap; round nine for
-/// the gear's grace in lap 1 sectors 1 and 2).
-const FULL_PACE_FIGHTS: u64 = 13_459_665_963_119_919_223;
+/// the gear's grace in lap 1 sectors 1 and 2; round fourteen for the
+/// per-sector loot streams: another cargo item, once taken, changes the
+/// gun).
+const FULL_PACE_FIGHTS: u64 = 7_829_289_307_711_341_476;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -2117,7 +2119,7 @@ fn no_pile_of_items_breaks_the_guns_limits() {
         assert!(gun.drones <= items::DRONES_MAX);
         assert!((1..=items::CHARGE_GAIN_MAX).contains(&gun.charge_gain));
         assert!(gun.grace <= items::GRACE_MAX);
-        assert!(gun.scrap_bonus <= items::SCRAP_BONUS_MAX);
+        assert!(gun.salvage <= items::SALVAGE_MAX);
         assert!((items::DAMAGE_MIN..=items::DAMAGE_MAX).contains(&gun.damage));
         assert!((items::COOLDOWN_MIN..=items::COOLDOWN_MAX).contains(&gun.cooldown));
         assert!((items::SHOT_SPEED_MIN..=items::SHOT_SPEED_MAX).contains(&gun.shot_speed));
@@ -2467,7 +2469,7 @@ fn the_offers_depend_on_the_seed_alone() {
 }
 
 #[test]
-fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
+fn no_item_is_offered_twice_and_a_spent_pool_leaves_refits() {
     let mut field = Field::new(5);
     let mut offered = Vec::new();
     while field.offer_items() {
@@ -2477,9 +2479,11 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
     sorted.sort();
     sorted.dedup();
     assert_eq!(sorted.len(), offered.len(), "{offered:?}");
-    // The stage's cargo was drawn first: put it back to see them all.
+    // The stage's cargo and boss pods were drawn as it started: put them
+    // back to see them all.
     let mut field = Field::new(5);
     field.seen = 0;
+    field.boss_offer = None;
     let mut offered = Vec::new();
     while field.offer_items() {
         offered.extend(field.pedestals.drain(..).map(|p| p.item));
@@ -2490,9 +2494,10 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
         .filter(|i| i.info().pools.contains(&Pool::Boss))
         .collect();
     assert_eq!(offered, boss);
-    // With every item offered, the boss drops a wider shot instead.
+    // With every item offered, the boss leaves refits instead.
     let mut field = Field::new(5);
     field.seen = Item::ALL.iter().fold(0, |set, i| set | i.bit());
+    field.boss_offer = None;
     field.leg = Leg::Boss;
     field.ship.invulnerable = u32::MAX;
     field.start_boss();
@@ -2503,12 +2508,11 @@ fn no_item_is_offered_twice_and_a_spent_pool_drops_a_spread() {
     while field.boss.is_some() {
         field.step(FIRE);
     }
-    assert!(field.pedestals.is_empty());
-    assert_eq!(field.leg, Leg::Route(0));
-    assert_eq!(
-        field.drops.last().map(|d| d.item),
-        Some(Pickup::Gun(Family::Fan))
-    );
+    // (Round fourteen: the boss leaves both refits instead of a gun pod.)
+    let mut left: Vec<Item> = field.pedestals.iter().map(|p| p.item).collect();
+    left.sort();
+    assert_eq!(left, Item::SERVICES.to_vec());
+    assert_eq!(field.leg, Leg::Salvage);
 }
 
 #[test]
@@ -2882,19 +2886,16 @@ fn every_kill_can_drop_scrap_and_big_ones_always_do() {
         let roll = scrap_roll(7, id) < SCRAP_CHANCE_SMALL;
         assert_eq!(scrap(&field), roll as u32, "id {id}");
     }
-    // A salvage rig doubles the chance.
-    let doubled = (2..400)
-        .filter(|&id| {
-            let mut field = empty();
-            field.take_item(Item::SalvageRig);
-            kill(&mut field, Kind::Dart, id);
-            scrap(&field) > 0
-        })
-        .count();
-    let plain = (2..400)
-        .filter(|&id| scrap_roll(7, id) < SCRAP_CHANCE_SMALL)
-        .count();
-    assert!(doubled > plain * 3 / 2, "{doubled} vs {plain}");
+    // A salvage rig no longer changes a kill's roll (round fourteen: it
+    // gives SALVAGE, for wiped-out waves).
+    for id in 2..40 {
+        let mut field = empty();
+        field.take_item(Item::SalvageRig);
+        assert_eq!(field.stats.salvage, 1);
+        kill(&mut field, Kind::Dart, id);
+        let roll = scrap_roll(7, id) < SCRAP_CHANCE_SMALL;
+        assert_eq!(scrap(&field), roll as u32, "id {id}");
+    }
 }
 
 #[test]
@@ -6826,6 +6827,7 @@ mod bots;
 mod qa;
 mod round10;
 mod round13;
+mod round14;
 mod round8;
 mod round9;
 
@@ -7757,10 +7759,11 @@ fn no_late_rule_rises_after_the_last_late_level() {
 
 #[test]
 fn the_shown_danger_rises_each_lap_on_a_long_run() {
-    // A greedy run (the critic's seed 18 until round eight; seed 1 now)
-    // whose table danger sits at its cap
-    // from lap 2 on; the shown danger still climbs lap by lap.
-    let run = bots::bot_run_to(1, bots::Bot::Greedy, 24);
+    // A greedy run (the critic's seed 18 until round eight; seed 1
+    // until round fourteen's loot streams, seed 5 now) whose table danger
+    // sits at its cap from lap 2 on; the shown danger still climbs lap by
+    // lap.
+    let run = bots::bot_run_to(5, bots::Bot::Greedy, 24);
     let late: Vec<_> = run.shown.iter().filter(|s| s.1 >= 2).collect();
     assert!(run.sector >= 20, "{} {:?}", run.sector, run.shown);
     assert!(late.iter().all(|s| s.2 == DANGER_MAX), "{late:?}");
