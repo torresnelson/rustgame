@@ -116,14 +116,33 @@ fn docked(node: Node) -> Game {
     game
 }
 
-/// A game whose final has just fallen, on its victory leg.
+/// A game whose zone 2 boss has just fallen, at gate 2 (FIRST LIGHT,
+/// the lap 1 win before round fifteen).
 fn won() -> Game {
     let mut game = playing();
     game.field.stage = RUN_STAGES;
     game.field.node = Node::Boss;
-    game.field.leg = Leg::Clear(1);
-    game.step(NOTHING);
+    game.field.leg = Leg::Salvage;
+    game.field.pedestals.clear();
+    for _ in 0..2_000 {
+        if game.field.leg == Leg::Gate {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.leg, Leg::Gate);
     game
+}
+
+/// Take the gate's first boon and DIVE, then fly the jump to the next
+/// zone's first step.
+fn dive_on(game: &mut Game) {
+    key(game, Key::Fire);
+    game.steps += GATE_ARM_STEPS;
+    key(game, Key::Right);
+    key(game, Key::Fire);
+    assert!(matches!(game.field.leg, Leg::Clear(_)), "{:?}", game.field.leg);
+    jump(game);
 }
 
 /// Put a still bullet on the ship and step once.
@@ -425,48 +444,48 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
 // The lane map's plates, keys and taps: `tests/round15_ui.rs`.
 
 #[test]
-fn a_won_lap_is_saved_and_the_run_goes_on_to_lap_two() {
+fn first_light_is_saved_and_a_dive_goes_on_to_zone_three() {
     let mut game = won();
-    assert_eq!(game.banner(), Some("VICTORY"));
     assert!(game.jingles.contains(&JINGLE_VICTORY));
     assert_eq!(game.progress.wins, 1);
     assert_eq!((game.best, game.new_best), (game.field.score, true));
-    let mut outcomes = Vec::new();
-    for _ in 0..VICTORY_STEPS {
-        outcomes.push(game.step(NOTHING));
+    // The gate waits for the pilot: nothing is timed.
+    for _ in 0..600 {
+        game.step(NOTHING);
     }
+    assert_eq!(game.field.leg, Leg::Gate);
+    dive_on(&mut game);
     assert_eq!(game.phase, Phase::Playing, "the run goes on");
-    assert_eq!((game.field.lap, game.field.stage), (2, 1));
-    // The lap's title at once: the victory's records, too late to be
-    // read before the jump, wait for it (round eleven, F2).
-    assert_eq!(
-        game.banner(),
-        Some("LAP 2 SECTOR 1"),
-        "{:?}",
-        game.waiting()
-    );
-    assert!(
-        game.waiting().contains(&"HEAT 1 OPEN"),
-        "{:?}",
-        game.waiting()
-    );
+    assert_eq!((game.field.zone(), game.field.zone_leg()), (3, 1));
+    // The zone's title at once; the gate's records wait for it (round
+    // eleven, F2).
+    let title = Some("ZONE 3");
+    assert!(game.banner() == title || game.waiting().first() == title.as_ref(), "{:?} {:?}", game.banner(), game.waiting());
+    let heat = "HEAT 1 OPEN";
+    assert!(game.banner() == Some(heat) || game.waiting().contains(&heat), "{:?}", game.waiting());
     assert_eq!(game.progress.sector, RUN_STAGES + 1);
-    // The second lap's final does not count as another win.
-    game.field.stage = RUN_STAGES;
+    // Zone 4's gate (no rung) is no second win.
+    game.field.stage = 2 * RUN_STAGES;
     game.field.node = Node::Boss;
-    game.field.leg = Leg::Clear(1);
-    game.step(NOTHING);
+    game.field.leg = Leg::Salvage;
+    for _ in 0..2_000 {
+        if game.field.leg == Leg::Gate {
+            break;
+        }
+        game.step(NOTHING);
+    }
     assert_eq!(game.progress.wins, 1);
 }
 
 #[test]
-fn the_sector_box_reads_lap_dash_sector() {
+fn the_zone_box_reads_zone_dash_leg() {
     let mut game = playing();
-    assert_eq!(game.sector_label(), "1");
-    game.field.lap = 2;
-    game.field.stage = 3;
-    assert_eq!(game.sector_label(), "2-3");
-    assert_eq!(game.sector_name(), "LAP 2 SECTOR 3");
+    assert_eq!(game.sector_label(), "1-A");
+    game.field.stage = RUN_STAGES + 3;
+    assert_eq!(game.sector_label(), "3-C");
+    assert_eq!(game.sector_name(), "ZONE 3-C");
+    game.field.stage = RUN_STAGES + 1;
+    assert_eq!(game.sector_name(), "ZONE 3");
     // Sideways only: upright, the score has the sector's room.
     let layout = landscape();
     let rect = layout

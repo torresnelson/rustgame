@@ -73,6 +73,8 @@ pub struct Progress {
     /// without it from a pilot past the rookie runs reads the NORMAL
     /// best ([`Progress::settle_bare`]).
     pub bare: Option<u32>,
+    /// Scanlines over the screen (SETUP; round fifteen): off unless set.
+    pub scanlines: bool,
 }
 
 impl Progress {
@@ -88,6 +90,10 @@ impl Progress {
             };
             if name.trim() == "cadet" {
                 progress.cadet = value != 0;
+                continue;
+            }
+            if name.trim() == "scan" {
+                progress.scanlines = value != 0;
                 continue;
             }
             if name.trim() == "seen" {
@@ -120,7 +126,8 @@ impl Progress {
         progress
     }
 
-    /// The save's text (`seen`, `lit` and `bare` only once set).
+    /// The save's text (`seen`, `lit` and `bare` only once set, `scan`
+    /// only when on).
     pub fn to_text(self) -> String {
         let seen = self
             .seen
@@ -133,8 +140,9 @@ impl Progress {
             None if self.normal >= LAUNCH_SHIELD_SECTOR => ";bare=-".to_string(),
             None => String::new(),
         };
+        let scan = if self.scanlines { ";scan=1" } else { "" };
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}{bare}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}{bare}{scan}",
             self.runs,
             self.wins,
             self.sector,

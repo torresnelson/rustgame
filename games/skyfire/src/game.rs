@@ -1511,8 +1511,8 @@ impl Game {
             FieldEvent::GateOpen => {
                 // FIRST LIGHT is kept at once: the best, the splits, a
                 // win (the lap 1 win before round fifteen).
-                let rung = self.field.gate.as_ref().and_then(|g| g.rung);
-                self.show(rung.map_or("GATE".to_string(), |r| r.label()));
+                // No banner of its own: the gate's panel names the gate
+                // and its rung.
                 self.jingles.push(JINGLE_VICTORY);
                 if self.field.zone() == skyfire_core::FIRST_LIGHT
                     && !self.cadet_run()
@@ -1878,6 +1878,7 @@ impl Game {
     pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
         let saved = load(PROGRESS_KEY).unwrap_or_default();
         self.progress = Progress::parse(&saved);
+        self.scanlines = self.progress.scanlines;
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
         // A save from before the hangar (or none): what it has earned is
         // seen, so a veteran's first visit lights nothing up.
@@ -2308,6 +2309,19 @@ impl Game {
         if self.sound_on {
             self.sounds.push("start");
         }
+    }
+
+    /// SETUP's SCANLINES row: scanlines on or off, kept in the progress
+    /// at once.
+    pub(crate) fn toggle_scanlines(&mut self) {
+        self.scanlines = !self.scanlines;
+        self.progress.scanlines = self.scanlines;
+        if let Some(kept) = self.kept.as_mut() {
+            // A code run saves its launch progress: the setting rides on it.
+            kept.progress.scanlines = self.scanlines;
+        }
+        self.sounds.push("pick");
+        self.saving = true;
     }
 
     /// N or the MUSIC chip: the music a step quieter, OFF back to full;

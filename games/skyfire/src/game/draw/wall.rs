@@ -1339,6 +1339,10 @@ impl Game {
                     },
                 ),
                 Control::Full => ("FULL SCREEN", "TAP".to_string()),
+                Control::Scanlines => (
+                    "SCANLINES",
+                    if self.scanlines { "ON" } else { "OFF" }.to_string(),
+                ),
                 Control::Seed => {
                     // The last code flown, and the way in.
                     label(canvas, "CODE", (cell.x + 10, ty), WHITE, 2);

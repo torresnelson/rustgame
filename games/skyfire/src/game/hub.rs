@@ -197,6 +197,8 @@ pub enum Target {
 pub enum Control {
     Sound,
     Music,
+    /// Scanlines over the screen, on or off (round fifteen).
+    Scanlines,
     Full,
     /// The seed entry: a run from a typed code (round fourteen).
     Seed,
@@ -661,7 +663,7 @@ impl Game {
 
     /// The SETUP rows: SOUND, MUSIC, and FULL SCREEN where offered.
     pub fn setup_rows(&self) -> Vec<Control> {
-        let mut rows = vec![Control::Sound, Control::Music];
+        let mut rows = vec![Control::Sound, Control::Music, Control::Scanlines];
         if self.fullscreen {
             rows.push(Control::Full);
         }
@@ -689,9 +691,9 @@ impl Game {
         if layout.hangar.portrait {
             Rect::new(content.x, content.y + i * 52, content.w, 44)
         } else {
-            // Two columns, so the keys still fit under four rows.
+            // Two columns of three, so the keys still fit under them.
             let w = content.w / 2 - 4;
-            let (col, row) = (i / 2, i % 2);
+            let (col, row) = (i / 3, i % 3);
             Rect::new(content.x + col * (w + 8), content.y + row * 52, w, 44)
         }
     }
@@ -817,6 +819,7 @@ impl Game {
             (Target::Row(i), Station::Setup) => match self.setup_rows().get(i) {
                 Some(Control::Sound) => self.toggle_sound(),
                 Some(Control::Music) => self.step_music(),
+                Some(Control::Scanlines) => self.toggle_scanlines(),
                 Some(Control::Full) => self.full_asked = true,
                 Some(Control::Seed) => {
                     let last = self.typed_code.map(|code| code.text());

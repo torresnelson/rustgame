@@ -440,6 +440,27 @@ fn deep_in_play() -> Game {
     game
 }
 
+/// Flown into gate 2 from its zone boss's salvage: the banners and
+/// records of the arrival up as they come.
+pub(super) fn arrived() -> Game {
+    let mut game = playing();
+    game.field.stage = 2 * ZONE_LEGS;
+    game.field.node = skyfire_core::Node::Boss;
+    game.field.leg = Leg::Salvage;
+    game.field.pedestals.clear();
+    for _ in 0..2_000 {
+        if game.field.leg == Leg::Gate {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.leg, Leg::Gate);
+    for _ in 0..20 {
+        game.step(NOTHING);
+    }
+    game
+}
+
 /// Round fifteen's screens, named, for the text checks and the shots.
 pub(super) fn screens() -> Vec<(String, Game)> {
     let mut all = Vec::new();
@@ -457,6 +478,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     early.field.leg = Leg::Route(2);
     add("map-arming", early);
     add("gate-rung-boon", at_gate(2));
+    add("gate-arrived", arrived());
     add("gate-boon", at_gate(3));
     add("gate-arming", gate_chosen(2, 4));
     add("gate-choose", gate_chosen(2, GATE_ARM_STEPS));
@@ -474,4 +496,43 @@ pub(super) fn round15_shots(shot: &dyn Fn(&Game, &str)) {
     for (name, game) in screens() {
         shot(&game, &name);
     }
+}
+
+#[test]
+fn setup_turns_scanlines_on_and_the_save_keeps_it() {
+    use crate::game::hangar::Station;
+    use crate::game::hub::Control;
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = 5;
+    game.hub.skipped = true;
+    game.hub.focus = Focus::Bay(Station::Setup.index());
+    key(&mut game, Key::Fire);
+    assert!(game.hub.open.is_some(), "SETUP opens");
+    // Off by default, in the game and in a save that never had it.
+    assert!(!game.scanlines);
+    assert!(!game.progress.scanlines);
+    let rows = game.setup_rows();
+    let row = rows.iter().position(|&c| c == Control::Scanlines).unwrap();
+    for layout in [portrait(), landscape()] {
+        assert!(says(&drawn(&game, &layout), "SCANLINES"));
+        let rect = Game::setup_row_rect(&layout, row);
+        assert!(rect.h as f32 * css(&layout) >= 44.0);
+        let content = layout.hangar.panel.content;
+        for i in 0..rows.len() {
+            let r = Game::setup_row_rect(&layout, i);
+            assert!(within(content, r), "row {i} {r:?}");
+        }
+    }
+    // A tap on the row turns them on, at once and in the save.
+    let layout = portrait();
+    tap(&mut game, &layout, Game::setup_row_rect(&layout, row));
+    assert!(game.scanlines);
+    let saves = game.saves();
+    let mut loaded = Game::new(true, 1, 0);
+    loaded.load(|key| saves.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()));
+    assert!(loaded.scanlines);
+    // A second tap, later, turns them off again.
+    game.steps += ECHO_STEPS + 1;
+    tap(&mut game, &layout, Game::setup_row_rect(&layout, row));
+    assert!(!game.scanlines && !game.progress.scanlines);
 }
