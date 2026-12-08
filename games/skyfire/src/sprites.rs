@@ -982,6 +982,24 @@ pub const ICON_PHASE: [&str; 12] = [
     "............",
 ];
 
+/// WRECK SCANNER: rings that sweep for wrecks (round fourteen; a first
+/// drawing, the ui-expert may redraw it).
+#[rustfmt::skip]
+pub const ICON_SCANNER: [&str; 12] = [
+    "...cccccc...",
+    "..cb....ba..",
+    ".cb.cccc.ba.",
+    ".c.cb..ba.a.",
+    ".c.c.cc.a.a.",
+    ".c.c.ca.a.a.",
+    ".c.cb..ba.a.",
+    ".cb.aaaa.ba.",
+    "..cb....ba..",
+    "...aaaaaa...",
+    ".....cb.....",
+    "....cbba....",
+];
+
 /// A grabbing claw.
 #[rustfmt::skip]
 pub const ICON_SALVAGE: [&str; 12] = [

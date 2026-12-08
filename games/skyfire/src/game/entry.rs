@@ -6,12 +6,11 @@
 //! state only.
 
 use sandbox_ui::PointerId;
-
-/// The symbols of a run code, in wheel order: no 0, 1, I or O, which
-/// read alike in the 5x7 font.
-pub const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-/// Symbols in a code: seven of the seed and a check.
-pub const CODE_LEN: usize = 8;
+use skyfire_core::SeedCode;
+/// The code's symbols in wheel order (no 0, 1, I or O, which read
+/// alike in the 5x7 font) and their count (seven of the seed and a
+/// check): the core's.
+pub use skyfire_core::seed::{ALPHABET, CODE_LEN};
 /// A drag this many canvas px up or down turns a wheel one symbol.
 pub const DRAG_PITCH: i32 = 14;
 /// A refused key or FLY lights the status line gold this long.
@@ -44,8 +43,8 @@ pub fn typed(c: char) -> Option<Typed> {
 pub enum Status {
     /// Not all eight set: how many are.
     Short(usize),
-    /// All set and the check reads: the run's seed.
-    Ready(u64),
+    /// All set and the check reads: the run's code.
+    Ready(SeedCode),
     /// All set and the check fails: a symbol is wrong.
     Refused,
 }
@@ -103,11 +102,11 @@ impl Entry {
             .collect()
     }
 
-    /// Where the wheels stand, reading the code with `parse`.
-    pub fn status(&self, parse: impl Fn(&str) -> Option<u64>) -> Status {
+    /// Where the wheels stand, read by the core's code rules.
+    pub fn status(&self) -> Status {
         match self.code() {
             None => Status::Short(self.slots.iter().flatten().count()),
-            Some(code) => parse(&code).map_or(Status::Refused, Status::Ready),
+            Some(code) => SeedCode::parse(&code).map_or(Status::Refused, Status::Ready),
         }
     }
 
@@ -195,74 +194,10 @@ impl Entry {
     }
 }
 
-/// Stand-in for the core's code rules until `skyfire-round14-core`
-/// lands: 35 bits as seven symbols, then a weighted check symbol.
-pub mod stand_in {
-    use super::{ALPHABET, CODE_LEN};
-
-    /// A run seed keeps this many bits.
-    pub const SEED_BITS: u32 = 35;
-
-    /// The seed a run flies from `seed` (its low 35 bits).
-    pub fn run_seed(seed: u64) -> u64 {
-        seed & ((1 << SEED_BITS) - 1)
-    }
-
-    fn check(values: &[u8]) -> u8 {
-        let sum: u32 = values
-            .iter()
-            .enumerate()
-            .map(|(i, &v)| (i as u32 + 1) * u32::from(v))
-            .sum();
-        (sum % 31) as u8
-    }
-
-    /// The code of `seed`: eight symbols, the last the check.
-    pub fn seed_code(seed: u64) -> [u8; CODE_LEN] {
-        let seed = run_seed(seed);
-        let mut values = [0u8; CODE_LEN];
-        for (i, v) in values.iter_mut().take(CODE_LEN - 1).enumerate() {
-            *v = ((seed >> (5 * (CODE_LEN - 2 - i))) & 31) as u8;
-        }
-        values[CODE_LEN - 1] = check(&values[..CODE_LEN - 1]);
-        values.map(|v| ALPHABET[v as usize])
-    }
-
-    /// The seed of `code`, if its check reads.
-    pub fn parse_code(code: &str) -> Option<u64> {
-        let values: Vec<u8> = code
-            .bytes()
-            .filter(|b| !b.is_ascii_whitespace())
-            .map(|b| ALPHABET.iter().position(|&s| s == b.to_ascii_uppercase()))
-            .collect::<Option<Vec<usize>>>()?
-            .into_iter()
-            .map(|v| v as u8)
-            .collect();
-        if values.len() != CODE_LEN || check(&values[..CODE_LEN - 1]) != values[CODE_LEN - 1] {
-            return None;
-        }
-        Some(
-            values[..CODE_LEN - 1]
-                .iter()
-                .fold(0u64, |seed, &v| (seed << 5) | u64::from(v)),
-        )
-    }
-}
-
-/// `code` as players read it: two groups of four (`KX7M 4QPA`).
-pub fn spaced(code: &[u8; CODE_LEN]) -> String {
-    let text: String = code.iter().map(|&b| char::from(b)).collect();
-    format!("{} {}", &text[..CODE_LEN / 2], &text[CODE_LEN / 2..])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use sandbox_ui::pixel::text::drawable;
-
-    fn parse_all(code: &str) -> Option<u64> {
-        (code != "22222222").then_some(7)
-    }
 
     #[test]
     fn the_alphabet_leaves_out_lookalikes_and_can_be_drawn() {
@@ -305,7 +240,7 @@ mod tests {
         entry.erase();
         assert_eq!(entry.text(), "KX7M 4Q--");
         assert_eq!(entry.cursor, 6);
-        assert_eq!(entry.status(parse_all), Status::Short(6));
+        assert_eq!(entry.status(), Status::Short(6));
         entry.type_key(Typed::Unused, 5);
         assert_eq!(entry.nudge, Some((5, true)));
         assert_eq!(entry.text(), "KX7M 4Q--");
@@ -313,9 +248,12 @@ mod tests {
 
     #[test]
     fn the_status_reads_the_check() {
-        assert_eq!(Entry::with("KX7M 4QPA").status(parse_all), Status::Ready(7));
-        assert_eq!(Entry::with("22222222").status(parse_all), Status::Refused);
-        assert_eq!(Entry::with("").status(parse_all), Status::Short(0));
+        let code = SeedCode::from_seed(123_456);
+        assert_eq!(Entry::with(&code.text()).status(), Status::Ready(code));
+        let mut wrong = Entry::with(&code.text());
+        wrong.spin(CODE_LEN - 1, 1, 0);
+        assert_eq!(wrong.status(), Status::Refused);
+        assert_eq!(Entry::with("").status(), Status::Short(0));
         assert_eq!(Entry::with("K0").text(), "K--- ----");
     }
 

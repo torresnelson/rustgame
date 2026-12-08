@@ -6,9 +6,10 @@
 //! kills charge it, and a full charge fires it. Curses ([`Slot::Curse`])
 //! are passives with a price, found on derelicts. Services (a repair
 //! dock's refits, [`Slot::Service`]) are used at once and never held.
-//! Items come from pools ([`Pool`]), drawn with the run's own loot
-//! generator so the offers depend on the seed alone, and never twice in a
-//! run. Scrap drops are rolled without a generator ([`scrap_roll`]), so
+//! Items come from pools ([`Pool`]), drawn from each sector's own loot
+//! streams ([`LOOT_SALT`]) so the offers depend on the seed and the
+//! route picked alone: never twice in a lap, and an item taken never
+//! again. Scrap drops are rolled without a generator ([`scrap_roll`]), so
 //! they shift nothing.
 
 use crate::{
@@ -16,11 +17,21 @@ use crate::{
 };
 use fastrand::Rng;
 
-/// Mixed into the run's seed for the loot generator, so item offers do
-/// not shift with what happened in the fights.
+/// Mixed into the lap's seed for each sector's loot streams, so item
+/// offers do not shift with what happened in the fights.
 pub const LOOT_SALT: u64 = 0x51A7_7A6E_C0DE_1005;
+/// The draw sites, each with its own stream in a sector: the boss's pods,
+/// a freighter's cargo, a dock's items and a shop's service.
+pub const LOOT_BOSS: u64 = 1;
+pub const LOOT_CARGO: u64 = 2;
+pub const LOOT_DOCK: u64 = 3;
+pub const LOOT_SERVICE: u64 = 4;
 /// Mixed into the run's seed and an enemy's id for its scrap roll.
 pub const SCRAP_SALT: u64 = 0x5C4A_9D20_77E1_B0B5;
+/// Mixed into the run's seed and a wave's number for its wipe award
+/// roll, and for SALVAGE's second roll.
+pub const WIPE_SALT: u64 = 0x3A9E_11F0_5D2C_7B47;
+pub const SALVAGE_SALT: u64 = 0x6B04_C3E9_A871_2F5D;
 
 /// A plain shot's damage (one hit point).
 pub const SHOT_DAMAGE: u32 = HP_UNIT;
@@ -55,8 +66,10 @@ pub const MAX_VOLLEY: u32 = 9;
 pub const DRONES_MAX: u32 = 3;
 pub const CHARGE_GAIN_MAX: u32 = 2;
 pub const GRACE_MAX: u32 = 120;
-/// Extra scrap chances at most (each adds the plain chance once more).
-pub const SCRAP_BONUS_MAX: u32 = 1;
+/// SALVAGE at most: each point gives a wipe that rolled nothing a
+/// [`SALVAGE_SHARE`] chance of scrap after all.
+pub const SALVAGE_MAX: u32 = 3;
+pub const SALVAGE_SHARE: f32 = 0.1;
 /// GLASS REACTOR's damage factor.
 pub const GLASS_DAMAGE_MUL: f32 = 2.0;
 /// HOT CORE's factor on enemy bullet speed, and the most any items make
@@ -119,7 +132,7 @@ pub enum Item {
     Overclock,
     /// Longer blinking after a hit.
     PhaseShunt,
-    /// Scrap drops twice as often.
+    /// Wiped-out waves pay more often (SALVAGE +1).
     SalvageRig,
     /// Two bombs and a shield, once.
     SpareParts,
@@ -135,6 +148,8 @@ pub enum Item {
     ShieldRefit,
     /// Service: bombs back up to `START_BOMBS`.
     BombRefill,
+    /// Wiped-out waves pay more often (SALVAGE +1).
+    WreckScanner,
 }
 
 /// Where an item can come from.
@@ -184,7 +199,7 @@ pub const NAME_MAX: usize = 14;
 pub const FLAVOUR_MAX: usize = 18;
 
 impl Item {
-    pub const ALL: [Item; 30] = [
+    pub const ALL: [Item; 31] = [
         Item::FusionCell,
         Item::CoolantLoop,
         Item::HeavySlugs,
@@ -215,9 +230,10 @@ impl Item {
         Item::BlackMarket,
         Item::ShieldRefit,
         Item::BombRefill,
+        Item::WreckScanner,
     ];
     /// The items kept for the run.
-    pub const PASSIVES: [Item; 20] = [
+    pub const PASSIVES: [Item; 21] = [
         Item::FusionCell,
         Item::CoolantLoop,
         Item::HeavySlugs,
@@ -238,6 +254,7 @@ impl Item {
         Item::SalvageRig,
         Item::SpareParts,
         Item::ScrapMagnet,
+        Item::WreckScanner,
     ];
     /// The items held one at a time and fired with a full charge.
     pub const ACTIVES: [Item; 5] = [
@@ -276,7 +293,8 @@ impl Item {
             Item::ReactivePlating => ("REACTIVE PLATE", "FREE PULSE IF HIT", 2),
             Item::Overclock => ("OVERCLOCK", "FASTER CHARGE", 1),
             Item::PhaseShunt => ("PHASE SHUNT", "LONGER GRACE", 1),
-            Item::SalvageRig => ("SALVAGE RIG", "MORE SCRAP", 1),
+            Item::SalvageRig => ("SALVAGE RIG", "SALVAGE +1", 1),
+            Item::WreckScanner => ("WRECK SCANNER", "WIPES PAY MORE", 2),
             Item::SpareParts => ("SPARE PARTS", "TWO BOMBS, SHIELD", 1),
             Item::ScrapMagnet => ("SCRAP MAGNET", "PULLS IN DROPS", 1),
             Item::GlassReactor => ("GLASS REACTOR", "HITS X2. NO SHIELD", 3),
@@ -392,7 +410,7 @@ impl Item {
                 ..none
             },
             Item::PhaseShunt => Change { grace: 60, ..none },
-            Item::SalvageRig => Change { scrap: 1, ..none },
+            Item::SalvageRig | Item::WreckScanner => Change { salvage: 1, ..none },
             Item::ScrapMagnet => Change {
                 magnet: true,
                 ..none
@@ -409,6 +427,7 @@ impl Item {
             },
             Item::BlackMarket => Change {
                 market: true,
+                salvage: 1,
                 ..none
             },
             Item::SpareParts
@@ -445,7 +464,7 @@ struct Change {
     burn: bool,
     charge_gain: u32,
     grace: u32,
-    scrap: u32,
+    salvage: u32,
     magnet: bool,
     mantle: bool,
     plating: bool,
@@ -476,7 +495,7 @@ impl Default for Change {
             burn: false,
             charge_gain: 0,
             grace: 0,
-            scrap: 0,
+            salvage: 0,
             magnet: false,
             mantle: false,
             plating: false,
@@ -532,8 +551,9 @@ pub struct Stats {
     pub charge_gain: u32,
     /// Extra steps of blinking after a hit.
     pub grace: u32,
-    /// Extra scrap chances (each adds the plain chance once more).
-    pub scrap_bonus: u32,
+    /// SALVAGE, 0 to [`SALVAGE_MAX`]: what a wiped-out wave's roll
+    /// ([`wipe_award`]) gets on top.
+    pub salvage: u32,
     /// Drops are pulled in to the ship.
     pub magnet: bool,
     /// A fresh shield at every sector's start.
@@ -585,7 +605,7 @@ impl Stats {
             sum.burn |= change.burn;
             sum.charge_gain += change.charge_gain;
             sum.grace += change.grace;
-            sum.scrap += change.scrap;
+            sum.salvage += change.salvage;
             sum.magnet |= change.magnet;
             sum.mantle |= change.mantle;
             sum.plating |= change.plating;
@@ -621,7 +641,7 @@ impl Stats {
             drones: sum.drones.min(DRONES_MAX),
             charge_gain: (1 + sum.charge_gain).min(CHARGE_GAIN_MAX),
             grace: sum.grace.min(GRACE_MAX),
-            scrap_bonus: sum.scrap.min(SCRAP_BONUS_MAX),
+            salvage: sum.salvage.min(SALVAGE_MAX),
             magnet: sum.magnet,
             mantle: sum.mantle,
             plating: sum.plating,
@@ -634,8 +654,8 @@ impl Stats {
     }
 }
 
-/// An item from `pool` that this run has not seen, marked seen; `None`
-/// when the pool is used up.
+/// An item from `pool` not in `seen` (offered this lap, or taken), marked
+/// seen; `None` when the pool is used up.
 pub fn roll(rng: &mut Rng, seen: &mut u64, pool: Pool) -> Option<Item> {
     roll_where(rng, seen, pool, |_| true)
 }
@@ -669,6 +689,53 @@ pub fn scrap_roll(seed: u64, id: u32) -> f32 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^= z >> 31;
     (z >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// What a wave shot down whole brings ([`wipe_award`]); never power (no
+/// gun pod, no item).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Award {
+    Nothing,
+    /// Scrap drops where the wave's last enemy fell.
+    Scrap(u32),
+    /// Charge for the active, at once.
+    Charge(u32),
+    /// A bomb pickup.
+    Bomb,
+    /// A shield pickup (scrap once a late lap's free shields are gone).
+    Shield,
+}
+
+/// The wipe award's table: each award up to its bound of the roll
+/// (`0..1`). Nothing 45 %, 2 scrap 30 %, 4 scrap 13 %, 2 charge 7 %, a
+/// bomb 4 %, a shield 1 %.
+pub const WIPE_TABLE: [(f32, Award); 6] = [
+    (0.45, Award::Nothing),
+    (0.75, Award::Scrap(2)),
+    (0.88, Award::Scrap(4)),
+    (0.95, Award::Charge(2)),
+    (0.99, Award::Bomb),
+    (1.0, Award::Shield),
+];
+/// What SALVAGE turns a roll of nothing into.
+pub const SALVAGE_AWARD: Award = Award::Scrap(2);
+
+/// The award for wiping out wave `wave` of the run of `seed` with
+/// `salvage` SALVAGE: [`WIPE_TABLE`]'s, or on a roll of nothing a second
+/// roll under `SALVAGE_SHARE * salvage` gives [`SALVAGE_AWARD`]. Hashes,
+/// like [`scrap_roll`], so they shift nothing.
+pub fn wipe_award(seed: u64, wave: u32, salvage: u32) -> Award {
+    let roll = scrap_roll(seed ^ WIPE_SALT, wave);
+    let award = WIPE_TABLE
+        .iter()
+        .find(|(bound, _)| roll < *bound)
+        .map_or(Award::Shield, |&(_, award)| award);
+    let second = scrap_roll(seed ^ SALVAGE_SALT, wave);
+    if award == Award::Nothing && second < SALVAGE_SHARE * salvage.min(SALVAGE_MAX) as f32 {
+        SALVAGE_AWARD
+    } else {
+        award
+    }
 }
 
 /// The pods a fallen boss leaves: a pod's size, where they stop, how fast

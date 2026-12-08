@@ -14,10 +14,10 @@ use crate::sprites::{
     HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
     ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
     ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING,
-    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SEEKER, ICON_SHATTER,
-    ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
-    LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE,
-    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER,
+    ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN,
+    LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON,
+    MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
     NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
     SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
     TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
@@ -604,6 +604,7 @@ pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
         Item::Overclock => (&ICON_OVERCLOCK, palette::OVERCLOCK),
         Item::PhaseShunt => (&ICON_PHASE, palette::PHASE),
         Item::SalvageRig => (&ICON_SALVAGE, palette::SALVAGE),
+        Item::WreckScanner => (&ICON_SCANNER, palette::SCANNER),
         Item::SpareParts => (&ICON_SPARE, palette::SPARE),
         Item::ScrapMagnet => (&ICON_MAGNET, palette::MAGNET),
         Item::GlassReactor => (&ICON_GLASS, palette::GLASS),
@@ -903,7 +904,7 @@ impl Game {
             let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score.to_string(),
-                "BEST" if seeded => self.run_code(),
+                "BEST" if seeded => self.run_code().spaced(),
                 "BEST" => self.best.to_string(),
                 "SECTOR" => self.sector_label(),
                 "SCRAP" => self.field.scrap.to_string(),
@@ -923,15 +924,7 @@ impl Game {
             };
             centered(canvas, &value, (x, y + 2), color, scale);
             if name == "SCRAP" {
-                // A wipe's scrap: the box's rim pulses gold, `+n` under
-                // the number.
-                if self.wipe_pulse(|a| matches!(a, WipeAward::Scrap(_))) {
-                    canvas.outline(rect, GOLD, 1);
-                }
-                if let Some(text) = self.wipe_gain() {
-                    let at = (x, rect.y + rect.h - 7);
-                    centered(canvas, &text, at, GOLD, Small::Status);
-                }
+                self.draw_salvage(canvas, rect);
             }
         }
         match layout.cargo {
@@ -965,6 +958,23 @@ impl Game {
             let rect = layout.full;
             draw_box(canvas, rect, None);
             centered(canvas, "FULL", center(rect), WHITE, 2);
+        }
+    }
+
+    /// SALVAGE (round fourteen) in the SCRAP box, once an item gives
+    /// any: a pip a point of `SALVAGE_MAX` under the number, lit gold.
+    fn draw_salvage(&self, canvas: &mut Canvas, rect: Rect) {
+        let salvage = self.field.stats.salvage;
+        if salvage == 0 {
+            return;
+        }
+        let max = skyfire_core::items::SALVAGE_MAX as i32;
+        let width = max * 7 - 2;
+        let (x, _) = center(rect);
+        for i in 0..max {
+            let pip = Rect::new(x - width / 2 + i * 7, rect.y + rect.h - 10, 5, 5);
+            let lit = (i as u32) < salvage;
+            draw_cell(canvas, pip, lit.then_some((master::GOLD, master::CREAM)));
         }
     }
 
@@ -1233,10 +1243,6 @@ impl Game {
             centered(canvas, text, (x, y), WHITE, 2);
             return;
         }
-        if self.wipe_pulse(|a| a == WipeAward::Bomb) {
-            // A wipe's bomb: the plate's rim pulses gold.
-            canvas.outline(rect, GOLD, 1);
-        }
         let bombs = self.field.bombs as i32;
         let color = if bombs > 0 { WHITE } else { DIM };
         centered(canvas, button.label, (x, y - 9), color, 2);
@@ -1251,7 +1257,7 @@ impl Game {
     /// icon and a pip for each kill of charge, blinking once full.
     fn draw_active(&self, canvas: &mut Canvas, button: &Button) {
         let rect = button.rect;
-        if self.wipe_pulse(|a| matches!(a, WipeAward::Charge(_))) {
+        if self.wipe_pulse() {
             // A wipe's charge: the plate's rim pulses gold.
             canvas.outline(rect, GOLD, 1);
         }
@@ -2025,9 +2031,6 @@ impl Game {
             };
             let at = (area.x + 50, bottom);
             Sprite::new(&SHIELD_ICON).draw(canvas, at, &colors, area);
-            if self.wipe_pulse(|a| a == WipeAward::Shield) {
-                canvas.outline(Rect::new(at.0 - 2, at.1 - 2, 11, 11), GOLD, 1);
-            }
         }
         let shift = rationed.map_or(0, |supply| self.draw_ration(canvas, area, supply));
         if layout.cargo.is_none() {
@@ -2036,21 +2039,13 @@ impl Game {
             let at = (area.x + 62 + shift, bottom);
             Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
             let scrap = self.field.scrap.to_string();
-            let said = label(
+            label(
                 canvas,
                 &scrap,
                 (area.x + 70 + shift, bottom),
                 WHITE,
                 Small::Status,
             );
-            if self.wipe_pulse(|a| matches!(a, WipeAward::Scrap(_))) {
-                canvas.outline(Rect::new(at.0 - 2, at.1 - 2, 10, 10), GOLD, 1);
-            }
-            if let Some(text) = self.wipe_gain() {
-                let (w, h) = pixelfont::text_size(&text, 1);
-                let at = (said.x + said.w + 4 + w / 2, said.y + h / 2);
-                outlined(canvas, &text, at, GOLD, master::BLACK, Small::Status, area);
-            }
             let items = &self.field.items;
             let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
             for (i, &item) in latest.iter().enumerate() {
@@ -2305,7 +2300,7 @@ impl Game {
         } else {
             "CODE"
         };
-        format!("{kind} {}", self.run_code())
+        format!("{kind} {}", self.run_code().spaced())
     }
 
     /// The lintel's colour: sky blue for a run that keeps nothing (so
@@ -2325,15 +2320,6 @@ impl Game {
             "BEST"
         } else {
             "SCORE"
-        }
-    }
-
-    /// The `+n` of a wipe's scrap while its pulse lasts.
-    pub(crate) fn wipe_gain(&self) -> Option<String> {
-        self.wipe_age(WIPE_PULSE_STEPS)?;
-        match self.wipe?.award {
-            WipeAward::Scrap(n) => Some(format!("+{n}")),
-            _ => None,
         }
     }
 
@@ -2605,9 +2591,14 @@ impl Game {
     /// `CARGO` when all are named, else how many of how many
     /// (`CARGO 3 OF 7`).
     pub(crate) fn cargo_title(&self, rows: usize) -> String {
-        match self.field.items.len() {
+        let title = match self.field.items.len() {
             held if held > rows => format!("CARGO {rows} OF {held}"),
             _ => "CARGO".to_string(),
+        };
+        // The scrap luck the cargo adds up to (round fourteen).
+        match self.field.stats.salvage {
+            0 => title,
+            salvage => format!("{title}  SALVAGE {salvage}"),
         }
     }
 

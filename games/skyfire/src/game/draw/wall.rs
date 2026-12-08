@@ -16,6 +16,7 @@ use crate::sprites::{
 };
 use sandbox_ui::pixel::banner::{hazard, plate};
 use sandbox_ui::pixel::{Drift, Layer, Starfield};
+use skyfire_core::SeedCode;
 use touch::Button;
 
 /// The hangar's own art, for the sprite checks.
@@ -1341,10 +1342,9 @@ impl Game {
                 Control::Seed => {
                     // The last code flown, and the way in.
                     label(canvas, "SEED", (cell.x + 10, ty), WHITE, 2);
-                    let code = match self.last_code.as_str() {
-                        "" => "TYPE".to_string(),
-                        code => Entry::with(code).text(),
-                    };
+                    let code = self
+                        .typed_code
+                        .map_or("TYPE".to_string(), |code| code.spaced());
                     let right = (cell.x + cell.w - 10, ty);
                     label_right(canvas, &format!("{code} >"), right, WHITE, 2);
                     if focused == Some(Target::Row(i)) {
@@ -1477,7 +1477,7 @@ impl Game {
         let nudged = entry
             .nudge
             .filter(|&(at, _)| self.steps < at + entry::NUDGE_STEPS);
-        let mut lines = match (entry.status(parse_code), nudged) {
+        let mut lines = match (entry.status(), nudged) {
             (_, Some((_, true))) => vec![(ENTRY_UNUSED.to_string(), GOLD)],
             (Status::Short(n), nudge) => {
                 let colour = if nudge.is_some() {
@@ -1564,7 +1564,7 @@ impl Game {
             master::SKY,
         );
         // The day's code, to share (round fourteen).
-        let code = entry::spaced(&seed_code(run_seed(rules::daily_seed(self.today()))));
+        let code = SeedCode::from_seed(rules::daily_seed(self.today())).spaced();
         row(canvas, "CODE", code, y + 60, WHITE);
     }
 

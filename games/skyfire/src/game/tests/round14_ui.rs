@@ -11,12 +11,12 @@ use crate::game::draw::wall::{CODE_OK, CODE_REFUSED, ENTRY_UNUSED, FLY_CODE};
 use crate::game::entry::{self, CODE_LEN, Status};
 use crate::game::hangar::Station;
 use crate::game::hub::Control;
+use skyfire_core::{Award, SeedCode};
 
-/// A code that reads, and the seed it flies.
-fn good() -> (String, u64) {
-    let seed = run_seed(0x0005_D15C_A7ED);
-    let code: String = seed_code(seed).iter().map(|&b| char::from(b)).collect();
-    (code, seed)
+/// A code that reads, as typed, and the code.
+fn good() -> (String, SeedCode) {
+    let code = SeedCode::from_seed(0x0005_D15C_A7ED);
+    (code.text(), code)
 }
 
 /// `good`'s code with its last (check) symbol turned one on: refused.
@@ -91,20 +91,19 @@ fn seeded() -> Game {
 #[test]
 fn a_typed_code_flies_a_seeded_run_at_the_mode_picked() {
     let mut game = entering();
-    let (code, seed) = good();
-    type_code(&mut game, &code);
-    assert_eq!(status(&game), Status::Ready(seed));
+    let (text, code) = good();
+    type_code(&mut game, &text);
+    assert_eq!(status(&game), Status::Ready(code));
     assert_eq!(lines(&game)[0], CODE_OK);
     assert!(lines(&game).iter().any(|l| l == "FLIES AT NORMAL"));
-    let runs = game.progress.runs;
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Playing);
-    assert_eq!(game.seeded, Some(seed));
-    assert_eq!(game.run_seed, seed);
-    assert!(!game.rookie_run, "a code flies the same for every pilot");
-    assert_eq!(game.progress.runs, runs, "not a step on the ladder");
-    assert_eq!(game.last_code, code);
+    assert_eq!(game.seeded, Some(code));
+    assert_eq!(game.run_code(), code);
+    assert!(game.seeded_run() && game.field.is_seeded());
+    assert_eq!(game.typed_code, Some(code));
     assert!(!game.typing());
+    assert!(game.hub.open.is_none());
 }
 
 #[test]
@@ -183,44 +182,43 @@ fn keys_pick_and_turn_wheels_and_esc_goes_back_to_setup() {
 fn the_last_code_flown_is_remembered() {
     let game = seeded();
     let saves = game.saves();
-    let code = good().0;
-    assert!(saves.contains(&(SEED_KEY.to_string(), code.clone())));
-    let mut later = Game::new(false, 9, 0);
-    later.load(|key| {
-        saves
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, text)| text.clone())
-    });
-    assert_eq!(later.last_code, code);
-    // A code that does not read is not brought back.
-    let mut junk = Game::new(false, 9, 0);
-    let wrong = bad();
-    junk.load(|key| (key == SEED_KEY).then(|| wrong.clone()));
-    assert_eq!(junk.last_code, "");
-    // The entry opens on the last code.
+    let (text, code) = good();
+    assert!(saves.contains(&(SEED_KEY.to_string(), text.clone())));
+    // The SEED row shows it, and the entry opens on it.
     let mut back = setup();
-    back.last_code = code.clone();
+    back.typed_code = Some(code);
+    assert!(says(
+        &drawn(&back, &portrait()),
+        &format!("{} >", code.spaced())
+    ));
     let row = back.setup_rows().len() - 1;
     for _ in 0..row {
         key(&mut back, Key::Down);
     }
     key(&mut back, Key::Fire);
-    assert_eq!(back.hub.entry.as_ref().unwrap().code(), Some(code));
+    assert_eq!(back.hub.entry.as_ref().unwrap().code(), Some(text));
 }
 
 #[test]
 fn a_seeded_run_keeps_no_best_medal_bare_best_or_ladder_step() {
     let mut game = seeded();
     let before = game.progress;
-    let best = game.records.clone();
+    // The core's launch puts the progress aside as the run starts: the
+    // progress as it launched is what the store keeps.
+    let launched = game
+        .saves()
+        .into_iter()
+        .find(|(k, _)| k == PROGRESS_KEY)
+        .unwrap()
+        .1;
     game.field.score = 999_999;
     game.field.chain.best = 99;
     game.facts.best_chain = 99;
     end_at(&mut game, 4, 999_999);
     assert!(!game.new_best);
     assert_eq!(game.run_medals, 0);
-    assert_eq!(game.progress, before, "the ladder and medals stay");
+    let kept = game.saves().into_iter().find(|(k, _)| k == PROGRESS_KEY);
+    assert_eq!(kept.unwrap().1, launched, "the ladder and medals stay");
     let keys: Vec<String> = game.saves().into_iter().map(|(k, _)| k).collect();
     assert!(
         !keys
@@ -241,15 +239,17 @@ fn a_seeded_run_keeps_no_best_medal_bare_best_or_ladder_step() {
     end_at(&mut game, 2, 10);
     key(&mut game, Key::Hangar);
     assert_eq!(game.seeded, None);
-    assert_eq!(game.records, best);
-    assert_eq!(game.best, best[0].0);
+    // The mode's best (`early`'s NORMAL 12 300) is back, unbeaten.
+    assert_eq!(game.best, 12_300);
+    assert_eq!(game.progress.medals, before.medals);
+    assert_eq!(game.progress.sector, before.sector);
 }
 
 #[test]
 fn the_code_shows_on_pause_and_game_over_and_the_daily_card() {
     let mut game = seeded();
-    let code = entry::spaced(&seed_code(good().1));
-    assert_eq!(game.run_code(), code);
+    let code = good().1.spaced();
+    assert_eq!(game.run_code().spaced(), code);
     assert_eq!(game.code_lintel(), format!("SEEDED {code}"));
     key(&mut game, Key::Pause);
     for layout in [portrait(), landscape()] {
@@ -257,7 +257,7 @@ fn the_code_shows_on_pause_and_game_over_and_the_daily_card() {
         assert!(says(&log, &format!("SEEDED {code}")), "pause");
     }
     let mut over = over_with(3, 1_000, 2_000);
-    let code = over.run_code();
+    let code = over.run_code().spaced();
     assert_eq!(over.code_lintel(), format!("CODE {code}"));
     over.steps += RESTART_STEPS;
     for layout in [portrait(), landscape()] {
@@ -273,12 +273,10 @@ fn the_code_shows_on_pause_and_game_over_and_the_daily_card() {
         }
     }
     // The run flies the code it shows.
-    assert_eq!(parse_code(&code.replace(' ', "")), Some(over.run_seed));
+    assert_eq!(SeedCode::parse(&code), Ok(over.run_code()));
     // DAILY: its card and its run carry the day's code.
     let mut daily = super::hub::veteran_pilot();
-    let day_code = entry::spaced(&seed_code(run_seed(crate::game::hangar::daily_seed(
-        daily.today(),
-    ))));
+    let day_code = SeedCode::from_seed(crate::game::hangar::daily_seed(daily.today())).spaced();
     let card = opened(super::hub::veteran_pilot(), Station::Daily);
     assert!(says(&drawn(&card, &portrait()), &day_code));
     daily.fly_daily();
@@ -293,7 +291,7 @@ fn the_hud_says_seeded_where_the_best_would_be() {
     assert_eq!(Game::seeded_box(&landscape()), "BEST");
     assert_eq!(Game::seeded_box(&portrait()), "SCORE");
     let wide = drawn(&game, &landscape());
-    assert!(says(&wide, &game.run_code()));
+    assert!(says(&wide, &game.run_code().spaced()));
     assert!(!says(&wide, &game.best.to_string()) || game.best == game.field.score);
 }
 
@@ -364,8 +362,8 @@ fn log_r8() -> Game {
     let mut game = super::hub::veteran_pilot();
     game.pick_heat(0);
     game.best = 12_300;
-    game.old_bests[0] = 48_200;
-    game.old_bests[1] = 9_150;
+    game.r8_bests[0] = 48_200;
+    game.r8_bests[1] = 9_150;
     game.records[1] = (0, Vec::new());
     opened(game, Station::Log)
 }
@@ -390,7 +388,7 @@ fn the_log_marks_round_eight_bests_r8_and_new_ones_plain() {
 
 /// A fight just after a formation was wiped out for `award`, `age`
 /// steps ago, its last enemy at the field's middle.
-fn wiped(award: WipeAward, age: u64) -> Game {
+fn wiped(award: Award, age: u64) -> Game {
     let mut game = playing();
     game.steps = 1_000;
     game.field.scrap = 14;
@@ -404,25 +402,88 @@ fn wiped(award: WipeAward, age: u64) -> Game {
 }
 
 #[test]
-fn a_wipe_shows_on_the_gear_that_took_it() {
+fn a_wipe_says_wipe_where_it_happened_and_charge_pulses_active() {
     for layout in [portrait(), landscape()] {
-        let scrap = drawn(&wiped(WipeAward::Scrap(4), 2), &layout);
-        assert!(says(&scrap, "+4"), "the scrap's +n");
-        assert!(says(&scrap, WIPE_WORD), "WIPE off the last kill");
-        // WIPE is on the field, small and outlined (juice); the award
-        // is on the HUD.
+        let scrap = drawn(&wiped(Award::Scrap(4), 2), &layout);
+        // WIPE on the field, small and outlined (juice, like QUICK); the
+        // drops it brought say the rest.
         let word = scrap.said.iter().find(|l| l.text == WIPE_WORD).unwrap();
         assert!(word.outlined);
-        // The pulse beats like an item's: on, off, on, then done.
-        let pulsing = |age| wiped(WipeAward::Bomb, age).wipe_pulse(|a| a == WipeAward::Bomb);
-        assert!(pulsing(0) && !pulsing(ITEM_PULSE_BEAT) && pulsing(2 * ITEM_PULSE_BEAT));
-        assert!(!pulsing(WIPE_PULSE_STEPS));
-        let late = drawn(&wiped(WipeAward::Scrap(4), WIPE_PULSE_STEPS), &layout);
-        assert!(!says(&late, "+4") && !says(&late, WIPE_WORD));
-        // Nothing paid: WIPE alone, no +n.
-        let none = drawn(&wiped(WipeAward::Nothing, 2), &layout);
-        assert!(says(&none, WIPE_WORD) && !none.said.iter().any(|l| l.text.starts_with('+')));
+        assert!(inside(layout.field_rect(), word.rect));
+        let late = drawn(&wiped(Award::Scrap(4), WIPE_POP_STEPS), &layout);
+        assert!(!says(&late, WIPE_WORD));
+        assert!(says(&drawn(&wiped(Award::Nothing, 2), &layout), WIPE_WORD));
     }
+    // A charge goes in at once: the ACTIVE plate's rim beats like an
+    // item's (2 a second), then stops; no other award pulses it.
+    let pulsing = |award, age| wiped(award, age).wipe_pulse();
+    let charge = Award::Charge(2);
+    assert!(pulsing(charge, 0) && !pulsing(charge, ITEM_PULSE_BEAT));
+    assert!(pulsing(charge, 2 * ITEM_PULSE_BEAT) && !pulsing(charge, WIPE_PULSE_STEPS));
+    assert!(!pulsing(Award::Scrap(4), 0) && !pulsing(Award::Bomb, 0));
+}
+
+#[test]
+fn a_formation_shot_down_whole_is_heard_and_shown() {
+    // A first sector flown under fire, the ship untouchable: some wave
+    // is wiped out, and each wipe comes with WIPE and its sound.
+    let mut game = playing();
+    game.field.leg = Leg::Waves;
+    game.field.ship.invulnerable = u32::MAX;
+    let mut seen = 0;
+    for _ in 0..3_000 {
+        let enemy = game.field.enemies.first().map(|e| e.x);
+        let held = Held {
+            fire: true,
+            left: enemy.is_some_and(|x| x < game.field.ship.x - 4.0),
+            right: enemy.is_some_and(|x| x > game.field.ship.x + 4.0),
+            ..NOTHING
+        };
+        game.step(held);
+        if game
+            .wipe
+            .is_some_and(|w| w.step == game.steps - 1 || w.step == game.steps)
+        {
+            seen += 1;
+            assert!(game.take_sounds().contains(&WIPE_SOUND));
+        }
+        game.field.ship.invulnerable = u32::MAX;
+        if game.field.wipe_count > 0 && seen > 0 {
+            break;
+        }
+    }
+    assert!(
+        seen > 0,
+        "waves {} wiped {}",
+        game.field.waves,
+        game.field.wipe_count
+    );
+}
+
+#[test]
+fn salvage_shows_in_the_scrap_box_and_the_cargo_title() {
+    let mut game = playing();
+    game.banners.live = None;
+    assert_eq!(game.cargo_title(3), "CARGO");
+    game.field.take_item(Item::SalvageRig);
+    game.field.take_item(Item::WreckScanner);
+    assert_eq!(game.field.stats.salvage, 2);
+    assert_eq!(game.cargo_title(3), "CARGO  SALVAGE 2");
+    let lit = |layout: &Layout| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, layout));
+        let scrap = layout
+            .stat_boxes
+            .iter()
+            .find(|(n, _)| *n == "SCRAP")
+            .map(|&(_, r)| r)
+            .unwrap();
+        log.cells
+            .iter()
+            .filter(|(cell, on)| *on && inside(scrap, *cell))
+            .count()
+    };
+    assert_eq!(lit(&landscape()), 2);
 }
 
 /// Round fourteen's screens with text, for `text`'s checks (fits its
@@ -445,17 +506,20 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     end_at(&mut over, 3, 4_200);
     add("seeded-over", over);
     add("log-r8", log_r8());
-    add("wipe-scrap", wiped(WipeAward::Scrap(4), 2));
+    add("wipe-scrap", wiped(Award::Scrap(4), 2));
+    let mut salvage = playing();
+    salvage.field.take_item(Item::SalvageRig);
+    key(&mut salvage, Key::Pause);
+    add("salvage-paused", salvage);
     all
 }
 
 /// Round fourteen's screens for `screenshots`.
 pub(super) fn round14_shots(shot: &dyn Fn(&Game, &str)) {
     let mut setup = setup();
-    setup.last_code = good().0;
+    setup.typed_code = Some(good().1);
     shot(&setup, "setup-seed-row");
     let mut fresh = entering();
-    fresh.last_code.clear();
     fresh.hub.entry = Some(Default::default());
     shot(&fresh, "seed-entry-blank");
     let mut ok = entering();
@@ -479,9 +543,18 @@ pub(super) fn round14_shots(shot: &dyn Fn(&Game, &str)) {
     daily.hub.skipped = true;
     shot(&daily, "daily-code");
     shot(&log_r8(), "log-r8");
-    shot(&wiped(WipeAward::Scrap(4), 2), "wipe-scrap");
-    shot(&wiped(WipeAward::Bomb, 2), "wipe-bomb");
-    shot(&wiped(WipeAward::Charge(2), 2), "wipe-charge");
+    shot(&wiped(Award::Scrap(4), 2), "wipe-scrap");
+    let mut salvage = playing();
+    salvage.banners.live = None;
+    for item in [Item::SalvageRig, Item::WreckScanner, Item::BlackMarket] {
+        salvage.field.take_item(item);
+    }
+    shot(&salvage, "salvage-hud");
+    key(&mut salvage, Key::Pause);
+    shot(&salvage, "salvage-paused");
+    let mut charge = wiped(Award::Charge(2), 2);
+    charge.field.take_item(Item::PulseWave);
+    shot(&charge, "wipe-charge");
     let mut normal = over_with(3, 1_000, 2_000);
     normal.steps += RESTART_STEPS;
     shot(&normal, "over-code");

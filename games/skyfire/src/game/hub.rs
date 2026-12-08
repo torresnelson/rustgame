@@ -533,7 +533,6 @@ impl Game {
             return self.nudge_launch();
         }
         self.daily_run = false;
-        self.seeded = None;
         self.begin();
     }
 
@@ -636,7 +635,7 @@ impl Game {
                 slot: Some(slot),
                 best,
                 cleared,
-                old: self.old_bests.get(slot).copied().unwrap_or(0),
+                old: self.r8_bests.get(slot).copied().unwrap_or(0),
             }
         };
         let mut rows = vec![row("CADET".to_string(), CADET_SLOT)];
@@ -816,7 +815,8 @@ impl Game {
                 Some(Control::Music) => self.step_music(),
                 Some(Control::Full) => self.full_asked = true,
                 Some(Control::Seed) => {
-                    self.hub.entry = Some(Entry::with(&self.last_code));
+                    let last = self.typed_code.map(|code| code.text());
+                    self.hub.entry = Some(Entry::with(&last.unwrap_or_default()));
                     self.sounds.push("open");
                 }
                 None => {}
@@ -833,7 +833,7 @@ impl Game {
 
     /// The seed entry's wheels now, read by the core's code rules.
     pub fn entry_status(&self) -> Option<Status> {
-        Some(self.hub.entry.as_ref()?.status(parse_code))
+        Some(self.hub.entry.as_ref()?.status())
     }
 
     /// The rect of seed wheel `i`: two rows of four upright, one row of
@@ -936,11 +936,11 @@ impl Game {
         let Some(entry) = self.hub.entry.as_mut() else {
             return;
         };
-        match entry.status(parse_code) {
-            Status::Ready(seed) => {
-                self.last_code = entry.code().unwrap_or_default();
+        match entry.status() {
+            Status::Ready(code) => {
                 self.hub.entry = None;
-                self.fly_seeded(seed);
+                self.hub.open = None;
+                self.launch_seeded(code);
             }
             _ => {
                 entry.nudge = Some((step, false));
@@ -985,21 +985,6 @@ impl Game {
         } else {
             Mode::Heat(self.heat)
         }
-    }
-
-    /// A run from a typed code (`seed`): at the mode picked, no rookie
-    /// shields, and nothing kept (no best, medal, bare best or ladder
-    /// step).
-    pub(super) fn fly_seeded(&mut self, seed: u64) {
-        self.seeded = Some(seed);
-        self.daily_run = false;
-        self.hub.open = None;
-        self.hub.entry = None;
-        self.best = 0;
-        self.old_best = 0;
-        self.best_splits.clear();
-        self.rival.clear();
-        self.begin();
     }
 
     /// The game over's HANGAR plate (where ACTIVE is in play) and FLY
