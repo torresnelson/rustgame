@@ -414,6 +414,34 @@ name, ship, enemy, sound or stage layout from any commercial game.
   step (a seed sweep checks it). The wording, the drawing of the
   promotion and the lit and dark cores are the ui-expert's part.
 
+### Round fourteen (`plans/claude/skyfire-runs-design.md`, direction A)
+
+- Per-sector loot streams (`Field::loot`, `items::LOOT_BOSS` and the
+  other sites): the same seed and route give the same cargo, boss pods
+  and dock pods whatever happens in the fights; the boss's pods are
+  drawn as its sector starts.
+- Pools by lap: an item taken (`Field::claimed`) never comes back; one
+  offered and left comes back next lap (`Field::seen` resets to the
+  taken set). A pool run short tops the boss's pods up with refits, so
+  every boss leaves 2+ pods (the gun pod fallback is gone).
+- Seed codes (`skyfire_core::seed`): 7 symbols of the run's 35-bit seed
+  plus a check, alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ`; any one
+  wrong symbol is refused. `Field::seeded` / `Game::launch_seeded`: a
+  SEEDED run with every dock open that saves nothing. Rules round 9:
+  bests and DAILY under `.r9`, the `.r8` bests readable for the LOG
+  (`Game::r8_best`), the last typed code under `skyfire.seed`.
+- Wipe award: shoot a wave of two or more down whole within
+  `WIPE_STEPS` (25) world steps of its last enemy coming in, and
+  `wipe_award` rolls `items::WIPE_TABLE` (nothing 45 %, 2 scrap 30 %,
+  4 scrap 13 %, 2 charge 7 %, a bomb 4 %, a shield 1 %); SALVAGE (0 to
+  3: SALVAGE RIG, the new WRECK SCANNER, BLACK MARKET) turns a tenth of
+  the nothing band into 2 scrap per point. Never power.
+- Probes (200 seeds): greedy wipes 50 % of waves, safe 17 %; the value
+  bot's lap 1 shop visits buy an item 82 % (greedy) and 69 % (safe);
+  learning pilot runs 2 to 4 at 86, 77 and 72 % of run 1 (32 150);
+  P1 wins 58 / 59 / 56. The full tables are in the design doc's "Round
+  14 as built".
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |
