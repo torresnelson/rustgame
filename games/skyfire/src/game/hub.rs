@@ -5,6 +5,7 @@
 //! The rules of what is lit are `hangar`'s; the drawing is
 //! `draw::hangar`'s.
 
+use super::entry::{self, Entry, Status};
 use super::hangar::{self, Daily, Light, Mode, Part, Station};
 use super::*;
 
@@ -31,6 +32,13 @@ pub const NEW_PERIOD: u64 = 40;
 /// Round the game over's HANGAR plate, this far on every side, a tap
 /// does nothing but a nudge, as round the mode chip.
 pub const HANGAR_MOAT: i32 = CHIP_MOAT;
+/// A seed wheel upright (canvas px): 52 x 96, each half a 79 x 73 CSS
+/// px target on a 390 px wide phone; sideways 58 wide (67 x 56 CSS px).
+pub const WHEEL_W: i32 = 52;
+pub const WHEEL_H: i32 = 96;
+/// The wheels' top under the panel content's top, below the line that
+/// says what a code is.
+pub const WHEELS_Y: i32 = 20;
 /// The keyboard help on SETUP (and beside the field when sideways).
 pub const KEY_HELP: [&str; 7] = [
     "ARROWS, WASD: MOVE",
@@ -190,6 +198,8 @@ pub enum Control {
     Sound,
     Music,
     Full,
+    /// The seed entry: a run from a typed code (round fourteen).
+    Seed,
 }
 
 /// The panel open.
@@ -229,6 +239,8 @@ pub struct Hub {
     pub rattle: Option<(usize, u64)>,
     /// The chip shows the next heat, not yet open (design rule 3).
     pub locked: bool,
+    /// SETUP's seed entry, open over its rows.
+    pub entry: Option<Entry>,
 }
 
 /// A LOG row: a mode open (its record slot) or the next locked heat.
@@ -408,11 +420,27 @@ impl Game {
                 id: PointerId::MouseRight,
                 ..
             } => Some(Outcome::Continue),
+            Event::Press { pos, id } if self.hub.entry.is_some() => {
+                self.entry_press(id, pos, layout);
+                Some(self.outcome())
+            }
             Event::Press { pos, .. } => {
                 self.hangar_press(pos, layout);
                 Some(self.outcome())
             }
-            _ => None,
+            Event::Move { id, pos } => {
+                let step = self.steps;
+                let entry = self.hub.entry.as_mut()?;
+                entry.follow(id, pos.1, step);
+                Some(Outcome::Continue)
+            }
+            Event::Release { id } => {
+                let entry = self.hub.entry.as_mut()?;
+                if entry.drag.is_some_and(|(finger, ..)| finger == id) {
+                    entry.drag = None;
+                }
+                Some(Outcome::Continue)
+            }
         }
     }
 
@@ -502,6 +530,7 @@ impl Game {
             return self.nudge_launch();
         }
         self.daily_run = false;
+        self.seeded = None;
         self.begin();
     }
 
@@ -562,6 +591,16 @@ impl Game {
     /// Close the panel open: the focus back where it was when it opened
     /// (LOG's splits go back to its table first).
     fn close_panel(&mut self) {
+        if self.hub.entry.take().is_some() {
+            // Back to SETUP's rows, on SEED.
+            let rows = self.setup_rows();
+            let at = rows.iter().position(|&c| c == Control::Seed).unwrap_or(0);
+            if let Some(open) = self.hub.open.as_mut() {
+                open.focus = at;
+            }
+            self.sounds.push("close");
+            return;
+        }
         let Some(open) = self.hub.open.as_mut() else {
             return;
         };
@@ -618,6 +657,7 @@ impl Game {
         if self.fullscreen {
             rows.push(Control::Full);
         }
+        rows.push(Control::Seed);
         rows
     }
 
@@ -637,7 +677,15 @@ impl Game {
     /// The rect of SETUP row `i`.
     pub fn setup_row_rect(layout: &Layout, i: usize) -> Rect {
         let content = layout.hangar.panel.content;
-        Rect::new(content.x, content.y + i as i32 * 52, content.w, 44)
+        let i = i as i32;
+        if layout.hangar.portrait {
+            Rect::new(content.x, content.y + i * 52, content.w, 44)
+        } else {
+            // Two columns, so the keys still fit under four rows.
+            let w = content.w / 2 - 4;
+            let (col, row) = (i / 2, i % 2);
+            Rect::new(content.x + col * (w + 8), content.y + row * 52, w, 44)
+        }
     }
 
     /// The open panel's targets and their rects, in focus order: its
@@ -671,11 +719,13 @@ impl Game {
                 .filter(|(_, row)| row.slot.is_some())
                 .map(|(i, _)| Target::Row(i))
                 .collect(),
+            (Station::Setup, _) if self.hub.entry.is_some() => Vec::new(),
             (Station::Setup, _) => (0..self.setup_rows().len()).map(Target::Row).collect(),
             _ => Vec::new(),
         };
         targets.push(Target::Back);
-        if matches!(open.station, Station::Armory | Station::Daily) {
+        let flies = open.station == Station::Setup && self.hub.entry.is_some();
+        if flies || matches!(open.station, Station::Armory | Station::Daily) {
             targets.push(Target::Action);
         }
         targets
@@ -684,6 +734,9 @@ impl Game {
     /// A key in a panel.
     fn panel_key(&mut self, key: Key, layout: &Layout) -> Option<Outcome> {
         let open = self.hub.open?;
+        if self.hub.entry.is_some() {
+            return self.entry_key(key);
+        }
         let targets = self.panel_targets(layout);
         let last = targets.len().saturating_sub(1);
         let focused = targets.get(open.focus).map(|&(t, _)| t);
@@ -745,6 +798,7 @@ impl Game {
             (Target::Back, _) => self.close_panel(),
             (Target::Action, Station::Armory) => self.flip_page(),
             (Target::Action, Station::Daily) => self.fly_daily(),
+            (Target::Action, Station::Setup) => self.fly_code(),
             (Target::Row(i), Station::Log) => {
                 if let Some(open) = self.hub.open.as_mut() {
                     open.splits = Some(i);
@@ -756,9 +810,137 @@ impl Game {
                 Some(Control::Sound) => self.toggle_sound(),
                 Some(Control::Music) => self.step_music(),
                 Some(Control::Full) => self.full_asked = true,
+                Some(Control::Seed) => {
+                    self.hub.entry = Some(Entry::with(&self.last_code));
+                    self.sounds.push("open");
+                }
                 None => {}
             },
             _ => {}
+        }
+    }
+
+    /// The seed entry is open: letters and digits type symbols (`main`
+    /// sends them as [`Key::Type`]).
+    pub fn typing(&self) -> bool {
+        self.phase == Phase::Ready && self.hub.entry.is_some()
+    }
+
+    /// The seed entry's wheels now, read by the core's code rules.
+    pub fn entry_status(&self) -> Option<Status> {
+        Some(self.hub.entry.as_ref()?.status(parse_code))
+    }
+
+    /// The rect of seed wheel `i`: two rows of four upright, one row of
+    /// eight sideways, a gap between the code's two groups.
+    pub fn wheel_rect(layout: &Layout, i: usize) -> Rect {
+        let content = layout.hangar.panel.content;
+        let i = i as i32;
+        if layout.hangar.portrait {
+            let (w, h, gap) = (WHEEL_W, WHEEL_H, 8);
+            let (col, row) = (i % 4, i / 4);
+            Rect::new(
+                content.x + col * (w + gap),
+                content.y + WHEELS_Y + row * (h + 12),
+                w,
+                h,
+            )
+        } else {
+            let (w, h, gap) = (58, WHEEL_H, 8);
+            let group = if i >= 4 { 12 } else { 0 };
+            Rect::new(
+                content.x + i * (w + gap) + group,
+                content.y + WHEELS_Y,
+                w,
+                h,
+            )
+        }
+    }
+
+    /// Where the seed entry's status line is centred.
+    pub fn entry_status_at(layout: &Layout) -> (i32, i32) {
+        let last = Self::wheel_rect(layout, entry::CODE_LEN - 1);
+        let content = layout.hangar.panel.content;
+        (content.x + content.w / 2, last.y + last.h + 14)
+    }
+
+    /// A tap on the seed entry: on a wheel's upper half it turns back
+    /// (the symbol shown above comes in), on its lower half on; a finger
+    /// held on it then turns it by dragging. BACK and FLY as panels do.
+    fn entry_press(&mut self, id: PointerId, pos: (i32, i32), layout: &Layout) {
+        let step = self.steps;
+        let wheel = (0..entry::CODE_LEN).find(|&i| full_hit(Self::wheel_rect(layout, i), pos));
+        if let (Some(i), Some(entry)) = (wheel, self.hub.entry.as_mut()) {
+            let rect = Self::wheel_rect(layout, i);
+            let by = if pos.1 < rect.y + rect.h / 2 { -1 } else { 1 };
+            entry.spin(i, by, step);
+            entry.drag = Some((id, i, pos.1, entry.slots[i]));
+            self.sounds.push("tick");
+            return;
+        }
+        self.panel_press(pos, layout);
+    }
+
+    /// A key on the seed entry: a symbol typed, the arrows (left and
+    /// right pick a wheel, up and down turn it), Backspace erases, Space
+    /// or Enter flies, Esc goes back to SETUP's rows.
+    fn entry_key(&mut self, key: Key) -> Option<Outcome> {
+        let step = self.steps;
+        let entry = self.hub.entry.as_mut()?;
+        match key {
+            Key::Type(c) => match entry::typed(c) {
+                Some(typed) => {
+                    entry.type_key(typed, step);
+                    let sound = if typed == entry::Typed::Unused {
+                        "nudge"
+                    } else {
+                        "tick"
+                    };
+                    self.sounds.push(sound);
+                }
+                None => return Some(Outcome::Continue),
+            },
+            Key::Left => entry.step_cursor(-1),
+            Key::Right => entry.step_cursor(1),
+            Key::Up => {
+                let at = entry.cursor;
+                entry.spin(at, -1, step);
+                self.sounds.push("tick");
+            }
+            Key::Down => {
+                let at = entry.cursor;
+                entry.spin(at, 1, step);
+                self.sounds.push("tick");
+            }
+            Key::Back => {
+                entry.erase();
+                self.sounds.push("tick");
+            }
+            Key::Fire | Key::Start => self.fly_code(),
+            Key::Escape => self.close_panel(),
+            Key::Sound | Key::Music | Key::Full | Key::End => return None,
+            _ => {}
+        }
+        Some(self.outcome())
+    }
+
+    /// FLY on the seed entry: a code that reads flies its run (nothing
+    /// saved); one short or refused only lights the status line.
+    fn fly_code(&mut self) {
+        let step = self.steps;
+        let Some(entry) = self.hub.entry.as_mut() else {
+            return;
+        };
+        match entry.status(parse_code) {
+            Status::Ready(seed) => {
+                self.last_code = entry.code().unwrap_or_default();
+                self.hub.entry = None;
+                self.fly_seeded(seed);
+            }
+            _ => {
+                entry.nudge = Some((step, false));
+                self.sounds.push("nudge");
+            }
         }
     }
 
@@ -785,6 +967,31 @@ impl Game {
         // The day's best is the one to beat; no splits to race.
         self.best = self.daily.best;
         self.old_best = self.best;
+        self.best_splits.clear();
+        self.rival.clear();
+        self.begin();
+    }
+
+    /// The mode a seeded run flies at: the one picked on the chip (a
+    /// heat not yet open shows on it but never flies).
+    pub fn seeded_mode(&self) -> Mode {
+        if self.cadet {
+            Mode::Cadet
+        } else {
+            Mode::Heat(self.heat)
+        }
+    }
+
+    /// A run from a typed code (`seed`): at the mode picked, no rookie
+    /// shields, and nothing kept (no best, medal, bare best or ladder
+    /// step).
+    pub(super) fn fly_seeded(&mut self, seed: u64) {
+        self.seeded = Some(seed);
+        self.daily_run = false;
+        self.hub.open = None;
+        self.hub.entry = None;
+        self.best = 0;
+        self.old_best = 0;
         self.best_splits.clear();
         self.rival.clear();
         self.begin();

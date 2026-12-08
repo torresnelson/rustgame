@@ -6,6 +6,7 @@
 //! HANGAR and FLY AGAIN plates.
 
 use super::*;
+use crate::game::entry::{self, Entry, Status};
 use crate::game::hangar::{self as rules, Light, Mode, Part, Station};
 use crate::game::hub::{
     Control, Focus, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open, RATTLE_STEPS, Target,
@@ -40,6 +41,16 @@ pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 /// Upright, a DAILY best past this many points shows in thousands
 /// (`123K`), so it fits a bay at scale 2.
 pub const DAILY_DIGITS_MAX: u32 = 99_999;
+/// The seed entry's words (round fourteen): what a code is, the action,
+/// the status lines and the keys sideways.
+pub const ENTRY_INTRO: &str = "TYPE A RUN CODE";
+pub const FLY_CODE: &str = "FLY CODE";
+pub const CODE_OK: &str = "CODE OK";
+pub const CODE_REFUSED: &str = "CODE REFUSED";
+pub const CODE_WHY: &str = "A SYMBOL IS WRONG";
+pub const ENTRY_UNUSED: &str = "NO 0, 1, I OR O";
+pub const ENTRY_KEEPS: &str = "KEEPS NO BEST";
+pub const ENTRY_KEYS: &str = "TYPE IT, OR ARROWS TO TURN  ENTER: FLY";
 /// `KEY_HELP`'s bomb and pause line, split for the upright SETUP panel.
 pub const KEY_HELP_SPLIT: [&str; 2] = ["B, K: BOMB", "P: PAUSE"];
 
@@ -850,11 +861,19 @@ impl Game {
                     "CHAIN >".to_string()
                 }
                 Target::Action if open.station == Station::Armory => "< PODS".to_string(),
+                Target::Action if open.station == Station::Setup => FLY_CODE.to_string(),
                 Target::Action => "FLY TODAY".to_string(),
                 Target::Row(_) => continue,
             };
             draw_box(canvas, rect, None);
-            centered(canvas, &text, center(rect), WHITE, 2);
+            // FLY CODE is dim until the code reads (a tap still answers).
+            let ready = matches!(self.entry_status(), None | Some(Status::Ready(_)));
+            let ink = if target == Target::Action && !ready {
+                DIM
+            } else {
+                WHITE
+            };
+            centered(canvas, &text, center(rect), ink, 2);
             if focused == Some(target) {
                 focus_ring(canvas, rect);
             }
@@ -881,7 +900,10 @@ impl Game {
             Station::Armory => self.draw_armory(canvas, layout, content, open),
             Station::Chart => self.draw_chart(canvas, layout, content, open),
             Station::Daily => self.draw_daily(canvas, layout, content),
-            Station::Setup => self.draw_setup(canvas, layout, focused),
+            Station::Setup => match &self.hub.entry {
+                Some(entry) => self.draw_entry(canvas, layout, entry),
+                None => self.draw_setup(canvas, layout, focused),
+            },
         }
     }
 
@@ -901,6 +923,7 @@ impl Game {
             },
             Station::Armory => format!("{} OF 2", open.page + 1),
             Station::Daily => sandbox_ui::clock::iso_date(self.today()),
+            Station::Setup if self.hub.entry.is_some() => "RUN CODE".to_string(),
             Station::Chart | Station::Setup => String::new(),
         }
     }
@@ -1298,6 +1321,20 @@ impl Game {
                     },
                 ),
                 Control::Full => ("FULL SCREEN", "TAP".to_string()),
+                Control::Seed => {
+                    // The last code flown, and the way in.
+                    label(canvas, "SEED", (cell.x + 10, ty), WHITE, 2);
+                    let code = match self.last_code.as_str() {
+                        "" => "TYPE".to_string(),
+                        code => Entry::with(code).text(),
+                    };
+                    let right = (cell.x + cell.w - 10, ty);
+                    label_right(canvas, &format!("{code} >"), right, WHITE, 2);
+                    if focused == Some(Target::Row(i)) {
+                        focus_ring(canvas, cell);
+                    }
+                    continue;
+                }
             };
             label(canvas, name, (cell.x + 10, ty), WHITE, 2);
             let chip = Rect::new(cell.x + cell.w - 64, cell.y + 6, 56, cell.h - 12);
@@ -1310,7 +1347,15 @@ impl Game {
             }
         }
         let wide = !layout.hangar.portrait;
-        let y = content.y + rows.len() as i32 * 52 + 4;
+        let last = Game::setup_row_rect(layout, rows.len() - 1);
+        let bottom = (0..rows.len())
+            .map(|i| {
+                let r = Game::setup_row_rect(layout, i);
+                r.y + r.h
+            })
+            .max()
+            .unwrap_or(last.y + last.h);
+        let y = bottom + 12;
         label(canvas, "KEYS", (content.x + 4, y), DIM, Small::Label);
         // Upright the bomb and pause line is split to fit at scale 2.
         let mut keys: Vec<&str> = if wide {
@@ -1337,12 +1382,105 @@ impl Game {
                     y + 12 + (k / 2) * 16,
                 )
             } else {
-                (content.x + 4, y + 14 + k * 18)
+                (content.x + 4, y + 14 + k * 16)
             };
             if at.1 + 14 <= content.y + content.h {
                 label(canvas, line, at, master::SILVER, 2);
             }
         }
+    }
+
+    /// The seed entry: what a code is, the eight wheels (the symbol in
+    /// the window, its neighbours dim above and below, the cursor ringed),
+    /// the wheels' status (how many set, CODE OK or CODE REFUSED, with
+    /// why), that nothing is kept and the mode it flies at.
+    fn draw_entry(&self, canvas: &mut Canvas, layout: &Layout, entry: &Entry) {
+        let content = layout.hangar.panel.content;
+        let wide = !layout.hangar.portrait;
+        let middle = content.x + content.w / 2;
+        centered(
+            canvas,
+            ENTRY_INTRO,
+            (middle, content.y + 7),
+            master::SILVER,
+            2,
+        );
+        for i in 0..entry::CODE_LEN {
+            let rect = Game::wheel_rect(layout, i);
+            self.draw_wheel(canvas, rect, entry, i);
+        }
+        let (x, y) = Game::entry_status_at(layout);
+        for (k, (text, colour)) in self.entry_lines(entry).iter().enumerate() {
+            centered(canvas, text, (x, y + k as i32 * 18), *colour, 2);
+        }
+        if wide {
+            centered(
+                canvas,
+                ENTRY_KEYS,
+                (middle, content.y + content.h - 4),
+                DIM,
+                Small::KeyHelp,
+            );
+        }
+    }
+
+    /// One wheel: a drum with the symbol in its window, the neighbours
+    /// dim above and below (tap one to bring it in), rolling a few px
+    /// after a spin.
+    fn draw_wheel(&self, canvas: &mut Canvas, rect: Rect, entry: &Entry, i: usize) {
+        draw_box(canvas, rect, None);
+        let slot = entry.slots[i];
+        let (cx, cy) = center(rect);
+        let roll = match entry.roll {
+            Some((at, by, step)) if at == i && self.steps < step + entry::ROLL_STEPS => {
+                by * (entry::ROLL_STEPS - (self.steps - step)) as i32
+            }
+            _ => 0,
+        };
+        // The window: a lit band across the drum's middle.
+        let window = Rect::new(rect.x + 4, cy - 15, rect.w - 8, 30);
+        canvas.fill_rect(window, master::NAVY);
+        canvas.fill_rect(Rect::new(window.x, window.y, window.w, 1), master::SKY);
+        note_box(window);
+        let (above, below) = Entry::neighbours(slot);
+        let symbol = slot.map_or('-', |at| char::from(entry::ALPHABET[at as usize]));
+        let ink = if slot.is_some() { WHITE } else { DIM };
+        centered(canvas, &symbol.to_string(), (cx, cy + roll), ink, 3);
+        let reach = rect.h / 2 - 12;
+        centered(canvas, &above.to_string(), (cx, cy - reach), DIM, 2);
+        centered(canvas, &below.to_string(), (cx, cy + reach), DIM, 2);
+        if entry.cursor == i {
+            focus_ring(canvas, rect);
+        }
+    }
+
+    /// The seed entry's status lines and colours: the wheels' state, then
+    /// what a seeded run keeps and the mode it flies at.
+    pub(crate) fn entry_lines(&self, entry: &Entry) -> Vec<(String, Rgb)> {
+        let nudged = entry
+            .nudge
+            .filter(|&(at, _)| self.steps < at + entry::NUDGE_STEPS);
+        let mut lines = match (entry.status(parse_code), nudged) {
+            (_, Some((_, true))) => vec![(ENTRY_UNUSED.to_string(), GOLD)],
+            (Status::Short(n), nudge) => {
+                let colour = if nudge.is_some() {
+                    GOLD
+                } else {
+                    master::SILVER
+                };
+                vec![(format!("{n} OF {} SET", entry::CODE_LEN), colour)]
+            }
+            (Status::Ready(_), _) => vec![(CODE_OK.to_string(), GREEN)],
+            (Status::Refused, _) => vec![
+                (CODE_REFUSED.to_string(), master::SALMON),
+                (CODE_WHY.to_string(), master::SALMON),
+            ],
+        };
+        if lines.len() == 1 {
+            lines.push((ENTRY_KEEPS.to_string(), master::SILVER));
+        }
+        lines.push((format!("FLIES AT {}", self.seeded_mode().name()), WHITE));
+        lines
     }
 
     /// DAILY: the day's date, what it is, the day's route (what the seed
@@ -1408,6 +1546,9 @@ impl Game {
             y + 40,
             master::SKY,
         );
+        // The day's code, to share (round fourteen).
+        let code = entry::spaced(&seed_code(run_seed(rules::daily_seed(self.today()))));
+        row(canvas, "CODE", code, y + 60, WHITE);
     }
 
     /// The game over's plates, where ACTIVE and BOMB were: HANGAR (NEW

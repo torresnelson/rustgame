@@ -38,7 +38,7 @@ use skyfire_core::{
 };
 use std::f32::consts::TAU;
 
-mod wall;
+pub(crate) mod wall;
 
 #[cfg(test)]
 pub(crate) use wall::board_origin;
@@ -165,6 +165,27 @@ fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
         let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
         log.frames.push((inner, 1));
     });
+}
+
+/// `text` at scale 2 cut into the top edge of the box at `rect` (on a
+/// black plate over the frame), centred: the run's code on the pause
+/// and game over boxes (round fourteen). The plate keeps clear of the
+/// box's corners.
+fn lintel(canvas: &mut Canvas, rect: Rect, text: &str, color: Rgb) {
+    let plate = lintel_plate(rect, text);
+    canvas.fill_rect(plate, master::BLACK);
+    #[cfg(test)]
+    log::with(|log| {
+        log.boxes.push(plate);
+        log.cuts.push(plate);
+    });
+    label(canvas, text, (plate.x + 3, plate.y), color, 2);
+}
+
+/// Where `lintel` puts `text`'s plate on the box at `rect`.
+pub(crate) fn lintel_plate(rect: Rect, text: &str) -> Rect {
+    let (w, h) = pixelfont::text_size(text, 2);
+    Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h / 2, w + 6, h)
 }
 
 /// Text from its top left (`widgets::label`), noted.
@@ -869,10 +890,18 @@ impl Game {
                 self.draw_danger(canvas, rect);
                 continue;
             }
-            draw_box(canvas, rect, Some(name));
+            let seeded = self.seeded.is_some();
+            // A seeded run keeps no best: its BEST box shows the code,
+            // and upright (no BEST box) the SCORE box says SEEDED.
+            let title = match name {
+                "BEST" | "SCORE" if seeded && Self::seeded_box(layout) == name => SEEDED_LINE,
+                _ => name,
+            };
+            draw_box(canvas, rect, Some(title));
             let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score.to_string(),
+                "BEST" if seeded => self.run_code(),
                 "BEST" => self.best.to_string(),
                 "SECTOR" => self.sector_label(),
                 "SCRAP" => self.field.scrap.to_string(),
@@ -2076,6 +2105,7 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
+        lintel(canvas, rect, &self.code_lintel(), self.code_color());
         let paused = if self.cadet_run() {
             "CADET PAUSED"
         } else {
@@ -2213,6 +2243,39 @@ impl Game {
         }
     }
 
+    /// The run's code as the pause and game over boxes carry it on their
+    /// top edge: `CODE KX7M 4QPA`, `DAILY ...` or `SEEDED ...`.
+    pub(crate) fn code_lintel(&self) -> String {
+        let kind = if self.seeded.is_some() {
+            SEEDED_LINE
+        } else if self.daily_run {
+            "DAILY"
+        } else {
+            "CODE"
+        };
+        format!("{kind} {}", self.run_code())
+    }
+
+    /// The lintel's colour: sky blue for a run that keeps nothing (so
+    /// SEEDED differs by more than its word), else white.
+    fn code_color(&self) -> Rgb {
+        if self.seeded.is_some() {
+            master::SKY
+        } else {
+            WHITE
+        }
+    }
+
+    /// The HUD box that says SEEDED in a seeded run: BEST where the
+    /// layout has one (it shows the code), else SCORE.
+    pub(crate) fn seeded_box(layout: &Layout) -> &'static str {
+        if layout.stat_boxes.iter().any(|&(name, _)| name == "BEST") {
+            "BEST"
+        } else {
+            "SCORE"
+        }
+    }
+
     /// The game over screen's big lines (scale 3): GAME OVER and the
     /// score, gold once it beat the best.
     pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
@@ -2256,6 +2319,7 @@ impl Game {
         let middle = area.x + area.w / 2;
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
+        lintel(canvas, rect, &self.code_lintel(), self.code_color());
         let page = self.summary_page_shown();
         let mut y = rect.y + 20;
         if page == 0 {
@@ -2336,6 +2400,13 @@ impl Game {
             lines.push((self.summary_tip(), master::SKY));
             return lines;
         }
+        if self.seeded.is_some() {
+            // No medals in a seeded run: none earned, none to chase.
+            lines.push((SEEDED_NO_MEDALS.to_string(), master::SKY));
+            lines.push((self.next_ship_line(), master::SKY));
+            lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
+            return lines;
+        }
         let earned: Vec<&Medal> = MEDALS
             .iter()
             .enumerate()
@@ -2376,6 +2447,13 @@ impl Game {
                 (format!("{mode}BEST {}", game.best), DIM)
             }
         };
+        if self.seeded.is_some() {
+            // Nothing kept, said where the best would be.
+            return vec![
+                (SEEDED_LINE.to_string(), master::SKY),
+                (SEEDED_OVER_LINE.to_string(), master::SKY),
+            ];
+        }
         if self.rookie_days_over() {
             return vec![(WINGS_LINE.to_string(), GREEN), best(self)];
         }
@@ -2433,6 +2511,9 @@ impl Game {
     /// for QUICK kills, or the nearest medal's hint.
     pub fn summary_tip(&self) -> String {
         let field = &self.field;
+        if self.seeded.is_some() {
+            return SEEDED_TIP.to_string();
+        }
         if self.rookie_days_over() {
             return ROOKIE_DONE_TIP.to_string();
         }
@@ -2928,6 +3009,9 @@ pub mod log {
         pub cells: Vec<(Rect, bool)>,
         /// Frames and rings: their outer rect and line width.
         pub frames: Vec<(Rect, i32)>,
+        /// Black plates cut into a frame (a lintel): the frame's lines
+        /// stop under them.
+        pub cuts: Vec<Rect>,
     }
 
     thread_local! {
