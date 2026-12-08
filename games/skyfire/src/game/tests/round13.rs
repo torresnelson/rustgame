@@ -502,7 +502,9 @@ fn the_core_goes_cold_inside_the_point_blank_zone() {
     use sandbox_ui::pixel::palette::SILVER;
     for lap in [1, 2, 4] {
         let spite = lap == 1;
-        let zone = skyfire_core::revenge_distance(lap);
+        // Dark from `DEFUSE_MARGIN` inside the revenge distance, as
+        // `Field::fires_back_now` rules.
+        let zone = skyfire_core::revenge_distance(lap) - skyfire_core::DEFUSE_MARGIN;
         // Outside: hot. Inside: silver on both beats, still keyed.
         let (canvas, at) = core_frame(lap, spite, Kind::Dart, zone + 4.0, 8);
         let (core, keyed) = core_colours(&canvas, at);

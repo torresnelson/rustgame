@@ -382,13 +382,12 @@ pub(crate) fn fires_back(lap: u32, enemy: &Enemy) -> bool {
     enemy.spite || (lap >= skyfire_core::REVENGE_LAP && enemy.avenges())
 }
 
-/// Whether a kill of `enemy` now would draw revenge: the ship is not in
-/// the point-blank zone (`revenge_distance`). The core is hot while it
-/// would, silver while it would not (round thirteen, D3 C). It stands
-/// in for the core's own answer until `Field::fires_back_now` is there.
+/// Whether the core is hot: a kill of `enemy` from here would draw
+/// revenge, as the core rules it (`Field::fires_back_now`: outside the
+/// revenge distance less `DEFUSE_MARGIN`, from `SHIP_START` while the
+/// ship is away). Silver otherwise (round thirteen, D3 C).
 pub(crate) fn core_hot(field: &skyfire_core::Field, enemy: &Enemy) -> bool {
-    let (x, y) = field.ship.pos();
-    (enemy.x - x).hypot(enemy.y - y) >= skyfire_core::revenge_distance(field.lap)
+    field.fires_back_now(enemy)
 }
 
 /// The hot core is this many px square, inside a 1 px BLACK keyline so
