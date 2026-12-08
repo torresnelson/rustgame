@@ -444,7 +444,7 @@ fn rookie_days_end_with_a_tip() {
 #[test]
 fn rookie_shields_still_end_at_sector_3() {
     assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::ROOKIE_GRADUATE);
-    assert!(skyfire_core::LAUNCH_SHIELD_UNTIL < LAUNCH_SHIELD_SECTOR);
+    const { assert!(skyfire_core::LAUNCH_SHIELD_UNTIL < LAUNCH_SHIELD_SECTOR) };
     let mut game = new_pilot();
     start(&mut game, false);
     assert!(game.rookie_run && game.field.ship.shield);

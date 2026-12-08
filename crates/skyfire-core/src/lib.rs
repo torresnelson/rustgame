@@ -3942,7 +3942,7 @@ impl Field {
 
     /// Whether a kill of `enemy` fires back, as its core shows (lit: it
     /// may; dark: it never does). True for a flier that fires revenge
-    /// ([`Field::revenge`]'s kind, lap and spite rules) at least
+    /// (`Field::revenge`'s kind, lap and spite rules) at least
     /// [`revenge_distance`] less [`DEFUSE_MARGIN`] from the ship, or
     /// from where the next ship comes in ([`SHIP_START`]) while it is
     /// away. The moment's silences (`REVENGE_MAX` flying, a bomb, a

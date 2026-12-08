@@ -748,6 +748,9 @@ pub struct Wreck {
 }
 
 /// Which mark a run's game over judges it against ([`Yardstick`]).
+// Drawn by the game over once round thirteen's interface part (U)
+// lands; until then only the tests read it.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     /// The mode's best, as ever (`Game::old_best`, beaten: `new_best`).
@@ -761,6 +764,8 @@ pub enum Mark {
 }
 
 /// What a run's game over measures it against ([`Game::yardstick`]).
+// As `Mark`: unread outside the tests until part U draws it.
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Yardstick {
     pub mark: Mark,
@@ -1551,6 +1556,8 @@ impl Game {
     /// The next launch is the pilot's first without rookie shields
     /// (NORMAL, heat 0, no bare best yet): the title and hangar say so
     /// until that run starts.
+    // The tagline reads it once part U lands; until then only the tests.
+    #[allow(dead_code)]
     pub fn first_bare_launch(&self) -> bool {
         !self.cadet && self.heat == 0 && !self.launch_shielded() && self.progress.bare.is_none()
     }
@@ -1575,6 +1582,8 @@ impl Game {
     /// bare best while that was under the NORMAL best as it started, the
     /// bare best (`Bare`), or `BareSet` if it had none. A new best of
     /// the mode is always judged as one.
+    // The game over reads it once part U lands; until then the tests.
+    #[allow(dead_code)]
     pub fn yardstick(&self) -> Yardstick {
         let best = Yardstick {
             mark: Mark::Best,
