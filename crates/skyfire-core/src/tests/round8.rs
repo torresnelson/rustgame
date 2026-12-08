@@ -51,8 +51,7 @@ fn death_keeps_the_family_and_drops_a_level() {
 fn gun_pods(seed: u64, lap: u32, stage: u32, pace: Pace) -> Vec<Family> {
     let mut field = Field::new(seed);
     field.set_pace(pace);
-    field.lap = lap;
-    field.start_stage(stage);
+    field.start_stage(RUN_STAGES * (lap - 1) + stage);
     field
         .script
         .iter()
@@ -83,6 +82,8 @@ fn every_sector_offers_each_family_from_sector_3() {
         for (lap, stage) in (3..=RUN_STAGES)
             .map(|s| (1, s))
             .chain((1..=RUN_STAGES).map(|s| (2, s)))
+            // Leg D's waves end early: fewer pods.
+            .filter(|&(_, s)| leg_of(s) != ZONE_LEGS)
         {
             let pods = gun_pods(seed, lap, stage, Pace::Full);
             let mut sorted = pods.clone();
@@ -107,8 +108,7 @@ fn every_sector_offers_each_family_from_sector_3() {
 fn hit_gunship(family: Family, lap: u32, stage: u32, pace: Pace) -> (u32, bool, bool) {
     let mut field = empty();
     field.set_pace(pace);
-    field.lap = lap;
-    field.stage = stage;
+    field.stage = RUN_STAGES * (lap - 1) + stage;
     field.ship.family = family;
     field.ship.invulnerable = u32::MAX;
     field
