@@ -17,6 +17,10 @@ pub(super) fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
     game.progress.normal = sector;
     game.progress.seen = Some(seen);
     game.progress.rules = RULES;
+    if sector >= LAUNCH_SHIELD_SECTOR {
+        // A graduate's bare best is its best (see `veteran`).
+        game.progress.bare = Some(u32::MAX);
+    }
     game.enter_hangar();
     game.hub.skipped = true;
     game.take_sounds();

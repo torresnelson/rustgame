@@ -515,3 +515,196 @@ fn the_core_goes_cold_inside_the_point_blank_zone() {
         }
     }
 }
+
+// Decision 2 C (`plans/claude/skyfire-round13.md`, 3.2): the graduation
+// as a promotion, the first bare launch, the bare best on the game over.
+
+/// A new pilot (no NORMAL run past sector 1) on the hangar.
+fn rookie() -> Game {
+    let mut game = Game::new(false, 1, 0);
+    game.progress.runs = 1;
+    game.progress.normal = 1;
+    game
+}
+
+/// Fly the run under way on to sector `stage` with `score`, then end it
+/// (END RUN), its game over taking taps.
+fn end_at(game: &mut Game, stage: u32, score: u32) {
+    game.field.score = score;
+    while game.field.stage < stage {
+        game.field.leg = Leg::Clear(1);
+        game.stop = 0;
+        game.step(NOTHING);
+    }
+    key(game, Key::Pause);
+    key(game, Key::End);
+    key(game, Key::End);
+    assert_eq!(game.phase, Phase::Over);
+    game.steps += RESTART_STEPS;
+}
+
+/// Page 0 of the game over, its texts.
+fn page0(game: &Game) -> Vec<String> {
+    game.summary_page(0).into_iter().map(|l| l.0).collect()
+}
+
+#[test]
+fn the_first_bare_launch_says_rookie_shield_off() {
+    for layout in [landscape(), portrait()] {
+        let says = |game: &Game, text: &str| {
+            let log = super::round11::logged(game, &layout);
+            log.said.iter().any(|s| s.text == text)
+        };
+        // A rookie: shield on, not off.
+        let mut game = rookie();
+        assert!(!says(&game, ROOKIE_OFF_LINE));
+        // The graduating run, then the hangar: OFF, over any goal.
+        key(&mut game, Key::Start);
+        end_at(&mut game, LAUNCH_SHIELD_SECTOR, 9_000);
+        key(&mut game, Key::Hangar);
+        assert_eq!(game.phase, Phase::Ready);
+        game.hub.skipped = true;
+        assert!(game.first_bare_launch());
+        assert!(says(&game, ROOKIE_OFF_LINE), "{:?}", layout.size);
+        assert!(!says(&game, ROOKIE_LINE));
+        // CADET picked: not this mode's news.
+        key(&mut game, Key::Left);
+        assert!(!says(&game, ROOKIE_OFF_LINE));
+        key(&mut game, Key::Right);
+        // Once the bare run has started, never again.
+        key(&mut game, Key::Start);
+        end_at(&mut game, 1, 100);
+        key(&mut game, Key::Hangar);
+        game.hub.skipped = true;
+        assert!(!says(&game, ROOKIE_OFF_LINE));
+        // A veteran never sees it.
+        assert!(!says(&super::hub::early(), ROOKIE_OFF_LINE));
+    }
+}
+
+#[test]
+fn the_graduation_is_a_promotion() {
+    use sandbox_ui::widgets::GREEN;
+    // Its goal names what it earns.
+    let game = rookie();
+    let goal = game.pinned_goal().unwrap();
+    assert_eq!(goal[0], format!("WINGS AT SECTOR {LAUNCH_SHIELD_SECTOR}"));
+    assert_eq!(goal[1], format!("YOU 1 OF {LAUNCH_SHIELD_SECTOR}"));
+    // The run that earns it: a green headline in place of the best
+    // pair, the tip says what changes, the medal chime.
+    let mut game = rookie();
+    game.best = 50_000;
+    game.old_best = 50_000;
+    key(&mut game, Key::Start);
+    game.take_sounds();
+    end_at(&mut game, LAUNCH_SHIELD_SECTOR, 9_000);
+    assert!(game.rookie_days_over());
+    let page = game.summary_page(0);
+    assert_eq!(page[0], (WINGS_LINE.to_string(), GREEN));
+    assert_eq!(page[1].0, "BEST 50000");
+    assert!(!page0(&game).iter().any(|l| l.starts_with("MISSED")));
+    assert_eq!(game.summary_tip(), ROOKIE_DONE_TIP);
+    assert!(game.take_sounds().contains(&"medal"));
+    // A new best on that run says so on the second line.
+    let mut game = rookie();
+    key(&mut game, Key::Start);
+    end_at(&mut game, LAUNCH_SHIELD_SECTOR, 9_000);
+    assert_eq!(page0(&game)[..2], [WINGS_LINE, "NEW BEST!"]);
+    for text in [WINGS_LINE, ROOKIE_DONE_TIP, ROOKIE_OFF_LINE] {
+        assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
+    }
+}
+
+/// A veteran with NORMAL best 5000 and bare best `bare`, flying a run to
+/// `score`: its game over.
+fn bare_over(bare: Option<u32>, score: u32) -> Game {
+    let mut game = veteran(Game::new(false, 1, 5_000));
+    game.progress.bare = bare;
+    key(&mut game, Key::Start);
+    end_at(&mut game, 1, score);
+    game
+}
+
+#[test]
+fn the_game_over_judges_against_the_yardstick() {
+    use sandbox_ui::widgets::{GOLD, GREEN};
+    // The first bare run sets the bare best.
+    let game = bare_over(None, 700);
+    assert_eq!(game.yardstick().mark, Mark::BareSet);
+    assert_eq!(game.summary_page(0)[0], (BARE_SET_LINE.to_string(), GREEN));
+    assert_eq!(page0(&game)[1], "BEST 5000");
+    // Under the bare best: missed by, against it.
+    let game = bare_over(Some(1_000), 700);
+    assert_eq!(game.yardstick().mark, Mark::Bare);
+    let page = game.summary_page(0);
+    assert_eq!(page[0].0, "BARE BEST 1000");
+    assert_eq!(page[1], ("MISSED BY 300".to_string(), GOLD));
+    // Over it: a new bare best, no best jingle.
+    let mut game = bare_over(Some(1_000), 1_800);
+    let page = game.summary_page(0);
+    assert_eq!(page[0], (NEW_BARE_LINE.to_string(), GREEN));
+    assert_eq!(page[1], ("BEATEN BY 800".to_string(), GREEN));
+    assert!(!game.take_jingles().contains(&JINGLE_BEST));
+    // A new NORMAL best is the best, as ever.
+    let game = bare_over(Some(1_000), 6_000);
+    assert_eq!(page0(&game)[..2], ["NEW BEST!", "BEATEN BY 1000"]);
+    // The bare best caught up with the best: today's lines.
+    let game = bare_over(Some(5_000), 700);
+    assert_eq!(page0(&game)[..2], ["BEST 5000", "MISSED BY 4300"]);
+    for text in [BARE_SET_LINE, NEW_BARE_LINE, "BARE BEST 9999999"] {
+        assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
+    }
+}
+
+#[test]
+fn the_pinned_goal_beats_the_bare_best_while_it_trails() {
+    let mut game = super::hub::early();
+    // Every earlier goal met: the last one.
+    game.progress.medals = 0xFF;
+    game.progress.sector = 16;
+    game.progress.normal = 16;
+    game.progress.heat = skyfire_core::HEAT_LEVELS;
+    game.progress.runs = 60;
+    game.progress.bare = Some(game.best);
+    assert_eq!(game.pinned_goal().unwrap()[0], "BEAT YOUR BEST");
+    game.progress.bare = Some(game.best - 1);
+    assert_eq!(game.pinned_goal().unwrap()[0], BARE_GOAL);
+    for layout in [landscape(), portrait()] {
+        let log = super::round11::logged(&game, &layout);
+        let line = log.said.iter().find(|s| s.text == BARE_GOAL).unwrap();
+        assert!(line.rect.x >= 0 && line.rect.x + line.rect.w <= layout.size.0);
+    }
+}
+
+#[test]
+fn an_item_into_the_active_slot_pulses_there_too() {
+    use skyfire_core::items::Slot;
+    let item = Item::ALL
+        .into_iter()
+        .find(|i| matches!(i.info().slot, Slot::Active { .. }))
+        .unwrap();
+    for layout in [landscape(), portrait()] {
+        let mut game = taken(Leg::Waves, item);
+        game.banners.clear();
+        game.field.charge = 0;
+        let button = layout
+            .buttons
+            .iter()
+            .find(|b| b.action == "active")
+            .unwrap();
+        let gold = |game: &Game| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            let r = button.rect;
+            (r.x + 4..r.x + r.w - 4)
+                .flat_map(|x| (r.y + 4..r.y + r.h - 4).map(move |y| (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == Some(sandbox_ui::pixel::palette::GOLD))
+                .count()
+        };
+        let lit = gold(&game);
+        game.steps += ITEM_PULSE_STEPS;
+        let after = gold(&game);
+        // The rim: 14 + 14 + 12 + 12 px of gold more than the pips.
+        assert_eq!(lit, after + 52, "{:?}", layout.size);
+    }
+}

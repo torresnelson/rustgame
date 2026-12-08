@@ -208,6 +208,8 @@ fn start(game: &mut Game, cadet: bool) {
 fn new_pilot() -> Game {
     let mut game = game_on_ready();
     game.progress.normal = 0;
+    // No bare best yet (`veteran` gives one).
+    game.progress.bare = None;
     game
 }
 

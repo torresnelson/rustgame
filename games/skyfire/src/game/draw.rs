@@ -1207,6 +1207,9 @@ impl Game {
         let width = 12 + 4 + pips * 7 - 2;
         let left = x - width / 2;
         draw_icon(canvas, item, (left, y + 1), rect);
+        if self.item_pulse(item) {
+            pulse_rim(canvas, (left, y + 1), rect);
+        }
         for i in 0..pips {
             let lit = (i as u32) < field.charge;
             let pip = Rect::new(left + 16 + i * 7, y + 4, 5, 7);
@@ -2324,19 +2327,7 @@ impl Game {
         let field = &self.field;
         let mut lines = Vec::new();
         if page == 0 {
-            if self.new_best {
-                lines.push(("NEW BEST!".to_string(), GREEN));
-            } else {
-                let mode = if self.cadet_run() { "CADET " } else { "" };
-                lines.push((format!("{mode}BEST {}", self.best), DIM));
-            }
-            if self.new_best && self.old_best > 0 {
-                let margin = field.score - self.old_best;
-                lines.push((by("BEATEN", margin), GREEN));
-            } else if !self.new_best && self.best > 0 {
-                let gap = self.best.saturating_sub(field.score);
-                lines.push((by("MISSED", gap), GOLD));
-            }
+            lines.extend(self.measure_lines());
             let reached = match field.lap {
                 1 => format!("SECTOR {} OF {RUN_STAGES}", field.stage),
                 lap => format!("LAP {lap} SECTOR {}", field.stage),
@@ -2370,6 +2361,46 @@ impl Game {
         lines.push((self.next_ship_line(), master::SKY));
         lines.push((format!("BEST CHAIN {}", field.chain.best), WHITE));
         lines
+    }
+
+    /// Page 0's first lines: the run against its yardstick
+    /// (`Game::yardstick`), or the wings it earned (round thirteen,
+    /// decision 2 C).
+    fn measure_lines(&self) -> Vec<(String, Rgb)> {
+        let score = self.field.score;
+        let best = |game: &Self| {
+            if game.new_best {
+                ("NEW BEST!".to_string(), GREEN)
+            } else {
+                let mode = if game.cadet_run() { "CADET " } else { "" };
+                (format!("{mode}BEST {}", game.best), DIM)
+            }
+        };
+        if self.rookie_days_over() {
+            return vec![(WINGS_LINE.to_string(), GREEN), best(self)];
+        }
+        let yardstick = self.yardstick();
+        match yardstick.mark {
+            Mark::BareSet => vec![(BARE_SET_LINE.to_string(), GREEN), best(self)],
+            Mark::Bare if yardstick.beaten => vec![
+                (NEW_BARE_LINE.to_string(), GREEN),
+                (by("BEATEN", score - yardstick.value), GREEN),
+            ],
+            Mark::Bare => vec![
+                (format!("BARE BEST {}", yardstick.value), DIM),
+                (by("MISSED", yardstick.value - score), GOLD),
+            ],
+            Mark::Best => {
+                let mut lines = vec![best(self)];
+                if self.new_best && self.old_best > 0 {
+                    lines.push((by("BEATEN", score - self.old_best), GREEN));
+                } else if !self.new_best && self.best > 0 {
+                    let gap = self.best.saturating_sub(score);
+                    lines.push((by("MISSED", gap), GOLD));
+                }
+                lines
+            }
+        }
     }
 
     /// Both game over pages' scale 2 lines, the run's first.

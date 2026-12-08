@@ -37,9 +37,12 @@ fn game() -> Game {
     veteran(Game::new(false, 1, 500))
 }
 
-/// `game` with a pilot past the launch shield.
+/// `game` with a pilot past the launch shield. Its bare best is its
+/// best, as the load rule reads a veteran's save (round thirteen): kept
+/// at the top so a best set later by a test stays one with it.
 fn veteran(mut game: Game) -> Game {
     game.progress.normal = LAUNCH_SHIELD_SECTOR;
+    game.progress.bare = Some(u32::MAX);
     game
 }
 
