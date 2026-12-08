@@ -55,7 +55,7 @@ fn the_call_clears_the_canvas_foot() {
 
 #[test]
 fn the_probe_tells_an_enemy_from_fire_on_the_words() {
-    use super::qa::crossers;
+    use super::qa::{Cover, crossers};
     let fight = || {
         let mut game = playing();
         game.field.leg = Leg::Waves;
@@ -71,12 +71,19 @@ fn the_probe_tells_an_enemy_from_fire_on_the_words() {
         (title.x + title.w / 2) as f32,
         (title.y + title.h / 2) as f32,
     );
-    assert_eq!(crossers(&fight()), (false, false), "a clear plate");
+    assert_eq!(crossers(&fight()), Cover::default(), "a clear plate");
     let mut game = fight();
     game.field.spawn(Wave::Column { x: on.0, count: 1 }, None);
     game.field.enemies[0].x = on.0;
     game.field.enemies[0].y = on.1;
-    assert_eq!(crossers(&game), (true, false), "an enemy");
+    assert_eq!(
+        crossers(&game),
+        Cover {
+            enemy: true,
+            ..Cover::default()
+        },
+        "an enemy"
+    );
     let mut game = fight();
     game.field.bullets.push(Bullet {
         x: on.0,
@@ -86,10 +93,17 @@ fn the_probe_tells_an_enemy_from_fire_on_the_words() {
         ttl: None,
         revenge: false,
     });
-    assert_eq!(crossers(&game), (false, true), "a bullet");
+    assert_eq!(
+        crossers(&game),
+        Cover {
+            bullet: true,
+            ..Cover::default()
+        },
+        "a bullet"
+    );
     // Off a fight, nothing counts.
     game.field.leg = Leg::Salvage;
-    assert_eq!(crossers(&game), (false, false), "not a fight");
+    assert_eq!(crossers(&game), Cover::default(), "not a fight");
 }
 
 // F3: a skip is heard.
