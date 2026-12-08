@@ -1,6 +1,8 @@
 //! Round six's wiring: the CADET clear's gate (NOW TRY NORMAL only
 //! after a lap losing two ships at most, round nine), the holding chain
-//! gauge, and the launch shield for new NORMAL pilots.
+//! gauge, and the launch shield for new NORMAL pilots; round
+//! thirteen's rookie shields in sector 1 only, the graduation still at
+//! sector 3, and the bare best a graduate's runs are judged against.
 
 use super::*;
 
@@ -389,7 +391,7 @@ fn says(game: &Game, layout: &Layout, text: &str) -> bool {
 
 #[test]
 fn the_title_names_the_rookie_shield() {
-    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::LAUNCH_SHIELD_UNTIL);
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::ROOKIE_GRADUATE);
     for text in [ROOKIE_LINE, ROOKIE_DONE_TIP] {
         assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
         assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
@@ -434,4 +436,210 @@ fn rookie_days_end_with_a_tip() {
     start(&mut cadet, true);
     reach_and_end(&mut cadet, LAUNCH_SHIELD_SECTOR);
     assert_ne!(cadet.summary_tip(), ROOKIE_DONE_TIP);
+}
+
+// Round thirteen: rookie shields in sector 1 only, the graduation still
+// at sector 3 (decision 1 B), and the bare best (decision 2 C).
+
+#[test]
+fn rookie_shields_still_end_at_sector_3() {
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::ROOKIE_GRADUATE);
+    const { assert!(skyfire_core::LAUNCH_SHIELD_UNTIL < LAUNCH_SHIELD_SECTOR) };
+    let mut game = new_pilot();
+    start(&mut game, false);
+    assert!(game.rookie_run && game.field.ship.shield);
+    // In sector 2 a rookie's lost ship comes back bare ...
+    while game.field.stage < 2 {
+        game.field.leg = Leg::Clear(1);
+        game.stop = 0;
+        game.step(NOTHING);
+    }
+    game.banners.live = None;
+    game.field.leg = Leg::Boss;
+    game.field.lives = 3;
+    game.field.ship.shield = false;
+    game.field.ship.invulnerable = 0;
+    shoot_ship(&mut game);
+    assert!(!game.field.ship.in_play());
+    while !game.field.ship.in_play() {
+        game.step(NOTHING);
+    }
+    assert!(!game.field.ship.shield, "sector 2: no rookie shield");
+    reach_and_end(&mut game, 2);
+    // ... but the next run is still a rookie's, its first ship shielded.
+    assert_eq!(game.progress.normal, 2);
+    assert!(!game.rookie_days_over());
+    start(&mut game, false);
+    assert!(game.rookie_run && game.field.ship.shield);
+    // A NORMAL run reaching sector 3 graduates, as before.
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert!(game.rookie_days_over());
+    start(&mut game, false);
+    assert!(!game.rookie_run && !game.field.ship.shield);
+}
+
+/// End the run under way where it is (q twice in the pause).
+fn end_now(game: &mut Game) {
+    reach_and_end(game, 1);
+}
+
+/// A pilot whose rookie run just reached sector 3 scoring `best` (a new
+/// best): the graduation's game over.
+fn graduate(best: u32) -> Game {
+    let mut game = new_pilot();
+    start(&mut game, false);
+    game.field.score = best;
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    assert!(game.rookie_days_over());
+    assert_eq!(game.best, game.field.score);
+    game
+}
+
+/// Fly a run to `score` and end it: the game over's yardstick.
+fn fly(game: &mut Game, cadet: bool, score: u32) -> Yardstick {
+    start(game, cadet);
+    game.field.score = score;
+    end_now(game);
+    game.yardstick()
+}
+
+/// Wait out the game over until it takes a new pick.
+fn wait_over(game: &mut Game) {
+    for _ in 0..RESTART_STEPS {
+        game.step(NOTHING);
+    }
+}
+
+#[test]
+fn a_bare_run_is_judged_against_the_bare_best() {
+    let mut game = graduate(40_000);
+    let best = game.best;
+    // The graduation run is a rookie run: judged as ever.
+    let yard = game.yardstick();
+    assert_eq!((yard.mark, yard.beaten), (Mark::Best, true));
+    assert_eq!(game.progress.bare, None);
+    // The first bare run sets the bare best ...
+    let set = fly(&mut game, false, 9_000);
+    let mark = |mark, value, beaten| Yardstick {
+        mark,
+        value,
+        beaten,
+    };
+    assert_eq!(set, mark(Mark::BareSet, 9_000, true));
+    assert_eq!(game.progress.bare, Some(9_000));
+    // ... a worse one misses it, not the shielded best ...
+    let missed = fly(&mut game, false, 7_000);
+    assert_eq!(missed, mark(Mark::Bare, 9_000, false));
+    // ... a better one beats it while the best stands.
+    let beaten = fly(&mut game, false, 15_000);
+    assert_eq!(beaten, mark(Mark::Bare, 9_000, true));
+    assert!(!game.new_best);
+    assert_eq!((game.best, game.progress.bare), (best, Some(15_000)));
+    // CADET keeps its own best, and the bare best is untouched.
+    assert_eq!(fly(&mut game, true, 30_000).mark, Mark::Best);
+    assert_eq!(game.progress.bare, Some(15_000));
+    // So does a heat.
+    game.progress.heat = 1;
+    wait_over(&mut game);
+    key(&mut game, Key::Right);
+    game.pick_heat(1);
+    assert_eq!(fly(&mut game, false, 60_000).mark, Mark::Best);
+    assert_eq!(game.progress.bare, Some(15_000));
+    wait_over(&mut game);
+    game.pick_heat(0);
+    // A run past the NORMAL best is a new best, and from then on the
+    // two are one: the lines are the best's.
+    let record = fly(&mut game, false, best + 10_000);
+    assert_eq!(record, mark(Mark::Best, best, true));
+    assert_eq!(game.progress.bare, Some(best + 10_000));
+    let after = fly(&mut game, false, 20_000);
+    assert_eq!(after, mark(Mark::Best, best + 10_000, false));
+    // The save keeps it.
+    let saved = Progress::parse(&game.progress.to_text());
+    assert_eq!(saved.bare, Some(best + 10_000));
+    assert_eq!(saved, game.progress);
+}
+
+#[test]
+fn a_daily_run_leaves_the_bare_best_alone() {
+    let mut game = graduate(40_000);
+    wait_over(&mut game);
+    game.fly_daily();
+    assert!(game.daily_run && !game.rookie_run);
+    game.field.score = 5_000;
+    end_now(&mut game);
+    assert_eq!(game.yardstick().mark, Mark::Best);
+    assert_eq!(game.progress.bare, None);
+}
+
+#[test]
+fn a_veterans_save_reads_its_best_as_bare() {
+    // A save from before round thirteen, past the rookie runs.
+    let old =
+        "runs=40;wins=2;sector=12;heat=1;medals=37;pick=0;cadet=0;normal=12;rules=8;near=0;mark=0";
+    let best_key = slot_key(STORAGE_KEY, 0);
+    let load = |progress: &str| {
+        let mut game = Game::new(false, 1, 0);
+        game.load(|k| match k {
+            PROGRESS_KEY => Some(progress.to_string()),
+            k if k == best_key => Some("70000".to_string()),
+            _ => None,
+        });
+        game
+    };
+    let mut veteran = load(old);
+    assert_eq!(veteran.progress.bare, Some(70_000));
+    assert!(!veteran.first_bare_launch());
+    let yard = fly(&mut veteran, false, 30_000);
+    assert_eq!(
+        (yard.mark, yard.value, yard.beaten),
+        (Mark::Best, 70_000, false)
+    );
+    // A rookie's old save has none yet (its first bare run sets it) ...
+    let rookie = load("runs=3;normal=2");
+    assert_eq!(rookie.progress.bare, None);
+    // ... and a save with one keeps its own.
+    let kept = load(&format!("{old};bare=21000"));
+    assert_eq!(kept.progress.bare, Some(21_000));
+    // A graduate saved before its first bare run writes `bare=-`: still
+    // none, so that run sets it.
+    let graduate = Progress {
+        normal: LAUNCH_SHIELD_SECTOR,
+        ..Progress::default()
+    };
+    let text = graduate.to_text();
+    assert!(text.ends_with(";bare=-"), "{text}");
+    assert_eq!(load(&text).progress.bare, None);
+}
+
+#[test]
+fn the_first_bare_launch_is_flagged_until_it_starts() {
+    let mut game = new_pilot();
+    assert!(!game.first_bare_launch(), "a rookie launches shielded");
+    start(&mut game, false);
+    reach_and_end(&mut game, 2);
+    assert!(!game.first_bare_launch(), "still a rookie");
+    start(&mut game, false);
+    reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
+    // From the graduation's game over to the next NORMAL launch.
+    assert!(game.first_bare_launch());
+    let saved = game.progress.to_text();
+    wait_over(&mut game);
+    key(&mut game, Key::Left);
+    assert!(game.cadet && !game.first_bare_launch(), "CADET picked");
+    key(&mut game, Key::Right);
+    assert!(game.first_bare_launch());
+    // A reload before that launch keeps it ...
+    let mut later = Game::new(false, 1, 0);
+    later.load(|k| (k == PROGRESS_KEY).then(|| saved.clone()));
+    assert!(later.first_bare_launch());
+    // ... and it goes once that run starts, for good.
+    start(&mut game, false);
+    assert!(!game.rookie_run && !game.first_bare_launch());
+    end_now(&mut game);
+    assert!(!game.first_bare_launch());
+    let saved = game.progress.to_text();
+    let mut later = Game::new(false, 1, 0);
+    later.load(|k| (k == PROGRESS_KEY).then(|| saved.clone()));
+    assert!(!later.first_bare_launch());
 }

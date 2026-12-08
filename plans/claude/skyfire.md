@@ -391,6 +391,29 @@ name, ship, enemy, sound or stage layout from any commercial game.
   29 900, 25 650 and 21 400 on runs 2 to 4; its failed runs end in
   sectors 1 and 2 (1 030 of 1 510), not sector 4 (190).
 
+### Round thirteen (`plans/claude/skyfire-round13.md`)
+
+- Rookie shields in sector 1 only (decision 1 B, less aid, so round
+  eight's decision 7 stands): `LAUNCH_SHIELD_UNTIL` 3 -> 2. A rookie
+  run's first ship and the ships lost in sector 1 come shielded; the
+  graduation stays at sector 3 as the new `ROOKIE_GRADUATE`, which the
+  game's `LAUNCH_SHIELD_SECTOR` and `probe_careers` now read.
+- The graduation is a promotion (decision 2 C): `Game::first_bare_launch`
+  flags the first launch without the rookie shield, and
+  `Progress::bare` (saved as `bare=`) is the best NORMAL score of a run
+  without rookie shields. `Game::yardstick` says what a game over
+  judges the run against: the best as ever, the bare best while it is
+  under the NORMAL best, or the first bare run setting it. A save from
+  before the field, past the rookie runs, reads its NORMAL best as bare.
+- The hot core means "kill me from here and I fire back" (decision 3
+  B): `Field::fires_back_now` is true for a flier that fires revenge
+  (lap 1 spite fliers, every flier from lap 2) at least
+  `revenge_distance` less `DEFUSE_MARGIN` (12 px: a diagonal drag at
+  `DRAG_MAX`, 8.5, plus the fastest flier, 3.2) from the ship, or from
+  `SHIP_START` while it is away. A dark core never fires on the next
+  step (a seed sweep checks it). The wording, the drawing of the
+  promotion and the lit and dark cores are the ui-expert's part.
+
 ## Constants (per 1/60 s step; speeds px/step)
 
 | Constant | Value | Why |

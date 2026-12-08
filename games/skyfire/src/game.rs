@@ -137,11 +137,12 @@ const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
 /// A new pilot's NORMAL runs come with rookie shields (the first ship,
-/// and each new ship in sectors 1 and 2) until one of them reaches this
-/// sector (`Progress::normal`): where the core's rookie shields stop.
-/// (Probed, the lapsing pilot, 100 seeds: runs ending in sector 1
-/// 51 -> 7.)
-pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::LAUNCH_SHIELD_UNTIL;
+/// and each new ship in sector 1, `skyfire_core::LAUNCH_SHIELD_UNTIL`)
+/// until one of them reaches this sector (`Progress::normal`): the
+/// graduation. (Probed, the lapsing pilot, 100 seeds: runs ending in
+/// sector 1 51 -> 7. Round thirteen: the core's own
+/// `ROOKIE_GRADUATE`, as the shields inside a run now end at sector 2.)
+pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::ROOKIE_GRADUATE;
 /// The title's tagline while a new pilot has NORMAL picked: the rookie
 /// shields are on.
 pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
@@ -761,6 +762,35 @@ pub struct Wreck {
     pub lap: u32,
 }
 
+/// Which mark a run's game over judges it against ([`Yardstick`]).
+// Drawn by the game over once round thirteen's interface part (U)
+// lands; until then only the tests read it.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The mode's best, as ever (`Game::old_best`, beaten: `new_best`).
+    Best,
+    /// The bare best (`Progress::bare`): a run without rookie shields
+    /// while that is under the NORMAL best.
+    Bare,
+    /// The pilot's first run without rookie shields: it sets the bare
+    /// best.
+    BareSet,
+}
+
+/// What a run's game over measures it against ([`Game::yardstick`]).
+// As `Mark`: unread outside the tests until part U draws it.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Yardstick {
+    pub mark: Mark,
+    /// The number to beat as the run started (the best, or the bare
+    /// best); for `BareSet`, the bare best this run set (its score).
+    pub value: u32,
+    /// The run's score passed `value` (`BareSet`: always).
+    pub beaten: bool,
+}
+
 pub struct Game {
     pub web: bool,
     pub phase: Phase,
@@ -865,6 +895,8 @@ pub struct Game {
     /// The run under way is a new pilot's NORMAL run, with rookie
     /// shields (`launch_shielded` as it started).
     pub rookie_run: bool,
+    /// The bare best (`Progress::bare`) as the run under way started.
+    bare_before: Option<u32>,
     /// The heat picked for the next run, and each heat's best score and
     /// splits, then CADET's (the picked one's mirror `best` and
     /// `best_splits`).
@@ -972,6 +1004,7 @@ impl Game {
             facts: RunFacts::default(),
             heat_before: 0,
             rookie_run: false,
+            bare_before: None,
             heat: 0,
             cadet: false,
             short_runs: 0,
@@ -1547,6 +1580,62 @@ impl Game {
         self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
     }
 
+    /// The next launch is the pilot's first without rookie shields
+    /// (NORMAL, heat 0, no bare best yet): the title and hangar say so
+    /// until that run starts.
+    // The tagline reads it once part U lands; until then only the tests.
+    #[allow(dead_code)]
+    pub fn first_bare_launch(&self) -> bool {
+        !self.cadet && self.heat == 0 && !self.launch_shielded() && self.progress.bare.is_none()
+    }
+
+    /// The run under way (or just over) counts for the bare best: no
+    /// rookie shields, NORMAL, heat 0, not DAILY.
+    fn bare_run(&self) -> bool {
+        !self.rookie_run && !self.daily_run && !self.cadet_run() && self.field.heat == 0
+    }
+
+    /// Keep the bare best live in a run that counts for it (the first
+    /// such run sets it as it starts).
+    fn pass_bare(&mut self) {
+        if self.bare_run() {
+            let bare = self.progress.bare.unwrap_or(0).max(self.field.score);
+            self.progress.bare = Some(bare);
+        }
+    }
+
+    /// What the game over judges the run under way (or just over)
+    /// against: the mode's best as ever; for a run that counts for the
+    /// bare best while that was under the NORMAL best as it started, the
+    /// bare best (`Bare`), or `BareSet` if it had none. A new best of
+    /// the mode is always judged as one.
+    // The game over reads it once part U lands; until then the tests.
+    #[allow(dead_code)]
+    pub fn yardstick(&self) -> Yardstick {
+        let best = Yardstick {
+            mark: Mark::Best,
+            value: self.old_best,
+            beaten: self.new_best,
+        };
+        if !self.bare_run() || self.new_best {
+            return best;
+        }
+        let score = self.field.score;
+        match self.bare_before {
+            None => Yardstick {
+                mark: Mark::BareSet,
+                value: score,
+                beaten: true,
+            },
+            Some(bare) if bare < self.old_best => Yardstick {
+                mark: Mark::Bare,
+                value: bare,
+                beaten: score > bare,
+            },
+            Some(_) => best,
+        }
+    }
+
     /// A first-time hint (bit `which`), in the first runs only, after the
     /// banner up now.
     fn hint(&mut self, which: u8, text: &str) {
@@ -1595,6 +1684,7 @@ impl Game {
     /// passes a best of the last runs, NEW BEST with a jingle. True when
     /// that moment came (time to save).
     fn pass_best(&mut self) -> bool {
+        self.pass_bare();
         if self.field.score <= self.best {
             return false;
         }
@@ -1647,9 +1737,8 @@ impl Game {
     /// Read what [`Game::saves`] wrote, through `load` (a storage key to
     /// its text, if any).
     pub fn load(&mut self, load: impl Fn(&str) -> Option<String>) {
-        self.progress = load(PROGRESS_KEY)
-            .map(|t| Progress::parse(&t))
-            .unwrap_or_default();
+        let saved = load(PROGRESS_KEY).unwrap_or_default();
+        self.progress = Progress::parse(&saved);
         self.progress.heat = self.progress.heat.min(HEAT_LEVELS);
         // A save from before the hangar (or none): what it has earned is
         // seen, so a veteran's first visit lights nothing up.
@@ -1674,6 +1763,7 @@ impl Game {
             *record = (best, splits);
         }
         (self.best, self.best_splits) = self.records[0].clone();
+        self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
         self.pick_mode(self.progress.cadet, self.progress.pick);
         let today = self.today();
@@ -2220,6 +2310,8 @@ impl Game {
         if self.rookie_run {
             self.field.launch_shield();
         }
+        self.bare_before = self.progress.bare;
+        self.pass_bare();
         self.run_medals = 0;
         self.item_taken = None;
         self.owed_lines.clear();

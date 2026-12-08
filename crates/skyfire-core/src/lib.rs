@@ -258,8 +258,9 @@ pub const GEAR_FREE: u32 = 1;
 /// minute 1.36 -> 1.88, runs ending there 56 -> 82 of 200).
 pub const GEAR_FREE_EARLY: u32 = 3;
 /// The grace ends at this lap 1 sector, with the plates
-/// ([`PLATE_FROM`]) and the rookie shields ([`LAUNCH_SHIELD_UNTIL`]):
-/// sectors 1 and 2 teach, sector 3 on tests.
+/// ([`PLATE_FROM`]) and a new pilot's rookie runs ([`ROOKIE_GRADUATE`];
+/// their shields end a sector sooner, [`LAUNCH_SHIELD_UNTIL`]): sectors
+/// 1 and 2 teach, sector 3 on tests.
 pub const GEAR_EARLY_UNTIL: u32 = 3;
 /// CADET's free power: a level 1 gun and two items cost nothing
 /// (decision 1, C2: the training lap keeps round seven's gear).
@@ -466,6 +467,17 @@ pub const REVENGE_MAX: usize = 6;
 pub const REVENGE_LAP_SPEEDUP: f32 = 0.2;
 pub const REVENGE_SPEED_LATE_MAX: f32 = 3.4;
 pub const REVENGE_WARN_STEPS: f32 = SAFE_FIRE_DISTANCE / REVENGE_SPEED_MAX;
+/// A flier's core goes dark ([`Field::fires_back_now`]) this far inside
+/// [`revenge_distance`], so a core drawn dark cannot fire on the next
+/// step: the most a ship and a flier close in one step. The ship drags
+/// at most `items::DRAG_MAX` (6) px on each axis, 8.5 px on a diagonal
+/// (keys at most 3.5 on each, 4.9); the fastest flier at the top danger
+/// is a sweeper, 1.8 x 1.45 across while dipping 1.9, 3.2 px (a dart 2.9,
+/// a hunter 2.1). 8.5 + 3.2 = 11.7, rounded up. (Round thirteen,
+/// decision 3 B: the plan's first guess, 8, counted a straight drag at
+/// `DRAG_SPEED`.) On lap 2 the dark zone is 52 px round the ship, 66
+/// from lap 5.
+pub const DEFUSE_MARGIN: f32 = 12.0;
 /// Lap 1 teaches revenge fire on a few marked fliers: from sector 4,
 /// this share of the air enemies that could fire it (by lap 1 sector;
 /// sector 7 is always docks) are spite enemies ([`Enemy::spite`]), rolled
@@ -598,10 +610,19 @@ pub const INVULNERABLE_STEPS: u32 = 120;
 /// After the shield takes a hit the ship blinks this many steps.
 pub const SHIELD_GRACE: u32 = 60;
 /// Rookie shields: a launch-shielded run's ships ([`Field::launch_shield`])
-/// respawn shielded in lap 1 before this sector, so sectors 1 and 2.
+/// respawn shielded in lap 1 before this sector, so in sector 1 only.
 /// (Round seven, probed on the lapsing pilot at 100 seeds: runs ending
-/// in sector 1 25 -> 7, median run 86.1 -> 127.9 s.)
-pub const LAUNCH_SHIELD_UNTIL: u32 = 3;
+/// in sector 1 25 -> 7, median run 86.1 -> 127.9 s. Round thirteen,
+/// 3 -> 2, decision 1 B: less aid, so the learning pilot's runs 2 to 4
+/// fall less after the shielded first ones, 69, 60, 50 -> 81, 76, 66 %
+/// of run 1, with run 1 still ending in sector 1 for 12 pilots of 200.)
+pub const LAUNCH_SHIELD_UNTIL: u32 = 2;
+/// A new pilot's runs are rookie runs ([`Field::launch_shield`]) until
+/// one at the normal pace reaches this sector: the game keeps the
+/// count, and its title, hangar and game over name the promotion.
+/// (Round thirteen: its own constant, as the rookie shields now end a
+/// sector sooner inside a rookie run.)
+pub const ROOKIE_GRADUATE: u32 = 3;
 /// A burst shows this many steps; a hit enemy flashes this many.
 pub const POP_STEPS: u32 = 18;
 pub const FLASH_STEPS: u32 = 4;
@@ -1944,6 +1965,10 @@ pub struct Field {
     /// A new pilot's run ([`Field::launch_shield`]): its ships respawn
     /// shielded in lap 1 before [`LAUNCH_SHIELD_UNTIL`].
     rookie: bool,
+    /// Each kill's revenge check, its enemy's id and whether it fired
+    /// (for the tests that hold [`Field::fires_back_now`] to its word).
+    #[cfg(test)]
+    avenged: Vec<(u32, bool)>,
     /// Steps of combat this run (waves, warnings and bosses with the ship
     /// in play), and this sector: they drive the danger's ramp.
     pub combat: u32,
@@ -2066,6 +2091,8 @@ impl Field {
             chain: Chain::default(),
             engaged: false,
             rookie: false,
+            #[cfg(test)]
+            avenged: Vec::new(),
             combat: 0,
             sector_combat: 0,
             ease: 0,
@@ -2178,7 +2205,8 @@ impl Field {
     /// full pace, and the first ship comes shielded, as does each new
     /// ship in lap 1 before [`LAUNCH_SHIELD_UNTIL`] (rookie shields; a
     /// curse that forbids shields still does). The game decides who is
-    /// new (until the pilot's NORMAL runs have reached sector 3). (Probed,
+    /// new (until the pilot's NORMAL runs have reached
+    /// [`ROOKIE_GRADUATE`]). (Probed,
     /// the lapsing pilot at 100 seeds: runs ending in sector 1 51 -> 25
     /// with the first ship alone (round six), 7 with rookie shields.)
     pub fn launch_shield(&mut self) {
@@ -3881,12 +3909,13 @@ impl Field {
     fn revenge(&mut self, enemy: &Enemy) {
         let flying = self.bullets.iter().filter(|b| b.revenge).count();
         let from = (enemy.x, enemy.y);
-        if !(self.lap >= REVENGE_LAP || enemy.spite)
-            || !enemy.avenges()
+        let silent = !self.avenging(enemy)
             || flying >= REVENGE_MAX
             || !self.may_fire(from)
-            || distance(from, self.ship.pos()) < revenge_distance(self.lap)
-        {
+            || distance(from, self.ship.pos()) < revenge_distance(self.lap);
+        #[cfg(test)]
+        self.avenged.push((enemy.id, !silent));
+        if silent {
             return;
         }
         let late = revenge_speed_max(self.lap) - REVENGE_SPEED_MAX;
@@ -3902,6 +3931,32 @@ impl Field {
             ttl: None,
             revenge: true,
         });
+    }
+
+    /// Whether `enemy` fires revenge as it dies, for its kind, the lap
+    /// and its spite flag (from [`REVENGE_LAP`] every flier, before it
+    /// the spite fliers), whatever the distance and the moment.
+    fn avenging(&self, enemy: &Enemy) -> bool {
+        (self.lap >= REVENGE_LAP || enemy.spite) && enemy.avenges()
+    }
+
+    /// Whether a kill of `enemy` fires back, as its core shows (lit: it
+    /// may; dark: it never does). True for a flier that fires revenge
+    /// (`Field::revenge`'s kind, lap and spite rules) at least
+    /// [`revenge_distance`] less [`DEFUSE_MARGIN`] from the ship, or
+    /// from where the next ship comes in ([`SHIP_START`]) while it is
+    /// away. The moment's silences (`REVENGE_MAX` flying, a bomb, a
+    /// lull, the ship away) do not show: they would flicker every core
+    /// at once. So a lit core is a warning that may not fire, and a dark
+    /// one a promise that holds through the next step.
+    pub fn fires_back_now(&self, enemy: &Enemy) -> bool {
+        let ship = if self.ship.in_play() {
+            self.ship.pos()
+        } else {
+            SHIP_START
+        };
+        let near = revenge_distance(self.lap) - DEFUSE_MARGIN;
+        self.avenging(enemy) && distance((enemy.x, enemy.y), ship) >= near
     }
 
     /// Whether shooting `enemy` down now is a quick kill: young, the
