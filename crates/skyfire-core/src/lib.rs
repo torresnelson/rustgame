@@ -4951,9 +4951,10 @@ impl Field {
 
     /// A ship when the score reaches the next one's mark (one a step at
     /// most), or `FULL_STOCK_POINTS` with a FULL pop over the ship when
-    /// the stock is full.
+    /// the stock is full; none once the run has banked.
     fn check_extra_life(&mut self, from: usize) -> Event {
-        if self.score < self.next_extra {
+        // A banked run is over: its bonus buys no ship.
+        if self.score < self.next_extra || self.banked.is_some() {
             return Event::Nothing;
         }
         self.ships_earned += 1;
