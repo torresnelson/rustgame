@@ -300,7 +300,12 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::Dive => "pick",
         // Round sixteen's sounds are named by the sound track (none is
         // made before then).
-        Sound::Fracture => return None,
+        Sound::Fracture
+        | Sound::PhaseBreak
+        | Sound::NoHit
+        | Sound::Armour
+        | Sound::WardenWarning
+        | Sound::Tell => return None,
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",

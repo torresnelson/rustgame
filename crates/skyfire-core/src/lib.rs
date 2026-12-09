@@ -1536,6 +1536,66 @@ pub enum Attack {
     Spawn,
 }
 
+impl Attack {
+    /// Its name on the phase plate (`PHASE 2: STREAM`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Attack::Fan => "FAN",
+            Attack::Stream => "STREAM",
+            Attack::Ring => "RING",
+            Attack::Sweep => "SWEEP",
+            Attack::Spawn => "DARTS",
+        }
+    }
+}
+
+/// A warden: the small boss ending a fight leg (round sixteen, 2.2),
+/// one part, one attack, one phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Warden {
+    /// A low hull with a chin socket.
+    Skiff,
+    /// A tall hull with a crown socket.
+    Picket,
+}
+
+impl Warden {
+    /// The hit box (and sprite) size.
+    pub fn size(self) -> (f32, f32) {
+        match self {
+            Warden::Skiff => (40.0, 20.0),
+            Warden::Picket => (32.0, 28.0),
+        }
+    }
+}
+
+/// A champion zone boss's tint, lit by the boss challenge beacon
+/// (round sixteen, 2.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tint {
+    /// Its attacks a danger level harder.
+    Ember,
+    /// Shorter gaps between its volleys.
+    Quick,
+    /// More hit points, its cap scaled too.
+    Gilt,
+}
+
+/// A boss phase that ended, drained by [`Field::take_phases`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PhaseEnd {
+    /// The phase that ended, 1 first.
+    pub phase: u8,
+    /// Its clock ran out before its line was crossed.
+    pub timed_out: bool,
+    /// Cleared with no hit on the ship and no bomb.
+    pub no_hit: bool,
+    /// What NO-HIT paid (0 for none), and where to pop it.
+    pub bonus: u32,
+    pub x: f32,
+    pub y: f32,
+}
+
 /// The kinds of boss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BossKind {
@@ -1592,7 +1652,7 @@ impl BossKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Boss {
     pub kind: BossKind,
     /// The zone it was met in: from `SECOND_FORM_ZONE`, its second form.
@@ -1615,6 +1675,70 @@ pub struct Boss {
     pub burn: u32,
     /// Escaping: it climbs away, firing nothing, out of reach.
     pub leaving: bool,
+    /// The phase in play, 1 first ([`Boss::phases`]).
+    pub phase: u8,
+    /// Steps of the phase break left (no fire, bullets cleared).
+    pub breaking: u32,
+    /// This step's last hit, as an offset from its centre in px.
+    pub struck: Option<(i16, i16)>,
+    /// Steps since a hit the damage cap took some of (`u32::MAX`:
+    /// none yet).
+    pub armoured: u32,
+    /// Damage the cap took off hits this fight, in tenths (for the
+    /// probes).
+    pub capped: u32,
+    /// A warden (a fight leg's small boss), or a full boss.
+    pub warden: Option<Warden>,
+    /// A champion's tint, or none.
+    pub champion: Option<Tint>,
+}
+
+/// As derived, except that the round sixteen fields show only once they
+/// leave a plain full boss's values: a boss of today's rules prints as
+/// it did, so `full_pace_is_unchanged`'s hash of the fights still pins
+/// the play (phase 0's stubs change none of it).
+impl std::fmt::Debug for Boss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("Boss");
+        out.field("kind", &self.kind)
+            .field("zone", &self.zone)
+            .field("x", &self.x)
+            .field("y", &self.y)
+            .field("hp", &self.hp)
+            .field("max_hp", &self.max_hp)
+            .field("attack", &self.attack)
+            .field("sway", &self.sway)
+            .field("attack_left", &self.attack_left)
+            .field("volley_timer", &self.volley_timer)
+            .field("volleys", &self.volleys)
+            .field("stream_left", &self.stream_left)
+            .field("stream_timer", &self.stream_timer)
+            .field("flash", &self.flash)
+            .field("burn", &self.burn)
+            .field("leaving", &self.leaving);
+        if self.phase != 1 {
+            out.field("phase", &self.phase);
+        }
+        if self.breaking != 0 {
+            out.field("breaking", &self.breaking);
+        }
+        if self.struck.is_some() {
+            out.field("struck", &self.struck);
+        }
+        if self.armoured != u32::MAX {
+            out.field("armoured", &self.armoured);
+        }
+        if self.capped != 0 {
+            out.field("capped", &self.capped);
+        }
+        if self.warden.is_some() {
+            out.field("warden", &self.warden);
+        }
+        if self.champion.is_some() {
+            out.field("champion", &self.champion);
+        }
+        out.finish()
+    }
 }
 
 impl Boss {
@@ -1644,6 +1768,13 @@ impl Boss {
             flash: 0,
             burn: 0,
             leaving: false,
+            phase: 1,
+            breaking: 0,
+            struck: None,
+            armoured: u32::MAX,
+            capped: 0,
+            warden: None,
+            champion: None,
         }
     }
 
@@ -1684,6 +1815,22 @@ impl Boss {
         let now = attacks.iter().position(|&a| a == self.attack)?;
         let next = attacks[(now + 1) % attacks.len()];
         (next == attack).then_some(self.attack_left + ATTACK_LEAD)
+    }
+
+    /// Its phases: 3 for a zone boss, 1 for a warden (phase 0: 1, the
+    /// attacks rotate as before).
+    pub fn phases(&self) -> u8 {
+        1
+    }
+
+    /// Steps left on this phase's clock; `None` on the last phase.
+    pub fn phase_left(&self) -> Option<u32> {
+        None
+    }
+
+    /// The attack this phase fires (phase 0: the attack in turn).
+    pub fn phase_attack(&self) -> Attack {
+        self.attack
     }
 
     /// Where its bullets come from.
@@ -1774,6 +1921,16 @@ pub enum Sound {
     DangerUp,
     /// The boss got away.
     BossEscaped,
+    /// A boss crossed a phase line: the break before its next attack.
+    PhaseBreak,
+    /// A phase was cleared with no hit and no bomb.
+    NoHit,
+    /// The damage cap took some of a hit.
+    Armour,
+    /// A warden is coming.
+    WardenWarning,
+    /// A boss's tell: a bay or the core opens.
+    Tell,
 }
 
 /// What a sector's fallen boss paid on top of its own points, credited at
@@ -1795,12 +1952,15 @@ pub struct Tally {
     pub chain_bonus: u32,
     /// Steps from the boss's arrival to its fall.
     pub steps: u32,
+    /// Phases cleared with NO-HIT, and what they paid.
+    pub phases_clean: u8,
+    pub phase_bonus: u32,
 }
 
 impl Tally {
     /// The bonuses: everything but the boss's own points.
     pub fn bonus(&self) -> u32 {
-        self.boss_time + self.no_miss + self.no_bomb + self.chain_bonus
+        self.boss_time + self.no_miss + self.no_bomb + self.chain_bonus + self.phase_bonus
     }
 }
 
@@ -2038,6 +2198,9 @@ pub struct Field {
     formations: Vec<Formation>,
     next_wave: u32,
     wipes: Vec<Wipe>,
+    /// Boss phases ended and not yet taken by the game
+    /// ([`Field::take_phases`]).
+    phase_ends: Vec<PhaseEnd>,
     /// Waves of two or more that came in this run, and those wiped out.
     pub waves: u32,
     pub wipe_count: u32,
@@ -2188,6 +2351,7 @@ impl Field {
             formations: Vec::new(),
             next_wave: 0,
             wipes: Vec::new(),
+            phase_ends: Vec::new(),
             waves: 0,
             wipe_count: 0,
             pops: Vec::new(),
@@ -4182,6 +4346,19 @@ impl Field {
         std::mem::take(&mut self.wipes)
     }
 
+    /// The boss phases ended since the last call, for the game to show.
+    pub fn take_phases(&mut self) -> Vec<PhaseEnd> {
+        std::mem::take(&mut self.phase_ends)
+    }
+
+    /// The next zone's boss, for the gate's DIVE card: its kind and its
+    /// plate label in that zone.
+    pub fn next_zone_boss(&self) -> (BossKind, &'static str) {
+        let zone = self.zone() + 1;
+        let kind = Map::new(self.seed, zone).boss;
+        (kind, kind.label(zone))
+    }
+
     /// Hit enemy `index` for `amount`; true if it blew up (and is gone).
     fn damage(&mut self, index: usize, amount: u32, from: usize) -> bool {
         self.damage_by(index, amount, from, None)
@@ -4560,6 +4737,8 @@ impl Field {
             chain_mul: self.chain.mul(),
             chain_bonus: self.deep(self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul()),
             steps: boss.sway,
+            phases_clean: 0,
+            phase_bonus: 0,
         }
     }
 

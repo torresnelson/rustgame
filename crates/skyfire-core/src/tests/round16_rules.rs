@@ -27,3 +27,43 @@ fn with_no_fracture_the_multiplier_is_the_depths() {
         assert_eq!(field.dive_label(false), depth_label(zone + 1));
     }
 }
+
+#[test]
+fn every_attack_names_its_phase_plate() {
+    let all = [
+        Attack::Fan,
+        Attack::Stream,
+        Attack::Ring,
+        Attack::Sweep,
+        Attack::Spawn,
+    ];
+    let names: Vec<&str> = all.iter().map(|a| a.name()).collect();
+    assert_eq!(names, ["FAN", "STREAM", "RING", "SWEEP", "DARTS"]);
+}
+
+#[test]
+fn the_dive_card_names_the_next_zones_boss() {
+    let mut field = Field::new(41);
+    for zone in 1..=6 {
+        field.set_zone(zone);
+        let (kind, label) = field.next_zone_boss();
+        assert_eq!(kind, Map::new(41, zone + 1).boss, "zone {zone}");
+        assert_eq!(label, kind.label(zone + 1));
+    }
+}
+
+#[test]
+fn a_new_boss_is_a_plain_full_boss() {
+    let boss = Boss::in_zone(4, BossKind::Lancer, 3);
+    assert_eq!((boss.phase, boss.breaking, boss.capped), (1, 0, 0));
+    assert_eq!(
+        (boss.struck, boss.warden, boss.champion),
+        (None, None, None)
+    );
+    assert_eq!(boss.armoured, u32::MAX);
+    assert_eq!(boss.phase_attack(), boss.attack);
+    for warden in [Warden::Skiff, Warden::Picket] {
+        let (w, h) = warden.size();
+        assert!(w <= BOSS_W && h <= BOSS_H, "{warden:?}");
+    }
+}
