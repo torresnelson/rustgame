@@ -4,11 +4,9 @@
 //! its first ramp, `a`-`h` of its second, `p`-`w` of its third
 //! (`sandbox_ui::pixel::fine`).
 
-use sandbox_ui::pixel::Inks;
-use sandbox_ui::pixel::ramp::{COPPER, GLASS, GOLD, ROSE, Ramp, STEEL, VIOLET};
-
-#[cfg(test)]
 use sandbox_ui::Rgb;
+use sandbox_ui::pixel::Inks;
+use sandbox_ui::pixel::ramp::{COPPER, GLASS, GOLD, ROSE, Ramp, SKY, STEEL, VIOLET};
 
 /// An enemy pellet: a ROSE rim and body round a white core, the only
 /// sprite in ROSE's light steps (rule B4). (VIOLET is the orbs', which
@@ -31,3 +29,11 @@ pub const RAY_RAMP: Ramp = GLASS;
 pub fn bullet_only(color: Rgb) -> bool {
     ROSE[4..].contains(&color) || VIOLET[4..].contains(&color)
 }
+
+/// The sky's row gradient, top to bottom: SKY steps 3 to 0, the
+/// backdrop's ceiling for the sky (rule 3.5).
+pub const SKY_ROWS: [Rgb; 4] = [SKY[3], SKY[2], SKY[1], SKY[0]];
+
+/// The brightest a backdrop pixel may be, lights apart: DECK step 4.
+#[cfg(test)]
+pub const BACKDROP_CEILING: Rgb = sandbox_ui::pixel::ramp::DECK[4];

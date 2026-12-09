@@ -7,11 +7,13 @@
 //! and a haze on the field's sides. The stars, planet and dithering come
 //! from the shared `sandbox_ui::pixel`.
 
-use crate::palette::{Palette, Sky};
+use crate::palette::{Palette, Sky, field_ramps};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{Dither, Drift, Layer, Starfield, dither, fill, hash, sphere};
+use sandbox_ui::pixel::{
+    Dither, Drift, Layer, Starfield, dither, fill, hash, row_gradient, sphere,
+};
 use skyfire_core::{DOCK_STEPS, Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, WIDTH as FIELD_W};
 
 /// Far, mid and near stars: dimmer and slower the farther, and all slower
@@ -123,6 +125,13 @@ pub const SKY_FADE: u64 = 30;
 pub struct Skies {
     pub now: Sky,
     pub blend: Option<Sky>,
+}
+
+/// The calm sky under everything on the field `area`: a row gradient
+/// down SKY steps 3 to 0, one colour a fine row band (the era's line
+/// colours; the backdrop's ceiling is SKY step 3).
+pub fn draw_sky(canvas: &mut Canvas, area: Rect) {
+    row_gradient(canvas, area, &field_ramps::SKY_ROWS, area);
 }
 
 /// Draw the whole backdrop on the field `area`, under `skies`; `title`

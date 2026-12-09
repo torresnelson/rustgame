@@ -1714,14 +1714,14 @@ pub const TILE_PANEL_BR: Tile = [
     "bbbbbbbb",
     "bbbbbbbb",
 ];
-/// A strip of lit windows (glow palette).
+/// A strip of hull with two square lit windows (glow palette).
 #[rustfmt::skip]
 pub const TILE_WINDOW: Tile = [
     "aaaaaaaa",
     "bbbbbbbb",
     "bccbbccb",
     "bccbbccb",
-    "bcbbbcbb",
+    "babbbabb",
     "bbbbbbbb",
     "aaaaaaaa",
     "aaaaaaaa",
@@ -1772,7 +1772,7 @@ pub const TILE_DISH: Tile = [
     "bbaaaabb",
     "bbbbbbbb",
 ];
-/// The refinery's tank top (glow palette).
+/// The refinery's tank top.
 #[rustfmt::skip]
 pub const TILE_TANK: Tile = [
     "abccccba",
@@ -1784,7 +1784,7 @@ pub const TILE_TANK: Tile = [
     "bbbbbbab",
     "abaaaaba",
 ];
-/// The fortress's glowing core vent (glow palette).
+/// The fortress's core vent.
 #[rustfmt::skip]
 pub const TILE_CORE: Tile = [
     "aaaaaaaa",
@@ -1842,14 +1842,15 @@ pub const TILE_MAST: Tile = [
     "..cbba..",
     "...ca...",
 ];
-/// A beacon on a mast (glow palette, blinks).
+/// A beacon on a mast (glow palette): a steady square light, never a
+/// round blinking one (rule B7: nothing on a deck looks like a bullet).
 #[rustfmt::skip]
 pub const TILE_BEACON: Tile = [
     "........",
-    "...cc...",
-    "..cccc..",
-    "..cccc..",
-    "...cc...",
+    "..bbbb..",
+    "..bccb..",
+    "..bccb..",
+    "..abba..",
     "...bb...",
     "...ab...",
     "...ab...",

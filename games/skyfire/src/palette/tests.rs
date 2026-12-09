@@ -84,9 +84,10 @@ fn pellet_cores_read_on_every_plate() {
 #[test]
 fn stations_still_read_on_the_sky() {
     for theme in THEMES {
-        // The fortress is the dark station by design: its glow carries it.
+        // The fortress is the dark station by design: its lavender rims
+        // carry it (its lights are square points now, rule B7).
         let tone = match theme {
-            Theme::Fortress => tiles(theme).glow[1],
+            Theme::Fortress => tiles(theme).hull[2],
             _ => tiles(theme).hull[1],
         };
         for sky in [SPACE].into_iter().chain(SKIES.map(|s| s.core)) {

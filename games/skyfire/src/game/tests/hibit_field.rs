@@ -335,3 +335,104 @@ fn bullet_hues_are_reserved() {
         }
     }
 }
+
+/// The 4-connected groups of fine pixels in `area` (fine) for which
+/// `bright` holds, as their bounding boxes (w, h).
+fn bright_groups(canvas: &Canvas, area: Rect, bright: impl Fn(Rgb) -> bool) -> Vec<(i32, i32)> {
+    let index = |x: i32, y: i32| ((y - area.y) * area.w + (x - area.x)) as usize;
+    let mut seen = vec![false; (area.w * area.h) as usize];
+    let mut groups = Vec::new();
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            if seen[index(x, y)] || !bright(canvas.get_fine(x, y).unwrap()) {
+                continue;
+            }
+            let (mut x0, mut y0, mut x1, mut y1) = (x, y, x, y);
+            let mut todo = vec![(x, y)];
+            seen[index(x, y)] = true;
+            while let Some((px, py)) = todo.pop() {
+                (x0, y0, x1, y1) = (x0.min(px), y0.min(py), x1.max(px), y1.max(py));
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, ny) = (px + dx, py + dy);
+                    let inside = (area.x..area.x + area.w).contains(&nx)
+                        && (area.y..area.y + area.h).contains(&ny);
+                    if inside && !seen[index(nx, ny)] && bright(canvas.get_fine(nx, ny).unwrap()) {
+                        seen[index(nx, ny)] = true;
+                        todo.push((nx, ny));
+                    }
+                }
+            }
+            groups.push((x1 - x0 + 1, y1 - y0 + 1));
+        }
+    }
+    groups
+}
+
+#[test]
+fn backdrop_stays_under_its_ceiling() {
+    // Rule 3.5: no backdrop pixel brighter than DECK step 4 (the sky,
+    // its nebulae, haze and planets), lights apart: stars, at most a
+    // field px square (2 x 2 fine).
+    let ceiling = lum(inks::BACKDROP_CEILING);
+    let k = RENDER_SCALE;
+    let area = Rect::new(0, 0, 240, 320);
+    let fine = Rect::new(0, 0, 240 * k, 320 * k);
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        for (mood, sky) in palette::SKIES.into_iter().enumerate() {
+            for travel in [0.0, 3_000.0, 7_000.0, 11_000.0, 15_000.0] {
+                let mut canvas = Canvas::with_scale(240, 320, k);
+                backdrop::draw_sky(&mut canvas, area);
+                let skies = backdrop::Skies {
+                    now: sky,
+                    blend: None,
+                };
+                let planet = palette::planet(theme);
+                backdrop::draw(&mut canvas, area, (travel, 0.0, 0), planet, skies, false);
+                for (w, h) in bright_groups(&canvas, fine, |c| lum(c) > ceiling) {
+                    assert!(
+                        w <= k && h <= k,
+                        "{theme:?} mood {mood} travel {travel}: a {w} x {h} bright patch"
+                    );
+                }
+            }
+        }
+    }
+    // The calm sky is SKY steps 3 to 0, top to bottom.
+    let mut canvas = Canvas::with_scale(240, 320, k);
+    backdrop::draw_sky(&mut canvas, area);
+    assert_eq!(canvas.get_fine(0, 0), Some(SKY[3]));
+    assert_eq!(canvas.get_fine(0, 320 * k - 1), Some(SKY[0]));
+}
+
+#[test]
+fn deck_lights_are_square_points() {
+    // Rule B7: a station's lights (its glow tiles' light colour) are
+    // square and at most 2 x 2 field px, so none reads as a bullet; the
+    // rest of a glow tile wears the hull's own tones.
+    let tiles = [
+        Tile::Window,
+        Tile::Beacon,
+        Tile::Special,
+        Tile::Vent,
+        Tile::Top,
+    ];
+    let whole = Rect::new(0, 0, 8, 8);
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        let colors = palette::tiles(theme);
+        assert_eq!(colors.glow[..2], colors.hull[..2], "{theme:?}");
+        assert!(!bullet_only(colors.glow[2]));
+        let mut lit = 0;
+        for tile in tiles {
+            let Some((art, true)) = draw::tile_art(tile, theme) else {
+                continue;
+            };
+            lit += 1;
+            let mut canvas = Canvas::new(8, 8);
+            Sprite::new(art).draw(&mut canvas, (0, 0), &colors.glow, whole);
+            for (w, h) in bright_groups(&canvas, whole, |c| c == colors.glow[2]) {
+                assert!(w == h && w <= 2, "{tile:?} on {theme:?}: a {w} x {h} light");
+            }
+        }
+        assert_eq!(lit, 2, "windows and beacons light up");
+    }
+}

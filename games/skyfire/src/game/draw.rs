@@ -705,7 +705,8 @@ fn centred(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), colors: &Pale
     sprite.draw(canvas, (x - w / 2, y - h / 2), colors, area);
 }
 
-/// A station tile's art and whether it takes the glow sub-palette.
+/// A station tile's art and whether it takes the glow sub-palette (its
+/// lights: windows and beacons, square and at most 2 x 2, rule B7).
 pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
     let art = match tile {
         Tile::Space => return None,
@@ -727,8 +728,8 @@ pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
         Tile::Grate => &TILE_GRATE,
         Tile::Special => match theme {
             Theme::Outpost => &TILE_DISH,
-            Theme::Refinery => return Some((&TILE_TANK, true)),
-            Theme::Fortress => return Some((&TILE_CORE, true)),
+            Theme::Refinery => &TILE_TANK,
+            Theme::Fortress => &TILE_CORE,
         },
         Tile::Girder => &TILE_GIRDER,
         Tile::Dock => &TILE_DOCK,
@@ -1328,7 +1329,12 @@ impl Game {
             4..=5 => master::AZURE,
             _ => calm,
         };
-        fill(canvas, area, area, sky);
+        if sky == master::SPACE {
+            // Calm flight: the era's line-colour sky.
+            backdrop::draw_sky(canvas, area);
+        } else {
+            fill(canvas, area, area, sky);
+        }
         // A shake draws the field (not its status lines) a little off,
         // past its edge by at most the shake; the frame is drawn again.
         let (dx, dy) = self.shake_offset();
@@ -1482,7 +1488,6 @@ impl Game {
         let scroll = (field.scroll + drop).floor() as i64;
         let first = (scroll - FIELD_H as i64).div_euclid(tile);
         let last = scroll.div_euclid(tile).min((horizon / TILE) as i64);
-        let beacon_on = (self.steps / 20).is_multiple_of(2);
         for row in first..=last {
             let y = area.y + (scroll - (row + 1) * tile) as i32;
             for column in 0..(FIELD_W / TILE) as i32 {
@@ -1490,11 +1495,9 @@ impl Game {
                 let Some((art, glow)) = tile_art(kind, theme) else {
                     continue;
                 };
-                let palette = match (glow, kind) {
-                    (true, Tile::Beacon) if !beacon_on => colors.hull,
-                    (true, _) => colors.glow,
-                    (false, _) => colors.hull,
-                };
+                // Lights are steady (rule B7): nothing on a deck blinks
+                // like a bullet.
+                let palette = if glow { colors.glow } else { colors.hull };
                 let at = (area.x + column * tile as i32, y);
                 Sprite::new(art).draw(canvas, at, &palette, area);
             }

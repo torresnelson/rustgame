@@ -191,8 +191,10 @@ pub fn warning_plate(theme: Theme) -> Palette {
     [MAROON, tiles(theme).hull[1], RED]
 }
 
-/// A station's tile palette: the hull's colours and the glow of its
-/// windows and lights, each a sub-palette of three.
+/// A station's tile palette: the hull's colours and its lights (the
+/// glow: the hull's dark and mid tones, the light itself), each a
+/// sub-palette of three. Only a light's own pixels are bright: square,
+/// at most 2 x 2 and steady (rule B7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tiles {
     pub hull: Palette,
@@ -209,17 +211,17 @@ pub fn tiles(theme: Theme) -> Tiles {
         // Gunmetal plates, dark seams, cyan windows.
         Theme::Outpost => Tiles {
             hull: [MIDNIGHT, GUNMETAL, GREY],
-            glow: [MIDNIGHT, AZURE, SKY],
+            glow: [MIDNIGHT, GUNMETAL, SKY],
         },
         // Bronze plates, amber lights.
         Theme::Refinery => Tiles {
             hull: [WINE, BRONZE, COPPER],
-            glow: [WINE, BROWN, GOLD],
+            glow: [WINE, BRONZE, GOLD],
         },
         // Dark violet armour, lavender rims, cold cyan core light.
         Theme::Fortress => Tiles {
             hull: [BLACK, DEEP_VIOLET, LAVENDER],
-            glow: [MIDNIGHT, SKY, ICE],
+            glow: [BLACK, DEEP_VIOLET, ICE],
         },
     }
 }
@@ -267,12 +269,15 @@ pub fn boss_armour(kind: BossKind, theme: Theme, lap: u32) -> Palette {
     }
 }
 
-/// A distant planet's colours (dark, mid, lit) over each station.
+/// A distant planet's colours (dark, mid, lit) over each station: dim
+/// ramp steps under the backdrop's ceiling (DECK step 4), so nothing
+/// far away outshines what flies.
 pub fn planet(theme: Theme) -> Palette {
+    use sandbox_ui::pixel::ramp::{BRONZE as BRONZE_RAMP, MIST, NEBULA};
     match theme {
-        Theme::Outpost => [MIDNIGHT, INDIGO, LAVENDER],
-        Theme::Refinery => [UMBER, RUST, SAND],
-        Theme::Fortress => [SLATE, TEAL, MINT],
+        Theme::Outpost => [NEBULA[1], NEBULA[3], NEBULA[5]],
+        Theme::Refinery => [BRONZE_RAMP[0], BRONZE_RAMP[1], BRONZE_RAMP[2]],
+        Theme::Fortress => [MIST[1], MIST[2], MIST[3]],
     }
 }
 
