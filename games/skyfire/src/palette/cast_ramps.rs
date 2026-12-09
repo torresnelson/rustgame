@@ -184,6 +184,10 @@ pub const FRAME_INNER: Rgb = GLASS[3];
 /// A panel's fill: two steps of the sky, lighter at the top.
 pub const PANEL: [Rgb; 2] = [SKY[1], SKY[0]];
 
+/// The lower rows of white values at scale 2 and up: a two-row
+/// metal gradient, white above, light steel below (spec section 7).
+pub const VALUE_FOOT: Rgb = STEEL[6];
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]

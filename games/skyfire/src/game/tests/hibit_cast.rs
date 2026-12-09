@@ -340,3 +340,33 @@ fn panels_wear_the_hibit_frame() {
         assert!(contrast(DIM, fill) >= 4.5, "{fill:?}");
     }
 }
+
+#[test]
+fn white_values_wear_a_metal_gradient() {
+    // A score drawn white at scale 2: its top glyph rows white, its
+    // lower rows light steel, which still reads 4.5:1 on the darkest
+    // and the lightest panel fill.
+    let layout = landscape();
+    let mut game = playing();
+    game.field.score = 888_888;
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+    let said = log
+        .said
+        .iter()
+        .find(|s| s.text == "888888" && s.color == sandbox_ui::pixel::palette::WHITE)
+        .expect("the score");
+    let k = RENDER_SCALE;
+    let (top, foot) = (said.rect.y * k, (said.rect.y + said.rect.h) * k - 1);
+    let row = |y: i32| -> Vec<Rgb> {
+        (said.rect.x * k..(said.rect.x + said.rect.w) * k)
+            .filter_map(|x| canvas.get_fine(x, y))
+            .collect()
+    };
+    assert!(row(top).contains(&sandbox_ui::pixel::palette::WHITE));
+    assert!(!row(foot).contains(&sandbox_ui::pixel::palette::WHITE));
+    assert!(row(foot).contains(&cast_ramps::VALUE_FOOT));
+    for fill in cast_ramps::PANEL.into_iter().chain([BLACK]) {
+        assert!(contrast(cast_ramps::VALUE_FOOT, fill) >= 4.5);
+    }
+}

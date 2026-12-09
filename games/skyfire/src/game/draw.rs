@@ -225,6 +225,37 @@ pub(crate) fn lintel_plate(rect: Rect, text: &str) -> Rect {
     Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h + 3, w + 6, h)
 }
 
+/// The glyph rows (of 7) a graded value keeps white, from the top.
+pub const VALUE_WHITE_ROWS: i32 = 4;
+
+/// Grade white text at `scale` 2 or more drawn on `rect`: its lower
+/// glyph rows turn `cast_ramps::VALUE_FOOT`, a metal value as the era's
+/// HUDs drew them. Only white pixels change, so nothing under the text
+/// does.
+fn graded(canvas: &mut Canvas, rect: Rect, color: Rgb, scale: i32) {
+    if color != WHITE || scale < 2 {
+        return;
+    }
+    let k = canvas.scale();
+    let top = (rect.y + VALUE_WHITE_ROWS * scale) * k;
+    let bottom = (rect.y + rect.h) * k;
+    for y in top..bottom {
+        let mut x = rect.x * k;
+        while x < (rect.x + rect.w) * k {
+            // Runs of white, one fill each.
+            let start = x;
+            while x < (rect.x + rect.w) * k && canvas.get_fine(x, y) == Some(WHITE) {
+                x += 1;
+            }
+            if x > start {
+                canvas.fill_fine(Rect::new(start, y, x - start, 1), cast_ramps::VALUE_FOOT);
+            } else {
+                x += 1;
+            }
+        }
+    }
+}
+
 /// Text from its top left (`widgets::label`), noted.
 fn label(
     canvas: &mut Canvas,
@@ -235,6 +266,7 @@ fn label(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::label(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
@@ -249,6 +281,7 @@ fn label_right(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::label_right(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
@@ -263,6 +296,7 @@ fn centered(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::centered(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
