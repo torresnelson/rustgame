@@ -2471,8 +2471,9 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    // The five rows, and the medals this clear won (round ten).
-    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
+    // The four rows (round sixteen took the time bonus off), and the
+    // medals this clear won (round ten).
+    assert_eq!(rows.len(), 4 + game.tally_medals.len(), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());

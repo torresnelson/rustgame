@@ -12,9 +12,12 @@ use crate::game::draw::map::{
     BACK_WORDS, DIVE_BOSS, DIVE_FRACTURE, DIVE_WORDS, FRACTURE_CALL, GATE_HELP, legs_line,
     legs_to_rung,
 };
+use crate::game::draw::plate;
 use crate::game::draw::{DEPTH_BOX, FRACTURE_MARK};
 use crate::game::gate::FRACTURE_STEP;
 use crate::game::lanes;
+use sandbox_ui::pixel::palette as master;
+use sandbox_ui::widgets::{GOLD, WHITE};
 use skyfire_core::route::ZONE_LEGS;
 use skyfire_core::zone::Rung;
 use skyfire_core::{Fracture, Fractures};
@@ -539,6 +542,347 @@ fn round16_screenshots() {
     }
 }
 
+// Phase 2: the long boss's plate, callouts and tally (2.2).
+
+/// A fight in zone `zone`, leg `leg`, its boss at its height.
+fn boss_fight(zone: u32, leg: u32) -> Game {
+    let mut game = deep(zone, leg);
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.y = skyfire_core::BOSS_Y;
+    boss.sway = 1;
+    game
+}
+
+/// A zone boss's plate at phase `phase` of three, `left` steps on its
+/// clock: the phase 0 core has one phase, so the plate is set by hand.
+fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> plate::Plate {
+    plate::Plate {
+        name: "ZONE BOSS",
+        hp: (130, 240),
+        clock: Some(left),
+        warden: false,
+        row: plate::Row::Phase {
+            phase,
+            phases: 3,
+            attack,
+            breaking,
+        },
+    }
+}
+
+/// What `plate` draws on `layout`'s field at `step`.
+fn plate_drawn(plate: &plate::Plate, layout: &Layout, step: u64) -> draw::log::Log {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let area = layout.field_rect();
+    draw::log::record(|| plate::draw_plate(&mut canvas, area, plate, step))
+}
+
+/// The plate's band on the field: its top to [`plate::PLATE_FOOT`].
+fn plate_band(layout: &Layout) -> Rect {
+    let area = layout.field_rect();
+    Rect::new(area.x, area.y, area.w, plate::PLATE_FOOT + 1)
+}
+
+#[test]
+fn the_phase_plate_names_phase_attack_and_clock_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        let band = plate_band(&layout);
+        // Every attack, and the widest clock.
+        for attack in ["FAN", "STREAM", "RING", "SWEEP", "DARTS"] {
+            let log = plate_drawn(&three_phases(2, attack, 599 * 60, false), &layout, 0);
+            let phase = said(&log, plate::PHASE_WORD).expect("PHASE");
+            let count = said(&log, "2/3").expect("2/3");
+            let call = said(&log, attack).expect("attack");
+            let clock = said(&log, "9:59").expect("clock");
+            let name = said(&log, "ZONE BOSS").expect("name");
+            assert_eq!(count.size, draw::Size::Scale(2));
+            assert_eq!(call.size, draw::Size::Scale(2));
+            assert_eq!(clock.size, draw::Size::Scale(2));
+            let words = [phase, count, call, clock, name];
+            for (i, a) in words.iter().enumerate() {
+                assert!(within(band, a.rect), "{} {:?}", a.text, a.rect);
+                for b in &words[i + 1..] {
+                    assert!(!overlap(a.rect, b.rect), "{} over {}", a.text, b.text);
+                }
+            }
+            // The bar ends before the clock.
+            let (_, right) = plate::bar_span(&three_phases(2, attack, 60, false), 240);
+            assert!(layout.field_rect().x + right + 4 <= clock.rect.x);
+            // Glance sizes on a phone: values at least 10 CSS px, the
+            // small word at least 8.
+            let px = css(&layout);
+            assert!(7.0 * 2.0 * px >= 10.0, "{px}");
+            assert!(7.0 * px >= 8.0, "{px}");
+        }
+    }
+}
+
+#[test]
+fn the_phase_row_turns_gold_through_a_break() {
+    let layout = portrait();
+    let log = plate_drawn(&three_phases(3, "RING", 900, true), &layout, 0);
+    assert_eq!(said(&log, "3/3").unwrap().color, GOLD);
+    assert_eq!(said(&log, "RING").unwrap().color, GOLD);
+    let log = plate_drawn(&three_phases(3, "RING", 900, false), &layout, 0);
+    assert_eq!(said(&log, "3/3").unwrap().color, WHITE);
+    assert_eq!(said(&log, "RING").unwrap().color, master::SALMON);
+}
+
+#[test]
+fn the_clock_reads_in_seconds_and_blinks_red_under_five() {
+    assert_eq!(plate::clock_text(900), "0:15");
+    assert_eq!(plate::clock_text(1), "0:01");
+    assert_eq!(plate::clock_text(3_000), "0:50");
+    assert_eq!(plate::clock_text(3_600), "1:00");
+    assert_eq!(plate::clock_color(plate::CLOCK_LOW, 0), Some(WHITE));
+    // Under five seconds: red, on and off, under three blinks a second.
+    let low = plate::CLOCK_LOW - 1;
+    let shown: Vec<bool> = (0..60)
+        .map(|s| plate::clock_color(low, s).is_some())
+        .collect();
+    assert!(
+        shown
+            .iter()
+            .all(|_| plate::clock_color(low, 0) == Some(master::SCARLET))
+    );
+    let onsets = shown.windows(2).filter(|w| !w[0] && w[1]).count();
+    assert!(
+        (1..=3).contains(&(onsets + usize::from(shown[0]))),
+        "{onsets}"
+    );
+}
+
+#[test]
+fn a_zone_boss_plate_comes_from_the_boss() {
+    // Leg D: the zone boss. The phase 0 core has one phase and no clock
+    // on it: the plate says ZONE BOSS, with no phase row yet.
+    let game = boss_fight(3, 4);
+    let plate = game.boss_plate().unwrap();
+    assert_eq!(plate.name, "ZONE BOSS");
+    assert!(!plate.warden);
+    let boss = game.field.boss.unwrap();
+    assert_eq!(plate.clock, boss.phase_left());
+    if boss.phases() > 1 {
+        assert!(matches!(plate.row, plate::Row::Phase { .. }));
+    } else {
+        assert_eq!(plate.row, plate::Row::Empty);
+    }
+}
+
+#[test]
+fn a_warden_has_a_smaller_plate_with_its_escape_clock() {
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(2, 1);
+        game.field.boss.as_mut().unwrap().warden = Some(skyfire_core::Warden::Skiff);
+        let plate = game.boss_plate().unwrap();
+        assert!(plate.warden);
+        assert_eq!(plate.name, plate::WARDEN_WORD);
+        assert_eq!(plate.row, plate::Row::Empty);
+        assert_eq!(plate.clock, game.field.boss_steps_left());
+        let log = drawn(&game, &layout);
+        let name = said(&log, plate::WARDEN_WORD).expect("WARDEN");
+        let band = plate_band(&layout);
+        assert!(within(band, name.rect));
+        let clock = plate::clock_text(plate.clock.unwrap());
+        let clock = said(&log, &clock).expect("clock");
+        assert!(within(band, clock.rect));
+        assert!(said(&log, plate::PHASE_WORD).is_none());
+        // Its bar is clearly shorter than a zone boss's.
+        let (l, r) = plate::bar_span(&plate, 240);
+        let (zl, zr) = plate::bar_span(&three_phases(1, "FAN", 900, false), 240);
+        assert!((r - l) + 40 <= zr - zl, "{} {}", r - l, zr - zl);
+        assert!(l + (r - l) + 4 <= clock.rect.x - layout.field_rect().x);
+    }
+}
+
+#[test]
+fn an_escaping_boss_says_escaping_on_its_plate() {
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(4, 4);
+        game.field.boss.as_mut().unwrap().leaving = true;
+        let plate = game.boss_plate().unwrap();
+        assert_eq!(plate.row, plate::Row::Escaping);
+        assert_eq!(plate.clock, None);
+        let log = drawn(&game, &layout);
+        let word = said(&log, plate::ESCAPING_WORD).expect("ESCAPING");
+        assert_eq!(word.color, master::SCARLET);
+        assert_eq!(word.size, draw::Size::Scale(2));
+        assert!(within(plate_band(&layout), word.rect));
+    }
+}
+
+#[test]
+fn the_escaped_banner_says_what_was_lost() {
+    // Decision 4: a zone boss that times out leaves nothing; a warden
+    // leaves its pod, no points.
+    let mut zone_boss = deep(3, 4);
+    zone_boss.steps = 1_000;
+    zone_boss.field.leg = Leg::Salvage;
+    assert_eq!(
+        zone_boss.second_line("ESCAPED", None),
+        Some(plate::ESCAPED_ZONE_BOSS)
+    );
+    let mut warden = deep(3, 2);
+    warden.field.leg = Leg::Salvage;
+    assert_eq!(
+        warden.second_line("ESCAPED", None),
+        Some(plate::ESCAPED_WARDEN)
+    );
+    for layout in [portrait(), landscape()] {
+        put_banner(&mut zone_boss, "ESCAPED", 30);
+        let log = drawn(&zone_boss, &layout);
+        let line = said(&log, plate::ESCAPED_ZONE_BOSS).expect("second line");
+        assert!(within(layout.field_rect(), line.rect));
+        assert_eq!(line.size, draw::Size::Scale(2));
+    }
+}
+
+/// A phase end at the boss.
+fn phase_end(phase: u8, no_hit: bool, timed_out: bool, bonus: u32) -> skyfire_core::PhaseEnd {
+    skyfire_core::PhaseEnd {
+        phase,
+        timed_out,
+        no_hit,
+        bonus,
+        x: 120.0,
+        y: skyfire_core::BOSS_Y,
+    }
+}
+
+#[test]
+fn a_clean_phase_pops_no_hit_and_its_bonus_at_the_boss() {
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(3, 4);
+        let step = game.steps;
+        game.banners
+            .phase_ended(&[phase_end(1, true, false, 2_000)], step);
+        let log = drawn(&game, &layout);
+        let word = said(&log, plate::NO_HIT_WORD).expect("NO-HIT");
+        let bonus = said(&log, "+2000").expect("bonus");
+        assert_eq!(word.color, GOLD);
+        assert_eq!(word.size, draw::Size::Scale(2));
+        assert!(word.outlined && bonus.outlined);
+        // On the field, under the plate, and clear of each other.
+        let field = layout.field_rect();
+        let band = plate_band(&layout);
+        for w in [word, bonus] {
+            assert!(within(field, w.rect), "{:?}", w.rect);
+            assert!(!overlap(band, w.rect), "{:?}", w.rect);
+        }
+        assert!(!overlap(word.rect, bonus.rect));
+        // Gone after its time.
+        game.steps += plate::PHASE_POP_STEPS;
+        let log = drawn(&game, &layout);
+        assert!(said(&log, plate::NO_HIT_WORD).is_none());
+    }
+}
+
+#[test]
+fn a_timed_out_phase_pops_time_up_and_a_plain_one_nothing() {
+    let layout = portrait();
+    let mut game = boss_fight(3, 4);
+    let step = game.steps;
+    game.banners.phase_ended(
+        &[phase_end(1, false, true, 0), phase_end(2, false, false, 0)],
+        step,
+    );
+    assert_eq!(game.banners.phase_pops.len(), 1);
+    let log = drawn(&game, &layout);
+    let word = said(&log, plate::TIME_UP_WORD).expect("TIME UP");
+    assert_eq!(word.color, master::SALMON);
+    assert!(said(&log, plate::NO_HIT_WORD).is_none());
+    // Old callouts go as new ones come; a restart clears them.
+    game.banners.phase_ended(&[], step + plate::PHASE_POP_STEPS);
+    assert!(game.banners.phase_pops.is_empty());
+    game.banners
+        .phase_ended(&[phase_end(1, true, false, 1_000)], step);
+    game.banners.clear();
+    assert!(game.banners.phase_pops.is_empty());
+}
+
+#[test]
+fn a_callout_by_the_wall_stays_whole_on_the_field() {
+    for layout in [portrait(), landscape()] {
+        for x in [0.0, 240.0] {
+            let mut game = boss_fight(3, 4);
+            let step = game.steps;
+            let mut end = phase_end(2, true, false, 3_000);
+            end.x = x;
+            end.y = 0.0;
+            game.banners.phase_ended(&[end], step);
+            let log = drawn(&game, &layout);
+            let field = layout.field_rect();
+            for text in [plate::NO_HIT_WORD, "+3000"] {
+                let w = said(&log, text).expect(text);
+                assert!(within(field, w.rect), "{text} {:?}", w.rect);
+                assert!(!overlap(plate_band(&layout), w.rect), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_warden_warning_is_a_smaller_banner_and_a_boss_warning_is_not() {
+    for layout in [portrait(), landscape()] {
+        let field = layout.field_rect();
+        // Leg B: a warden comes.
+        let mut warden = deep(2, 2);
+        warden.steps = 1_000;
+        warden.field.leg = Leg::Warning(100);
+        put_banner(&mut warden, "WARNING", 40);
+        assert!(warden.warden_coming());
+        let log = drawn(&warden, &layout);
+        assert!(said(&log, plate::WARDEN_WORD).is_some());
+        assert!(said(&log, "WARNING").is_none());
+        let band = *log.bands.last().expect("band");
+        assert!(band.w <= plate::WARDEN_BAND_W, "{band:?}");
+        assert!(within(field, band));
+        // Leg D: the zone boss, the full plate.
+        let mut boss = deep(2, 4);
+        boss.steps = 1_000;
+        boss.field.leg = Leg::Warning(100);
+        put_banner(&mut boss, "WARNING", 40);
+        assert!(!boss.warden_coming());
+        let log = drawn(&boss, &layout);
+        assert!(said(&log, "WARNING").is_some());
+        let band = *log.bands.last().expect("band");
+        assert_eq!(band.w, field.w);
+    }
+}
+
+#[test]
+fn the_tally_shows_no_hit_phases_and_no_time_bonus() {
+    for (sector, of) in [(4, 3), (6, 1)] {
+        let mut game = deep(2, 4);
+        game.steps = 1_000;
+        let tally = skyfire_core::Tally {
+            sector,
+            boss: 5_000,
+            no_miss: 1_000,
+            phases_clean: 1,
+            phase_bonus: 2_000,
+            ..Default::default()
+        };
+        game.tally = Some((tally, game.steps.saturating_sub(TALLY_STEPS), None));
+        game.field.leg = Leg::Salvage;
+        let rows = game.tally_rows();
+        let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        let want = format!("{} 1/{of}", plate::NO_HIT_WORD);
+        let row = rows.iter().find(|r| r.0 == want).expect("NO-HIT row");
+        assert_eq!(row.1, "2000");
+        assert!(!names.iter().any(|n| n.contains("TIME")), "{names:?}");
+        for layout in [portrait(), landscape()] {
+            let rect = Game::tally_rect(layout.field_rect(), rows.len());
+            let log = drawn(&game, &layout);
+            let shown = said(&log, &want).expect("drawn");
+            assert!(within(rect, shown.rect));
+            assert_eq!(shown.size, draw::Size::Scale(2));
+        }
+    }
+}
+
 // Phase 2's fixes from the phase 1 merge.
 
 #[test]
@@ -641,4 +985,91 @@ fn the_upright_hangar_fills_its_canvas() {
     assert!(panel.back.y + panel.back.h >= h - 16);
     assert!(panel.content.y + panel.content.h <= panel.pips_y);
     assert!(panel.pips_y < panel.back.y);
+}
+
+/// Round sixteen phase 2's screens in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder.
+#[test]
+fn round16_phase2_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r16p2") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let zone = boss_fight(3, 4);
+        plate::shown::with(three_phases(2, "STREAM", 724, false), || {
+            shot(&zone, "boss-phase2")
+        });
+        plate::shown::with(three_phases(3, "RING", 900, true), || {
+            shot(&zone, "boss-break3")
+        });
+        let mut low = boss_fight(3, 4);
+        low.steps = 0;
+        plate::shown::with(three_phases(1, "FAN", 200, false), || {
+            shot(&low, "boss-clock-low")
+        });
+        let mut pop = boss_fight(3, 4);
+        let step = pop.steps;
+        pop.banners
+            .phase_ended(&[phase_end(1, true, false, 2_000)], step.saturating_sub(20));
+        plate::shown::with(three_phases(2, "STREAM", 900, true), || {
+            shot(&pop, "boss-no-hit")
+        });
+        let mut up = boss_fight(3, 4);
+        up.banners
+            .phase_ended(&[phase_end(2, false, true, 0)], step.saturating_sub(10));
+        plate::shown::with(three_phases(3, "RING", 900, true), || {
+            shot(&up, "boss-time-up")
+        });
+        let mut leaving = boss_fight(3, 4);
+        leaving.field.boss.as_mut().unwrap().leaving = true;
+        shot(&leaving, "boss-escaping");
+        let mut escaped = deep(3, 4);
+        escaped.steps = 1_000;
+        escaped.field.leg = Leg::Salvage;
+        put_banner(&mut escaped, "ESCAPED", 30);
+        shot(&escaped, "escaped-zone-boss");
+        let mut warden = boss_fight(2, 2);
+        warden.field.boss.as_mut().unwrap().warden = Some(skyfire_core::Warden::Picket);
+        shot(&warden, "warden");
+        let mut warning = deep(2, 2);
+        warning.steps = 1_000;
+        warning.field.leg = Leg::Warning(100);
+        put_banner(&mut warning, "WARNING", 40);
+        shot(&warning, "warden-warning");
+        let mut tally = deep(3, 4);
+        tally.steps = 1_000;
+        tally.field.leg = Leg::Salvage;
+        let sheet = skyfire_core::Tally {
+            sector: 12,
+            boss: 5_000,
+            no_miss: 1_000,
+            no_bomb: 1_000,
+            phases_clean: 2,
+            phase_bonus: 5_000,
+            chain: 40,
+            chain_mul: 3,
+            chain_bonus: 4_000,
+            ..Default::default()
+        };
+        tally.tally = Some((sheet, tally.steps.saturating_sub(TALLY_STEPS), None));
+        shot(&tally, "tally");
+        shot(&armed_gate(3), "gate3-dive");
+        let held = [
+            (Fracture::Crowded, 2),
+            (Fracture::SecondWind, 1),
+            (Fracture::ThinHull, 1),
+        ];
+        let mut dive = armed_gate(4);
+        dive.field.fractures = holding(&held);
+        shot(&dive, "gate4-dive");
+        shot(&at_gate(4), "gate4-boons");
+        let mut play = deep(7, 2);
+        play.field.fractures = holding(&held);
+        shot(&play, "play-z7-fractures");
+    }
 }

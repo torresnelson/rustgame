@@ -40,6 +40,7 @@ pub(crate) mod cast;
 pub(crate) mod deck;
 pub(crate) mod fx;
 pub(crate) mod map;
+pub(crate) mod plate;
 pub(crate) mod scene;
 pub(crate) mod wall;
 
@@ -1579,6 +1580,7 @@ impl Game {
         // always reads.
         self.draw_sparks(canvas, layout);
         self.draw_points(canvas, layout);
+        plate::draw_pops(canvas, layout, &self.banners.phase_pops, self.steps);
         self.draw_callout(canvas, layout);
         // Enemy bullets last of all (rule B1).
         for bullet in &field.bullets {
@@ -1982,18 +1984,24 @@ impl Game {
 
     /// A bar along the top of the field: `name`, then `part` of `whole`
     /// in lit cells of `colors` (main, top edge).
-    fn draw_bar(
+    fn draw_bar(canvas: &mut Canvas, area: Rect, name: &str, part: (u32, u32), colors: (Rgb, Rgb)) {
+        // The bar starts at x 56, or after a longer name (CARRIER II).
+        let (name_w, _) = pixelfont::text_size(name, 1);
+        let left = (6 + name_w + 3).max(56);
+        Self::draw_bar_span(canvas, area, name, part, colors, (left, area.w - 8));
+    }
+
+    /// [`Game::draw_bar`] with the bar from field x `left` to `right`.
+    pub(crate) fn draw_bar_span(
         canvas: &mut Canvas,
         area: Rect,
         name: &str,
         (part, whole): (u32, u32),
         colors: (Rgb, Rgb),
+        (left, right): (i32, i32),
     ) {
         label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
-        // The bar starts at x 56, or after a longer name (CARRIER II).
-        let (name_w, _) = pixelfont::text_size(name, 1);
-        let left = (6 + name_w + 3).max(56);
-        let bar = Rect::new(area.x + left, area.y + 3, area.w - 8 - left, 9);
+        let bar = Rect::new(area.x + left, area.y + 3, right - left, 9);
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
         let cells = (bar.w - 3) / 4;
@@ -2013,14 +2021,8 @@ impl Game {
         // Paused, the pause box (and the code on its top edge) has the
         // field's top: no boss or dock bar behind it.
         let bars = self.phase != Phase::Paused;
-        if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
-            let name = if self.field.is_final() {
-                "ZONE BOSS"
-            } else {
-                boss.label()
-            };
-            let health = (boss.hp, boss.max_hp);
-            Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
+        if let Some(plate) = self.boss_plate().filter(|_| bars) {
+            plate::draw_plate(canvas, area, &plate, self.steps);
         }
         if let Leg::Dock(left) = self.field.leg
             && bars
@@ -2264,11 +2266,18 @@ impl Game {
         };
         let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
-        for (name, value) in [
-            ("BOSS TIME", tally.boss_time),
-            ("NO MISS", tally.no_miss),
-            ("NO BOMB", tally.no_bomb),
-        ] {
+        // NO-HIT phases (round sixteen) replace the time bonus: a zone
+        // boss has three, a warden one.
+        if tally.phases_clean > 0 {
+            let of = if tally.sector.is_multiple_of(ZONE_LEGS) {
+                3
+            } else {
+                1
+            };
+            let name = format!("{} {}/{of}", plate::NO_HIT_WORD, tally.phases_clean);
+            lines.push((name, part(tally.phase_bonus).to_string(), GOLD));
+        }
+        for (name, value) in [("NO MISS", tally.no_miss), ("NO BOMB", tally.no_bomb)] {
             if value > 0 {
                 lines.push((name.to_string(), part(value).to_string(), GOLD));
             }
@@ -2704,7 +2713,15 @@ impl Game {
         let item = banner_item(text);
         let second = self.second_line(text, more);
         let height = if second.is_some() { 44 } else { 26 };
-        let (band, open) = banner::opening(area, y, height, age, banners::GROW);
+        // A warden's warning: WARDEN on a plate narrower than a boss's.
+        let shown = self.banner_text(text);
+        let area_band = if shown != text && second.is_none() {
+            let w = plate::WARDEN_BAND_W;
+            Rect::new(area.x + (area.w - w) / 2, area.y, w, area.h)
+        } else {
+            area
+        };
+        let (band, open) = banner::opening(area_band, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
         let plate = if warning {
@@ -2721,7 +2738,7 @@ impl Game {
         // WARNING blinks; a twist under it stays steady to be read.
         if !(warning && (self.steps / 10) % 2 == 1) {
             let color = if warning { master::WHITE } else { master::GOLD };
-            title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+            title(canvas, shown, (middle, band.y + TITLE_LINE), color, 2);
         }
         if let Some(second) = second {
             centered(canvas, second, (middle, band.y + SECOND_LINE), WHITE, 2);
@@ -2734,6 +2751,14 @@ impl Game {
     pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
         if text == "WARNING" {
             return self.warning_twist;
+        }
+        if text == "ESCAPED" {
+            // Decision 4: a zone boss that gets away leaves nothing.
+            return Some(if self.field.is_final() {
+                plate::ESCAPED_ZONE_BOSS
+            } else {
+                plate::ESCAPED_WARDEN
+            });
         }
         if text == self.sector_name() {
             // A lap's first title tells the twist that meets its waves.
@@ -2770,7 +2795,7 @@ impl Game {
         };
         let second = self.second_line(text, more);
         [
-            line(text, TITLE_LINE),
+            line(self.banner_text(text), TITLE_LINE),
             second.map_or(Rect::new(0, 0, 0, 0), |s| line(s, SECOND_LINE)),
         ]
     }

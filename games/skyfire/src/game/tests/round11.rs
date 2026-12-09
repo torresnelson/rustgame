@@ -388,7 +388,9 @@ fn the_warning_twist_is_drawn_steady_under_the_blinking_word() {
     let mut twist = 0;
     for _ in 0..20 {
         let log = logged(&game, &layout);
-        words += usize::from(log.said.iter().any(|s| s.text == "WARNING"));
+        // (A warden's warning says WARDEN, round sixteen.)
+        let word = game.banner_text("WARNING");
+        words += usize::from(log.said.iter().any(|s| s.text == word));
         twist += usize::from(log.said.iter().any(|s| s.text == "BOSSES MK II"));
         game.field.ship.invulnerable = u32::MAX;
         game.step(NOTHING);
