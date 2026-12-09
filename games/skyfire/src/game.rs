@@ -165,7 +165,9 @@ pub const CADET_TIP_RUNS: u32 = 2;
 /// `ROOKIE_GRADUATE`, as the shields inside a run now end at sector 2.)
 pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::ROOKIE_GRADUATE;
 /// The title's tagline while a new pilot has NORMAL picked: the rookie
-/// shields are on.
+/// shields are on. Round sixteen says `SHIELDED START n` there instead
+/// (`draw::assist`); kept for the tests that check it is gone.
+#[cfg(test)]
 pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
 /// The hangar's line, over any goal, until the first run without rookie
 /// shields starts (`Game::first_bare_launch`), and the tip of the game
