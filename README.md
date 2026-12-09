@@ -279,7 +279,8 @@ https://torresnelson.github.io/rustgame/
   the rookie shield; from then on a NORMAL run is judged against your
   bare best (your best run without rookie shields) until that catches
   up with your NORMAL best. A broken shield shatters with a jolt, and SHIELD GONE shows
-  at the field's foot, under the play, while the ship blinks. Banners
+  at the field's foot, under the play, while a glass rim pulses round
+  the ship (it never blinks out). Banners
   (a sector, a warning, an item, a medal, a hint) lie on a framed plate
   under the play, so bullets, enemies and your ship cross them. The
   most urgent comes first: WARNING and SHIP DOWN cut in at once (a
@@ -338,7 +339,9 @@ https://torresnelson.github.io/rustgame/
   calm title and jingles; the loops render a slice a frame after
   start-up; muted with the sound, with its own level (3, 2, 1, OFF);
   plans: `plans/claude/music-engine.md`,
-  `plans/claude/skyfire-music-v3.md`); all art drawn in code in an NES-like palette (plans:
+  `plans/claude/skyfire-music-v3.md`); all art drawn in code, in 15-bit
+  ramps at twice the field's density, hand shaded, over a smooth sky
+  (plans: `plans/claude/ui/skyfire-hibit-look.md`,
   `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
   `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
   `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`,

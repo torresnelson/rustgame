@@ -193,6 +193,7 @@ fn the_shield_is_a_translucent_bubble() {
             flame: 0,
             quick: false,
             shield,
+            guarded: false,
             steps: 0,
         };
         fx::draw_ship(&mut canvas, (40, 40), look, area);
@@ -481,8 +482,8 @@ fn backdrop_stays_under_its_ceiling() {
                     blend: None,
                 };
                 backdrop::draw_sky(&mut canvas, area, skies);
-                backdrop::draw(&mut canvas, area, (travel, 0.0, 0), planet, skies, false);
                 let planet = palette::planet(theme);
+                backdrop::draw(&mut canvas, area, (travel, 0.0, 0), planet, skies, false);
                 for (w, h) in bright_groups(&canvas, fine, |c| lum(c) > ceiling) {
                     assert!(
                         w <= k && h <= k,
@@ -512,8 +513,8 @@ fn deck_lights_are_square_points() {
     let ceiling = lum(inks::BACKDROP_CEILING);
     let k = RENDER_SCALE;
     let whole = Rect::new(0, 0, 8, 8);
-    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
     let fine = Rect::new(0, 0, 8 * k, 8 * k);
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
         let colors = palette::tiles(theme);
         let light = colors.glow[0];
         assert!(!bullet_only(light));

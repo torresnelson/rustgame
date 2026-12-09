@@ -1172,21 +1172,41 @@ fn ship_shown(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
 }
 
 #[test]
-fn the_ship_draws_at_its_place_and_blinks_after_a_hit() {
+fn the_ship_draws_at_its_place_and_is_guarded_after_a_hit() {
+    // After a respawn the ship never blinks out: it shows every step,
+    // a GLASS guard rim round its keyline pulsing under 3 a second,
+    // and the rim goes when the guard does.
+    use draw::fx::{GUARD_HOLD, GUARD_STEPS, guard_color};
     let layout = portrait();
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     let mut game = playing();
+    game.banners.live = None;
     game.draw(&mut canvas, &layout);
     let at = draw::fx::fine_at(&canvas, &layout, game.field.ship.pos());
     assert!(ship_shown(&canvas, at));
+    // Two fine px over the nose's keyline (art row 0, column 15).
+    let rim = (at.0 - 16 + 15, at.1 - 16 - 2);
+    let bare = canvas.get_fine(rim.0, rim.1).unwrap();
+    assert!(!GUARD_STEPS.contains(&bare), "{bare:?}");
     game.field.ship.invulnerable = 100;
     let mut seen = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..GUARD_HOLD as usize * GUARD_STEPS.len() {
         game.step(NOTHING);
         game.draw(&mut canvas, &layout);
-        seen.push(ship_shown(&canvas, at));
+        assert!(ship_shown(&canvas, at), "step {}", game.steps);
+        let color = canvas.get_fine(rim.0, rim.1).unwrap();
+        assert_eq!(color, guard_color(game.steps));
+        if seen.last() != Some(&color) {
+            seen.push(color);
+        }
     }
-    assert!(seen.contains(&true) && seen.contains(&false), "{seen:?}");
+    // A whole pulse in the loop, slower than 3 a second.
+    assert!(seen.len() >= GUARD_STEPS.len(), "{seen:?}");
+    let cycles = 60.0 / (GUARD_HOLD as f32 * GUARD_STEPS.len() as f32);
+    assert!(cycles <= 3.0, "{cycles}");
+    game.field.ship.invulnerable = 0;
+    game.draw(&mut canvas, &layout);
+    assert!(!GUARD_STEPS.contains(&canvas.get_fine(rim.0, rim.1).unwrap()));
 }
 
 #[test]
@@ -3208,6 +3228,7 @@ mod round14_ui;
 mod round15_ui;
 mod round7;
 mod round8;
+mod scene;
 mod screens;
 mod text;
 mod ui;
@@ -3228,7 +3249,6 @@ fn base_before_zones(lap: u32, sector: u32) -> u32 {
 fn old_base(field: &mut skyfire_core::Field, lap: u32, sector: u32) {
     let now = skyfire_core::difficulty(field.stage);
     field.heat += base_before_zones(lap, sector).saturating_sub(now);
-mod scene;
 }
 
 fn in_waves(stage: u32, heat: u32) -> Game {

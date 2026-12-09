@@ -2060,8 +2060,7 @@ impl Game {
 
     fn draw_ship(&self, canvas: &mut Canvas, layout: &Layout) {
         let ship = &self.field.ship;
-        let blinking = ship.invulnerable > 0 && (self.steps / 4).is_multiple_of(2);
-        if !ship.in_play() || blinking || self.phase == Phase::Over {
+        if !ship.in_play() || self.phase == Phase::Over {
             return;
         }
         let area = layout.field_rect();
@@ -2073,6 +2072,9 @@ impl Game {
             // QUICK.
             quick: ship.y <= QUICK_LINE,
             shield: ship.shield,
+            // After a respawn the guard rim pulses (1.5 a second); the
+            // ship never blinks out.
+            guarded: ship.invulnerable > 0,
             steps: self.steps,
         };
         fx::draw_ship(canvas, at, look, area);
@@ -2284,7 +2286,7 @@ impl Game {
         }
     }
 
-    /// While the ship blinks after its shield broke (and no new one has
+    /// While the ship is guarded after its shield broke (and no new one has
     /// come), in every mode: `SHIELD GONE`, outlined gold letters with
     /// no plate, drawn under the play.
     fn draw_shield_gone(&self, canvas: &mut Canvas, area: Rect) {
