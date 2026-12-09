@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, FREIGHTER, ITEM_POD, MINE, PELLET, POD, SHIP, TURRET};
+use crate::sprites::{BOSS, FREIGHTER, ITEM_POD, MINE, PELLET, POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -652,9 +652,6 @@ fn sprites_match_their_hit_boxes() {
         (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    for frame in &TURRET {
-        assert_eq!(size(frame), Kind::Turret.size());
-    }
     for frame in &FREIGHTER {
         assert_eq!(size(frame), Kind::Freighter.size());
     }
@@ -776,7 +773,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::SHIP,
         palette::FLAME,
         palette::FLAME_QUICK,
-        palette::TURRET,
         palette::MARKED,
         palette::flash(palette::SHIP),
         palette::ITEM_SPREAD,

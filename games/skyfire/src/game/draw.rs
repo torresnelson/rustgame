@@ -24,7 +24,7 @@ use crate::sprites::{
     TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK,
     TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR,
     TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT,
-    TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -745,7 +745,7 @@ pub fn enemy_art(kind: Kind) -> Option<(Vec<&'static [&'static str]>, Palette)> 
         Kind::Dart => return None,
         Kind::Sweeper => return None,
         Kind::Gunship => return None,
-        Kind::Turret => (TURRET.iter().map(|f| &f[..]).collect(), palette::TURRET),
+        Kind::Turret => return None,
         Kind::Freighter => (
             FREIGHTER.iter().map(|f| &f[..]).collect(),
             palette::FREIGHTER,
@@ -771,6 +771,7 @@ pub fn enemy_cast(kind: Kind) -> Option<(Frames, Inks)> {
         Kind::Sweeper => Some((frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER)),
         Kind::Hunter => Some((frames(&hibit_cast::HUNTER), cast_ramps::HUNTER)),
         Kind::Gunship => Some((frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP)),
+        Kind::Turret => Some((frames(&hibit_cast::TURRET), cast_ramps::TURRET)),
         _ => None,
     }
 }
@@ -1666,9 +1667,9 @@ impl Game {
             if plated {
                 plate_rim(canvas, &art, fine, area);
             }
-            // The barrel's ramp steps: dark root, light middle, lit tip.
+            // The barrel's ramp steps: dark root, lit middle, light tip.
             let ramp = inks[0];
-            let barrel = [ramp[1], ramp[6], ramp[6], ramp[4]];
+            let barrel = [ramp[2], ramp[4], ramp[5], ramp[7]];
             return self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
         }
         let Some((frames, colors)) = enemy_art(enemy.kind) else {
@@ -1738,10 +1739,24 @@ impl Game {
             let ship = self.field.aim_point();
             let (dx, dy) = (ship.0 - enemy.x, ship.1 - enemy.y);
             let length = dx.hypot(dy).max(1.0);
-            for (reach, color) in [4.0, 6.0, 8.0, 10.0].into_iter().zip(barrel) {
-                let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
-                let (x, y) = layout.to_canvas(point);
-                fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
+            // Rasterised at its angle on the fine grid: a keyed run of
+            // fine dots every half pixel, dark root to lit tip.
+            let k = canvas.scale();
+            let (ox, oy) = layout.to_canvas((0.0, 0.0));
+            let dots: Vec<((i32, i32), Rgb)> = (8..=20)
+                .map(|half| {
+                    let reach = half as f32 / 2.0;
+                    let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
+                    let fine = canvas.to_fine((ox as f32 + point.0, oy as f32 + point.1));
+                    (fine, barrel[((half - 8) / 4).min(3) as usize])
+                })
+                .collect();
+            for (size, keyed) in [(k + 2, true), (k, false)] {
+                for &((x, y), color) in &dots {
+                    let dot = Rect::new(x - size / 2, y - size / 2, size, size);
+                    let color = if keyed { palette::KEYLINE } else { color };
+                    sandbox_ui::pixel::fine::fill(canvas, dot, area, color);
+                }
             }
         }
     }

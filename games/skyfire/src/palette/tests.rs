@@ -10,8 +10,7 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 11] = [
-    ("turret", TURRET),
+const THREATS: [(&str, Palette); 10] = [
     ("layer", LAYER),
     ("mine", MINE),
     ("marked", MARKED),

@@ -89,47 +89,6 @@ pub const FLAME: [[&str; 4]; 2] = [
     ],
 ];
 
-/// A turret: a gun emplacement built into the hull, its core pulsing.
-#[rustfmt::skip]
-pub const TURRET: [[&str; 16]; 2] = [
-    [
-        "......aaaa......",
-        "....aaaaaaaa....",
-        "..aaacccccbaaa..",
-        "..aacccbbcbbaa..",
-        ".aaccbbbbbbbbaa.",
-        ".accbbaaaabbbba.",
-        "aaccbaccccabbbaa",
-        "aacbbaccccabbaaa",
-        "aacbbaccccabbaaa",
-        "aaccbaccccabaaaa",
-        ".abbbbaaaabbaaa.",
-        ".aabbbbbbbbaaaa.",
-        "..aabbbbbaaaaa..",
-        "..aaabbaaaaaaa..",
-        "....aaaaaaaa....",
-        "......aaaa......",
-    ],
-    [
-        "......aaaa......",
-        "....aaaaaaaa....",
-        "..aaacccccbaaa..",
-        "..aacccbbcbbaa..",
-        ".aaccbbbbbbbbaa.",
-        ".accbbaaaabbbba.",
-        "aaccbaccccabbbaa",
-        "aacbbacbbcabbaaa",
-        "aacbbacbbcabbaaa",
-        "aaccbaccccabaaaa",
-        ".abbbbaaaabbaaa.",
-        ".aabbbbbbbbaaaa.",
-        "..aabbbbbaaaaa..",
-        "..aaabbaaaaaaa..",
-        "....aaaaaaaa....",
-        "......aaaa......",
-    ],
-];
-
 /// A gun pod: a diamond (the item pods are round) in its family's
 /// colours, its outline pulsing; its letter is drawn on top
 /// ([`POD_LETTERS`]).
