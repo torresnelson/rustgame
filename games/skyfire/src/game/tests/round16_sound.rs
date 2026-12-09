@@ -1,6 +1,7 @@
 //! Round sixteen's sounds (`plans/claude/skyfire-round16.md`, 2.4):
 //! every sound the game plays exists and is audible, and (from phase 1)
-//! the key moments carry on a phone speaker.
+//! the key moments carry on a phone speaker; from phase 2 the long
+//! boss's sounds too, and the armour tick stays a quiet patter.
 
 use super::*;
 use crate::sounds::{GATE_SOUNDS, field_sound, gate_sound};
@@ -45,6 +46,11 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Ray,
         Sound::Hound,
         Sound::Clink,
+        Sound::PhaseBreak,
+        Sound::NoHit,
+        Sound::Armour,
+        Sound::WardenWarning,
+        Sound::Tell,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
     // Each key moment has its own sound, none borrowed (round sixteen:
@@ -55,6 +61,11 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         (Sound::Dive, "dive"),
         (Sound::Fracture, "fracture"),
         (Sound::BossWarning, "warning"),
+        (Sound::PhaseBreak, "phase"),
+        (Sound::NoHit, "nohit"),
+        (Sound::Armour, "armour"),
+        (Sound::WardenWarning, "warden"),
+        (Sound::Tell, "tell"),
     ] {
         assert_eq!(sound_name(sound), Some(name), "{sound:?}");
     }
@@ -88,12 +99,16 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
 }
 
-/// Round sixteen's key moments (G17), every gate's rung included.
+/// Round sixteen's key moments (G17), every gate's rung included, and
+/// the long boss's (phase 2; the armour tick apart, see
+/// `the_armour_tick_patters_and_never_drones`).
 fn key_moments() -> Vec<&'static str> {
-    ["bank", "dive", "fracture", "warning"]
-        .into_iter()
-        .chain(GATE_SOUNDS)
-        .collect()
+    [
+        "bank", "dive", "fracture", "warning", "phase", "nohit", "warden", "tell",
+    ]
+    .into_iter()
+    .chain(GATE_SOUNDS)
+    .collect()
 }
 
 /// A sound's samples by name.
@@ -152,6 +167,10 @@ fn the_key_moments_sit_over_the_music_and_never_clip() {
         ("dive", 0.35),
         ("fracture", 0.3),
         ("warning", 0.8),
+        ("phase", 0.2),
+        ("nohit", 0.3),
+        ("warden", 0.4),
+        ("tell", 0.15),
     ];
     let music = stage3();
     let band = phone(&music);
@@ -266,4 +285,76 @@ fn the_key_moments_sound_apart() {
         "fracture falls {fall:.3}"
     );
     assert!(tail(&get("warning")) > 0.5, "the siren holds to its end");
+}
+
+#[test]
+fn the_armour_tick_patters_and_never_drones() {
+    // A capped hit can come on every volley (ten a second), so the tick
+    // is over in under a third of the gap between volleys, quiet on
+    // purpose (its RMS under G17's -16 dBFS, its peak under every key
+    // moment's), still shaped for a phone (G17's bands), and it does not
+    // duck the music, which it would hold down the whole fight.
+    let x = get("armour");
+    let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
+    let seconds = x.len() as f32 / SAMPLE_RATE as f32;
+    assert!(seconds <= gap / 3.0, "armour lasts {seconds:.3} s");
+    assert!(x[x.len() - 1].abs() < 1e-3, "armour ends at rest");
+    assert!(peak(&x) <= 0.13, "armour peak {:.3}", peak(&x));
+    for name in key_moments() {
+        assert!(peak(&get(name)) > peak(&x), "armour over {name}");
+    }
+    let above = share_above(&x, 500.0);
+    let deep = 1.0 - share_above(&x, 120.0);
+    assert!(above >= 0.6, "armour {:.0} % above 500 Hz", 100.0 * above);
+    assert!(deep <= 0.05, "armour {:.1} % below 120 Hz", 100.0 * deep);
+    // Under the plate's clink and the hit's knock on a phone, so the
+    // cap reads as the duller news, but over stage@3 there.
+    let own = phone(&x);
+    for louder in ["clink", "hit"] {
+        let other = phone(&get(louder));
+        assert!(other > own, "armour {own:.1} dB over {louder} {other:.1}");
+    }
+    assert!(own > phone(&stage3()), "armour {own:.1} dB under stage@3");
+    assert!(!crate::music::ducks("armour"), "armour ducks the music");
+    // Held fire: ten ticks a second leave silence between them.
+    let every = (gap * SAMPLE_RATE as f32) as usize;
+    let mut held = vec![0.0f32; 10 * every];
+    for start in (0..held.len()).step_by(every) {
+        for (out, s) in held[start..].iter_mut().zip(&x) {
+            *out += s;
+        }
+    }
+    let quiet = held.iter().filter(|s| s.abs() < 1e-3).count();
+    assert!(
+        quiet as f32 >= 0.6 * held.len() as f32,
+        "held fire is quiet only {quiet} of {} samples",
+        held.len()
+    );
+}
+
+#[test]
+fn the_long_boss_s_sounds_go_their_way() {
+    // Heard with eyes closed: the phase break and NO-HIT rise (good
+    // news, the boss's fire stops), the tell rises too, and the
+    // warden's siren is the boss siren's first half, so it reads as a
+    // smaller one.
+    for name in ["phase", "nohit", "tell"] {
+        let x = get(name);
+        assert!(glide(&x) > 1.1, "{name} rises {:.2}", glide(&x));
+    }
+    let (warden, warning) = (get("warden"), get("warning"));
+    let half = warning.len() / 2;
+    assert!(warden.len().abs_diff(half) < SAMPLE_RATE as usize / 100);
+    let first = crossings_per_second(&warden[..half * 3 / 4]);
+    let theirs = crossings_per_second(&warning[..half * 3 / 4]);
+    assert!((first / theirs - 1.0).abs() < 0.02, "{first} {theirs}");
+    // The tell cuts through the guns: at least 6 dB over the shot on a
+    // phone.
+    let (tell, shot) = (phone(&get("tell")), phone(&get("shot")));
+    assert!(tell - shot >= 6.0, "tell {tell:.1} dB, shot {shot:.1}");
+    // NO-HIT is the brightest of them: the clean phase's reward.
+    let bright = |name: &str| crossings_per_second(&get(name));
+    for other in ["phase", "tell", "warden"] {
+        assert!(bright("nohit") > bright(other), "nohit under {other}");
+    }
 }

@@ -740,15 +740,47 @@ fn effect(name: &str) -> Vec<f32> {
 /// The effects that must stand out of every loop, with the least lead
 /// of their phone band (`phone`) over the loop's, in dB: the shot by 3
 /// (it fires ten times a second and must stay a tick), the gameplay cues
-/// by 6 (round four's T15 and T16).
-const OVER_THE_MUSIC: [(&str, f32); 6] = [
+/// by 6 (round four's T15 and T16), and the long boss's (round sixteen,
+/// phase 2) by 6 too, the tell above all, which must cut through a
+/// boss fight.
+const OVER_THE_MUSIC: [(&str, f32); 10] = [
     ("shot", 3.0),
     ("hit", 6.0),
     ("explosion", 6.0),
     ("playerhit", 6.0),
     ("warning", 6.0),
     ("countdown", 6.0),
+    ("phase", 6.0),
+    ("nohit", 6.0),
+    ("warden", 6.0),
+    ("tell", 6.0),
 ];
+
+#[test]
+fn the_long_boss_s_sounds_never_clip_over_the_boss() {
+    // Round sixteen's phase 2 sounds play in boss fights: each over every
+    // boss loop at full volume (MUSIC 3, no ducking), started on every
+    // beat, stays under full scale; so does a burst of three armour
+    // ticks in one frame (a spread volley all capped) on the hit's
+    // knock.
+    let mut armour = effect("hit");
+    for (a, tick) in armour.iter_mut().zip(effect("armour")) {
+        *a += 3.0 * tick;
+    }
+    let sounds = ["phase", "nohit", "warden", "tell", "armour"].map(effect);
+    for v in family("boss") {
+        let beat = v.bar() / 4;
+        for x in sounds.iter().chain([&armour]) {
+            for start in (0..v.samples.len() - x.len()).step_by(beat) {
+                let top = v.samples[start..]
+                    .iter()
+                    .zip(x)
+                    .fold(0.0f32, |top, (m, s)| top.max((m + s).abs()));
+                assert!(top < 1.0, "{}: peaks {top:.2} at {start}", v.name());
+            }
+        }
+    }
+}
 
 #[test]
 fn the_effects_sit_over_every_loop() {

@@ -402,6 +402,84 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (830.6, 830.6), 0.15, (0.28, 0.0)),
             ]),
         ),
+        // Round sixteen's long boss (phase 2), made the same way.
+        //
+        // PHASE: a boss line is crossed and its fire stops. A hollow
+        // slide up an octave (E5 to E6), then E6 held a breath with a
+        // soft pulse a fifth over it, 0.2 s: a door kicked in, rising
+        // where the escape's siren falls.
+        (
+            "phase",
+            chord(&[
+                &[
+                    note(SQUARE, (659.3, 1318.5), 0.06, (0.3, 0.3)),
+                    note(SQUARE, (1318.5, 1318.5), 0.14, (0.3, 0.0)),
+                ],
+                &[
+                    Note::rest(0.06),
+                    note(PULSE, (1975.5, 1975.5), 0.12, (0.08, 0.0)),
+                ],
+            ]),
+        ),
+        // NO-HIT: a phase cleared clean. A bright E major arpeggio of
+        // four quick hollow notes up two octaves' top (E6 G#6 B6 E7),
+        // the last ringing, 0.3 s: higher and rounder than the item
+        // pickup's pulse run, and in the game's E.
+        (
+            "nohit",
+            centred(&[
+                note(SQUARE, (1318.5, 1318.5), 0.055, (0.27, 0.27)),
+                note(SQUARE, (1661.2, 1661.2), 0.055, (0.27, 0.27)),
+                note(SQUARE, (1975.5, 1975.5), 0.055, (0.27, 0.27)),
+                note(SQUARE, (2637.0, 2637.0), 0.135, (0.27, 0.0)),
+            ]),
+        ),
+        // ARMOUR: the damage cap took part of a hit. It can come on
+        // every volley (ten a second), so it is the game's quietest
+        // effect on purpose (peak 0.12, about -23 dBFS RMS, under
+        // G17's -16): a hollow tick of 0.03 s, sliding down a tone
+        // from D#5 and gone well before the next volley, so held fire
+        // patters and never drones. Lower and duller than the plate's
+        // clink (3 200 Hz) and with no noise, unlike the hit's knock.
+        (
+            "armour",
+            centred(&[note(SQUARE, (622.3, 554.4), 0.03, (0.14, 0.0))]),
+        ),
+        // WARDEN: a small boss is coming. Half the boss siren: the same
+        // two tones (B5 and F#5), twice, 0.4 s, so a pilot who knows
+        // the siren hears "a smaller one".
+        (
+            "warden",
+            centred(
+                &[987.8, 740.0]
+                    .repeat(2)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &hz)| {
+                        let end = if i == 3 { 0.0 } else { 0.27 };
+                        note(SQUARE, (hz, hz), 0.1, (0.27, end))
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        // TELL: a bay or the core opens. Two hollow chirps up a
+        // tritone (B flat 5 to E6, the boss loop's key against the
+        // game's), each sliding up a semitone as it sounds, with a
+        // quiet pulse an octave over the second, 0.15 s: sharp, square
+        // and above the gun ticks' fall, so it cuts through the fire.
+        (
+            "tell",
+            chord(&[
+                &[
+                    note(SQUARE, (932.3, 987.8), 0.06, (0.3, 0.3)),
+                    note(SQUARE, (1318.5, 1396.9), 0.09, (0.3, 0.0)),
+                ],
+                &[
+                    Note::rest(0.06),
+                    note(PULSE, (2637.0, 2793.8), 0.09, (0.07, 0.0)),
+                ],
+            ]),
+        ),
     ]
     .into_iter()
     .chain(
@@ -443,13 +521,13 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::Bank => "bank",
         Sound::Dive => "dive",
         Sound::Fracture => "fracture",
-        // Round sixteen's phase two sounds (none is made before then).
-        Sound::PhaseBreak
-        | Sound::NoHit
-        | Sound::Armour
-        | Sound::WardenWarning
-        | Sound::Tell
-        | Sound::Synergy => return None,
+        Sound::PhaseBreak => "phase",
+        Sound::NoHit => "nohit",
+        Sound::Armour => "armour",
+        Sound::WardenWarning => "warden",
+        Sound::Tell => "tell",
+        // Round sixteen's phase five sound (none is made before then).
+        Sound::Synergy => return None,
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",
