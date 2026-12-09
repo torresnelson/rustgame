@@ -771,7 +771,6 @@ fn every_sprite_has_three_colours_and_clear() {
     let palettes = [
         palette::SHIP,
         palette::FLAME,
-        palette::FLAME_QUICK,
         palette::DART,
         palette::SWEEPER,
         palette::GUNSHIP,
@@ -1185,12 +1184,16 @@ fn every_route_node_has_its_own_icon_colours_and_a_line_that_fits() {
     }
 }
 
-/// Whether the level ship's sprite is drawn with its top-left at `at`.
+/// Whether the level ship's hull (above its flames) is drawn centred on
+/// fine pixel `at`.
 fn ship_shown(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
-    SHIP.iter().enumerate().all(|(r, row)| {
-        row.bytes().enumerate().all(|(c, letter)| {
-            let want = color_of(letter, &palette::SHIP);
-            want.is_none() || canvas.get(x + c as i32, y + r as i32) == want
+    use crate::palette::field_ramps::SHIP_INKS;
+    use crate::sprites::hibit_field::SHIP;
+    use sandbox_ui::pixel::fine::ink;
+    SHIP[2][..28].iter().enumerate().all(|(r, row)| {
+        row.bytes().enumerate().all(|(c, symbol)| {
+            let want = ink(symbol, &SHIP_INKS);
+            want.is_none() || canvas.get_fine(x - 16 + c as i32, y - 16 + r as i32) == want
         })
     })
 }
@@ -1201,14 +1204,14 @@ fn the_ship_draws_at_its_place_and_blinks_after_a_hit() {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     let mut game = playing();
     game.draw(&mut canvas, &layout);
-    let (x, y) = layout.to_canvas(game.field.ship.pos());
-    assert!(ship_shown(&canvas, (x - 8, y - 8)));
+    let at = draw::fx::fine_at(&canvas, &layout, game.field.ship.pos());
+    assert!(ship_shown(&canvas, at));
     game.field.ship.invulnerable = 100;
     let mut seen = Vec::new();
     for _ in 0..8 {
         game.step(NOTHING);
         game.draw(&mut canvas, &layout);
-        seen.push(ship_shown(&canvas, (x - 8, y - 8)));
+        seen.push(ship_shown(&canvas, at));
     }
     assert!(seen.contains(&true) && seen.contains(&false), "{seen:?}");
 }
@@ -1221,16 +1224,27 @@ fn the_ship_banks_as_it_moves_sideways() {
         ..NOTHING
     });
     assert_eq!(game.bank, -1);
+    // Its pose leans in at once, and hard once the bank has held.
+    assert_eq!(game.lean, -1);
+    for _ in 0..LEAN_STEPS {
+        game.step(Held {
+            left: true,
+            ..NOTHING
+        });
+    }
+    assert_eq!(game.lean, -2);
     game.step(Held {
         right: true,
         ..NOTHING
     });
     assert_eq!(game.bank, 1);
+    assert_eq!(game.lean, 1, "straight over to the first lean");
     game.step(Held {
         up: true,
         ..NOTHING
     });
     assert_eq!(game.bank, 0);
+    assert_eq!(game.lean, 0, "level a step a step");
 }
 
 #[test]
@@ -3914,7 +3928,7 @@ fn every_music_name_is_distinct() {
     }
 }
 
-/// The colours drawn in the flame's rows under a ship at field `y`.
+/// The colours drawn in the flame's fine rows under a ship at field `y`.
 fn flame_colours(y: f32) -> Vec<Rgb> {
     let layout = landscape();
     let mut game = playing();
@@ -3922,11 +3936,12 @@ fn flame_colours(y: f32) -> Vec<Rgb> {
     game.field.ship.y = y;
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, &layout);
-    let (x, y) = layout.to_canvas(game.field.ship.pos());
+    let (x, y) = draw::fx::fine_at(&canvas, &layout, game.field.ship.pos());
     let mut colours = Vec::new();
-    for py in y + 8..y + 12 {
-        for px in x - 8..x + 8 {
-            colours.extend(canvas.get(px, py));
+    let top = y + crate::sprites::hibit_field::FLAME_AT;
+    for py in top..top + 8 {
+        for px in x - 16..x + 16 {
+            colours.extend(canvas.get_fine(px, py));
         }
     }
     colours
@@ -3937,9 +3952,13 @@ fn the_flame_turns_gold_above_the_quick_line() {
     let line = skyfire_core::QUICK_LINE;
     let low = flame_colours(line + 1.0);
     let high = flame_colours(line);
-    assert!(low.contains(&palette::FLAME[0]));
-    assert!(!high.contains(&palette::FLAME[0]));
-    assert!(high.contains(&palette::FLAME_QUICK[1]));
+    // FIRE's red-orange steps below the line, GOLD's above (added as
+    // light over the dark sky).
+    let red = |&(r, g, _): &Rgb| r >= 200 && g <= 120;
+    let gold = |&(r, g, b): &Rgb| r >= 230 && g >= 150 && b <= 110;
+    assert!(low.iter().any(red), "{low:?}");
+    assert!(!high.iter().any(red), "{high:?}");
+    assert!(high.iter().any(gold), "{high:?}");
 }
 
 #[test]

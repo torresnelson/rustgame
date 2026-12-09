@@ -19,8 +19,6 @@ pub const KEYLINE: Rgb = BLACK;
 
 pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
-/// The flame above the QUICK line: all gold and white.
-pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
 pub const DART: Palette = [MAROON, RED, SALMON];
 pub const SWEEPER: Palette = [FOREST, LEAF, LIME];
 pub const GUNSHIP: Palette = [SLATE, TEAL, MINT];

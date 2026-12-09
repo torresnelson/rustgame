@@ -8,7 +8,8 @@
 
 pub mod hibit_field;
 
-/// The fighter, nose up, level.
+/// The fighter, nose up, level: the 8-bit one the map and the hangar
+/// show (the field draws `hibit_field::SHIP`).
 #[rustfmt::skip]
 pub const SHIP: [&str; 16] = [
     ".......cb.......",
@@ -29,48 +30,7 @@ pub const SHIP: [&str; 16] = [
     ".....a....a.....",
 ];
 
-/// The fighter banking left and right.
-#[rustfmt::skip]
-pub const SHIP_BANK: [[&str; 16]; 2] = [
-    [
-        "......cb........",
-        "......cb........",
-        ".....ccbb.......",
-        ".....caab.......",
-        ".....caab.......",
-        "..c..cbab.....b.",
-        "..c.ccbbbb....b.",
-        "..cbcbbbbbb...bb",
-        "..cbbbaabbbb..bb",
-        "..cbbbaabbbbbbbb",
-        ".cbbcbbbbbbbbbba",
-        ".caabbbbbbbaabba",
-        "..a.abbbbbba.ba.",
-        "...cbbaabba.....",
-        "...caa..aaa.....",
-        "....a....a......",
-    ],
-    [
-        "........cb......",
-        "........cb......",
-        ".......cbbb.....",
-        ".......caab.....",
-        ".......caab.....",
-        ".c.....cabb..c..",
-        ".c....cbbbbb.c..",
-        "cb...cbbbbbbbb..",
-        "cb..cbbbaabbbb..",
-        "cbbbbbbbaabbbb..",
-        "abbbbbbbbbbbbbb.",
-        "abbaabbbbbbbaab.",
-        ".ab.abbbbbba.a..",
-        ".....abbaabbb...",
-        ".....aaa..aab...",
-        "......a....a....",
-    ],
-];
-
-/// The engine flames under the fighter (two frames).
+/// The engine flames under the hangar's fighter (two frames).
 #[rustfmt::skip]
 pub const FLAME: [[&str; 4]; 2] = [
     [

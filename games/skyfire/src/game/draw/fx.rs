@@ -8,11 +8,13 @@
 
 use super::super::Layout;
 use crate::palette::field_ramps as inks;
-use crate::sprites::hibit_field::{HOUND_SIDE, HOUND_SLANT, HOUND_UP, MINE, PELLET};
+use crate::sprites::hibit_field::{
+    FLAME, FLAME_AT, HOUND_SIDE, HOUND_SLANT, HOUND_UP, MINE, PELLET, SHIP,
+};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::fine::{self, Art, RampSprite};
-use sandbox_ui::pixel::{Level, Look, add};
+use sandbox_ui::pixel::{Blend, Level, Look, add, mix, ramp};
 use sandbox_ui::{Rgb, pixel::palette as master};
 use skyfire_core::{Bullet, Family, Shot};
 use std::f32::consts::TAU;
@@ -163,5 +165,125 @@ pub fn hound_look(vx: f32, vy: f32) -> (&'static [&'static str], Look) {
         5 => (&HOUND_SLANT[..], look(true, true)),
         6 => (&HOUND_SIDE[..], look(true, false)),
         _ => (&HOUND_SLANT[..], look(true, false)),
+    }
+}
+
+/// The ship's shadow falls this far down and right (fine px; light from
+/// the top left), a half mix toward black on whatever is below.
+pub const SHIP_SHADOW: (i32, i32) = (12, 18);
+/// The shield bubble's radius (fine px): the old ring's 13 field px.
+pub const SHIELD_R: i32 = 26;
+/// The shield's rim brightens and dims every this many steps: 2.5 a
+/// second, under the limit of 3.
+pub const SHIELD_BEAT: u64 = 12;
+
+/// How the ship is drawn: its pose, flame and shield.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShipLook {
+    /// -2 (hard left) to 2 (hard right).
+    pub lean: i32,
+    /// The flame's frame (0 or 1).
+    pub flame: usize,
+    /// Over the QUICK line: a gold flame.
+    pub quick: bool,
+    pub shield: bool,
+    pub steps: u64,
+}
+
+/// The fighter centred on `at` (fine): its shadow mixed onto what is
+/// below, the keyed hand-shaded pose for its lean, the engine flames
+/// added as light, and a translucent shield bubble with a lit rim.
+pub fn draw_ship(canvas: &mut Canvas, (x, y): (i32, i32), look: ShipLook, area: Rect) {
+    let art = RampSprite::new(&SHIP[(look.lean.clamp(-2, 2) + 2) as usize]);
+    let top_left = art.centred_at((x, y), Look::PLAIN);
+    let clip_to = fine::fine_area(canvas, area);
+    let shadow = (top_left.0 + SHIP_SHADOW.0, top_left.1 + SHIP_SHADOW.1);
+    art.runs(shadow, Look::PLAIN, clip_to, |_, rect| {
+        mix(canvas, rect, Level::Half, master::BLACK, area);
+    });
+    art.draw_keyed(canvas, top_left, &inks::SHIP_INKS, Look::PLAIN, KEY, area);
+    let flame = RampSprite::new(&FLAME[look.flame % 2]);
+    let colors = if look.quick {
+        &inks::FLAME_QUICK_INKS
+    } else {
+        &inks::FLAME_INKS
+    };
+    let at = (top_left.0 + look.lean, y + FLAME_AT);
+    flame.draw_blend(
+        canvas,
+        at,
+        colors,
+        Look::PLAIN,
+        Blend::Add(Level::Full),
+        area,
+    );
+    if look.shield {
+        // A GLASS tint over the ship, a rim of added light that beats
+        // slowly, a white glint at its top left.
+        disc(
+            canvas,
+            (x, y),
+            SHIELD_R,
+            Blend::Mix(Level::Quarter),
+            inks::SHIELD_TINT,
+            area,
+        );
+        let rim = if (look.steps / SHIELD_BEAT).is_multiple_of(2) {
+            Level::Half
+        } else {
+            Level::ThreeQuarters
+        };
+        ring(
+            canvas,
+            (x, y),
+            SHIELD_R,
+            2,
+            Blend::Add(rim),
+            inks::SHIELD_RIM,
+            area,
+        );
+        let glint = Rect::new(x - SHIELD_R / 2 - 2, y - SHIELD_R / 2 - 4, 4, 2);
+        add(canvas, glint, Level::Half, ramp::WHITE, area);
+    }
+}
+
+/// `color` blended (`how`) over a disc of radius `r` (fine) round
+/// `centre`.
+pub fn disc(canvas: &mut Canvas, (cx, cy): (i32, i32), r: i32, how: Blend, color: Rgb, area: Rect) {
+    for dy in -r..=r {
+        let half = disc_half(r, dy);
+        fine::blend(
+            canvas,
+            Rect::new(cx - half, cy + dy, 2 * half, 1),
+            area,
+            color,
+            how,
+        );
+    }
+}
+
+/// `color` blended (`how`) over a ring `thick` fine px wide just inside
+/// radius `r` (fine) round `centre`.
+pub fn ring(
+    canvas: &mut Canvas,
+    (cx, cy): (i32, i32),
+    r: i32,
+    thick: i32,
+    how: Blend,
+    color: Rgb,
+    area: Rect,
+) {
+    let inner = r - thick;
+    for dy in -r..=r {
+        let outer = disc_half(r, dy);
+        let hole = if dy.abs() < inner {
+            disc_half(inner, dy)
+        } else {
+            0
+        };
+        for x0 in [cx - outer, cx + hole] {
+            let rect = Rect::new(x0, cy + dy, outer - hole, 1);
+            fine::blend(canvas, rect, area, color, how);
+        }
     }
 }

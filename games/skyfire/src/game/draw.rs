@@ -18,11 +18,10 @@ use crate::sprites::{
     ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER,
     LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
     NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, POD_LETTERS, PORT, PORTS, SCRAP,
-    SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
-    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
-    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
-    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET,
-    Tile as Art,
+    SHIELD_ICON, SHIP, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT,
+    TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST,
+    TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK,
+    TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -307,8 +306,6 @@ const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
     (-12, 0, 60, true),
     (0, 0, 72, true),
 ];
-/// The fighter's shadow falls this far right and down.
-const SHADOW: (i32, i32) = (6, 9);
 /// Item icons are laid out this far apart in the CARGO box, the build
 /// list and the row at the foot of an upright field.
 pub(super) const ICON_PITCH: i32 = 16;
@@ -1917,35 +1914,17 @@ impl Game {
             return;
         }
         let area = layout.field_rect();
-        let (x, y) = layout.to_canvas(ship.pos());
-        let rows: &[&str] = match self.bank {
-            b if b < 0 => &SHIP_BANK[0],
-            b if b > 0 => &SHIP_BANK[1],
-            _ => &SHIP,
+        let at = fx::fine_at(canvas, layout, ship.pos());
+        let look = fx::ShipLook {
+            lean: self.lean,
+            flame: ((self.steps / 3) % 2) as usize,
+            // The flame burns gold while the ship is high enough for
+            // QUICK.
+            quick: ship.y <= QUICK_LINE,
+            shield: ship.shield,
+            steps: self.steps,
         };
-        // A shadow on whatever is below, down and right (light from the
-        // top left).
-        let shadow = [master::BLACK; 3];
-        Sprite::new(rows).draw(canvas, (x - 8 + SHADOW.0, y - 8 + SHADOW.1), &shadow, area);
-        let at = (x - 8, y - 8);
-        Sprite::new(rows).draw_keyed(canvas, at, &palette::SHIP, palette::KEYLINE, area);
-        // The flame burns gold while the ship is high enough for QUICK.
-        let flame = ((self.steps / 3) % 2) as usize;
-        let colors = if ship.y <= QUICK_LINE {
-            &palette::FLAME_QUICK
-        } else {
-            &palette::FLAME
-        };
-        Sprite::new(&FLAME[flame]).draw(canvas, (x - 8 + self.bank, y + 8), colors, area);
-        if ship.shield && (self.steps / 6) % 4 != 3 {
-            let color = if (self.steps / 6).is_multiple_of(2) {
-                palette::SHIELD[1]
-            } else {
-                palette::SHIELD[2]
-            };
-            ring(canvas, (x, y), 13, 1, color, area);
-            ring(canvas, (x, y), 12, 1, palette::SHIELD[0], area);
-        }
+        fx::draw_ship(canvas, at, look, area);
     }
 
     /// A broken shield's ring flying apart: `SHATTER_SHARDS` shards
@@ -2925,7 +2904,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     use crate::sprites::*;
     let mut all: Vec<(&'static str, Vec<&'static [&'static str]>)> = vec![
         ("SHIP", vec![&SHIP[..]]),
-        ("SHIP_BANK", SHIP_BANK.iter().map(|f| &f[..]).collect()),
         ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
         ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
         ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),

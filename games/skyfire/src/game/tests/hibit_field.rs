@@ -6,7 +6,7 @@ use super::*;
 use crate::game::draw::RENDER_SCALE;
 use crate::game::draw::fx::{self, KEY};
 use crate::palette::field_ramps::{self as inks, bullet_only};
-use crate::sprites::hibit_field::{HOUND_SIDE, HOUND_SLANT, HOUND_UP, MINE, PELLET};
+use crate::sprites::hibit_field::{FLAME, HOUND_SIDE, HOUND_SLANT, HOUND_UP, MINE, PELLET, SHIP};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
 use sandbox_ui::pixel::palette::contrast;
@@ -59,6 +59,27 @@ fn field_sprites() -> Vec<Entry> {
             vec![&HOUND_SIDE[..]],
             inks::HOUND_INKS,
             4,
+            false,
+        ),
+        entry(
+            "SHIP",
+            SHIP.iter().map(|f| &f[..]).collect(),
+            inks::SHIP_INKS,
+            12,
+            false,
+        ),
+        entry(
+            "FLAME",
+            FLAME.iter().map(|f| &f[..]).collect(),
+            inks::FLAME_INKS,
+            6,
+            false,
+        ),
+        entry(
+            "FLAME_QUICK",
+            FLAME.iter().map(|f| &f[..]).collect(),
+            inks::FLAME_QUICK_INKS,
+            6,
             false,
         ),
     ]
@@ -118,6 +139,80 @@ fn field_sprites_fit_their_hit_boxes() {
     assert!(size(&HOUND_UP).0 >= SHOT_W as i32 * k);
     assert_eq!(size(&HOUND_SIDE), (SHOT_H as i32 * k, 4 * k));
     assert_eq!(size(&HOUND_SLANT), (6 * k, 6 * k));
+    // The fighter: its hit box, in every pose.
+    for pose in &SHIP {
+        assert_eq!(size(pose), (SHIP_W as i32 * k, SHIP_H as i32 * k));
+    }
+}
+
+#[test]
+fn the_ship_has_five_poses_lit_from_the_top_left() {
+    let mean = |rows: &[&str], left: bool| {
+        let steps: Vec<u32> = rows
+            .iter()
+            .flat_map(|row| {
+                let half = if left { &row[..16] } else { &row[16..] };
+                half.bytes()
+                    .filter(u8::is_ascii_digit)
+                    .map(|b| u32::from(b - b'0'))
+            })
+            .collect();
+        steps.iter().sum::<u32>() as f32 / steps.len() as f32
+    };
+    // Level: the left half, toward the light, the lighter.
+    assert!(mean(&SHIP[2], true) > mean(&SHIP[2], false));
+    // Each pose its own, the banks mirror each other's shape.
+    for (i, a) in SHIP.iter().enumerate() {
+        for b in &SHIP[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+    let opaque = |rows: &[&str]| -> Vec<Vec<bool>> {
+        rows.iter()
+            .map(|r| r.bytes().map(|b| b != b'.').collect())
+            .collect()
+    };
+    for (left, right) in [(0, 4), (1, 3)] {
+        let mirrored: Vec<Vec<bool>> = opaque(&SHIP[right])
+            .into_iter()
+            .map(|row| row.into_iter().rev().collect())
+            .collect();
+        assert_eq!(opaque(&SHIP[left]), mirrored, "pose {left}");
+    }
+}
+
+#[test]
+fn the_shield_is_a_translucent_bubble() {
+    let tone = SKY[2];
+    let draw = |shield: bool| {
+        let area = Rect::new(0, 0, 40, 40);
+        let mut canvas = Canvas::with_scale(40, 40, RENDER_SCALE);
+        canvas.fill_rect(area, tone);
+        let look = fx::ShipLook {
+            lean: 0,
+            flame: 0,
+            quick: false,
+            shield,
+            steps: 0,
+        };
+        fx::draw_ship(&mut canvas, (40, 40), look, area);
+        canvas
+    };
+    let (bare, shielded) = (draw(false), draw(true));
+    // Beside the hull, inside the bubble: tinted, not painted over.
+    let beside = (40 - 22, 40);
+    let tinted = shielded.get_fine(beside.0, beside.1).unwrap();
+    assert_eq!(bare.get_fine(beside.0, beside.1), Some(tone));
+    assert_ne!(tinted, tone);
+    assert_ne!(tinted, inks::SHIELD_TINT);
+    // Its rim lit, and nothing past it.
+    let rim = shielded.get_fine(40 - fx::SHIELD_R, 40).unwrap();
+    assert!(lum(rim) > lum(tinted), "{rim:?}");
+    assert_eq!(shielded.get_fine(40 - fx::SHIELD_R - 2, 40), Some(tone));
+    // The hull reads through it: the canopy's glint (row 11, column 15).
+    let glass = |c: &Canvas| c.get_fine(39, 35).unwrap();
+    assert_ne!(glass(&shielded), tone);
+    assert!(contrast(glass(&shielded), tinted) >= 3.0);
 }
 
 /// Every tone a bullet can fly over: the sky's steps, the decks', the

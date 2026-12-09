@@ -6,7 +6,17 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
-use sandbox_ui::pixel::ramp::{COPPER, GLASS, GOLD, ROSE, Ramp, SKY, STEEL, VIOLET};
+use sandbox_ui::pixel::ramp::{COPPER, FIRE, GLASS, GOLD, ROSE, Ramp, SKY, STEEL, VIOLET};
+
+/// The fighter: a STEEL hull, a GLASS canopy, white glints.
+pub const SHIP_INKS: Inks = [STEEL, GLASS, STEEL];
+/// The engine flames, added as light: FIRE, or GOLD over the QUICK
+/// line.
+pub const FLAME_INKS: Inks = [FIRE, FIRE, FIRE];
+pub const FLAME_QUICK_INKS: Inks = [GOLD, GOLD, GOLD];
+/// The shield bubble: a GLASS tint over the ship, a rim of added light.
+pub const SHIELD_TINT: Rgb = GLASS[3];
+pub const SHIELD_RIM: Rgb = GLASS[5];
 
 /// An enemy pellet: a ROSE rim and body round a white core, the only
 /// sprite in ROSE's light steps (rule B4). (VIOLET is the orbs', which

@@ -562,9 +562,16 @@ mod tests {
             playing().draw(&mut canvas, &layout);
             assert_eq!(canvas.size(), (w, h));
             assert_eq!(canvas.fine_size(), (2 * w, 2 * h));
-            // Today's art is logical: every logical pixel a 2 x 2 block.
+            // Off the field the art is logical: every logical pixel a
+            // 2 x 2 block. (On it the hi-bit art uses the fine grid.)
+            let field = layout.field_rect();
             for y in 0..h {
                 for x in 0..w {
+                    let on_field = (field.x..field.x + field.w).contains(&x)
+                        && (field.y..field.y + field.h).contains(&y);
+                    if on_field {
+                        continue;
+                    }
                     let c = canvas.get(x, y);
                     for (dx, dy) in [(1, 0), (0, 1), (1, 1)] {
                         assert_eq!(canvas.get_fine(2 * x + dx, 2 * y + dy), c, "({x}, {y})");
