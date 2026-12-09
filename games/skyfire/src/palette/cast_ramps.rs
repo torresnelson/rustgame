@@ -71,6 +71,9 @@ pub const MINE: Inks = [COPPER, EMBER, NONE];
 /// The escort drones: the fighter's steel, a glass eye.
 pub const DRONE: Inks = [STEEL, GLASS, NONE];
 
+/// The decoy: a gold ghost of the fighter.
+pub const DECOY: Inks = [GOLD, CHROME, NONE];
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]

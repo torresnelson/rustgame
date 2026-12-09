@@ -11,8 +11,8 @@ use crate::palette::{self, Palette};
 use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
-    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DECOY, ELITE_PIP,
-    FLAME, GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC,
+    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME,
+    GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC,
     ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
     ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
     ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
@@ -695,13 +695,6 @@ fn pulse_rim(canvas: &mut Canvas, (x, y): (i32, i32), area: Rect) {
     ] {
         fill(canvas, side, area, master::GOLD);
     }
-}
-
-/// Draw a sprite centred on `at`.
-fn centred(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), colors: &Palette, area: Rect) {
-    let sprite = Sprite::new(rows);
-    let (w, h) = sprite.size();
-    sprite.draw(canvas, (x - w / 2, y - h / 2), colors, area);
 }
 
 /// Draw hi-bit art centred on `at` (field pixels), keyed.
@@ -1900,7 +1893,7 @@ impl Game {
             && (self.steps / 6) % 3 != 2
         {
             let at = layout.to_canvas((x, y));
-            centred(canvas, &DECOY, at, &palette::DECOY, area);
+            centred_cast(canvas, &hibit_cast::DECOY, at, &cast_ramps::DECOY, area);
         }
         for &drone in &field.drones {
             let at = layout.to_canvas(drone);
@@ -3107,7 +3100,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("LIFE_ICON", vec![&LIFE_ICON[..]]),
         ("BOMB_ICON", vec![&BOMB_ICON[..]]),
         ("POD", vec![&POD[..]]),
-        ("DECOY", vec![&DECOY[..]]),
         ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
         ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
         ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),

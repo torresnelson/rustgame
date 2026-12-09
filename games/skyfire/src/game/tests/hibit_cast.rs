@@ -79,6 +79,14 @@ fn cast() -> Vec<Cast> {
         size: (8.0, 8.0),
         enemy: false,
     });
+    all.push(Cast {
+        name: "decoy".into(),
+        class: Class::Small,
+        frames: vec![RampSprite::new(&crate::sprites::hibit_cast::DECOY)],
+        inks: cast_ramps::DECOY,
+        size: (10.0, 10.0),
+        enemy: false,
+    });
     all
 }
 

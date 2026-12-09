@@ -449,21 +449,6 @@ pub const ICON_SEEKER: [&str; 12] = [
     "..b..b..b...",
 ];
 
-/// The decoy: a hollow outline of the fighter.
-#[rustfmt::skip]
-pub const DECOY: [&str; 10] = [
-    "....cb....",
-    "...c..a...",
-    "...c..a...",
-    "..c....a..",
-    "cc......bb",
-    "c..cbba..a",
-    "..c....a..",
-    "...c..a...",
-    "..c.aa.a..",
-    "..........",
-];
-
 /// A bit of scrap: a twisted plate, its glint moving.
 #[rustfmt::skip]
 pub const SCRAP: [[&str; 6]; 2] = [
