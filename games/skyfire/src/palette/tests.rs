@@ -188,7 +188,7 @@ fn pellets_stay_warm_for_colour_blind_eyes() {
     for (name, matrix) in [("deuteranopia", DEUTERANOPIA), ("protanopia", PROTANOPIA)] {
         let body = simulated_lab(PELLET[1], &matrix);
         assert!(body[2] >= 20.0, "{name}: b* {:.1}", body[2]);
-        for drone in DRONE {
+        for drone in drone_colours() {
             let other = simulated_lab(drone, &matrix);
             let de = (0..3)
                 .map(|i| (body[i] - other[i]).powi(2))
@@ -197,6 +197,16 @@ fn pellets_stay_warm_for_colour_blind_eyes() {
             assert!(de >= 35.0, "{name}: dE {de:.1} from {drone:?}");
         }
     }
+}
+
+/// Every colour the hi-bit escort drone wears.
+fn drone_colours() -> Vec<Rgb> {
+    use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
+    let art = RampSprite::new(&sprites::hibit_cast::DRONE);
+    art.symbols()
+        .into_iter()
+        .filter_map(|s| ink(s, &cast_ramps::DRONE))
+        .collect()
 }
 
 #[test]

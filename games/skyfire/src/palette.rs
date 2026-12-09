@@ -115,7 +115,6 @@ pub const SPARE: Palette = [SLATE, GREY, GOLD];
 pub const MAGNET: Palette = [MAROON, RED, SILVER];
 
 pub const SCRAP: Palette = [RUST, SAND, WHITE];
-pub const DRONE: Palette = SHIP;
 
 /// The curses' icons: sickly violets and greens, so they read as cursed.
 pub const GLASS: Palette = [DEEP_VIOLET, LAVENDER, WHITE];

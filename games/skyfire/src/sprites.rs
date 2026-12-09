@@ -449,19 +449,6 @@ pub const ICON_SEEKER: [&str; 12] = [
     "..b..b..b...",
 ];
 
-/// An escort drone: a small round craft with a lit eye.
-#[rustfmt::skip]
-pub const DRONE: [&str; 8] = [
-    "..cbba..",
-    ".cbbbba.",
-    "cbbccbba",
-    "cbcaacba",
-    "cbbccbba",
-    ".abbbba.",
-    "..a..a..",
-    ".a....a.",
-];
-
 /// The decoy: a hollow outline of the fighter.
 #[rustfmt::skip]
 pub const DECOY: [&str; 10] = [

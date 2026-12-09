@@ -71,6 +71,14 @@ fn cast() -> Vec<Cast> {
         size: (6.0, 6.0),
         enemy: false,
     });
+    all.push(Cast {
+        name: "drone".into(),
+        class: Class::Small,
+        frames: vec![RampSprite::new(&crate::sprites::hibit_cast::DRONE)],
+        inks: cast_ramps::DRONE,
+        size: (8.0, 8.0),
+        enemy: false,
+    });
     all
 }
 

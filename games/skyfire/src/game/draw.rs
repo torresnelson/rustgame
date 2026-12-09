@@ -11,16 +11,16 @@ use crate::palette::{self, Palette};
 use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
-    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DECOY, DRONE,
-    ELITE_PIP, FLAME, GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER,
-    ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION,
-    ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO,
-    ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL,
-    ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE,
-    ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES,
-    LANCER_PORTS, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD,
-    NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT,
-    PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DECOY, ELITE_PIP,
+    FLAME, GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC,
+    ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
+    ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
+    ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
+    ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE,
+    ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS,
+    LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
+    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS,
+    SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
     TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
     TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
     TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW,
@@ -702,6 +702,14 @@ fn centred(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), colors: &Pale
     let sprite = Sprite::new(rows);
     let (w, h) = sprite.size();
     sprite.draw(canvas, (x - w / 2, y - h / 2), colors, area);
+}
+
+/// Draw hi-bit art centred on `at` (field pixels), keyed.
+fn centred_cast(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    let art = RampSprite::new(rows);
+    let k = canvas.scale();
+    let at = art.centred_at((x * k, y * k), Look::PLAIN);
+    art.draw_keyed(canvas, at, inks, Look::PLAIN, palette::KEYLINE, area);
 }
 
 /// A station tile's art and whether it takes the glow sub-palette.
@@ -1896,7 +1904,7 @@ impl Game {
         }
         for &drone in &field.drones {
             let at = layout.to_canvas(drone);
-            centred(canvas, &DRONE, at, &palette::DRONE, area);
+            centred_cast(canvas, &hibit_cast::DRONE, at, &cast_ramps::DRONE, area);
         }
     }
 
@@ -3099,7 +3107,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("LIFE_ICON", vec![&LIFE_ICON[..]]),
         ("BOMB_ICON", vec![&BOMB_ICON[..]]),
         ("POD", vec![&POD[..]]),
-        ("DRONE", vec![&DRONE[..]]),
         ("DECOY", vec![&DECOY[..]]),
         ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
         ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),

@@ -787,7 +787,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(2),
         palette::pod(3),
         palette::SCRAP,
-        palette::DRONE,
         palette::LANCE,
         palette::DECOY,
         palette::PULSE,
