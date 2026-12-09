@@ -132,6 +132,9 @@ pub struct RunStats {
     pub fractures: [u8; 4],
     /// The run met a STACKER, a WALLER.
     pub met: [bool; 2],
+    /// Route picks that offered the boss challenge beacon, and those
+    /// that took it (round sixteen, phase 4).
+    pub beacons: (u32, u32),
 }
 
 /// One boss met: where, how tough, and how it ended.
@@ -154,6 +157,8 @@ pub struct BossFight {
     pub warden: bool,
     pub zone_boss: bool,
     pub champion: bool,
+    /// A champion's tint.
+    pub tint: Option<Tint>,
     /// Its phases that ended, those that timed out and those cleared
     /// with NO-HIT ([`Field::take_phases`]).
     pub phases: u32,
@@ -374,6 +379,38 @@ pub fn value_card(field: &Field) -> usize {
         .unwrap_or(0)
 }
 
+/// How the bots treat the boss challenge beacon on the route
+/// (`SKYFIRE_PROBE_BEACON`): `left` (unset) as any card, `take` always
+/// when offered, `avoid` never while another card is offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeaconPolicy {
+    Left,
+    Take,
+    Avoid,
+}
+
+/// The beacon policy `SKYFIRE_PROBE_BEACON` names.
+pub fn beacon_policy() -> BeaconPolicy {
+    static POLICY: std::sync::OnceLock<BeaconPolicy> = std::sync::OnceLock::new();
+    *POLICY.get_or_init(|| match std::env::var("SKYFIRE_PROBE_BEACON").as_deref() {
+        Ok("take") => BeaconPolicy::Take,
+        Ok("avoid") => BeaconPolicy::Avoid,
+        _ => BeaconPolicy::Left,
+    })
+}
+
+/// The route card to take under `policy`, `card` being the one the
+/// route policy picked.
+pub fn beacon_card(field: &Field, card: usize, policy: BeaconPolicy) -> usize {
+    let nodes: Vec<Node> = field.choices().iter().map(|c| c.1).collect();
+    let beacon = nodes.iter().position(|&n| n == Node::Beacon);
+    match (policy, beacon) {
+        (BeaconPolicy::Take, Some(at)) => at,
+        (BeaconPolicy::Avoid, Some(at)) if at == card && nodes.len() > 1 => usize::from(at == 0),
+        _ => card,
+    }
+}
+
 /// What the bots do at a gate: `SKYFIRE_PROBE_GATE=dive` (unset) always
 /// dives, `rung` banks at a rung with one ship or fewer, `first` banks at
 /// FIRST LIGHT.
@@ -498,7 +535,7 @@ fn errand(field: &mut Field) -> Held {
             } else {
                 0
             };
-            field.choose(card);
+            field.choose(beacon_card(field, card, beacon_policy()));
             NOTHING
         }
         Leg::Gate => {
@@ -628,6 +665,10 @@ pub fn bot_run_field(
         }
         let sector = run_sector(&field);
         let fight = fighting(&field);
+        let offer: Vec<Node> = match field.leg {
+            Leg::Route(_) => field.choices().iter().map(|c| c.1).collect(),
+            _ => Vec::new(),
+        };
         let held = if matches!(
             field.leg,
             Leg::Route(_) | Leg::Salvage | Leg::Dock(_) | Leg::Gate
@@ -666,6 +707,11 @@ pub fn bot_run_field(
             };
             Held { fire: true, ..base }
         };
+        if !offer.is_empty() && matches!(field.leg, Leg::Clear(_)) {
+            let offered = offer.contains(&Node::Beacon);
+            stats.beacons.0 += u32::from(offered);
+            stats.beacons.1 += u32::from(offered && field.next_node == Some(Node::Beacon));
+        }
         let hits = field.hits;
         let leg = field.leg;
         let links = field.chain.links;
@@ -692,6 +738,7 @@ pub fn bot_run_field(
                 warden: boss.warden.is_some(),
                 zone_boss: field.zone_leg() == ZONE_LEGS,
                 champion: boss.champion.is_some(),
+                tint: boss.champion,
                 ..BossFight::default()
             });
         }

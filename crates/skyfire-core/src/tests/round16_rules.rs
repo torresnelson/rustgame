@@ -1255,3 +1255,343 @@ fn a_save_keeps_the_run_kind_and_only_choosing_gates_save() {
     assert_eq!(Field::new(3).gate_save(), None);
     assert_eq!(gate_open(2).flight_save(), None, "not yet dived");
 }
+
+// Phase 4: the boss challenge beacon, champion tints and the wardens'
+// own hit boxes.
+
+#[test]
+fn a_beacon_stands_on_leg_c_from_zone_three_in_a_fights_place() {
+    let (mut zones, mut beacons) = (0, 0);
+    for seed in 1..=200 {
+        for zone in 1..=12 {
+            let map = Map::new(seed, zone);
+            let found: Vec<(usize, usize)> = (0..ZONE_LEGS as usize)
+                .flat_map(|leg| (0..LANES).map(move |lane| (leg, lane)))
+                .filter(|&(leg, lane)| map.nodes[leg][lane] == Some(Node::Beacon))
+                .collect();
+            assert!(found.len() <= 1, "seed {seed} zone {zone}: {found:?}");
+            if zone < route::BEACON_FROM {
+                assert!(found.is_empty(), "seed {seed} zone {zone}");
+                continue;
+            }
+            zones += 1;
+            let Some(&(leg, lane)) = found.first() else {
+                assert_eq!(map.beacon(), None);
+                continue;
+            };
+            beacons += 1;
+            assert_eq!(
+                (leg, map.beacon()),
+                (2, Some(lane)),
+                "seed {seed} zone {zone}"
+            );
+            // Opt-in: every leg B node leading to it leads elsewhere too.
+            for (b, _) in map.next(1, MIDDLE) {
+                let next = map.next(2, b);
+                if next.iter().any(|&(c, _)| c == lane) {
+                    assert!(next.len() >= 2, "seed {seed} zone {zone}: forced");
+                }
+            }
+            // Every path still holds a fight at B or C.
+            for (b, c) in map.paths() {
+                let fights =
+                    |leg: usize, lane: usize| map.nodes[leg][lane].is_some_and(Node::fights);
+                assert!(fights(1, b) || fights(2, c), "seed {seed} zone {zone}");
+            }
+        }
+    }
+    // About three zones in ten from zone 3 offer it: those whose leg C
+    // holds a fight every way can pass by.
+    let share = beacons as f32 / zones as f32;
+    assert!((0.25..=0.4).contains(&share), "{beacons} of {zones}");
+}
+
+#[test]
+fn locks_never_move_the_beacon() {
+    for seed in 1..=60 {
+        for zone in route::BEACON_FROM..=10 {
+            let locked = Map::with(
+                seed,
+                zone,
+                Unlocks {
+                    shop: false,
+                    derelict: false,
+                },
+            );
+            assert_eq!(locked.beacon(), Map::new(seed, zone).beacon());
+        }
+    }
+}
+
+#[test]
+fn the_dive_card_knows_the_next_zones_beacon_and_tint() {
+    let mut field = Field::new(41);
+    let mut seen = [false; 2];
+    for zone in 1..=12 {
+        field.set_zone(zone);
+        let next = Map::new(41, zone + 1).beacon();
+        assert_eq!(
+            field.next_zone_beacon(),
+            next.map(|_| Tint::of(41, zone + 1)),
+            "zone {zone}"
+        );
+        seen[usize::from(next.is_some())] = true;
+        assert_eq!(field.champion_tint(), None, "unlit");
+        field.light_beacon();
+        assert_eq!(field.champion_tint(), Some(Tint::of(41, zone)));
+        field.beacon = false;
+    }
+    assert_eq!(seen, [true, true], "some zones offer it, some do not");
+    // Every tint comes up, from the seed alone.
+    let tints: std::collections::HashSet<Tint> = (1..=40).map(|zone| Tint::of(41, zone)).collect();
+    assert_eq!(tints.len(), Tint::ALL.len());
+    for tint in Tint::ALL {
+        assert!(
+            tint.name().len() <= 5 && tint.about().len() <= 20,
+            "{tint:?}"
+        );
+    }
+}
+
+/// Zone `zone`'s run (seed 7) starting its leg C on the beacon.
+fn beacon_flown(zone: u32) -> Field {
+    let mut field = Field::new(7);
+    field.set_zone(zone);
+    field.next_node = Some(Node::Beacon);
+    field.start_stage(zone_stage(zone, 3));
+    assert_eq!(field.node, Node::Beacon);
+    field
+}
+
+#[test]
+fn flying_the_beacon_crowns_the_zone_boss_until_the_gate() {
+    let mut field = beacon_flown(4);
+    assert!(field.beacon_lit());
+    // Leg C ends with a plain warden.
+    field.leg = Leg::Boss;
+    field.start_boss();
+    let warden = field.boss.unwrap();
+    assert!(warden.warden.is_some() && warden.champion.is_none());
+    // Leg D's zone boss is the champion, in the zone's tint.
+    field.boss = None;
+    field.start_stage(zone_stage(4, ZONE_LEGS));
+    assert!(field.beacon_lit());
+    field.leg = Leg::Boss;
+    field.start_boss();
+    assert!(field.champion_tint().is_some(), "known before it spawns");
+    assert_eq!(field.boss.unwrap().champion, field.champion_tint());
+    // The gate puts it out.
+    field.boss = None;
+    field.leave_stage();
+    assert_eq!(field.leg, Leg::Gate);
+    assert!(!field.beacon_lit());
+    assert_eq!(field.champion_tint(), None);
+    // Unflown, the zone boss is plain.
+    let plain = boss_fight(4, ZONE_LEGS);
+    assert!(!plain.beacon_lit());
+    assert_eq!(plain.boss.unwrap().champion, None);
+}
+
+/// [`boss_fight`]'s zone boss of zone `zone`, crowned `tint` (the
+/// beacon lit).
+fn champion_fight(zone: u32, tint: Tint) -> Field {
+    let mut field = boss_fight(zone, ZONE_LEGS);
+    field.light_beacon();
+    field.boss.as_mut().unwrap().crown(tint);
+    field
+}
+
+/// The gap the zone boss of `field` sets after its next volley, its
+/// attack made `attack`.
+fn next_gap(mut field: Field, attack: Attack) -> u32 {
+    let boss = field.boss.as_mut().unwrap();
+    boss.attack = attack;
+    boss.volley_timer = 1;
+    boss.attack_left = ATTACK_STEPS;
+    field.step(NOTHING);
+    field.boss.unwrap().volley_timer
+}
+
+#[test]
+fn ember_fires_a_level_harder_and_quick_a_fifth_sooner() {
+    let fifth = |gap: u32| gap * QUICK_GAP.0 / QUICK_GAP.1;
+    for zone in [3, 5, 8] {
+        let d = boss_fight(zone, ZONE_LEGS).difficulty();
+        assert_eq!(
+            next_gap(boss_fight(zone, ZONE_LEGS), Attack::Fan),
+            fan_gap(d)
+        );
+        let hotter = (d + EMBER_DANGER).min(DANGER_MAX);
+        let ember = champion_fight(zone, Tint::Ember);
+        assert_eq!(next_gap(ember, Attack::Fan), fan_gap(hotter), "zone {zone}");
+        let quick = |attack| next_gap(champion_fight(zone, Tint::Quick), attack);
+        assert_eq!(quick(Attack::Fan), fifth(fan_gap(d)).max(FAN_GAP_FLOOR));
+        assert_eq!(
+            quick(Attack::Stream),
+            fifth(stream_gap(d)).max(STREAM_GAP_FLOOR)
+        );
+        assert_eq!(quick(Attack::Ring), fifth(RING_GAP));
+        assert_eq!(quick(Attack::Sweep), fifth(SWEEP_GAP));
+    }
+    // A QUICK sweep still ends before the next starts, and no gap goes
+    // under its table's floor.
+    assert!(SWEEP_SHOTS * SWEEP_SPACING < fifth(SWEEP_GAP));
+    let quick = champion_fight(3, Tint::Quick).boss.unwrap();
+    for d in 0..=DANGER_MAX {
+        assert!(quick.gap(fan_gap(d), FAN_GAP_FLOOR) >= FAN_GAP_FLOOR);
+        assert!(quick.gap(stream_gap(d), STREAM_GAP_FLOOR) >= STREAM_GAP_FLOOR);
+    }
+}
+
+#[test]
+fn gilt_has_half_again_the_hull_and_the_time_to_spend_it() {
+    let plain = boss_fight(3, ZONE_LEGS).boss.unwrap();
+    let gilt = champion_fight(3, Tint::Gilt).boss.unwrap();
+    let half_again = |n: u32| n * GILT_HP.0 / GILT_HP.1;
+    assert_eq!(gilt.max_hp, half_again(plain.max_hp));
+    assert_eq!(
+        (gilt.hp, gilt.armor_steps),
+        (gilt.max_hp, half_again(plain.armor_steps))
+    );
+    assert_eq!(gilt.phase_left(), Some(half_again(PHASE_STEPS)));
+    assert_eq!(gilt.overload_at(), half_again(FINAL_OVERLOAD));
+    // Its three phases end before its overload guard, as a plain one's.
+    assert!(3 * half_again(PHASE_STEPS) + 2 * PHASE_BREAK_STEPS < gilt.overload_at());
+    // EMBER and QUICK keep the hull.
+    for tint in [Tint::Ember, Tint::Quick] {
+        let boss = champion_fight(3, tint).boss.unwrap();
+        assert_eq!(
+            (boss.max_hp, boss.armor_steps),
+            (plain.max_hp, plain.armor_steps)
+        );
+        assert_eq!(boss.overload_at(), FINAL_OVERLOAD);
+    }
+    // Under the same strong fire a GILT boss lasts about half again as
+    // long, through all three phases.
+    let fight = |mut field: Field| {
+        let hp = plain.max_hp;
+        let (mut steps, mut phases) = (0, Vec::new());
+        while field.boss.is_some() && steps < 6_000 {
+            field.bullets.clear();
+            strike(&mut field, (hp / 200).max(1));
+            field.step(NOTHING);
+            phases.extend(field.take_phases().into_iter().map(|p| p.phase));
+            steps += 1;
+        }
+        (steps, phases)
+    };
+    let (normal, _) = fight(boss_fight(3, ZONE_LEGS));
+    let (longer, phases) = fight(champion_fight(3, Tint::Gilt));
+    assert_eq!(phases, [1, 2, 3]);
+    assert!(
+        (normal * 130..=normal * 170).contains(&(longer * 100)),
+        "GILT {longer}, plain {normal}"
+    );
+}
+
+/// Down the zone boss of `field` phase by phase with no hit taken.
+fn down_clean(field: &mut Field) {
+    field.boss.as_mut().unwrap().armor_steps = 0;
+    let max = field.boss.unwrap().max_hp;
+    for _ in 0..PHASES {
+        while field.boss.is_some_and(|b| b.breaking > 0) {
+            field.step(NOTHING);
+        }
+        strike(field, max);
+    }
+    assert!(field.boss.is_none() && field.cleared());
+}
+
+#[test]
+fn a_champion_pays_a_pod_more_and_twice_the_scrap_and_no_hit() {
+    let scrap = |field: &Field| {
+        field
+            .drops
+            .iter()
+            .filter(|d| d.item == Pickup::Scrap)
+            .count() as u32
+    };
+    for tint in Tint::ALL {
+        let mut field = champion_fight(6, tint);
+        field.boss_offer = None;
+        down_clean(&mut field);
+        let paid: u64 = PHASE_BONUS
+            .iter()
+            .map(|&bonus| field.deep(bonus * u64::from(CHAMPION_PAY)))
+            .sum();
+        let tally = field.tally.unwrap();
+        assert_eq!((tally.phases_clean, tally.phase_bonus), (PHASES, paid));
+        assert_eq!(scrap(&field), BOSS_SCRAP * CHAMPION_PAY, "{tint:?}");
+        // Four pods inside the field, the first two of quality 2 or more.
+        let pods: Vec<Item> = field.pedestals.iter().map(|p| p.item).collect();
+        assert_eq!(pods.len(), (ZONE_BOSS_PODS + CHAMPION_PODS) as usize);
+        for pod in &pods[..=CHAMPION_PODS as usize] {
+            assert!(pod.info().quality >= 2 || pod.is_service(), "{pods:?}");
+        }
+        let half = items::PEDESTAL_SIZE / 2.0;
+        for pod in &field.pedestals {
+            assert!(pod.x - half >= 0.0 && pod.x + half <= WIDTH, "{}", pod.x);
+        }
+    }
+    // A plain zone boss: three pods and its scrap, as before.
+    let mut field = boss_fight(6, ZONE_LEGS);
+    down_clean(&mut field);
+    assert_eq!(scrap(&field), BOSS_SCRAP);
+    assert_eq!(field.pedestals.len(), ZONE_BOSS_PODS as usize);
+}
+
+#[test]
+fn the_beacon_run_draws_its_extra_pod_as_leg_d_starts() {
+    let mut lit = beacon_flown(5);
+    lit.start_stage(zone_stage(5, ZONE_LEGS));
+    let mut plain = Field::new(7);
+    plain.set_zone(5);
+    plain.start_stage(zone_stage(5, ZONE_LEGS));
+    let count = |f: &Field| f.boss_offer.as_ref().map(|(_, pods)| pods.len());
+    assert_eq!(count(&lit), Some((ZONE_BOSS_PODS + CHAMPION_PODS) as usize));
+    assert_eq!(count(&plain), Some(ZONE_BOSS_PODS as usize));
+}
+
+#[test]
+fn a_warden_is_hit_on_its_own_hull() {
+    for zone in 1..=6 {
+        for leg in 1..ZONE_LEGS {
+            let boss = boss_fight(zone, leg).boss.unwrap();
+            let warden = boss.warden.unwrap();
+            assert_eq!(boss.size(), warden.size(), "zone {zone} leg {leg}");
+            let rect = boss.rect();
+            assert_eq!((rect.w, rect.h), warden.size());
+            // It fires from its own hull's foot and comes in from just
+            // above the field.
+            assert_eq!(boss.muzzle().1, boss.y + warden.size().1 / 2.0);
+            let fresh = Boss::warden(4, boss.kind, zone, (warden, Attack::Fan));
+            assert_eq!(fresh.y, -warden.size().1);
+        }
+    }
+    // The plan's hulls (2.6): SKIFF 40 x 20, PICKET 32 x 28.
+    assert_eq!(Warden::Skiff.size(), (40.0, 20.0));
+    assert_eq!(Warden::Picket.size(), (32.0, 28.0));
+    // A zone boss keeps its kind's.
+    let boss = boss_fight(3, ZONE_LEGS).boss.unwrap();
+    assert_eq!(boss.size(), boss.kind.size());
+}
+
+#[test]
+fn the_beacon_needs_no_save_field_it_is_out_at_every_gate() {
+    // Saves are made only at a gate or in flight from it, and the
+    // beacon goes out at the gate, so a resumed run is as unlit as the
+    // one that saved, and `RUN_SAVE_VERSION` stays.
+    let mut field = beacon_flown(4);
+    field.start_stage(zone_stage(4, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    assert!(field.beacon_lit());
+    field.leave_stage();
+    assert_eq!(field.leg, Leg::Gate);
+    assert!(!field.beacon_lit());
+    let save = field.gate_save().unwrap();
+    let resumed = Field::resume(&RunSave::parse(&save.to_text()).unwrap());
+    assert!(!resumed.beacon_lit());
+    assert_eq!(resumed.gate_save(), Some(save));
+    assert_eq!(RUN_SAVE_VERSION, 1);
+}

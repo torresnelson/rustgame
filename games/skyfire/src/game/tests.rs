@@ -426,6 +426,7 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     boss.hp = 1;
     game.field.ship.x = boss.x;
     game.field.ship.invulnerable = 1000;
+    game.field.shots.push(wide_shot());
     for _ in 0..60 {
         game.step(Held {
             fire: true,
@@ -1249,6 +1250,7 @@ fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
     boss.hp = 1;
     game.field.ship.x = boss.x;
     game.field.ship.invulnerable = 1000;
+    game.field.shots.push(wide_shot());
     for _ in 0..120 {
         if game.field.boss.is_none() {
             break;
@@ -1993,6 +1995,9 @@ fn screenshots() {
             theme: Theme::Fortress,
             kind: BossKind::Carrier,
             lap: 1,
+            warden: None,
+            attack: skyfire_core::Attack::Fan,
+            champion: None,
         });
         shot(&blasts, "blasts");
         key(&mut game, Key::Pause);
@@ -2604,6 +2609,15 @@ fn cleared_with_rival(rival: &[u64]) -> Game {
     done
 }
 
+/// A shot as wide as the field just under the boss, so its sway cannot
+/// dodge it (a warden's own hull is narrow).
+fn wide_shot() -> skyfire_core::Shot {
+    let at = (skyfire_core::WIDTH / 2.0, skyfire_core::BOSS_Y + 20.0);
+    let mut shot = skyfire_core::Shot::fired(&skyfire_core::Stats::default(), at, 0.0);
+    shot.w = skyfire_core::WIDTH;
+    shot
+}
+
 /// A game whose sector 2 boss (of its zone) has just fallen.
 fn cleared_from(mut game: Game) -> Game {
     game.field.stage = skyfire_core::zone_stage(game.field.zone(), 2);
@@ -2613,6 +2627,7 @@ fn cleared_from(mut game: Game) -> Game {
     boss.y = skyfire_core::BOSS_Y;
     boss.hp = 1;
     game.field.ship.x = boss.x;
+    game.field.shots.push(wide_shot());
     while game.field.boss.is_some() {
         game.step(Held {
             fire: true,

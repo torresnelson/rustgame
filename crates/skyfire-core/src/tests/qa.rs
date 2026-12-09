@@ -407,8 +407,14 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         if field.is_final() {
             hp = zone_boss_hp(field.zone());
         }
-        let want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
-        if boss.max_hp != want || boss.max_hp > zone_boss_hp(PLATEAU_ZONE) * 3 / 2 {
+        let mut want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        let mut ceiling = zone_boss_hp(PLATEAU_ZONE) * 3 / 2;
+        // A GILT champion has half again (round sixteen, phase 4).
+        if boss.champion == Some(Tint::Gilt) {
+            want = want * GILT_HP.0 / GILT_HP.1;
+            ceiling = ceiling * GILT_HP.0 / GILT_HP.1;
+        }
+        if boss.max_hp != want || boss.max_hp > ceiling {
             return Some(format!("boss hit points {} want {want}", boss.max_hp));
         }
     }

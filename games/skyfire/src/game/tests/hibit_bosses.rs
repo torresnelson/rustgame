@@ -425,6 +425,9 @@ fn a_wreck_burns_and_breaks() {
             theme: Theme::Outpost,
             kind,
             lap: 1,
+            warden: None,
+            attack: skyfire_core::Attack::Fan,
+            champion: None,
         });
         let face = boss_ramps::wrecked(boss_ramps::inks(Theme::Outpost, 1))[0][boss_ramps::FACE];
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -487,6 +490,9 @@ fn boss_fight(kind: BossKind) -> Game {
         theme: Theme::Outpost,
         kind,
         lap: skyfire_core::SECOND_FORM_ZONE,
+        warden: None,
+        attack: skyfire_core::Attack::Fan,
+        champion: None,
     });
     game
 }
@@ -618,6 +624,9 @@ fn boss_frames() {
             theme: Theme::Outpost,
             kind: BossKind::Core,
             lap: 3,
+            warden: None,
+            attack: skyfire_core::Attack::Fan,
+            champion: None,
         });
         for frame in 0..16 {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);

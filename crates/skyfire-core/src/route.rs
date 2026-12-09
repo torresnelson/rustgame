@@ -9,7 +9,8 @@
 //! drawn from the seed and the zone alone: stops are placed by priority
 //! (treasure early, a shop at least every two zones, repairs late,
 //! derelicts from zone 2), fights fill the rest, every path holds a
-//! fight at B or C; a draw that breaks a rule is redrawn up to
+//! fight at B or C, and from zone 3 a fight of leg C may be the boss
+//! challenge beacon ([`Node::Beacon`]); a draw that breaks a rule is redrawn up to
 //! [`MAP_TRIES`] times (the least wanted stops giving way after a few),
 //! then the map falls back to two straight lanes.
 
@@ -33,6 +34,13 @@ pub const MAP_TRIES: u32 = 32;
 pub const ROUTE_SALT: u64 = 0x7E57_2047_E5A1_C39B;
 /// Derelicts turn up from this zone on.
 pub const DERELICT_FROM: u32 = 2;
+/// The boss challenge beacon (round sixteen, 2.7) turns up from this
+/// zone on, in place of a patrol or a hard fight on leg C that every
+/// way to it can pass by (it flies at a patrol's danger), in every zone
+/// that has one (about three in ten); [`BEACON_SALT`] gives it a
+/// generator of its own, so the rest of the map draws as before.
+pub const BEACON_FROM: u32 = 3;
+pub const BEACON_SALT: u64 = 0xBEAC_0A16_C4A3_9100;
 
 /// What a leg holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,8 +59,8 @@ pub enum Node {
     Derelict,
     /// A dock that refits the ship.
     Repair,
-    /// A fight on leg C whose zone boss comes as a champion (round
-    /// sixteen; never placed before phase 4).
+    /// A fight on leg C (at a patrol's danger) whose zone's boss then
+    /// comes as a champion (round sixteen, 2.7).
     Beacon,
     /// Leg D: a short fight and the zone boss.
     Boss,
@@ -231,11 +239,43 @@ impl Map {
                 24 => stops.treasure &= zone == 1,
                 _ => {}
             }
-            if let Some(map) = Self::attempt(&mut rng, zone, &stops, boss) {
+            if let Some(mut map) = Self::attempt(&mut rng, zone, &stops, boss) {
+                map.light_beacon(seed);
                 return map;
             }
         }
-        Self::fallback(zone, &stops, boss)
+        let mut map = Self::fallback(zone, &stops, boss);
+        map.light_beacon(seed);
+        map
+    }
+
+    /// Place the zone's beacon: from [`BEACON_FROM`], one patrol or hard
+    /// fight of leg C becomes the beacon, where every leg B node leading to it leads to another
+    /// node too (so it is always a choice, never the only way on).
+    fn light_beacon(&mut self, seed: u64) {
+        if self.zone < BEACON_FROM {
+            return;
+        }
+        let mut rng = Rng::with_seed(
+            seed ^ BEACON_SALT ^ u64::from(self.zone).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        );
+        let bc = self.links[1];
+        let optional = |to: usize| {
+            (0..LANES).all(|from| !bc[from][to] || (0..LANES).any(|c| c != to && bc[from][c]))
+        };
+        let fights: Vec<usize> = (0..LANES)
+            .filter(|&lane| matches!(self.nodes[2][lane], Some(Node::Normal | Node::Hard)))
+            .filter(|&lane| optional(lane))
+            .collect();
+        if fights.is_empty() {
+            return;
+        }
+        self.nodes[2][fights[rng.usize(..fights.len())]] = Some(Node::Beacon);
+    }
+
+    /// The beacon's lane on leg C, if the zone offers one.
+    pub fn beacon(&self) -> Option<usize> {
+        (0..LANES).find(|&lane| self.nodes[2][lane] == Some(Node::Beacon))
     }
 
     /// One draw: lanes, links, stops by priority, fights; `None` if a

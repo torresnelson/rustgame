@@ -479,14 +479,33 @@ pub const WARDEN_NO_HIT: u64 = 1_000;
 /// A warden (fight legs A to C; round sixteen, 2.2) has this share
 /// (numerator, denominator) of [`boss_hp`], its own cap of
 /// `WARDEN_ARMOR_STEPS` (10 s), and escapes after `WARDEN_TIMEOUT`
-/// steps (25 s) with one pod and no points.
-pub const WARDEN_HP_SHARE: (u32, u32) = (3, 5);
+/// steps (25 s) with one pod and no points. (Phase 4: 3/5 -> 1/2, as
+/// wardens took their own, narrower hulls: the bots' shots missed the
+/// swaying SKIFF and PICKET more, and zone 1 grew harder.)
+pub const WARDEN_HP_SHARE: (u32, u32) = (1, 2);
 pub const WARDEN_ARMOR_STEPS: u32 = 600;
 pub const WARDEN_TIMEOUT: u32 = 1_500;
 /// Salts the seed for a warden's hull and attack.
 pub const WARDEN_SALT: u64 = 0x3A2D_E25E_ED00_0016;
 /// The zone boss leaves this many pods, the first of quality 2 or more.
 pub const ZONE_BOSS_PODS: u32 = 3;
+/// A champion zone boss (the boss challenge beacon, round sixteen 2.7)
+/// leaves `CHAMPION_PODS` more pods, each of quality 2 or more too, and
+/// `CHAMPION_PAY` times the scrap and NO-HIT bonuses.
+pub const CHAMPION_PODS: u32 = 1;
+pub const CHAMPION_PAY: u32 = 2;
+/// EMBER: its attacks this many danger levels harder (to `DANGER_MAX`).
+pub const EMBER_DANGER: u32 = 1;
+/// QUICK: its volley gaps are this share (numerator, denominator) of
+/// the usual, never under a gap table's floor (`FAN_GAP_FLOOR`,
+/// `STREAM_GAP_FLOOR`; the ring, sweep and dart gaps have no table).
+pub const QUICK_GAP: (u32, u32) = (4, 5);
+/// GILT: this share (numerator, denominator) of the hit points, with
+/// the cap, the phase clocks and the overload guard scaled alike, so
+/// the fight runs about half again as long.
+pub const GILT_HP: (u32, u32) = (3, 2);
+/// Salts the seed for a zone's champion tint.
+pub const TINT_SALT: u64 = 0x7147_C4A3_9100_0016;
 /// An escaping boss climbs away this fast.
 pub const BOSS_LEAVE_SPEED: f32 = 1.2;
 /// A leg cleared with no ship lost pays this much per leg number
@@ -1670,6 +1689,36 @@ pub enum Tint {
     Gilt,
 }
 
+impl Tint {
+    pub const ALL: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
+
+    /// The champion tint of zone `zone` in run `seed`: one of three, from
+    /// a generator of the zone alone, so the map and the gate can show
+    /// it before the beacon is flown.
+    pub fn of(seed: u64, zone: u32) -> Tint {
+        let mut rng = Rng::with_seed(seed ^ TINT_SALT ^ u64::from(zone).wrapping_mul(0x9E37_79B9));
+        Tint::ALL[rng.usize(..Tint::ALL.len())]
+    }
+
+    /// Its name on the champion plate: at most 5 characters.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tint::Ember => "EMBER",
+            Tint::Quick => "QUICK",
+            Tint::Gilt => "GILT",
+        }
+    }
+
+    /// What it changes, for the plate or the map: at most 20 characters.
+    pub fn about(self) -> &'static str {
+        match self {
+            Tint::Ember => "HOTTER ATTACKS",
+            Tint::Quick => "FASTER VOLLEYS",
+            Tint::Gilt => "HALF AGAIN THE HULL",
+        }
+    }
+}
+
 /// A boss phase that ended, drained by [`Field::take_phases`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PhaseEnd {
@@ -1918,6 +1967,7 @@ impl Boss {
     pub fn warden(d: u32, kind: BossKind, zone: u32, (warden, attack): (Warden, Attack)) -> Self {
         let mut boss = Self::in_zone(d, kind, zone);
         boss.warden = Some(warden);
+        boss.y = -warden.size().1;
         boss.attack = attack;
         boss.phase_limit = WARDEN_TIMEOUT;
         boss.armor_steps = WARDEN_ARMOR_STEPS;
@@ -2003,8 +2053,14 @@ impl Boss {
         attack == Attack::Spawn || (attacks.len() > 2 && attack == attacks[2])
     }
 
+    /// The hit box (and sprite) size: a warden's own hull, else its
+    /// kind's.
+    pub fn size(&self) -> (f32, f32) {
+        self.warden.map_or(self.kind.size(), Warden::size)
+    }
+
     pub fn rect(&self) -> FRect {
-        let (w, h) = self.kind.size();
+        let (w, h) = self.size();
         FRect::centred((self.x, self.y), w, h)
     }
 
@@ -2088,7 +2144,57 @@ impl Boss {
 
     /// Where its bullets come from.
     fn muzzle(&self) -> (f32, f32) {
-        (self.x, self.y + self.kind.size().1 / 2.0)
+        (self.x, self.y + self.size().1 / 2.0)
+    }
+
+    /// Make it a champion of `tint` (after its hit points are set): a
+    /// GILT one has [`GILT_HP`] of them, its cap, phase clocks and
+    /// overload guard scaled alike.
+    pub fn crown(&mut self, tint: Tint) {
+        self.champion = Some(tint);
+        if tint == Tint::Gilt {
+            let gilt = |n: u32| n * GILT_HP.0 / GILT_HP.1;
+            self.armor_steps = gilt(self.armor_steps);
+            self.phase_limit = gilt(self.phase_limit);
+            self.set_hp(gilt(self.max_hp).max(1));
+        }
+    }
+
+    /// The steps at its height after which a zone boss overloads:
+    /// [`FINAL_OVERLOAD`], half again for a GILT champion.
+    pub fn overload_at(&self) -> u32 {
+        match self.champion {
+            Some(Tint::Gilt) => FINAL_OVERLOAD * GILT_HP.0 / GILT_HP.1,
+            _ => FINAL_OVERLOAD,
+        }
+    }
+
+    /// Danger levels its attacks gain as a champion ([`EMBER_DANGER`]).
+    fn tint_danger(&self) -> u32 {
+        if self.champion == Some(Tint::Ember) {
+            EMBER_DANGER
+        } else {
+            0
+        }
+    }
+
+    /// The gap before its next volley: `gap`, or for a QUICK champion
+    /// [`QUICK_GAP`] of it, never under `floor` (nor over `gap`).
+    fn gap(&self, gap: u32, floor: u32) -> u32 {
+        if self.champion == Some(Tint::Quick) {
+            (gap * QUICK_GAP.0 / QUICK_GAP.1).max(floor.min(gap))
+        } else {
+            gap
+        }
+    }
+
+    /// What a champion pays on top: [`CHAMPION_PAY`] times, else once.
+    fn pay(&self) -> u32 {
+        if self.champion.is_some() {
+            CHAMPION_PAY
+        } else {
+            1
+        }
     }
 }
 
@@ -2418,6 +2524,9 @@ pub struct Field {
     /// not the pick.
     pub next_node: Option<Node>,
     next_lane: Option<usize>,
+    /// The boss challenge beacon was flown this zone
+    /// ([`Field::beacon_lit`]).
+    beacon: bool,
     /// The gate the ship waits at ([`Leg::Gate`]), or the last one passed.
     pub gate: Option<Gate>,
     /// The bonus the run banked ([`Field::bank`]): the run is over.
@@ -2619,6 +2728,7 @@ impl Field {
             lane: MIDDLE,
             node: Node::Normal,
             next_node: None,
+            beacon: false,
             next_lane: None,
             gate: None,
             banked: None,
@@ -3127,9 +3237,10 @@ impl Field {
         self.stage
     }
 
-    /// A zone boss has stalled past `FINAL_OVERLOAD`.
+    /// A zone boss has stalled past its overload guard
+    /// ([`Boss::overload_at`]).
     pub fn overloaded(&self) -> bool {
-        self.is_final() && self.boss.is_some_and(|b| b.sway >= FINAL_OVERLOAD)
+        self.is_final() && self.boss.is_some_and(|b| b.sway >= b.overload_at())
     }
 
     /// The zone's last leg, D: a short fight and the zone boss.
@@ -3518,6 +3629,11 @@ impl Field {
             boss.armor_steps = boss.armor_steps * CADET_ARMOR.0 / CADET_ARMOR.1;
         }
         boss.set_hp(hp);
+        if self.is_final()
+            && let Some(tint) = self.champion_tint()
+        {
+            boss.crown(tint);
+        }
         self.boss = Some(boss);
         self.leg = Leg::Boss;
     }
@@ -3591,6 +3707,7 @@ impl Field {
         let number = self.zone();
         self.pedestals.clear();
         self.bullets.clear();
+        self.beacon = false;
         self.leg = Leg::Gate;
         let mut boons = Boon::offer(self.seed, number, self.lives);
         // THIN HULL takes the shields: no SHIELD REFIT card.
@@ -3671,6 +3788,7 @@ impl Field {
             self.sound(Sound::DangerUp, from);
         }
         self.free_shields = 0;
+        self.beacon = false;
         self.seen = self.claimed;
         self.map = Map::with(self.seed, zone, self.unlocks);
     }
@@ -3701,6 +3819,9 @@ impl Field {
                 .node(self.zone_leg(), self.lane)
                 .unwrap_or(Node::Normal);
         }
+        // Flying the beacon lights it: this zone's boss comes as a
+        // champion.
+        self.beacon |= self.node == Node::Beacon;
         if self.stage <= RUN_STAGES && self.stage >= PLATE_FROM && self.node.fights() {
             self.act_two_fights += 1;
         }
@@ -4334,7 +4455,7 @@ impl Field {
         if boss.leaving {
             boss.y -= BOSS_LEAVE_SPEED;
             self.boss = Some(boss);
-            if boss.y < -boss.kind.size().1 {
+            if boss.y < -boss.size().1 {
                 return self.escaped(from);
             }
             return Event::Nothing;
@@ -4342,7 +4463,8 @@ impl Field {
         let d = if self.overloaded() {
             DANGER_MAX
         } else {
-            (self.difficulty() + if boss.raging() { RAGE_BONUS } else { 0 }).min(DANGER_MAX)
+            let rage = if boss.raging() { RAGE_BONUS } else { 0 };
+            (self.difficulty() + rage + boss.tint_danger()).min(DANGER_MAX)
         };
         if boss.entering() {
             boss.y = (boss.y + BOSS_ENTER_SPEED).min(BOSS_Y);
@@ -4394,7 +4516,7 @@ impl Field {
             boss.volleys += 1;
             match boss.attack {
                 Attack::Fan => {
-                    boss.volley_timer = fan_gap(d);
+                    boss.volley_timer = boss.gap(fan_gap(d), FAN_GAP_FLOOR);
                     if self.may_fire(muzzle) {
                         let turn = if boss.volleys.is_multiple_of(2) {
                             0.5
@@ -4407,17 +4529,17 @@ impl Field {
                     }
                 }
                 Attack::Stream => {
-                    boss.volley_timer = stream_gap(d);
+                    boss.volley_timer = boss.gap(stream_gap(d), STREAM_GAP_FLOOR);
                     boss.stream_left = STREAM_SHOTS;
                     boss.stream_timer = 0;
                 }
                 Attack::Sweep => {
-                    boss.volley_timer = SWEEP_GAP;
+                    boss.volley_timer = boss.gap(SWEEP_GAP, 0);
                     boss.stream_left = SWEEP_SHOTS;
                     boss.stream_timer = 0;
                 }
                 Attack::Ring => {
-                    boss.volley_timer = RING_GAP;
+                    boss.volley_timer = boss.gap(RING_GAP, 0);
                     if self.may_fire(muzzle) {
                         let turn = if boss.volleys.is_multiple_of(2) {
                             0.5
@@ -4430,7 +4552,7 @@ impl Field {
                     }
                 }
                 Attack::Spawn => {
-                    boss.volley_timer = SPAWN_GAP;
+                    boss.volley_timer = boss.gap(SPAWN_GAP, 0);
                     if self.may_fire(muzzle) {
                         self.launch(&boss);
                     }
@@ -4527,7 +4649,7 @@ impl Field {
         } else {
             PHASE_BONUS[usize::from(boss.phase.clamp(1, PHASES)) - 1]
         };
-        self.deep(base)
+        self.deep(base * u64::from(boss.pay()))
     }
 
     /// The phase in play was cleared by damage: its end is reported,
@@ -4837,10 +4959,32 @@ impl Field {
         Vec::new()
     }
 
-    /// The boss challenge beacon was lit this zone: the zone boss comes
-    /// as a champion. Phase 0: never.
+    /// The boss challenge beacon was lit this zone (its leg C node
+    /// flown): the zone boss comes as a champion of
+    /// [`Field::champion_tint`]. It goes out at the gate.
     pub fn beacon_lit(&self) -> bool {
-        false
+        self.beacon
+    }
+
+    /// Light this zone's beacon as flying its node does (for tests and
+    /// tools; play lights it as the beacon leg starts).
+    pub fn light_beacon(&mut self) {
+        self.beacon = true;
+    }
+
+    /// The tint this zone's boss comes in, readable before it spawns:
+    /// `None` while the beacon is unlit.
+    pub fn champion_tint(&self) -> Option<Tint> {
+        self.beacon.then(|| Tint::of(self.seed, self.zone()))
+    }
+
+    /// The next zone's beacon, for the gate's DIVE card: the tint its
+    /// champion would wear, if its map offers one.
+    pub fn next_zone_beacon(&self) -> Option<Tint> {
+        let zone = self.zone() + 1;
+        Map::new(self.seed, zone)
+            .beacon()
+            .map(|_| Tint::of(self.seed, zone))
     }
 
     /// The next zone's boss, for the gate's DIVE card: its kind and its
@@ -5257,7 +5401,7 @@ impl Field {
             self.charge = full;
             self.sound(Sound::Charged, from);
         }
-        self.drop_scrap((boss.x, boss.y), BOSS_SCRAP);
+        self.drop_scrap((boss.x, boss.y), BOSS_SCRAP * boss.pay());
         // A pool run short is topped up with refits: a boss always leaves
         // pods (round fourteen; the gun pod it left before is gone). The
         // zone boss's salvage leads to the gate.
@@ -5311,29 +5455,38 @@ impl Field {
     }
 
     /// How many pods this sector's boss leaves: a warden two, three on
-    /// a hard node; the zone boss [`ZONE_BOSS_PODS`].
+    /// a hard node; the zone boss [`ZONE_BOSS_PODS`], and a champion
+    /// [`CHAMPION_PODS`] more.
     fn boss_pods(&self) -> u32 {
         match self.node {
+            Node::Boss if self.beacon => ZONE_BOSS_PODS + CHAMPION_PODS,
             Node::Boss => ZONE_BOSS_PODS,
             Node::Hard => 3,
             _ => 2,
         }
     }
 
+    /// The zone boss's pods of quality 2 or more: one, and a champion's
+    /// [`CHAMPION_PODS`] more.
+    fn zone_boss_rare(&self) -> u32 {
+        1 + if self.beacon { CHAMPION_PODS } else { 0 }
+    }
+
     /// Draw `count` items from the boss pool (the rare ones first in a
     /// nest) from this sector's boss stream, marked seen.
     fn roll_boss_pods(&mut self, count: u32) -> Vec<Item> {
         let mut loot = self.loot(items::LOOT_BOSS);
+        let rare_boss = self.zone_boss_rare() as usize;
         let mut offers = Vec::new();
         for _ in 0..count {
             let seen = &mut self.seen;
             // A nest's pods are rare; the zone boss's first is quality 2
-            // or more.
+            // or more (a champion's extra pods too).
             let rare = match self.node {
                 Node::Nest => {
                     items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality == 3)
                 }
-                Node::Boss if offers.is_empty() => {
+                Node::Boss if offers.len() < rare_boss => {
                     items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality >= 2)
                 }
                 _ => None,
@@ -5373,7 +5526,13 @@ impl Field {
         let xs: &[f32] = match offers.len() {
             1 => &[middle],
             2 => &[middle - gap, middle + gap],
-            _ => &[middle - gap, middle, middle + gap],
+            3 => &[middle - gap, middle, middle + gap],
+            _ => &[
+                middle - 1.5 * gap,
+                middle - 0.5 * gap,
+                middle + 0.5 * gap,
+                middle + 1.5 * gap,
+            ],
         };
         let set = self.new_set();
         self.closing_set = set;

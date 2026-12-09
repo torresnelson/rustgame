@@ -13,8 +13,9 @@
 //! Environment: `SKYFIRE_PROBE_SEEDS` (20 unset), `SKYFIRE_PROBE_PILOT`
 //! (`lapsing`, `safe`, `greedy` or `aiming`; all unset),
 //! `SKYFIRE_PROBE_GATE` (`dive`, `rung`, `first`: [`bots::gate_policy`])
-//! and `SKYFIRE_PROBE_FRACTURE` (`first`, `avoid`, `alternate`, `clean`:
-//! [`bots::fracture_policy`]).
+//! `SKYFIRE_PROBE_FRACTURE` (`first`, `avoid`, `alternate`, `clean`:
+//! [`bots::fracture_policy`]) and `SKYFIRE_PROBE_BEACON` (`left`,
+//! `take`, `avoid`: [`bots::beacon_policy`]).
 
 use super::*;
 use bots::{BossFight, Bot, RunStats, median};
@@ -55,9 +56,10 @@ fn pilots() -> Vec<(&'static str, Bot, f32)> {
 fn probe_runs(pilots: &[(&'static str, Bot, f32)]) -> Vec<Vec<RunStats>> {
     let count = seed_count();
     println!(
-        "seeds {count}, gate policy {:?}, fracture policy {:?}",
+        "seeds {count}, gate policy {:?}, fracture policy {:?}, beacon policy {:?}",
         bots::gate_policy(),
-        bots::fracture_policy()
+        bots::fracture_policy(),
+        bots::beacon_policy()
     );
     std::thread::scope(|scope| {
         let handles: Vec<Vec<_>> = pilots
@@ -276,8 +278,10 @@ fn probe_wall() {
 /// it counts.
 type BossClass = (&'static str, fn(&BossFight) -> bool);
 
-const BOSS_CLASSES: [BossClass; 3] = [
+const BOSS_CLASSES: [BossClass; 5] = [
     ("zone boss", |b| b.zone_boss),
+    ("plain zone boss", |b| b.zone_boss && !b.champion),
+    ("champion", |b| b.champion),
     ("warden", |b| b.warden),
     ("leg boss", |b| !b.zone_boss && !b.warden),
 ];
@@ -338,6 +342,39 @@ fn probe_bosses_r16() {
             zone_bosses.len(),
             100.0 * escaped as f32 / zone_bosses.len().max(1) as f32,
         );
+        // Phase 4: the beacon taken, and each tint's fights (zones 3 to
+        // 10) against the plain zone bosses of the same zones.
+        let (offered, taken) = runs
+            .iter()
+            .fold((0, 0), |(o, t), r| (o + r.beacons.0, t + r.beacons.1));
+        println!(
+            "{name} beacon: offered on {offered} route picks, taken {taken} ({:.1} %)",
+            100.0 * taken as f32 / offered.max(1) as f32
+        );
+        let tints: [BossClass; 4] = [
+            ("plain", |b| !b.champion),
+            ("EMBER", |b| b.tint == Some(Tint::Ember)),
+            ("QUICK", |b| b.tint == Some(Tint::Quick)),
+            ("GILT", |b| b.tint == Some(Tint::Gilt)),
+        ];
+        for (tint, keep) in tints {
+            let met: Vec<&BossFight> = fights
+                .iter()
+                .filter(|b| b.zone_boss && (3..=10).contains(&zone_at(b.sector)) && keep(b))
+                .collect();
+            let mut kill: Vec<u32> = met.iter().filter(|b| b.fell).map(|b| b.steps).collect();
+            let escaped = met.iter().filter(|b| b.escaped).count();
+            let phases: u32 = met.iter().map(|b| b.phases).sum();
+            let timeouts: u32 = met.iter().map(|b| b.timeouts).sum();
+            println!(
+                "{name} {tint} zone bosses, zones 3-10: met {}, fell {}, escaped {escaped}, time to kill median {:.1} s p90 {:.1} s, phases timed out {:.1} %",
+                met.len(),
+                kill.len(),
+                median(&mut kill) as f32 / 60.0,
+                percentile(&mut kill, 90) as f32 / 60.0,
+                100.0 * timeouts as f32 / phases.max(1) as f32,
+            );
+        }
     }
 }
 

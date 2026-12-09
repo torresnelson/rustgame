@@ -24,9 +24,10 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Assist, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H,
-    Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT,
-    SHIP_START, SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, next_help, run_seed,
+    Assist, Attack, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
+    HEIGHT as FIELD_H, Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT,
+    SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Tally, Theme, Tint, WIDTH as FIELD_W, Warden,
+    next_help, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -855,6 +856,11 @@ pub struct Wreck {
     pub kind: BossKind,
     /// The zone it fell in (its colours).
     pub lap: u32,
+    /// A warden's own hull, the attack it fired last (a warden's one
+    /// part) and a champion's tint, so it burns as it flew.
+    pub warden: Option<Warden>,
+    pub attack: Attack,
+    pub champion: Option<Tint>,
 }
 
 /// Which mark a run's game over judges it against ([`Yardstick`]).
@@ -1445,7 +1451,7 @@ impl Game {
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.zone));
+        let boss = self.field.boss;
         let theme = self.field.theme();
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -1493,14 +1499,17 @@ impl Game {
         // A boss can fall on the step a ship is lost, which the step
         // reports instead: the clear still counts.
         let cleared = self.field.cleared();
-        if let (true, Some((x, y, kind, lap))) = (cleared, boss) {
+        if let (true, Some(boss)) = (cleared, boss) {
             self.wreck = Some(Wreck {
-                x,
-                y,
+                x: boss.x,
+                y: boss.y,
                 step: self.steps,
                 theme,
-                kind,
-                lap,
+                kind: boss.kind,
+                lap: boss.zone,
+                warden: boss.warden,
+                attack: boss.attack,
+                champion: boss.champion,
             });
         }
         if !self.field.ship.in_play() {

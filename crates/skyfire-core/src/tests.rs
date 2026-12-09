@@ -992,7 +992,10 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 /// Round fifteen: zones of four legs change every base past leg 2.
 /// Round sixteen phase 2: fight legs end with a warden (its share of
 /// the hit points, one attack, its cap and clock), so the fights move.
-const FULL_PACE_FIGHTS: u64 = 11_440_806_869_908_055_704;
+/// Phase 4: a warden is hit on its own hull (SKIFF, PICKET), not its
+/// kind's, with half (not three fifths) of the hit points, and a
+/// beacon may stand on leg C.
+const FULL_PACE_FIGHTS: u64 = 15_374_435_986_996_347_912;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -2378,6 +2381,11 @@ fn kill_boss(field: &mut Field) {
     boss.y = BOSS_Y;
     boss.hp = 1;
     field.ship.x = boss.x;
+    // A shot as wide as the field under it, so the sway cannot dodge
+    // it (a warden's own hull is narrow).
+    let mut shot = Shot::fired(&Stats::default(), (WIDTH / 2.0, BOSS_Y + 20.0), 0.0);
+    shot.w = WIDTH;
+    field.shots.push(shot);
     while field.boss.is_some() {
         field.step(FIRE);
     }
@@ -6929,14 +6937,15 @@ fn newcomer(bot: bots::Bot, lapse: f32, pace: Pace, cap: u32) -> Newcomer {
 fn cadet_gives_a_newcomer_more_time() {
     // The random bot (R1 to R3 of round five, T10 and T11 of round
     // four). At full pace it loses its first ship at 855 steps (14 s),
-    // its run at 3 271 (55 s; 3 442 before round sixteen's wardens, 3 355
+    // its run at 3 202 (53 s; 3 271 before the wardens' own hulls,
+    // 3 442 before round sixteen's wardens, 3 355
     // before round eight's guns), and 19
     // of 20 runs end in sector 1. In
     // CADET (half the waves, every ship shielded, half bosses) 3 941
     // (66 s), 8 339 (139 s) and 2.
     let random = |pace| newcomer(bots::Bot::Random, bots::LAPSE, pace, 20_000);
     let full = random(Pace::Full);
-    assert_eq!((full.first, full.run), (855, 3_271), "full pace moved");
+    assert_eq!((full.first, full.run), (855, 3_202), "full pace moved");
     let cadet = random(Pace::Cadet);
     assert!(cadet.first >= 30 * 60, "first loss {cadet:?}");
     assert!(cadet.run >= 120 * 60, "run {cadet:?}");

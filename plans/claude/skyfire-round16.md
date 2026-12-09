@@ -251,7 +251,7 @@ Only leg D has the full zone boss.
 | `WARDEN_NO_HIT` | - | 1 000 | |
 | `BOSS_TIME_POINTS` | 5 000 | removed | the cap makes kill time uniform |
 | `ATTACK_STEPS` | 300 | 300 (wardens only) | phases drive zone bosses |
-| `WARDEN_HP_SHARE` | - | 0.6 of `boss_hp(d)` (48 to 144 hits) | measured 7-10 s |
+| `WARDEN_HP_SHARE` | - | 0.6 of `boss_hp(d)` (48 to 144 hits); **changed** to 0.5 in phase 4 (6.5) | measured 7-10 s; their own narrower hulls (phase 4) made 0.6 miss G13 |
 | `WARDEN_ARMOR_STEPS` | - | 600 (10 s) | G6 |
 | `WARDEN_TIMEOUT` | `BOSS_TIMEOUT` 3 000 | 1 500 (25 s) | a warden is short |
 | pods | 2 or 3 | zone boss 3 (one q2+), warden 2 | design 2.8 item 5 |
@@ -437,7 +437,9 @@ Both kinds get the existing dodgeable-autopilot tests at danger 0 and
 
 **The boss challenge beacon** (research 8):
 - **The node.** `Node::Beacon` is a fight node on leg C, from zone 3:
-  at most one a zone, never the only node on leg C.
+  at most one a zone, never the only node on leg C. **Changed** in
+  phase 4 (6.5): never the only node a leg B lane leads to either, so
+  it is always a choice.
 - **Opting in.** Flying it lights the beacon, and the zone boss comes
   as a champion with one tint drawn from the seed (design 3.5, three
   of its five):
@@ -1009,6 +1011,87 @@ and the CADET cap (decision 8). Nothing of 2.3's constants was retuned.
   resumes a save it is handed and drops one for DAILY and SEEDED, so
   no path starts twice. B's test-only `Hub::fake_save` is gone: the
   tests fly a run to a gate and read its save text back.
+
+### 6.5 Phase 4, track A (bosses dressed)
+
+Measured on `skyfire-r16-p4-a` at `SKYFIRE_PROBE_SEEDS=200`, on top of
+phases 1 to 3: wardens hit on their own hulls (`Warden::size()`, SKIFF
+40 x 20, PICKET 32 x 28, as 2.6), the beacon on the lane map and the
+three champion tints of 2.7. `SKYFIRE_PROBE_BEACON` picks the bots'
+beacon policy: `left` (unset; the beacon is any card, so the left-card
+bot takes it when it is the left one), `take` or `avoid`.
+
+**As built.**
+- **Tints** (`Boss::crown`): EMBER +1 danger on its attacks
+  (`EMBER_DANGER`, to `DANGER_MAX`); QUICK gaps x4/5 (`QUICK_GAP`),
+  never under `FAN_GAP_FLOOR` or `STREAM_GAP_FLOOR` (ring, sweep and
+  dart gaps have no table, so they shorten by a fifth: 64, 96, 192; a
+  QUICK sweep's 72 steps still end before the next); GILT x3/2 hit
+  points (`GILT_HP`) with its cap, its phase clocks (1 350 steps) and
+  its overload guard (`Boss::overload_at`, 5 400) scaled alike, so its
+  three phases still end before the guard.
+- **Pay**: `CHAMPION_PODS` 1 more pod (4, the first two of quality 2
+  or more, laid 50 px apart inside the field), `CHAMPION_PAY` x2 scrap
+  (10) and x2 NO-HIT.
+- **The tint** comes from the seed and the zone (`Tint::of`, its own
+  salt), so the gate can show it a zone ahead.
+- **Lit** as the beacon leg starts; out at the gate (`open_gate`) and
+  at each new zone. Saves are made only at a gate or in flight from it,
+  so no save field is needed and `RUN_SAVE_VERSION` stays 1
+  (`the_beacon_needs_no_save_field_it_is_out_at_every_gate`).
+- **The beacon fight** is flown at a patrol's danger with a warden's
+  two pods; the leg D boss carries the champion.
+
+**Changed** from 2.7 and 2.2, each for a probe:
+- **Placement.** "Never the only node on leg C" let the beacon be the
+  only node a leg B lane led to: the `avoid` bot still flew it on 41 to
+  47 % of offers. The beacon now replaces a patrol or a hard fight of
+  leg C (from zone 3) only where every leg B node leading to it leads
+  elsewhere too, so it is always a choice (`avoid`: 0 % taken). It
+  stands in every zone that has such a node, about 3 in 10 from zone 3
+  (19 % with a 0.6 roll on top, judged too rare). It draws from its own
+  generator (`BEACON_SALT`), so the rest of the map is unchanged.
+- **`WARDEN_HP_SHARE` 3/5 -> 1/2.** On their own narrower hulls the bots
+  miss the swaying wardens more. At 3/5 the help taper missed G13 (167
+  still helped at run 8, against 155 in phase 3), greedy reach to zone
+  2 fell from 100 to 95, and wardens read greedy 7.4-10.4 s, safe 8.0-13.0
+  s. At 1/2 all three come back (table below).
+
+| Goal | Target | Phase 3 | Phase 4 (`left`) | Met |
+|---|---|---|---|---|
+| G1 | greedy past zone 10 / 14 / cap at most 30 / 10 / 0 | 14 / 1 / 0 | 16 / 3 / 0 (`avoid` 17 / 1 / 0, `take` 16 / 1 / 0) | yes |
+| G3 | greedy reaching zone 2 / 4 at least 85 / 60 | 100 / 62 | 101 / 68 | yes |
+| G4 | greedy lost a minute 9-12 over 4-6 at least 2.5 | 3.1 | 0.74 / 0.23 = 3.2 (aiming 2.8, safe 2.2) | yes |
+| G5 | zone boss median 20 to 40 s, p90 at most 50 s | greedy 19.6-23.8 s | greedy 19.6-24.2 s, aiming 19.8-24.0 s, safe 23.1-26.5 s (plain zone bosses; p90 at most 38.1 s) | near, as phase 2 |
+| G6 | warden median 7 to 14 s | greedy 7.8-8.7 s, safe 8.1-12.1 s | greedy 7.1-10.2 s, aiming 7.1-10.2 s, safe 7.8-12.3 s | yes |
+| G7 | zone boss phases timed out under 5 % | 1.7 % | greedy and aiming 0 %, safe at most 6.2 % in one zone (1.0 % zones 3-10) | yes |
+| G9 | zone median 3.0 to 4.0 min | greedy 2.80-2.85 | greedy 2.78-2.85, safe 2.92-3.29 | no (phase 6) |
+| G12 | runs 2, 3, 4 at least 90 % of run 1 | 102 / 115 / 121 % | 103 / 121 / 107 % | yes |
+| G13 | still helped at run 8 under 160 | 155 | 155 | yes |
+| G14 | one full boss a zone | 0.77-0.83 a zone entered | 0.77-0.81 | yes |
+| Escapes | zone bosses under 5 % | 1.5 % | 16 of 710 safe (2.3 %), 0 greedy and aiming | yes |
+
+**The beacon and champions** (zone bosses of zones 3 to 10):
+
+| Pilot | Beacon offered / taken (`left`) | Plain median (p90) | EMBER | QUICK | GILT | Champion escapes |
+|---|---|---|---|---|---|---|
+| Greedy | 92 / 45 (48.9 %) | 23.1 s (25.6) | 23.2 s (27.5) | 24.5 s (26.0) | 33.0 s (37.6) | 0 |
+| Aiming | 84 / 42 (50.0 %) | 23.4 s (25.3) | 23.0 s (28.5) | 23.8 s (25.0) | 36.5 s (37.5) | 0 |
+| Safe | 83 / 41 (49.4 %) | 25.2 s (29.6) | 24.8 s (29.3) | 25.7 s (29.5) | 38.1 s (42.4) | 0 |
+
+- **GILT** fights last 1.43 to 1.56 times the plain ones (the plan's
+  "about 1.5 times"); with `take` its safe p90 reaches 49.2 s, under
+  G5's 50 s.
+- **EMBER and QUICK** are harder, not longer: their time to kill is the
+  plain one's, as the cap sets it. Bots dodge too well to show the
+  extra danger (G8's caveat); human check 1 should fly one of each.
+- **No champion escaped** and none of their phases timed out, under any
+  policy (`take`: 69 to 75 champions a bot in zones 3 to 10).
+- **Risk and reward.** Taking every beacon (`take`) costs greedy runs
+  little reach (past zone 10: 16, as `left`), and every champion pays
+  a q2+ pod more, twice the scrap and twice NO-HIT.
+- **Score size.** Largest greedy score 1 795 039 519 (`left`), safe
+  392 854 803; 64-bit since phase 3.
 - The HUD, pause and game over badges read the run's own assist
   (`Field::assist`), so a resumed run wears its save's; the launch
   banner's `SHIELDED START n` reads `Field::help_ships`, the hangar's
