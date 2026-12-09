@@ -793,8 +793,7 @@ pub fn node_icon(node: Node) -> &'static [&'static str] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
-        // A stand-in until the beacon's icon is drawn (phase 4).
-        Node::Beacon => &NODE_HARD,
+        Node::Beacon => map::beacon_icon(),
         Node::Boss => &NODE_FINAL,
     }
 }
@@ -809,7 +808,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
-        Node::Beacon => "CHAMPION",
+        Node::Beacon => map::BEACON_HINT,
         Node::Boss => "THE BOSS",
     }
 }
@@ -1006,6 +1005,7 @@ impl Game {
                 "BEST" => self.best.to_string(),
                 "ZONE" => {
                     self.draw_legs(canvas, rect);
+                    self.draw_zone_champion(canvas, rect, title, whole);
                     let value = self.sector_label();
                     let scale = fit(&value, rect.w - 8, Small::Overflow);
                     centered(canvas, &value, (x, y - 1), WHITE, scale);
@@ -1192,7 +1192,15 @@ impl Game {
             draw_box(canvas, rect, None);
             let top = rect.y + (rect.h - 14) / 2;
             let zone = self.sector_label();
-            let left = label(canvas, &zone, (rect.x + 5, top), GOLD, 2);
+            let mut left = label(canvas, &zone, (rect.x + 5, top), GOLD, 2);
+            if self.beacon_lit() {
+                // The zone's boss comes as a champion: its mark by the
+                // zone, as on the map.
+                let (_, mh) = plate::MARK_SIZE;
+                let at = (left.x + left.w + 4, rect.y + (rect.h - mh) / 2);
+                let mark = plate::draw_champion_mark(canvas, at, (None, 1, false), rect);
+                left.w = mark.x + mark.w - left.x;
+            }
             let right = label_right(canvas, &mul, (rect.x + rect.w - 5, top), GREEN, 2);
             // The fractures between, centred in the room left.
             let room = Rect::new(
@@ -1252,6 +1260,21 @@ impl Game {
             };
             draw_cell(canvas, cell, lit);
         }
+    }
+
+    /// The ZONE box's champion mark while the beacon is lit: cut into
+    /// its top edge after the title, as a record mark sits on SCORE's
+    /// (the box is too narrow for it beside the pips).
+    fn draw_zone_champion(&self, canvas: &mut Canvas, rect: Rect, title: &str, area: Rect) {
+        if !self.beacon_lit() {
+            return;
+        }
+        let (mw, mh) = plate::MARK_SIZE;
+        let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 3;
+        let x = x.min(rect.x + rect.w - 3 - mw);
+        let _mark = plate::draw_champion_mark(canvas, (x, rect.y - mh / 2), (None, 1, false), area);
+        #[cfg(test)]
+        log::with(|log| log.cuts.push(_mark));
     }
 
     /// The DANGER box: the level shown, flashing white then scarlet as it
@@ -2802,6 +2825,13 @@ impl Game {
     /// records `more`.
     pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
         if text == "WARNING" {
+            // A champion's warning names it (its tint once it is up); a
+            // lap's twist, rarer, keeps the line.
+            let champion = self.field.is_final() && !self.warden_coming() && self.beacon_lit();
+            if self.warning_twist.is_none() && champion {
+                let tint = self.field.boss.as_ref().and_then(|b| b.champion);
+                return Some(plate::champion_line(tint));
+            }
             return self.warning_twist;
         }
         if text == "ESCAPED" {
@@ -2831,6 +2861,7 @@ impl Game {
             }
             return Some(match self.field.node {
                 Node::Normal => self.field.theme().name(),
+                Node::Beacon => map::BEACON_LIT_LINE,
                 node => node.name(),
             });
         }
@@ -3150,6 +3181,8 @@ pub mod log {
         pub marks: Vec<(Fracture, u8, Rect)>,
         /// ASSIST tags drawn.
         pub tags: Vec<Rect>,
+        /// Champion marks drawn: where, and whether dim (may come).
+        pub champions: Vec<(Rect, bool)>,
     }
 
     thread_local! {

@@ -440,6 +440,8 @@ impl Game {
         if matches!(event, Event::Key(_) | Event::Press { .. }) {
             self.hub.confirming = self.drop_asked();
             self.hub.drop_armed = None;
+            // The dropped-save notice has been seen: once is enough.
+            self.dropped_save = false;
         }
         let outcome = self.hangar_input(event, layout);
         self.hub.confirming = None;
@@ -452,7 +454,8 @@ impl Game {
             return self.hangar_act(event, layout);
         }
         // Any key or tap skips to the end. A key then acts as usual; a
-        // tap off the rail only skips, so a "tap anywhere" learnt on the
+        // tap on the rail (or a saved run's plates) launches (or resumes);
+        // a tap off the rail only skips, so a "tap anywhere" learnt on the
         // first launch never opens a bay still lighting (round eleven,
         // D1).
         self.hub.skipped = true;
@@ -464,7 +467,16 @@ impl Game {
             // once, as a key does (round twelve, D2 A).
             let wall = &layout.hangar;
             let saved = self.resume_offer().is_some();
-            if !saved && full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
+            if saved {
+                // A run saved: its plates answer the first tap, as they
+                // do once the light-up is over (a reopened tab lights
+                // its news as RESUME waits under the thumb).
+                if full_hit(wall.resume, pos) {
+                    self.resume_saved();
+                } else if full_hit(wall.fresh, pos) {
+                    self.launch();
+                }
+            } else if full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
                 self.launch();
             }
             Some(self.outcome())

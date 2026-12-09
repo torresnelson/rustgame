@@ -58,6 +58,27 @@ pub const RESUME_CALL: &str = "TAP RESUME OR SPACE";
 pub const NEW_RUN: &str = "NEW RUN";
 pub const SURE: &str = "SURE?";
 pub const DROP_ASK: &str = "DROP SAVED RUN?";
+/// The notice once a saved run of another version is dropped as the tab
+/// opens (`Game::dropped_save`): in the hangar goal's place, until the
+/// first key or tap.
+pub const DROPPED_LINES: [&str; 2] = ["SAVED RUN DROPPED", "GAME WAS UPDATED"];
+
+/// What RESUME says under its zone when the saved run is not of the mode
+/// picked on the chip: `CADET`, `NORMAL`, `HEAT 2`, `DAILY` or
+/// `SEEDED`. None when it is the mode picked.
+pub fn resume_mode(save: &skyfire_core::RunSave, cadet: bool, heat: u32) -> Option<String> {
+    use crate::game::hangar::Mode;
+    use skyfire_core::Pace;
+    if save.daily {
+        return Some("DAILY".to_string());
+    }
+    if save.seeded {
+        return Some("SEEDED".to_string());
+    }
+    let mode = |cadet: bool, heat: u32| if cadet { Mode::Cadet } else { Mode::Heat(heat) };
+    let saved = mode(save.pace == Pace::Cadet, save.heat);
+    (saved != mode(cadet, heat)).then(|| saved.name())
+}
 
 /// The help level's words: `SHIELDED START 3` in the hangar, and under
 /// the launch banner.
