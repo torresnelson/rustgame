@@ -1598,3 +1598,611 @@ fn the_beacon_needs_no_save_field_it_is_out_at_every_gate() {
     assert_eq!(resumed.gate_save(), Some(save));
     assert_eq!(RUN_SAVE_VERSION, 1);
 }
+
+// Phase 5: late variety (2.7).
+
+/// An empty field in zone `zone` (its leg B, a fight), nothing scripted.
+fn late_field(zone: u32) -> Field {
+    let mut field = empty();
+    field.stage = zone_stage(zone, 2);
+    field.script.clear();
+    field
+}
+
+#[test]
+fn a_stacker_dives_glows_and_fires_one_stack_on_one_line() {
+    let mut field = late_field(4);
+    field.ship.x = 150.0;
+    field.spawn(Wave::Stackers { x: 60.0, count: 1 }, None);
+    let mut glowing = 0;
+    let mut fired = false;
+    for _ in 0..400 {
+        let stacker = field
+            .enemies
+            .iter()
+            .find(|e| e.kind == Kind::Stacker)
+            .copied();
+        if let Some(stacker) = stacker
+            && let Some(lead) = stacker.stack_left()
+        {
+            assert!(stacker.stack_lead());
+            assert!(lead <= STACK_LEAD);
+            assert_eq!(stacker.y, STACK_Y, "it holds at its height");
+            glowing += 1;
+        }
+        field.ship.invulnerable = 10;
+        field.step(NOTHING);
+        if !fired && !field.bullets.is_empty() {
+            fired = true;
+            // Three bullets on the one line to the ship, at the stack's
+            // speeds.
+            let mut speeds: Vec<f32> = field.bullets.iter().map(|b| b.vx.hypot(b.vy)).collect();
+            speeds.sort_by(f32::total_cmp);
+            assert_eq!(speeds.len(), 3);
+            for (speed, want) in speeds.iter().zip(STACK_SPEEDS) {
+                assert!((speed - want).abs() < 1e-3, "{speeds:?}");
+            }
+            let headings: Vec<f32> = field.bullets.iter().map(|b| b.vx.atan2(b.vy)).collect();
+            assert!(headings.iter().all(|h| (h - headings[0]).abs() < 1e-4));
+            let (sx, sy) = field.ship.pos();
+            let want = (sx - 60.0).atan2(sy - STACK_Y);
+            assert!((headings[0] - want).abs() < 0.05, "aimed at the ship");
+        }
+    }
+    assert!(fired, "it fired");
+    assert_eq!(glowing, STACK_LEAD, "the nose glows for the whole lead");
+    // It climbed away.
+    assert!(field.enemies.iter().all(|e| e.kind != Kind::Stacker));
+}
+
+#[test]
+fn the_late_kinds_never_fire_near_the_ship_nor_late() {
+    // Both hold far above anywhere the ship can be.
+    const { assert!(PLAYER_TOP - STACK_Y >= SAFE_FIRE_DISTANCE) };
+    const { assert!(PLAYER_TOP - (WALL_Y + 20.0) >= SAFE_FIRE_DISTANCE) };
+    // A stack due under a bomb is lost, never fired late.
+    let mut field = late_field(4);
+    field.spawn(Wave::Stackers { x: 120.0, count: 1 }, None);
+    let mut lost = false;
+    for _ in 0..400 {
+        let glowing = field.enemies.iter().any(|e| e.stack_lead());
+        field.bomb_steps = if glowing { 5 } else { 0 };
+        lost |= glowing;
+        field.step(NOTHING);
+        assert!(field.bullets.is_empty());
+    }
+    assert!(lost && field.enemies.is_empty());
+}
+
+#[test]
+fn every_wall_leaves_one_gap_and_blocks_the_rest() {
+    // Two bullets this far apart (centre to centre) or more let a MICRO
+    // HULL through.
+    let need = 2.0 * (items::HIT_MIN + BULLET_R);
+    for gap in [WALL_EDGE, 77.0, WIDTH / 2.0, 181.5, WIDTH - WALL_EDGE] {
+        let mut xs = wall_xs(gap);
+        assert!(xs.len() <= 30, "{}", xs.len());
+        xs.sort_by(f32::total_cmp);
+        let open: Vec<f32> = xs
+            .windows(2)
+            .map(|w| w[1] - w[0])
+            .filter(|&d| d >= need)
+            .collect();
+        assert_eq!(open.len(), 1, "gap {gap}: one opening");
+        let clear = open[0] - 2.0 * BULLET_R;
+        assert!(clear >= 24.0 && (clear - WALL_GAP).abs() < 1e-3, "{clear}");
+        // Nothing passes at the sides either: the ship's furthest place
+        // each way is in a bullet's reach.
+        let reach = items::HIT_MIN + BULLET_R;
+        assert!(xs.iter().any(|x| (x - SHIP_LEFT).abs() < reach));
+        assert!(xs.iter().any(|x| (x - SHIP_RIGHT).abs() < reach));
+    }
+}
+
+/// A waller crossing an empty zone 6 field, the ship steered to `park`
+/// (or to each marked gap when `None`): the walls' gaps as they drop,
+/// the marks seen as they were fixed, and the hits.
+fn waller_run(park: Option<f32>, left: bool) -> (Vec<f32>, Vec<f32>, u32) {
+    let mut field = late_field(6);
+    field.ship.y = 250.0;
+    field.spawn(Wave::Waller { left, y: WALL_Y }, None);
+    let (mut gaps, mut marks) = (Vec::new(), Vec::new());
+    let mut target = WIDTH / 2.0;
+    for _ in 0..900 {
+        if let Some(&(gap, steps)) = field.wall_marks().first() {
+            if steps == WALL_LEAD {
+                marks.push(gap);
+            }
+            target = gap;
+        }
+        let before = field.bullets.len();
+        field.lives = 3;
+        let x = park.unwrap_or(target);
+        field.step(Held {
+            target: Some((x, 250.0)),
+            ..NOTHING
+        });
+        if field.bullets.len() > before + 10 {
+            let mut xs: Vec<f32> = field.bullets.iter().map(|b| b.x).collect();
+            xs.sort_by(f32::total_cmp);
+            let wide = xs
+                .windows(2)
+                .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
+                .unwrap();
+            gaps.push((wide[0] + wide[1]) / 2.0);
+        }
+        if field.enemies.is_empty() && field.bullets.is_empty() {
+            break;
+        }
+    }
+    (gaps, marks, field.hits)
+}
+
+#[test]
+fn a_wallers_walls_come_marked_and_a_safe_path_runs_through_each_gap() {
+    for left in [true, false] {
+        let (gaps, marks, hits) = waller_run(None, left);
+        assert!(gaps.len() >= 2, "{left}: {gaps:?}");
+        assert_eq!(hits, 0, "{left}: following the marks is safe");
+        // Each wall was marked `WALL_LEAD` steps ahead, at its gap.
+        assert_eq!(marks.len(), gaps.len());
+        for (mark, wall) in marks.iter().zip(&gaps) {
+            assert!((mark - wall).abs() < 1e-3, "{mark} {wall}");
+        }
+        for gap in &gaps {
+            assert!((WALL_EDGE..=WIDTH - WALL_EDGE).contains(gap));
+        }
+        for w in gaps.windows(2) {
+            assert!((w[1] - w[0]).abs() <= WALL_SHIFT + 1e-3, "{gaps:?}");
+        }
+        // Sitting still well off the first gap is hit.
+        let far = if gaps[0] < WIDTH / 2.0 { 220.0 } else { 20.0 };
+        let (_, _, hits) = waller_run(Some(far), left);
+        assert!(hits > 0, "{left}: a wall is a wall");
+    }
+}
+
+#[test]
+fn a_wall_waits_while_the_field_is_too_full_to_read() {
+    let mut field = late_field(6);
+    field.spawn(
+        Wave::Waller {
+            left: true,
+            y: WALL_Y,
+        },
+        None,
+    );
+    let mut waited = 0;
+    for _ in 0..600 {
+        field.ship.invulnerable = 10;
+        while field.bullets.len() < BULLETS_READABLE - 10 {
+            // Still, where the ship never goes.
+            field.bullets.push(bullet_at(2.0, 300.0));
+        }
+        field.step(NOTHING);
+        assert!(field.bullets.len() <= BULLETS_READABLE);
+        waited += field.wall_marks().iter().filter(|m| m.1 == 1).count();
+    }
+    assert!(waited > 100, "the wall held its mark: {waited}");
+}
+
+#[test]
+fn the_late_kinds_are_taught_alone_then_join_from_their_zones() {
+    for seed in 1..=30 {
+        for zone in 1..=9 {
+            for leg in 1..=3 {
+                let stage = zone_stage(zone, leg);
+                let d = difficulty(stage);
+                let budget = stages::budget(d);
+                let plan = stages::plan_leg(d, &mut plan_rng(seed, stage), zone, leg, budget);
+                let names: Vec<&str> = plan.iter().map(|p| p.block.name).collect();
+                for (from, block) in &stages::LATE_BLOCKS {
+                    if zone < *from {
+                        assert!(!names.contains(&block.name), "{zone}: {}", block.name);
+                    }
+                }
+                match (zone, leg) {
+                    (stages::STACKER_ZONE, 1) => assert_eq!(names[0], "stackers"),
+                    (stages::WALLER_ZONE, 1) => assert_eq!(names[0], "waller"),
+                    _ => {}
+                }
+                if zone < stages::STACKER_ZONE {
+                    // Before the late kinds, plans are as they were.
+                    let old = stages::plan_budget(d, &mut plan_rng(seed, stage), zone, budget);
+                    assert_eq!(plan, old);
+                }
+            }
+        }
+    }
+    // Taught alone: nothing else comes in within the teach block's span.
+    let mut field = Field::new(3);
+    field.start_stage(zone_stage(stages::STACKER_ZONE, 1));
+    assert!(matches!(field.script[0].wave, Wave::Stackers { .. }));
+    let first = field.script[0].at;
+    let next = field.script.iter().find(|c| c.at > first).unwrap();
+    assert!(next.at >= first + stages::LATE_BLOCKS[0].1.span);
+    // The twist's stackers are led by an elite.
+    let placed = stages::Placed {
+        at: stages::FIRST_CUE,
+        block: &stages::LATE_BLOCKS[2].1,
+        mirror: false,
+        shift: 0.0,
+    };
+    assert!(
+        placed
+            .cues()
+            .any(|c| matches!(c.wave, Wave::Stackers { .. }) && c.elite == Some(Elite::Armoured))
+    );
+}
+
+/// Fly every late block, both ways round, on the field `make` gives,
+/// with the autopilot (no fire, so every gun keeps firing): no hits, and
+/// never more bullets than `BULLETS_READABLE`.
+fn dodge_late_blocks(make: impl Fn() -> Field) {
+    for (_, block) in &stages::LATE_BLOCKS {
+        for mirror in [false, true] {
+            let mut field = make();
+            let placed = stages::Placed {
+                at: stages::FIRST_CUE,
+                block,
+                mirror,
+                shift: 0.0,
+            };
+            field.script = placed.cues().collect();
+            field.script.sort_by_key(|c| c.at);
+            let (mut hits, mut most) = (0, 0);
+            for _ in 0..(stages::FIRST_CUE + block.span + 500) / REPLAN {
+                hits += dodge(&mut field, REPLAN);
+                most = most.max(field.bullets.len());
+            }
+            let d = field.difficulty();
+            assert_eq!(hits, 0, "{} {mirror} at {d}", block.name);
+            assert!(most <= BULLETS_READABLE, "{}: {most}", block.name);
+            assert!(most >= 3, "{}: it fired ({most})", block.name);
+        }
+    }
+}
+
+#[test]
+fn every_late_block_can_be_dodged_at_danger_zero() {
+    dodge_late_blocks(|| {
+        let mut field = Field::new(1);
+        field.start_stage(1);
+        field.script.clear();
+        assert_eq!(field.difficulty(), 0);
+        field
+    });
+}
+
+#[test]
+fn every_late_block_can_be_dodged_at_danger_max() {
+    for seed in [1, 2] {
+        dodge_late_blocks(|| {
+            let mut field = lap_two_at_max(seed);
+            field.script.clear();
+            field
+        });
+    }
+}
+
+#[test]
+fn from_zone_eight_a_sweep_not_wiped_regroups_once() {
+    for (zone, comes_back) in [(REGROUP_ZONE - 1, false), (REGROUP_ZONE, true)] {
+        let mut field = late_field(zone);
+        field.spawn(
+            Wave::Sweep {
+                left: true,
+                y: 50.0,
+                count: 3,
+            },
+            None,
+        );
+        let count = field.enemies.len() + field.pending.len();
+        let (mut back, mut steps) = (0, 0);
+        while !(field.enemies.is_empty() && field.pending.is_empty()) && steps < 2_000 {
+            field.ship.invulnerable = 10;
+            field.step(NOTHING);
+            steps += 1;
+            let regrouped = field.enemies.iter().filter(|e| e.regrouped);
+            back = back.max(regrouped.clone().count());
+            for e in regrouped {
+                assert!(e.y <= REGROUP_Y + SWEEP_DIP + 1.0, "at the top");
+            }
+        }
+        assert!(steps < 2_000, "zone {zone}: they leave in the end");
+        assert_eq!(back > 0, comes_back, "zone {zone}");
+        if comes_back {
+            assert_eq!(back, count, "the whole wave re-forms");
+        }
+    }
+}
+
+#[test]
+fn a_synergy_forms_from_its_pair_and_the_card_says_so() {
+    use synergy::forms;
+    assert_eq!(
+        forms(Family::Ray, &[], Item::NeedleRounds),
+        Some(Synergy::Skewer)
+    );
+    assert_eq!(forms(Family::Fan, &[], Item::NeedleRounds), None);
+    assert_eq!(
+        forms(Family::Fan, &[Item::ShatterShells], Item::ArcEmitter),
+        Some(Synergy::ForkStorm)
+    );
+    assert_eq!(
+        forms(Family::Fan, &[Item::ThermiteTips], Item::ArcEmitter),
+        Some(Synergy::Wildfire)
+    );
+    // Already formed: nothing new.
+    assert_eq!(
+        forms(Family::Ray, &[Item::NeedleRounds], Item::FusionCell),
+        None
+    );
+    for synergy in Synergy::ALL {
+        let (a, b) = synergy.pair();
+        let gun = match (a, b) {
+            (Half::Gun(g), _) | (_, Half::Gun(g)) => g,
+            _ => Family::Fan,
+        };
+        let items: Vec<Item> = [a, b]
+            .into_iter()
+            .filter_map(|h| match h {
+                Half::Item(i) => Some(i),
+                Half::Gun(_) => None,
+            })
+            .collect();
+        let last = *items.last().unwrap();
+        let held = &items[..items.len() - 1];
+        assert_eq!(forms(gun, held, last), Some(synergy), "{synergy:?}");
+        // Taking it sounds once, queues the banner and holds.
+        let mut field = Field::new(4);
+        field.ship.family = gun;
+        for &item in held {
+            field.take_item(item);
+        }
+        field.take_sounds();
+        assert!(field.take_synergies().is_empty(), "{synergy:?}");
+        field.take_item(last);
+        let sounds = field.take_sounds();
+        assert!(sounds.contains(&Sound::Synergy));
+        assert!(!sounds.contains(&Sound::Item), "in place of the item's");
+        assert_eq!(field.take_synergies(), [synergy]);
+        assert!(field.has(synergy) && field.synergies().contains(&synergy));
+        field.take_item(Item::Overclock);
+        assert!(!field.take_sounds().contains(&Sound::Synergy), "once");
+    }
+}
+
+#[test]
+fn a_gun_pod_can_form_a_synergy_too() {
+    let mut field = empty();
+    field.take_item(Item::NeedleRounds);
+    field.take_sounds();
+    field.drops.push(Drop {
+        item: Pickup::Gun(Family::Ray),
+        x: field.ship.x,
+        y: field.ship.y,
+    });
+    field.step(NOTHING);
+    assert_eq!(field.ship.family, Family::Ray);
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::Synergy));
+    assert!(!sounds.contains(&Sound::PowerUp), "in place of the pod's");
+    assert_eq!(field.take_synergies(), [Synergy::Skewer]);
+}
+
+#[test]
+fn skewer_bolts_pierce_two_more() {
+    let pierce = |items: &[Item]| {
+        let mut field = empty();
+        field.ship.family = Family::Ray;
+        for &item in items {
+            field.take_item(item);
+        }
+        field.step(FIRE);
+        field.shots.iter().map(|s| s.mods.pierce).max().unwrap()
+    };
+    assert_eq!(
+        pierce(&[Item::NeedleRounds]),
+        pierce(&[]) + 1 + synergy::SKEWER_PIERCE
+    );
+}
+
+#[test]
+fn halo_fans_the_wing_shots() {
+    let wings = |gun: Family| {
+        let mut field = empty();
+        field.ship.family = gun;
+        field.take_item(Item::WingPods);
+        field.step(FIRE);
+        let mut vx: Vec<f32> = field
+            .shots
+            .iter()
+            .filter(|s| s.from.is_none())
+            .map(|s| s.vx)
+            .collect();
+        vx.sort_by(f32::total_cmp);
+        vx
+    };
+    assert!(wings(Family::Ray).iter().all(|&v| v == 0.0));
+    let fanned = wings(Family::Fan);
+    assert_eq!(fanned.len(), 2);
+    assert!(fanned[0] < -0.5 && fanned[1] > 0.5, "{fanned:?}");
+}
+
+#[test]
+fn pack_darts_take_the_boss_with_small_fliers_near() {
+    let heading = |items: &[Item]| {
+        let mut field = boss_field(3, BossKind::Lancer, 6);
+        let boss = field.boss.as_mut().unwrap();
+        boss.y = BOSS_Y;
+        field.ship.family = Family::Hound;
+        field.ship.level = 1;
+        for &item in items {
+            field.take_item(item);
+        }
+        // A small flier off to the right, further than the boss.
+        // (The boss sways back to about x 120 at y 52, some 80 px off.)
+        field.enemies.push(tagged(Kind::Dart, 5, 205.0, 150.0));
+        field.ship.x = 120.0;
+        field.ship.y = PLAYER_TOP;
+        field.ship.invulnerable = 10;
+        field.step(FIRE);
+        field.step(NOTHING);
+        field.step(NOTHING);
+        let darts: Vec<&Shot> = field.shots.iter().filter(|s| s.seeking()).collect();
+        assert!(!darts.is_empty());
+        darts.iter().map(|s| s.vx).sum::<f32>() / darts.len() as f32
+    };
+    // No PACK (the chip's partner is the gun): the darts go for the dart.
+    let plain = heading(&[Item::FusionCell]);
+    let pack = heading(&[Item::SeekerChip]);
+    assert!(
+        pack < plain,
+        "PACK turns towards the boss: {pack} vs {plain}"
+    );
+}
+
+/// Shoot the gunship at `(100, 100)` with an arcing shot, two more
+/// gunships near it: the hit points left on those two, and whether they
+/// burn.
+fn arc_hit(items: &[Item]) -> Vec<(u32, bool)> {
+    let mut field = empty();
+    for &item in items {
+        field.take_item(item);
+    }
+    field.enemies.push(tagged(Kind::Gunship, 1, 100.0, 100.0));
+    field.enemies.push(tagged(Kind::Gunship, 2, 130.0, 100.0));
+    field.enemies.push(tagged(Kind::Gunship, 3, 70.0, 104.0));
+    let mut shot = Shot::fired(&field.stats, (100.0, 120.0), 0.0);
+    shot.mods.split = 0;
+    field.shots.push(shot);
+    run(&mut field, NOTHING, 5);
+    let mut hit: Vec<(u32, bool)> = field
+        .enemies
+        .iter()
+        .filter(|e| e.id != 1)
+        .map(|e| (e.hp, e.burn > 0))
+        .collect();
+    hit.sort();
+    hit
+}
+
+#[test]
+fn fork_storm_forks_the_arc_and_wildfire_burns_it() {
+    let full = Kind::Gunship.hp();
+    let hurt = |hit: &[(u32, bool)]| hit.iter().filter(|(hp, _)| *hp < full).count();
+    let burning = |hit: &[(u32, bool)]| hit.iter().filter(|(_, burn)| *burn).count();
+    let plain = arc_hit(&[Item::ArcEmitter]);
+    assert_eq!((hurt(&plain), burning(&plain)), (1, 0));
+    let forked = arc_hit(&[Item::ArcEmitter, Item::ShatterShells]);
+    assert_eq!(hurt(&forked), 2);
+    let fire = arc_hit(&[Item::ArcEmitter, Item::ThermiteTips]);
+    assert_eq!(burning(&fire), 1);
+}
+
+#[test]
+fn backlash_doubles_the_plating_pulse() {
+    let cleared = |items: &[Item]| {
+        let mut field = empty();
+        for &item in items {
+            field.take_item(item);
+        }
+        // A shield takes the hit, so no lost ship clears the bullets.
+        field.ship.shield = true;
+        let (x, y) = field.ship.pos();
+        // A bullet on the ship, and one 100 px off.
+        field.bullets.push(bullet_at(x, y));
+        field.bullets.push(bullet_at(x, y - 100.0));
+        field.step(NOTHING);
+        (field.bullets.len(), field.pulse_radius())
+    };
+    assert_eq!(cleared(&[Item::ReactivePlating]), (1, PULSE_RADIUS));
+    assert_eq!(
+        cleared(&[Item::ReactivePlating, Item::PhaseShunt]),
+        (0, PULSE_RADIUS * synergy::BACKLASH_REACH)
+    );
+}
+
+#[test]
+fn synergies_resume_in_order_and_silently() {
+    // Held synergies come from the gun and the items, which the save
+    // already keeps, and their order from `gunat`, which an older save
+    // lacks and reads as 0: the version stays.
+    assert_eq!(RUN_SAVE_VERSION, 1);
+    let mut field = geared_gate(5);
+    field.take_item(Item::NeedleRounds);
+    field.take_item(Item::ShatterShells);
+    field.take_item(Item::ArcEmitter);
+    field.take_sounds();
+    field.take_synergies();
+    let held = field.synergies();
+    assert_eq!(held, [Synergy::Skewer, Synergy::ForkStorm]);
+    let text = field.gate_save().unwrap().to_text();
+    let mut resumed = Field::resume(&RunSave::parse(&text).unwrap());
+    assert_eq!(resumed.synergies(), held);
+    assert!(resumed.take_synergies().is_empty(), "no banner again");
+    assert!(!resumed.take_sounds().contains(&Sound::Synergy));
+}
+
+#[test]
+fn a_synergy_sounds_in_place_of_its_pickup() {
+    // An item that forms one: SYNERGY, not ITEM. One that forms none (or
+    // a boon, which never changes the gun or the items): its own sound.
+    let mut field = Field::new(6);
+    field.ship.family = Family::Ray;
+    field.take_sounds();
+    field.take_item(Item::FusionCell);
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::Item) && !sounds.contains(&Sound::Synergy));
+    field.take_item(Item::NeedleRounds);
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::Synergy) && !sounds.contains(&Sound::Item));
+    let mut field = at_gate(Pace::Full, 3);
+    field.take_sounds();
+    assert!(field.pick_boon(0));
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::Boon) && !sounds.contains(&Sound::Synergy));
+}
+
+#[test]
+fn synergies_list_oldest_first() {
+    // FORK STORM forms first, then SKEWER: not `Synergy::ALL`'s order.
+    let mut field = empty();
+    field.ship.family = Family::Ray;
+    for item in [Item::ShatterShells, Item::ArcEmitter, Item::NeedleRounds] {
+        field.take_item(item);
+    }
+    assert_eq!(field.synergies(), [Synergy::ForkStorm, Synergy::Skewer]);
+    // A gun half counts from its swap: NEEDLE first, RAY last.
+    let mut field = empty();
+    for item in [Item::NeedleRounds, Item::ShatterShells, Item::ArcEmitter] {
+        field.take_item(item);
+    }
+    assert_eq!(field.synergies(), [Synergy::ForkStorm]);
+    field.drops.push(Drop {
+        item: Pickup::Gun(Family::Ray),
+        x: field.ship.x,
+        y: field.ship.y,
+    });
+    field.step(NOTHING);
+    assert_eq!(field.synergies(), [Synergy::ForkStorm, Synergy::Skewer]);
+    // The order survives a save, and a save without `gunat` still reads.
+    let mut field = geared_gate(5);
+    field.ship.family = Family::Fan;
+    for item in [Item::NeedleRounds, Item::ShatterShells, Item::ArcEmitter] {
+        field.take_item(item);
+    }
+    // The RAY swapped in after them (as a gun pod does).
+    field.ship.family = Family::Ray;
+    field.gun_at = field.items.len();
+    let order = field.synergies();
+    assert_eq!(order, [Synergy::ForkStorm, Synergy::Skewer]);
+    let text = field.gate_save().unwrap().to_text();
+    assert!(text.contains("gunat=5;"), "{text}");
+    let resumed = Field::resume(&RunSave::parse(&text).unwrap());
+    assert_eq!(resumed.synergies(), order);
+    let old = text.replace("gunat=5;", "");
+    let resumed = Field::resume(&RunSave::parse(&old).unwrap());
+    assert_eq!(resumed.synergies(), [Synergy::Skewer, Synergy::ForkStorm]);
+}

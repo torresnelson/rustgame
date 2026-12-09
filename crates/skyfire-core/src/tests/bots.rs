@@ -132,6 +132,9 @@ pub struct RunStats {
     pub fractures: [u8; 4],
     /// The run met a STACKER, a WALLER.
     pub met: [bool; 2],
+    /// The synergies the run formed, by [`Synergy::ALL`]'s order, and the
+    /// zone each first formed in (0: never).
+    pub synergies: [u32; 6],
     /// Route picks that offered the boss challenge beacon, and those
     /// that took it (round sixteen, phase 4).
     pub beacons: (u32, u32),
@@ -752,6 +755,12 @@ pub fn bot_run_field(
             if let Some(boss) = field.boss {
                 fight.dealt = boss.max_hp - boss.hp;
                 fight.capped = boss.capped;
+            }
+        }
+        for formed in field.take_synergies() {
+            let k = Synergy::ALL.iter().position(|&s| s == formed).unwrap();
+            if stats.synergies[k] == 0 {
+                stats.synergies[k] = field.zone();
             }
         }
         for enemy in &field.enemies {

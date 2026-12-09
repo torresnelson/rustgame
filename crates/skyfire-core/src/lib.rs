@@ -356,6 +356,46 @@ pub const MINE_STEPS: u32 = 400;
 pub const HUNTER_SPEED: f32 = 1.2;
 pub const HUNTER_TURN: f32 = 0.8;
 pub const HUNTER_DELAY: u32 = 24;
+/// STACKER (round sixteen, 2.7): it dives this fast (times the stage's
+/// speed) to `STACK_Y`, its nose glows for `STACK_LEAD` steps, it fires
+/// one stack aimed once (three bullets on one line at `STACK_SPEEDS`,
+/// px a step), holds `STACK_HOLD` steps and climbs away. A wave's
+/// stackers come `STACK_DELAY` steps apart, `STACK_DX` px apart across.
+pub const STACKER_SPEED: f32 = 2.0;
+pub const STACK_Y: f32 = 60.0;
+pub const STACK_LEAD: u32 = 40;
+pub const STACK_HOLD: u32 = 20;
+pub const STACK_SPEEDS: [f32; 3] = [1.6, 2.0, 2.4];
+pub const STACK_DELAY: u32 = 30;
+pub const STACK_DX: f32 = 40.0;
+/// WALLER (round sixteen, 2.7): it crosses high at `WALL_Y` this fast
+/// (times the stage's speed). Its first wall comes `WALL_FIRST` world
+/// steps after it enters, then one every `WALL_GAP_STEPS`, each fixed and
+/// shown `WALL_LEAD` steps ahead ([`Field::wall_marks`]).
+pub const WALLER_SPEED: f32 = 0.6;
+pub const WALL_Y: f32 = 32.0;
+pub const WALL_FIRST: u32 = 60;
+pub const WALL_GAP_STEPS: u32 = 150;
+pub const WALL_LEAD: u32 = 45;
+/// A wall: bullets `WALL_SPACING` px apart across the field (closer than
+/// the `2 * (HIT_MIN + BULLET_R)` = 8 px even a MICRO HULL needs between
+/// two; 28 to 30 bullets a wall), falling at `WALL_SPEED` px a step (so one waller's walls never
+/// overlap: 290 px take 145 steps), with one gap `WALL_GAP` px clear
+/// between its flanking bullets' edges. The gap's centre stays
+/// `WALL_EDGE` px or more from either side and moves at most
+/// `WALL_SHIFT` px from the last gap fixed.
+pub const WALL_SPACING: f32 = 7.5;
+pub const WALL_SPEED: f32 = 2.0;
+pub const WALL_GAP: f32 = 28.0;
+pub const WALL_EDGE: f32 = 28.0;
+pub const WALL_SHIFT: f32 = 40.0;
+/// Mixed into the run's seed for a wall's gap roll.
+pub const WALL_SALT: u64 = 0x3A11_6A90_57AC_0016;
+/// REGROUP (round sixteen, 2.7): from this zone a sweeper that crosses
+/// the field alive re-forms off the side it left, at `REGROUP_Y`, and
+/// sweeps back once more.
+pub const REGROUP_ZONE: u32 = 8;
+pub const REGROUP_Y: f32 = 30.0;
 /// An armoured elite has this many times its kind's hit points ...
 pub const ELITE_HP_MUL: u32 = 3;
 /// ... a shielded one a ward that takes this much damage first ...
@@ -1175,10 +1215,10 @@ pub enum Kind {
     /// A small drone coming down and steering towards the ship.
     Hunter,
     /// A diver that fires one aimed stack of three bullets (round
-    /// sixteen; none comes before phase 5).
+    /// sixteen, from zone `stages::STACKER_ZONE`).
     Stacker,
     /// A plated crosser that drops walls of bullets with one gap
-    /// (round sixteen; none comes before phase 5).
+    /// (round sixteen, from zone `stages::WALLER_ZONE`).
     Waller,
 }
 
@@ -1340,6 +1380,11 @@ pub struct Enemy {
     pub flash: u32,
     /// Steps it still burns.
     pub burn: u32,
+    /// A WALLER's coming wall: its gap's centre once fixed
+    /// (`WALL_LEAD` steps ahead).
+    pub gap: Option<f32>,
+    /// A sweeper that has re-formed once (REGROUP).
+    pub regrouped: bool,
 }
 
 impl Enemy {
@@ -1367,7 +1412,22 @@ impl Enemy {
             fire_timer: 0,
             flash: 0,
             burn: 0,
+            gap: None,
+            regrouped: false,
         }
+    }
+
+    /// A STACKER about to fire: true while it holds at `STACK_Y` with
+    /// its stack still to come (its nose glows).
+    pub fn stack_lead(&self) -> bool {
+        self.stack_left().is_some()
+    }
+
+    /// A glowing STACKER's steps before its stack fires (`None` before it
+    /// holds at `STACK_Y` and once it has fired).
+    pub fn stack_left(&self) -> Option<u32> {
+        (self.kind == Kind::Stacker && self.hovering() && self.fire_timer > 0)
+            .then_some(self.fire_timer)
     }
 
     /// Make it an elite.
@@ -1418,6 +1478,26 @@ impl Enemy {
             }
             _ => false,
         }
+    }
+
+    /// REGROUP: a sweeper gone off a side for the first time re-forms
+    /// just off it at `REGROUP_Y` and sweeps back across.
+    fn regroup(&mut self) {
+        let Path::Sweep { vx, dip } = self.path else {
+            return;
+        };
+        let off_side = self.x < 0.0 || self.x > WIDTH;
+        if self.kind != Kind::Sweeper || self.regrouped || !self.gone() || !off_side {
+            return;
+        }
+        let x = if vx > 0.0 { WIDTH + ENTRY } else { -ENTRY };
+        self.regrouped = true;
+        self.origin = (x, REGROUP_Y);
+        self.path = Path::Sweep { vx: -vx, dip };
+        (self.x, self.y) = self.origin;
+        self.time = 0.0;
+        self.age = 0;
+        self.ticked = false;
     }
 
     /// Off the field and never coming back.
@@ -2586,6 +2666,17 @@ pub struct Field {
     /// Boss phases ended and not yet taken by the game
     /// ([`Field::take_phases`]).
     phase_ends: Vec<PhaseEnd>,
+    /// The last wall gap fixed this leg (WALLER), for the next one's
+    /// shift.
+    wall_gap: Option<f32>,
+    /// Synergies formed and not yet taken by the game
+    /// ([`Field::take_synergies`]).
+    formed: Vec<Synergy>,
+    /// The ship's pulse reaches twice as far (BACKLASH's plating pulse).
+    pulse_wide: bool,
+    /// Items held when the gun last changed family: orders the
+    /// synergies a gun half forms ([`Field::synergies`]).
+    gun_at: usize,
     /// Waves of two or more that came in this run, and those wiped out.
     pub waves: u32,
     pub wipe_count: u32,
@@ -2758,6 +2849,10 @@ impl Field {
             next_wave: 0,
             wipes: Vec::new(),
             phase_ends: Vec::new(),
+            wall_gap: None,
+            formed: Vec::new(),
+            pulse_wide: false,
+            gun_at: 0,
             waves: 0,
             wipe_count: 0,
             pops: Vec::new(),
@@ -3826,6 +3921,7 @@ impl Field {
             self.act_two_fights += 1;
         }
         self.script = self.plan_script();
+        self.wall_gap = None;
         self.sector_combat = 0;
         self.engaged = false;
         self.sector_elites = 0;
@@ -3878,16 +3974,17 @@ impl Field {
         let nest = self.node == Node::Nest;
         let rng = || plan_rng(self.seed, self.stage);
         let d = self.base();
-        let zone = self.zone();
+        let (zone, leg) = (self.zone(), self.zone_leg());
+        let full = stages::budget(d);
         let budget = match self.pace {
-            Pace::Full => stages::budget(d),
+            Pace::Full => full,
             Pace::Cadet => {
-                let full = stages::plan_lap(d, &mut rng(), zone);
+                let full = stages::plan_leg(d, &mut rng(), zone, leg, full);
                 let spent: u32 = full.iter().map(|p| p.block.cost).sum();
                 (spent * CADET_BUDGET.0 / CADET_BUDGET.1).max(1)
             }
         };
-        let mut cues = stages::generate_budget(d, &mut rng(), nest, zone, budget);
+        let mut cues = stages::generate_leg(d, &mut rng(), nest, zone, leg, budget);
         if self.is_final() {
             let last = BOSS_LEG_STEPS.saturating_sub(STAGE_STEPS - stages::LAST_CUE);
             cues.retain(|c| c.at <= last);
@@ -4085,6 +4182,34 @@ impl Field {
                     ));
                 }
             }
+            Wave::Stackers { x, count } => {
+                let path = Path::Hover {
+                    vy: STACKER_SPEED * speed,
+                    stop: STACK_Y,
+                    wait: (STACK_LEAD + STACK_HOLD) as f32,
+                };
+                for i in 0..count {
+                    // 0, +1, -1, +2, ... steps of `STACK_DX` from `x`.
+                    let side = if i % 2 == 1 { 1.0 } else { -1.0 };
+                    let dx = side * STACK_DX * i.div_ceil(2) as f32;
+                    let at = ((x + dx).clamp(stages::X_MIN, stages::X_MAX), -ENTRY);
+                    let mut stacker = Enemy::new(Kind::Stacker, at, path);
+                    stacker.fire_timer = STACK_LEAD;
+                    group.push((i * STACK_DELAY, stacker));
+                }
+            }
+            Wave::Waller { left, y } => {
+                let (w, _) = Kind::Waller.size();
+                let vx = WALLER_SPEED * speed * if left { 1.0 } else { -1.0 };
+                let x = if left {
+                    -ENTRY - w / 2.0
+                } else {
+                    WIDTH + ENTRY + w / 2.0
+                };
+                let mut waller = Enemy::new(Kind::Waller, (x, y), Path::Line { vx, vy: 0.0 });
+                waller.fire_timer = WALL_FIRST;
+                group.push((0, waller));
+            }
         }
         if let Some((_, last)) = group.last_mut() {
             last.carries = drop;
@@ -4174,7 +4299,11 @@ impl Field {
         }
         self.cooldown = self.stats.cooldown;
         let (family, level) = (self.ship.family, self.ship.level);
-        let gun = family.gun(&self.stats, level);
+        let mut gun = family.gun(&self.stats, level);
+        if self.has(Synergy::Skewer) {
+            gun.mods.pierce += synergy::SKEWER_PIERCE;
+        }
+        let halo = self.has(Synergy::Halo);
         let volley = family.volley(level);
         let nose = self.ship.y - SHIP_H / 2.0;
         for &(dx, vx) in &volley {
@@ -4192,7 +4321,14 @@ impl Field {
         for i in 0..wings {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let x = self.ship.x + side * WING_DX * (i / 2 + 1) as f32;
-            self.add_shot(Shot::fired(&self.stats, (x, nose + 4.0), 0.0));
+            let mut shot = Shot::fired(&self.stats, (x, nose + 4.0), 0.0);
+            if halo {
+                // HALO: the wing shots fan out, keeping their speed.
+                let speed = self.stats.shot_speed;
+                let angle = side * synergy::HALO_ANGLE;
+                (shot.vx, shot.vy) = (speed * angle.sin(), -speed * angle.cos());
+            }
+            self.add_shot(shot);
         }
         self.sound(family.sound(), from);
     }
@@ -4264,12 +4400,17 @@ impl Field {
             .chain(boss)
             .collect();
         let own = self.stats.mods.homing;
+        // PACK: a seeking dart takes the boss as soon as a small flier.
+        let pack = self.has(Synergy::Pack);
         for shot in self.shots.iter_mut().filter(|s| s.mods.homing > 0.0) {
             let seeking = shot.seeking();
             let nearest = |small: bool| {
                 targets
                     .iter()
-                    .filter(|&&(id, _, big)| shot.last_hit != Some(id) && !(small && big))
+                    .filter(|&&(id, _, big)| {
+                        let big = big && !(pack && id == BOSS_ID);
+                        shot.last_hit != Some(id) && !(small && big)
+                    })
                     .map(|&(_, at, _)| (distance(at, (shot.x, shot.y)), at))
                     .filter(|&(d, _)| d < HOMING_RANGE)
                     .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -4400,8 +4541,9 @@ impl Field {
                         self.volley(&enemy, &[0.0]);
                     }
                 }
-                // The late kinds fire from phase 5.
-                Kind::Freighter | Kind::Hunter | Kind::Stacker | Kind::Waller => {}
+                Kind::Freighter | Kind::Hunter => {}
+                Kind::Stacker => self.stacker_fire(i),
+                Kind::Waller => self.waller_fire(i),
                 Kind::Layer => {
                     let laying = enemy.age > 0 && enemy.age.is_multiple_of(MINE_GAP);
                     if enemy.ticked && laying && self.may_fire(from) {
@@ -4441,6 +4583,97 @@ impl Field {
                     }
                 }
             }
+        }
+    }
+
+    /// A STACKER holding at `STACK_Y` counts its glow down and then fires
+    /// its one stack: three bullets on the line to the aim point at
+    /// `STACK_SPEEDS`, aimed once (a gunner adds one more at the middle
+    /// speed, `GUNNER_TURN` off). Where a gun may not fire (too near the
+    /// ship, a bomb) the stack is lost, never fired late.
+    fn stacker_fire(&mut self, i: usize) {
+        let enemy = self.enemies[i];
+        if !enemy.ticked || !enemy.hovering() || enemy.fire_timer == 0 {
+            return;
+        }
+        self.enemies[i].fire_timer -= 1;
+        let from = (enemy.x, enemy.y);
+        if self.enemies[i].fire_timer > 0 || !self.may_fire(from) {
+            return;
+        }
+        let (x, y) = self.aim_point();
+        let angle = (x - from.0).atan2(y - from.1);
+        let mul = self.stats.bullet_mul;
+        let mut stack: Vec<(f32, f32)> = STACK_SPEEDS.iter().map(|&v| (angle, v)).collect();
+        if enemy.elite == Some(Elite::Gunner) {
+            let side = if enemy.id.is_multiple_of(2) {
+                -1.0
+            } else {
+                1.0
+            };
+            stack.push((angle + side * GUNNER_TURN, STACK_SPEEDS[1]));
+        }
+        for (angle, speed) in stack {
+            self.bullets.push(Bullet {
+                x: from.0,
+                y: from.1,
+                vx: speed * mul * angle.sin(),
+                vy: speed * mul * angle.cos(),
+                ttl: None,
+                revenge: false,
+            });
+        }
+    }
+
+    /// A WALLER on the field counts down to its next wall: `WALL_LEAD`
+    /// steps ahead it fixes the gap (at most `WALL_SHIFT` px from the last
+    /// gap fixed, `WALL_EDGE` px or more from either side, from a hash so
+    /// it draws on no generator); at 0 the wall drops where a gun may fire
+    /// (else it is lost), and only while the field stays within
+    /// `BULLETS_READABLE` (else it waits a step).
+    fn waller_fire(&mut self, i: usize) {
+        let enemy = self.enemies[i];
+        let on_field = (0.0..=WIDTH).contains(&enemy.x);
+        if !enemy.ticked || !on_field {
+            return;
+        }
+        let timer = enemy.fire_timer.saturating_sub(1);
+        self.enemies[i].fire_timer = timer;
+        if timer == WALL_LEAD || (timer < WALL_LEAD && enemy.gap.is_none()) {
+            let roll = scrap_roll(
+                self.seed ^ WALL_SALT,
+                enemy.id.wrapping_mul(4_099) ^ enemy.age,
+            );
+            let last = self.wall_gap.unwrap_or(WIDTH / 2.0);
+            let gap = (last + WALL_SHIFT * (2.0 * roll - 1.0)).clamp(WALL_EDGE, WIDTH - WALL_EDGE);
+            self.enemies[i].gap = Some(gap);
+            self.wall_gap = Some(gap);
+        }
+        if timer > 0 {
+            return;
+        }
+        let gap = self.enemies[i].gap.unwrap_or(WIDTH / 2.0);
+        let wall = wall_xs(gap);
+        if self.may_fire((enemy.x, enemy.y)) && self.bullets.len() + wall.len() > BULLETS_READABLE {
+            // Too many bullets to read: the wall waits.
+            self.enemies[i].fire_timer = 1;
+            return;
+        }
+        self.enemies[i].fire_timer = WALL_GAP_STEPS;
+        self.enemies[i].gap = None;
+        if !self.may_fire((enemy.x, enemy.y)) {
+            return;
+        }
+        let speed = WALL_SPEED * self.stats.bullet_mul;
+        for x in wall {
+            self.bullets.push(Bullet {
+                x,
+                y: enemy.y,
+                vx: 0.0,
+                vy: speed,
+                ttl: None,
+                revenge: false,
+            });
         }
     }
 
@@ -4753,7 +4986,7 @@ impl Field {
         self.sound(Sound::Active, from);
         let (x, y) = self.ship.pos();
         match item {
-            Item::PulseWave => self.pulse_at((x, y), from),
+            Item::PulseWave => self.pulse_at((x, y), PULSE_RADIUS, from),
             Item::Dilator => self.dilate = DILATE_STEPS,
             Item::Lance => self.lance = LANCE_STEPS,
             Item::Decoy => self.decoy = Some((x, y, DECOY_STEPS)),
@@ -4776,16 +5009,16 @@ impl Field {
         }
     }
 
-    /// A ring from `at`: bullets inside it go, enemies it reaches (and the
-    /// boss) take `PULSE_DAMAGE`.
-    fn pulse_at(&mut self, at: (f32, f32), from: usize) {
+    /// A ring of `radius` from `at`: bullets inside it go, enemies it
+    /// reaches (and the boss) take `PULSE_DAMAGE`.
+    fn pulse_at(&mut self, at: (f32, f32), radius: f32, from: usize) {
         self.pulse = Some((at.0, at.1, PULSE_STEPS));
-        self.bullets
-            .retain(|b| distance((b.x, b.y), at) >= PULSE_RADIUS);
+        self.pulse_wide = radius > PULSE_RADIUS;
+        self.bullets.retain(|b| distance((b.x, b.y), at) >= radius);
         let mut i = 0;
         while i < self.enemies.len() {
             let enemy = &self.enemies[i];
-            let reached = enemy.on_screen() && enemy.rect().touches_circle(at, PULSE_RADIUS);
+            let reached = enemy.on_screen() && enemy.rect().touches_circle(at, radius);
             if reached && self.damage(i, PULSE_DAMAGE, from) {
                 continue;
             }
@@ -4793,7 +5026,7 @@ impl Field {
         }
         if self
             .boss
-            .is_some_and(|b| !b.entering() && b.rect().touches_circle(at, PULSE_RADIUS))
+            .is_some_and(|b| !b.entering() && b.rect().touches_circle(at, radius))
         {
             let rect = self.boss.map(|b| b.rect());
             let near = rect.map(|r| (at.0.clamp(r.x, r.x + r.w), at.1.clamp(r.y, r.y + r.h)));
@@ -4953,10 +5186,44 @@ impl Field {
         std::mem::take(&mut self.phase_ends)
     }
 
-    /// Each coming wall of a WALLER: its gap's centre (field x) and the
-    /// steps before it drops. Phase 0: none.
+    /// The synergies formed since the last call, for the game's banner.
+    pub fn take_synergies(&mut self) -> Vec<Synergy> {
+        std::mem::take(&mut self.formed)
+    }
+
+    /// The reach of the pulse showing ([`Field::pulse`]): `PULSE_RADIUS`,
+    /// twice that for BACKLASH's plating pulse.
+    pub fn pulse_radius(&self) -> f32 {
+        if self.pulse_wide {
+            PULSE_RADIUS * synergy::BACKLASH_REACH
+        } else {
+            PULSE_RADIUS
+        }
+    }
+
+    /// Note the synergies formed since `before` (the ones held then):
+    /// they wait for the game's banner. Whether any formed: the pickup
+    /// then sounds [`Sound::Synergy`] in place of its own sound.
+    fn note_synergies(&mut self, before: &[Synergy]) -> bool {
+        let new: Vec<Synergy> = self
+            .synergies()
+            .into_iter()
+            .filter(|s| !before.contains(s))
+            .collect();
+        let formed = !new.is_empty();
+        self.formed.extend(new);
+        formed
+    }
+
+    /// Each coming wall of a WALLER whose gap is fixed (`WALL_LEAD` steps
+    /// ahead): its gap's centre (field x) and the world steps before it
+    /// drops, for the dotted marker.
     pub fn wall_marks(&self) -> Vec<(f32, u32)> {
-        Vec::new()
+        self.enemies
+            .iter()
+            .filter(|e| e.kind == Kind::Waller)
+            .filter_map(|e| e.gap.map(|gap| (gap, e.fire_timer)))
+            .collect()
     }
 
     /// The boss challenge beacon was lit this zone (its leg C node
@@ -5571,6 +5838,7 @@ impl Field {
     /// a pod where the ship is, so it can be taken back.
     pub fn take_item(&mut self, item: Item) {
         let from = self.sounds.len();
+        let before = self.synergies();
         if !item.is_service() {
             self.seen |= item.bit();
             self.claimed |= item.bit();
@@ -5605,24 +5873,41 @@ impl Field {
             self.ship.shield = false;
         }
         self.taken = Some(item);
-        self.sound(Sound::Item, from);
+        // A synergy formed sounds in place of the item (as EliteDown
+        // does of Explosion).
+        let sound = if self.note_synergies(&before) {
+            Sound::Synergy
+        } else {
+            Sound::Item
+        };
+        self.sound(sound, from);
         // More power can raise the danger: it sounds.
         self.raise_peak(from);
     }
 
     /// An arcing hit on `target` jumps to the nearest other enemy within
-    /// `ARC_RANGE` for `ARC_SHARE` of `damage`.
+    /// `ARC_RANGE` for `ARC_SHARE` of `damage` (FORK STORM: to the two
+    /// nearest; WILDFIRE: setting each burning).
     fn arc_from(&mut self, target: &Enemy, damage: u32, from: usize) {
-        let near = self
+        let mut near: Vec<(u32, f32)> = self
             .enemies
             .iter()
-            .enumerate()
-            .filter(|(_, e)| e.id != target.id && e.on_screen())
-            .map(|(k, e)| (k, distance((e.x, e.y), (target.x, target.y))))
+            .filter(|e| e.id != target.id && e.on_screen())
+            .map(|e| (e.id, distance((e.x, e.y), (target.x, target.y))))
             .filter(|&(_, d)| d < ARC_RANGE)
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        if let Some((k, _)) = near {
-            let share = ((damage as f32 * ARC_SHARE).round() as u32).max(1);
+            .collect();
+        near.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let forks = if self.has(Synergy::ForkStorm) { 2 } else { 1 };
+        let burns = self.has(Synergy::Wildfire);
+        let share = ((damage as f32 * ARC_SHARE).round() as u32).max(1);
+        for &(id, _) in near.iter().take(forks) {
+            // By id: the first jump may have shot an enemy down.
+            let Some(k) = self.enemies.iter().position(|e| e.id == id) else {
+                continue;
+            };
+            if burns {
+                self.enemies[k].burn = BURN_STEPS;
+            }
             self.damage(k, share, from);
         }
     }
@@ -5770,12 +6055,18 @@ impl Field {
             self.sound(Sound::Scrap, from);
             return;
         }
+        let mut sound = Sound::PowerUp;
         let raised = match item {
             // Another family swaps the gun, one level up (never down);
             // the held one goes up a level, and at the cap pays points.
             Pickup::Gun(family) if family != self.ship.family => {
+                let before = self.synergies();
                 self.ship.family = family;
+                self.gun_at = self.items.len();
                 self.ship.level = (self.ship.level + 1).min(MAX_LEVEL);
+                if self.note_synergies(&before) {
+                    sound = Sound::Synergy;
+                }
                 true
             }
             Pickup::Gun(_) if self.ship.level < MAX_LEVEL => {
@@ -5792,7 +6083,7 @@ impl Field {
         if !raised {
             self.score = self.score.saturating_add(self.deep(ITEM_POINTS));
         }
-        self.sound(Sound::PowerUp, from);
+        self.sound(sound, from);
         self.raise_peak(from);
     }
 
@@ -5809,7 +6100,12 @@ impl Field {
             self.drop_tier(from);
         }
         if self.stats.plating {
-            self.pulse_at(self.ship.pos(), from);
+            let reach = if self.has(Synergy::Backlash) {
+                PULSE_RADIUS * synergy::BACKLASH_REACH
+            } else {
+                PULSE_RADIUS
+            };
+            self.pulse_at(self.ship.pos(), reach, from);
         }
         if !self.ship.shield {
             // After the plating's kills, which score at the chain as it
@@ -5858,6 +6154,11 @@ impl Field {
         self.shots.retain(|s| inside(s.x, s.y, SHOT_H));
         self.bullets.retain(|b| inside(b.x, b.y, BULLET_R));
         self.drops.retain(|d| d.y < HEIGHT + ITEM_SIZE);
+        if self.zone() >= REGROUP_ZONE {
+            for enemy in self.enemies.iter_mut() {
+                enemy.regroup();
+            }
+        }
         let away: Vec<u32> = self
             .enemies
             .iter()
@@ -5903,6 +6204,20 @@ impl Field {
         self.sound(Sound::ExtraLife, from);
         Event::ExtraLife
     }
+}
+
+/// The x of each bullet of a wall whose gap is centred on `gap`: the two
+/// flanking ones `WALL_GAP` px apart edge to edge, then every
+/// `WALL_SPACING` px out to both sides of the field.
+pub fn wall_xs(gap: f32) -> Vec<f32> {
+    let flank = WALL_GAP / 2.0 + BULLET_R;
+    let left = (0..)
+        .map(|k| gap - flank - k as f32 * WALL_SPACING)
+        .take_while(|&x| x >= 0.0);
+    let right = (0..)
+        .map(|k| gap + flank + k as f32 * WALL_SPACING)
+        .take_while(|&x| x <= WIDTH);
+    left.chain(right).collect()
 }
 
 /// The angles of a ring of `count` bullets evenly round, turned by `turn`

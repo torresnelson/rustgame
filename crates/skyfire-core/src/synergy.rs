@@ -1,7 +1,15 @@
 //! Named synergies (round sixteen, `plans/claude/skyfire-round16.md`, 2.7):
 //! pairs of a gun or item and an item that change a rule together.
 //!
-//! Phase 0 stubs: the names and pairs are fixed; no synergy forms yet.
+//! A synergy holds while both halves are held (it is derived from the
+//! gun and the items, never saved); when one forms the field sounds
+//! [`crate::Sound::Synergy`] and queues it for the game's banner
+//! ([`Field::take_synergies`]).
+//!
+//! **Changed** from the plan's FORK STORM rule, "shards arc too": shards
+//! already carry their shot's behaviours, the arc included, so it would
+//! change nothing. FORK STORM's arc forks instead: a hit jumps to the two
+//! nearest other enemies.
 
 use crate::{Family, Field, Item};
 
@@ -21,7 +29,7 @@ pub enum Synergy {
     Pack,
     /// FAN + WING PODS: wing shots fan out.
     Halo,
-    /// SHATTER SHELLS + ARC EMITTER: shards arc too.
+    /// SHATTER SHELLS + ARC EMITTER: an arc forks to two enemies.
     ForkStorm,
     /// THERMITE TIPS + ARC EMITTER: arcs set targets burning.
     Wildfire,
@@ -58,7 +66,7 @@ impl Synergy {
             Synergy::Skewer => "BOLTS PIERCE 2 MORE",
             Synergy::Pack => "DARTS HUNT THE BOSS",
             Synergy::Halo => "WING SHOTS FAN OUT",
-            Synergy::ForkStorm => "SHARDS ARC TOO",
+            Synergy::ForkStorm => "ARCS FORK IN TWO",
             Synergy::Wildfire => "ARCS SET FIRES",
             Synergy::Backlash => "WIDER HIT PULSE",
         }
@@ -78,16 +86,73 @@ impl Synergy {
     }
 }
 
+/// RAY bolts pierce this many more enemies with SKEWER.
+pub const SKEWER_PIERCE: u32 = 2;
+/// Wing shots fan out this far either side (radians) with HALO.
+pub const HALO_ANGLE: f32 = 0.2;
+/// A plating pulse reaches this many times as far with BACKLASH.
+pub const BACKLASH_REACH: f32 = 2.0;
+
+impl Half {
+    /// Whether a ship with gun `gun` holding `held` has this half.
+    pub fn held(self, gun: Family, held: &[Item]) -> bool {
+        match self {
+            Half::Gun(family) => family == gun,
+            Half::Item(item) => held.contains(&item),
+        }
+    }
+}
+
+impl Synergy {
+    /// Whether a ship with gun `gun` holding `held` has both halves.
+    pub fn formed(self, gun: Family, held: &[Item]) -> bool {
+        let (a, b) = self.pair();
+        a.held(gun, held) && b.held(gun, held)
+    }
+}
+
+/// The synergies a ship with gun `gun` holding `held` has, in
+/// [`Synergy::ALL`]'s order.
+pub fn held(gun: Family, held: &[Item]) -> Vec<Synergy> {
+    Synergy::ALL
+        .into_iter()
+        .filter(|s| s.formed(gun, held))
+        .collect()
+}
+
 /// The synergy taking `offered` would form for a ship with gun `gun`
-/// holding `held`, if any, for the pod cards. Phase 0: none.
+/// holding `held`, if any (the first in [`Synergy::ALL`]'s order when it
+/// would form two), for the pod cards: `SYNERGY: SKEWER`. One already
+/// formed forms nothing new.
 pub fn forms(gun: Family, held: &[Item], offered: Item) -> Option<Synergy> {
-    let _ = (gun, held, offered);
-    None
+    let mut with: Vec<Item> = held.to_vec();
+    with.push(offered);
+    Synergy::ALL
+        .into_iter()
+        .find(|s| !s.formed(gun, held) && s.formed(gun, &with))
 }
 
 impl Field {
-    /// The synergies the ship holds now. Phase 0: none.
+    /// The synergies the ship holds now, oldest first: each formed when
+    /// its later half came (an item by its place in the items, the gun
+    /// when it was last swapped in, after the items held then). They
+    /// come from the gun and the items, so a save keeps only
+    /// `RunSave::gun_at` for the order.
     pub fn synergies(&self) -> Vec<Synergy> {
-        Vec::new()
+        let came = |half: Half| match half {
+            Half::Gun(_) => 2 * self.gun_at + 1,
+            Half::Item(item) => 2 * (self.items.iter().position(|&i| i == item).unwrap_or(0) + 1),
+        };
+        let mut held = held(self.ship.family, &self.items);
+        held.sort_by_key(|s| {
+            let (a, b) = s.pair();
+            came(a).max(came(b))
+        });
+        held
+    }
+
+    /// Whether the ship holds `synergy` now.
+    pub fn has(&self, synergy: Synergy) -> bool {
+        synergy.formed(self.ship.family, &self.items)
     }
 }

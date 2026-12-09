@@ -26,8 +26,8 @@ use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     Assist, Attack, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
     HEIGHT as FIELD_H, Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT,
-    SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Tally, Theme, Tint, WIDTH as FIELD_W, Warden,
-    next_help, run_seed,
+    SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Synergy, Tally, Theme, Tint, WIDTH as FIELD_W,
+    Warden, next_help, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -964,6 +964,10 @@ pub struct Game {
     pub shatter: Option<Shatter>,
     /// The last wipe award, for its `WIPE` and the pulse on the gear.
     pub wipe: Option<Wipe>,
+    /// The last synergy formed and the step it did, for its banner
+    /// (`Field::take_synergies`; the HUD's sigils read
+    /// `Field::synergies`).
+    pub synergy: Option<(Synergy, u64)>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1124,6 +1128,7 @@ impl Game {
             callout: None,
             shatter: None,
             wipe: None,
+            synergy: None,
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -1473,6 +1478,10 @@ impl Game {
                 step: self.steps,
             });
             self.sounds.push(WIPE_SOUND);
+        }
+        // A synergy formed (the field sounds it): the last one's banner.
+        if let Some(&formed) = self.field.take_synergies().last() {
+            self.synergy = Some((formed, self.steps));
         }
         // One drain feeds the NO-HIT and TIME UP callouts.
         let ends = self.field.take_phases();
@@ -2779,6 +2788,7 @@ impl Game {
         self.callout = None;
         self.shatter = None;
         self.wipe = None;
+        self.synergy = None;
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();

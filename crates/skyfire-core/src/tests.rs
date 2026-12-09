@@ -855,7 +855,9 @@ fn the_scripts_are_well_formed() {
                 Wave::Column { x, .. }
                 | Wave::Vee { x, .. }
                 | Wave::Gunship { x }
-                | Wave::Hunters { x, .. } => vec![x],
+                | Wave::Hunters { x, .. }
+                | Wave::Stackers { x, .. } => vec![x],
+                Wave::Waller { .. } => vec![],
                 Wave::Freighter { x } => {
                     let half = Kind::Freighter.size().0 / 2.0;
                     assert!((half..=WIDTH - half).contains(&x), "{at}: freighter {x}");
@@ -995,7 +997,9 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 /// Phase 4: a warden is hit on its own hull (SKIFF, PICKET), not its
 /// kind's, with half (not three fifths) of the hit points, and a
 /// beacon may stand on leg C.
-const FULL_PACE_FIGHTS: u64 = 15_374_435_986_996_347_912;
+/// Phase 5: re-recorded for the two new fields every enemy prints
+/// (`gap`, `regrouped`); zone 1's play is unchanged.
+const FULL_PACE_FIGHTS: u64 = 5_125_608_733_730_217_460;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -1352,10 +1356,11 @@ fn wave_size(wave: Wave) -> u32 {
         Wave::Column { count, .. }
         | Wave::Sweep { count, .. }
         | Wave::Layers { count, .. }
-        | Wave::Hunters { count, .. } => count,
+        | Wave::Hunters { count, .. }
+        | Wave::Stackers { count, .. } => count,
         Wave::Vee { arm, .. } => 2 * arm + 1,
         Wave::Turrets(guns) => guns.xs().len() as u32,
-        Wave::Gunship { .. } | Wave::Freighter { .. } => 1,
+        Wave::Gunship { .. } | Wave::Freighter { .. } | Wave::Waller { .. } => 1,
     }
 }
 
@@ -2983,6 +2988,8 @@ fn the_magnet_pulls_drops() {
 #[test]
 fn wing_pods_add_two_shots_never_past_max_volley() {
     let mut field = empty();
+    // (On the FAN they form HALO and fan out: `halo_fans_the_wing_shots`.)
+    field.ship.family = Family::Ray;
     field.take_item(Item::WingPods);
     field.step(FIRE);
     assert_eq!(field.shots.len(), 3);

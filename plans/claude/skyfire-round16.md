@@ -1116,6 +1116,100 @@ bot takes it when it is the left one), `take` or `avoid`.
 - The map's pay line stays `+1 POD X2 SCRAP`: with `X2 NO-HIT` it is
   25 characters, too wide for the panel at scale 2.
 
+### 6.6 Phase 5, track A (late variety)
+
+Measured on `skyfire-r16-p5-a` at `SKYFIRE_PROBE_SEEDS=200`, on top of
+phases 1 to 4 (beacon policy `left`): STACKER, WALLER, REGROUP and the
+six synergies of 2.7.
+
+**As built.**
+- **STACKER** (`STACKER_SPEED` 2.0 x the stage's speed): dives to
+  `STACK_Y` 60, holds; its nose glows `STACK_LEAD` 40 steps
+  (`Enemy::stack_lead`); then one stack aimed once, three bullets on one
+  line at `STACK_SPEEDS` 1.6, 2.0, 2.4 (times HOT CORE's factor); holds
+  `STACK_HOLD` 20 steps and climbs away. A stack due where a gun may not
+  fire (a bomb, no ship) is lost, never fired late. Its hold point is 80
+  px above the highest the ship flies, past `SAFE_FIRE_DISTANCE` (64).
+  A gunner elite adds one bullet `GUNNER_TURN` off the line.
+- **WALLER** (`WALLER_SPEED` 0.6, at `WALL_Y` 32): its first wall
+  `WALL_FIRST` 60 world steps after it is on the field, then one every
+  `WALL_GAP_STEPS` 150. Each gap is fixed `WALL_LEAD` 45 steps ahead
+  (`Field::wall_marks`), from a hash (no generator draw), at most
+  `WALL_SHIFT` 40 px from the last gap fixed, its centre `WALL_EDGE` 28
+  px or more from either side. A wall (`wall_xs`) is 28 to 30 bullets
+  `WALL_SPACING` 7.5 px apart, closer than the 8 px even a MICRO HULL
+  needs, with one gap `WALL_GAP` 28 px clear edge to edge, falling at
+  `WALL_SPEED` 2.0 (145 steps to cross, so one waller's walls never
+  overlap). A wall that would take the field past `BULLETS_READABLE`
+  waits a step at a time, its mark held at 1.
+- **Placement** (`stages::LATE_BLOCKS`, joining the choices from their
+  zones): `stackers` (2) from zone 4, opening zone 4's leg A alone
+  (`teach_block`, never an elite); `stacker columns` from 5; `stacker
+  lead` (three, the last an armoured elite) from 7; `waller` from 6,
+  opening zone 6's leg A alone; `waller hunters` (a hunter pack, then
+  the waller) from 7; `waller pair` (the second from the other side,
+  half a wall beat later) from 8. Zones 1 to 3 plan exactly as before
+  (`the_late_kinds_are_taught_alone_then_join_from_their_zones`).
+- **REGROUP** (`REGROUP_ZONE` 8): a sweeper that crosses alive re-forms
+  just off the side it left at `REGROUP_Y` 30 and sweeps back once.
+- **Synergies** derive from the gun and the items. Taking the half that
+  forms one sounds `Sound::Synergy` in place of the pickup's `Item` (or
+  a gun pod's `PowerUp`; a boon never changes the gun or the items) and
+  queues it for the banner (`Field::take_synergies`, kept by the game
+  as `Game::synergy`). `Field::synergies` lists them oldest first, by
+  when the later half came; the run save gains an optional `gunat` key
+  (items held when the gun was last swapped in), read as 0 when absent,
+  so `RUN_SAVE_VERSION` stays 1. Rules: SKEWER +2 pierce on RAY bolts
+  (`SKEWER_PIERCE`); PACK seeking darts take the boss as a small flier;
+  HALO wing shots +-0.2 rad (`HALO_ANGLE`); WILDFIRE arcs set targets
+  burning; BACKLASH's plating pulse reaches 140 px (`BACKLASH_REACH`
+  2, `Field::pulse_radius`).
+
+**Changed** from 2.7, each for a reason:
+- **FORK STORM**: "shards arc too" changed nothing (shards already carry
+  their shot's ARC EMITTER). Its arc forks instead: a hit jumps to the
+  two nearest other enemies. `about` reads `ARCS FORK IN TWO`.
+- **WALLER's test**: "with hunters" at once failed the dodge test at
+  danger 0 (a hunter steering into the ship while it holds a 28 px gap,
+  with the autopilot not firing). The hunters come first and the waller
+  100 steps later.
+- **Elite stacker twist**: armoured (the plan names no kind), so the read
+  is "kill it before it fires".
+
+| Goal | Target | Phase 4 | Phase 5 | Met |
+|---|---|---|---|---|
+| G15 | greedy runs reaching zone 6 that met a STACKER and a WALLER, at least 95 % | 0 | 65 of 65 (100 %); safe 65 of 65, aiming 64 of 64 | yes |
+| G1 | greedy past zone 10 / 14 / cap at most 30 / 10 / 0 | 16 / 3 / 0 | 19 / 1 / 0 (aiming 26 / 3 / 0, safe 12 / 0 / 0) | yes |
+| G3 | greedy reaching zone 2 / 4 at least 85 / 60 | 101 / 68 | 101 / 69 | yes |
+| G4 | greedy lost a minute 9-12 over 4-6 at least 2.5 | 3.2 | 0.67 / 0.23 = 2.9 (aiming 3.0, safe 2.1) | yes |
+| G5 | zone boss median 20 to 40 s | greedy 19.6-24.2 s | greedy 19.6-24.2 s, aiming 19.9-23.9 s, safe 22.9-26.3 s (plain) | near, as phase 2 |
+| G6 | warden median 7 to 14 s | greedy 7.1-10.2 s | greedy 7.3-10.2 s, aiming 7.3-10.2 s, safe 8.0-12.2 s | yes |
+| G12 | runs 2, 3, 4 at least 90 % of run 1 | 103 / 121 / 107 % | 103 / 121 / 109 % | yes |
+| G13 | still helped at run 8 under 160 | 155 | 156 | yes |
+| G14 | one full boss a zone | 0.77-0.81 | 0.79-0.82 | yes |
+| Escapes | zone bosses under 5 % | safe 2.3 %, greedy and aiming 0 | safe 18 of 713 (2.5 %), greedy and aiming 0 | yes |
+
+**Synergy formation** (runs of 200 that formed each; the median zone of
+first forming in brackets; the bots take the left card, so this is
+chance, not intent):
+
+| Pilot | Any | Of runs reaching zone 6 | SKEWER | PACK | HALO | FORK STORM | WILDFIRE | BACKLASH |
+|---|---|---|---|---|---|---|---|---|
+| Greedy | 89 | 65 of 65 | 71 (4) | 69 (4) | 70 (2) | 70 (4) | 71 (4) | 74 (5) |
+| Aiming | 89 | 64 of 64 | 75 (4) | 69 (4) | 72 (2) | 70 (4) | 69 (4) | 66 (4) |
+| Safe | 112 | 65 of 65 | 72 (4) | 76 (4) | 74 (3) | 71 (4) | 71 (4) | 69 (5) |
+| Lapsing | 14 | - | 3 | 1 | 10 (1) | 1 | 0 | 1 |
+
+- Every run that reaches zone 6 has formed at least one, and a deep run
+  forms most of them: the late pools give every pair in time. HALO
+  comes earliest (the FAN is the starting gun).
+- **Score size.** Largest greedy 707 308 607, aiming 1 114 052 422 (the
+  largest), safe 243 777 888; 64-bit since phase 3.
+- **Lapsing** reaches zone 2 in 9 runs of 200 (phase 4: 11): HALO forms
+  in zone 1 for 10 of its runs, which moves its zone 1 fights.
+- No tuning was needed past the changes above: every constant is the
+  plan's where 2.7 gives one.
+
 ## 7. Risks
 
 - **Bots are not people.**

@@ -271,6 +271,35 @@ fn probe_wall() {
             "{name} late kinds: runs reaching zone 6 {}, met a STACKER and a WALLER {both}; met a STACKER {stackers}, a WALLER {wallers}",
             deep.len()
         );
+        // Phase 5: the synergies formed, runs and median zone formed in.
+        let formed: Vec<String> = Synergy::ALL
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                let mut zones: Vec<u32> = runs
+                    .iter()
+                    .map(|r| r.synergies[k])
+                    .filter(|&z| z > 0)
+                    .collect();
+                zones.sort();
+                let mid = zones.get(zones.len() / 2).copied().unwrap_or(0);
+                format!("{} {} (zone {mid})", s.name(), zones.len())
+            })
+            .collect();
+        let any = runs
+            .iter()
+            .filter(|r| r.synergies.iter().any(|&z| z > 0))
+            .count();
+        let deep_any = deep
+            .iter()
+            .filter(|r| r.synergies.iter().any(|&z| z > 0))
+            .count();
+        println!(
+            "{name} synergies: any {any} of {} runs ({deep_any} of {} reaching zone 6); {}",
+            runs.len(),
+            deep.len(),
+            formed.join(", ")
+        );
     }
 }
 

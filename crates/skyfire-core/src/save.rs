@@ -84,6 +84,11 @@ pub struct RunSave {
     /// The play generator's state, so a resumed zone plays as it would
     /// have.
     pub rng: u64,
+    /// Items held when the gun last changed family (the field's `gun_at`),
+    /// so the synergies keep their order. Key `gunat`, round sixteen
+    /// phase 5: a save without it reads 0 (the gun held first), so the
+    /// version stays.
+    pub gun_at: u32,
 }
 
 /// A family's letter in the save.
@@ -143,7 +148,7 @@ impl RunSave {
              score={};lives={};bombs={};shield={};earned={};next={};\
              gun={};level={};active={};charge={};items={};scrap={};fr={fr};dives={};help={};\
              assist={}.{};docks={docks};boon={};card={card};claimed={};combat={};lost={};\
-             restock={};rng={};",
+             restock={};rng={};gunat={};",
             self.seed,
             self.heat,
             flag(self.daily),
@@ -172,6 +177,7 @@ impl RunSave {
             self.lost,
             flag(self.restock),
             self.rng,
+            self.gun_at,
         )
     }
 
@@ -272,6 +278,10 @@ impl RunSave {
             lost: small("lost")?,
             restock: bit("restock")?,
             rng: num("rng")?,
+            gun_at: match get("gunat") {
+                None => 0,
+                Some(n) => n.parse().ok()?,
+            },
         };
         save.sane().then_some(save)
     }
@@ -291,6 +301,7 @@ impl RunSave {
             && (self.flight || self.card.is_none())
             && card_held
             && self.items.len() <= Item::ALL.len()
+            && self.gun_at as usize <= self.items.len()
     }
 }
 
@@ -370,6 +381,7 @@ impl Field {
             lost: self.ships_lost,
             restock: self.restock,
             rng: self.rng.get_seed(),
+            gun_at: self.gun_at as u32,
         })
     }
 
@@ -405,6 +417,7 @@ impl Field {
         field.ships_earned = save.earned;
         field.next_extra = save.next;
         field.ship.family = save.gun;
+        field.gun_at = (save.gun_at as usize).min(field.items.len());
         field.ship.level = save.level;
         field.active = save.active;
         field.charge = save.charge;
