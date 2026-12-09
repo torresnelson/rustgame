@@ -109,6 +109,32 @@ fn cast() -> Vec<Cast> {
             enemy: false,
         });
     }
+    for (name, frames, inks) in [
+        (
+            "life",
+            vec![RampSprite::new(&crate::sprites::hibit_cast::LIFE_ICON)],
+            cast_ramps::LIFE,
+        ),
+        (
+            "bomb",
+            vec![RampSprite::new(&crate::sprites::hibit_cast::BOMB_ICON)],
+            cast_ramps::POD_BOMB,
+        ),
+        (
+            "shield",
+            vec![RampSprite::new(&crate::sprites::hibit_cast::SHIELD_ICON[0])],
+            cast_ramps::POD_SHIELD,
+        ),
+    ] {
+        all.push(Cast {
+            name: format!("hud {name}"),
+            class: Class::Pickup,
+            frames,
+            inks,
+            size: (7.0, 7.0),
+            enemy: false,
+        });
+    }
     all.push(Cast {
         name: "letters".into(),
         class: Class::Pickup,

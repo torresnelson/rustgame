@@ -10,15 +10,15 @@ use crate::palette::cast_ramps;
 use crate::palette::{self, Palette};
 use crate::sprites::hibit_cast;
 use crate::sprites::{
-    BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
-    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME,
-    HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
-    LANCER_HOLES, LANCER_PORTS, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
-    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SHIELD_ICON,
-    SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE,
-    TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
-    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
-    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
+    BEACON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES, CARRIER_PORTS,
+    CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME, HOLE, HOLES,
+    HOUND_SIDE, HOUND_SLANT, HOUND_UP, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES,
+    LANCER_PORTS, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR,
+    NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM,
+    TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
+    TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR,
+    TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT,
+    TILE_WINDOW, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -678,6 +678,13 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Repair => "FIX UP",
         Node::Boss => "THE BOSS",
     }
+}
+
+/// Draw a HUD icon (hi-bit, 14 x 14 fine) with its top-left at `at`
+/// (logical pixels).
+fn draw_hud_icon(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    let k = canvas.scale();
+    RampSprite::new(rows).draw(canvas, (x * k, y * k), inks, Look::PLAIN, area);
 }
 
 /// Draw an item's icon with its top-left at `at` (field pixels).
@@ -1349,10 +1356,11 @@ impl Game {
             let width = lives * 9 - 2;
             for i in 0..lives {
                 let at = (x - width / 2 + i * 9, y - 2);
-                Sprite::new(&LIFE_ICON).draw(canvas, at, &palette::SHIP, rect);
+                draw_hud_icon(canvas, &hibit_cast::LIFE_ICON, at, &cast_ramps::LIFE, rect);
             }
         } else {
-            Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
+            let at = (x - 14, y - 2);
+            draw_hud_icon(canvas, &hibit_cast::LIFE_ICON, at, &cast_ramps::LIFE, rect);
             label(
                 canvas,
                 &format!("X{lives}"),
@@ -1387,7 +1395,13 @@ impl Game {
         let width = bombs * 11 - 4;
         for i in 0..bombs {
             let at = (x - width / 2 + i * 11, y + 4);
-            Sprite::new(&BOMB_ICON).draw(canvas, at, &palette::BOMB_ICON, rect);
+            draw_hud_icon(
+                canvas,
+                &hibit_cast::BOMB_ICON,
+                at,
+                &cast_ramps::POD_BOMB,
+                rect,
+            );
         }
     }
 
@@ -2187,13 +2201,13 @@ impl Game {
         let rationed = skyfire_core::shield_supply(self.field.zone());
         if self.field.ship.shield || rationed.is_some() {
             // On a late lap the empty slot shows too, dark.
-            let colors = if self.field.ship.shield {
-                palette::SHIELD
+            let (frame, inks) = if self.field.ship.shield {
+                (0, cast_ramps::POD_SHIELD)
             } else {
-                palette::SHIELD_EMPTY
+                (1, cast_ramps::SHIELD_EMPTY)
             };
             let at = (area.x + 50, bottom);
-            Sprite::new(&SHIELD_ICON).draw(canvas, at, &colors, area);
+            draw_hud_icon(canvas, &hibit_cast::SHIELD_ICON[frame], at, &inks, area);
         }
         let shift = rationed.map_or(0, |supply| self.draw_ration(canvas, area, supply));
         if layout.cargo.is_none() {
@@ -3105,10 +3119,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
-        ("LIFE_ICON", vec![&LIFE_ICON[..]]),
-        ("BOMB_ICON", vec![&BOMB_ICON[..]]),
         ("POD", vec![&POD[..]]),
-        ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
         ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),
         ("CORE_EMITTER", vec![&CORE_EMITTER[..]]),
         (

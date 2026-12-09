@@ -10,8 +10,8 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SMOKE, STEEL,
-    TEAL, THORN, TOXIC,
+    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SKY, SMOKE,
+    STEEL, TEAL, THORN, TOXIC,
 };
 use skyfire_core::{Family, Item, Pickup};
 
@@ -170,6 +170,11 @@ pub fn icon(item: Item) -> Inks {
         Item::BombRefill => [GOLD, NONE, NONE],
     }
 }
+
+/// A ship left: the fighter's steel and glass.
+pub const LIFE: Inks = [STEEL, GLASS, NONE];
+/// The shield's slot with none held, on a late lap: the sky's dark.
+pub const SHIELD_EMPTY: Inks = [SKY, NONE, NONE];
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {

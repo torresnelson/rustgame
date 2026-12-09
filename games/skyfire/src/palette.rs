@@ -21,8 +21,6 @@ pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
 /// The flame above the QUICK line: all gold and white.
 pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
-/// The B pod and the bomb icons: bronze, apart from the FAN pod's gold.
-pub const ITEM_BOMB: Palette = [UMBER, BRONZE, SAND];
 /// An enemy pellet: red rim, salmon body, white core. Salmon, not a
 /// pink, so it stays warm for deuteranopes and protanopes and apart
 /// from the cool escort drones.
@@ -62,9 +60,6 @@ pub fn shot(family: Option<Family>) -> Palette {
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
-/// The shield's slot at the field's foot with none held, on a late lap.
-pub const SHIELD_EMPTY: Palette = [MIDNIGHT, DUSK, DUSK];
-pub const BOMB_ICON: Palette = ITEM_BOMB;
 
 pub const PULSE: Palette = [BLUE, SKY, ICE];
 /// The lance's icon and its beam.

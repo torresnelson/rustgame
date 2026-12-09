@@ -218,8 +218,8 @@ fn pod_bodies_stand_apart() {
             }
         }
     }
-    // The HUD's bomb icons wear the B pod's colours.
-    assert_eq!(palette::BOMB_ICON, palette::ITEM_BOMB);
+    // The HUD's bomb icons wear the B pod's colours (`draw_button` draws
+    // them in `cast_ramps::POD_BOMB`).
 }
 
 // Shots over decks (3.3).

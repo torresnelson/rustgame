@@ -212,30 +212,6 @@ pub const HOLE: [[&str; 4]; 2] = [
     ],
 ];
 
-/// A ship left, for the LIVES box.
-#[rustfmt::skip]
-pub const LIFE_ICON: [&str; 7] = [
-    "...c...",
-    "..cab..",
-    "..cab..",
-    ".cbbbb.",
-    "cbbbbba",
-    "ab.b.ba",
-    "...a...",
-];
-
-/// A bomb left, for the BOMB button.
-#[rustfmt::skip]
-pub const BOMB_ICON: [&str; 7] = [
-    "....ca.",
-    "...a...",
-    ".cbbba.",
-    "cbcbbba",
-    "cbbbbba",
-    "cbbbbaa",
-    ".aaaaa.",
-];
-
 /// An item pod left by a fallen boss: an open cradle the item floats in,
 /// with lights along its keel (`c`, in the colour of the item's quality).
 #[rustfmt::skip]
@@ -256,18 +232,6 @@ pub const POD: [&str; 16] = [
     "..abbbbbbbbbba..",
     "...aaaaaaaaaa...",
     "......abba......",
-];
-
-/// A shield held, for the status row.
-#[rustfmt::skip]
-pub const SHIELD_ICON: [&str; 7] = [
-    "ccccccb",
-    "cbbbbba",
-    "cbcbbba",
-    "cbbbbba",
-    ".cbbba.",
-    "..cba..",
-    "...a...",
 ];
 
 /// A route card: a patrol, a plain fight.
