@@ -238,13 +238,7 @@ impl Game {
         }
         // The ship on the node it flew.
         let (x, y) = lanes::node_center(at, field.lane);
-        Sprite::new(&SHIP).draw_keyed(
-            canvas,
-            (fx + x - 8, fy + y - 8),
-            &palette::SHIP,
-            palette::KEYLINE,
-            area,
-        );
+        scene::fighter(canvas, (fx + x - 8, fy + y - 8), (1, None, None), area);
         // Zone and multiplier either side of leg A.
         let row = fy + LEG_Y[0] - 7;
         label(canvas, &format!("ZONE {zone}"), (fx + 10, row), GOLD, 2);
@@ -285,17 +279,20 @@ impl Game {
         if lit && (self.steps / 12) % 4 != 3 {
             canvas.outline(rect, GOLD, 2);
         }
-        let colors = if open {
-            palette::node(node)
-        } else {
-            master::solid(master::SLATE)
-        };
         let (x, _) = center(rect);
-        let look = Look {
-            scale: 2,
-            ..Look::PLAIN
-        };
-        Sprite::new(node_icon(node)).draw_as(canvas, (x - 16, rect.y + 4), &colors, look, area);
+        // The hi-bit icon at two fine px a symbol: 32 field px.
+        let at = (x - 16, rect.y + 4);
+        if open {
+            scene::art_at(
+                canvas,
+                node_icon(node),
+                at,
+                (&palette::node(node), 2, true),
+                area,
+            );
+        } else {
+            scene::silhouette(canvas, node_icon(node), at, (master::SLATE, 2), area);
+        }
         let color = if open { WHITE } else { DIM };
         centered(
             canvas,
@@ -322,12 +319,14 @@ impl Game {
         let area = layout.field_rect();
         let (x, y) = lanes::node_center(ZONE_LEGS, MIDDLE);
         let (x, y) = (layout.field.0 + x, layout.field.1 + y);
-        let look = Look {
-            scale: 2,
-            ..Look::PLAIN
-        };
-        let colors = palette::node(Node::Boss);
-        Sprite::new(node_icon(Node::Boss)).draw_as(canvas, (x - 16, y - 16), &colors, look, area);
+        let inks = palette::node(Node::Boss);
+        scene::art_at(
+            canvas,
+            node_icon(Node::Boss),
+            (x - 16, y - 16),
+            (&inks, 2, true),
+            area,
+        );
         let name = self.field.map.boss.label(self.field.zone());
         centered(canvas, name, (x, y + 27), master::ORCHID, 2);
     }
@@ -458,14 +457,15 @@ fn draw_node(
     let rect = on_canvas(lanes::node_box(leg, lane), layout);
     canvas.fill_rect(rect, master::BLACK);
     let (rim, colors) = match stop {
-        Stop::Flown => (master::SLATE, master::solid(master::SLATE)),
-        Stop::Cut => (master::DUSK, master::solid(master::DUSK)),
+        Stop::Flown => (master::SLATE, [[master::SLATE; 8]; 3]),
+        Stop::Cut => (master::DUSK, [[master::DUSK; 8]; 3]),
         _ => (BOX_BLUE, palette::node(node)),
     };
     canvas.outline(rect, rim, 1);
     #[cfg(test)]
     log::with(|log| log.frames.push((rect, 1)));
-    Sprite::new(node_icon(node)).draw(canvas, (rect.x + 4, rect.y + 4), &colors, area);
+    let at = (rect.x + 4, rect.y + 4);
+    scene::art_at(canvas, node_icon(node), at, (&colors, 1, false), area);
 }
 
 /// A link from `a` to `b` (canvas px), a run of rects row by row, its

@@ -17,8 +17,10 @@ pub use sandbox_ui::pixel::palette::flash;
 /// sprite's body and this line fall under 3:1 against it.
 pub const KEYLINE: Rgb = BLACK;
 
-pub const SHIP: Palette = [BLUE, SILVER, WHITE];
-pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
+/// The fighter's body against the decks and skies, for the tests: the
+/// hi-bit hull's dark, body and lit STEEL steps.
+#[cfg(test)]
+pub const SHIP: Palette = [ramp::STEEL[2], ramp::STEEL[4], ramp::WHITE];
 /// An enemy pellet: a ROSE rim and body round a white core (rim, body,
 /// core of its ramp art, `sprites::hibit_field::PELLET`). Pink, which
 /// no other sprite wears (rule B4); shape, core, keyline and blink carry
@@ -69,17 +71,18 @@ pub const PULSE: Palette = [BLUE, SKY, ICE];
 /// The lance's icon and its beam.
 pub const LANCE: Palette = [NAVY, SKY, WHITE];
 
-/// A route card's icon by its node: fights warm, docks cool or gold.
-pub fn node(node: Node) -> Palette {
+/// A route card's icon's inks by its node: fights warm, docks cool or
+/// gold (`scene_ramps`).
+pub fn node(node: Node) -> sandbox_ui::pixel::Inks {
     match node {
-        Node::Normal => [MAROON, RED, SALMON],
-        Node::Hard => [RUST, SCARLET, GOLD],
-        Node::Nest => [FOREST, LEAF, LIME],
-        Node::Treasure => [UMBER, GOLD, CREAM],
-        Node::Shop => [SLATE, TEAL, MINT],
-        Node::Derelict => [SLATE, GREY, SILVER],
-        Node::Repair => [NAVY, AZURE, SKY],
-        Node::Boss => [PURPLE, MAGENTA, ORCHID],
+        Node::Normal => scene_ramps::NODE_PATROL,
+        Node::Hard => scene_ramps::NODE_HARD,
+        Node::Nest => scene_ramps::NODE_NEST,
+        Node::Treasure => scene_ramps::NODE_TREASURE,
+        Node::Shop => scene_ramps::NODE_SHOP,
+        Node::Derelict => scene_ramps::NODE_DERELICT,
+        Node::Repair => scene_ramps::NODE_REPAIR,
+        Node::Boss => scene_ramps::NODE_FINAL,
     }
 }
 
@@ -129,12 +132,15 @@ pub fn tiles(theme: Theme) -> Tiles {
     }
 }
 
-/// An elite's pip: grey for armour, blue for a ward, red for a gunner.
-pub fn elite(elite: Elite) -> Palette {
+/// An elite's pip and its inks by kind (`hibit_scene::PIP_*`): an
+/// armour plate in chrome, a ward's hollow diamond in glass, a
+/// gunner's star in crimson.
+pub fn elite(elite: Elite) -> (&'static [&'static str], sandbox_ui::pixel::Inks) {
+    use crate::sprites::hibit_scene::{PIP_ARMOURED, PIP_GUNNER, PIP_SHIELDED};
     match elite {
-        Elite::Armoured => [SLATE, SILVER, WHITE],
-        Elite::Shielded => [NAVY, SKY, WHITE],
-        Elite::Gunner => [MAROON, RED, SALMON],
+        Elite::Armoured => (&PIP_ARMOURED, scene_ramps::PIP_ARMOURED),
+        Elite::Shielded => (&PIP_SHIELDED, scene_ramps::PIP_SHIELDED),
+        Elite::Gunner => (&PIP_GUNNER, scene_ramps::PIP_GUNNER),
     }
 }
 
@@ -259,25 +265,11 @@ pub fn mood(d: u32) -> usize {
 
 // The hangar (`game::draw::hangar`).
 
-/// A lit bay's sign plate and a panel's head: cool light, "yours".
-pub const SIGN_LIT: Palette = [NAVY, BLUE, SKY];
-/// The bay with the keyboard's focus.
-pub const SIGN_FOCUS: Palette = [BLUE, SKY, WHITE];
-/// A shut bay's sign: dark, its name dim.
-pub const SIGN_SHUT: Palette = [BLACK, DUSK, NIGHT];
-/// CHART's and DAILY's icons, LOG's bars.
-pub const ICON_COOL: Palette = [GREY, SKY, WHITE];
-/// MEDALS' icon (until the rack is full) and SETUP's speaker.
-pub const ICON_METAL: Palette = [GREY, SILVER, WHITE];
-/// An earned medal, the full rack, the pinned goal's flag.
-pub const MEDAL_GOLD: Palette = [BROWN, GOLD, CREAM];
 /// A heat's beacon over the launch door, lit (lamp, glint) or not.
 pub const BEACON_ON: [Rgb; 2] = [SCARLET, SALMON];
 pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
-/// LOG's bars.
-pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
-/// The win marks on the launch deck.
-pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
+// (The signs, bay icons, medals and win marks are hi-bit:
+// `scene_ramps`.)
 
 pub mod cast_ramps;
 pub mod field_ramps;

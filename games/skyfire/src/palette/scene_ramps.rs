@@ -9,7 +9,9 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
-use sandbox_ui::pixel::ramp::{CHROME, DECK, GLASS, GOLD, Ramp, SKY};
+use sandbox_ui::pixel::ramp::{
+    BRONZE, CHROME, CRIMSON, DECK, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL, THORN, WHITE,
+};
 
 /// The calm sky, top to bottom: SKY step 3 down to step 0 (the old
 /// four bands, now one colour a fine row).
@@ -94,3 +96,68 @@ pub const RAMPS: [(&str, Ramp); 3] = [
 pub const OUTPOST_INKS: Inks = [DECK_OUTPOST, GLASS, GLASS];
 pub const REFINERY_INKS: Inks = [DECK_REFINERY, GOLD, GOLD];
 pub const FORTRESS_INKS: Inks = [DECK_FORTRESS, CHROME, CHROME];
+
+/// A route card's icon by its node (`hibit_scene::NODE_*`): fights
+/// warm, docks cool or gold; the body's ramp, then its accent's.
+pub const NODE_PATROL: Inks = [CRIMSON, STEEL, STEEL];
+pub const NODE_HARD: Inks = [BRONZE, GOLD, GOLD];
+pub const NODE_NEST: Inks = [THORN, CRIMSON, CRIMSON];
+pub const NODE_TREASURE: Inks = [GOLD, BRONZE, BRONZE];
+pub const NODE_SHOP: Inks = [TEAL, GOLD, GOLD];
+pub const NODE_DERELICT: Inks = [SMOKE, BRONZE, BRONZE];
+pub const NODE_REPAIR: Inks = [GLASS, STEEL, STEEL];
+pub const NODE_FINAL: Inks = [PLATE, CRIMSON, CRIMSON];
+
+/// The hangar's bay icons: cool glass and steel for "yours", gold (on
+/// a crimson ribbon) for a full rack of medals.
+pub const MEDAL_METAL: Inks = [CHROME, GLASS, GLASS];
+pub const MEDAL_GOLD: Inks = [GOLD, CRIMSON, CRIMSON];
+pub const LOG_BARS: Inks = [GLASS, STEEL, STEEL];
+pub const SETUP_SPEAKER: Inks = [CHROME, GLASS, GLASS];
+pub const DAILY_PAGE: Inks = [STEEL, GLASS, GOLD];
+pub const CHART_ROUTE: Inks = [GLASS, STEEL, STEEL];
+/// A win's chevron on the launch deck.
+pub const WIN_MARK: Inks = [GLASS, GLASS, GLASS];
+/// The pinned goal's flag: a gold pennant, a steel pole.
+pub const GOAL_FLAG: Inks = [GOLD, STEEL, STEEL];
+/// An earned medal's disc.
+pub const DISC_GOLD: Inks = [GOLD, GOLD, GOLD];
+
+/// A bay's sign plate (the shape of a banner's plate): a smooth body,
+/// a lit rim and the mid line under it. WHITE (or DIM, shut) reads
+/// 4.5:1 on its body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sign {
+    pub body: [Rgb; 2],
+    pub rim: Rgb,
+    pub mid: Rgb,
+}
+
+/// A lit bay's sign and a panel's head: deep glass, "yours".
+pub const SIGN_LIT: Sign = Sign {
+    body: [GLASS[1], GLASS[0]],
+    rim: GLASS[5],
+    mid: GLASS[3],
+};
+/// The bay with the keyboard's focus: a white rim.
+pub const SIGN_FOCUS: Sign = Sign {
+    body: [GLASS[1], GLASS[0]],
+    rim: WHITE,
+    mid: GLASS[6],
+};
+/// A shut bay's sign: the night sky, a dim steel rim.
+pub const SIGN_SHUT: Sign = Sign {
+    body: [SKY[1], SKY[0]],
+    rim: STEEL[3],
+    mid: STEEL[2],
+};
+
+/// A broken shield's shards: GLASS, a step darker for each third of
+/// their flight.
+pub const SHARD: Inks = [GLASS, GLASS, GLASS];
+
+/// An elite's pip by its kind: armour chrome, a ward glass, a gunner
+/// crimson (each its own shape too).
+pub const PIP_ARMOURED: Inks = [CHROME, CHROME, CHROME];
+pub const PIP_SHIELDED: Inks = [GLASS, GLASS, GLASS];
+pub const PIP_GUNNER: Inks = [CRIMSON, CRIMSON, CRIMSON];

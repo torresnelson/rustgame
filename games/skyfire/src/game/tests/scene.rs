@@ -217,3 +217,120 @@ fn banner_plates_fill_smoothly() {
         assert!(step(pair[0], pair[1]) <= 1, "{pair:?}");
     }
 }
+
+/// A hi-bit scene sprite: name, frames, inks, colour budget and size in
+/// field px.
+type SceneArt = (
+    String,
+    Vec<&'static [&'static str]>,
+    sandbox_ui::pixel::Inks,
+    usize,
+    (i32, i32),
+);
+
+/// Every hi-bit scene sprite off the field.
+fn scene_art() -> Vec<SceneArt> {
+    use crate::sprites::hibit_scene::SHARD;
+    let mut all: Vec<SceneArt> = Vec::new();
+    for node in draw::NODES {
+        let name = format!("node {node:?}");
+        let rows = draw::node_icon(node);
+        all.push((name, vec![rows], palette::node(node), 12, (16, 16)));
+    }
+    for (name, rows, inks) in draw::wall::ART {
+        let size = (rows[0].len() as i32 / 2, rows.len() as i32 / 2);
+        all.push((name.to_string(), vec![rows], inks, 12, size));
+    }
+    for elite in [Elite::Armoured, Elite::Shielded, Elite::Gunner] {
+        let (rows, inks) = palette::elite(elite);
+        all.push((format!("pip {elite:?}"), vec![rows], inks, 6, (5, 5)));
+    }
+    let shards = SHARD.iter().map(|f| &f[..]).collect();
+    all.push(("shard".into(), shards, scene_ramps::SHARD, 8, (3, 3)));
+    all
+}
+
+#[test]
+fn every_scene_sprite_keeps_its_budget() {
+    // Spec section 4: well-formed ramp art within its colour budget,
+    // twice its field size in symbols at render scale 2, and never the
+    // enemy bullets' light ROSE and VIOLET steps (rule B4).
+    use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
+    let k = RENDER_SCALE;
+    for (name, frames, inks, budget, (w, h)) in scene_art() {
+        for rows in frames {
+            let art = RampSprite::new(rows);
+            assert_eq!(art.check(), Ok(()), "{name}");
+            assert!(art.symbols().len() <= budget, "{name}: {:?}", art.symbols());
+            assert_eq!(art.size(), (w * k, h * k), "{name}");
+            for symbol in art.symbols() {
+                let color = ink(symbol, &inks).unwrap();
+                assert!(!crate::palette::field_ramps::bullet_only(color), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_route_icons_differ_by_shape_and_read_on_the_panels() {
+    // Each stop's icon is its own silhouette (colour is never the only
+    // cue), and its lit steps stand 3:1 off the panel it sits on.
+    use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
+    let mask = |rows: &[&str]| -> Vec<bool> {
+        rows.iter()
+            .flat_map(|r| r.bytes().map(|b| b != b'.'))
+            .collect()
+    };
+    for (i, a) in draw::NODES.iter().enumerate() {
+        for b in &draw::NODES[i + 1..] {
+            let (ma, mb) = (mask(draw::node_icon(*a)), mask(draw::node_icon(*b)));
+            assert_ne!(ma, mb, "{a:?} {b:?}");
+        }
+        let art = RampSprite::new(draw::node_icon(*a));
+        let inks = palette::node(*a);
+        let lightest = art
+            .symbols()
+            .into_iter()
+            .filter_map(|s| ink(s, &inks))
+            .fold(0.0f32, |m, c| m.max(luminance(c)));
+        for fill in scene_ramps::PANEL {
+            let read = (lightest + 0.05) / (luminance(fill) + 0.05);
+            assert!(read >= 3.0, "{a:?} on {fill:?}: {read:.2}");
+        }
+    }
+}
+
+#[test]
+fn the_shield_breaks_into_glass_shards() {
+    // The shards are hi-bit GLASS (its light steps while fresh), and
+    // the elite pips' shapes differ by kind.
+    use sandbox_ui::pixel::ramp::GLASS;
+    let layout = portrait();
+    let mut game = playing();
+    game.banners.live = None;
+    let at = game.field.ship.pos();
+    game.shatter = Some(crate::game::Shatter {
+        x: at.0,
+        y: at.1,
+        step: game.steps,
+    });
+    let glass = |game: &Game| {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let (w, h) = canvas.fine_size();
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| GLASS[5..].contains(&canvas.get_fine(x, y).unwrap()))
+            .count()
+    };
+    let with = glass(&game);
+    game.shatter = None;
+    let without = glass(&game);
+    // Twelve shards of 3 x 3 field px, a few light glass pixels each.
+    assert!(with >= without + 12 * 4, "{with} against {without}");
+    let shapes: Vec<&[&str]> = [Elite::Armoured, Elite::Shielded, Elite::Gunner]
+        .iter()
+        .map(|&e| palette::elite(e).0)
+        .collect();
+    assert!(shapes[0] != shapes[1] && shapes[1] != shapes[2] && shapes[0] != shapes[2]);
+}

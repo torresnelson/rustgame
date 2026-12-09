@@ -429,17 +429,20 @@ fn hangar_colours_meet_contrast() {
         let read = contrast(a, b);
         assert!(read >= need, "{pair}: {read:.2} under {need}");
     }
-    for colours in [
-        palette::SIGN_LIT,
-        palette::SIGN_FOCUS,
-        palette::SIGN_SHUT,
-        palette::ICON_COOL,
-        palette::ICON_METAL,
-        palette::ICON_BARS,
-        palette::MEDAL_GOLD,
-        palette::WIN_MARK,
-    ] {
-        assert!(colours.iter().all(|&c| is_master(c)), "{colours:?}");
+    // The hi-bit signs: their words read 4.5:1 on every colour of
+    // their bodies (WHITE lit, DIM shut), their rims stand off black.
+    use crate::palette::scene_ramps::{SIGN_FOCUS, SIGN_LIT, SIGN_SHUT};
+    for (sign, words) in [(SIGN_LIT, WHITE), (SIGN_FOCUS, WHITE), (SIGN_SHUT, DIM)] {
+        for body in sign.body {
+            assert!(contrast(words, body) >= text, "{words:?} on {body:?}");
+        }
+        assert!(contrast(sign.rim, BLACK) >= object, "{:?}", sign.rim);
+        assert!(
+            sign.body
+                .iter()
+                .chain([&sign.rim, &sign.mid])
+                .all(|&c| is_master(c))
+        );
     }
     for lamp in [palette::BEACON_ON, palette::BEACON_OFF] {
         assert!(lamp.iter().all(|&c| is_master(c)));

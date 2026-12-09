@@ -9,12 +9,14 @@ use super::*;
 use crate::palette::{self, Palette};
 use crate::palette::{cast_ramps, scene_ramps};
 use crate::sprites::hibit_cast;
+use crate::sprites::hibit_scene::{
+    NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
+    NODE_TREASURE, SHARD,
+};
 use crate::sprites::{
     BEACON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES, CARRIER_PORTS,
-    CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME, HOLE, HOLES,
-    LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, NODE_DERELICT, NODE_FINAL,
-    NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, PORT, PORTS,
-    SHIP,
+    CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, HOLE, HOLES, LANCER, LANCER_CROWN,
+    LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, POD, PORT, PORTS,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::canvas::Level;
@@ -40,6 +42,7 @@ pub const RENDER_SCALE: i32 = 2;
 pub(crate) mod deck;
 pub(crate) mod fx;
 pub(crate) mod map;
+pub(crate) mod scene;
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -778,7 +781,7 @@ pub fn item_icon(item: Item) -> (&'static [&'static str; 24], Inks) {
 }
 
 /// A route node's icon.
-pub fn node_icon(node: Node) -> &'static [&'static str; 16] {
+pub fn node_icon(node: Node) -> &'static [&'static str] {
     match node {
         Node::Normal => &NODE_PATROL,
         Node::Hard => &NODE_HARD,
@@ -1686,7 +1689,8 @@ impl Game {
         if let Some(elite) = enemy.elite {
             // Its pip at the top right, and a ring while its ward holds.
             let pip = (at.0 + rect.w as i32 - 3, at.1 - 2);
-            Sprite::new(&ELITE_PIP).draw(canvas, pip, &palette::elite(elite), area);
+            let (rows, inks) = palette::elite(elite);
+            scene::art_at(canvas, rows, pip, (&inks, 1, true), area);
             if enemy.ward > 0 && (self.steps / 6) % 4 != 3 {
                 let radius = (rect.w.max(rect.h) / 2.0) as i32 + 3;
                 let centre = layout.to_canvas((enemy.x, enemy.y));
@@ -2093,15 +2097,23 @@ impl Game {
             return;
         }
         let area = layout.field_rect();
+        let k = canvas.scale();
         let (x, y) = layout.to_canvas((shatter.x, shatter.y));
         let reach = SHATTER_REACH as f32 * age as f32 / SHATTER_STEPS as f32;
-        let radius = SHATTER_RING as f32 + reach;
-        let color = palette::SHIELD[2 - (age * 3 / SHATTER_STEPS) as usize];
+        let radius = (SHATTER_RING as f32 + reach) * k as f32;
+        // Hi-bit glass shards tumbling a turn every 4 steps, a GLASS
+        // step darker each third of their flight.
+        let dim = (age * 3 / SHATTER_STEPS) as i32;
+        let glass = cast_ramps::shifted(scene_ramps::SHARD[0], -dim);
+        let inks = [glass; 3];
         for i in 0..SHATTER_SHARDS {
             let angle = TAU * (i as f32 + 0.5) / SHATTER_SHARDS as f32;
             let dx = (angle.cos() * radius).round() as i32;
             let dy = (angle.sin() * radius).round() as i32;
-            fill(canvas, Rect::new(x + dx - 1, y + dy - 1, 2, 2), area, color);
+            let turn = (i as u64 + age / 4) % SHARD.len() as u64;
+            let art = RampSprite::new(&SHARD[turn as usize]);
+            let at = art.centred_at((x * k + dx, y * k + dy), Look::PLAIN);
+            art.draw(canvas, at, &inks, Look::PLAIN, area);
         }
     }
 
@@ -3064,8 +3076,6 @@ pub const NODES: [Node; 8] = [
 pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     use crate::sprites::*;
     let mut all: Vec<(&'static str, Vec<&'static [&'static str]>)> = vec![
-        ("SHIP", vec![&SHIP[..]]),
-        ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST
@@ -3076,7 +3086,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("BOSS", vec![&BOSS[..]]),
         ("CARRIER", vec![&CARRIER[..]]),
         ("LANCER", vec![&LANCER[..]]),
-        ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
         ("POD", vec![&POD[..]]),
@@ -3091,13 +3100,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
             LANCER_CROWN.iter().map(|f| &f[..]).collect(),
         ),
     ];
-    for node in NODES {
-        all.push(("node", vec![&node_icon(node)[..]]));
-    }
     all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
-    for (name, rows) in wall::ART {
-        all.push((name, vec![rows]));
-    }
     all
 }
 

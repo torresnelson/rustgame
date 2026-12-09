@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, POD, SHIP};
+use crate::sprites::{BOSS, POD};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -651,7 +651,12 @@ fn sprites_match_their_hit_boxes() {
         assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{rows:?}");
         (rows[0].len() as f32, rows.len() as f32)
     };
-    assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
+    // The fighter's five poses: twice its hit box at render scale 2.
+    let k = RENDER_SCALE as f32;
+    for pose in crate::sprites::hibit_field::SHIP {
+        let (w, h) = size(&pose);
+        assert_eq!((w / k, h / k), (SHIP_W, SHIP_H));
+    }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
         // Hi-bit art is `RENDER_SCALE` times its hit box.
@@ -761,7 +766,6 @@ fn every_sprite_has_three_colours_and_clear() {
     // Every palette is three colours of the master palette.
     let palettes = [
         palette::SHIP,
-        palette::FLAME,
         palette::PELLET,
         palette::BOLT,
         palette::RAY,
@@ -778,19 +782,15 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(3),
         palette::LANCE,
         palette::PULSE,
-        palette::elite(Elite::Armoured),
-        palette::elite(Elite::Shielded),
-        palette::elite(Elite::Gunner),
         palette::BEACON,
     ];
-    let nodes = crate::game::draw::NODES.map(palette::node);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
         let mk2 = BossKind::ALL.map(palette::boss_mk2);
         [palette::planet(t)].into_iter().chain(bosses).chain(mk2)
     });
-    for colors in palettes.into_iter().chain(nodes).chain(themed) {
+    for colors in palettes.into_iter().chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
