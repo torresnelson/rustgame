@@ -6,8 +6,11 @@
 //! (no rustfmt) so they read as pictures.
 //!
 //! The hi-bit look redraws them at twice the density, sprite by sprite,
-//! as ramp art: [`hibit_field`] (ship, shots, bullets) and
-//! [`hibit_cast`] (enemies, pods, icons).
+//! as ramp art: [`hibit_field`] (ship, shots, bullets),
+//! [`hibit_cast`] (enemies, pods, icons) and [`hibit_bosses`] (hulls,
+//! parts, damage).
+
+pub mod hibit_bosses;
 
 pub mod hibit_cast;
 

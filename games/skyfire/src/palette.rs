@@ -275,6 +275,7 @@ pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
 /// The win marks on the launch deck.
 pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
 
+pub mod boss_ramps;
 pub mod cast_ramps;
 pub mod field_ramps;
 
