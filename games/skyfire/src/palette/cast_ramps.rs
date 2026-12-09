@@ -64,6 +64,9 @@ pub const FREIGHTER: Inks = [BRONZE, CHROME, NONE];
 /// Mine layers: copper, their mine bay ember.
 pub const LAYER: Inks = [COPPER, EMBER, NONE];
 
+/// Mines: copper spikes, an ember core.
+pub const MINE: Inks = [COPPER, EMBER, NONE];
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]

@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, ITEM_POD, MINE, PELLET, POD, SHIP};
+use crate::sprites::{BOSS, ITEM_POD, PELLET, POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -681,8 +681,6 @@ fn sprites_match_their_hit_boxes() {
         }
         assert!(holes.len() > 3);
     }
-    // A mine is drawn like a pellet: centred, a little over its hit circle.
-    assert_eq!(size(&MINE[0]), (6.0, 6.0));
     assert_eq!(size(&ITEM_POD[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
@@ -793,7 +791,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::LANCE,
         palette::DECOY,
         palette::PULSE,
-        palette::MINE,
         palette::elite(Elite::Armoured),
         palette::elite(Elite::Shielded),
         palette::elite(Elite::Gunner),
@@ -4110,7 +4107,6 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     let mut fronts = vec![BROWN];
     for p in [
         palette::PELLET,
-        palette::MINE,
         palette::ITEM_SPREAD,
         palette::GUN_RAY,
         palette::GUN_HOUND,
@@ -4120,8 +4116,11 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     ] {
         fronts.extend([p[1], p[2]]);
     }
-    // A marked enemy's gold (hi-bit: its body and lit steps).
+    // A marked enemy's gold and a mine's copper and core (hi-bit: their
+    // bodies and lit steps).
     fronts.extend([
+        sandbox_ui::pixel::ramp::COPPER[4],
+        sandbox_ui::pixel::ramp::EMBER[7],
         sandbox_ui::pixel::ramp::GOLD[4],
         sandbox_ui::pixel::ramp::GOLD[6],
     ]);

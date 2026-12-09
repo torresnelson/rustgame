@@ -18,13 +18,13 @@ use crate::sprites::{
     ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL,
     ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE,
     ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES,
-    LANCER_PORTS, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL,
-    NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD,
-    POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM,
-    TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
-    TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR,
-    TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT,
-    TILE_WINDOW, Tile as Art,
+    LANCER_PORTS, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD,
+    NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT,
+    PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
+    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
+    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW,
+    Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -802,6 +802,24 @@ pub(crate) fn underside(art: &impl RampArt) -> Vec<(i32, i32)> {
         .collect()
 }
 
+/// A mine centred on `(x, y)` (field pixels), keyed, its core blinking
+/// every 12 steps: a spiked square, never round (round and small is a
+/// bullet, rule B3).
+fn draw_mine(canvas: &mut Canvas, (x, y): (i32, i32), steps: u64, area: Rect) {
+    let blink = ((steps / 12) % 2) as usize;
+    let mine = RampSprite::new(&hibit_cast::MINE[blink]);
+    let k = canvas.scale();
+    let at = mine.centred_at((x * k, y * k), Look::PLAIN);
+    mine.draw_keyed(
+        canvas,
+        at,
+        &cast_ramps::MINE,
+        Look::PLAIN,
+        palette::KEYLINE,
+        area,
+    );
+}
+
 /// A gun port or burning hole, from a boss's top-left.
 type Spots = &'static [(i32, i32)];
 
@@ -1483,15 +1501,7 @@ impl Game {
         for bullet in &field.bullets {
             let (x, y) = layout.to_canvas((bullet.x, bullet.y));
             if bullet.ttl.is_some() {
-                let blink = ((self.steps / 12) % 2) as usize;
-                let mine = Sprite::new(&MINE[blink]);
-                mine.draw_keyed(
-                    canvas,
-                    (x - 3, y - 3),
-                    &palette::MINE,
-                    palette::KEYLINE,
-                    area,
-                );
+                draw_mine(canvas, (x, y), self.steps, area);
             } else {
                 let pellet = Sprite::new(&PELLET[pulse]);
                 pellet.draw_keyed(
@@ -3083,7 +3093,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("BOSS", vec![&BOSS[..]]),
         ("CARRIER", vec![&CARRIER[..]]),
         ("LANCER", vec![&LANCER[..]]),
-        ("MINE", MINE.iter().map(|f| &f[..]).collect()),
         ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),

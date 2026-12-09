@@ -1169,27 +1169,6 @@ pub const HOLES: [(i32, i32); 7] = [
     (5, 17),
 ];
 
-/// A mine: a spiked ball, its core blinking (unlike a round pellet).
-#[rustfmt::skip]
-pub const MINE: [[&str; 6]; 2] = [
-    [
-        "a.bb.a",
-        ".abba.",
-        "bbccbb",
-        "bbccbb",
-        ".abba.",
-        "a.bb.a",
-    ],
-    [
-        "a.bb.a",
-        ".abba.",
-        "bbaabb",
-        "bbaabb",
-        ".abba.",
-        "a.bb.a",
-    ],
-];
-
 /// An elite's pip, at its top right, in the colours of its kind.
 #[rustfmt::skip]
 pub const ELITE_PIP: [&str; 5] = [

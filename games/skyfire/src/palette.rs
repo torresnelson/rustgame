@@ -21,8 +21,6 @@ pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
 /// The flame above the QUICK line: all gold and white.
 pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
-/// A mine: hot red spikes round a white core.
-pub const MINE: Palette = [MAROON, SCARLET, WHITE];
 /// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
 /// the colours of their shots. (The FAN's keeps the spread pod's name,
 /// whose place it takes; its rim is umber, not the QUICK line's brown.)

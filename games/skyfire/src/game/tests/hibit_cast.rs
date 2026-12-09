@@ -58,6 +58,19 @@ fn cast() -> Vec<Cast> {
             enemy: true,
         });
     }
+    // A mine is drawn like a pellet: centred, a little over its hit
+    // circle (6 x 6 field pixels).
+    all.push(Cast {
+        name: "mine".into(),
+        class: Class::Small,
+        frames: crate::sprites::hibit_cast::MINE
+            .iter()
+            .map(|f| RampSprite::new(f))
+            .collect(),
+        inks: cast_ramps::MINE,
+        size: (6.0, 6.0),
+        enemy: false,
+    });
     all
 }
 
