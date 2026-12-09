@@ -67,6 +67,7 @@ pub use save::{RUN_SAVE_VERSION, RunSave};
 pub use seed::{CodeError, SeedCode, run_seed};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
+pub use synergy::{Half, Synergy};
 pub use zone::{
     BOSS_LEG_STEPS, Boon, FIRST_LIGHT, Gate, PLATEAU_ZONE, Rung, bank_bonus, depth_label,
     depth_quarters, zone_boss_hp, zone_danger,
@@ -1080,6 +1081,12 @@ pub enum Kind {
     Layer,
     /// A small drone coming down and steering towards the ship.
     Hunter,
+    /// A diver that fires one aimed stack of three bullets (round
+    /// sixteen; none comes before phase 5).
+    Stacker,
+    /// A plated crosser that drops walls of bullets with one gap
+    /// (round sixteen; none comes before phase 5).
+    Waller,
 }
 
 impl Kind {
@@ -1092,6 +1099,8 @@ impl Kind {
             Kind::Freighter => (32.0, 20.0),
             Kind::Layer => (16.0, 14.0),
             Kind::Hunter => (12.0, 12.0),
+            Kind::Stacker => (16.0, 16.0),
+            Kind::Waller => (32.0, 16.0),
         }
     }
 
@@ -1104,6 +1113,8 @@ impl Kind {
                 Kind::Turret | Kind::Layer => 3,
                 Kind::Freighter => 12,
                 Kind::Hunter => 2,
+                Kind::Stacker => 3,
+                Kind::Waller => 12,
             }
     }
 
@@ -1116,6 +1127,8 @@ impl Kind {
             Kind::Freighter => 800,
             Kind::Layer => 400,
             Kind::Hunter => 200,
+            Kind::Stacker => 300,
+            Kind::Waller => 800,
         }
     }
 
@@ -1129,7 +1142,7 @@ impl Kind {
     pub fn plated(self) -> bool {
         matches!(
             self,
-            Kind::Gunship | Kind::Turret | Kind::Layer | Kind::Freighter
+            Kind::Gunship | Kind::Turret | Kind::Layer | Kind::Freighter | Kind::Waller
         )
     }
 }
@@ -1933,6 +1946,8 @@ pub enum Sound {
     WardenWarning,
     /// A boss's tell: a bay or the core opens.
     Tell,
+    /// Two held pieces formed a synergy.
+    Synergy,
 }
 
 /// What a sector's fallen boss paid on top of its own points, credited at
@@ -3496,7 +3511,7 @@ impl Field {
                     pods.push((item, x, set));
                 }
             }
-            Node::Normal | Node::Hard | Node::Nest | Node::Boss => {}
+            Node::Normal | Node::Hard | Node::Nest | Node::Beacon | Node::Boss => {}
         }
         let shop = self.node == Node::Shop;
         for (item, x, set) in pods {
@@ -3923,7 +3938,8 @@ impl Field {
                         self.volley(&enemy, &[0.0]);
                     }
                 }
-                Kind::Freighter | Kind::Hunter => {}
+                // The late kinds fire from phase 5.
+                Kind::Freighter | Kind::Hunter | Kind::Stacker | Kind::Waller => {}
                 Kind::Layer => {
                     let laying = enemy.age > 0 && enemy.age.is_multiple_of(MINE_GAP);
                     if enemy.ticked && laying && self.may_fire(from) {
@@ -4354,6 +4370,18 @@ impl Field {
     /// The boss phases ended since the last call, for the game to show.
     pub fn take_phases(&mut self) -> Vec<PhaseEnd> {
         std::mem::take(&mut self.phase_ends)
+    }
+
+    /// Each coming wall of a WALLER: its gap's centre (field x) and the
+    /// steps before it drops. Phase 0: none.
+    pub fn wall_marks(&self) -> Vec<(f32, u32)> {
+        Vec::new()
+    }
+
+    /// The boss challenge beacon was lit this zone: the zone boss comes
+    /// as a champion. Phase 0: never.
+    pub fn beacon_lit(&self) -> bool {
+        false
     }
 
     /// The next zone's boss, for the gate's DIVE card: its kind and its

@@ -79,6 +79,7 @@ pub fn node(node: Node) -> sandbox_ui::pixel::Inks {
         Node::Shop => scene_ramps::NODE_SHOP,
         Node::Derelict => scene_ramps::NODE_DERELICT,
         Node::Repair => scene_ramps::NODE_REPAIR,
+        Node::Beacon => scene_ramps::NODE_HARD,
         Node::Boss => scene_ramps::NODE_FINAL,
     }
 }

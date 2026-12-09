@@ -51,6 +51,9 @@ pub enum Node {
     Derelict,
     /// A dock that refits the ship.
     Repair,
+    /// A fight on leg C whose zone boss comes as a champion (round
+    /// sixteen; never placed before phase 4).
+    Beacon,
     /// Leg D: a short fight and the zone boss.
     Boss,
 }
@@ -66,13 +69,17 @@ impl Node {
             Node::Shop => "SHOP",
             Node::Derelict => "DERELICT",
             Node::Repair => "REPAIR",
+            Node::Beacon => "BEACON",
             Node::Boss => "BOSS",
         }
     }
 
     /// Whether it has waves and a boss (otherwise it is a dock).
     pub fn fights(self) -> bool {
-        matches!(self, Node::Normal | Node::Hard | Node::Nest | Node::Boss)
+        matches!(
+            self,
+            Node::Normal | Node::Hard | Node::Nest | Node::Beacon | Node::Boss
+        )
     }
 }
 

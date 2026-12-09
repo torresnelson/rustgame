@@ -101,3 +101,24 @@ fn a_bad_or_old_save_is_dropped() {
     assert_eq!(field.gate_save(), None);
     assert_eq!(field.flight_save(), None);
 }
+
+#[test]
+fn synergy_names_fit_and_pairs_differ() {
+    for synergy in Synergy::ALL {
+        assert!(synergy.name().len() <= 10, "{synergy:?}");
+        assert!(synergy.about().len() <= 20, "{synergy:?}");
+        let (a, b) = synergy.pair();
+        assert_ne!(a, b, "{synergy:?}");
+    }
+    let pairs: std::collections::HashSet<_> = Synergy::ALL.iter().map(|s| s.pair()).collect();
+    assert_eq!(pairs.len(), Synergy::ALL.len());
+}
+
+#[test]
+fn the_late_kinds_and_the_beacon_keep_their_shapes() {
+    assert_eq!(Kind::Stacker.size(), (16.0, 16.0));
+    assert_eq!(Kind::Waller.size(), (32.0, 16.0));
+    assert!(Kind::Waller.plated() && !Kind::Stacker.plated());
+    assert!(Node::Beacon.fights());
+    assert!(Node::Beacon.name().len() <= route::NODE_NAME_MAX);
+}

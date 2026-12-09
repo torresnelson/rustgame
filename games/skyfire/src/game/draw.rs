@@ -790,6 +790,8 @@ pub fn node_icon(node: Node) -> &'static [&'static str] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
+        // A stand-in until the beacon's icon is drawn (phase 4).
+        Node::Beacon => &NODE_HARD,
         Node::Boss => &NODE_FINAL,
     }
 }
@@ -804,6 +806,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
+        Node::Beacon => "CHAMPION",
         Node::Boss => "THE BOSS",
     }
 }

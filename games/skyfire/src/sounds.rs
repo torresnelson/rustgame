@@ -305,7 +305,8 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         | Sound::NoHit
         | Sound::Armour
         | Sound::WardenWarning
-        | Sound::Tell => return None,
+        | Sound::Tell
+        | Sound::Synergy => return None,
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",

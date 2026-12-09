@@ -15,6 +15,10 @@ pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
         Kind::Turret => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
         Kind::Freighter => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
         Kind::Layer => (frames(&hibit_cast::LAYER), cast_ramps::LAYER),
+        // Stand-ins until the art track draws the late kinds (phase 5):
+        // none flies before then.
+        Kind::Stacker => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
+        Kind::Waller => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
     }
 }
 
