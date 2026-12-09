@@ -51,6 +51,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Armour,
         Sound::WardenWarning,
         Sound::Tell,
+        Sound::Synergy,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
     // Each key moment has its own sound, none borrowed (round sixteen:
@@ -66,6 +67,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         (Sound::Armour, "armour"),
         (Sound::WardenWarning, "warden"),
         (Sound::Tell, "tell"),
+        (Sound::Synergy, "synergy"),
     ] {
         assert_eq!(sound_name(sound), Some(name), "{sound:?}");
     }
@@ -99,12 +101,13 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
 }
 
-/// Round sixteen's key moments (G17), every gate's rung included, and
-/// the long boss's (phase 2; the armour tick apart, see
-/// `the_armour_tick_patters_and_never_drones`).
+/// Round sixteen's key moments (G17), every gate's rung included, the
+/// long boss's (phase 2; the armour tick apart, see
+/// `the_armour_tick_patters_and_never_drones`) and the synergy (phase
+/// 5).
 fn key_moments() -> Vec<&'static str> {
     [
-        "bank", "dive", "fracture", "warning", "phase", "nohit", "warden", "tell",
+        "bank", "dive", "fracture", "warning", "phase", "nohit", "warden", "tell", "synergy",
     ]
     .into_iter()
     .chain(GATE_SOUNDS)
@@ -171,6 +174,7 @@ fn the_key_moments_sit_over_the_music_and_never_clip() {
         ("nohit", 0.3),
         ("warden", 0.4),
         ("tell", 0.15),
+        ("synergy", 0.35),
     ];
     let music = stage3();
     let band = phone(&music);
@@ -357,4 +361,58 @@ fn the_long_boss_s_sounds_go_their_way() {
     for other in ["phase", "tell", "warden"] {
         assert!(bright("nohit") > bright(other), "nohit under {other}");
     }
+}
+
+#[test]
+fn the_synergy_is_two_chimes_that_meet_in_a_fifth() {
+    // A reward stinger of its own (plan 2.4: two item chimes a fifth
+    // apart, 0.35 s). Heard with eyes closed it must not pass for the
+    // rewards it can come with or near: the boon's item climb, the
+    // card pick's blip, BANK's run to a bell and NO-HIT's arpeggio.
+    let x = get("synergy");
+    let at = |s: f32| (s * SAMPLE_RATE as f32) as usize;
+    // Two strikes: the first chime alone (A5), then both (A5 and E6
+    // together, more crossings), so it rises, like the good news it is.
+    let first = crossings_per_second(&x[at(0.03)..at(0.09)]);
+    let both = crossings_per_second(&x[at(0.13)..at(0.25)]);
+    // (A pure tone crosses zero twice a cycle.)
+    assert!(
+        (first / 1760.0 - 1.0).abs() < 0.05,
+        "first chime {first:.0}"
+    );
+    assert!(both > 1.2 * first, "the second chime joins: {both:.0}");
+    // ... and the first still rings under the second: the fifth, while
+    // both fade, is louder than one chime at its strike.
+    let (one, two) = (rms(&x[at(0.03)..at(0.09)]), rms(&x[at(0.13)..at(0.25)]));
+    assert!(two > 1.05 * one, "the fifth {two:.3}, one chime {one:.3}");
+    // Apart from each neighbour by its length or its brightness (at
+    // least 15 % either way), and from NO-HIT, the other bright clean
+    // reward, by both.
+    let seconds = |x: &[f32]| x.len() as f32 / SAMPLE_RATE as f32;
+    let apart = |a: f32, b: f32| (a / b - 1.0).abs() >= 0.15;
+    let own = (seconds(&x), crossings_per_second(&x));
+    for name in ["item", "pick", "bank", "nohit"] {
+        let other = get(name);
+        let theirs = (seconds(&other), crossings_per_second(&other));
+        let by_length = apart(own.0, theirs.0);
+        let by_pitch = apart(own.1, theirs.1);
+        assert!(
+            by_length || by_pitch,
+            "synergy {own:?} like {name} {theirs:?}"
+        );
+        if name == "nohit" {
+            assert!(
+                by_length && by_pitch,
+                "synergy {own:?} like nohit {theirs:?}"
+            );
+        }
+    }
+    // Over a pod's item chime (they may come in one frame) the two stay
+    // under full scale.
+    let item = get("item");
+    let top = item
+        .iter()
+        .zip(x.iter().chain(std::iter::repeat(&0.0)))
+        .fold(0.0f32, |top, (a, b)| top.max((a + b).abs()));
+    assert!(top < 1.0, "synergy over item peaks {top:.2}");
 }
