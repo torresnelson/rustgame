@@ -1,6 +1,8 @@
-//! The Skyfire sound effects, synthesised at start-up (see the `sfx` crate).
+//! The Skyfire sound effects, synthesised at start-up (see the `sfx` crate),
+//! and the name each field [`Sound`] plays ([`sound_name`]).
 
 use sfx::{Note, Wave, render};
+use skyfire_core::Sound;
 
 const PULSE: Wave = Wave::Square { duty: 0.25 };
 const THIN: Wave = Wave::Square { duty: 0.125 };
@@ -266,6 +268,44 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             render(&[note(THIN, (990.0, 660.0), 0.05, (0.14, 0.0))]),
         ),
     ]
+}
+
+/// The sound (in [`sounds`]) for something on the field, if it
+/// has one (the victory has its jingle instead).
+pub fn sound_name(sound: Sound) -> Option<&'static str> {
+    Some(match sound {
+        Sound::Shot => "shot",
+        Sound::Ray => "ray",
+        Sound::Hound => "hound",
+        Sound::Clink => "clink",
+        Sound::Hit => "hit",
+        Sound::Explosion => "explosion",
+        Sound::EliteDown => "elitedown",
+        Sound::PowerUp => "powerup",
+        Sound::ShieldHit => "shield",
+        Sound::Bomb => "bomb",
+        Sound::BossWarning => "warning",
+        Sound::BossDown => "bossdown",
+        Sound::PlayerHit => "playerhit",
+        Sound::ExtraLife => "life",
+        Sound::Item => "item",
+        Sound::Active => "active",
+        Sound::Charged => "charged",
+        Sound::Scrap => "scrap",
+        Sound::Route => "route",
+        Sound::Pick => "pick",
+        Sound::Gate => return None,
+        Sound::Boon => "item",
+        Sound::Bank => "life",
+        Sound::Dive => "pick",
+        Sound::ChainUp(2) => "chain2",
+        Sound::ChainUp(3) => "chain3",
+        Sound::ChainUp(_) => "chain4",
+        Sound::ChainBreak => "chainbreak",
+        Sound::ChainDrop(_) => "chaindrop",
+        Sound::DangerUp => "dangerup",
+        Sound::BossEscaped => "escaped",
+    })
 }
 
 #[cfg(test)]

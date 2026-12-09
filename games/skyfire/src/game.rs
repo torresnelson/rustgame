@@ -19,6 +19,7 @@
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
 
+use crate::sounds::sound_name;
 use crate::{backdrop, palette};
 use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
@@ -325,44 +326,6 @@ pub enum Key {
     /// A letter or digit, sent instead of its game key while the seed
     /// entry is open ([`Game::typing`]).
     Type(char),
-}
-
-/// The sound (in `sounds::sounds`) for something on the field, if it
-/// has one (the victory has its jingle instead).
-pub fn sound_name(sound: Sound) -> Option<&'static str> {
-    Some(match sound {
-        Sound::Shot => "shot",
-        Sound::Ray => "ray",
-        Sound::Hound => "hound",
-        Sound::Clink => "clink",
-        Sound::Hit => "hit",
-        Sound::Explosion => "explosion",
-        Sound::EliteDown => "elitedown",
-        Sound::PowerUp => "powerup",
-        Sound::ShieldHit => "shield",
-        Sound::Bomb => "bomb",
-        Sound::BossWarning => "warning",
-        Sound::BossDown => "bossdown",
-        Sound::PlayerHit => "playerhit",
-        Sound::ExtraLife => "life",
-        Sound::Item => "item",
-        Sound::Active => "active",
-        Sound::Charged => "charged",
-        Sound::Scrap => "scrap",
-        Sound::Route => "route",
-        Sound::Pick => "pick",
-        Sound::Gate => return None,
-        Sound::Boon => "item",
-        Sound::Bank => "life",
-        Sound::Dive => "pick",
-        Sound::ChainUp(2) => "chain2",
-        Sound::ChainUp(3) => "chain3",
-        Sound::ChainUp(_) => "chain4",
-        Sound::ChainBreak => "chainbreak",
-        Sound::ChainDrop(_) => "chaindrop",
-        Sound::DangerUp => "dangerup",
-        Sound::BossEscaped => "escaped",
-    })
 }
 
 /// What is new on lap `lap`, said on banners in turn after its first
