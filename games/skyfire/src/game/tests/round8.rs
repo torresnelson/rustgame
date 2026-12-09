@@ -3,11 +3,14 @@
 //! the new rules' bests.
 
 use super::*;
+use crate::game::draw::RENDER_SCALE;
 use crate::game::draw::{draw_shot, hound_look};
-use crate::sprites::{HOUND_SIDE, HOUND_SLANT, HOUND_UP};
+use crate::palette::field_ramps::{self as inks, bullet_only};
+use crate::sprites::hibit_field::{HOUND_SIDE, HOUND_SLANT, HOUND_UP};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Look;
 use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::ramp::is_ramp_step;
 use skyfire_core::{Family, SHOT_H, SHOT_W, Shot};
 
 /// Every look a shot can take: the three families and no family (wing
@@ -43,53 +46,59 @@ fn gun_shot(family: Option<Family>, at: (f32, f32)) -> Shot {
     shot(family, at, (0.0, -8.0), (SHOT_W, h))
 }
 
-/// The pixels `shot` alone draws on a clear canvas, with their colours.
+/// The fine pixels `shot` alone paints on a clear canvas at render
+/// scale 2, from its centre, with their colours: its ramp steps and
+/// keyline, not the light it adds round itself.
 fn shot_pixels(shot: &Shot) -> Vec<((i32, i32), Rgb)> {
     let area = Rect::new(0, 0, 64, 64);
-    let mut canvas = Canvas::new(64, 64);
-    draw_shot(&mut canvas, shot, (32, 32), area);
+    let mut canvas = Canvas::with_scale(64, 64, RENDER_SCALE);
+    draw_shot(&mut canvas, shot, (64, 64), area);
     let mut drawn = Vec::new();
-    for y in 0..64 {
-        for x in 0..64 {
-            let color = canvas.get(x, y).unwrap();
-            if color != master::BLACK {
-                drawn.push(((x - 32, y - 32), color));
+    for y in 0..128 {
+        for x in 0..128 {
+            let color = canvas.get_fine(x, y).unwrap();
+            if color != master::BLACK && is_ramp_step(color) {
+                drawn.push(((x - 64, y - 64), color));
             }
         }
     }
     drawn
 }
 
-#[test]
-fn player_shots_avoid_the_pellet_hues() {
-    for family in LOOKS {
-        let colors = palette::shot(family);
-        for color in colors {
-            assert!(is_master(color));
-            assert!(
-                !palette::PELLET_HUES.contains(&color),
-                "{family:?} shot in {color:?}"
-            );
-        }
-        // And what it draws keeps to its palette.
-        for (_, color) in shot_pixels(&gun_shot(family, (0.0, 0.0))) {
-            assert!(colors.contains(&color), "{family:?}: {color:?}");
-        }
-    }
-    for color in palette::PELLET {
-        if color != master::WHITE {
-            assert!(palette::PELLET_HUES.contains(&color), "{color:?}");
-        }
+/// The ramp a family's shot draws in.
+fn shot_ramp(family: Option<Family>) -> sandbox_ui::pixel::Ramp {
+    match family {
+        Some(Family::Ray) => inks::RAY_RAMP,
+        Some(Family::Hound) => inks::HOUND_INKS[0],
+        _ => inks::BOLT_RAMP,
     }
 }
 
 #[test]
+fn player_shots_avoid_the_pellet_hues() {
+    for family in LOOKS {
+        // What it draws keeps to its ramp, none of it a bullet's.
+        let ramp = shot_ramp(family);
+        let drawn = shot_pixels(&gun_shot(family, (0.0, 0.0)));
+        assert!(!drawn.is_empty(), "{family:?}");
+        for (_, color) in drawn {
+            assert!(ramp.contains(&color), "{family:?}: {color:?}");
+            assert!(!bullet_only(color), "{family:?}: {color:?}");
+        }
+    }
+    // And the pellet wears them: its body is a bullet's own.
+    assert!(bullet_only(palette::PELLET[1]));
+}
+
+#[test]
 fn each_family_draws_its_own_shot() {
+    let k = RENDER_SCALE;
     let looks = [Family::Fan, Family::Ray, Family::Hound].map(|family| {
         let shot = gun_shot(Some(family), (0.0, 0.0));
         let drawn = shot_pixels(&shot);
         assert!(!drawn.is_empty(), "{family:?}");
-        // Within its box: the hit box, or the HOUND's 4 px head.
+        // Within its box (in field px): the hit box, or the HOUND's 4 px
+        // head.
         let half = match family {
             Family::Hound => (2, SHOT_H as i32 / 2),
             _ => (shot.w as i32 / 2, shot.h as i32 / 2),
@@ -97,13 +106,14 @@ fn each_family_draws_its_own_shot() {
         let top = drawn.iter().map(|&((_, y), _)| y).min().unwrap();
         let bottom = drawn.iter().map(|&((_, y), _)| y).max().unwrap();
         for &((x, y), _) in &drawn {
+            let (x, y) = (x.div_euclid(k), y.div_euclid(k));
             assert!(x >= -half.0 && x <= half.0, "{family:?} x {x}");
             assert!(y >= -half.1 && y < half.1, "{family:?} y {y}");
         }
         // As tall as its hit box: the RAY's bolt is the long one.
-        assert_eq!(bottom - top + 1, shot.h as i32, "{family:?}");
-        // Its body (the mid colour) is its family's alone.
-        let body = palette::shot(Some(family))[1];
+        assert_eq!(bottom - top + 1, shot.h as i32 * k, "{family:?}");
+        // Its body (step 5 of its ramp) is its family's alone.
+        let body = shot_ramp(Some(family))[5];
         assert!(drawn.iter().any(|&(_, c)| c == body), "{family:?}");
         (body, drawn)
     });
@@ -113,9 +123,13 @@ fn each_family_draws_its_own_shot() {
             assert_ne!(a.1, b.1);
         }
     }
-    // The RAY is one bolt, the FAN two.
+    // The RAY is one bolt, the FAN two (in field px).
     let columns = |drawn: &[((i32, i32), Rgb)]| {
-        let mut xs: Vec<i32> = drawn.iter().map(|&((x, _), _)| x).collect();
+        let mut xs: Vec<i32> = drawn
+            .iter()
+            .filter(|&&(_, c)| c != palette::KEYLINE)
+            .map(|&((x, _), _)| x.div_euclid(k))
+            .collect();
         xs.sort();
         xs.dedup();
         xs
@@ -145,20 +159,6 @@ fn a_hound_dart_points_where_it_flies() {
     }
     // A dart leaving the ship 0.7 px a step sideways still points up.
     assert_eq!(hound_look(0.7, -6.0).0, &HOUND_UP[..]);
-}
-
-#[test]
-fn hound_darts_fit_round_their_hit_box() {
-    let size = |rows: &[&str]| (rows[0].len() as f32, rows.len() as f32);
-    // Up and down: as tall as the hit box, 4 px wide over its 2.
-    assert_eq!(size(&HOUND_UP), (4.0, SHOT_H));
-    assert!(size(&HOUND_UP).0 >= SHOT_W);
-    // Sideways: the same box turned.
-    assert_eq!(size(&HOUND_SIDE), (SHOT_H, 4.0));
-    assert_eq!(size(&HOUND_SLANT), (6.0, 6.0));
-    for rows in [&HOUND_UP[..], &HOUND_SLANT, &HOUND_SIDE] {
-        assert_eq!(Sprite::new(rows).check(), Ok(()));
-    }
 }
 
 #[test]

@@ -227,13 +227,14 @@ fn shots_stand_out_on_every_hull() {
                 let h = if family == Family::Ray { 14.0 } else { 8.0 };
                 (shot.vy, shot.w, shot.h, shot.from) = (vy, SHOT_W, h, Some(family));
                 let area = Rect::new(0, 0, 64, 64);
-                let mut canvas = Canvas::new(64, 64);
+                let k = crate::game::draw::RENDER_SCALE;
+                let mut canvas = Canvas::with_scale(64, 64, k);
                 canvas.fill(tone);
-                draw_shot(&mut canvas, &shot, (32, 32), area);
-                let at = |x: i32, y: i32| canvas.get(x, y).unwrap_or(tone);
+                draw_shot(&mut canvas, &shot, (32 * k, 32 * k), area);
+                let at = |x: i32, y: i32| canvas.get_fine(x, y).unwrap_or(tone);
                 let mut keyline = 0;
-                for y in 0..64 {
-                    for x in 0..64 {
+                for y in 0..64 * k {
+                    for x in 0..64 * k {
                         let p = at(x, y);
                         if p == palette::KEYLINE {
                             keyline += 1;

@@ -10,19 +10,19 @@ use crate::palette::{self, Palette};
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
-    HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
-    ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
-    ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING,
-    ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER,
-    ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN,
-    LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON,
-    MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
-    NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
-    SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
-    TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
-    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
-    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC,
+    ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
+    ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
+    ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
+    ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE,
+    ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER,
+    LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
+    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, POD_LETTERS, PORT, PORTS, SCRAP,
+    SHIELD_ICON, SHIP, SHIP_BANK, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
+    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
+    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET,
+    Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -34,7 +34,7 @@ use skyfire_core::{
     BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
     PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    Shot, TILE, Tile, ZONE_LEGS,
+    TILE, Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -43,8 +43,13 @@ use std::f32::consts::TAU;
 /// touch targets and text sizes stay in logical pixels).
 pub const RENDER_SCALE: i32 = 2;
 
+pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod wall;
+
+pub(crate) use fx::draw_shot;
+#[cfg(test)]
+pub(crate) use fx::hound_look;
 
 #[cfg(test)]
 pub(crate) use wall::board_origin;
@@ -801,48 +806,6 @@ fn blast_steps(big: bool) -> u32 {
     if big { 2 * POP_STEPS } else { POP_STEPS }
 }
 
-/// A player shot centred on `(x, y)`, in its gun's look: the FAN (and
-/// any shot no gun fired) twin gold bolts, or one bolt as wide as a wider
-/// shot; the RAY one long blue bolt with a black keyline down both
-/// sides; the HOUND a silver chevron pointing where it flies, keyed. The
-/// keylines keep the RAY and the HOUND 3:1 off every station deck. None
-/// in a pellet's hues (`palette::PELLET_HUES`).
-pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rect) {
-    let family = shot.family();
-    let colors = palette::shot(family);
-    if family == Some(Family::Hound) {
-        let (rows, look) = hound_look(shot.vx, shot.vy);
-        let sprite = Sprite::new(rows);
-        let (w, h) = sprite.size();
-        let at = (x - w / 2, y - h / 2);
-        sprite.draw_keyed_as(canvas, at, &colors, look, palette::KEYLINE, area);
-        return;
-    }
-    let (w, h) = (shot.w.round() as i32, shot.h.round() as i32);
-    // Light tips, mid bodies, dark tails.
-    let bolts = if w == 2 && family != Some(Family::Ray) {
-        [(x - 1, 1), (x + 1, 1)]
-    } else {
-        [(x - w / 2, w), (x, 0)]
-    };
-    let (top, end) = (y - h / 2, h / 4);
-    let body = h - 2 * end;
-    if family == Some(Family::Ray) {
-        // The keyline beside the body and round the tail (the white tip
-        // reads on its own).
-        let (left, width) = bolts[0];
-        let keyed = Rect::new(left - 1, top + end, width + 2, h - end + 1);
-        fill(canvas, keyed, area, palette::KEYLINE);
-    }
-    for (left, width) in bolts.into_iter().filter(|b| b.1 > 0) {
-        fill(canvas, Rect::new(left, top, width, end), area, colors[2]);
-        let middle = Rect::new(left, top + end, width, body);
-        fill(canvas, middle, area, colors[1]);
-        let tail = Rect::new(left, top + end + body, width, end);
-        fill(canvas, tail, area, colors[0]);
-    }
-}
-
 /// A plated heavy's rim: its sprite's lowest pixel in each column (the
 /// side the shots hit) in `palette::PLATE_RIM`, inside its keyline.
 fn draw_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) {
@@ -863,28 +826,6 @@ fn draw_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) 
 fn near(rect: skyfire_core::FRect, (x, y): (f32, f32)) -> bool {
     let m = 4.0;
     x >= rect.x - m && x <= rect.x + rect.w + m && y >= rect.y - m && y <= rect.y + rect.h + m
-}
-
-/// A HOUND dart's art and flips for its heading `(vx, vy)`: the nearest
-/// of eight directions.
-pub fn hound_look(vx: f32, vy: f32) -> (&'static [&'static str], Look) {
-    // 0 is straight up, then clockwise in eighths of a turn.
-    let eighth = ((vx.atan2(-vy) / (TAU / 8.0)).round() as i32).rem_euclid(8);
-    let look = |flip_x, flip_y| Look {
-        flip_x,
-        flip_y,
-        scale: 1,
-    };
-    match eighth {
-        0 => (&HOUND_UP[..], look(false, false)),
-        1 => (&HOUND_SLANT[..], look(false, false)),
-        2 => (&HOUND_SIDE[..], look(false, false)),
-        3 => (&HOUND_SLANT[..], look(false, true)),
-        4 => (&HOUND_UP[..], look(false, true)),
-        5 => (&HOUND_SLANT[..], look(true, true)),
-        6 => (&HOUND_SIDE[..], look(true, false)),
-        _ => (&HOUND_SLANT[..], look(true, false)),
-    }
 }
 
 /// An explosion `age` steps old centred on `at`: big ones twice the
@@ -1429,10 +1370,24 @@ impl Game {
             self.draw_enemy(canvas, layout, enemy);
         }
         self.draw_boss(canvas, layout);
+        // Explosions under the shots, the ship and every bullet (rule
+        // B1): a pellet always reads on top.
+        for pop in field.pops.iter().filter(|p| !p.full) {
+            let at = layout.to_canvas((pop.x, pop.y));
+            let seed = (pop.x * 7.0 + pop.y * 13.0) as i64;
+            let age = blast_steps(pop.big).saturating_sub(pop.steps);
+            blast(canvas, at, age, pop.big, seed, area);
+        }
+        self.draw_wreck(canvas, layout);
         // Every player shot before the enemy bullets, so a pellet always
         // reads on top.
         for shot in &field.shots {
-            draw_shot(canvas, shot, layout.to_canvas((shot.x, shot.y)), area);
+            draw_shot(
+                canvas,
+                shot,
+                fx::fine_at(canvas, layout, (shot.x, shot.y)),
+                area,
+            );
         }
         self.draw_ship(canvas, layout);
         self.draw_shatter(canvas, layout);
@@ -1442,37 +1397,11 @@ impl Game {
         self.draw_sparks(canvas, layout);
         self.draw_points(canvas, layout);
         self.draw_callout(canvas, layout);
-        let pulse = ((self.steps / 5) % 2) as usize;
+        // Enemy bullets last of all (rule B1).
         for bullet in &field.bullets {
-            let (x, y) = layout.to_canvas((bullet.x, bullet.y));
-            if bullet.ttl.is_some() {
-                let blink = ((self.steps / 12) % 2) as usize;
-                let mine = Sprite::new(&MINE[blink]);
-                mine.draw_keyed(
-                    canvas,
-                    (x - 3, y - 3),
-                    &palette::MINE,
-                    palette::KEYLINE,
-                    area,
-                );
-            } else {
-                let pellet = Sprite::new(&PELLET[pulse]);
-                pellet.draw_keyed(
-                    canvas,
-                    (x - 3, y - 3),
-                    &palette::PELLET,
-                    palette::KEYLINE,
-                    area,
-                );
-            }
+            let at = fx::fine_at(canvas, layout, (bullet.x, bullet.y));
+            fx::draw_bullet(canvas, bullet, at, self.steps, area);
         }
-        for pop in field.pops.iter().filter(|p| !p.full) {
-            let at = layout.to_canvas((pop.x, pop.y));
-            let seed = (pop.x * 7.0 + pop.y * 13.0) as i64;
-            let age = blast_steps(pop.big).saturating_sub(pop.steps);
-            blast(canvas, at, age, pop.big, seed, area);
-        }
-        self.draw_wreck(canvas, layout);
         self.draw_map(canvas, layout);
         self.draw_gate(canvas, layout);
         if field.bomb_steps > 0 {
@@ -2998,10 +2927,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
         ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),
         ("ITEM_POD", ITEM_POD.iter().map(|f| &f[..]).collect()),
-        ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
-        ("HOUND_UP", vec![&HOUND_UP[..]]),
-        ("HOUND_SLANT", vec![&HOUND_SLANT[..]]),
-        ("HOUND_SIDE", vec![&HOUND_SIDE[..]]),
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST
@@ -3012,7 +2937,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("BOSS", vec![&BOSS[..]]),
         ("CARRIER", vec![&CARRIER[..]]),
         ("LANCER", vec![&LANCER[..]]),
-        ("MINE", MINE.iter().map(|f| &f[..]).collect()),
         ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),

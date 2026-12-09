@@ -28,8 +28,14 @@ pub const TURRET: Palette = [BLACK, SCARLET, CREAM];
 /// A mine layer: copper, so its body stands off its black keyline.
 pub const LAYER: Palette = [RUST, COPPER, SAND];
 pub const HUNTER: Palette = [BLACK, MAGENTA, ORCHID];
-/// A mine: hot red spikes round a white core.
-pub const MINE: Palette = [MAROON, SCARLET, WHITE];
+/// A mine: a copper spiked ball round a white core (rim, body, core of
+/// its ramp art, `sprites::hibit_field::MINE`).
+#[cfg(test)]
+pub const MINE: Palette = [
+    sandbox_ui::pixel::ramp::COPPER[2],
+    sandbox_ui::pixel::ramp::COPPER[5],
+    sandbox_ui::pixel::ramp::WHITE,
+];
 /// An elite's outline is the mid colour.
 pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
 /// Marked enemies, which drop an item.
@@ -45,10 +51,16 @@ pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
 pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
 /// The B pod and the bomb icons: bronze, apart from the FAN pod's gold.
 pub const ITEM_BOMB: Palette = [UMBER, BRONZE, SAND];
-/// An enemy pellet: red rim, salmon body, white core. Salmon, not a
-/// pink, so it stays warm for deuteranopes and protanopes and apart
-/// from the cool escort drones.
-pub const PELLET: Palette = [RED, SALMON, WHITE];
+/// An enemy pellet: a ROSE rim and body round a white core (rim, body,
+/// core of its ramp art, `sprites::hibit_field::PELLET`). Pink, which
+/// no other sprite wears (rule B4); shape, core, keyline and blink carry
+/// it where colour cannot (B5).
+#[cfg(test)]
+pub const PELLET: Palette = [
+    sandbox_ui::pixel::ramp::ROSE[3],
+    sandbox_ui::pixel::ramp::ROSE[5],
+    sandbox_ui::pixel::ramp::WHITE,
+];
 /// The ship's shots: twin bolts, gold edges round a white core. The
 /// FAN's, and every shot no gun family fired (wing pods, drones,
 /// shards).
@@ -64,10 +76,6 @@ pub const HOUND: Palette = [GREY, SILVER, WHITE];
 pub const PLATE_RIM: Rgb = SILVER;
 /// A plated hit's sparks: white, then silver and grey as they fade.
 pub const SPARK: Palette = [GREY, SILVER, WHITE];
-/// The enemy pellets' warm hues: no player shot is drawn in any of them
-/// (a test checks every shot palette).
-#[cfg(test)]
-pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
 
 /// A gun pod's colours by its family.
 pub fn gun_pod(family: Family) -> Palette {
@@ -346,6 +354,8 @@ pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
 pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
 /// The win marks on the launch deck.
 pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
+
+pub mod field_ramps;
 
 #[cfg(test)]
 mod tests;

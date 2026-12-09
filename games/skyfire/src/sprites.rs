@@ -3,7 +3,10 @@
 //! light; see `palette`), one field pixel each, lit from the top left.
 //! Animated ones have two or more frames. Station tiles are 8 x 8 rows of
 //! the same letters in their stage's tile palette. Kept one row per line
-//! (no rustfmt) so they read as pictures.
+//! (no rustfmt) so they read as pictures. The hi-bit art, in ramp steps
+//! at twice the density, is in [`hibit_field`].
+
+pub mod hibit_field;
 
 /// The fighter, nose up, level.
 #[rustfmt::skip]
@@ -326,62 +329,6 @@ pub const ITEM_POD: [[&str; 12]; 2] = [
         ".cbbbbbbbbc.",
         "..cccccccc..",
     ],
-];
-
-/// An enemy bullet: a round glowing pellet (two frames).
-#[rustfmt::skip]
-pub const PELLET: [[&str; 6]; 2] = [
-    [
-        ".aaaa.",
-        "abbbba",
-        "abccba",
-        "abccba",
-        "abbbba",
-        ".aaaa.",
-    ],
-    [
-        ".aaaa.",
-        "acccca",
-        "acccca",
-        "acccca",
-        "acccca",
-        ".aaaa.",
-    ],
-];
-
-/// A HOUND dart flying up: a chevron head on a 2 px stem, as tall as
-/// its hit box and centred on it (the head is drawing only). Flipped top
-/// to bottom it flies down.
-#[rustfmt::skip]
-pub const HOUND_UP: [&str; 8] = [
-    ".cc.",
-    "cbba",
-    "b..a",
-    ".ba.",
-    ".ba.",
-    ".ba.",
-    ".ba.",
-    ".aa.",
-];
-
-/// A HOUND dart flying up and right (flipped for the other diagonals).
-#[rustfmt::skip]
-pub const HOUND_SLANT: [&str; 6] = [
-    "..cccc",
-    "...bca",
-    "..bb.a",
-    ".bba.a",
-    "bba...",
-    "ba....",
-];
-
-/// A HOUND dart flying right (flipped, it flies left).
-#[rustfmt::skip]
-pub const HOUND_SIDE: [&str; 4] = [
-    ".....cc.",
-    "bbbbb.bc",
-    "aaaaa.ba",
-    ".....aa.",
 ];
 
 /// The boss: an armoured station core with a glass dome and gun pods.
@@ -1436,27 +1383,6 @@ pub const HUNTER: [[&str; 12]; 2] = [
         "c....aa....a",
         "............",
         "............",
-    ],
-];
-
-/// A mine: a spiked ball, its core blinking (unlike a round pellet).
-#[rustfmt::skip]
-pub const MINE: [[&str; 6]; 2] = [
-    [
-        "a.bb.a",
-        ".abba.",
-        "bbccbb",
-        "bbccbb",
-        ".abba.",
-        "a.bb.a",
-    ],
-    [
-        "a.bb.a",
-        ".abba.",
-        "bbaabb",
-        "bbaabb",
-        ".abba.",
-        "a.bb.a",
     ],
 ];
 
