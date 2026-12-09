@@ -54,10 +54,11 @@ pub const PEAK: f32 = 0.35;
 /// Effects loud enough to duck the music under them: the loud impacts,
 /// and round sixteen's key moments (the boss siren, BANK, DIVE and a
 /// fracture; the gate's stingers too, [`ducks`]), and its long boss's
-/// (a phase break, NO-HIT, the warden's siren and a boss's tell). The
-/// armour tick does not: it comes on every capped volley, and ducking
-/// for it would hold the boss music down for the whole fight.
-pub const DUCK_UNDER: [&str; 12] = [
+/// (a phase break, NO-HIT, the warden's siren and a boss's tell), and
+/// its late variety's synergy stinger. The armour tick does not: it
+/// comes on every capped volley, and ducking for it would hold the boss
+/// music down for the whole fight.
+pub const DUCK_UNDER: [&str; 13] = [
     "playerhit",
     "bossdown",
     "bomb",
@@ -70,6 +71,7 @@ pub const DUCK_UNDER: [&str; 12] = [
     "nohit",
     "warden",
     "tell",
+    "synergy",
 ];
 
 /// Whether effect `name` ducks the music: one of [`DUCK_UNDER`] or a

@@ -480,6 +480,36 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 ],
             ]),
         ),
+        // Round sixteen's late variety (phase 5), made the same way.
+        //
+        // SYNERGY: two held pieces lock together. Two hollow chimes a
+        // fifth apart (A5, then E6 0.1 s later), each struck with a
+        // short slide up from a semitone under and a thin glint two
+        // octaves over, the first ringing on under the second so they
+        // end as one open fifth, 0.35 s: two equal strikes that meet,
+        // apart from the item's slow climb, the pick's blip, BANK's run
+        // and NO-HIT's four-note arpeggio.
+        (
+            "synergy",
+            chord(&[
+                &[
+                    note(SQUARE, (830.6, 880.0), 0.02, (0.2, 0.2)),
+                    note(SQUARE, (880.0, 880.0), 0.1, (0.2, 0.18)),
+                    note(SQUARE, (880.0, 880.0), 0.23, (0.18, 0.0)),
+                ],
+                &[
+                    Note::rest(0.1),
+                    note(SQUARE, (1244.5, 1318.5), 0.02, (0.2, 0.2)),
+                    note(SQUARE, (1318.5, 1318.5), 0.08, (0.2, 0.18)),
+                    note(SQUARE, (1318.5, 1318.5), 0.15, (0.18, 0.0)),
+                ],
+                &[
+                    note(THIN, (3520.0, 3520.0), 0.03, (0.03, 0.0)),
+                    Note::rest(0.07),
+                    note(THIN, (5274.0, 5274.0), 0.03, (0.03, 0.0)),
+                ],
+            ]),
+        ),
     ]
     .into_iter()
     .chain(
@@ -526,8 +556,7 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::Armour => "armour",
         Sound::WardenWarning => "warden",
         Sound::Tell => "tell",
-        // Round sixteen's phase five sound (none is made before then).
-        Sound::Synergy => return None,
+        Sound::Synergy => "synergy",
         Sound::ChainUp(2) => "chain2",
         Sound::ChainUp(3) => "chain3",
         Sound::ChainUp(_) => "chain4",

@@ -1219,3 +1219,40 @@ fn a_loop_renders_in_slices_bit_for_bit() {
         }
     }
 }
+
+/// Prints what the stage music does by depth (round sixteen, phase 5):
+/// each zone's leg A as it opens and after the arc's `ARC_STEPS`, with
+/// no fractures and with every fracture at its top rank, beside the
+/// live danger and the late level:
+/// `cargo test -p skyfire --release late_music_probe -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn late_music_probe() {
+    use crate::game::{ARC_STEPS, stage_step};
+    use skyfire_core::{Field, Fracture, Fractures, zone_stage};
+    let deep = Fracture::ALL
+        .iter()
+        .fold(Fractures::default(), |f, &x| f.with(x, x.max_rank()));
+    let bpm = |s: u8| 3600.0 / TEMPO_FRAMES[usize::from(s)] as f32;
+    println!("zone,lap,danger,late,fractures,opens,lifts,bpm_open,bpm_lift");
+    for zone in 1..=10 {
+        for fractures in [Fractures::default(), deep] {
+            let mut field = Field::new(1);
+            field.start_stage(zone_stage(zone, 1));
+            field.script.clear();
+            field.fractures = fractures;
+            let opens = stage_step(&field);
+            field.sector_combat = ARC_STEPS;
+            let lifts = stage_step(&field);
+            println!(
+                "{zone},{},{},{},{},{opens},{lifts},{:.1},{:.1}",
+                field.lap(),
+                field.difficulty(),
+                field.late_level(),
+                field.fractures.taken(),
+                bpm(opens),
+                bpm(lifts)
+            );
+        }
+    }
+}
