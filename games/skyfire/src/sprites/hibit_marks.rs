@@ -26,7 +26,7 @@
 //! capitals, so it sits on one line beside `ASSIST 80%` or a best. Its
 //! light face carries it off a dark panel without a keyline.
 
-use crate::palette::{mark_ramps, scene_ramps};
+use crate::palette::mark_ramps;
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Look;
@@ -291,17 +291,14 @@ impl Tag {
     }
 }
 
-/// The challenge beacon's map icon's size in fine pixels (16 x 16 art
-/// px, a route card's icon).
-#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
-pub const BEACON_FINE: (i32, i32) = (32, 32);
-
 /// The challenge beacon (round sixteen, 2.7): a mast on a broad foot,
 /// its lamp throwing two wedges of light out to the sides, widening as
 /// they go. No other route icon is a mast, and none throws wedges: it
 /// reads apart by shape (a dart's vee, a warning triangle, a hive, a
-/// chest, a shop's front, a split hull, a cross, a skull).
-#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
+/// chest, a shop's front, a split hull, a cross, a skull). 16 x 16 art
+/// px, a route card's icon; drawn in `palette::node(Node::Beacon)`
+/// (`scene_ramps::NODE_BEACON`: a chrome mast, gilt light and an ember
+/// heart).
 #[rustfmt::skip]
 pub const BEACON_ICON: [&str; 32] = [
     "................................",
@@ -338,20 +335,8 @@ pub const BEACON_ICON: [&str; 32] = [
     "................................",
 ];
 
-/// The challenge beacon's route card icon, drawn as a [`Tag`]: a
-/// chrome mast, gilt light and an ember heart
-/// (`scene_ramps::NODE_BEACON`, also `palette::node(Node::Beacon)`).
-#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
-pub fn beacon_icon() -> Tag {
-    Tag {
-        art: RampSprite::new(&BEACON_ICON),
-        inks: scene_ramps::NODE_BEACON,
-    }
-}
-
 /// The beacon icon's rows, the type of the other route icons
 /// (`draw::node_icon`), drawn in `palette::node(Node::Beacon)`.
-#[allow(dead_code)] // track B swaps it into `node_icon` (phase 4 merge)
 pub fn beacon_rows() -> &'static [&'static str] {
     &BEACON_ICON
 }

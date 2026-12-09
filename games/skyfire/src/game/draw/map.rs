@@ -8,6 +8,7 @@ use crate::game::lanes::{
     self, BOON_CALL_Y, FOOT_Y, FRACTURE_CALL_Y, FRACTURE_MUL_Y, GATE_LINE_Y, GATE_NOTE_Y,
     GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
+use skyfire_core::Tint;
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};
 use skyfire_core::zone::Rung;
 
@@ -63,13 +64,6 @@ pub fn stop_words(node: Node, danger: u32) -> (String, String) {
 /// The map's help line.
 pub const MAP_HELP: &str = "TAP A LIT STOP";
 
-/// The beacon's icon on the map: HARD's, a stand-in until track D's
-/// `sprites::hibit_marks::beacon_icon()` lands (the swap is this line).
-/// The champion mark in the plate's corner tells the two apart.
-pub fn beacon_icon() -> &'static [&'static str] {
-    &NODE_HARD
-}
-
 /// What a beacon holds, where a stop's hint is asked for.
 pub const BEACON_HINT: &str = "CHAMPION";
 /// What the beacon pays, in the help's place at the map's foot while a
@@ -100,6 +94,10 @@ pub const DIVE_WORDS: [&str; 2] = ["DIVE", "DEEPER"];
 pub const DIVE_FRACTURE: &str = "FRACTURE";
 /// Over the next zone's boss on the DIVE card.
 pub const DIVE_BOSS: &str = "BOSS";
+/// The DIVE card's champion row (2.6): px between the mark and the
+/// tint's name, and between the name and `BOSS`.
+pub const DIVE_MARK_GAP: i32 = 3;
+pub const DIVE_WORD_GAP: i32 = 4;
 /// The fracture step's call, and its way back.
 pub const FRACTURE_CALL: &str = "A FRACTURE TO DIVE";
 pub const BACK_WORDS: &str = "BACK TO BANK";
@@ -196,6 +194,12 @@ impl Game {
             (Some(Stop::Choice | Stop::Ahead), Some(Stop::Ahead)) => Link::Open,
             _ => Link::Off,
         }
+    }
+
+    /// The tint the map's champion marks wear: the lit beacon's, or the
+    /// one this zone's beacon would light.
+    pub fn map_tint(&self) -> Option<Tint> {
+        self.champion_tint().or_else(|| self.field.zone_beacon())
     }
 
     /// The lane of the beacon on offer as a choice now, if one is.
@@ -334,7 +338,7 @@ impl Game {
             let (mw, mh) = plate::MARK_SIZE;
             let left = fx + 120 - (mw + 4 + w) / 2;
             let y = fy + FOOT_Y[1];
-            let mark = (None, 1, !open);
+            let mark = (self.map_tint(), 1, !open);
             plate::draw_champion_mark(canvas, (left, y - mh / 2), mark, area);
             let color = if open { GOLD } else { DIM };
             label(canvas, BEACON_REWARD, (left + mw + 4, y - h / 2), color, 2);
@@ -377,7 +381,7 @@ impl Game {
         if node == Node::Beacon {
             // The champion mark: the same as over the boss it lights.
             let (dx, dy) = lanes::BEACON_MARK_IN;
-            let mark = (None, 1, !open);
+            let mark = (self.map_tint(), 1, !open);
             plate::draw_champion_mark(canvas, (rect.x + dx, rect.y + dy), mark, area);
         }
         let color = if open { WHITE } else { DIM };
@@ -414,7 +418,12 @@ impl Game {
             let (mw, mh) = plate::MARK_SIZE;
             let left = x - (mw + 3 + w) / 2;
             let row = layout.field.1 + lanes::CHAMPION_ROW_Y;
-            plate::draw_champion_mark(canvas, (left, row - mh / 2), (None, 1, dim), area);
+            plate::draw_champion_mark(
+                canvas,
+                (left, row - mh / 2),
+                (self.map_tint(), 1, dim),
+                area,
+            );
             let color = if dim { DIM } else { master::SALMON };
             let at = (left + mw + 3, row - h / 2);
             label(canvas, word, at, color, Small::MapNode);
@@ -502,6 +511,14 @@ impl Game {
             }
             let (x, _) = center(rect);
             for (text, y, color, why) in lines {
+                if i == 1
+                    && text == DIVE_BOSS
+                    && let Some(tint) = self.field.next_zone_beacon()
+                {
+                    let at = (x, rect.y + y);
+                    self.draw_dive_champion(canvas, at, tint, armed, layout.field_rect());
+                    continue;
+                }
                 let color = if armed { color } else { DIM };
                 // A small word stays small; a value goes small only
                 // when too wide.
@@ -530,10 +547,40 @@ impl Game {
         centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
     }
 
+    /// The DIVE card's boss row when the next zone offers a beacon
+    /// (2.6): the champion mark, the tint its champion would wear and
+    /// `BOSS`, centred on `at` (canvas px); dim until the cards arm.
+    fn draw_dive_champion(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        tint: Tint,
+        armed: bool,
+        area: Rect,
+    ) {
+        let (mw, mh) = plate::MARK_SIZE;
+        let (tw, th) = pixelfont::text_size(tint.name(), 1);
+        let (bw, _) = pixelfont::text_size(DIVE_BOSS, 1);
+        let left = at.0 - (mw + DIVE_MARK_GAP + tw + DIVE_WORD_GAP + bw) / 2;
+        let top = at.1 - th / 2;
+        plate::draw_champion_mark(canvas, (left, at.1 - mh / 2), (Some(tint), 1, !armed), area);
+        let (name, word) = if armed {
+            (plate::mark_inks(Some(tint)).1, DIM)
+        } else {
+            (DIM, DIM)
+        };
+        let x = left + mw + DIVE_MARK_GAP;
+        label(canvas, tint.name(), (x, top), name, Small::Label);
+        let x = x + tw + DIVE_WORD_GAP;
+        label(canvas, DIVE_BOSS, (x, top), word, Small::Label);
+    }
+
     /// The lines of the BANK and DIVE cards: text, its centre's row in
     /// the card, its colour when armed, and why it may go small. DIVE
     /// names the next zone, the multiplier it brings (with the fracture
-    /// it takes from gate 4) and the next zone's boss.
+    /// it takes from gate 4) and the next zone's boss (its `BOSS` row
+    /// led by the champion mark and tint when its beacon is offered:
+    /// [`Game::draw_dive_champion`]).
     pub fn choice_lines(&self) -> [Vec<(String, i32, Rgb, Small)>; 2] {
         let zone = self.field.zone() + 1;
         let fractured = !self.fracture_offer().is_empty();

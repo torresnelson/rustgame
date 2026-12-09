@@ -1103,6 +1103,19 @@ bot takes it when it is the left one), `take` or `avoid`.
 - The LOG lists ASSIST (its best and splits) once an assisted run has
   set a best.
 
+**Merged** (tracks A, B and D on `skyfire-round16`):
+- The game reads the beacon from the core (`Field::beacon_lit`); B's
+  test switch is gone. The tint is known before the boss spawns
+  (`Field::champion_tint`, and `Field::zone_beacon` for an unlit
+  beacon on the map), so the HUD mark, the map's marks and the WARNING
+  line wear the real tint; `CHAMPION BOSS` (no tint yet) is gone.
+- The DIVE card leads its `BOSS` row with the champion mark and the
+  tint's name when the next zone offers a beacon (2.6).
+- The beacon's route icon is D's mast; a fallen warden or champion
+  burns in its own hull and tint (`BossLook::fallen`, `draw_fallen`).
+- The map's pay line stays `+1 POD X2 SCRAP`: with `X2 NO-HIT` it is
+  25 characters, too wide for the panel at scale 2.
+
 ## 7. Risks
 
 - **Bots are not people.**

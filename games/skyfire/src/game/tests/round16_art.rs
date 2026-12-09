@@ -28,8 +28,8 @@ use crate::game::draw::boss::{self, BossLook, Lit};
 use crate::palette::{KEYLINE, boss_ramps, mark_ramps, scene_ramps};
 use crate::sprites::hibit_bosses::{ACTIVE, BROKEN, Part, REST};
 use crate::sprites::hibit_marks::{
-    ASSIST_TAG, BEACON_FINE, BEACON_ICON, PIP, PIP_ROW, SIGIL_FINE, Sigil, TAG_FINE, Tag,
-    assist_tag, beacon_icon, fracture_sigil,
+    ASSIST_TAG, BEACON_ICON, PIP, PIP_ROW, SIGIL_FINE, Sigil, TAG_FINE, Tag, assist_tag,
+    fracture_sigil,
 };
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
@@ -1324,6 +1324,19 @@ fn a_champion_shows_its_crest_where_it_says() {
                 drawn.len()
             );
         }
+    }
+}
+
+/// The beacon's route icon's size in fine pixels (16 x 16 art px, a
+/// route card's icon).
+const BEACON_FINE: (i32, i32) = (32, 32);
+
+/// The beacon's route icon: its rows (as `draw::node_icon` gives them)
+/// in its own inks.
+fn beacon_icon() -> Tag {
+    Tag {
+        art: RampSprite::new(crate::game::draw::node_icon(Node::Beacon)),
+        inks: scene_ramps::NODE_BEACON,
     }
 }
 

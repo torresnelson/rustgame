@@ -16,6 +16,7 @@
 //! [`crest`]).
 
 use super::fx;
+use crate::game::Wreck;
 use crate::palette::{KEYLINE, boss_ramps, cast_ramps};
 use crate::sprites::hibit_bosses::{
     self as art, ACTIVE, BROKEN, Crack, Part, REST, SHARDS, Socket,
@@ -320,7 +321,6 @@ impl BossLook {
 
     /// A warden of `warden`'s hull firing `attack`, in `inks`, at rest,
     /// unhurt and unhit, at step `steps`, its box its own size.
-    #[cfg(test)]
     pub fn warden(warden: Warden, attack: Attack, inks: Inks, steps: u64) -> Self {
         let (w, h) = warden.size();
         Self {
@@ -328,6 +328,24 @@ impl BossLook {
             attack,
             size: (w as i32, h as i32),
             ..Self::plain(BossKind::Core, inks, steps)
+        }
+    }
+
+    /// A fallen boss as it flew, in `inks`: a warden in its own hull
+    /// with the part it fired from last, else its kind's hull (with its
+    /// second-form part from `SECOND_FORM_ZONE`); a champion in its
+    /// tint. [`draw_fallen`] burns it.
+    pub fn fallen(wreck: &Wreck, inks: Inks) -> Self {
+        let look = match wreck.warden {
+            Some(warden) => Self::warden(warden, wreck.attack, inks, 0),
+            None => Self {
+                mk2: (wreck.lap >= SECOND_FORM_ZONE).then_some(false),
+                ..Self::plain(wreck.kind, inks, 0)
+            },
+        };
+        Self {
+            tint: wreck.champion,
+            ..look
         }
     }
 
@@ -631,32 +649,13 @@ pub fn smoke(canvas: &mut Canvas, (cx, cy): (i32, i32), steps: u64, seed: i64, a
     }
 }
 
-/// A fallen boss of `kind` in its own `inks` (its second form if
-/// `second`), centred on `centre` (fine), `age` steps after it fell:
-/// its hull, every part broken and every plate cracked, burnt dark and
-/// sinking until its last big blast; its plates flung out, tumbling.
-/// (The blasts are drawn over it.)
-pub fn draw_wreck(
-    canvas: &mut Canvas,
-    kind: BossKind,
-    inks: Inks,
-    second: bool,
-    centre: (i32, i32),
-    age: u64,
-    area: Rect,
-) {
-    let look = BossLook {
-        mk2: second.then_some(false),
-        ..BossLook::plain(kind, inks, age)
-    };
-    draw_fallen(canvas, &look, centre, age, area);
-}
-
 /// A fallen boss as `look` showed it (its kind or warden hull, its
-/// inks and tint, its second-form part), centred on `centre` (fine),
-/// `age` steps after it fell: [`draw_wreck`]'s hull, burnt from the
-/// inks it wore (a champion's tint too; its crests burnt off), and its
-/// plates flung out. A warden's wreck is its own small hull.
+/// inks and tint, its second-form part: [`BossLook::fallen`]), centred
+/// on `centre` (fine), `age` steps after it fell: its hull, every part
+/// broken and every plate cracked, burnt dark from the inks it wore (a
+/// champion's tint too; its crests burnt off) and sinking until its
+/// last big blast; its plates flung out, tumbling. A warden's wreck is
+/// its own small hull. (The blasts are drawn over it.)
 pub fn draw_fallen(canvas: &mut Canvas, look: &BossLook, centre: (i32, i32), age: u64, area: Rect) {
     let burnt = boss_ramps::wrecked(look.worn());
     if age < WRECK_HULL_STEPS {

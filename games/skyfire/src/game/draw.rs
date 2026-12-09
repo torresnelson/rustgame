@@ -793,7 +793,7 @@ pub fn node_icon(node: Node) -> &'static [&'static str] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
-        Node::Beacon => map::beacon_icon(),
+        Node::Beacon => crate::sprites::hibit_marks::beacon_rows(),
         Node::Boss => &NODE_FINAL,
     }
 }
@@ -1193,12 +1193,12 @@ impl Game {
             let top = rect.y + (rect.h - 14) / 2;
             let zone = self.sector_label();
             let mut left = label(canvas, &zone, (rect.x + 5, top), GOLD, 2);
-            if self.beacon_lit() {
+            if let Some(tint) = self.champion_tint() {
                 // The zone's boss comes as a champion: its mark by the
                 // zone, as on the map.
                 let (_, mh) = plate::MARK_SIZE;
                 let at = (left.x + left.w + 4, rect.y + (rect.h - mh) / 2);
-                let mark = plate::draw_champion_mark(canvas, at, (None, 1, false), rect);
+                let mark = plate::draw_champion_mark(canvas, at, (Some(tint), 1, false), rect);
                 left.w = mark.x + mark.w - left.x;
             }
             let right = label_right(canvas, &mul, (rect.x + rect.w - 5, top), GREEN, 2);
@@ -1266,13 +1266,14 @@ impl Game {
     /// its top edge after the title, as a record mark sits on SCORE's
     /// (the box is too narrow for it beside the pips).
     fn draw_zone_champion(&self, canvas: &mut Canvas, rect: Rect, title: &str, area: Rect) {
-        if !self.beacon_lit() {
+        let Some(tint) = self.champion_tint() else {
             return;
-        }
+        };
         let (mw, mh) = plate::MARK_SIZE;
         let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 3;
         let x = x.min(rect.x + rect.w - 3 - mw);
-        let _mark = plate::draw_champion_mark(canvas, (x, rect.y - mh / 2), (None, 1, false), area);
+        let at = (x, rect.y - mh / 2);
+        let _mark = plate::draw_champion_mark(canvas, at, (Some(tint), 1, false), area);
         #[cfg(test)]
         log::with(|log| log.cuts.push(_mark));
     }
@@ -1730,7 +1731,8 @@ impl Game {
 
     /// A fallen boss going up: its burnt hull sinking under a chain of
     /// blasts, then two big ones, its plates flung out
-    /// (`boss::draw_wreck`).
+    /// (`boss::draw_fallen`): a warden in its own hull, a champion in
+    /// its tint.
     fn draw_wreck(&self, canvas: &mut Canvas, layout: &Layout) {
         let Some(wreck) = self.wreck else {
             return;
@@ -1741,9 +1743,9 @@ impl Game {
         }
         let area = layout.field_rect();
         let inks = boss_ramps::inks(wreck.theme, wreck.lap);
-        let second = wreck.lap >= skyfire_core::SECOND_FORM_ZONE;
+        let look = boss::BossLook::fallen(&wreck, inks);
         let centre = fx::fine_at(canvas, layout, (wreck.x, wreck.y));
-        boss::draw_wreck(canvas, wreck.kind, inks, second, centre, age, area);
+        boss::draw_fallen(canvas, &look, centre, age, area);
         let (cx, cy) = layout.to_canvas((wreck.x, wreck.y));
         for (i, &(dx, dy, start, big)) in WRECK_BLASTS.iter().enumerate() {
             if age >= start {
@@ -2825,11 +2827,14 @@ impl Game {
     /// records `more`.
     pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
         if text == "WARNING" {
-            // A champion's warning names it (its tint once it is up); a
-            // lap's twist, rarer, keeps the line.
-            let champion = self.field.is_final() && !self.warden_coming() && self.beacon_lit();
-            if self.warning_twist.is_none() && champion {
-                let tint = self.field.boss.as_ref().and_then(|b| b.champion);
+            // A champion's warning names it and its tint, known from the
+            // lit beacon before it spawns; a lap's twist, rarer, keeps
+            // the line.
+            if self.warning_twist.is_none()
+                && self.field.is_final()
+                && !self.warden_coming()
+                && let Some(tint) = self.champion_tint()
+            {
                 return Some(plate::champion_line(tint));
             }
             return self.warning_twist;

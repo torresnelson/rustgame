@@ -1336,6 +1336,9 @@ fn the_dive_card_knows_the_next_zones_beacon_and_tint() {
             "zone {zone}"
         );
         seen[usize::from(next.is_some())] = true;
+        // The lane map reads this zone's the same way, lit or not.
+        let here = field.map.beacon().map(|_| Tint::of(41, zone));
+        assert_eq!(field.zone_beacon(), here, "zone {zone}");
         assert_eq!(field.champion_tint(), None, "unlit");
         field.light_beacon();
         assert_eq!(field.champion_tint(), Some(Tint::of(41, zone)));

@@ -4978,6 +4978,12 @@ impl Field {
         self.beacon.then(|| Tint::of(self.seed, self.zone()))
     }
 
+    /// This zone's beacon, for the lane map: the tint its champion
+    /// would wear, if its map offers one (lit or not).
+    pub fn zone_beacon(&self) -> Option<Tint> {
+        self.map.beacon().map(|_| Tint::of(self.seed, self.zone()))
+    }
+
     /// The next zone's beacon, for the gate's DIVE card: the tint its
     /// champion would wear, if its map offers one.
     pub fn next_zone_beacon(&self) -> Option<Tint> {

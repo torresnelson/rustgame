@@ -74,24 +74,12 @@ pub const ESCAPED_WARDEN: &str = "NO POINTS";
 /// A champion zone boss's name on its plate, in the zone boss's place.
 pub const CHAMPION_WORD: &str = "CHAMPION";
 
-/// A champion tint's name (`Tint` has none in the core yet): what the
-/// plate, the WARNING banner and the HUD say.
-pub fn tint_name(tint: Tint) -> &'static str {
+/// A champion's WARNING second line: its tint and the word.
+pub fn champion_line(tint: Tint) -> &'static str {
     match tint {
-        Tint::Ember => "EMBER",
-        Tint::Quick => "QUICK",
-        Tint::Gilt => "GILT",
-    }
-}
-
-/// A champion's WARNING second line: its tint and the word, or the word
-/// alone before the tint is known.
-pub fn champion_line(tint: Option<Tint>) -> &'static str {
-    match tint {
-        Some(Tint::Ember) => "EMBER CHAMPION",
-        Some(Tint::Quick) => "QUICK CHAMPION",
-        Some(Tint::Gilt) => "GILT CHAMPION",
-        None => "CHAMPION BOSS",
+        Tint::Ember => "EMBER CHAMPION",
+        Tint::Quick => "QUICK CHAMPION",
+        Tint::Gilt => "GILT CHAMPION",
     }
 }
 
@@ -321,7 +309,7 @@ pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
 /// from the field's top left): the mark's plate, then the name, flush
 /// with the clock's right edge.
 pub fn tint_span(tint: Tint, width: i32) -> (Rect, Rect) {
-    let (w, h) = pixelfont::text_size(tint_name(tint), 2);
+    let (w, h) = pixelfont::text_size(tint.name(), 2);
     let right = width - CLOCK_RIGHT;
     let name = Rect::new(right - w, PHASE_ROW_Y, w, h);
     let (mw, mh) = MARK_SIZE;
@@ -340,7 +328,7 @@ fn draw_tint(canvas: &mut Canvas, area: Rect, tint: Tint) {
     );
     let (_, light) = mark_inks(Some(tint));
     let at = (area.x + name.x, area.y + name.y);
-    outlined_left(canvas, tint_name(tint), at, light, 2, area);
+    outlined_left(canvas, tint.name(), at, light, 2, area);
 }
 
 /// Where a phase callout's words stand at `age` (canvas px): its word,

@@ -1945,10 +1945,10 @@ use skyfire_core::{Node, Pace, Tint};
 
 const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
 
-/// Light the beacon for this test's thread (the core's stub never
-/// does), or put it out.
-fn light_beacon(lit: bool) {
-    lanes::BEACON_LIT.with(|cell| cell.set(lit));
+/// `game` with its zone's beacon lit, as flying its node does.
+fn lit(mut game: Game) -> Game {
+    game.field.light_beacon();
+    game
 }
 
 /// The map after leg B of zone 3 with a beacon on leg C in the second
@@ -2049,9 +2049,7 @@ fn the_boss_wears_the_champion_dim_until_the_cursor_or_the_beacon_lights_it() {
         assert_eq!(word(&game), (master::SALMON, false));
         // Lit: it will, with the cursor anywhere.
         let (game, _) = beacon_map(0);
-        light_beacon(true);
-        assert_eq!(word(&game), (master::SALMON, false));
-        light_beacon(false);
+        assert_eq!(word(&lit(game)), (master::SALMON, false));
         // No beacon on the map: no champion, the help as before.
         let game = super::round15_ui::on_map_c(16, 3);
         assert_eq!(game.beacon_choice(), None);
@@ -2067,9 +2065,8 @@ fn a_lit_beacon_marks_the_zone_on_the_hud_in_both_layouts() {
     for layout in [portrait(), landscape()] {
         let game = deep(5, 3);
         assert!(drawn(&game, &layout).champions.is_empty(), "unlit: none");
-        light_beacon(true);
+        let game = lit(game);
         let log = drawn(&game, &layout);
-        light_beacon(false);
         let (name, rect) = *layout
             .stat_boxes
             .iter()
@@ -2113,26 +2110,28 @@ fn the_beacon_leg_and_a_champion_warning_say_so() {
     game.field.node = Node::Beacon;
     let sector = game.sector_name();
     assert_eq!(game.second_line(&sector, None), Some(BEACON_LIT_LINE));
-    // The zone boss's warning, lit: the champion, then its tint.
+    // The zone boss's warning, lit: the champion in its tint, known
+    // before it spawns.
     let game = deep(3, 4);
     assert!(game.field.is_final() && game.field.boss.is_none());
-    assert_ne!(game.second_line("WARNING", None), Some("CHAMPION BOSS"));
-    light_beacon(true);
-    assert_eq!(game.second_line("WARNING", None), Some("CHAMPION BOSS"));
+    let champions = TINTS.map(plate::champion_line);
+    let line = game.second_line("WARNING", None);
+    assert!(line.is_none_or(|l| !champions.contains(&l)), "unlit");
+    let game = lit(game);
+    let tint = game.field.champion_tint().expect("lit: a tint");
+    assert_eq!(
+        game.second_line("WARNING", None),
+        Some(plate::champion_line(tint))
+    );
     let mut fight = boss_fight(3, 4);
-    fight.field.boss.as_mut().unwrap().champion = Some(Tint::Gilt);
+    fight.field.boss.as_mut().unwrap().crown(Tint::Gilt);
     assert_eq!(fight.second_line("WARNING", None), Some("GILT CHAMPION"));
     // A warden's warning on legs A to C never says it.
-    let warden = deep(3, 2);
-    assert_ne!(warden.second_line("WARNING", None), Some("CHAMPION BOSS"));
-    light_beacon(false);
+    let warden = lit(deep(3, 2));
+    let line = warden.second_line("WARNING", None);
+    assert!(line.is_none_or(|l| !champions.contains(&l)), "{line:?}");
     // Every line fits a banner on the field at scale 2.
-    let lines = TINTS
-        .map(Some)
-        .into_iter()
-        .chain([None])
-        .map(plate::champion_line)
-        .chain([BEACON_LIT_LINE]);
+    let lines = champions.into_iter().chain([BEACON_LIT_LINE]);
     for line in lines {
         assert!(pixelfont::text_size(line, 2).0 <= 240 - 16, "{line}");
         assert!(sandbox_ui::pixel::text::drawable(line), "{line}");
@@ -2146,7 +2145,7 @@ fn a_champion_plate_names_its_tint_beside_its_mark_in_both_layouts() {
         for tint in TINTS {
             // The real plate: the champion's word in the zone boss's place.
             let mut game = boss_fight(3, 4);
-            game.field.boss.as_mut().unwrap().champion = Some(tint);
+            game.field.boss.as_mut().unwrap().crown(tint);
             let real = game.boss_plate().unwrap();
             assert_eq!(
                 (real.name, real.champion),
@@ -2158,7 +2157,7 @@ fn a_champion_plate_names_its_tint_beside_its_mark_in_both_layouts() {
                 hand.name = plate::CHAMPION_WORD;
                 hand.champion = Some(tint);
                 let log = plate_drawn(&hand, &layout, 0);
-                let name = said(&log, plate::tint_name(tint)).expect("the tint's name");
+                let name = said(&log, tint.name()).expect("the tint's name");
                 assert_eq!(name.size, draw::Size::Scale(2));
                 assert_eq!(name.color, plate::mark_inks(Some(tint)).1);
                 let &(mark, dim) = log.champions.first().expect("the mark");
@@ -2187,7 +2186,7 @@ fn the_champion_mark_reads_without_its_colour() {
         assert!(master::contrast(band, master::BLACK) >= 3.0, "{tint:?}");
     }
     // Each tint has its own word, short enough for row two.
-    let names = TINTS.map(plate::tint_name);
+    let names = TINTS.map(Tint::name);
     for (i, a) in names.iter().enumerate() {
         assert!(a.len() <= 5 && sandbox_ui::pixel::text::drawable(a));
         assert!(names[i + 1..].iter().all(|b| b != a));
@@ -2309,6 +2308,163 @@ fn resume_takes_the_first_tap_while_the_bays_light_up() {
     }
 }
 
+// Phase 4 glue: the real beacon, tints before the boss, the DIVE
+// card's champion and the wardens' wrecks.
+
+/// The colour of the top-left point of the champion mark whose plate
+/// is `mark`, as `game` draws on `layout`.
+fn mark_point(game: &Game, layout: &Layout, mark: Rect) -> Rgb {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut canvas, layout);
+    canvas.get(mark.x + 1, mark.y + 1).expect("on the canvas")
+}
+
+/// The map after leg B of zone `zone` (3 on) with a real beacon on
+/// offer: the first seed whose own map offers one there.
+fn real_beacon_map(zone: u32) -> (Game, usize) {
+    (1..)
+        .map(|seed| super::round15_ui::on_map_c(seed, zone))
+        .find_map(|game| game.beacon_choice().map(|lane| (game, lane)))
+        .unwrap()
+}
+
+#[test]
+fn the_map_and_the_hud_wear_the_real_tint() {
+    for layout in [portrait(), landscape()] {
+        // A real map: the beacon is the core's, its tint the zone's.
+        let (game, lane) = real_beacon_map(4);
+        let tint = game.field.zone_beacon().expect("a beacon");
+        assert_eq!(game.map_tint(), Some(tint));
+        let open = plate::mark_inks(Some(tint)).1;
+        let log = drawn(&game, &layout);
+        let plate = lanes::on_canvas(lanes::plate(3, lane), &layout);
+        let &(mark, _) = log
+            .champions
+            .iter()
+            .find(|(m, _)| within(plate, *m))
+            .expect("the beacon plate's mark");
+        assert_eq!(mark_point(&game, &layout, mark), open);
+        // Lit, the HUD's mark and the WARNING say the tint the boss
+        // will wear, before it spawns.
+        let mut game = lit(deep(4, 3));
+        let tint = game.champion_tint().expect("lit");
+        assert_eq!(game.field.champion_tint(), Some(tint));
+        let log = drawn(&game, &layout);
+        let &(mark, _) = log.champions.first().expect("the HUD's mark");
+        assert_eq!(
+            mark_point(&game, &layout, mark),
+            plate::mark_inks(Some(tint)).1
+        );
+        game.field.stage += 1;
+        assert_eq!(
+            game.second_line("WARNING", None),
+            Some(plate::champion_line(tint))
+        );
+        game.field.start_boss();
+        assert_eq!(game.field.boss.unwrap().champion, Some(tint));
+    }
+}
+
+#[test]
+fn the_dive_card_crowns_the_next_zones_champion_in_both_layouts() {
+    let mut seen = [false; 2];
+    for layout in [portrait(), landscape()] {
+        for number in 1..=12 {
+            let game = armed_gate(number);
+            let card = lanes::on_canvas(lanes::choice_card(1), &layout);
+            let log = drawn(&game, &layout);
+            let marks: Vec<_> = log
+                .champions
+                .iter()
+                .filter(|(m, _)| overlap(card, *m))
+                .collect();
+            // BOSS stays, and the boss's name under it.
+            let boss = said(&log, DIVE_BOSS).expect("BOSS");
+            assert!(within(card, boss.rect), "gate {number}");
+            let Some(tint) = game.field.next_zone_beacon() else {
+                assert!(marks.is_empty(), "gate {number}: no beacon, no mark");
+                seen[0] = true;
+                continue;
+            };
+            seen[1] = true;
+            let &&(mark, dim) = marks.first().expect("the mark");
+            assert_eq!(marks.len(), 1);
+            assert!(!dim && within(card, mark), "gate {number}: {mark:?}");
+            let name = said(&log, tint.name()).expect("the tint's name");
+            assert!(within(card, name.rect), "gate {number}");
+            assert_eq!(name.color, plate::mark_inks(Some(tint)).1);
+            assert_eq!(mark_point(&game, &layout, mark), name.color);
+            // Mark, name and BOSS on one row, apart, in that order.
+            assert!(mark.x + mark.w <= name.rect.x && name.rect.x + name.rect.w <= boss.rect.x);
+            for line in log.said.iter().filter(|l| within(card, l.rect)) {
+                assert!(
+                    !overlap(mark, line.rect),
+                    "gate {number}: over {}",
+                    line.text
+                );
+            }
+            // Before the cards arm: dim, the name too.
+            let mut early = game;
+            early.steps -= GATE_ARM_STEPS;
+            assert!(!early.gate_armed());
+            let log = drawn(&early, &layout);
+            let &(_, dim) = log
+                .champions
+                .iter()
+                .find(|(m, _)| overlap(card, *m))
+                .expect("the mark");
+            assert!(dim);
+            assert_eq!(said(&log, tint.name()).unwrap().color, DIM);
+        }
+    }
+    assert_eq!(seen, [true, true], "gates with and without a beacon");
+}
+
+#[test]
+fn a_fallen_warden_or_champion_burns_in_its_own_hull() {
+    let inks = crate::palette::boss_ramps::inks(skyfire_core::Theme::Outpost, 3);
+    let wreck = |warden, champion| Wreck {
+        x: 120.0,
+        y: 120.0,
+        step: 1_000,
+        theme: skyfire_core::Theme::Outpost,
+        kind: BossKind::Core,
+        lap: 3,
+        warden,
+        attack: skyfire_core::Attack::Ring,
+        champion,
+    };
+    for warden in [skyfire_core::Warden::Skiff, skyfire_core::Warden::Picket] {
+        let look = boss_art::BossLook::fallen(&wreck(Some(warden), None), inks);
+        let (w, h) = warden.size();
+        assert_eq!(look.warden, Some(warden));
+        assert_eq!(look.size, (w as i32, h as i32));
+        assert_eq!(look.mk2, None, "a warden has no second form");
+        let part = boss_art::warden_part(skyfire_core::Attack::Ring);
+        let own = boss_art::warden_hull(warden, part).art.rows;
+        assert_eq!(look.hull().art.rows, own, "{warden:?}");
+    }
+    let look = boss_art::BossLook::fallen(&wreck(None, Some(Tint::Gilt)), inks);
+    assert_eq!((look.warden, look.tint), (None, Some(Tint::Gilt)));
+    assert_eq!(look.mk2, Some(false), "zone 3: its second form");
+    // Drawn, each hull burns differently on the field.
+    let layout = portrait();
+    let picture = |warden, champion| {
+        let mut game = playing();
+        game.steps = 1_010;
+        game.wreck = Some(wreck(warden, champion));
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        canvas.pixels().to_vec()
+    };
+    let skiff = picture(Some(skyfire_core::Warden::Skiff), None);
+    let picket = picture(Some(skyfire_core::Warden::Picket), None);
+    let core = picture(None, None);
+    let gilt = picture(None, Some(Tint::Gilt));
+    assert!(skiff != picket && skiff != core && picket != core);
+    assert!(gilt != core, "a champion burns from its tint");
+}
+
 /// The beacon, the champion and the leftovers, in both layouts.
 #[test]
 fn round16_p4_screenshots() {
@@ -2327,26 +2483,90 @@ fn round16_p4_screenshots() {
         let (mut on, _) = beacon_map(1);
         on.steps = 0;
         shot(&on, "map-beacon-cursor");
-        light_beacon(true);
-        let mut leg = deep(5, 3);
+        // The core's own beacon, offered, then under the cursor.
+        let (mut real, lane) = real_beacon_map(4);
+        real.steps = 0;
+        let choices = real.field.choices();
+        let at = |on: bool| choices.iter().position(|&(l, _)| (l == lane) == on);
+        real.route_cursor = at(false).expect("another choice");
+        shot(&real, "map-real-beacon-offered");
+        real.route_cursor = at(true).unwrap();
+        shot(&real, "map-real-beacon-cursor");
+        // The DIVE card of a gate whose next zone offers a beacon.
+        let mut dive = (2..=12)
+            .map(armed_gate)
+            .find(|g| g.field.next_zone_beacon().is_some())
+            .expect("a gate before a beacon");
+        key(&mut dive, Key::Right);
+        dive.steps = (dive.steps / 48 + 1) * 48;
+        shot(&dive, "gate-dive-champion");
+        // Wardens in their own hulls, and one fallen.
+        for warden in [skyfire_core::Warden::Skiff, skyfire_core::Warden::Picket] {
+            let mut fight = deep(5, 2);
+            fight.field.ship.invulnerable = u32::MAX;
+            fight.field.start_boss();
+            let boss = fight.field.boss.as_mut().unwrap();
+            assert!(boss.warden.is_some(), "leg B: a warden");
+            boss.warden = Some(warden);
+            boss.y = skyfire_core::BOSS_Y;
+            for _ in 0..30 {
+                let boss = fight.field.boss.as_mut().unwrap();
+                boss.hp = boss.max_hp * 2 / 3;
+                fight.field.ship.x = boss.x;
+                fight.step(FIRE);
+            }
+            let hull = format!("{warden:?}").to_lowercase();
+            shot(&fight, &format!("warden-{hull}"));
+            let boss = fight.field.boss.unwrap();
+            fight.field.boss = None;
+            fight.field.bullets.clear();
+            fight.wreck = Some(Wreck {
+                x: boss.x,
+                y: boss.y,
+                step: fight.steps - 12,
+                theme: fight.field.theme(),
+                kind: boss.kind,
+                lap: boss.zone,
+                warden: boss.warden,
+                attack: boss.attack,
+                champion: None,
+            });
+            shot(&fight, &format!("warden-{hull}-fallen"));
+        }
+        let mut leg = lit(deep(5, 3));
         leg.field.node = Node::Beacon;
         leg.steps = 1_000;
         let sector = leg.sector_name();
         put_banner(&mut leg, &sector, 40);
         shot(&leg, "play-beacon-leg");
-        let mut warning = deep(5, 4);
+        let mut warning = lit(deep(5, 4));
         warning.steps = 1_000;
         warning.field.leg = Leg::Warning(100);
         put_banner(&mut warning, "WARNING", 40);
         shot(&warning, "warning-champion");
         for tint in TINTS {
-            let mut fight = boss_fight(5, 4);
-            fight.field.boss.as_mut().unwrap().champion = Some(tint);
+            let mut fight = lit(boss_fight(5, 4));
+            fight.field.boss.as_mut().unwrap().crown(tint);
             under_fire(&mut fight, 30);
-            let tint = plate::tint_name(tint).to_lowercase();
-            shot(&fight, &format!("champion-{tint}"));
+            let name = tint.name().to_lowercase();
+            shot(&fight, &format!("champion-{name}"));
+            if tint == Tint::Gilt {
+                let boss = fight.field.boss.take().unwrap();
+                fight.field.bullets.clear();
+                fight.wreck = Some(Wreck {
+                    x: boss.x,
+                    y: boss.y,
+                    step: fight.steps - 12,
+                    theme: fight.field.theme(),
+                    kind: boss.kind,
+                    lap: boss.zone,
+                    warden: None,
+                    attack: boss.attack,
+                    champion: boss.champion,
+                });
+                shot(&fight, "champion-gilt-fallen");
+            }
         }
-        light_beacon(false);
         let mut dropped = early();
         dropped.read_run_save(Some("garbage".to_string()));
         dropped.steps = 0;

@@ -8,6 +8,7 @@
 
 use super::{Game, Layout};
 use sandbox_ui::Rect;
+use skyfire_core::Tint;
 use skyfire_core::route::{LANES, ZONE_LEGS};
 
 /// The panel the map and the gate draw in: the field down to the foot's
@@ -142,21 +143,18 @@ pub const BEACON_MARK_IN: (i32, i32) = (4, 4);
 /// The champion line over the zone boss's icon: its centre row.
 pub const CHAMPION_ROW_Y: i32 = LEG_Y[ZONE_LEGS as usize - 1] - 16 - 7;
 
-#[cfg(test)]
-thread_local! {
-    /// Lights the beacon in a test, until the core's `beacon_lit` is
-    /// built (the phase 0 stub is never lit).
-    pub static BEACON_LIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 impl Game {
     /// The boss challenge beacon is lit this zone: its boss comes as a
-    /// champion. The core's seam, and in tests [`BEACON_LIT`].
+    /// champion (`Field::beacon_lit`).
     pub fn beacon_lit(&self) -> bool {
-        #[cfg(test)]
-        if BEACON_LIT.with(|lit| lit.get()) {
-            return true;
-        }
         self.field.beacon_lit()
+    }
+
+    /// The tint this zone's champion wears: its own once it is up, and
+    /// before it spawns the lit beacon's (`Field::champion_tint`); none
+    /// while the beacon is unlit.
+    pub fn champion_tint(&self) -> Option<Tint> {
+        let crowned = self.field.boss.as_ref().and_then(|b| b.champion);
+        crowned.or_else(|| self.field.champion_tint())
     }
 }
