@@ -570,6 +570,21 @@ fn lit_round(game: &Game, layout: &Layout, (x, y): (f32, f32), colors: &[Rgb]) -
         .count()
 }
 
+/// The colour most of the gunship's art wears, in `inks`.
+fn gunship_body(inks: sandbox_ui::pixel::ramp::Inks) -> Rgb {
+    use sandbox_ui::pixel::fine::{Art, ink};
+    let (frames, _) = draw::enemy_cast(Kind::Gunship).unwrap();
+    let art = frames[0];
+    let mut counts = std::collections::BTreeMap::new();
+    for r in 0..art.size().1 as usize {
+        for &symbol in art.row(r).iter().filter(|&&b| b != b'.') {
+            *counts.entry(symbol).or_insert(0) += 1;
+        }
+    }
+    let body = counts.into_iter().max_by_key(|&(_, n)| n).unwrap().0;
+    ink(body, &inks).unwrap()
+}
+
 #[test]
 fn a_plated_hit_throws_sparks_instead_of_the_flash() {
     use skyfire_core::PLATE_FROM;
@@ -590,7 +605,7 @@ fn a_plated_hit_throws_sparks_instead_of_the_flash() {
     };
     // No white flash on the gunship: its body keeps its teal.
     game.sparks.push(spark);
-    let teal = palette::GUNSHIP[1];
+    let teal = gunship_body(cast_ramps::GUNSHIP);
     assert!(lit_round(&game, &layout, (enemy.x, enemy.y), &[teal]) > 10);
     // The sparks alone, the flash over.
     game.field.enemies[0].flash = 0;
@@ -620,7 +635,7 @@ fn a_plated_hit_throws_sparks_instead_of_the_flash() {
     flat.field.enemies[0].flash = 2;
     flat.sparks = vec![spark];
     flat.steps = spark.step;
-    let flashed = palette::flash(palette::GUNSHIP)[1];
+    let flashed = gunship_body(cast_ramps::FLASHED);
     assert_ne!(flashed, teal);
     assert!(lit_round(&flat, &layout, (enemy.x, enemy.y), &[flashed]) > 10);
 }

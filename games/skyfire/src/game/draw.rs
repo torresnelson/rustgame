@@ -12,7 +12,7 @@ use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
+    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
     ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE,
     ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET,
     ICON_MICRO, ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE,
@@ -744,7 +744,7 @@ pub fn enemy_art(kind: Kind) -> Option<(Vec<&'static [&'static str]>, Palette)> 
     Some(match kind {
         Kind::Dart => return None,
         Kind::Sweeper => return None,
-        Kind::Gunship => (GUNSHIP.iter().map(|f| &f[..]).collect(), palette::GUNSHIP),
+        Kind::Gunship => return None,
         Kind::Turret => (TURRET.iter().map(|f| &f[..]).collect(), palette::TURRET),
         Kind::Freighter => (
             FREIGHTER.iter().map(|f| &f[..]).collect(),
@@ -770,6 +770,7 @@ pub fn enemy_cast(kind: Kind) -> Option<(Frames, Inks)> {
         Kind::Dart => Some((frames(&hibit_cast::DART), cast_ramps::DART)),
         Kind::Sweeper => Some((frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER)),
         Kind::Hunter => Some((frames(&hibit_cast::HUNTER), cast_ramps::HUNTER)),
+        Kind::Gunship => Some((frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP)),
         _ => None,
     }
 }

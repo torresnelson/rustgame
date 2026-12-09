@@ -89,55 +89,6 @@ pub const FLAME: [[&str; 4]; 2] = [
     ],
 ];
 
-/// A gunship: a heavy armoured craft, its gun ports glowing.
-#[rustfmt::skip]
-pub const GUNSHIP: [[&str; 20]; 2] = [
-    [
-        "....cbb..............cbb....",
-        "...cbbba.....cb.....cbbba...",
-        "...cabba....cbba....cabba...",
-        "...cbbba..ccbbbbba..cbbba...",
-        "..ccbbbbccbbbbbbbbbbcbbbba..",
-        ".cbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "cbbaaaaaabbbbbbbbbbaaaaaabba",
-        "cbbbbbbbbbbbbbbbbbbbbbbbbbba",
-        "cbcbbcbbcbbbaaaaabbcbbcbbcba",
-        "cbabbabbabbaccccbabbabbabbba",
-        ".cbbbbbbbbbacbbbbabbbbbbbba.",
-        ".caabbbbbbbacbbbbabbbbbaaba.",
-        "..cba.cbbbbbaaaaaabbbba.aba.",
-        "..cba..cbbbbbbbbbbbbba..aba.",
-        "..cba...cbbbbaabbbbba...aba.",
-        "..cba....cbbbaabbbba....aba.",
-        "...a......cbbbbbbba......a..",
-        "...........cbbbbba..........",
-        "............cbaba...........",
-        ".............a.a............",
-    ],
-    [
-        "....cbb..............cbb....",
-        "...cbbba.....cb.....cbbba...",
-        "...cabba....cbba....cabba...",
-        "...cbbba..ccbbbbba..cbbba...",
-        "..ccbbbbccbbbbbbbbbbcbbbba..",
-        ".cbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "cbbaaaaaabbbbbbbbbbaaaaaabba",
-        "cbbbbbbbbbbbbbbbbbbbbbbbbbba",
-        "cbbbbbbbbbbbaaaaabbbbbbbbbba",
-        "cbabbabbabbacbbbbabbabbabbba",
-        ".cbbbbbbbbbacbccbabbbbbbbba.",
-        ".caabbbbbbbacbbbbabbbbbaaba.",
-        "..cba.cbbbbbaaaaaabbbba.aba.",
-        "..cba..cbbbbbbbbbbbbba..aba.",
-        "..cba...cbbbbaabbbbba...aba.",
-        "..cba....cbbbaabbbba....aba.",
-        "...a......cbbbbbbba......a..",
-        "...........cbbbbba..........",
-        "............cbaba...........",
-        ".............a.a............",
-    ],
-];
-
 /// A turret: a gun emplacement built into the hull, its core pulsing.
 #[rustfmt::skip]
 pub const TURRET: [[&str; 16]; 2] = [

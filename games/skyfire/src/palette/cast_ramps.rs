@@ -9,7 +9,9 @@
 //! ramp, `a`-`h` the second, `p`-`w` the third.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{CHROME, CRIMSON, EMBER, GOLD, Inks, PLATE, QUICK, Ramp, TOXIC};
+use sandbox_ui::pixel::ramp::{
+    CHROME, CRIMSON, EMBER, GOLD, Inks, PLATE, QUICK, Ramp, TEAL, TOXIC,
+};
 
 /// Hunters: an acid lime, off the enemy bullets' magenta (rule B4) and
 /// apart from the sweepers' green and the pickups' gold.
@@ -49,6 +51,9 @@ pub const SWEEPER: Inks = [TOXIC, CHROME, NONE];
 
 /// Hunters: venom prongs, an ember eye.
 pub const HUNTER: Inks = [VENOM, EMBER, NONE];
+
+/// Gunships: teal hull, chrome armour.
+pub const GUNSHIP: Inks = [TEAL, CHROME, NONE];
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
