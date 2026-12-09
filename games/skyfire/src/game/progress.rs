@@ -1,15 +1,17 @@
 //! What a pilot has done over all runs, saved as one line of text
-//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=8;seen=5;near=2;mark=41;bare=48200`):
+//! (`runs=12;wins=1;sector=9;heat=1;medals=37;pick=1;cadet=0;normal=9;rules=10;help=0;depth=9;seen=5;near=2;mark=41;bare=48200`):
 //! the docks and heat levels it opens, the medals earned, how far
 //! its NORMAL runs have got (the launch shield's end), what the hangar
 //! has shown lit, the medal the last run came nearest to and the best
 //! run without rookie shields. Missing or unreadable fields read as 0,
 //! so old saves (with none) load as a first run; a save with no `seen`
 //! is from before the hangar (see [`Progress::seen`]), one with no
-//! `bare` from before round thirteen (see [`Progress::bare`]).
+//! `bare` from before round thirteen (see [`Progress::bare`]), one with
+//! no `help` or `depth` from before round sixteen (see
+//! [`Progress::help`] and [`Progress::depth`]).
 
 use super::LAUNCH_SHIELD_SECTOR;
-use skyfire_core::Unlocks;
+use skyfire_core::{HELP_START, Unlocks, ZONE_LEGS};
 
 /// Where the progress is saved.
 pub const PROGRESS_KEY: &str = "skyfire.progress";
@@ -22,11 +24,11 @@ pub const DERELICT_FROM_SECTOR: u32 = 5;
 pub const DERELICT_FROM_RUN: u32 = 6;
 /// The rules round this build flies: a pilot whose last run was under
 /// older rules (a save without `rules`, read 0) is told `NEW RULES`.
-pub const RULES: u32 = 9;
+pub const RULES: u32 = 10;
 /// First-time hints show in this many first runs.
 pub const HINT_RUNS: u32 = 2;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
     /// Runs started, this one included.
     pub runs: u32,
@@ -75,12 +77,66 @@ pub struct Progress {
     pub bare: Option<u32>,
     /// Scanlines over the screen (SETUP; round fifteen): off unless set.
     pub scanlines: bool,
+    /// The help level: ships launched shielded in zone 1 (0 to
+    /// `HELP_MAX`; round sixteen, 2.3). A save without it loads with
+    /// `HELP_START`, or 0 from a pilot past the old rookie runs
+    /// (`normal` at least `LAUNCH_SHIELD_SECTOR`).
+    pub help: u32,
+    /// The deepest NORMAL run leg reached, `(zone - 1) x 4 + leg` (zone 1
+    /// leg A is 1): [`depth_text`] shows it as `7-3`. A save without it
+    /// reads `normal`, which already counts run legs (zone =
+    /// `ceil(sector / 4)`).
+    pub depth: u32,
+}
+
+impl Default for Progress {
+    /// A new pilot: nothing done, full help (`HELP_START`).
+    fn default() -> Self {
+        Progress {
+            runs: 0,
+            wins: 0,
+            sector: 0,
+            heat: 0,
+            medals: 0,
+            pick: 0,
+            cadet: false,
+            normal: 0,
+            rules: 0,
+            seen: None,
+            lit: None,
+            near: 0,
+            mark: 0,
+            bare: None,
+            scanlines: false,
+            help: HELP_START,
+            depth: 0,
+        }
+    }
+}
+
+/// A depth (run leg) as `zone-leg`: 27 is `7-3`.
+pub fn depth_text(depth: u32) -> String {
+    let leg = depth.max(1) - 1;
+    format!("{}-{}", leg / ZONE_LEGS + 1, leg % ZONE_LEGS + 1)
+}
+
+/// Read [`depth_text`]'s `zone-leg` back as a run leg.
+pub fn parse_depth(text: &str) -> Option<u32> {
+    let (zone, leg) = text.trim().split_once('-')?;
+    let (zone, leg): (u32, u32) = (zone.parse().ok()?, leg.parse().ok()?);
+    if zone == 0 || !(1..=ZONE_LEGS).contains(&leg) {
+        return None;
+    }
+    zone.checked_sub(1)?
+        .checked_mul(ZONE_LEGS)?
+        .checked_add(leg)
 }
 
 impl Progress {
     /// Read a save; missing or bad fields are 0.
     pub fn parse(text: &str) -> Progress {
         let mut progress = Progress::default();
+        let (mut help, mut depth) = (None, None);
         for part in text.split(';') {
             let Some((name, value)) = part.split_once('=') else {
                 continue;
@@ -108,6 +164,14 @@ impl Progress {
                 progress.bare = Some(value);
                 continue;
             }
+            if name.trim() == "help" {
+                help = Some(value.min(skyfire_core::HELP_MAX));
+                continue;
+            }
+            if name.trim() == "depth" {
+                depth = Some(value);
+                continue;
+            }
             let field = match name.trim() {
                 "runs" => &mut progress.runs,
                 "wins" => &mut progress.wins,
@@ -123,6 +187,12 @@ impl Progress {
             };
             *field = value;
         }
+        // Round sixteen's migration (rules round 10): a pilot past the
+        // old rookie runs flies bare, any other starts with full help;
+        // the depth is the furthest NORMAL run leg.
+        let veteran = progress.normal >= LAUNCH_SHIELD_SECTOR;
+        progress.help = help.unwrap_or(if veteran { 0 } else { HELP_START });
+        progress.depth = depth.unwrap_or(progress.normal);
         progress
     }
 
@@ -142,7 +212,7 @@ impl Progress {
         };
         let scan = if self.scanlines { ";scan=1" } else { "" };
         format!(
-            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={}{seen}{lit};near={};mark={}{bare}{scan}",
+            "runs={};wins={};sector={};heat={};medals={};pick={};cadet={};normal={};rules={};help={};depth={}{seen}{lit};near={};mark={}{bare}{scan}",
             self.runs,
             self.wins,
             self.sector,
@@ -152,6 +222,8 @@ impl Progress {
             u32::from(self.cadet),
             self.normal,
             self.rules,
+            self.help,
+            self.depth,
             self.near,
             self.mark
         )

@@ -145,7 +145,10 @@ fn won() -> Game {
 fn pass(game: &mut Game) -> Outcome {
     if game.field.leg == Leg::Gate && game.field.banked.is_none() && game.field.bank_at.is_none() {
         game.field.pick_boon(0);
-        game.field.dive();
+        // From gate 4 a DIVE takes a fracture card (round sixteen).
+        if !game.field.dive() {
+            game.field.dive_with(Some(0));
+        }
     }
     game.step(NOTHING)
 }
@@ -2735,6 +2738,8 @@ fn progress_round_trips_and_tolerates_old_saves() {
         mark: 41,
         bare: Some(48_200),
         scanlines: true,
+        help: 1,
+        depth: 6,
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -2991,13 +2996,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.r9.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r10.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r9.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r10.h2");
 }
 
 // Medals.
@@ -3182,12 +3187,13 @@ fn base_before_zones(lap: u32, sector: u32) -> u32 {
 /// sector `sector` meets the danger it was written for.
 fn old_base(field: &mut skyfire_core::Field, lap: u32, sector: u32) {
     let now = skyfire_core::difficulty(field.stage);
-    field.heat += base_before_zones(lap, sector).saturating_sub(now);
+    field.lift += base_before_zones(lap, sector).saturating_sub(now);
 }
 
 fn in_waves(stage: u32, heat: u32) -> Game {
     let mut game = playing();
-    game.field.heat = heat;
+    // Heat lifted every base before round sixteen; it is fractures now.
+    game.field.lift = heat;
     game.field.stage = stage;
     old_base(&mut game.field, 1, stage);
     // Fly act two's eased opening first, as a real run would, so the

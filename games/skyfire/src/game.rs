@@ -123,19 +123,29 @@ pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
 /// Where the best score is saved. Round eight's rules scored lower, so
 /// its bests started afresh under `.r8` keys (round eight, decision 5);
-/// round fourteen's loot, pools and wipe awards start them afresh again
-/// under `.r9` keys (rules round 9). The keys before stay in storage
-/// untouched: the `.r8` bests are read for the LOG ([`Game::r8_best`]).
-pub const STORAGE_KEY: &str = "skyfire.best.r9";
+/// round fourteen's loot, pools and wipe awards started them afresh
+/// under `.r9` keys (rules round 9), and round sixteen's fractures
+/// (compounding pay, heat as fractures) under `.r10` keys (rules round
+/// 10). The keys before stay in storage untouched: the `.r9` bests are
+/// read for the LOG ([`Game::r9_best`]), the `.r8` ones kept.
+pub const STORAGE_KEY: &str = "skyfire.best.r10";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits.r9";
+pub const SPLITS_KEY: &str = "skyfire.splits.r10";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r9";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r10";
+/// The deepest NORMAL zone and leg reached, as `7-3` (written from
+/// [`Progress::depth`] for the records; the progress holds it).
+pub const DEPTH_KEY: &str = "skyfire.depth.r10";
+/// The rules round 9 bests, read only (the LOG shows them as `R9`):
+/// NORMAL's (and the heats', with `.h1` and so on) and CADET's.
+pub const R9_BEST_KEY: &str = "skyfire.best.r9";
+pub const R9_CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
 /// The rules round 8 bests, read only: NORMAL's (and the heats', with
-/// `.h1` and so on) and CADET's.
+/// `.h1` and so on) and CADET's. Kept in storage, no longer shown once
+/// the LOG reads [`Game::r9_best`].
 pub const R8_BEST_KEY: &str = "skyfire.best.r8";
 pub const R8_CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
 /// The seed code typed last in the SETUP bay (eight symbols).
@@ -597,6 +607,7 @@ fn slot_key(key: &str, slot: usize) -> String {
     match (slot, key) {
         (CADET_SLOT, STORAGE_KEY) => CADET_BEST_KEY.to_string(),
         (CADET_SLOT, R8_BEST_KEY) => R8_CADET_BEST_KEY.to_string(),
+        (CADET_SLOT, R9_BEST_KEY) => R9_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
         (heat, _) => heat_key(key, heat as u32),
     }
@@ -670,7 +681,9 @@ pub fn landscape() -> Layout {
         title_pos: Some((484, 22)),
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 12, 144, 44)),
-            ("BEST", Rect::new(4, 64, 144, 44)),
+            ("BEST", Rect::new(4, 64, 70, 44)),
+            // The zone's depth and multiplier (round sixteen).
+            ("DEPTH", Rect::new(78, 64, 70, 44)),
             ("ZONE", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
@@ -695,12 +708,22 @@ pub fn landscape() -> Layout {
 /// between the frame's lines (3 px each side).
 pub const STRIP_H: i32 = 20;
 
+/// Upright, the zone, its depth and multiplier, and the fractures
+/// (round sixteen): a strip of its own between the meters and the
+/// field, `("DEPTH", PORTRAIT_DEPTH)` in the stat boxes once the screens
+/// draw it.
+#[allow(
+    dead_code,
+    reason = "a round 16 seam the screens add with their DEPTH drawing"
+)]
+pub const PORTRAIT_DEPTH: Rect = Rect::new(4, 62, 248, STRIP_H);
+
 /// Upright: scores on top, the field, ACTIVE and BOMB side by side under
 /// it.
 pub fn portrait() -> Layout {
     Layout {
-        size: (256, 460),
-        field: (8, 64),
+        size: (256, 482),
+        field: (8, 86),
         title_pos: None,
         stat_boxes: vec![
             // Nine digits at scale 2: the sector is on its banner, the
@@ -711,19 +734,22 @@ pub fn portrait() -> Layout {
             // of scale 2 text inside the frame's two lines.
             ("CHAIN", Rect::new(4, 40, 124, STRIP_H)),
             ("DANGER", Rect::new(128, 40, 124, STRIP_H)),
+            // Round sixteen's DEPTH strip (`PORTRAIT_DEPTH`) joins here
+            // with the screens' drawing of it: drawn as a plain box, its
+            // title cuts the CHAIN strip's frame.
         ],
         buttons: vec![
             // Touch targets keep `SOUND_MIN` (40): from the top edge, so
             // they end with the boxes.
             Button::new("pause", "II", Rect::new(212, 0, 40, 40)),
-            Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
-            Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
+            Button::new("active", "ACTIVE", Rect::new(8, 414, 116, 60)),
+            Button::new("bomb", "BOMB", Rect::new(132, 414, 116, 60)),
             sound_button(Rect::new(168, 0, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),
         cargo: None,
-        full: full_button((8, 64)),
+        full: full_button((8, 86)),
         hangar: hub::portrait_hangar(),
     }
 }
@@ -989,6 +1015,9 @@ pub struct Game {
     /// The rules round 8 bests by slot, as `records` (0: none), read
     /// only, for the LOG.
     r8_bests: Vec<u32>,
+    /// The rules round 9 bests by slot, as `records` (0: none), read
+    /// only, for the LOG.
+    r9_bests: Vec<u32>,
     /// The code of the SEEDED run flying or over ([`Game::launch_seeded`]),
     /// and the code typed last (saved under [`SEED_KEY`]).
     pub seeded: Option<SeedCode>,
@@ -1115,6 +1144,7 @@ impl Game {
             owed_lines: Vec::new(),
             records: vec![(0, Vec::new()); CADET_SLOT + 1],
             r8_bests: vec![0; CADET_SLOT + 1],
+            r9_bests: vec![0; CADET_SLOT + 1],
             seeded: None,
             typed_code: None,
             kept: None,
@@ -1680,6 +1710,7 @@ impl Game {
         self.progress.sector = self.progress.sector.max(sector);
         if !self.cadet_run() {
             self.progress.normal = self.progress.normal.max(sector);
+            self.progress.depth = self.progress.depth.max(sector);
         }
     }
 
@@ -1891,6 +1922,12 @@ impl Game {
             (MUSIC_KEY.to_string(), self.music_level.to_string()),
         ];
         saves.extend(code);
+        if self.progress.depth > 0 {
+            saves.push((
+                DEPTH_KEY.to_string(),
+                progress::depth_text(self.progress.depth),
+            ));
+        }
         if self.daily_run {
             // A DAILY run's score is the day's best only.
             let daily = Daily {
@@ -1943,11 +1980,20 @@ impl Game {
                 .unwrap_or_default();
             *record = (best, splits);
         }
-        for (slot, best) in self.r8_bests.iter_mut().enumerate() {
-            *best = load(&slot_key(R8_BEST_KEY, slot))
-                .and_then(|t| t.trim().parse().ok())
-                .unwrap_or(0);
+        for (key, bests) in [
+            (R8_BEST_KEY, &mut self.r8_bests),
+            (R9_BEST_KEY, &mut self.r9_bests),
+        ] {
+            for (slot, best) in bests.iter_mut().enumerate() {
+                *best = load(&slot_key(key, slot))
+                    .and_then(|t| t.trim().parse().ok())
+                    .unwrap_or(0);
+            }
         }
+        // The records' depth key may be ahead of the progress (a save
+        // written before the progress caught up).
+        let depth = load(DEPTH_KEY).and_then(|t| progress::parse_depth(&t));
+        self.progress.depth = self.progress.depth.max(depth.unwrap_or(0));
         self.typed_code = load(SEED_KEY).and_then(|t| SeedCode::parse(&t).ok());
         (self.best, self.best_splits) = self.records[0].clone();
         self.progress.settle_bare(&saved, self.best);
@@ -2608,6 +2654,13 @@ impl Game {
     // Read by the ui-expert's LOG (round fourteen's UI branch).
     pub fn r8_best(&self) -> Option<u32> {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
+    }
+
+    /// The rules round 9 best of the mode picked (CADET's, or the heat's),
+    /// if one was set: the LOG shows it as `R9` (round sixteen).
+    #[allow(dead_code, reason = "a round 16 seam the LOG reads from phase 1")]
+    pub fn r9_best(&self) -> Option<u32> {
+        Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }
 
     /// SEEDED launch (decision 3): fly `code`'s run at the mode picked,
