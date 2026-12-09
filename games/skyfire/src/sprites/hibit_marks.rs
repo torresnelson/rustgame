@@ -2,8 +2,8 @@
 //! synergy sigils, the beacon icon, the assist tag
 //! (`plans/claude/skyfire-round16.md`, 5.2).
 //!
-//! Phase 1 draws the fracture sigils; the synergy sigil (phase 5), the
-//! beacon icon (phase 4) and the assist tag (phase 3) come with their
+//! Phase 1 draws the fracture sigils, phase 3 the assist tag; the
+//! synergy sigil (phase 5) and the beacon icon (phase 4) come with their
 //! phases.
 //!
 //! A fracture sigil is the trait sigil's size, 12 x 12 art px (24 x 24
@@ -18,6 +18,14 @@
 //! ramp step placed by hand, lit from the top left; nothing is shaded
 //! at run time. The plate's lit rim carries the sigil off a dark panel,
 //! so it draws without a keyline.
+//!
+//! The assist tag is the other way round, so it never passes for a
+//! fracture or a boon: a light label, not a dark plate, in the ship's
+//! calm STEEL (no FAULT, no boon GOLD), shaped as a tag pointing left
+//! with an eyelet in its point and an A engraved on its face. It is
+//! 12 x 8 art px (24 x 16 fine), one art px taller than the HUD's
+//! capitals, so it sits on one line beside `ASSIST 80%` or a best. Its
+//! light face carries it off a dark panel without a keyline.
 
 use crate::palette::mark_ramps;
 use pixelfont::Rect;
@@ -206,6 +214,83 @@ impl Sigil {
         let (w, h) = self.plate.size();
         if (0..w).contains(&x) && (0..h).contains(&y) {
             self.plate.row(y as usize)[x as usize]
+        } else {
+            b'.'
+        }
+    }
+}
+
+/// The assist tag's size in fine pixels (12 x 8 art px at render scale
+/// 2).
+#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
+pub const TAG_FINE: (i32, i32) = (24, 16);
+
+/// The assist tag: a STEEL label pointing left, lit on its top and
+/// upper point, shaded on its lower point, bottom and right, an eyelet
+/// punched in the point and an A engraved on its face (its shoulders
+/// eased by one step).
+#[rustfmt::skip]
+#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
+pub const ASSIST_TAG: [&str; 16] = [
+    ".......6666666666666666.",
+    "......666666666666666633",
+    ".....6655555555555555533",
+    "....66555555111111555533",
+    "...665555552111111255533",
+    "..6655555511555555115533",
+    ".66555555511555555115533",
+    "665551155511111111115533",
+    "335551155511111111115533",
+    ".33555555511555555115533",
+    "..3355555511555555115533",
+    "...335555511555555115533",
+    "....33555511555555115533",
+    ".....3355555555555555533",
+    "......333333333333333333",
+    ".......3333333333333333.",
+];
+
+/// A mark drawn whole from one sprite: the assist tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
+pub struct Tag {
+    /// The art (`TAG_FINE`).
+    pub art: RampSprite<'static>,
+    pub inks: Inks,
+}
+
+/// The tag that marks an assisted run (decision 6): on the HUD, pause,
+/// game over and beside an assisted best.
+#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
+pub fn assist_tag() -> Tag {
+    Tag {
+        art: RampSprite::new(&ASSIST_TAG),
+        inks: mark_ramps::ASSIST,
+    }
+}
+
+#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
+impl Tag {
+    /// Draw with the top-left at `at` (fine pixels), each art pixel
+    /// `scale` times, clipped to `area` (logical).
+    pub fn draw_fine(&self, canvas: &mut Canvas, at: (i32, i32), scale: i32, area: Rect) {
+        self.art
+            .draw(canvas, at, &self.inks, Look::scaled(scale), area);
+    }
+
+    /// Draw with the top-left at `at` (logical pixels): 12 x 8 logical
+    /// px at render scale 2 and `scale` 1.
+    pub fn draw(&self, canvas: &mut Canvas, (x, y): (i32, i32), scale: i32, area: Rect) {
+        let k = canvas.scale();
+        self.draw_fine(canvas, (x * k, y * k), scale, area);
+    }
+
+    /// The symbol at fine `(x, y)` of the tag (`.` clear).
+    #[cfg(test)]
+    pub fn symbol(&self, x: i32, y: i32) -> u8 {
+        let (w, h) = self.art.size();
+        if (0..w).contains(&x) && (0..h).contains(&y) {
+            self.art.row(y as usize)[x as usize]
         } else {
             b'.'
         }
