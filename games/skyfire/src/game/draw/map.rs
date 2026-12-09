@@ -62,6 +62,30 @@ pub fn stop_words(node: Node, danger: u32) -> (String, String) {
 
 /// The map's help line.
 pub const MAP_HELP: &str = "TAP A LIT STOP";
+
+/// The beacon's icon on the map: HARD's, a stand-in until track D's
+/// `sprites::hibit_marks::beacon_icon()` lands (the swap is this line).
+/// The champion mark in the plate's corner tells the two apart.
+pub fn beacon_icon() -> &'static [&'static str] {
+    &NODE_HARD
+}
+
+/// What a beacon holds, where a stop's hint is asked for.
+pub const BEACON_HINT: &str = "CHAMPION";
+/// What the beacon pays, in the help's place at the map's foot while a
+/// beacon is a choice (led by the champion mark): +1 pod, boss scrap x2.
+pub const BEACON_REWARD: &str = "+1 POD X2 SCRAP";
+/// Under the beacon leg's title: flying it lights the beacon.
+pub const BEACON_LIT_LINE: &str = "CHAMPION AHEAD";
+
+/// What the map shows of a champion zone boss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Champion {
+    /// A beacon can still be flown: the mark and the word dim.
+    May,
+    /// The beacon is lit, or the cursor is on it: bright.
+    Will,
+}
 /// The gate's words.
 pub const TAKE_ONE: &str = "TAKE ONE";
 pub const RUNG_NOTE: &str = "BANK BONUS X2 HERE";
@@ -174,6 +198,42 @@ impl Game {
         }
     }
 
+    /// The lane of the beacon on offer as a choice now, if one is.
+    pub fn beacon_choice(&self) -> Option<usize> {
+        self.field
+            .choices()
+            .into_iter()
+            .find_map(|(lane, node)| (node == Node::Beacon).then_some(lane))
+    }
+
+    /// What the map shows over the zone boss: a champion that will come
+    /// (the beacon lit, or the cursor on a beacon plate), one that may (a
+    /// beacon still ahead), or none.
+    pub fn map_champion(
+        &self,
+        stops: &[[Option<Stop>; LANES]],
+        cursor: Option<usize>,
+    ) -> Option<Champion> {
+        if self.beacon_lit() {
+            return Some(Champion::Will);
+        }
+        let map = &self.field.map;
+        let mut may = false;
+        for (k, row) in stops.iter().enumerate() {
+            for (lane, stop) in row.iter().enumerate() {
+                if map.node(k as u32 + 1, lane) != Some(Node::Beacon) {
+                    continue;
+                }
+                match stop {
+                    Some(Stop::Choice) if cursor == Some(lane) => return Some(Champion::Will),
+                    Some(Stop::Choice | Stop::Ahead) => may = true,
+                    _ => {}
+                }
+            }
+        }
+        may.then_some(Champion::May)
+    }
+
     /// The choice under the keyboard cursor: its lane.
     pub fn cursor_lane(&self) -> Option<usize> {
         let choices = self.field.choices();
@@ -231,7 +291,8 @@ impl Game {
                     continue;
                 };
                 if node == Node::Boss {
-                    self.draw_map_boss(canvas, layout);
+                    let champion = self.map_champion(&stops, cursor);
+                    self.draw_map_boss(canvas, layout, champion);
                     continue;
                 }
                 match stop {
@@ -266,7 +327,20 @@ impl Game {
             };
             label_right(canvas, &right, (fx + 230, y), color, 2);
         }
-        centered(canvas, MAP_HELP, (fx + 120, fy + FOOT_Y[1]), DIM, 2);
+        if self.beacon_choice().is_some() {
+            // The beacon's reward, led by its mark: the risk is the
+            // crowned boss at the top, the pay is here.
+            let (w, h) = pixelfont::text_size(BEACON_REWARD, 2);
+            let (mw, mh) = plate::MARK_SIZE;
+            let left = fx + 120 - (mw + 4 + w) / 2;
+            let y = fy + FOOT_Y[1];
+            let mark = (None, 1, !open);
+            plate::draw_champion_mark(canvas, (left, y - mh / 2), mark, area);
+            let color = if open { GOLD } else { DIM };
+            label(canvas, BEACON_REWARD, (left + mw + 4, y - h / 2), color, 2);
+        } else {
+            centered(canvas, MAP_HELP, (fx + 120, fy + FOOT_Y[1]), DIM, 2);
+        }
     }
 
     /// A choice's plate: its icon at scale 2 over its name; a fight's
@@ -300,6 +374,12 @@ impl Game {
         } else {
             scene::silhouette(canvas, node_icon(node), at, (master::SLATE, 2), area);
         }
+        if node == Node::Beacon {
+            // The champion mark: the same as over the boss it lights.
+            let (dx, dy) = lanes::BEACON_MARK_IN;
+            let mark = (None, 1, !open);
+            plate::draw_champion_mark(canvas, (rect.x + dx, rect.y + dy), mark, area);
+        }
         let color = if open { WHITE } else { DIM };
         centered(
             canvas,
@@ -321,11 +401,24 @@ impl Game {
         }
     }
 
-    /// The zone boss at the map's top: the final's icon, its name under.
-    fn draw_map_boss(&self, canvas: &mut Canvas, layout: &Layout) {
+    /// The zone boss at the map's top: the final's icon, its name under;
+    /// a champion's mark and `CHAMPION` over it.
+    fn draw_map_boss(&self, canvas: &mut Canvas, layout: &Layout, champion: Option<Champion>) {
         let area = layout.field_rect();
         let (x, y) = lanes::node_center(ZONE_LEGS, MIDDLE);
         let (x, y) = (layout.field.0 + x, layout.field.1 + y);
+        if let Some(champion) = champion {
+            let dim = champion == Champion::May;
+            let word = plate::CHAMPION_WORD;
+            let (w, h) = pixelfont::text_size(word, 1);
+            let (mw, mh) = plate::MARK_SIZE;
+            let left = x - (mw + 3 + w) / 2;
+            let row = layout.field.1 + lanes::CHAMPION_ROW_Y;
+            plate::draw_champion_mark(canvas, (left, row - mh / 2), (None, 1, dim), area);
+            let color = if dim { DIM } else { master::SALMON };
+            let at = (left + mw + 3, row - h / 2);
+            label(canvas, word, at, color, Small::MapNode);
+        }
         let inks = palette::node(Node::Boss);
         scene::art_at(
             canvas,

@@ -13,13 +13,20 @@
 //! - **Callouts.** A phase cleared with no hit pops `NO-HIT` and its
 //!   bonus at the boss; a phase whose clock ran out pops `TIME UP`.
 //!
+//! - **A champion** (round sixteen phase 4, the boss challenge beacon):
+//!   row one says `CHAMPION` in the zone boss's place, and row two ends,
+//!   right, with the champion mark and its tint's name (`EMBER`, `QUICK`,
+//!   `GILT`) in the tint's colour: the word and the mark's shape carry
+//!   it, never the colour alone.
+//!
 //! Every word here is outlined (it sits on the starfield) and stays
 //! above [`PLATE_FOOT`], so it never covers the boss (whose hull tops
 //! out lower) or the ship's path.
 
 use super::*;
 pub use crate::game::banners::PhasePop;
-use skyfire_core::PhaseEnd;
+use sandbox_ui::pixel::ramp;
+use skyfire_core::{PhaseEnd, Tint};
 
 /// The clock's right edge, this far in from the field's right edge.
 pub const CLOCK_RIGHT: i32 = 8;
@@ -64,6 +71,95 @@ pub const PHASE_POP_BELOW: i32 = 34;
 pub const ESCAPED_ZONE_BOSS: &str = "NO REWARD";
 pub const ESCAPED_WARDEN: &str = "NO POINTS";
 
+/// A champion zone boss's name on its plate, in the zone boss's place.
+pub const CHAMPION_WORD: &str = "CHAMPION";
+
+/// A champion tint's name (`Tint` has none in the core yet): what the
+/// plate, the WARNING banner and the HUD say.
+pub fn tint_name(tint: Tint) -> &'static str {
+    match tint {
+        Tint::Ember => "EMBER",
+        Tint::Quick => "QUICK",
+        Tint::Gilt => "GILT",
+    }
+}
+
+/// A champion's WARNING second line: its tint and the word, or the word
+/// alone before the tint is known.
+pub fn champion_line(tint: Option<Tint>) -> &'static str {
+    match tint {
+        Some(Tint::Ember) => "EMBER CHAMPION",
+        Some(Tint::Quick) => "QUICK CHAMPION",
+        Some(Tint::Gilt) => "GILT CHAMPION",
+        None => "CHAMPION BOSS",
+    }
+}
+
+/// The champion mark's colours, dark band and light points: the tint's
+/// own ramp (the hull's ramp swap), or orchid and magenta (the map's boss colour)
+/// before a tint is known.
+pub fn mark_inks(tint: Option<Tint>) -> (Rgb, Rgb) {
+    let ramp = match tint {
+        Some(Tint::Ember) => ramp::EMBER,
+        Some(Tint::Quick) => ramp::QUICK,
+        Some(Tint::Gilt) => ramp::GILT,
+        None => return (master::MAGENTA, master::ORCHID),
+    };
+    (ramp[4], ramp[7])
+}
+
+/// The champion mark: a three-pointed crown, one char a logical px
+/// (`b` the light points, `a` the band), on a black plate 1 px round.
+#[rustfmt::skip]
+pub const MARK: [&str; 6] = [
+    "b...b...b",
+    "b..bbb..b",
+    "bb.bbb.bb",
+    "bbbbbbbbb",
+    "aaaaaaaaa",
+    "bbbbbbbbb",
+];
+
+/// The mark's footprint with its plate (logical px).
+pub const MARK_SIZE: (i32, i32) = (MARK[0].len() as i32 + 2, MARK.len() as i32 + 2);
+
+/// Draw the champion mark with its plate's top left at `at` (logical),
+/// at `scale` (1 or 2); the rect it covers. `dim` draws it in the
+/// map's cut-off grey (a champion that may come, not one that will).
+pub(crate) fn draw_champion_mark(
+    canvas: &mut Canvas,
+    at: (i32, i32),
+    (tint, scale, dim): (Option<Tint>, i32, bool),
+    area: Rect,
+) -> Rect {
+    let rect = Rect::new(at.0, at.1, MARK_SIZE.0 * scale, MARK_SIZE.1 * scale);
+    fill(canvas, rect, area, master::BLACK);
+    let (band, point) = if dim {
+        (master::DUSK, master::SLATE)
+    } else {
+        mark_inks(tint)
+    };
+    for (y, row) in MARK.iter().enumerate() {
+        for (x, c) in row.bytes().enumerate() {
+            let color = match c {
+                b'a' => band,
+                b'b' => point,
+                _ => continue,
+            };
+            let px = Rect::new(
+                at.0 + (1 + x as i32) * scale,
+                at.1 + (1 + y as i32) * scale,
+                scale,
+                scale,
+            );
+            fill(canvas, px, area, color);
+        }
+    }
+    #[cfg(test)]
+    log::with(|log| log.champions.push((rect, dim)));
+    rect
+}
+
 /// What row two says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -91,6 +187,8 @@ pub struct Plate {
     pub clock: Option<u32>,
     pub warden: bool,
     pub row: Row,
+    /// A champion's tint: its mark and name end row two.
+    pub champion: Option<Tint>,
 }
 
 /// `steps` as a clock, `M:SS`, rounded up (a phase with 1 step left
@@ -214,6 +312,35 @@ pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
             outlined_left(canvas, attack, at, call, 2, area);
         }
     }
+    if let Some(tint) = plate.champion {
+        draw_tint(canvas, area, tint);
+    }
+}
+
+/// Where a champion's mark and tint name stand on row two (field px
+/// from the field's top left): the mark's plate, then the name, flush
+/// with the clock's right edge.
+pub fn tint_span(tint: Tint, width: i32) -> (Rect, Rect) {
+    let (w, h) = pixelfont::text_size(tint_name(tint), 2);
+    let right = width - CLOCK_RIGHT;
+    let name = Rect::new(right - w, PHASE_ROW_Y, w, h);
+    let (mw, mh) = MARK_SIZE;
+    let mark = Rect::new(name.x - 4 - mw, PHASE_ROW_Y + (h - mh) / 2, mw, mh);
+    (mark, name)
+}
+
+/// A champion's mark and tint name at row two's right end.
+fn draw_tint(canvas: &mut Canvas, area: Rect, tint: Tint) {
+    let (mark, name) = tint_span(tint, area.w);
+    draw_champion_mark(
+        canvas,
+        (area.x + mark.x, area.y + mark.y),
+        (Some(tint), 1, false),
+        area,
+    );
+    let (_, light) = mark_inks(Some(tint));
+    let at = (area.x + name.x, area.y + name.y);
+    outlined_left(canvas, tint_name(tint), at, light, 2, area);
 }
 
 /// Where a phase callout's words stand at `age` (canvas px): its word,
@@ -281,8 +408,11 @@ impl Game {
         let boss = self.field.boss.as_ref()?;
         let warden = boss.warden.is_some();
         let zone_boss = self.field.is_final() && !warden;
+        let champion = boss.champion.filter(|_| zone_boss);
         let name = if warden {
             WARDEN_WORD
+        } else if champion.is_some() {
+            CHAMPION_WORD
         } else if zone_boss {
             "ZONE BOSS"
         } else {
@@ -313,6 +443,7 @@ impl Game {
             clock,
             warden,
             row,
+            champion,
         })
     }
 

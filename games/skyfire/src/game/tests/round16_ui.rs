@@ -571,6 +571,7 @@ fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> p
             attack,
             breaking,
         },
+        champion: None,
     }
 }
 
@@ -1932,5 +1933,427 @@ fn round16_p3_screenshots() {
         let mut daily = with_save(opened(veteran_pilot(), Station::Daily), 3, false);
         key(&mut daily, Key::Fire);
         shot(&daily, "daily-drop-ask");
+    }
+}
+
+// Phase 4: the boss challenge beacon, the champion plate, and the way
+// back in's leftovers (2.5, 2.7).
+
+use crate::game::draw::assist as assist_words;
+use crate::game::draw::map::{BEACON_LIT_LINE, BEACON_REWARD, MAP_HELP};
+use skyfire_core::{Node, Pace, Tint};
+
+const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
+
+/// Light the beacon for this test's thread (the core's stub never
+/// does), or put it out.
+fn light_beacon(lit: bool) {
+    lanes::BEACON_LIT.with(|cell| cell.set(lit));
+}
+
+/// The map after leg B of zone 3 with a beacon on leg C in the second
+/// choice's lane (so another choice stays), the cursor on choice
+/// `cursor`; the beacon's lane.
+fn beacon_map(cursor: usize) -> (Game, usize) {
+    // The first seed whose leg C offers two choices or more.
+    let mut game = (1..)
+        .map(|seed| super::round15_ui::on_map_c(seed, 3))
+        .find(|g| g.field.choices().len() >= 2)
+        .unwrap();
+    let choices = game.field.choices();
+    let lane = choices[1].0;
+    game.field.map.nodes[2][lane] = Some(Node::Beacon);
+    game.route_cursor = cursor;
+    assert_eq!(game.beacon_choice(), Some(lane));
+    (game, lane)
+}
+
+/// Whether `text` is said anywhere in `log`.
+/// A change made to a game set up by hand.
+type Setter = fn(&mut Game);
+
+fn says(log: &draw::log::Log, text: &str) -> bool {
+    said(log, text).is_some()
+}
+
+#[test]
+fn the_beacon_plate_wears_the_mark_and_the_foot_says_its_pay() {
+    for layout in [portrait(), landscape()] {
+        let (game, lane) = beacon_map(0);
+        let log = drawn(&game, &layout);
+        let plate = lanes::on_canvas(lanes::plate(3, lane), &layout);
+        let panel = lanes::on_canvas(lanes::panel(), &layout);
+        // The mark in the plate's corner, clear of its icon and words.
+        let (mark, dim) = *log
+            .champions
+            .iter()
+            .find(|(m, _)| within(plate, *m))
+            .expect("a mark on the beacon plate");
+        assert!(!dim, "the plate is open");
+        let (x, _) = center(plate);
+        let icon = Rect::new(x - 16, plate.y + 4, 32, 32);
+        assert!(!overlap(mark, icon), "{mark:?} over the icon");
+        for line in log.said.iter().filter(|l| within(plate, l.rect)) {
+            assert!(!overlap(mark, line.rect), "{mark:?} over {}", line.text);
+        }
+        // The pay, big and gold, in the help's place.
+        let pay = said(&log, BEACON_REWARD).expect("the beacon's pay");
+        assert_eq!((pay.size, pay.color), (draw::Size::Scale(2), GOLD));
+        assert!(within(panel, pay.rect), "{:?}", pay.rect);
+        assert!(!says(&log, MAP_HELP));
+        let lead = log
+            .champions
+            .iter()
+            .find(|(m, _)| m.y < pay.rect.y + pay.rect.h && m.y + m.h > pay.rect.y)
+            .expect("the mark leads the pay");
+        assert!(within(panel, lead.0) && !overlap(lead.0, pay.rect));
+        // On a phone the pay's capitals stand 10 CSS px or more.
+        assert!(14.0 * css(&layout) >= 10.0);
+    }
+}
+
+#[test]
+fn the_boss_wears_the_champion_dim_until_the_cursor_or_the_beacon_lights_it() {
+    for layout in [portrait(), landscape()] {
+        let gate_foot = layout.field.1 + lanes::GATE_LINE_Y + 8;
+        let (x, y) = lanes::node_center(ZONE_LEGS, skyfire_core::MIDDLE);
+        let boss_icon = lanes::on_canvas(Rect::new(x - 16, y - 16, 32, 32), &layout);
+        let word = |game: &Game| {
+            let log = drawn(game, &layout);
+            let line = said(&log, plate::CHAMPION_WORD).expect("CHAMPION").clone();
+            let mark = log
+                .champions
+                .iter()
+                .copied()
+                .find(|(m, _)| m.y + m.h <= boss_icon.y && within(layout.field_rect(), *m))
+                .expect("a mark over the boss");
+            // Over the boss's icon, under the gate line, off leg C's
+            // plates.
+            for rect in [line.rect, mark.0] {
+                assert!(rect.y >= gate_foot, "{rect:?} on the gate line");
+                assert!(rect.y + rect.h <= boss_icon.y, "{rect:?} on the boss");
+                for lane in 0..skyfire_core::LANES {
+                    let plate = lanes::on_canvas(lanes::plate(3, lane), &layout);
+                    assert!(!overlap(rect, plate));
+                }
+            }
+            assert!(!overlap(line.rect, mark.0));
+            (line.color, mark.1)
+        };
+        // A beacon offered, the cursor elsewhere: the champion may come.
+        let (game, lane) = beacon_map(0);
+        assert_ne!(game.cursor_lane(), Some(lane));
+        assert_eq!(word(&game), (DIM, true));
+        // The cursor on it: it will.
+        let (game, _) = beacon_map(1);
+        assert_eq!(word(&game), (master::SALMON, false));
+        // Lit: it will, with the cursor anywhere.
+        let (game, _) = beacon_map(0);
+        light_beacon(true);
+        assert_eq!(word(&game), (master::SALMON, false));
+        light_beacon(false);
+        // No beacon on the map: no champion, the help as before.
+        let game = super::round15_ui::on_map_c(16, 3);
+        assert_eq!(game.beacon_choice(), None);
+        let log = drawn(&game, &layout);
+        assert!(!says(&log, plate::CHAMPION_WORD));
+        assert!(log.champions.is_empty());
+        assert!(says(&log, MAP_HELP));
+    }
+}
+
+#[test]
+fn a_lit_beacon_marks_the_zone_on_the_hud_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        let game = deep(5, 3);
+        assert!(drawn(&game, &layout).champions.is_empty(), "unlit: none");
+        light_beacon(true);
+        let log = drawn(&game, &layout);
+        light_beacon(false);
+        let (name, rect) = *layout
+            .stat_boxes
+            .iter()
+            .find(|(n, r)| *n == "ZONE" || (*n == DEPTH_BOX && r.h < 30))
+            .expect("a box with the zone");
+        let marks: Vec<Rect> = log
+            .champions
+            .iter()
+            .filter(|(m, _)| overlap(rect, *m))
+            .map(|(m, _)| *m)
+            .collect();
+        assert_eq!(marks.len(), 1, "{name}: {:?}", log.champions);
+        let mark = marks[0];
+        if name == "ZONE" {
+            // Cut into the narrow box's top edge, inside its sides.
+            assert!(mark.y < rect.y && mark.y + mark.h > rect.y, "{mark:?}");
+            assert!(mark.x > rect.x + 2 && mark.x + mark.w < rect.x + rect.w - 2);
+            assert!(log.cuts.contains(&mark), "the frame stops under it");
+        } else {
+            // Inside the strip's frame (2 px).
+            let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
+            assert!(within(inner, mark), "{name}: {mark:?} in {rect:?}");
+        }
+        assert!(within(whole_canvas(&layout), mark));
+        for line in log.said.iter().filter(|l| overlap(rect, l.rect)) {
+            assert!(!overlap(mark, line.rect), "{name}: over {}", line.text);
+        }
+        for (cell, _) in log.cells.iter().filter(|(c, _)| within(rect, *c)) {
+            assert!(!overlap(mark, *cell), "{name}: over a pip");
+        }
+        for (fracture, _, sigil) in &log.marks {
+            assert!(!overlap(mark, *sigil), "{name}: over {fracture:?}");
+        }
+    }
+}
+
+#[test]
+fn the_beacon_leg_and_a_champion_warning_say_so() {
+    // Flying the beacon: its title's second line.
+    let mut game = deep(3, 3);
+    game.field.node = Node::Beacon;
+    let sector = game.sector_name();
+    assert_eq!(game.second_line(&sector, None), Some(BEACON_LIT_LINE));
+    // The zone boss's warning, lit: the champion, then its tint.
+    let game = deep(3, 4);
+    assert!(game.field.is_final() && game.field.boss.is_none());
+    assert_ne!(game.second_line("WARNING", None), Some("CHAMPION BOSS"));
+    light_beacon(true);
+    assert_eq!(game.second_line("WARNING", None), Some("CHAMPION BOSS"));
+    let mut fight = boss_fight(3, 4);
+    fight.field.boss.as_mut().unwrap().champion = Some(Tint::Gilt);
+    assert_eq!(fight.second_line("WARNING", None), Some("GILT CHAMPION"));
+    // A warden's warning on legs A to C never says it.
+    let warden = deep(3, 2);
+    assert_ne!(warden.second_line("WARNING", None), Some("CHAMPION BOSS"));
+    light_beacon(false);
+    // Every line fits a banner on the field at scale 2.
+    let lines = TINTS
+        .map(Some)
+        .into_iter()
+        .chain([None])
+        .map(plate::champion_line)
+        .chain([BEACON_LIT_LINE]);
+    for line in lines {
+        assert!(pixelfont::text_size(line, 2).0 <= 240 - 16, "{line}");
+        assert!(sandbox_ui::pixel::text::drawable(line), "{line}");
+    }
+}
+
+#[test]
+fn a_champion_plate_names_its_tint_beside_its_mark_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        let band = plate_band(&layout);
+        for tint in TINTS {
+            // The real plate: the champion's word in the zone boss's place.
+            let mut game = boss_fight(3, 4);
+            game.field.boss.as_mut().unwrap().champion = Some(tint);
+            let real = game.boss_plate().unwrap();
+            assert_eq!(
+                (real.name, real.champion),
+                (plate::CHAMPION_WORD, Some(tint))
+            );
+            // Every attack and the widest clock, by hand.
+            for attack in ["FAN", "STREAM", "RING", "SWEEP", "DARTS"] {
+                let mut hand = three_phases(2, attack, 599 * 60, false);
+                hand.name = plate::CHAMPION_WORD;
+                hand.champion = Some(tint);
+                let log = plate_drawn(&hand, &layout, 0);
+                let name = said(&log, plate::tint_name(tint)).expect("the tint's name");
+                assert_eq!(name.size, draw::Size::Scale(2));
+                assert_eq!(name.color, plate::mark_inks(Some(tint)).1);
+                let &(mark, dim) = log.champions.first().expect("the mark");
+                assert!(!dim && within(band, mark));
+                for (i, w) in log.said.iter().enumerate() {
+                    assert!(within(band, w.rect), "{} {:?}", w.text, w.rect);
+                    assert!(!overlap(mark, w.rect), "the mark over {}", w.text);
+                    for v in &log.said[i + 1..] {
+                        assert!(!overlap(w.rect, v.rect), "{} over {}", w.text, v.text);
+                    }
+                }
+            }
+        }
+    }
+    // A plain zone boss carries no tint.
+    let game = boss_fight(3, 4);
+    assert_eq!(game.boss_plate().unwrap().champion, None);
+}
+
+#[test]
+fn the_champion_mark_reads_without_its_colour() {
+    for tint in TINTS.map(Some).into_iter().chain([None]) {
+        let (band, point) = plate::mark_inks(tint);
+        // On its black plate the points and the band carry the shape.
+        assert!(master::contrast(point, master::BLACK) >= 4.5, "{tint:?}");
+        assert!(master::contrast(band, master::BLACK) >= 3.0, "{tint:?}");
+    }
+    // Each tint has its own word, short enough for row two.
+    let names = TINTS.map(plate::tint_name);
+    for (i, a) in names.iter().enumerate() {
+        assert!(a.len() <= 5 && sandbox_ui::pixel::text::drawable(a));
+        assert!(names[i + 1..].iter().all(|b| b != a));
+    }
+}
+
+#[test]
+fn a_dropped_save_is_noted_once_in_the_hangar() {
+    for layout in [portrait(), landscape()] {
+        let mut game = early();
+        game.read_run_save(Some("version=0;garbage".to_string()));
+        assert!(game.dropped_save && game.resume_offer().is_none());
+        let log = drawn(&game, &layout);
+        let canvas = whole_canvas(&layout);
+        let lines: Vec<_> = assist_words::DROPPED_LINES
+            .iter()
+            .map(|t| said(&log, t).expect(t).clone())
+            .collect();
+        for line in &lines {
+            assert_eq!(line.size, draw::Size::Scale(2));
+            assert!(within(canvas, line.rect), "{:?}", line.rect);
+            for bay in layout.hangar.bays {
+                assert!(!overlap(line.rect, bay), "{} on a bay", line.text);
+            }
+            assert!(!overlap(line.rect, layout.hangar.door), "{}", line.text);
+        }
+        assert!(!overlap(lines[0].rect, lines[1].rect));
+        assert_eq!(lines[0].color, GOLD);
+        // The first key sees it: gone, and not back.
+        key(&mut game, Key::Down);
+        assert!(!game.dropped_save);
+        let log = drawn(&game, &layout);
+        assert!(!says(&log, assist_words::DROPPED_LINES[0]));
+        // A tap sees it too.
+        let mut game = early();
+        game.read_run_save(Some("garbage".to_string()));
+        tap_at(&mut game, &layout, (2, layout.size.1 / 2));
+        assert!(!game.dropped_save);
+    }
+    // A good save says nothing.
+    let game = saved(4, true);
+    assert!(!game.dropped_save);
+}
+
+#[test]
+fn resume_says_the_mode_when_it_is_not_the_one_picked() {
+    for layout in [portrait(), landscape()] {
+        let base = saved(4, true);
+        assert_eq!(base.resume_mode(), None, "saved in the mode picked");
+        let log = drawn(&base, &layout);
+        let line = said(&log, &assist_ui::resume_line(4)).unwrap();
+        assert_eq!(center(line.rect).1, center(layout.hangar.resume).1);
+        let cases: [(&str, Setter); 5] = [
+            ("CADET", |g| {
+                g.saved_run.as_mut().unwrap().0.pace = Pace::Cadet
+            }),
+            ("HEAT 2", |g| g.saved_run.as_mut().unwrap().0.heat = 2),
+            ("NORMAL", |g| g.cadet = true),
+            ("DAILY", |g| g.saved_run.as_mut().unwrap().0.daily = true),
+            ("SEEDED", |g| g.saved_run.as_mut().unwrap().0.seeded = true),
+        ];
+        for (mode, set) in cases {
+            let mut game = saved(4, true);
+            set(&mut game);
+            assert_eq!(game.resume_mode().as_deref(), Some(mode));
+            let log = drawn(&game, &layout);
+            let resume = layout.hangar.resume;
+            let inner = Rect::new(resume.x + 2, resume.y + 2, resume.w - 4, resume.h - 4);
+            let zone = said(&log, &assist_ui::resume_line(4)).unwrap();
+            // On the plate (a bay may say DAILY too).
+            let shown = log
+                .said
+                .iter()
+                .find(|l| l.text == mode && overlap(l.rect, resume))
+                .expect(mode);
+            assert_eq!(shown.size, draw::Size::Scale(2));
+            assert!(within(inner, zone.rect), "{mode}: {:?}", zone.rect);
+            assert!(within(inner, shown.rect), "{mode}: {:?}", shown.rect);
+            assert!(!overlap(zone.rect, shown.rect));
+            assert!(said(&log, RESUME_COST).is_some(), "the cost stays");
+        }
+        // The widest mode fits the plate.
+        let (w, _) = pixelfont::text_size("HEAT 99", 2);
+        assert!(w + 8 <= layout.hangar.resume.w);
+    }
+}
+
+#[test]
+fn resume_takes_the_first_tap_while_the_bays_light_up() {
+    for layout in [portrait(), landscape()] {
+        let lit = || {
+            let mut game = saved(4, true);
+            game.hub.queue = vec![crate::game::hub::Lamp::Beacon(1)];
+            game.hub.entered = game.steps;
+            game.hub.skipped = false;
+            assert!(game.lighting().is_some());
+            game
+        };
+        let press = |game: &mut Game, pos: (i32, i32)| {
+            let id = PointerId::Touch(1);
+            game.handle(Event::Press { id, pos }, &layout);
+            game.handle(Event::Release { id }, &layout);
+        };
+        // RESUME: the first tap flies on.
+        let mut game = lit();
+        press(&mut game, center(layout.hangar.resume));
+        assert!(resumed(&game), "{:?}", layout.size);
+        // NEW RUN: the first tap asks, as after the light-up.
+        let mut game = lit();
+        press(&mut game, center(layout.hangar.fresh));
+        assert_eq!(game.drop_asked(), Some(Fresh::Launch));
+        assert_eq!(game.phase, Phase::Ready);
+        // Off the plates: it only skips the light-up.
+        let mut game = lit();
+        let wall = &layout.hangar;
+        press(&mut game, (wall.band.x + wall.band.w - 2, wall.band.y + 8));
+        assert_eq!(game.phase, Phase::Ready);
+        assert!(game.lighting().is_none() && game.resume_offer().is_some());
+    }
+}
+
+/// The beacon, the champion and the leftovers, in both layouts.
+#[test]
+fn round16_p4_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r16p4") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let (mut map, _) = beacon_map(0);
+        map.steps = 0;
+        shot(&map, "map-beacon-offered");
+        let (mut on, _) = beacon_map(1);
+        on.steps = 0;
+        shot(&on, "map-beacon-cursor");
+        light_beacon(true);
+        let mut leg = deep(5, 3);
+        leg.field.node = Node::Beacon;
+        leg.steps = 1_000;
+        let sector = leg.sector_name();
+        put_banner(&mut leg, &sector, 40);
+        shot(&leg, "play-beacon-leg");
+        let mut warning = deep(5, 4);
+        warning.steps = 1_000;
+        warning.field.leg = Leg::Warning(100);
+        put_banner(&mut warning, "WARNING", 40);
+        shot(&warning, "warning-champion");
+        for tint in TINTS {
+            let mut fight = boss_fight(5, 4);
+            fight.field.boss.as_mut().unwrap().champion = Some(tint);
+            under_fire(&mut fight, 30);
+            let tint = plate::tint_name(tint).to_lowercase();
+            shot(&fight, &format!("champion-{tint}"));
+        }
+        light_beacon(false);
+        let mut dropped = early();
+        dropped.read_run_save(Some("garbage".to_string()));
+        dropped.steps = 0;
+        shot(&dropped, "hangar-dropped-save");
+        let mut cadet = saved(4, true);
+        cadet.saved_run.as_mut().unwrap().0.pace = Pace::Cadet;
+        cadet.steps = 0;
+        shot(&cadet, "hangar-resume-cadet");
     }
 }

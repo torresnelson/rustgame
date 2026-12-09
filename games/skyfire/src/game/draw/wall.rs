@@ -339,6 +339,13 @@ impl Game {
         let line = |canvas: &mut Canvas, text: &str, top: i32, colour: Rgb| {
             outlined(canvas, text, (cx, top + 7), colour, master::BLACK, 2, area);
         };
+        // A saved run of another version was dropped as the tab opened:
+        // said once, in the goal's place, until the first input.
+        if self.dropped_save {
+            line(canvas, assist::DROPPED_LINES[0], wall.goal_y, GOLD);
+            line(canvas, assist::DROPPED_LINES[1], wall.goal_y + 18, WHITE);
+            return;
+        }
         // A shut bay just tapped: how it opens, big, in the goal's place.
         if let Some((station, why)) = self.caption() {
             let head = format!("TO OPEN {}:", station.sign());
@@ -818,6 +825,13 @@ impl Game {
         }
     }
 
+    /// The saved run's mode, when it is not the one picked on the chip
+    /// ([`assist::resume_mode`]).
+    pub fn resume_mode(&self) -> Option<String> {
+        let (save, _) = self.saved_run.as_ref()?;
+        assist::resume_mode(save, self.cadet, self.heat)
+    }
+
     /// The rail with a run saved (round sixteen, 2.5): RESUME ZONE n in
     /// LAUNCH's place, NEW RUN above it where the fighter idles (SURE? in
     /// red once asked), and under them the cost, the ask or the call.
@@ -833,7 +847,18 @@ impl Game {
             canvas.outline(resume, GOLD, 1);
         }
         let ink = if nudged { GOLD } else { WHITE };
-        centered(canvas, &assist::resume_line(zone), center(resume), ink, 2);
+        let (px, py) = center(resume);
+        match self.resume_mode() {
+            // Not the mode on the chip: said under the zone, so a tap
+            // never resumes a CADET run the pilot took for NORMAL.
+            Some(mode) => {
+                centered(canvas, &assist::resume_line(zone), (px, py - 8), ink, 2);
+                centered(canvas, &mode, (px, py + 9), master::SKY, 2);
+            }
+            None => {
+                centered(canvas, &assist::resume_line(zone), (px, py), ink, 2);
+            }
+        }
         if self.hub.focus == Focus::Launch {
             focus_ring(canvas, resume);
         }
