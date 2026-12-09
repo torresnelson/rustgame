@@ -56,6 +56,7 @@ pub mod station;
 pub mod synergy;
 pub mod zone;
 
+pub use fracture::{FRACTURE_GATE, Fracture, Fractures};
 pub use items::{
     Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
     wipe_award,
@@ -1760,6 +1761,8 @@ pub enum Sound {
     Bank,
     /// The ship dove on to the next zone.
     Dive,
+    /// A fracture was taken at the gate.
+    Fracture,
     /// The chain reached a tier: its multiplier (2, 3 or `CHAIN_MAX_MUL`).
     ChainUp(u32),
     /// A chain of `CHAIN_BREAK_SOUND` or more broke (a lost ship).
@@ -2073,6 +2076,8 @@ pub struct Field {
     pub ease: u32,
     /// The run's heat: it raises every base.
     pub heat: u32,
+    /// The fractures taken this run ([`fracture`]).
+    pub fractures: Fractures,
     /// Free shields taken this zone (only counted against a deep zone's
     /// [`shield_supply`]).
     pub free_shields: u32,
@@ -2203,6 +2208,7 @@ impl Field {
             sector_combat: 0,
             ease: 0,
             heat: setup.heat,
+            fractures: Fractures::default(),
             free_shields: 0,
             unlocks: setup.unlocks,
             danger_peak: 0,
