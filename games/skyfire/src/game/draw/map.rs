@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::game::lanes::{
-    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y,
-    RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
+    self, BOON_CALL_Y, FOOT_Y, FRACTURE_CALL_Y, FRACTURE_MUL_Y, GATE_LINE_Y, GATE_NOTE_Y,
+    GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};
 use skyfire_core::zone::{Rung, depth_label};
@@ -72,6 +72,13 @@ pub const STAKES: [&str; 3] = [
 ];
 pub const BANK_WORDS: [&str; 2] = ["BANK", "RUN ENDS"];
 pub const DIVE_WORDS: [&str; 2] = ["DIVE", "DEEPER"];
+/// The DIVE card's foot from gate 4: diving takes a fracture card.
+pub const DIVE_FRACTURE: &str = "FRACTURE";
+/// Over the next zone's boss on the DIVE card.
+pub const DIVE_BOSS: &str = "BOSS";
+/// The fracture step's call, and its way back.
+pub const FRACTURE_CALL: &str = "A FRACTURE TO DIVE";
+pub const BACK_WORDS: &str = "BACK TO BANK";
 pub const GATE_HELP: &str = "TAP OR FIRE";
 
 impl Game {
@@ -356,7 +363,11 @@ impl Game {
                     2
                 };
                 title(canvas, &name, (middle, fy + RUNG_Y), master::ORCHID, size);
-                centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
+                // The note is about BANK, which the fracture step puts
+                // behind BACK: the step's call takes its room.
+                if !self.fracture_step() {
+                    centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
+                }
             }
             None => {
                 let (_, rung) = Rung::next_from(number + 1);
@@ -383,64 +394,160 @@ impl Game {
             centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
             return;
         };
+        if self.fracture_step() {
+            return self.draw_fracture_step(canvas, layout);
+        }
         // Step 2: BANK or DIVE.
         let took = format!("TOOK {}", boon.name());
         centered(canvas, &took, (middle, fy + TOOK_Y), GREEN, 2);
         let armed = self.gate_armed();
-        let zone = self.field.zone() + 1;
-        let cards: [(&str, String, &str, String, Rgb, Rgb); 2] = [
-            (
-                BANK_WORDS[0],
-                format!("+{}", self.field.bank_bonus()),
-                BANK_WORDS[1],
-                "NOW".to_string(),
-                GOLD,
-                WHITE,
-            ),
-            (
-                DIVE_WORDS[0],
-                format!("ZONE {zone}"),
-                DIVE_WORDS[1],
-                depth_label(zone),
-                master::SKY,
-                GREEN,
-            ),
-        ];
-        for (i, (name, value, foot, more, head, more_color)) in cards.into_iter().enumerate() {
+        for (i, lines) in self.choice_lines().into_iter().enumerate() {
             let rect = on_canvas(lanes::choice_card(i), layout);
             draw_box(canvas, rect, None);
             if armed && i == self.gate_cursor && (self.steps / 12) % 4 != 3 {
                 canvas.outline(rect, GOLD, 2);
             }
-            let (head, plain, more_color) = if armed {
-                (head, WHITE, more_color)
-            } else {
-                (DIM, DIM, DIM)
-            };
             let (x, _) = center(rect);
-            centered(canvas, name, (x, rect.y + 18), head, 2);
-            let size = fit(&value, rect.w - 8, Small::Overflow);
-            centered(canvas, &value, (x, rect.y + 46), plain, size);
-            centered(canvas, &more, (x, rect.y + 70), more_color, 2);
-            centered(canvas, foot, (x, rect.y + 98), plain, 2);
+            for (text, y, color, why) in lines {
+                let color = if armed { color } else { DIM };
+                // A small word stays small; a value goes small only
+                // when too wide.
+                let size = match why {
+                    Small::Label => Size::Small(why),
+                    _ => fit(&text, rect.w - 8, why),
+                };
+                centered(canvas, &text, (x, rect.y + y), color, size);
+            }
         }
         for (i, line) in STAKES.iter().enumerate() {
             let color = if i < 2 { master::SALMON } else { WHITE };
             centered(canvas, line, (middle, fy + STAKES_Y[i]), color, 2);
         }
-        if gate.rung.is_none() {
-            let (at, rung) = Rung::next_from(number + 1);
-            let text = format!("BANK X2 AT GATE {at}: {}", rung.label());
-            centered(
-                canvas,
-                &text,
-                (middle, fy + NEXT_RUNG_Y),
-                master::ORCHID,
-                Small::MapNode,
-            );
-        }
+        // How far the next rung is, where banking pays double.
+        let (legs, rung) = legs_to_rung(number + 1, 1);
+        let text = legs_line(legs, rung);
+        let size = fit(&text, lanes::PANEL.2 - 12, Small::MapNode);
+        centered(
+            canvas,
+            &text,
+            (middle, fy + NEXT_RUNG_Y),
+            master::ORCHID,
+            size,
+        );
         centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
     }
+
+    /// The lines of the BANK and DIVE cards: text, its centre's row in
+    /// the card, its colour when armed, and why it may go small. DIVE
+    /// names the next zone, the multiplier it brings (with the fracture
+    /// it takes from gate 4) and the next zone's boss.
+    pub fn choice_lines(&self) -> [Vec<(String, i32, Rgb, Small)>; 2] {
+        let zone = self.field.zone() + 1;
+        let fractured = !self.fracture_offer().is_empty();
+        let (_, boss) = self.field.next_zone_boss();
+        let foot = if fractured {
+            (DIVE_FRACTURE, master::SALMON)
+        } else {
+            (DIVE_WORDS[1], WHITE)
+        };
+        let o = Small::Overflow;
+        [
+            vec![
+                (BANK_WORDS[0].to_string(), 18, GOLD, o),
+                (format!("+{}", self.field.bank_bonus()), 46, WHITE, o),
+                ("NOW".to_string(), 70, WHITE, o),
+                (BANK_WORDS[1].to_string(), 98, WHITE, o),
+            ],
+            vec![
+                (DIVE_WORDS[0].to_string(), 15, master::SKY, o),
+                (format!("ZONE {zone}"), 35, WHITE, o),
+                (self.field.dive_label(fractured), 55, GREEN, o),
+                (DIVE_BOSS.to_string(), 72, DIM, Small::Label),
+                (boss.to_string(), 87, master::ORCHID, Small::MapNode),
+                (foot.0.to_string(), 105, foot.1, o),
+            ],
+        ]
+    }
+
+    /// The gate's third step (from gate 4, after DIVE): the fracture
+    /// cards, each its sigil and the rank it comes at, its name and what
+    /// it does; the multiplier now and with it; BACK to BANK and DIVE.
+    fn draw_fracture_step(&self, canvas: &mut Canvas, layout: &Layout) {
+        let (fx, fy) = layout.field;
+        let middle = fx + 120;
+        let area = layout.field_rect();
+        let armed = self.gate_armed();
+        let blink = (self.steps / 12) % 4 != 3;
+        let row = self.fracture_row();
+        centered(
+            canvas,
+            FRACTURE_CALL,
+            (middle, fy + FRACTURE_CALL_Y),
+            master::SALMON,
+            2,
+        );
+        let cards = self.fracture_offer();
+        // One size for every card's line, so the cards read alike.
+        let sigil = FRACTURE_MARK * CARD_SIGIL_SCALE;
+        let width = lanes::FRACTURE_CARD.2 - (sigil + 24);
+        let all_fit = cards.iter().all(|&f| {
+            let about = f.about(self.fracture_rank_next(f));
+            pixelfont::text_size(about, 2).0 <= width
+        });
+        let about_size = if all_fit {
+            Size::Scale(2)
+        } else {
+            Size::Small(Small::MapNode)
+        };
+        for (i, &fracture) in cards.iter().enumerate() {
+            let rect = on_canvas(lanes::fracture_card(i), layout);
+            draw_box(canvas, rect, None);
+            if armed && row == i && blink {
+                canvas.outline(rect, GOLD, 2);
+            }
+            let rank = self.fracture_rank_next(fracture);
+            let at = (rect.x + 8, rect.y + 7);
+            draw_fracture_sigil(canvas, fracture, rank, at, CARD_SIGIL_SCALE, area);
+            draw_rank_pips(canvas, fracture, rank, (at.0, at.1 + sigil + 3));
+            let (head, plain) = if armed { (GOLD, WHITE) } else { (DIM, DIM) };
+            let left = rect.x + 8 + sigil + 8;
+            label(canvas, fracture.name(), (left, rect.y + 9), head, 2);
+            let right = rect.x + rect.w - 8;
+            label_right(canvas, roman(rank), (right, rect.y + 9), plain, 2);
+            let about = fracture.about(rank);
+            let y = rect.y + if all_fit { 33 } else { 37 };
+            label(canvas, about, (left, y), plain, about_size);
+        }
+        let mul = format!(
+            "SCORE {} -> {}",
+            self.field.multiplier_label(),
+            self.field.dive_label(true)
+        );
+        let size = fit(&mul, lanes::PANEL.2 - 12, Small::MapNode);
+        centered(canvas, &mul, (middle, fy + FRACTURE_MUL_Y), GREEN, size);
+        let back = on_canvas(lanes::back_row(), layout);
+        draw_box(canvas, back, None);
+        if armed && row >= cards.len() && blink {
+            canvas.outline(back, GOLD, 2);
+        }
+        let color = if armed { WHITE } else { DIM };
+        centered(canvas, BACK_WORDS, center(back), color, 2);
+    }
+}
+
+/// Legs still to fly, from leg `leg` (1 is A, not yet cleared) of zone
+/// `zone`, to the gate of the next rung, and that rung: at gate 4 (the
+/// next zone's leg A) 8 to THE SEAM.
+pub fn legs_to_rung(zone: u32, leg: u32) -> (u32, Rung) {
+    let (gate, rung) = Rung::next_from(zone);
+    let legs = (gate - zone.min(gate)) * ZONE_LEGS + (ZONE_LEGS + 1 - leg.clamp(1, ZONE_LEGS));
+    (legs, rung)
+}
+
+/// The goal line: `8 LEGS TO THE SEAM`, `1 LEG TO OUTER DARK`.
+pub fn legs_line(legs: u32, rung: Rung) -> String {
+    let s = if legs == 1 { "" } else { "S" };
+    format!("{legs} LEG{s} TO {}", rung.label())
 }
 
 /// A node that is not a choice: a small frame and its icon at scale 1,
