@@ -90,3 +90,14 @@ fn only_an_assist_on_marks_the_run() {
     });
     assert!(field.assisted());
 }
+
+#[test]
+fn a_bad_or_old_save_is_dropped() {
+    for text in ["", "garbage", "v=0;seed=1;"] {
+        assert_eq!(RunSave::parse(text), None, "{text}");
+    }
+    // Nothing waits at a fresh run's first leg.
+    let field = Field::new(9);
+    assert_eq!(field.gate_save(), None);
+    assert_eq!(field.flight_save(), None);
+}

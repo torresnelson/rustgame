@@ -63,6 +63,7 @@ pub use items::{
     wipe_award,
 };
 pub use route::{LANES, MIDDLE, Map, Node, RUN_STAGES, Unlocks, ZONE_LEGS};
+pub use save::{RUN_SAVE_VERSION, RunSave};
 pub use seed::{CodeError, SeedCode, run_seed};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
