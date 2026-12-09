@@ -7,13 +7,11 @@
 //! and a haze on the field's sides. The stars, planet and dithering come
 //! from the shared `sandbox_ui::pixel`.
 
-use crate::palette::{Palette, Sky, field_ramps};
+use crate::palette::{Palette, Sky};
 use pixelfont::Rect;
-use sandbox_ui::Canvas;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{
-    Dither, Drift, Layer, Starfield, dither, fill, hash, row_gradient, sphere,
-};
+use sandbox_ui::pixel::{Dither, Drift, Layer, Starfield, dither, fill, fine, hash, paint, sphere};
+use sandbox_ui::{Canvas, Rgb};
 use skyfire_core::{DOCK_STEPS, Field, HEIGHT as FIELD_H, Leg, SCROLL_SPEED, WIDTH as FIELD_W};
 
 /// Far, mid and near stars: dimmer and slower the farther, and all slower
@@ -127,11 +125,154 @@ pub struct Skies {
     pub blend: Option<Sky>,
 }
 
-/// The calm sky under everything on the field `area`: a row gradient
-/// down SKY steps 3 to 0, one colour a fine row band (the era's line
-/// colours; the backdrop's ceiling is SKY step 3).
-pub fn draw_sky(canvas: &mut Canvas, area: Rect) {
-    row_gradient(canvas, area, &field_ramps::SKY_ROWS, area);
+/// The sky's line colours now: the mood's, or while it changes the
+/// halfway colours of both (each 15-bit channel the mean of the two).
+pub fn sky_rows(skies: Skies) -> [Rgb; 5] {
+    let Some(next) = skies.blend else {
+        return skies.now.rows;
+    };
+    let mean = |a: u8, b: u8| widen((i32::from(a >> 3) + i32::from(b >> 3)) / 2);
+    std::array::from_fn(|i| {
+        let (a, b) = (skies.now.rows[i], next.rows[i]);
+        (mean(a.0, b.0), mean(a.1, b.1), mean(a.2, b.2))
+    })
+}
+
+/// The sky under everything on the field `area`: a smooth gradient
+/// down the mood's line colours, warmer with the danger over the whole
+/// field (`scene_ramps`; never brighter than SKY step 3, the
+/// backdrop's ceiling for the sky).
+pub fn draw_sky(canvas: &mut Canvas, area: Rect, skies: Skies) {
+    smooth_rows(canvas, area, &sky_rows(skies), area);
+}
+
+/// Fine rows the ordered dither between two neighbouring line colours
+/// spans (a quarter, a half and three quarters, three rows each), so a
+/// one-step change of a 15-bit channel never shows as an edge.
+pub const SEAM_ROWS: i32 = 9;
+
+/// A 5-bit channel back to 8 bits, its low 3 bits copied from the high
+/// (`ramp::q5`).
+fn widen(v: i32) -> u8 {
+    let v = v.clamp(0, 31) as u8;
+    (v << 3) | (v >> 2)
+}
+
+/// The `j`th of the one-step colours from `a` toward `b` (both 15-bit):
+/// every 5-bit step of every channel in turn, each channel's steps
+/// spread evenly along the way (the green first on a tie, then red,
+/// then blue), so neighbours differ by one step of one channel.
+fn line_colour(a: Rgb, b: Rgb, j: i32) -> Rgb {
+    let five = |c: Rgb| {
+        [
+            i32::from(c.1 >> 3),
+            i32::from(c.0 >> 3),
+            i32::from(c.2 >> 3),
+        ]
+    };
+    let (mut at, to) = (five(a), five(b));
+    let d = [to[0] - at[0], to[1] - at[1], to[2] - at[2]];
+    let mut taken = [0; 3];
+    for _ in 0..j {
+        // The channel whose next step is due soonest: step k of a
+        // channel of |d| steps is due at (2k + 1) / (2 |d|).
+        let due = |c: usize| (2 * taken[c] + 1, 2 * d[c].abs());
+        let Some(c) = (0..3).filter(|&c| taken[c] < d[c].abs()).min_by(|&x, &y| {
+            let ((nx, dx), (ny, dy)) = (due(x), due(y));
+            (nx * dy).cmp(&(ny * dx)).then(x.cmp(&y))
+        }) else {
+            break;
+        };
+        taken[c] += 1;
+        at[c] += d[c].signum();
+    }
+    (widen(at[1]), widen(at[0]), widen(at[2]))
+}
+
+/// 5-bit steps between two 15-bit colours, all channels together.
+fn units(a: Rgb, b: Rgb) -> i32 {
+    let d = |x: u8, y: u8| (i32::from(x >> 3) - i32::from(y >> 3)).abs();
+    d(a.0, b.0) + d(a.1, b.1) + d(a.2, b.2)
+}
+
+/// The line colours of fine row `row` of `rows` through `stops`: the
+/// colour, and the next one with the share of an ordered dither it lays
+/// over it at a seam. The stops are spaced by their colour distance (in
+/// 5-bit steps), so every line colour holds about as many rows as the
+/// next: the bands are as even as 15 bits allow.
+pub fn line(stops: &[Rgb], row: i32, rows: i32) -> (Rgb, Option<(Rgb, Dither)>) {
+    let Some(&first) = stops.first() else {
+        return ((0, 0, 0), None);
+    };
+    let total: i32 = stops.windows(2).map(|p| units(p[0], p[1])).sum();
+    if total == 0 || rows < 2 {
+        return (first, None);
+    }
+    // Where the row falls along the whole path, in 1/1024 of a step.
+    let mut along = row.clamp(0, rows - 1) * total * 1024 / (rows - 1);
+    let unit_rows = ((rows - 1) / total).max(1);
+    for pair in stops.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let n = units(a, b);
+        if n == 0 {
+            continue;
+        }
+        if along > n * 1024 {
+            along -= n * 1024;
+            continue;
+        }
+        let j = (along / 1024).min(n - 1);
+        let frac = along - j * 1024; // 0..=1024 within step j
+        let here = line_colour(a, b, j);
+        let next = line_colour(a, b, j + 1);
+        // The seam's half width, in 1/1024 of a step, at most half one.
+        let half = (SEAM_ROWS * 1024 / 2 / unit_rows).min(512);
+        let from = 512 - half;
+        return if frac < from {
+            (here, None)
+        } else if frac >= 512 + half {
+            (next, None)
+        } else {
+            let level = match (frac - from) * 3 / (2 * half).max(1) {
+                0 => Dither::Quarter,
+                1 => Dither::Half,
+                _ => Dither::ThreeQuarters,
+            };
+            (here, Some((next, level)))
+        };
+    }
+    (stops[stops.len() - 1], None)
+}
+
+/// A smooth top-to-bottom gradient over `rect` (logical) through the
+/// 15-bit `stops`, clipped to `area`: one line colour a fine row, each
+/// a single 5-bit step from the last, the steps joined by a few rows
+/// of ordered dither (anchored to `area`). The era's line-colour sky
+/// and panel fills, with no band to see.
+pub fn smooth_rows(canvas: &mut Canvas, rect: Rect, stops: &[Rgb], area: Rect) {
+    let fine_rect = fine::fine_area(canvas, rect);
+    let Some(clipped) = paint::clip(fine_rect, fine::fine_area(canvas, area)) else {
+        return;
+    };
+    let origin = fine::fine_area(canvas, area);
+    let rows = fine_rect.h;
+    for y in clipped.y..clipped.y + clipped.h {
+        let (color, seam) = line(stops, y - fine_rect.y, rows);
+        canvas.fill_fine(Rect::new(clipped.x, y, clipped.w, 1), color);
+        let Some((next, level)) = seam else { continue };
+        let mut x = clipped.x;
+        while x < clipped.x + clipped.w {
+            if level.covers(x - origin.x, y - origin.y) {
+                let start = x;
+                while x < clipped.x + clipped.w && level.covers(x - origin.x, y - origin.y) {
+                    x += 1;
+                }
+                canvas.fill_fine(Rect::new(start, y, x - start, 1), next);
+            } else {
+                x += 1;
+            }
+        }
+    }
 }
 
 /// Draw the whole backdrop on the field `area`, under `skies`; `title`

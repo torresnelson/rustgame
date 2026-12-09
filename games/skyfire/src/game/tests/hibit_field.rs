@@ -476,12 +476,12 @@ fn backdrop_stays_under_its_ceiling() {
         for (mood, sky) in palette::SKIES.into_iter().enumerate() {
             for travel in [0.0, 3_000.0, 7_000.0, 11_000.0, 15_000.0] {
                 let mut canvas = Canvas::with_scale(240, 320, k);
-                backdrop::draw_sky(&mut canvas, area);
                 let skies = backdrop::Skies {
                     now: sky,
                     blend: None,
                 };
                 let planet = palette::planet(theme);
+                backdrop::draw_sky(&mut canvas, area, skies);
                 backdrop::draw(&mut canvas, area, (travel, 0.0, 0), planet, skies, false);
                 for (w, h) in bright_groups(&canvas, fine, |c| lum(c) > ceiling) {
                     assert!(
@@ -494,7 +494,11 @@ fn backdrop_stays_under_its_ceiling() {
     }
     // The calm sky is SKY steps 3 to 0, top to bottom.
     let mut canvas = Canvas::with_scale(240, 320, k);
-    backdrop::draw_sky(&mut canvas, area);
+    let calm = backdrop::Skies {
+        now: palette::SKIES[0],
+        blend: None,
+    };
+    backdrop::draw_sky(&mut canvas, area, calm);
     assert_eq!(canvas.get_fine(0, 0), Some(SKY[3]));
     assert_eq!(canvas.get_fine(0, 320 * k - 1), Some(SKY[0]));
 }

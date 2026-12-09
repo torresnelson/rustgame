@@ -3228,6 +3228,7 @@ fn in_waves(stage: u32, heat: u32) -> Game {
     // Fly act two's eased opening first, as a real run would, so the
     // sector's danger (and the music's tempo) is its full value.
     if stage >= skyfire_core::PLATE_FROM {
+mod scene;
         game.field.start_stage(skyfire_core::PLATE_FROM);
     }
     game.field.start_stage(stage);

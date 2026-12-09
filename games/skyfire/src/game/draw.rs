@@ -1511,8 +1511,8 @@ impl Game {
             _ => calm,
         };
         if sky == master::SPACE {
-            // Calm flight: the era's line-colour sky.
-            backdrop::draw_sky(canvas, area);
+            // Flight: the era's line-colour sky, warmed by the danger.
+            backdrop::draw_sky(canvas, area, self.skies());
         } else {
             fill(canvas, area, area, sky);
         }

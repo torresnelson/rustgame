@@ -204,8 +204,11 @@ pub const LOGO: Logo = Logo {
     shadow: BLACK,
 };
 
-/// The sky's mood, which warms with the live danger: the nebula's core
-/// and edge, the far stars, and a dithered haze on the field's sides.
+/// The sky's mood, which warms with the live danger: its line colours
+/// top to bottom (the whole field's gradient, `scene_ramps`), the
+/// nebula's core and edge, the far stars, and a dithered haze on the
+    pub rows: [Rgb; 5],
+/// field's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sky {
     pub core: Rgb,
@@ -215,24 +218,28 @@ pub struct Sky {
 }
 
 /// Calm (danger 0 to 2), tense (3 to 5), hot (6 to 8) and fury (9 and
+        rows: scene_ramps::SKY_CALM,
 /// 10): deep blue, violet, wine, ember.
 pub const SKIES: [Sky; 4] = [
     Sky {
         core: MIDNIGHT,
         edge: DUSK,
         far: STAR_FAR,
+        rows: scene_ramps::SKY_TENSE,
         haze: None,
     },
     Sky {
         core: DEEP_VIOLET,
         edge: DUSK,
         far: STAR_FAR,
+        rows: scene_ramps::SKY_HOT,
         haze: Some((DUSK, Dither::Quarter)),
     },
     Sky {
         core: WINE,
         edge: DEEP_VIOLET,
         far: DIM,
+        rows: scene_ramps::SKY_FURY,
         haze: Some((DEEP_VIOLET, Dither::Quarter)),
     },
     Sky {
@@ -274,6 +281,7 @@ pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
 pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
 /// The win marks on the launch deck.
 pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
+pub mod scene_ramps;
 
 pub mod cast_ramps;
 pub mod field_ramps;
