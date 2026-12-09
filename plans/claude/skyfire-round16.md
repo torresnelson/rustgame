@@ -599,6 +599,22 @@ These moves give every track its own files:
 6. The core API of 5.2 lands as compiling stubs (types, names, empty
    drains), so tracks B, C and D build against it from day one.
 
+**Done in phase 0** (as built):
+- Step 2: the methods and constants live in `game/gate.rs`; the
+  `gate_cursor` and `boon_at` fields stay declared on `Game` (a struct
+  cannot be split across files). `GATE_ARM_STEPS` is re-exported from
+  `game` for the tests.
+- Step 3: the table keeps its name, `enemy_cast` (5.2's `art_for`);
+  `draw_enemy_marks` moved with `draw_enemy`. `draw::enemy_cast` is
+  re-exported for the tests.
+- Every stub that runs keeps today's play: no card is offered, one
+  phase, no cap, nothing saved, help is the rookie shields, assist is
+  `Assist::OFF`, the new kinds and the beacon node never come. New
+  `Sound`s map to no name (silent) until track C names them.
+- Stand-ins until their art lands: STACKER draws as the turret,
+  WALLER as the freighter, the beacon node as HARD with the hint
+  `CHAMPION`.
+
 ### 5.1 Tracks
 
 Game paths are under `games/skyfire/src/`.
@@ -624,8 +640,12 @@ track A fills them in.
   `.max_rank()`.
 - `struct Fractures`, with `.rank(f) -> u8` and `.taken() -> u32`;
   `Field::fractures: Fractures`; `FRACTURE_GATE`.
-- `Gate::fractures: Vec<Fracture>`: the cards on offer (empty before
-  gate 4).
+- `Field::fracture_cards() -> Vec<Fracture>`: the cards on offer
+  (empty before gate 4 and away from a gate), from the pure
+  `Fracture::offer(seed, gate, &Fractures)`. **Changed** from
+  `Gate::fractures`: a field on `Gate` breaks the `Gate { .. }` literal
+  in `game/tests/round15_ui.rs`. Also `Fracture::index()`,
+  `FRACTURE_SALT` and `FRACTURE_CARDS` (2).
 - `Field::dive_with(Option<usize>) -> bool`, with the card's index or
   `None` for a clean dive where decision 2 allows one.
   `Field::dive_clean_open() -> bool` says whether it does.
@@ -638,7 +658,7 @@ track A fills them in.
 - `Sound::Fracture`.
 
 **Bosses and wardens**:
-- Phases: `Boss::phase: u8`, `Boss::phases() -> u8`,
+- Phases: `Boss::phase: u8` (1 first), `Boss::phases() -> u8`,
   `Boss::phase_left() -> Option<u32>` (`None` on the last),
   `Boss::phase_attack() -> Attack`, and `Boss::breaking: u32` (steps
   of the phase break left).
@@ -646,61 +666,79 @@ track A fills them in.
   or `DARTS`.
 - Hits: `Boss::struck: Option<(i16, i16)>` (this step's last hit, as
   an offset from the centre in px) and `Boss::armoured: u32` (steps
-  since a capped hit).
+  since a capped hit, `u32::MAX` before any). Added:
+  `Boss::capped: u32`, the damage the cap took this fight in tenths,
+  for `probe_bosses_r16`'s cap share.
 - Kinds: `Boss::warden: Option<Warden>` with `enum Warden { Skiff,
   Picket }` and `.size()`; `Boss::champion: Option<Tint>` with `enum
   Tint { Ember, Quick, Gilt }`.
 - `Field::take_phases() -> Vec<PhaseEnd>`, drained each frame like
-  `take_wipes`, with `PhaseEnd { phase, timed_out, no_hit, bonus, x, y
-  }`.
+  `take_wipes`, with `PhaseEnd { phase: u8, timed_out, no_hit, bonus:
+  u32, x: f32, y: f32 }`.
 - `Tally`: `boss_time` goes; `phases_clean: u8` and `phase_bonus: u32`
-  come.
+  come. Phase 0 adds the two (in `Tally::bonus`) and keeps `boss_time`;
+  phase 2 removes it.
 - `Field::next_zone_boss() -> (BossKind, &'static str)`: the kind and
   its plate label.
 - Sounds: `Sound::PhaseBreak`, `NoHit`, `Armour`, `WardenWarning` and
   `Tell`.
 
 **Help and assist** (`help.rs`):
-- `HELP_START`, `HELP_MAX`, and the pure `next_help(help: u32,
-  reached_leg: u32, normal: bool) -> u32`.
+- `HELP_START`, `HELP_MAX`, `HELP_TAPER_LEG`, and the pure
+  `next_help(help: u32, reached_leg: u32, normal: bool) -> u32`
+  (`reached_leg` is the run leg, `RunStats::sector`).
 - `Field::set_help(ships)`, which replaces `launch_shield`, and
   `Field::helped() -> bool`.
-- `struct Assist { speed: u8, shield: bool }`, with `Assist::OFF` and
-  `ASSIST_SPEEDS`.
+- `struct Assist { speed: u8, shield: bool }`, with `Assist::OFF` (also
+  its `Default`), `ASSIST_SPEEDS` and `ASSIST_SHIELDS`.
 - `Field::set_assist(Assist)` and `Field::assisted() -> bool`.
 
 **Save** (`save.rs`):
 - `struct RunSave` (the fields of section 3), with `.to_text()` and
-  `RunSave::parse(&str) -> Option<RunSave>`.
+  `RunSave::parse(&str) -> Option<RunSave>`. Its fields: `seed`,
+  `pace` (`mode`), `heat`, `daily`, `seeded` (`code`), `gate`,
+  `flight`, `score`, `lives`, `bombs`, `shield`, `earned`, `next`,
+  `gun: Family`, `level`, `active: Option<Item>`, `charge`, `items:
+  Vec<Item>`, `scrap`, `fractures: Fractures`, `dives`, `help`,
+  `assist: Assist`.
 - `Field::gate_save() -> Option<RunSave>`: at a gate, not banked.
 - `Field::flight_save() -> Option<RunSave>`: after DIVE.
 - `Field::resume(&RunSave) -> Field`, with the ship cost applied.
 - `RUN_SAVE_VERSION`.
 
 **Variety**:
-- `Kind::Stacker` and `Kind::Waller`, with `Kind::size()`.
+- `Kind::Stacker` (16 x 16, 3 hits, 300 points) and `Kind::Waller`
+  (32 x 16, 12 hits, 800 points, plated), with `Kind::size()`. The
+  points are phase 0's pick (2.7 gives none).
 - `Field::wall_marks() -> Vec<(f32, u32)>`: each coming wall's gap
   centre and the steps left.
 - `Node::Beacon` (named `BEACON`) and `Field::beacon_lit() -> bool`.
-- `enum Synergy` (six), with `.name()`, `.about()` and `.pair() ->
-  (Item, Item)`.
-- `Field::synergies() -> Vec<Synergy>`, and `items::forms(held,
-  offered) -> Option<Synergy>` for the pod cards.
+- `enum Synergy` (six), with `.name()` (at most 10), `.about()` (at
+  most 20) and `.pair() -> (Half, Half)`, `enum Half { Gun(Family),
+  Item(Item) }`. **Changed** from `(Item, Item)`: SKEWER, PACK and HALO
+  pair a gun family (RAY, HOUND, FAN), not an item.
+- `Field::synergies() -> Vec<Synergy>`, and `synergy::forms(gun:
+  Family, held: &[Item], offered: Item) -> Option<Synergy>` for the pod
+  cards. **Changed** from `items::forms(held, offered)`: it needs the
+  gun, and lives beside `Synergy`.
 - `Sound::Synergy`.
 
 **Game seams** (owned by A, used by B):
 - `Game::resume_offer() -> Option<(u32, bool)>`: the zone, and whether
   resuming costs a ship.
-- `Game::resume()` and `Game::drop_save()`.
+- `Game::resume_run()` and `Game::drop_save()`. **Changed** from
+  `Game::resume()`, which already unpauses.
 - `Game::assist: Assist`, set from SETUP through `Game::set_assist`.
-- `Game::help_level() -> u32`.
+- `Game::help_level() -> u32` (phase 0: `HELP_MAX` while the rookie
+  shields last, else 0).
 
 **Art functions** (owned by D, used by B):
 - `draw::boss::draw` takes a `BossLook` that gains `struck`,
   `armoured`, `warden` and `tint`.
 - `sprites::hibit_marks`: `fracture_sigil(f, rank)`,
   `synergy_sigil(s)`, `beacon_icon()` and `assist_tag()`.
-- `draw::cast::art_for(kind)` covers the new kinds.
+- `draw::cast::enemy_cast(kind)` (named `art_for` before phase 0)
+  covers the new kinds.
 
 **Sound names** (owned by C, used by A's event handling through
 `sound_name`): every new `Sound` maps to a name in `sounds()`, and
@@ -720,7 +758,11 @@ track A fills them in.
 
 The probes live in `crates/skyfire-core/src/tests/round16.rs`, all
 `#[ignore]`. Run each by hand with `cargo test -p skyfire-core
---release <probe> -- --ignored --nocapture`.
+--release <probe> -- --ignored --nocapture`. The extended probes are
+new ones, `probe_bosses_r16` and `probe_careers_r16`; round 15's
+`probe_bosses` and the older `probe_careers` stay as they are.
+`SKYFIRE_PROBE_PILOT` (`lapsing`, `safe`, `greedy`, `aiming`) runs one
+pilot.
 - **`probe_wall`**: round 15's `probe_zones` rows, plus:
   - reach to zone 16, and runs at the hour cap;
   - hits and ships lost a minute by zone;
@@ -735,6 +777,57 @@ The probes live in `crates/skyfire-core/src/tests/round16.rs`, all
   champion fights.
 - **`probe_careers`** (extended): the help level per run, as in 2.3's
   table.
+
+### 6.1 Phase 0 baseline
+
+Measured on the phase 0 branch (master's rules with the stubs) at
+`SKYFIRE_PROBE_SEEDS=200`. The stubs change nothing: the greedy reach
+and the rookie career reproduce the critique's figures exactly.
+
+`probe_wall` (gate policy DIVE, fracture policy `first`; no card is
+offered yet, so `avoid`, `alternate` and `clean` give the same):
+
+| Pilot | Reaching zones 1-8 | Past zone 10 / 14 / hour cap | Ships lost a minute, zones 9-12 / 4-6 | Zone length median, zones 1-10 (min) | Mean score (median, largest) |
+|---|---|---|---|---|---|
+| Greedy | 200, 94, 73, 67, 65, 65, 65, 65 | 63 / 58 / 49 | 0.14 / 0.09 = 1.5 | 2.48-2.69 | 14 991 282 (68 150, 62 621 442) |
+| Safe | 200, 174, 111, 88, 79, 74, 72, 69 | 60 / 41 / 23 | 0.28 / 0.24 = 1.2 | 2.67-3.51 | 6 478 724 (272 083, 35 078 464) |
+| Aiming | 200, 96, 69, 60, 60, 60, 60, 60 | 60 / 56 / 53 | 0.11 / 0.07 = 1.5 | 2.49-2.78 | 14 740 763 (57 700, 61 298 809) |
+| Lapsing | 200, 26, 6, 2, 1, 1, 0, 0 | 0 / 0 / 0 | - | 2.53-2.72 | 57 163 (17 000, 2 359 430) |
+
+- **G4** is measured on ships lost a minute of zone time (all legs,
+  the run's last zone to its end): 1.5, where section 1's 1.6 came
+  from the scratch probe.
+- **Largest score** 62.6 M, 1.5 % of `u32::MAX` (section 7's watch).
+- **G11** with `SKYFIRE_PROBE_GATE=rung`, greedy: 15 runs bank (mean
+  16 234 022, median 16 514 351); the 58 that reach FIRST LIGHT and
+  dive on average 41 821 187 (median 52 335 994): banked over dived on
+  0.39 by means, 0.32 by medians. Against the DIVE policy's mean
+  (14 991 282) the rung policy's (13 377 537) is 0.89.
+- **G15**: no STACKER or WALLER flies yet (0 of 65 greedy runs
+  reaching zone 6). No fracture is taken.
+
+`probe_bosses_r16` (no wardens, phases or cap yet: phases 0, cap share
+0 %, champions 0):
+
+| Pilot | Zone boss time to kill, median (p90), zones 1 / 3 / 6 / 10 | Leg boss median, zones 1 / 6 | Full bosses a zone | Zone bosses escaped |
+|---|---|---|---|---|
+| Greedy | 9.2 (19.9) / 8.7 (15.4) / 7.5 (10.8) / 7.5 (10.2) s | 10.2 / 5.3 s | 3.01 | 0 of 1 340 |
+| Safe | 20.0 (41.0) / 14.6 (32.8) / 10.7 (14.8) / 9.1 (12.4) s | 12.9 / 6.9 s | 3.05 | 0 of 1 260 |
+| Aiming | 9.6 (20.1) / 9.1 (14.0) / 7.4 (10.7) / 7.4 (10.2) s | 10.2 / 5.5 s | 2.99 | 0 of 1 301 |
+
+- "Full bosses a zone" counts every non-warden boss over the zones
+  entered (the zone a run ends in counts whole), so it reads 3.0 where
+  section 1's 3.3 counted zones flown.
+
+`probe_careers_r16` (learning pilot, lapse 0.6 to 0.3, 200 pilots):
+
+| Rule | Run 1 median | Runs 2 / 3 / 4 of run 1 | Leg-1 ends, runs 1-4 | Still helped at run 8 |
+|---|---|---|---|---|
+| today's rookie shields | 35 200 | 67 / 68 / 59 % | 13, 65, 77, 79 | 0 |
+| help level (stub: `next_help` keeps 3, every run is a rookie run) | 35 200 | 98 / 126 / 121 % | 13, 11, 8, 7 | 200 |
+
+The help row only measures the stub (help never tapers); phase 3's
+`next_help` replaces it.
 
 ## 7. Risks
 
