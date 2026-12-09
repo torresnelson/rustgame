@@ -58,6 +58,9 @@ pub const GUNSHIP: Inks = [TEAL, CHROME, NONE];
 /// Turrets: a bronze emplacement round an ember core.
 pub const TURRET: Inks = [BRONZE, EMBER, NONE];
 
+/// Freighters: bronze crates on a chrome frame.
+pub const FREIGHTER: Inks = [BRONZE, CHROME, NONE];
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]

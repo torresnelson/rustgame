@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, FREIGHTER, ITEM_POD, MINE, PELLET, POD, SHIP};
+use crate::sprites::{BOSS, ITEM_POD, MINE, PELLET, POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -652,9 +652,6 @@ fn sprites_match_their_hit_boxes() {
         (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    for frame in &FREIGHTER {
-        assert_eq!(size(frame), Kind::Freighter.size());
-    }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
         // Hi-bit art is `RENDER_SCALE` times its hit box.
@@ -797,7 +794,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),
-        palette::FREIGHTER,
         palette::SCRAP,
         palette::DRONE,
         palette::LANCE,

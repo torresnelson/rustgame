@@ -125,9 +125,6 @@ pub const SCANNER: Palette = [FOREST, TEAL, LIME];
 pub const SPARE: Palette = [SLATE, GREY, GOLD];
 pub const MAGNET: Palette = [MAROON, RED, SILVER];
 
-/// The cargo freighter, scrap, and the escort drones (the fighter's
-/// colours).
-pub const FREIGHTER: Palette = [UMBER, COPPER, CREAM];
 pub const SCRAP: Palette = [RUST, SAND, WHITE];
 pub const DRONE: Palette = SHIP;
 

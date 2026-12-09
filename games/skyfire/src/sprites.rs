@@ -449,55 +449,6 @@ pub const ICON_SEEKER: [&str; 12] = [
     "..b..b..b...",
 ];
 
-/// A cargo freighter: a slow box of containers, its running lights blinking.
-#[rustfmt::skip]
-pub const FREIGHTER: [[&str; 20]; 2] = [
-    [
-        "....cbbba..............cbbba....",
-        "....cbaba..............cbaba....",
-        "....cbbba....cbbbba....cbbba....",
-        "..cccbbbbcccccbbbbbccccbbbbaa...",
-        ".cbbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "cbbccccccbbccccccbbccccccbbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
-        "cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba",
-        "cbbccccccbbccccccbbccccccbbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "..abbcbbbbbbbbbbbbbbbbbbbcbbba..",
-        "....abbbbbbbbbbbbbbbbbbbbbba....",
-        ".........abbbbbccbbbbba.........",
-        "...........abbcccbbba...........",
-        ".............aabbaa.............",
-    ],
-    [
-        "....cbbba..............cbbba....",
-        "....cbaba..............cbaba....",
-        "....cbbba....cbbbba....cbbba....",
-        "..cccbbbbcccccbbbbbccccbbbbaa...",
-        ".cbbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "cbbccccccbbccccccbbccccccbbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
-        "cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba",
-        "cbbccccccbbccccccbbccccccbbbbbba",
-        "cbbcbbbbabbcbbbbabbcbbbbabbbbbba",
-        "cbbaaaaaabbaaaaaabbaaaaaabbbbbba",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
-        "..abbabbbbbbbbbbbbbbbbbbbabbba..",
-        "....abbbbbbbbbbbbbbbbbbbbbba....",
-        ".........abbbbbccbbbbba.........",
-        "...........abbbbbbbba...........",
-        ".............aabbaa.............",
-    ],
-];
-
 /// An escort drone: a small round craft with a lit eye.
 #[rustfmt::skip]
 pub const DRONE: [&str; 8] = [
