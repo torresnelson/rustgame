@@ -6,14 +6,17 @@
 //!
 //! The hi-bit look redraws them at twice the density, sprite by sprite,
 //! as ramp art: [`hibit_field`] (ship, shots, bullets),
-//! [`hibit_cast`] (enemies, pods, icons) and [`hibit_bosses`] (hulls,
-//! parts, damage).
+//! [`hibit_cast`] (enemies, pods, icons), [`hibit_bosses`] (hulls,
+//! parts, damage), [`hibit_late`] (round sixteen's late kinds and
+//! wardens) and [`hibit_marks`] (its HUD and card marks).
 
 pub mod hibit_bosses;
 
 pub mod hibit_cast;
 
 pub mod hibit_field;
+pub mod hibit_late;
+pub mod hibit_marks;
 pub mod hibit_scene;
 
 /// An item pod left by a fallen boss: an open cradle the item floats in,
