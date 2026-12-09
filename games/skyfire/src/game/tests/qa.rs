@@ -1510,7 +1510,9 @@ fn the_chain_strips_multiplier_never_cuts_its_frame() {
     let mut cuts = Vec::new();
     for layout in [landscape(), portrait()] {
         let rect = chain_rect(&layout);
-        let mut frame = Canvas::new(layout.size.0, layout.size.1);
+        // At the game's render scale, as its fill's dither is laid.
+        let (w, h) = layout.size;
+        let mut frame = Canvas::with_scale(w, h, crate::game::draw::RENDER_SCALE);
         let title = (rect.h >= 30).then_some("CHAIN");
         draw_box(&mut frame, rect, title);
         for links in [0, 4, 8, 20, 40, 99, 999, 1_057] {

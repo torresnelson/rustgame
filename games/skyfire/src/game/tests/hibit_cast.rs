@@ -302,8 +302,9 @@ fn every_item_icon_reads_on_the_panels() {
 #[test]
 fn panels_wear_the_hibit_frame() {
     // Spec section 7: lit steel top and left, shaded steel bottom and
-    // right, a glass line inside, a two-step sky fill; the frame stands
-    // off the black round it, and the panel's text off its fill.
+    // right, a glass line inside, a smooth sky fill, lighter at the
+    // top; the frame stands off the black round it, and the panel's
+    // text off its fill.
     let rect = Rect::new(10, 10, 60, 40);
     let mut canvas = Canvas::with_scale(80, 60, RENDER_SCALE);
     draw::draw_box(&mut canvas, rect, None);
@@ -312,8 +313,9 @@ fn panels_wear_the_hibit_frame() {
     assert_eq!(canvas.get(69, 30), Some(cast_ramps::FRAME_SHADE));
     assert_eq!(canvas.get(40, 49), Some(cast_ramps::FRAME_SHADE));
     assert_eq!(canvas.get(12, 30), Some(cast_ramps::FRAME_INNER));
-    assert_eq!(canvas.get(30, 14), Some(cast_ramps::PANEL[0]));
-    assert_eq!(canvas.get(30, 46), Some(cast_ramps::PANEL[1]));
+    let (top, foot) = (canvas.get(30, 14).unwrap(), canvas.get(30, 46).unwrap());
+    use sandbox_ui::pixel::palette::luminance;
+    assert!(luminance(top) > luminance(foot), "{top:?} over {foot:?}");
     for edge in [
         cast_ramps::FRAME_LIT,
         cast_ramps::FRAME_SHADE,
@@ -321,7 +323,7 @@ fn panels_wear_the_hibit_frame() {
     ] {
         assert!(contrast(edge, BLACK) >= 3.0, "{edge:?}");
     }
-    for fill in cast_ramps::PANEL {
+    for fill in crate::palette::scene_ramps::PANEL {
         use sandbox_ui::pixel::palette::{DIM, WHITE};
         assert!(contrast(WHITE, fill) >= 4.5, "{fill:?}");
         assert!(contrast(DIM, fill) >= 4.5, "{fill:?}");
@@ -353,7 +355,10 @@ fn white_values_wear_a_metal_gradient() {
     assert!(row(top).contains(&sandbox_ui::pixel::palette::WHITE));
     assert!(!row(foot).contains(&sandbox_ui::pixel::palette::WHITE));
     assert!(row(foot).contains(&cast_ramps::VALUE_FOOT));
-    for fill in cast_ramps::PANEL.into_iter().chain([BLACK]) {
+    for fill in crate::palette::scene_ramps::PANEL
+        .into_iter()
+        .chain([BLACK])
+    {
         assert!(contrast(cast_ramps::VALUE_FOOT, fill) >= 4.5);
     }
 }

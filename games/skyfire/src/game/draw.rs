@@ -6,8 +6,8 @@
 //! everything on the field is clipped to it.
 
 use super::*;
-use crate::palette::cast_ramps;
 use crate::palette::{self, Palette};
+use crate::palette::{cast_ramps, scene_ramps};
 use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES, CARRIER_PORTS,
@@ -186,10 +186,11 @@ pub(crate) fn panel_frame(canvas: &mut Canvas, rect: Rect) {
     canvas.outline(inner, cast_ramps::FRAME_INNER, 1);
 }
 
-/// A hi-bit panel (the shape of `widgets::draw_box`): a two-step sky
-/// fill, [`panel_frame`], the title cut into the top edge; noted.
+/// A hi-bit panel (the shape of `widgets::draw_box`): a smooth sky
+/// fill (`scene_ramps::PANEL`, one line colour a fine row), the
+/// [`panel_frame`], the title cut into the top edge; noted.
 pub(crate) fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
-    sandbox_ui::pixel::paint::row_gradient(canvas, rect, &cast_ramps::PANEL, rect);
+    backdrop::smooth_rows(canvas, rect, &scene_ramps::PANEL, rect);
     panel_frame(canvas, rect);
     if let Some(title) = name {
         let (width, height) = pixelfont::text_size(title, 1);
@@ -494,7 +495,7 @@ pub(crate) fn framed_plate(
     offset: i32,
     area: Rect,
 ) {
-    sandbox_ui::pixel::paint::row_gradient(canvas, band, &plate.body, area);
+    backdrop::smooth_rows(canvas, band, &plate.body, area);
     if let Some(color) = plate.stripes {
         banner::hazard(canvas, band, color, offset, area);
     }

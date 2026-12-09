@@ -1,10 +1,13 @@
 //! The hi-bit scene (round fifteen's critique, item 6): the smooth sky
-//! that warms with the danger over the whole field.
+//! that warms with the danger over the whole field, the panels' and
+//! plates' smooth fills, the station decks' shadow and parallax, and
+//! the art the restyle had left at 8 bits.
 
 use super::*;
 use crate::game::draw::RENDER_SCALE;
+use crate::palette::scene_ramps;
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::palette::luminance;
+use sandbox_ui::pixel::palette::{DIM, contrast, luminance};
 use sandbox_ui::pixel::ramp::{self, SKY};
 
 /// The colours of fine row `y` of `canvas` between fine `x0` and `x1`.
@@ -132,5 +135,85 @@ fn the_danger_warms_the_whole_sky() {
             step(a, c) <= step(a, b) && step(c, b) <= step(a, b),
             "{c:?}"
         );
+    }
+}
+
+#[test]
+fn the_sky_on_the_field_follows_the_danger() {
+    // The whole backdrop at danger 0 and at 10 (sky, nebula, stars,
+    // planet, haze, as the field draws it): the field's middle column
+    // differs on nearly every row, not only at the edges.
+    let k = RENDER_SCALE;
+    let area = Rect::new(0, 0, 240, 320);
+    let middle = |d: u32| {
+        let mut canvas = Canvas::with_scale(240, 320, k);
+        let skies = backdrop::Skies {
+            now: palette::SKIES[palette::mood(d)],
+            blend: None,
+        };
+        backdrop::draw_sky(&mut canvas, area, skies);
+        let planet = palette::planet(Theme::Outpost);
+        backdrop::draw(&mut canvas, area, (300.0, 0.0, 0), planet, skies, false);
+        (0..320 * k)
+            .map(|y| canvas.get_fine(120 * k, y).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let (calm, fury) = (middle(0), middle(10));
+    let differ = calm.iter().zip(&fury).filter(|(a, b)| a != b).count();
+    assert!(differ * 10 >= calm.len() * 9, "{differ} of {}", calm.len());
+}
+
+#[test]
+fn panels_fill_smoothly_and_dim_text_reads_on_every_row() {
+    // A panel's fill runs from SKY step 1 to step 0 in single 5-bit
+    // steps, dithered at each, so no edge crosses its text; DIM (help,
+    // labels) and WHITE stand 4.5:1 off every colour of every row.
+    let k = RENDER_SCALE;
+    let rect = Rect::new(4, 4, 200, 120);
+    let mut canvas = Canvas::with_scale(210, 130, k);
+    draw::draw_box(&mut canvas, rect, None);
+    let inside = ((rect.x + 3) * k, (rect.x + rect.w - 3) * k);
+    let mut lines = Vec::new();
+    for y in (rect.y + 3) * k..(rect.y + rect.h - 3) * k {
+        let colours = row_colours(&canvas, y, inside);
+        assert!(colours.len() <= 2, "row {y}: {colours:?}");
+        for c in colours {
+            for text in [DIM, sandbox_ui::pixel::palette::WHITE] {
+                let read = contrast(text, c);
+                assert!(read >= 4.5, "{text:?} on {c:?} row {y}: {read:.2}");
+            }
+            if !lines.contains(&c) {
+                lines.push(c);
+            }
+        }
+    }
+    assert!(lines.len() >= 3, "{lines:?}");
+    for pair in lines.windows(2) {
+        assert!(step(pair[0], pair[1]) <= 1, "{pair:?}");
+    }
+    assert_eq!(scene_ramps::PANEL, [SKY[1], SKY[0]]);
+}
+
+#[test]
+fn banner_plates_fill_smoothly() {
+    // A banner's plate body is one smooth gradient, not two halves.
+    let k = RENDER_SCALE;
+    let band = Rect::new(0, 10, 200, 40);
+    let mut canvas = Canvas::with_scale(200, 60, k);
+    let area = Rect::new(0, 0, 200, 60);
+    let plate = crate::palette::cast_ramps::PLATE_PLAIN;
+    draw::framed_plate(&mut canvas, band, &plate, 0, area);
+    let mut lines = Vec::new();
+    // Between the rims (3 rows) and the foot (4 rows).
+    for y in (band.y + 3) * k..(band.y + band.h - 4) * k {
+        for c in row_colours(&canvas, y, (0, 200 * k)) {
+            if !lines.contains(&c) {
+                lines.push(c);
+            }
+        }
+    }
+    assert!(lines.len() > 2, "{lines:?}");
+    for pair in lines.windows(2) {
+        assert!(step(pair[0], pair[1]) <= 1, "{pair:?}");
     }
 }

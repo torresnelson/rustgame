@@ -178,8 +178,6 @@ pub const SHIELD_EMPTY: Inks = [SKY, NONE, NONE];
 pub const FRAME_LIT: Rgb = STEEL[6];
 pub const FRAME_SHADE: Rgb = STEEL[3];
 pub const FRAME_INNER: Rgb = GLASS[3];
-/// A panel's fill: two steps of the sky, lighter at the top.
-pub const PANEL: [Rgb; 2] = [SKY[1], SKY[0]];
 
 /// The lower rows of white values at scale 2 and up: a two-row
 /// metal gradient, white above, light steel below (spec section 7).
