@@ -25,8 +25,8 @@ use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     Assist, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H,
-    Held, Item, Leg, Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START,
-    SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
+    Held, Item, Leg, Node, PLAYER_TOP, Pace, PhaseEnd, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT,
+    SHIP_START, SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -944,6 +944,10 @@ pub struct Game {
     pub shatter: Option<Shatter>,
     /// The last wipe award, for its `WIPE` and the pulse on the gear.
     pub wipe: Option<Wipe>,
+    /// The last boss phase that ended (`Field::take_phases`) and the
+    /// step it ended ([`Game::steps`]): for the phase plate and the
+    /// NO-HIT pop at `(x, y)`.
+    pub phase_end: Option<(PhaseEnd, u64)>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1098,6 +1102,7 @@ impl Game {
             callout: None,
             shatter: None,
             wipe: None,
+            phase_end: None,
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -1439,6 +1444,9 @@ impl Game {
                 step: self.steps,
             });
             self.sounds.push(WIPE_SOUND);
+        }
+        if let Some(end) = self.field.take_phases().pop() {
+            self.phase_end = Some((end, self.steps));
         }
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
@@ -2280,7 +2288,9 @@ impl Game {
                 1 + u8::from(self.warning_twist.is_some()),
             ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
-            "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
+            "SECTOR CLEAR" => (Rank::Place, sector, 1),
+            // Two lines' read time (1.5 s): a boss that got away is news.
+            "ESCAPED" => (Rank::Place, sector, 2),
             // A prompt kind the banner tests keep using (no longer asked:
             // the map has its own help).
             "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
@@ -2623,6 +2633,7 @@ impl Game {
         self.callout = None;
         self.shatter = None;
         self.wipe = None;
+        self.phase_end = None;
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();

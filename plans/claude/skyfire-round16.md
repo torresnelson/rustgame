@@ -890,6 +890,50 @@ The lapsing pilot does not move (26 reach zone 2). The `alternate` row
 was measured before tuning. With the top-range constants it was not
 run again: decision 2 closed clean dives, so it is only a reference.
 
+### 6.3 Phase 2, track A (the long boss)
+
+Measured on `skyfire-r16-p2-a` at `SKYFIRE_PROBE_SEEDS=200`, on top of
+phase 1's fractures: the damage cap (24 s in zones 1 and 2, then 30 s),
+three timed phases with breaks and NO-HIT, no time bonus, wardens on
+the fight legs (old hulls, kind-sized hit box) and the zone boss on
+leg D only. Decision 4 as decided: an earlier phase out of time sheds
+with no bonus; the last one's boss escapes with no pod and no points,
+and the leg still ends at the gate. Every constant is the plan's
+(2.2); nothing was retuned.
+
+| Goal | Target | Measured | Met |
+|---|---|---|---|
+| G1 | greedy past zone 10 / 14 / cap at most 30 / 10 / 0 | 14 / 1 / 0 | yes |
+| G2 | avoiding bot past zone 14 at most 40 | 21 (greedy, `avoid`) | yes |
+| G3 | greedy reaching zone 2 / 4 at least 85 / 60 | 100 / 62 | yes (zone 4 by 2) |
+| G4 | greedy lost a minute 9-12 over 4-6 at least 2.5 | 0.72 / 0.23 = 3.1 (aiming 3.2, safe 1.7; `avoid` 2.6) | yes |
+| G5 | zone boss median 20 to 40 s, p90 at most 50 s, zones 1-10 | greedy 19.6-23.8 s, aiming 19.8-24.4 s, safe 23.2-27.0 s; p90 at most 40.2 s (safe, zone 1) | near: greedy zones 1-2 read 19.8 and 19.6 s |
+| G6 | warden median 7 to 14 s | greedy 7.8-8.7 s, aiming 7.7-8.6 s, safe 8.1-12.1 s | yes |
+| G7 | zone boss phases timed out under 5 %, all bots | 1.7 % of 5 442 (wardens 0.6 % of 4 804); safe zone 2 alone 12.6 % | yes |
+| G8 | NO-HIT phases (set after human check 1) | zone bosses 87.5 %, wardens 88.1 % | bot-blind |
+| G9 | zone median 3.0 to 4.0 min | greedy 2.80-2.85, aiming 2.81-2.87, safe 2.95-3.47 | no (phase 6) |
+| G14 | one full boss a zone | no full boss outside leg D; 0.77 to 0.83 a zone entered (the zone a run ends in counts whole) | yes |
+| G16 | no whole-hull flash | core side: `struck` (held while `flash`), `armoured`; the part flash is track D's | track D |
+| Escapes | zone bosses escaping under 5 % | 29 of 1 950 (1.5 %): safe 3.8 % (zones 1-3: 5.0, 11.1, 6.8 %), greedy, aiming and lapsing 0 | yes |
+
+- **G5 is a hair short** for greedy and aiming in zones 1 and 2 (19.6
+  to 20.0 s). A longer early cap would lift them, but the safe bot
+  already times out 12.6 % of its zone 2 phases and escapes 11 % of
+  its zone 2 bosses there; the 24 s early cap stays for phase 6 to
+  judge with G9.
+- **The lapsing pilot** reaches zone 2 in 11 runs of 200 (26 in phase
+  1): it meets a 20 s zone boss now. Its zone boss phases never time
+  out; it dies in them.
+- **Score size (section 7).** The largest greedy score is 826 739 468
+  (19.2 % of `u32::MAX`), safe 1 375 940 114 (32.0 %), aiming
+  664 315 150 (15.5 %). The THIN HULL dodger (`avoid`) still reaches
+  2 284 015 116 (53.2 %, from 60.2 %), past the half that section 7
+  sets as the u64 trigger. Every addition saturates.
+- **G3** greedy reach zones 1-8: 200, 100, 69, 62, 60, 59, 54, 49
+  (phase 1: 200, 94, 73, 67, 65, 63, 62, 58).
+- **Cap share**: 55 to 72 % of the damage dealt to greedy's zone
+  bosses (the plan's 63 %), 42 to 65 % to wardens.
+
 ## 7. Risks
 
 - **Bots are not people.**

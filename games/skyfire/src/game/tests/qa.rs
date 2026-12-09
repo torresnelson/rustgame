@@ -1166,7 +1166,9 @@ fn a_run_lost_and_restarted_while_the_music_renders_plays_on() {
     // phone: every rule holds, a loop waits silent only until its first
     // step is rendered and falls back to the steps rendered, and the
     // game over, its jingle and the new run all come while it renders.
-    let heard = music_session_with(1, 12_000, Pilot::Hunter { keep: false }, Some(400e-9));
+    // Seed 3 (round sixteen's wardens moved seed 1's game overs off the
+    // renders).
+    let heard = music_session_with(3, 12_000, Pilot::Hunter { keep: false }, Some(400e-9));
     assert!(heard.runs >= 2, "{heard:?}");
     assert!(heard.jingles.contains(&JINGLE_OVER), "{heard:?}");
     assert!(

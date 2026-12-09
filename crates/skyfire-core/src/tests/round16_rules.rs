@@ -445,3 +445,416 @@ fn heat_is_fractures_drawn_from_the_seed() {
     }
     assert_eq!(HEAT_STEP, 0);
 }
+
+/// Leg `leg` of zone `zone` of seed 7 at its boss (a warden on legs A
+/// to C, the zone boss on D), the boss at its height, the ship out of
+/// reach of bullets and the sounds taken.
+fn boss_fight(zone: u32, leg: u32) -> Field {
+    let mut field = Field::new(7);
+    field.set_zone(zone);
+    field.stage = zone_stage(zone, leg);
+    field.node = if leg == ZONE_LEGS {
+        Node::Boss
+    } else {
+        Node::Normal
+    };
+    field.leg = Leg::Boss;
+    field.script.clear();
+    field.enemies.clear();
+    field.pending.clear();
+    field.ship.invulnerable = u32::MAX;
+    field.start_boss();
+    field.boss.as_mut().unwrap().y = BOSS_Y;
+    field.take_sounds();
+    field
+}
+
+/// Hit the boss in play for `amount` at its centre.
+fn strike(field: &mut Field, amount: u32) -> Event {
+    let boss = field.boss.unwrap();
+    let from = field.sounds.len();
+    field.hurt_boss(amount, Some((boss.x, boss.y)), from)
+}
+
+/// Step until the boss is gone (or 400 steps), saying whether it
+/// escaped.
+fn until_gone(field: &mut Field) -> bool {
+    let mut escaped = false;
+    for _ in 0..400 {
+        escaped |= field.step(NOTHING) == Event::BossEscaped;
+        if field.boss.is_none() {
+            break;
+        }
+    }
+    escaped
+}
+
+#[test]
+fn fight_legs_end_with_a_warden_and_leg_d_with_the_zone_boss() {
+    for zone in 1..=8 {
+        for leg in 1..ZONE_LEGS {
+            let field = boss_fight(zone, leg);
+            let boss = field.boss.unwrap();
+            let (warden, attack) = warden_of(7, field.stage, zone);
+            assert_eq!(boss.warden, Some(warden), "zone {zone} leg {leg}");
+            assert_eq!((boss.phases(), boss.attack), (1, attack));
+            assert_eq!(boss.phase_attack(), attack);
+            let share = boss_hp(field.base()) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
+            assert_eq!(boss.max_hp, share, "zone {zone} leg {leg}");
+            assert_eq!(field.boss_steps_left(), Some(WARDEN_TIMEOUT));
+        }
+        let field = boss_fight(zone, ZONE_LEGS);
+        let boss = field.boss.unwrap();
+        assert_eq!((boss.warden, boss.phases()), (None, PHASES), "zone {zone}");
+        assert_eq!(boss.max_hp, zone_boss_hp(zone));
+        assert_eq!(boss.phase_attack(), boss.kind.attacks(zone)[0]);
+        assert_eq!(boss.phase_left(), Some(PHASE_STEPS));
+        // It sheds, it does not escape, before its last phase.
+        assert_eq!(field.boss_steps_left(), None);
+    }
+}
+
+#[test]
+fn warden_attacks_come_from_the_zones_pool() {
+    let mut hulls = [false; 2];
+    let mut darts = false;
+    for seed in 0..60 {
+        for zone in 1..=8 {
+            for leg in 1..ZONE_LEGS {
+                let (hull, attack) = warden_of(seed, zone_stage(zone, leg), zone);
+                hulls[usize::from(hull == Warden::Picket)] = true;
+                assert!(warden_attacks(zone).contains(&attack), "zone {zone}");
+                darts |= attack == Attack::Spawn;
+            }
+        }
+    }
+    assert_eq!(warden_attacks(2), [Attack::Fan, Attack::Stream]);
+    assert_eq!(warden_attacks(4).len(), 4);
+    assert_eq!(warden_attacks(5).last(), Some(&Attack::Spawn));
+    assert!(hulls[0] && hulls[1] && darts);
+}
+
+#[test]
+fn a_warden_sounds_half_a_siren_and_the_zone_boss_the_whole() {
+    for (leg, siren) in [(1, Sound::WardenWarning), (ZONE_LEGS, Sound::BossWarning)] {
+        let mut field = boss_fight(2, leg);
+        field.boss = None;
+        field.leg = Leg::Waves;
+        field.clock = field.stage_steps();
+        assert_eq!(field.step(NOTHING), Event::BossWarning, "leg {leg}");
+        let sounds = field.take_sounds();
+        assert!(sounds.contains(&siren), "leg {leg}: {sounds:?}");
+    }
+}
+
+#[test]
+fn the_cap_spends_its_budget_then_lets_a_tenth_through() {
+    let mut boss = Boss::zone_boss(5, BossKind::Core, 5);
+    boss.set_hp(3_000);
+    let budget = 3_000 * ARMOR_WINDOW / ARMOR_MIN_STEPS;
+    assert_eq!(budget, 300, "a full window: 180 steps of refill");
+    assert_eq!(boss.armour(200), (200, 0));
+    assert_eq!(
+        boss.armour(200),
+        (100 + 10, 90),
+        "100 left, a tenth of the rest"
+    );
+    assert_eq!(boss.armour(5), (1, 4), "never 0");
+    // It refills at max_hp / ARMOR_MIN_STEPS a step: 3 000 / 1 800.
+    for _ in 0..ARMOR_MIN_STEPS {
+        boss.refill();
+    }
+    assert_eq!(boss.armour(10_000).0, 300 + (10_000 - 300) / 10);
+    // Zones 1 and 2 refill faster; a plain boss has no cap.
+    assert_eq!(
+        Boss::zone_boss(1, BossKind::Core, 2).armor_steps,
+        ARMOR_MIN_EARLY
+    );
+    assert_eq!(Boss::in_zone(1, BossKind::Core, 2).armour(500), (500, 0));
+}
+
+#[test]
+fn the_cap_holds_a_strong_ship_near_its_window() {
+    // Three times the cap's rate, a hit every tenth step: about 1 / 1.2
+    // of ARMOR_MIN_STEPS less the window, never much faster.
+    let mut field = boss_fight(5, ZONE_LEGS);
+    let max = field.boss.unwrap().max_hp;
+    let hit = 30 * max / ARMOR_MIN_STEPS;
+    let mut steps = 0;
+    while field.boss.is_some_and(|b| !b.leaving) && steps < 3 * ARMOR_MIN_STEPS {
+        field.step(NOTHING);
+        if field.boss.is_some_and(|b| !b.entering()) && steps % 10 == 0 {
+            strike(&mut field, hit);
+        }
+        steps += 1;
+    }
+    assert!(field.boss.is_none() && field.tally.is_some(), "it fell");
+    let floor = ARMOR_MIN_STEPS * 10 / 12 - ARMOR_WINDOW - 60;
+    assert!((floor..ARMOR_MIN_STEPS).contains(&steps), "{steps} steps");
+}
+
+#[test]
+fn a_phase_line_holds_the_damage_and_breaks_the_fight() {
+    let mut field = boss_fight(3, ZONE_LEGS);
+    field.boss.as_mut().unwrap().armor_steps = 0;
+    field.bullets.push(bullet_at(10.0, 10.0));
+    let (max, kind) = (field.boss.unwrap().max_hp, field.boss.unwrap().kind);
+    let score = field.score;
+    // A hit past the line stops at it.
+    assert_eq!(strike(&mut field, max), Event::Nothing);
+    let boss = field.boss.unwrap();
+    assert_eq!(boss.hp, max * 2 / 3);
+    assert_eq!((boss.phase, boss.breaking), (2, PHASE_BREAK_STEPS));
+    assert_eq!(boss.phase_attack(), kind.attacks(3)[1]);
+    assert_eq!(boss.attack, kind.attacks(3)[1]);
+    assert!(field.bullets.is_empty(), "the break clears the bullets");
+    let bonus = field.deep(PHASE_BONUS[0]);
+    assert_eq!(
+        field.take_phases(),
+        [PhaseEnd {
+            phase: 1,
+            timed_out: false,
+            no_hit: true,
+            bonus,
+            x: boss.x,
+            y: boss.y,
+        }]
+    );
+    assert_eq!(field.score, score + bonus);
+    let sounds = field.take_sounds();
+    assert!(sounds.contains(&Sound::PhaseBreak) && sounds.contains(&Sound::NoHit));
+    // It holds fire through the break, its clock waiting.
+    for _ in 0..PHASE_BREAK_STEPS {
+        assert_eq!(field.boss.unwrap().phase_left(), None);
+        field.step(NOTHING);
+        assert!(field.bullets.is_empty());
+    }
+    assert_eq!(field.boss.unwrap().phase_left(), Some(PHASE_STEPS));
+}
+
+#[test]
+fn a_hit_or_a_bomb_costs_the_phase_its_no_hit() {
+    for bomb in [false, true] {
+        let mut field = boss_fight(4, ZONE_LEGS);
+        field.boss.as_mut().unwrap().armor_steps = 0;
+        let max = field.boss.unwrap().max_hp;
+        if bomb {
+            field.bombs = 1;
+            assert!(field.bomb());
+        } else {
+            field.ship.shield = true;
+            let from = field.sounds.len();
+            field.hit_ship(from);
+        }
+        let score = field.score;
+        strike(&mut field, max);
+        let end = field.take_phases()[0];
+        assert!(!end.no_hit && end.bonus == 0, "bomb {bomb}");
+        assert_eq!(field.score, score);
+        assert!(!field.take_sounds().contains(&Sound::NoHit));
+        // The next phase starts clean.
+        strike(&mut field, max);
+        assert!(field.take_phases()[0].no_hit, "bomb {bomb}");
+    }
+}
+
+#[test]
+fn a_phase_out_of_time_sheds_to_its_line_with_no_bonus() {
+    let mut field = boss_fight(3, ZONE_LEGS);
+    let max = field.boss.unwrap().max_hp;
+    field.boss.as_mut().unwrap().sway = PHASE_STEPS;
+    let score = field.score;
+    field.step(NOTHING);
+    let boss = field.boss.unwrap();
+    assert_eq!((boss.phase, boss.hp, boss.leaving), (2, max * 2 / 3, false));
+    let end = field.take_phases()[0];
+    assert!(end.timed_out && !end.no_hit && end.bonus == 0);
+    assert_eq!(field.score, score);
+    assert!(field.take_sounds().contains(&Sound::PhaseBreak));
+}
+
+#[test]
+fn a_zone_boss_out_of_time_in_its_last_phase_escapes_with_nothing() {
+    let mut field = boss_fight(3, ZONE_LEGS);
+    let boss = field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp / 4;
+    boss.phase = PHASES;
+    boss.sway = PHASE_STEPS - 5;
+    assert_eq!(field.boss_steps_left(), Some(5));
+    let score = field.score;
+    assert!(until_gone(&mut field) && field.boss.is_none());
+    assert!(field.take_phases()[0].timed_out);
+    assert_eq!(field.score, score, "no kill points");
+    assert!(field.tally.is_none() && !field.cleared());
+    assert!(field.pedestals.is_empty(), "no pod");
+    assert_eq!(field.leg, Leg::Gate, "the leg still ends");
+}
+
+#[test]
+fn a_warden_out_of_time_escapes_with_one_pod() {
+    let mut field = boss_fight(2, 2);
+    field.boss.as_mut().unwrap().sway = WARDEN_TIMEOUT;
+    assert!(until_gone(&mut field));
+    assert!(field.take_phases()[0].timed_out);
+    assert_eq!(field.pedestals.len(), 1);
+}
+
+#[test]
+fn a_clean_zone_boss_pays_no_hit_three_times_and_no_time_bonus() {
+    let mut field = boss_fight(6, ZONE_LEGS);
+    field.boss.as_mut().unwrap().armor_steps = 0;
+    let max = field.boss.unwrap().max_hp;
+    let score = field.score;
+    let mut paid = 0;
+    for phase in 0..PHASES {
+        while field.boss.is_some_and(|b| b.breaking > 0) {
+            field.step(NOTHING);
+        }
+        strike(&mut field, max);
+        paid += field.deep(PHASE_BONUS[usize::from(phase)]);
+    }
+    assert!(field.boss.is_none() && field.cleared());
+    let tally = field.tally.unwrap();
+    assert_eq!((tally.phases_clean, tally.phase_bonus), (PHASES, paid));
+    assert_eq!(tally.boss_time, 0, "the time bonus is gone");
+    assert_eq!(field.score, score + tally.boss + tally.bonus());
+    // Three pods, the first of quality 2 or more.
+    let pods: Vec<Item> = field.pedestals.iter().map(|p| p.item).collect();
+    assert_eq!(pods.len(), ZONE_BOSS_PODS as usize);
+    assert!(
+        pods[0].info().quality >= 2 || pods[0].is_service(),
+        "{pods:?}"
+    );
+}
+
+#[test]
+fn a_warden_pays_its_no_hit_once() {
+    let mut field = boss_fight(2, 1);
+    field.boss.as_mut().unwrap().armor_steps = 0;
+    let max = field.boss.unwrap().max_hp;
+    strike(&mut field, max);
+    let ends = field.take_phases();
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0].bonus, field.deep(WARDEN_NO_HIT));
+    assert_eq!(field.tally.unwrap().phase_bonus, ends[0].bonus);
+}
+
+#[test]
+fn a_hit_marks_where_it_struck_while_it_flashes() {
+    let mut field = boss_fight(2, ZONE_LEGS);
+    let boss = field.boss.unwrap();
+    let from = field.sounds.len();
+    field.hurt_boss(10, Some((boss.x - 12.4, boss.y + 5.0)), from);
+    assert_eq!(field.boss.unwrap().struck, Some((-12, 5)));
+    assert_eq!(field.boss.unwrap().flash, FLASH_STEPS);
+    for _ in 1..FLASH_STEPS {
+        field.step(NOTHING);
+        assert_eq!(field.boss.unwrap().struck, Some((-12, 5)));
+    }
+    // A bomb's hit (no point) flashes and keeps the last point; the
+    // next hit with a point moves it.
+    let from = field.sounds.len();
+    field.hurt_boss(10, None, from);
+    assert_eq!(field.boss.unwrap().struck, Some((-12, 5)));
+    let boss = field.boss.unwrap();
+    field.hurt_boss(10, Some((boss.x + 3.0, boss.y)), from);
+    assert_eq!(field.boss.unwrap().struck, Some((3, 0)));
+    for _ in 0..FLASH_STEPS {
+        field.step(NOTHING);
+    }
+    assert_eq!(field.boss.unwrap().struck, None, "gone once the flash is");
+    // A real shot sets it too.
+    let boss = field.boss.unwrap();
+    field.shots.push(Shot::fired(
+        &Stats::default(),
+        (boss.x + 8.0, boss.y + 30.0),
+        0.0,
+    ));
+    let mut struck = None;
+    for _ in 0..20 {
+        field.step(NOTHING);
+        struck = struck.or(field.boss.unwrap().struck);
+    }
+    let (dx, dy) = struck.expect("the shot struck");
+    let (w, h) = boss.kind.size();
+    let near = |d: i16, half: f32| f32::from(d.abs()) <= half + SHOT_H;
+    assert!(near(dx, w / 2.0) && near(dy, h / 2.0), "{dx} {dy}");
+}
+
+#[test]
+fn a_capped_hit_shows_armour_and_ticks_at_most_six_a_second() {
+    let mut field = boss_fight(5, ZONE_LEGS);
+    assert_eq!(field.boss.unwrap().armoured, u32::MAX);
+    let mut ticks = 0;
+    for _ in 0..60 {
+        strike(&mut field, 400);
+        ticks += field
+            .take_sounds()
+            .iter()
+            .filter(|&&s| s == Sound::Armour)
+            .count();
+        field.step(NOTHING);
+    }
+    let boss = field.boss.unwrap();
+    assert!(boss.capped > 0);
+    assert_eq!(boss.armoured, 1, "steps since the last capped hit");
+    assert!((1..=6).contains(&ticks), "{ticks} ticks");
+    // A capped hit flashes too, and resets the count to 0.
+    strike(&mut field, 400);
+    let boss = field.boss.unwrap();
+    assert_eq!((boss.armoured, boss.flash), (0, FLASH_STEPS));
+    for step in 1..=5 {
+        field.step(NOTHING);
+        assert_eq!(field.boss.unwrap().armoured, step);
+    }
+}
+
+#[test]
+fn a_posed_attack_tells_as_its_break_ends() {
+    // A first-form carrier: RING, then DARTS, whose bays open.
+    let mut field = boss_fight(1, ZONE_LEGS);
+    let boss = field.boss.as_mut().unwrap();
+    boss.kind = BossKind::Carrier;
+    boss.attack = Attack::Ring;
+    boss.armor_steps = 0;
+    let max = boss.max_hp;
+    strike(&mut field, max / 2);
+    assert_eq!(field.boss.unwrap().attack, Attack::Spawn);
+    let mut told = 0;
+    for _ in 0..PHASE_BREAK_STEPS {
+        field.step(NOTHING);
+        told += field
+            .take_sounds()
+            .iter()
+            .filter(|&&s| s == Sound::Tell)
+            .count();
+    }
+    assert_eq!(told, 1);
+    assert_eq!(field.boss.unwrap().steps_to(Attack::Spawn), Some(0));
+    // A first form alternates both in its third phase.
+    strike(&mut field, max);
+    let boss = field.boss.unwrap();
+    assert_eq!((boss.phase, boss.attack), (3, Attack::Ring));
+    assert!(boss.rotates());
+}
+
+#[test]
+fn a_capped_spread_ticks_its_armour_once_a_step() {
+    // Five capped hits in one step (a spread volley): one tick, then
+    // none until `ARMOUR_SOUND_GAP` steps have passed.
+    let mut field = boss_fight(5, ZONE_LEGS);
+    let mut ticks = Vec::new();
+    for _ in 0..=ARMOUR_SOUND_GAP {
+        for _ in 0..5 {
+            strike(&mut field, 400);
+        }
+        let sounds = field.take_sounds();
+        ticks.push(sounds.iter().filter(|&&s| s == Sound::Armour).count());
+        field.step(NOTHING);
+        field.take_sounds();
+    }
+    let mut want = vec![0; ticks.len()];
+    want[0] = 1;
+    want[ARMOUR_SOUND_GAP as usize] = 1;
+    assert_eq!(ticks, want);
+}

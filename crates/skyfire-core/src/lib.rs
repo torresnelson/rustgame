@@ -428,20 +428,58 @@ pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// sector's base danger.
 pub const BOSS_POINTS: u32 = 5000;
 pub const BOSS_POINTS_STEP: u32 = 1000;
-/// A boss downed fast pays up to this, at the moment it stops coming
-/// down (about one boss's own value), falling to nothing over
-/// `BOSS_TIME_STEPS` (30 s), in hundreds.
-pub const BOSS_TIME_POINTS: u32 = 5_000;
-pub const BOSS_TIME_STEPS: u32 = 1_800;
-/// A boss not downed this many steps (50 s) after it arrives escapes
-/// ([`Field::boss_timeout`]; round fifteen drops the short fuse):
-/// no points, no time bonus, no scrap, one pod. The hardest boss falls to
-/// the plain gun in 24 s, under half of it.
+/// A plain boss (one made by [`Boss::in_zone`], no longer met in a
+/// run) not downed this many steps (50 s) after it arrives escapes: no
+/// points, no scrap, one pod. Round sixteen's bosses run on their phase
+/// clocks instead ([`WARDEN_TIMEOUT`], [`PHASE_STEPS`]).
 pub const BOSS_TIMEOUT: u32 = 3_000;
-/// A zone boss cannot escape: after this many steps it overloads, its
-/// attacks at `DANGER_MAX`, its hits no longer feeding the chain and its
-/// minions worth nothing, so stalling it pays nothing.
+/// A zone boss stalled this many steps overloads, its attacks at
+/// `DANGER_MAX`, its hits no longer feeding the chain and its minions
+/// worth nothing. Round sixteen's phase clocks end every zone boss
+/// before it (3 x `PHASE_STEPS` + 2 x `PHASE_BREAK_STEPS` = 2 790), so
+/// it stays only as a guard.
 pub const FINAL_OVERLOAD: u32 = 3_600;
+/// The damage cap (round sixteen, 2.2): a boss's armour budget refills
+/// at `max_hp / ARMOR_MIN_STEPS` a step, up to `ARMOR_WINDOW` steps'
+/// worth, and starts full. A hit spends the budget first; the rest of
+/// it deals `ARMOR_FLOOR` (numerator, denominator) of itself, never
+/// under 1. So no gun downs a zone boss much under `ARMOR_MIN_STEPS` (30 s),
+/// `ARMOR_MIN_EARLY` (24 s) up to zone `ARMOR_EARLY_UNTIL`.
+pub const ARMOR_WINDOW: u32 = 180;
+pub const ARMOR_MIN_STEPS: u32 = 1_800;
+pub const ARMOR_MIN_EARLY: u32 = 1_440;
+pub const ARMOR_EARLY_UNTIL: u32 = 2;
+pub const ARMOR_FLOOR: (u32, u32) = (1, 10);
+/// At most one `Sound::Armour` this many steps (6 a second).
+pub const ARMOUR_SOUND_GAP: u32 = 10;
+/// A zone boss's phases, at its hit point thirds; each fires one attack
+/// of [`BossKind::attacks`] (a first form alternates both in the
+/// third).
+pub const PHASES: u8 = 3;
+/// A phase's clock: one not cleared in this many steps (15 s) sheds to
+/// its line with no bonus; the last one's, and the boss escapes (no
+/// pod, no points; decision 4).
+pub const PHASE_STEPS: u32 = 900;
+/// A phase line crossed: every enemy bullet clears and the boss holds
+/// fire this many steps before its next attack.
+pub const PHASE_BREAK_STEPS: u32 = 45;
+/// A phase cleared by damage with no hit on the ship (shield hits
+/// count) and no bomb pays this (phases 1 to 3), times the depth
+/// multiplier: NO-HIT.
+pub const PHASE_BONUS: [u32; PHASES as usize] = [2_000, 3_000, 5_000];
+/// A warden's single phase cleared with NO-HIT pays this.
+pub const WARDEN_NO_HIT: u32 = 1_000;
+/// A warden (fight legs A to C; round sixteen, 2.2) has this share
+/// (numerator, denominator) of [`boss_hp`], its own cap of
+/// `WARDEN_ARMOR_STEPS` (10 s), and escapes after `WARDEN_TIMEOUT`
+/// steps (25 s) with one pod and no points.
+pub const WARDEN_HP_SHARE: (u32, u32) = (3, 5);
+pub const WARDEN_ARMOR_STEPS: u32 = 600;
+pub const WARDEN_TIMEOUT: u32 = 1_500;
+/// Salts the seed for a warden's hull and attack.
+pub const WARDEN_SALT: u64 = 0x3A2D_E25E_ED00_0016;
+/// The zone boss leaves this many pods, the first of quality 2 or more.
+pub const ZONE_BOSS_PODS: u32 = 3;
 /// An escaping boss climbs away this fast.
 pub const BOSS_LEAVE_SPEED: f32 = 1.2;
 /// A leg cleared with no ship lost pays this much per leg number
@@ -923,6 +961,33 @@ pub fn boss_kind(seed: u64, stage: u32) -> BossKind {
         kind = others[rng.usize(..others.len())];
     }
     kind
+}
+
+/// The attacks a warden of zone `zone` draws from: FAN and STREAM, with
+/// RING and SWEEP from zone 3 and darts from zone 5 (round sixteen,
+/// 2.6).
+pub fn warden_attacks(zone: u32) -> &'static [Attack] {
+    const ALL: [Attack; 5] = [
+        Attack::Fan,
+        Attack::Stream,
+        Attack::Ring,
+        Attack::Sweep,
+        Attack::Spawn,
+    ];
+    match zone {
+        ..=2 => &ALL[..2],
+        3 | 4 => &ALL[..4],
+        _ => &ALL,
+    }
+}
+
+/// The warden ending leg `stage` (in zone `zone`) of run `seed`: its
+/// hull and its one attack, from a generator of its own per leg.
+pub fn warden_of(seed: u64, stage: u32, zone: u32) -> (Warden, Attack) {
+    let mut rng = stages::plan_rng(seed ^ WARDEN_SALT, stage);
+    let hull = [Warden::Skiff, Warden::Picket][rng.usize(..2)];
+    let attacks = warden_attacks(zone);
+    (hull, attacks[rng.usize(..attacks.len())])
 }
 
 /// A rectangle by its top-left corner.
@@ -1696,7 +1761,8 @@ pub struct Boss {
     pub phase: u8,
     /// Steps of the phase break left (no fire, bullets cleared).
     pub breaking: u32,
-    /// This step's last hit, as an offset from its centre in px.
+    /// The last hit's point, as an offset from its centre in px: held
+    /// while it flashes (`flash`), moved by the next hit that has one.
     pub struck: Option<(i16, i16)>,
     /// Steps since a hit the damage cap took some of (`u32::MAX`:
     /// none yet).
@@ -1708,6 +1774,25 @@ pub struct Boss {
     pub warden: Option<Warden>,
     /// A champion's tint, or none.
     pub champion: Option<Tint>,
+    /// Its phases ([`Boss::phases`]).
+    phase_count: u8,
+    /// Each phase's clock, in steps at its height ([`PHASE_STEPS`],
+    /// [`WARDEN_TIMEOUT`], or [`BOSS_TIMEOUT`] for a plain boss).
+    phase_limit: u32,
+    /// `sway` when this phase's clock started (after its break).
+    phase_start: u32,
+    /// The ship was hit or a bomb dropped this phase: no NO-HIT.
+    spoiled: bool,
+    /// Phases cleared with NO-HIT so far, and what they paid.
+    clean: u8,
+    paid: u32,
+    /// The cap's refill: steps of `max_hp` it takes to refill a whole
+    /// `max_hp` (0: no cap, a plain boss).
+    armor_steps: u32,
+    /// The armour budget, in tenths times `armor_steps`.
+    budget: u64,
+    /// Steps since the last `Sound::Armour`.
+    armour_sound: u32,
 }
 
 /// As derived, except that the round sixteen fields show only once they
@@ -1792,7 +1877,123 @@ impl Boss {
             capped: 0,
             warden: None,
             champion: None,
+            phase_count: 1,
+            phase_limit: BOSS_TIMEOUT,
+            phase_start: 0,
+            spoiled: false,
+            clean: 0,
+            paid: 0,
+            armor_steps: 0,
+            budget: 0,
+            armour_sound: ARMOUR_SOUND_GAP,
         }
+    }
+
+    /// The zone boss of zone `zone` (leg D): three phases, each with
+    /// its clock, and the damage cap ([`ARMOR_MIN_STEPS`]).
+    pub fn zone_boss(d: u32, kind: BossKind, zone: u32) -> Self {
+        let mut boss = Self::in_zone(d, kind, zone);
+        boss.phase_count = PHASES;
+        boss.phase_limit = PHASE_STEPS;
+        boss.armor_steps = if zone <= ARMOR_EARLY_UNTIL {
+            ARMOR_MIN_EARLY
+        } else {
+            ARMOR_MIN_STEPS
+        };
+        boss.budget = boss.budget_max();
+        boss
+    }
+
+    /// A warden of a fight leg in zone `zone`: drawn as `kind`'s hull
+    /// with one part, firing `attack` alone, one phase on
+    /// [`WARDEN_TIMEOUT`], capped at [`WARDEN_ARMOR_STEPS`]. Its hit
+    /// points are [`WARDEN_HP_SHARE`] of [`boss_hp`].
+    pub fn warden(d: u32, kind: BossKind, zone: u32, (warden, attack): (Warden, Attack)) -> Self {
+        let mut boss = Self::in_zone(d, kind, zone);
+        boss.warden = Some(warden);
+        boss.attack = attack;
+        boss.phase_limit = WARDEN_TIMEOUT;
+        boss.armor_steps = WARDEN_ARMOR_STEPS;
+        boss.set_hp((boss.hp * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1).max(1));
+        boss
+    }
+
+    /// Set its hit points (whole and left) to `hp`, and fill its
+    /// armour budget to match.
+    fn set_hp(&mut self, hp: u32) {
+        self.hp = hp;
+        self.max_hp = hp;
+        self.budget = self.budget_max();
+    }
+
+    /// The fullest its armour budget gets: `ARMOR_WINDOW` steps of
+    /// refill.
+    fn budget_max(&self) -> u64 {
+        u64::from(self.max_hp) * u64::from(ARMOR_WINDOW)
+    }
+
+    /// A step of the cap's refill.
+    fn refill(&mut self) {
+        if self.armor_steps > 0 {
+            self.budget = (self.budget + u64::from(self.max_hp)).min(self.budget_max());
+        }
+    }
+
+    /// What a hit of `amount` deals under the cap, and what the cap
+    /// takes off it: the budget first, then `ARMOR_FLOOR` of the rest
+    /// (at least 1).
+    fn armour(&mut self, amount: u32) -> (u32, u32) {
+        if self.armor_steps == 0 || amount == 0 {
+            return (amount, 0);
+        }
+        let cost = u64::from(self.armor_steps);
+        let free = ((self.budget / cost) as u32).min(amount);
+        self.budget -= u64::from(free) * cost;
+        let rest = amount - free;
+        if rest == 0 {
+            return (amount, 0);
+        }
+        let floor = (rest * ARMOR_FLOOR.0 / ARMOR_FLOOR.1).max(1);
+        (free + floor, rest - floor)
+    }
+
+    /// The hit points this phase ends at: its line, 0 on the last.
+    pub fn phase_line(&self) -> u32 {
+        let count = u64::from(self.phase_count);
+        let left = count - u64::from(self.phase.min(self.phase_count));
+        (u64::from(self.max_hp) * left / count) as u32
+    }
+
+    /// The phase its hit points put it in (for a boss whose hit points
+    /// were set from outside the fight).
+    fn phase_of_hp(&self) -> u8 {
+        let mut phase = self.phase;
+        while phase < self.phase_count {
+            let left = u64::from(self.phase_count - phase);
+            let line = u64::from(self.max_hp) * left / u64::from(self.phase_count);
+            if u64::from(self.hp) > line {
+                break;
+            }
+            phase += 1;
+        }
+        phase
+    }
+
+    /// Whether its attacks take turns ([`ATTACK_STEPS`] each): a plain
+    /// boss's, and a first form's in its third phase.
+    fn rotates(&self) -> bool {
+        let attacks = self.kind.attacks(self.zone);
+        if self.warden.is_some() {
+            return false;
+        }
+        self.phase_count == 1 || usize::from(self.phase) > attacks.len()
+    }
+
+    /// Whether `attack` opens a part first (a tell): bays before darts,
+    /// a second form's part before its third attack.
+    fn posed(&self, attack: Attack) -> bool {
+        let attacks = self.kind.attacks(self.zone);
+        attack == Attack::Spawn || (attacks.len() > 2 && attack == attacks[2])
     }
 
     pub fn rect(&self) -> FRect {
@@ -1825,8 +2026,14 @@ impl Boss {
         if self.entering() {
             return None;
         }
+        if self.breaking > 0 {
+            return (self.attack == attack).then_some(self.breaking + ATTACK_LEAD);
+        }
         if self.attack == attack {
             return Some(0);
+        }
+        if !self.rotates() {
+            return None;
         }
         let attacks = self.kind.attacks(self.zone);
         let now = attacks.iter().position(|&a| a == self.attack)?;
@@ -1834,20 +2041,42 @@ impl Boss {
         (next == attack).then_some(self.attack_left + ATTACK_LEAD)
     }
 
-    /// Its phases: 3 for a zone boss, 1 for a warden (phase 0: 1, the
-    /// attacks rotate as before).
+    /// Its phases: [`PHASES`] for a zone boss, 1 for a warden (and a
+    /// plain boss, whose attacks take turns).
     pub fn phases(&self) -> u8 {
-        1
+        self.phase_count
     }
 
-    /// Steps left on this phase's clock; `None` on the last phase.
+    /// Steps left on this phase's clock (at its end the phase sheds, or
+    /// on the last the boss escapes); `None` while it comes down, leaves
+    /// or breaks between phases.
     pub fn phase_left(&self) -> Option<u32> {
-        None
+        if self.entering() || self.breaking > 0 {
+            return None;
+        }
+        Some(self.phase_limit.saturating_sub(self.phase_steps()))
     }
 
-    /// The attack this phase fires (phase 0: the attack in turn).
+    /// Steps this phase's clock has run (0 in its break).
+    fn phase_steps(&self) -> u32 {
+        self.sway.saturating_sub(self.phase_start)
+    }
+
+    /// The attack this phase fires: attack `phase` of its kind's in a
+    /// zone boss's phases (a first form alternates both in its third,
+    /// so it is the one in turn), a warden's one attack, a plain boss's
+    /// attack in turn.
     pub fn phase_attack(&self) -> Attack {
-        self.attack
+        let attacks = self.kind.attacks(self.zone);
+        match usize::from(self.phase) {
+            k if self.phase_count > 1 && k <= attacks.len() => attacks[k - 1],
+            _ => self.attack,
+        }
+    }
+
+    /// NO-HIT phases cleared so far.
+    pub fn phases_clean(&self) -> u8 {
+        self.clean
     }
 
     /// Where its bullets come from.
@@ -1960,8 +2189,11 @@ pub struct Tally {
     pub sector: u32,
     /// The boss's own points, times the chain.
     pub boss: u32,
-    /// The time bonus, NO MISS and NO BOMB (0 for none).
+    /// The time bonus: always 0 from round sixteen (the cap makes kill
+    /// times uniform; NO-HIT pays instead). It goes once the game's
+    /// tally rows stop reading it.
     pub boss_time: u32,
+    /// NO MISS and NO BOMB (0 for none).
     pub no_miss: u32,
     pub no_bomb: u32,
     /// The chain when the boss fell (its own links counted), its
@@ -2797,22 +3029,24 @@ impl Field {
         }
     }
 
-    /// Steps a boss (not a zone boss) stays before it escapes:
-    /// [`BOSS_TIMEOUT`] (round fifteen drops the short fuse of late laps).
+    /// Steps a warden stays before it escapes: [`WARDEN_TIMEOUT`].
     pub fn boss_timeout(&self) -> u32 {
-        BOSS_TIMEOUT
+        WARDEN_TIMEOUT
     }
 
-    /// Steps the boss in play has before it escapes
-    /// ([`Field::boss_timeout`] less its time at its height, 0 once it
-    /// leaves); `None` with no boss, and for a zone boss, which never
-    /// escapes. Read-only, for the music's alarm.
+    /// Steps the boss in play has before it escapes (its last phase's
+    /// clock, 0 once it leaves); `None` with no boss, and for a zone boss
+    /// before its last phase, which sheds rather than escapes.
+    /// Read-only, for the music's alarm.
     pub fn boss_steps_left(&self) -> Option<u32> {
-        let boss = self.boss.filter(|_| !self.is_final())?;
+        let boss = self.boss?;
         if boss.leaving {
             return Some(0);
         }
-        Some(self.boss_timeout().saturating_sub(boss.sway))
+        if boss.phase < boss.phases() {
+            return None;
+        }
+        Some(boss.phase_limit.saturating_sub(boss.phase_steps()))
     }
 
     /// An elite to lead a wave the script left plain: rolled
@@ -3058,6 +3292,16 @@ impl Field {
         self.bullets.retain(|b| b.ttl != Some(0));
         if let Some(boss) = &mut self.boss {
             boss.flash = boss.flash.saturating_sub(1);
+            // The hit point holds while the hit flashes (track D's part
+            // flash), or until the next hit moves it.
+            if boss.flash == 0 {
+                boss.struck = None;
+            }
+            if boss.armoured != u32::MAX {
+                boss.armoured = boss.armoured.saturating_add(1).min(u32::MAX - 1);
+            }
+            boss.armour_sound = boss.armour_sound.saturating_add(1);
+            boss.refill();
         }
         self.bomb_steps = self.bomb_steps.saturating_sub(1);
         self.dilate = self.dilate.saturating_sub(1);
@@ -3121,7 +3365,13 @@ impl Field {
                 let steps = self.stage_steps();
                 if self.clock >= steps && (clear || self.clock >= steps + LINGER_STEPS) {
                     self.leg = Leg::Warning(WARNING_STEPS);
-                    self.sound(Sound::BossWarning, from);
+                    // A warden's siren is half the zone boss's.
+                    let siren = if self.is_final() {
+                        Sound::BossWarning
+                    } else {
+                        Sound::WardenWarning
+                    };
+                    self.sound(siren, from);
                     return Event::BossWarning;
                 }
             }
@@ -3204,24 +3454,29 @@ impl Field {
             .unwrap_or(kind)
     }
 
-    /// Bring the leg's boss in now: its hit points from the leg's base
-    /// danger ([`boss_hp`]), or the zone's ([`zone_boss_hp`]) for the zone
-    /// boss, more for a strong ship (`GEAR_HP_DIV`); in CADET
-    /// [`CADET_BOSS_HP`] of that.
+    /// Bring the leg's boss in now: on leg D the zone boss
+    /// ([`Boss::zone_boss`], its hit points the zone's,
+    /// [`zone_boss_hp`]), on a fight leg a warden ([`Boss::warden`],
+    /// [`warden_of`]) from the leg's base danger; more for a strong ship
+    /// (`GEAR_HP_DIV`); in CADET [`CADET_BOSS_HP`] of that.
     pub fn start_boss(&mut self) {
-        let mut boss = Boss::in_zone(self.base(), self.boss_kind(), self.zone());
-        if self.is_final() {
-            boss.hp = zone_boss_hp(self.zone());
-        }
+        let (d, kind, zone) = (self.base(), self.boss_kind(), self.zone());
+        let mut boss = if self.is_final() {
+            let mut boss = Boss::zone_boss(d, kind, zone);
+            boss.hp = zone_boss_hp(zone);
+            boss
+        } else {
+            Boss::warden(d, kind, zone, warden_of(self.seed, self.stage, zone))
+        };
         let over = self
             .power()
             .saturating_sub(self.gear_free())
             .min(GEAR_HP_OVER_MAX);
-        boss.hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        let mut hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         if self.pace == Pace::Cadet {
-            boss.hp = (boss.hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
+            hp = (hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
         }
-        boss.max_hp = boss.hp;
+        boss.set_hp(hp);
         self.boss = Some(boss);
         self.leg = Leg::Boss;
     }
@@ -4027,8 +4282,9 @@ impl Field {
     }
 
     /// Move the boss and fire its attack, a level harder once it rages
-    /// (at `DANGER_MAX` once the final overloads); a boss past its
-    /// timeout escapes.
+    /// (at `DANGER_MAX` once the final overloads), holding fire in a
+    /// phase break; a phase past its clock sheds to its line, and the
+    /// last one's boss escapes.
     fn boss_act(&mut self, from: usize) -> Event {
         let Some(mut boss) = self.boss else {
             return Event::Nothing;
@@ -4048,18 +4304,37 @@ impl Field {
         };
         if boss.entering() {
             boss.y = (boss.y + BOSS_ENTER_SPEED).min(BOSS_Y);
+            if !boss.entering() {
+                // At its height: the phase's count starts clean, and the
+                // core (or a posed attack's part) opens.
+                boss.spoiled = false;
+                if boss.kind == BossKind::Core || boss.posed(boss.attack) {
+                    self.sound(Sound::Tell, from);
+                }
+            }
             self.boss = Some(boss);
             return Event::Nothing;
         }
-        if !self.is_final() && boss.sway >= self.boss_timeout() {
-            boss.leaving = true;
+        if boss.breaking == 0 && boss.phase_steps() >= boss.phase_limit {
             self.boss = Some(boss);
-            self.sound(Sound::BossEscaped, from);
+            self.phase_timed_out(from);
             return Event::Nothing;
         }
         boss.sway += 1;
         boss.x = WIDTH / 2.0 + BOSS_SWAY * (TAU * boss.sway as f32 / BOSS_SWAY_STEPS).sin();
-        boss.attack_left = boss.attack_left.saturating_sub(1);
+        if boss.breaking > 0 {
+            // The break: no fire and no clock; the next attack's tell as
+            // it ends.
+            boss.breaking -= 1;
+            if boss.breaking == 0 && boss.posed(boss.attack) {
+                self.sound(Sound::Tell, from);
+            }
+            self.boss = Some(boss);
+            return Event::Nothing;
+        }
+        if boss.rotates() {
+            boss.attack_left = boss.attack_left.saturating_sub(1);
+        }
         if boss.attack_left == 0 {
             let attacks = boss.kind.attacks(boss.zone);
             let now = attacks.iter().position(|&a| a == boss.attack);
@@ -4067,6 +4342,9 @@ impl Field {
             boss.attack_left = ATTACK_STEPS;
             boss.volley_timer = ATTACK_LEAD;
             boss.stream_left = 0;
+            if boss.posed(boss.attack) {
+                self.sound(Sound::Tell, from);
+            }
         }
         boss.volley_timer = boss.volley_timer.saturating_sub(1);
         let muzzle = boss.muzzle();
@@ -4136,17 +4414,104 @@ impl Field {
         Event::Nothing
     }
 
-    /// The boss got away: it pays nothing and drops no scrap, and leaves
-    /// one pod (or the route, when none is left).
+    /// The boss got away: it pays nothing and drops no scrap; a warden
+    /// leaves one pod (or the route, when none is left), a zone boss
+    /// none, and its leg still ends, at the gate (decision 4).
     fn escaped(&mut self, _from: usize) -> Event {
+        let zone_boss = self.boss.is_some_and(|b| b.phase_count > 1);
         self.boss = None;
         self.tally = None;
-        if self.offer_pods(1, true) {
+        if !zone_boss && self.offer_pods(1, true) {
             self.open_salvage();
         } else {
             self.leave_stage();
         }
         Event::BossEscaped
+    }
+
+    /// The phase in play ran out its clock: an earlier phase sheds to
+    /// its line and breaks, with no bonus; on the last the boss climbs
+    /// away.
+    fn phase_timed_out(&mut self, from: usize) {
+        let Some(boss) = self.boss.as_mut() else {
+            return;
+        };
+        self.phase_ends.push(PhaseEnd {
+            phase: boss.phase,
+            timed_out: true,
+            no_hit: false,
+            bonus: 0,
+            x: boss.x,
+            y: boss.y,
+        });
+        if boss.phase >= boss.phase_count {
+            boss.leaving = true;
+            self.sound(Sound::BossEscaped, from);
+        } else {
+            boss.hp = boss.hp.min(boss.phase_line());
+            self.next_phase(from);
+        }
+    }
+
+    /// The boss crosses into its next phase: every enemy bullet clears,
+    /// it holds fire `PHASE_BREAK_STEPS`, then fires the phase's attack.
+    fn next_phase(&mut self, from: usize) {
+        let Some(boss) = self.boss.as_mut() else {
+            return;
+        };
+        boss.phase += 1;
+        boss.breaking = PHASE_BREAK_STEPS;
+        boss.phase_start = boss.sway + PHASE_BREAK_STEPS;
+        boss.spoiled = false;
+        // A first form's third phase starts its turns at its first.
+        boss.attack = boss.kind.attacks(boss.zone)[0];
+        boss.attack = boss.phase_attack();
+        boss.attack_left = ATTACK_STEPS;
+        boss.volley_timer = ATTACK_LEAD;
+        boss.stream_left = 0;
+        self.bullets.clear();
+        self.sound(Sound::PhaseBreak, from);
+    }
+
+    /// What NO-HIT pays for the phase in play if it is cleared now: its
+    /// [`PHASE_BONUS`] (a warden's [`WARDEN_NO_HIT`]) at the depth
+    /// multiplier, or 0 after a hit or a bomb.
+    fn no_hit_bonus(&self, boss: &Boss) -> u32 {
+        if boss.spoiled {
+            return 0;
+        }
+        let base = if boss.phase_count == 1 {
+            WARDEN_NO_HIT
+        } else {
+            PHASE_BONUS[usize::from(boss.phase.clamp(1, PHASES)) - 1]
+        };
+        self.deep(base)
+    }
+
+    /// The phase in play was cleared by damage: its end is reported,
+    /// and NO-HIT counted and sounded. What it pays is returned, for the
+    /// caller to score.
+    fn phase_cleared(&mut self, from: usize) -> u32 {
+        let Some(boss) = self.boss else {
+            return 0;
+        };
+        let bonus = self.no_hit_bonus(&boss);
+        self.phase_ends.push(PhaseEnd {
+            phase: boss.phase,
+            timed_out: false,
+            no_hit: !boss.spoiled,
+            bonus,
+            x: boss.x,
+            y: boss.y,
+        });
+        if !boss.spoiled {
+            self.sound(Sound::NoHit, from);
+            if let Some(boss) = self.boss.as_mut() {
+                boss.clean += 1;
+                boss.paid = boss.paid.saturating_add(bonus);
+            }
+        }
+        bonus
     }
 
     /// The carrier launches up to `SPAWN_COUNT` darts from its sides, as
@@ -4181,6 +4546,10 @@ impl Field {
         self.bomb_steps = BOMB_STEPS;
         self.bullets.clear();
         self.sound(Sound::Bomb, from);
+        // No NO-HIT for a phase a bomb helped.
+        if let Some(boss) = &mut self.boss {
+            boss.spoiled = true;
+        }
         let mut i = 0;
         while i < self.enemies.len() {
             if self.enemies[i].on_screen() && self.damage(i, BOMB_DAMAGE, from) {
@@ -4189,7 +4558,7 @@ impl Field {
             i += 1;
         }
         if self.boss.is_some_and(|b| !b.entering()) {
-            let event = self.hurt_boss(BOMB_BOSS_DAMAGE, from);
+            let event = self.hurt_boss(BOMB_BOSS_DAMAGE, None, from);
             self.queued = self.queued.max(event);
         }
         // Its kills score at the chain's multiplier, then it drops a
@@ -4262,7 +4631,9 @@ impl Field {
             .boss
             .is_some_and(|b| !b.entering() && b.rect().touches_circle(at, PULSE_RADIUS))
         {
-            let event = self.hurt_boss(PULSE_DAMAGE, from);
+            let rect = self.boss.map(|b| b.rect());
+            let near = rect.map(|r| (at.0.clamp(r.x, r.x + r.w), at.1.clamp(r.y, r.y + r.h)));
+            let event = self.hurt_boss(PULSE_DAMAGE, near, from);
             self.queued = self.queued.max(event);
         }
     }
@@ -4305,7 +4676,9 @@ impl Field {
             .boss
             .is_some_and(|b| !b.entering() && b.rect().overlaps(&beam))
         {
-            return self.hurt_boss(LANCE_DAMAGE, from);
+            let bottom = self.boss.map(|b| b.rect().y + b.rect().h);
+            let at = bottom.map(|y| (self.ship.x, y));
+            return self.hurt_boss(LANCE_DAMAGE, at, from);
         }
         Event::Nothing
     }
@@ -4329,7 +4702,7 @@ impl Field {
         {
             boss.burn -= 1;
             if boss.burn.is_multiple_of(BURN_EVERY) {
-                return self.hurt_boss(BURN_DAMAGE, from);
+                return self.hurt_boss(BURN_DAMAGE, None, from);
             }
         }
         Event::Nothing
@@ -4756,26 +5129,61 @@ impl Field {
         }
     }
 
-    /// Hit the boss for `amount`; when it falls the stage is clear.
-    fn hurt_boss(&mut self, amount: u32, from: usize) -> Event {
+    /// Hit the boss for `amount` at `at` (a field point, `None` for a
+    /// bomb or a burn), under its damage cap; damage past its phase's
+    /// line is lost, and crossing the line breaks to the next phase.
+    /// When it falls the stage is clear.
+    fn hurt_boss(&mut self, amount: u32, at: Option<(f32, f32)>, from: usize) -> Event {
         let Some(boss) = self.boss.as_mut().filter(|b| !b.leaving) else {
             return Event::Nothing;
         };
-        boss.hp = boss.hp.saturating_sub(amount);
+        if let Some((x, y)) = at {
+            let offset = |d: f32| d.round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+            boss.struck = Some((offset(x - boss.x), offset(y - boss.y)));
+        }
         boss.flash = FLASH_STEPS;
-        if boss.hp > 0 {
+        // Hit points set from outside a fight (tests) put it in its
+        // phase at once.
+        boss.phase = boss.phase_of_hp();
+        let (dealt, capped) = boss.armour(amount);
+        let mut armour = false;
+        if capped > 0 {
+            boss.capped = boss.capped.saturating_add(capped);
+            boss.armoured = 0;
+            if boss.armour_sound >= ARMOUR_SOUND_GAP {
+                boss.armour_sound = 0;
+                armour = true;
+            }
+        }
+        let line = boss.phase_line();
+        boss.hp = boss.hp.saturating_sub(dealt).max(line);
+        let crossed = line > 0 && boss.hp == line && boss.phase < boss.phase_count;
+        let hp = boss.hp;
+        if armour {
+            self.sound(Sound::Armour, from);
+        }
+        if crossed {
+            let bonus = self.phase_cleared(from);
+            self.score = self.score.saturating_add(bonus);
+            self.next_phase(from);
+        }
+        if hp > 0 {
             self.sound(Sound::Hit, from);
             return Event::Nothing;
         }
-        let boss = *boss;
-        self.boss = None;
+        let last_bonus = self.phase_cleared(from);
+        let Some(boss) = self.boss.take() else {
+            return Event::Nothing;
+        };
         self.cleared = true;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
         let points = self.deep(boss_points(self.base()) * mul);
         let tally = self.tally_for(&boss, points);
-        self.score = self
-            .score
-            .saturating_add(points.saturating_add(tally.bonus()));
+        // The earlier phases' NO-HIT scored as they ended.
+        let owed = tally
+            .bonus()
+            .saturating_sub(boss.paid.saturating_sub(last_bonus));
+        self.score = self.score.saturating_add(points.saturating_add(owed));
         self.tally = Some(tally);
         self.bullets.clear();
         for (i, (dx, dy)) in [
@@ -4817,20 +5225,19 @@ impl Field {
         Event::StageClear
     }
 
-    /// What the fall of `boss`, worth `points`, pays on top: the time
-    /// bonus, NO MISS (no ship lost this sector; double on a hard node or
-    /// a nest) and NO BOMB, by the run's sector number, and the chain
-    /// held (none after a lost ship: its chain is broken).
+    /// What the fall of `boss`, worth `points`, pays on top: NO MISS (no
+    /// ship lost this sector; double on a hard node or a nest) and NO
+    /// BOMB, by the run's sector number, the chain held (none after a
+    /// lost ship: its chain is broken), and its phases' NO-HIT (round
+    /// sixteen: the time bonus is gone).
     fn tally_for(&self, boss: &Boss, points: u32) -> Tally {
         let sector = self.run_sector();
-        let left = BOSS_TIME_STEPS.saturating_sub(boss.sway);
-        let boss_time = BOSS_TIME_POINTS * left / BOSS_TIME_STEPS / 100 * 100;
         let hard = matches!(self.node, Node::Hard | Node::Nest);
         let no_miss = NO_MISS_POINTS * sector * if hard { NO_MISS_HARD_MUL } else { 1 };
         Tally {
             sector,
             boss: points,
-            boss_time: self.deep(boss_time),
+            boss_time: 0,
             no_miss: if self.sector_losses == 0 {
                 self.deep(no_miss)
             } else {
@@ -4845,8 +5252,8 @@ impl Field {
             chain_mul: self.chain.mul(),
             chain_bonus: self.deep(self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul()),
             steps: boss.sway,
-            phases_clean: 0,
-            phase_bonus: 0,
+            phases_clean: boss.clean,
+            phase_bonus: boss.paid,
         }
     }
 
@@ -4860,9 +5267,14 @@ impl Field {
         Rng::with_seed(self.seed ^ items::LOOT_SALT ^ stage ^ site)
     }
 
-    /// How many pods this sector's boss leaves: two, three on a hard node.
+    /// How many pods this sector's boss leaves: a warden two, three on
+    /// a hard node; the zone boss [`ZONE_BOSS_PODS`].
     fn boss_pods(&self) -> u32 {
-        if self.node == Node::Hard { 3 } else { 2 }
+        match self.node {
+            Node::Boss => ZONE_BOSS_PODS,
+            Node::Hard => 3,
+            _ => 2,
+        }
     }
 
     /// Draw `count` items from the boss pool (the rare ones first in a
@@ -4872,10 +5284,16 @@ impl Field {
         let mut offers = Vec::new();
         for _ in 0..count {
             let seen = &mut self.seen;
-            let rare = if self.node == Node::Nest {
-                items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality == 3)
-            } else {
-                None
+            // A nest's pods are rare; the zone boss's first is quality 2
+            // or more.
+            let rare = match self.node {
+                Node::Nest => {
+                    items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality == 3)
+                }
+                Node::Boss if offers.is_empty() => {
+                    items::roll_where(&mut loot, seen, Pool::Boss, |i| i.info().quality >= 2)
+                }
+                _ => None,
             };
             offers.extend(rare.or_else(|| items::roll(&mut loot, seen, Pool::Boss)));
         }
@@ -5051,7 +5469,7 @@ impl Field {
                 if self.chain.links > 0 && !self.overloaded() {
                     self.chain.gauge = CHAIN_STEPS;
                 }
-                event = event.max(self.hurt_boss(shot.damage, from));
+                event = event.max(self.hurt_boss(shot.damage, Some((shot.x, shot.y)), from));
                 continue;
             }
             i += 1;
@@ -5175,6 +5593,10 @@ impl Field {
     /// a level). Reactive plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
+        // No NO-HIT for this phase (a shield hit counts too).
+        if let Some(boss) = &mut self.boss {
+            boss.spoiled = true;
+        }
         if self.ship.shield {
             self.drop_tier(from);
         }

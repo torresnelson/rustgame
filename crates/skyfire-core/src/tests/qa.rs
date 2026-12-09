@@ -295,7 +295,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
             let Some(tally) = field.tally else {
                 return Some("a clear with no tally".to_string());
             };
-            if field.score - before.score < tally.boss + tally.bonus() {
+            // (NO-HIT of earlier phases scored as they ended.)
+            let owed = tally.boss + tally.bonus() - tally.phase_bonus;
+            if field.score - before.score < owed {
                 return Some(format!("tally {tally:?} not paid"));
             }
             if tally.sector != field.run_sector() {
@@ -400,7 +402,8 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
             GEAR_FREE
         };
         let over = before.power().saturating_sub(free).min(most);
-        let mut hp = boss_hp(field.base());
+        // A warden has its share of the leg's (round sixteen).
+        let mut hp = boss_hp(field.base()) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
         if field.is_final() {
             hp = zone_boss_hp(field.zone());
         }
@@ -420,7 +423,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         ));
     }
     let timeout = field.boss_timeout();
-    if timeout != BOSS_TIMEOUT {
+    if timeout != WARDEN_TIMEOUT {
         return Some(format!("boss clock {timeout}"));
     }
     if field.gear() > GEAR_MAX_BY_ZONE[1] || field.gear() < 0.0 {
@@ -507,7 +510,9 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
     let pod_taken = event == Event::ItemTaken
         || field.taken != before.taken
         || field.pedestals.len() < before.pedestals.len()
-        || field.items.len() > before.items.len();
+        || field.items.len() > before.items.len()
+        // A gate boon (SHIELD REFIT) taken between steps, then a dive.
+        || before.leg == Leg::Gate && field.leg != Leg::Gate;
     if shield_supply(field.zone()).is_some()
         && field.zone() == before.zone()
         && !before.ship.shield
@@ -1065,7 +1070,8 @@ fn short_fuse_kill(seed: u64, kind: BossKind, family: Family) -> Option<u32> {
     let boss = field.boss.as_mut().unwrap();
     boss.kind = kind;
     boss.attack = kind.attacks(zone)[0];
-    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 15 / 10);
+    let warden = boss_hp(DANGER_MAX) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
+    assert_eq!(boss.max_hp, warden * 15 / 10);
     for step in 0..field.boss_timeout() + 400 {
         let Some(boss) = field.boss else {
             return Some(step);
@@ -1101,12 +1107,13 @@ fn every_family_downs_the_short_fuse_boss_with_a_fifth_to_spare() {
                 let Some(steps) = steps else {
                     panic!("{family:?} {kind:?} seed {seed} escaped");
                 };
+                // Round sixteen: a warden, on its own shorter clock.
                 assert!(
-                    steps <= BOSS_TIMEOUT,
-                    "{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}"
+                    steps <= WARDEN_TIMEOUT,
+                    "{family:?} {kind:?} seed {seed}: {steps} of {WARDEN_TIMEOUT}"
                 );
                 if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                    println!("{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}");
+                    println!("{family:?} {kind:?} seed {seed}: {steps} of {WARDEN_TIMEOUT}");
                 }
             }
         }

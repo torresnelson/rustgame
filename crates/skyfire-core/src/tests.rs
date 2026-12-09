@@ -990,7 +990,9 @@ fn fights_hash(setup: fn(&mut Field)) -> u64 {
 /// per-sector loot streams: another cargo item, once taken, changes the
 /// gun).
 /// Round fifteen: zones of four legs change every base past leg 2.
-const FULL_PACE_FIGHTS: u64 = 4_619_195_045_483_005_940;
+/// Round sixteen phase 2: fight legs end with a warden (its share of
+/// the hit points, one attack, its cap and clock), so the fights move.
+const FULL_PACE_FIGHTS: u64 = 11_440_806_869_908_055_704;
 
 #[test]
 fn full_pace_is_unchanged() {
@@ -1431,12 +1433,15 @@ fn a_stage_runs_its_waves_then_a_warning_then_the_boss() {
     field.enemies.clear();
     field.take_sounds();
     assert_eq!(field.step(NOTHING), Event::BossWarning);
-    assert_eq!(field.take_sounds(), [Sound::BossWarning]);
+    // Leg A's boss is a warden, with half the zone boss's siren.
+    assert_eq!(field.take_sounds(), [Sound::WardenWarning]);
     run(&mut field, NOTHING, WARNING_STEPS - 1);
     assert!(field.boss.is_none());
     field.step(NOTHING);
     let boss = field.boss.expect("the boss came");
-    assert_eq!((boss.hp, boss.max_hp), (boss_hp(0), boss_hp(0)));
+    let hp = boss_hp(0) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
+    assert_eq!((boss.hp, boss.max_hp), (hp, hp));
+    assert!(boss.warden.is_some());
     assert!(boss.entering());
 }
 
@@ -1453,9 +1458,12 @@ fn the_boss_waits_for_a_lingering_wave_but_not_for_ever() {
 
 #[test]
 fn the_boss_swaps_attacks_and_its_fall_clears_the_stage() {
+    // A plain boss (round sixteen's wardens fire one attack, its zone
+    // bosses one a phase).
     let mut field = empty();
     field.ship.invulnerable = u32::MAX;
     field.start_boss();
+    field.boss = Some(Boss::new(field.base(), BossKind::Core));
     let mut attacks = Vec::new();
     for _ in 0..(BOSS_Y + BOSS_H) as u32 * 2 + 3 * ATTACK_STEPS {
         field.step(NOTHING);
@@ -2049,7 +2057,8 @@ fn a_fully_geared_ship_can_dodge_everything_at_danger_max() {
         }
         field.start_boss();
         let boss = field.boss.unwrap();
-        assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 3 / 2);
+        let warden = boss_hp(DANGER_MAX) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
+        assert_eq!(boss.max_hp, warden * 3 / 2);
         field.boss.as_mut().unwrap().hp = u32::MAX;
         for _ in 0..(150 + 4 * ATTACK_STEPS) / REPLAN {
             hits += dodge(&mut field, REPLAN);
@@ -5397,7 +5406,12 @@ fn a_boss_of_a_strong_ship_has_more_hit_points_up_to_half_again() {
         field.boss.unwrap().max_hp
     };
     let plain = hp(0, &[]);
-    assert_eq!(plain, boss_hp(difficulty(3)));
+    let share = WARDEN_HP_SHARE;
+    assert_eq!(
+        plain,
+        boss_hp(difficulty(3)) * share.0 / share.1,
+        "a warden"
+    );
     assert_eq!(hp(MAX_LEVEL, &[]), plain, "free");
     assert_eq!(hp(MAX_LEVEL, &[Item::FusionCell]), plain * 11 / 10);
     let many = [
@@ -5410,10 +5424,12 @@ fn a_boss_of_a_strong_ship_has_more_hit_points_up_to_half_again() {
         Item::Afterburner,
     ];
     assert_eq!(hp(MAX_LEVEL, &many), plain * 3 / 2);
-    // The hardest so made still falls to the plain gun inside the
-    // timeout: 10 hits a second.
+    // The hardest warden so made still falls to the plain gun inside
+    // its timeout: 10 hits a second, under its cap's rate.
     let worst = BOSS_HP_MAX * (GEAR_HP_DIV + GEAR_HP_OVER_MAX) / GEAR_HP_DIV;
-    assert!(worst * 60 / 10 < BOSS_TIMEOUT, "{worst} hits");
+    let worst = worst * share.0 / share.1;
+    assert!(worst * 60 / 10 < WARDEN_TIMEOUT, "{worst} hits");
+    assert!(10 * HP_UNIT * WARDEN_ARMOR_STEPS < worst * HP_UNIT * 60);
 }
 
 #[test]
@@ -5843,7 +5859,7 @@ fn bosses_keep_their_full_clock_in_every_zone() {
     for zone in [1, 4, 9, 30] {
         let mut field = Field::new(1);
         field.set_zone(zone);
-        assert_eq!(field.boss_timeout(), BOSS_TIMEOUT, "zone {zone}");
+        assert_eq!(field.boss_timeout(), WARDEN_TIMEOUT, "zone {zone}");
     }
 }
 
@@ -6173,17 +6189,18 @@ fn a_boss_rages_under_a_third_of_its_hit_points() {
 #[test]
 fn the_boss_clock_counts_down_to_its_escape() {
     let mut field = boss_after(Node::Normal, 2, 0);
-    assert_eq!(field.boss_steps_left(), Some(BOSS_TIMEOUT));
-    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT - 10;
+    assert_eq!(field.boss_steps_left(), Some(WARDEN_TIMEOUT));
+    field.boss.as_mut().unwrap().sway = WARDEN_TIMEOUT - 10;
     assert_eq!(field.boss_steps_left(), Some(10));
-    field.boss.as_mut().unwrap().sway = BOSS_TIMEOUT;
+    field.boss.as_mut().unwrap().sway = WARDEN_TIMEOUT;
     assert_eq!(field.boss_steps_left(), Some(0));
     for _ in 0..3 {
         field.step(NOTHING);
     }
     assert!(field.boss.unwrap().leaving);
     assert_eq!(field.boss_steps_left(), Some(0));
-    // No boss, or the final (it never escapes): no clock.
+    // No boss, or the zone boss before its last phase (it sheds): no
+    // clock.
     field.boss = None;
     assert_eq!(field.boss_steps_left(), None);
     let field = boss_after(Node::Normal, ZONE_LEGS, 0);
@@ -6419,22 +6436,6 @@ fn cleared_is_true_only_on_the_step_the_boss_falls() {
 }
 
 #[test]
-fn a_boss_downed_fast_pays_the_time_bonus_falling_to_zero() {
-    let at = |sway| down(&mut boss_after(Node::Normal, 1, sway)).boss_time;
-    // The shot takes a step or two to land, and the bonus rounds down
-    // to hundreds.
-    assert_eq!(at(0), BOSS_TIME_POINTS - 100);
-    assert_eq!(at(BOSS_TIME_STEPS / 2), BOSS_TIME_POINTS / 2 - 100);
-    let late = at(BOSS_TIME_STEPS - 30);
-    assert!(
-        late < BOSS_TIME_POINTS / 10 && late.is_multiple_of(100),
-        "{late}"
-    );
-    assert_eq!(at(BOSS_TIME_STEPS), 0);
-    assert_eq!(at(BOSS_TIMEOUT - 20), 0);
-}
-
-#[test]
 fn no_miss_and_no_bomb_pay_once_per_sector() {
     let tally = down(&mut boss_after(Node::Normal, 3, 0));
     assert_eq!(
@@ -6491,7 +6492,7 @@ fn hard_and_nest_pay_double_for_no_miss() {
 
 #[test]
 fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
-    let mut field = boss_after(Node::Hard, 2, BOSS_TIMEOUT - 1);
+    let mut field = boss_after(Node::Hard, 2, WARDEN_TIMEOUT - 1);
     field.take_sounds();
     field.step(NOTHING);
     assert!(!field.boss.unwrap().leaving, "one step to go");
@@ -6921,13 +6922,14 @@ fn newcomer(bot: bots::Bot, lapse: f32, pace: Pace, cap: u32) -> Newcomer {
 fn cadet_gives_a_newcomer_more_time() {
     // The random bot (R1 to R3 of round five, T10 and T11 of round
     // four). At full pace it loses its first ship at 855 steps (14 s),
-    // its run at 3 442 (57 s; 3 355 before round eight's guns), and 19
+    // its run at 3 271 (55 s; 3 442 before round sixteen's wardens, 3 355
+    // before round eight's guns), and 19
     // of 20 runs end in sector 1. In
     // CADET (half the waves, every ship shielded, half bosses) 3 941
     // (66 s), 8 339 (139 s) and 2.
     let random = |pace| newcomer(bots::Bot::Random, bots::LAPSE, pace, 20_000);
     let full = random(Pace::Full);
-    assert_eq!((full.first, full.run), (855, 3_442), "full pace moved");
+    assert_eq!((full.first, full.run), (855, 3_271), "full pace moved");
     let cadet = random(Pace::Cadet);
     assert!(cadet.first >= 30 * 60, "first loss {cadet:?}");
     assert!(cadet.run >= 120 * 60, "run {cadet:?}");

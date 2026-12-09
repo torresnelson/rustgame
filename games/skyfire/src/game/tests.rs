@@ -414,7 +414,10 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     game.field.next_cue = usize::MAX;
     game.step(NOTHING);
     assert_eq!(game.banner(), Some("WARNING"));
-    assert!(game.take_sounds().contains(&"warning"));
+    // Leg A ends with a warden: its siren is `Sound::WardenWarning`
+    // (round sixteen), named by the sound track; the zone boss keeps
+    // "warning".
+    game.take_sounds();
     game.field.start_boss();
     // The fight is cut short here: WARNING is long over by its end.
     game.banners.live = None;
@@ -2430,7 +2433,8 @@ fn a_danger_rise_flashes_the_meter_white_then_red() {
 fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
     let mut game = cleared();
     let (tally, _, _) = game.tally.expect("a tally");
-    assert!(tally.boss_time > 0 && tally.no_miss > 0 && tally.no_bomb > 0);
+    // (Round sixteen: no time bonus.)
+    assert!(tally.boss_time == 0 && tally.no_miss > 0 && tally.no_bomb > 0);
     assert_eq!(tally.chain, 26 + skyfire_core::CHAIN_BOSS_LINKS);
     game.take_sounds();
     let mut ticks = 0;
@@ -2471,8 +2475,9 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    // The five rows, and the medals this clear won (round ten).
-    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
+    // The four rows (round sixteen: no BOSS TIME), and the medals this
+    // clear won (round ten).
+    assert_eq!(rows.len(), 4 + game.tally_medals.len(), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
@@ -3784,17 +3789,6 @@ fn a_raging_boss_brings_the_final_step() {
     let boss = game.field.boss.as_mut().unwrap();
     boss.hp = boss.max_hp / 3 - 1;
     assert!(boss.raging());
-    assert_eq!(game.music().tempo, TEMPO_FINAL);
-}
-
-#[test]
-fn an_overloaded_final_brings_the_final_step() {
-    let mut game = in_boss_fight(1, RUN_STAGES);
-    assert!(game.field.is_final());
-    game.field.boss.as_mut().unwrap().sway = skyfire_core::FINAL_OVERLOAD - 1;
-    assert_eq!(game.music().tempo, TEMPO_BOSS);
-    game.step(NOTHING);
-    assert!(game.field.overloaded());
     assert_eq!(game.music().tempo, TEMPO_FINAL);
 }
 
