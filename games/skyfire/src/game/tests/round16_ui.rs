@@ -2577,3 +2577,516 @@ fn round16_p4_screenshots() {
         shot(&cadet, "hangar-resume-cadet");
     }
 }
+
+// Phase 5: named synergies on the pod, the card, the banner, the HUD and
+// the pause list (2.7); pop-ups kept off the callout; the crown's tint.
+
+use crate::game::banners::{Expiry as BannerExpiry, Live, Message, Rank as BannerRank};
+use crate::game::draw::synergy::{
+    self as syn, CARD_H, POD_SIGIL_ABOVE, STRIP_SYNERGIES, SYNERGY_MARK,
+};
+use crate::game::draw::{POP_GAP, Size, clear_of};
+use skyfire_core::items::PEDESTAL_Y;
+use skyfire_core::synergy::Half;
+use skyfire_core::{POP_STEPS, Pedestal, Pop, Synergy};
+
+/// Stand in for the core's synergy rules on this test's thread
+/// (`draw::synergy::STAND_IN`) until track A forms them.
+fn standing_in() {
+    syn::STAND_IN.with(|on| on.set(true));
+}
+
+/// The gun, the items held and the item offered that form `synergy`.
+fn halves(synergy: Synergy) -> (Family, Vec<Item>, Item) {
+    let (a, b) = synergy.pair();
+    let Half::Item(offered) = b else {
+        panic!("{synergy:?}: the second half is an item");
+    };
+    match a {
+        Half::Gun(family) => (family, Vec::new(), offered),
+        Half::Item(item) => (Family::Fan, vec![item], offered),
+    }
+}
+
+/// A salvage in zone 5 with `offers` resting at `PEDESTAL_Y` 50 px
+/// apart, the gun `gun` and `held` items, the ship low.
+fn salvage(gun: Family, held: &[Item], offers: &[Item]) -> Game {
+    standing_in();
+    let mut game = deep(5, 2);
+    game.banners.live = None;
+    game.field.leg = Leg::Salvage;
+    game.field.enemies.clear();
+    game.field.bullets.clear();
+    game.field.ship.family = gun;
+    game.field.items = held.to_vec();
+    game.field.ship.x = 120.0;
+    game.field.ship.y = 280.0;
+    let start = 120.0 - 25.0 * (offers.len() as f32 - 1.0);
+    game.field.pedestals = offers
+        .iter()
+        .enumerate()
+        .map(|(i, &item)| Pedestal::new(item, start + 50.0 * i as f32, PEDESTAL_Y, 7))
+        .collect();
+    // On the blinking hint's lit beat.
+    game.steps = 1_020;
+    game
+}
+
+/// The salvage offering the item that forms `synergy` between two that
+/// form none.
+fn offering(synergy: Synergy) -> Game {
+    let (gun, held, offered) = halves(synergy);
+    salvage(gun, &held, &[Item::Afterburner, offered, Item::MicroHull])
+}
+
+fn css_px(layout: &Layout, rect: Rect) -> (f32, f32) {
+    (rect.w as f32 * css(layout), rect.h as f32 * css(layout))
+}
+
+#[test]
+fn every_pair_forms_its_synergy_through_the_pod() {
+    for synergy in Synergy::ALL {
+        let game = offering(synergy);
+        let (_, _, offered) = halves(synergy);
+        assert_eq!(game.pod_synergy(offered), Some(synergy));
+        assert_eq!(game.pod_synergy(Item::Afterburner), None);
+        assert!(game.held_synergies().is_empty(), "{synergy:?}");
+    }
+}
+
+#[test]
+fn a_pod_that_forms_a_synergy_wears_its_sigil_and_the_card_names_it() {
+    for layout in [portrait(), landscape()] {
+        let game = offering(Synergy::Skewer);
+        let area = layout.field_rect();
+        let log = drawn(&game, &layout);
+        let pod = game.field.pedestals[1];
+        let (x, y) = layout.to_canvas((pod.x, pod.y));
+        // The pod itself says it first: its sigil just over it, and no
+        // other pod wears one.
+        let over: Vec<_> = log
+            .synergies
+            .iter()
+            .filter(|(_, r)| r.y + r.h <= y - 8)
+            .collect();
+        assert_eq!(over.len(), 1, "{over:?}");
+        let (s, sigil) = *over[0];
+        assert_eq!(s, Synergy::Skewer);
+        assert_eq!(sigil.x + sigil.w / 2, x);
+        assert_eq!(sigil.y, y - POD_SIGIL_ABOVE);
+        assert!(within(area, sigil));
+        // The card under the pods: SYNERGY on its edge, the sigil and
+        // the name in gold, what it does in white, all at scale 2.
+        let card = Game::card_rect(area);
+        assert!(log.boxes.contains(&card));
+        assert!(within(area, card));
+        assert!(sandbox_ui::pixel::text::drawable(syn::SYNERGY_WORD));
+        for (text, color) in [("SKEWER", GOLD), (Synergy::Skewer.about(), WHITE)] {
+            let line = said(&log, text).expect(text);
+            assert_eq!(line.size, Size::Scale(2), "{text}");
+            assert_eq!(line.color, color, "{text}");
+            assert!(within(card, line.rect), "{text}");
+        }
+        let in_card = log
+            .synergies
+            .iter()
+            .filter(|(_, r)| within(card, *r))
+            .count();
+        assert_eq!(in_card, 1);
+        // Clear of the pods and the hint above it.
+        let hint = said(&log, "TAKE ONE").expect("the hint");
+        assert!(!overlap(card, hint.rect));
+        for pod in &game.field.pedestals {
+            let (px, py) = layout.to_canvas((pod.x, pod.y));
+            assert!(!overlap(card, Rect::new(px - 8, py - 8, 16, 20)));
+        }
+        // No synergy, no card and no sigil.
+        let plain = salvage(Family::Fan, &[], &[Item::Afterburner, Item::NeedleRounds]);
+        let log = drawn(&plain, &layout);
+        assert!(log.synergies.is_empty());
+        assert!(!carded(&log, &layout));
+    }
+}
+
+#[test]
+fn every_synergy_card_reads_whole_at_scale_2_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let card = Game::card_rect(area);
+        assert_eq!(card.h, CARD_H);
+        for synergy in Synergy::ALL {
+            let game = offering(synergy);
+            let log = drawn(&game, &layout);
+            for text in [synergy.name(), synergy.about()] {
+                let line = said(&log, text).unwrap_or_else(|| panic!("{text}"));
+                assert_eq!(line.size, Size::Scale(2), "{text}");
+                // Inside the frame's two lines on each side.
+                let inner = Rect::new(card.x + 3, card.y + 3, card.w - 6, card.h - 6);
+                assert!(within(inner, line.rect), "{text}: {:?}", line.rect);
+                // 7 px capitals at scale 2: 10 CSS px or more on a phone.
+                assert!(css_px(&layout, line.rect).1 >= 10.0, "{text}");
+            }
+        }
+        // The card is information, not a target: it never covers a
+        // button, and every button stays thumb sized (48 CSS px).
+        for button in &layout.buttons {
+            assert!(!overlap(card, button.rect), "{}", button.action);
+            let (w, h) = css_px(&layout, button.rect);
+            assert!(w.min(h) >= 48.0, "{}: {w} x {h}", button.action);
+        }
+    }
+}
+
+#[test]
+fn several_pods_with_synergies_card_the_one_nearest_the_ship() {
+    // Arc emitter forms WILDFIRE with thermite held; needle rounds form
+    // SKEWER on a RAY.
+    let mut game = salvage(
+        Family::Ray,
+        &[Item::ThermiteTips],
+        &[Item::NeedleRounds, Item::ArcEmitter],
+    );
+    let both = game.field.pedestals.clone();
+    for (pod, want) in both.iter().zip([Synergy::Skewer, Synergy::Wildfire]) {
+        game.field.ship.x = pod.x;
+        assert_eq!(game.card_pod().map(|(_, s)| s), Some(want));
+        let log = drawn(&game, &portrait());
+        assert!(says(&log, want.name()));
+        // Both pods keep their own sigils.
+        let sigils: Vec<Synergy> = log.synergies.iter().map(|&(s, _)| s).collect();
+        assert!(sigils.contains(&Synergy::Skewer) && sigils.contains(&Synergy::Wildfire));
+    }
+}
+
+#[test]
+fn a_pod_in_a_fight_wears_only_its_sigil_and_a_falling_one_no_card() {
+    for layout in [portrait(), landscape()] {
+        let mut fight = offering(Synergy::Halo);
+        fight.field.leg = Leg::Waves;
+        let log = drawn(&fight, &layout);
+        assert!(!carded(&log, &layout), "no card in a fight");
+        assert!(log.synergies.iter().any(|&(s, _)| s == Synergy::Halo));
+        let mut falling = offering(Synergy::Halo);
+        falling.field.pedestals[0].y = PEDESTAL_Y - 40.0;
+        assert!(falling.card_pod().is_none());
+        assert!(!carded(&drawn(&falling, &layout), &layout));
+    }
+}
+
+/// `game` with the synergy banner for `synergy` up `age` steps.
+fn synergy_banner(game: &mut Game, synergy: Synergy, age: u64) {
+    let message = Message::new(
+        syn::banner_key(synergy),
+        BannerRank::News,
+        BannerExpiry::Never,
+        game.steps - age,
+    )
+    .two_lines();
+    game.banners.live = Some(Live {
+        message,
+        shown: game.steps - age,
+        held: 0,
+        more: None,
+    });
+}
+
+#[test]
+fn a_synergy_banner_names_it_between_two_sigils_and_says_what_it_does() {
+    let key = syn::banner_key(Synergy::ForkStorm);
+    assert_eq!(syn::from_banner(&key), Some(Synergy::ForkStorm));
+    assert_eq!(syn::from_banner("SKEWER"), None);
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        for synergy in Synergy::ALL {
+            let (gun, mut held, offered) = halves(synergy);
+            held.push(offered);
+            let mut game = salvage(gun, &held, &[]);
+            synergy_banner(&mut game, synergy, 40);
+            let log = drawn(&game, &layout);
+            let band = *log.bands.first().expect("a band");
+            let name = said(&log, synergy.name()).expect("the name");
+            assert_eq!((name.size, name.color), (Size::Scale(2), GOLD));
+            let about = said(&log, synergy.about()).expect("what it does");
+            assert_eq!(about.size, Size::Scale(2));
+            assert!(within(band, name.rect) && within(band, about.rect));
+            // Never the key: the plate does not say `SYNERGY: `.
+            assert!(!log.said.iter().any(|l| l.text.starts_with(syn::BANNER_KEY)));
+            let sigils: Vec<Rect> = log
+                .synergies
+                .iter()
+                .filter(|&&(s, r)| s == synergy && within(band, r))
+                .map(|&(_, r)| r)
+                .collect();
+            assert_eq!(sigils.len(), 2, "{synergy:?}");
+            assert!(sigils[0].x + sigils[0].w < name.rect.x);
+            assert!(sigils[1].x > name.rect.x + name.rect.w);
+            for sigil in sigils {
+                assert!(within(area, sigil) && !overlap(sigil, about.rect));
+            }
+        }
+    }
+}
+
+#[test]
+fn held_synergies_show_on_the_hud_in_both_layouts() {
+    let held = [
+        Item::NeedleRounds,
+        Item::ThermiteTips,
+        Item::ArcEmitter,
+        Item::FusionCell,
+    ];
+    let mut game = salvage(Family::Ray, &held, &[]);
+    assert_eq!(game.held_synergies(), [Synergy::Skewer, Synergy::Wildfire]);
+    game.field.leg = Leg::Waves;
+    // Sideways: in the CARGO box, on the row after the items.
+    let layout = landscape();
+    let cargo = layout.cargo.unwrap();
+    let log = drawn(&game, &layout);
+    let marks: Vec<Rect> = log
+        .synergies
+        .iter()
+        .filter(|(_, r)| within(cargo, *r))
+        .map(|&(_, r)| r)
+        .collect();
+    assert_eq!(marks.len(), 2);
+    for mark in &marks {
+        assert_eq!((mark.w, mark.h), (SYNERGY_MARK, SYNERGY_MARK));
+        assert!(mark.y >= cargo.y + 12 + 16, "under the items' row");
+    }
+    // Upright: leading the foot's item row, which keeps its slots.
+    let layout = portrait();
+    let area = layout.field_rect();
+    let strip = crate::game::draw::item_strip_y(area);
+    let log = drawn(&game, &layout);
+    let foot: Vec<Rect> = log
+        .synergies
+        .iter()
+        .filter(|(_, r)| r.y == strip)
+        .map(|&(_, r)| r)
+        .collect();
+    assert_eq!(foot.len(), 2);
+    assert!(foot.iter().all(|r| within(area, *r)));
+    assert!(!overlap(foot[0], foot[1]));
+    let notes: Vec<Rect> = log
+        .said
+        .iter()
+        .filter(|l| l.rect.y >= area.y + area.h - 14)
+        .map(|l| l.rect)
+        .collect();
+    for r in &foot {
+        assert!(notes.iter().all(|n| !overlap(*r, *n)), "{r:?} {notes:?}");
+    }
+    // Many held: the row gives them at most its first slots.
+    game.field.items = Item::ALL.to_vec();
+    game.field.ship.family = Family::Fan;
+    let log = drawn(&game, &layout);
+    let on_foot = log.synergies.iter().filter(|(_, r)| r.y == strip).count();
+    assert!((1..=STRIP_SYNERGIES).contains(&on_foot), "{on_foot}");
+}
+
+#[test]
+fn the_pause_list_names_held_synergies_first_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        let held = [Item::FusionCell, Item::NeedleRounds, Item::Afterburner];
+        let mut game = salvage(Family::Ray, &held, &[]);
+        key(&mut game, Key::Pause);
+        assert_eq!(game.phase, Phase::Paused);
+        let area = layout.field_rect();
+        let rows = draw::build_rows(&layout);
+        let list = Game::build_rect(area, rows);
+        let log = drawn(&game, &layout);
+        let name = said(&log, "SKEWER").expect("the synergy's row");
+        assert_eq!(name.color, GOLD);
+        assert_eq!(name.size.scale(), 2);
+        assert!(within(list, name.rect));
+        let about = said(&log, Synergy::Skewer.about()).expect("what it does");
+        assert!(within(list, about.rect));
+        // The newest item still has its row, under it.
+        let item = said(&log, Item::Afterburner.info().name).expect("the newest item");
+        assert!(item.rect.y > about.rect.y);
+        assert!(within(area, list));
+    }
+}
+
+// The callout over the ship and the pop-ups (round sixteen phase 4's
+// shots had `FULL +200` and a kill's points over a red `X1`).
+
+/// Every outlined pop-up and callout said on the field, with its rect.
+fn pops_said(log: &draw::log::Log) -> Vec<(String, Rect)> {
+    log.said
+        .iter()
+        .filter(|l| l.outlined)
+        .map(|l| (l.text.clone(), l.rect))
+        .collect()
+}
+
+fn apart(a: Rect, b: Rect) -> bool {
+    a.x >= b.x + b.w + POP_GAP
+        || b.x >= a.x + a.w + POP_GAP
+        || a.y >= b.y + b.h + POP_GAP
+        || b.y >= a.y + a.h + POP_GAP
+}
+
+#[test]
+fn a_pop_up_moves_clear_of_what_is_placed_up_first_then_down() {
+    let area = Rect::new(0, 0, 240, 320);
+    let word = Rect::new(100, 100, 30, 7);
+    assert_eq!(clear_of(word, &[], area), 0);
+    let callout = Rect::new(95, 98, 20, 21);
+    let dy = clear_of(word, &[callout], area);
+    assert_eq!(word.y + dy + word.h + POP_GAP, callout.y);
+    // A stack: past each in turn.
+    let above = Rect::new(90, 80, 40, 10);
+    let dy = clear_of(word, &[callout, above], area);
+    let placed = Rect::new(word.x, word.y + dy, word.w, word.h);
+    assert!(apart(placed, callout) && apart(placed, above));
+    // At the field's top: down instead.
+    let top = Rect::new(100, 2, 30, 7);
+    let block = Rect::new(95, 0, 40, 12);
+    let dy = clear_of(top, &[block], area);
+    assert!(dy > 0 && apart(Rect::new(top.x, top.y + dy, top.w, top.h), block));
+}
+
+#[test]
+fn full_and_kill_points_never_overlap_the_chain_callout_in_both_layouts() {
+    for layout in [portrait(), landscape()] {
+        for (mul, up) in [(1, false), (3, true)] {
+            for age in [0, 6, 12, 20, 30] {
+                let mut game = deep(5, 2);
+                game.banners.live = None;
+                game.steps = 1_000;
+                let (x, y) = (120.0, 260.0);
+                game.field.ship.x = x;
+                game.field.ship.y = y;
+                game.callout = Some(Callout {
+                    mul,
+                    up,
+                    step: game.steps - age,
+                });
+                let pop = |points, full, quick| Pop {
+                    x,
+                    y,
+                    steps: POP_STEPS - age as u32 % POP_STEPS,
+                    big: false,
+                    points,
+                    mul: 2,
+                    quick,
+                    full,
+                };
+                game.field.pops = vec![
+                    pop(0, true, false),
+                    pop(200, false, false),
+                    pop(450, false, true),
+                ];
+                let log = drawn(&game, &layout);
+                let words = pops_said(&log);
+                let callout = format!("X{mul}");
+                assert!(words.iter().any(|(t, _)| *t == callout), "{words:?}");
+                for want in ["FULL", "200", "450", "QUICK"] {
+                    assert!(words.iter().any(|(t, _)| t == want), "{want}: {words:?}");
+                }
+                for (i, (a, ra)) in words.iter().enumerate() {
+                    assert!(within(layout.field_rect(), *ra), "{a} {ra:?}");
+                    for (b, rb) in &words[i + 1..] {
+                        assert!(apart(*ra, *rb), "{a} {ra:?} on {b} {rb:?} ({mul} {age})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_crown_wears_its_tint_not_white() {
+    let points: Vec<Rgb> = TINTS.iter().map(|&t| plate::mark_inks(Some(t)).1).collect();
+    for (tint, &(r, g, b)) in TINTS.iter().zip(&points) {
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        assert!(lo <= 200, "{tint:?}: nearly white {r} {g} {b}");
+        assert!(hi - lo >= 48, "{tint:?}: grey {r} {g} {b}");
+        let (band, _) = plate::mark_inks(Some(*tint));
+        assert_ne!(band, (r, g, b));
+    }
+    for (i, a) in points.iter().enumerate() {
+        for b in &points[i + 1..] {
+            let d = |x: u8, y: u8| (x as i32 - y as i32).abs();
+            assert!(d(a.0, b.0) + d(a.1, b.1) + d(a.2, b.2) >= 96, "{a:?} {b:?}");
+        }
+    }
+}
+
+/// The synergy screens, the callouts kept apart and the crowns, in both
+/// layouts.
+#[test]
+fn round16_p5_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r16p5") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        shot(&offering(Synergy::Skewer), "pod-card-skewer");
+        shot(&offering(Synergy::ForkStorm), "pod-card-fork-storm");
+        let mut two = salvage(
+            Family::Ray,
+            &[Item::ThermiteTips],
+            &[Item::NeedleRounds, Item::ArcEmitter, Item::FusionCell],
+        );
+        two.field.ship.x = 150.0;
+        shot(&two, "pod-card-two");
+        let mut fight = offering(Synergy::Halo);
+        fight.field.leg = Leg::Waves;
+        shot(&fight, "pod-sigil-fight");
+        let held = [
+            Item::NeedleRounds,
+            Item::ThermiteTips,
+            Item::ArcEmitter,
+            Item::FusionCell,
+        ];
+        let mut banner = salvage(Family::Ray, &held, &[]);
+        synergy_banner(&mut banner, Synergy::Wildfire, 40);
+        shot(&banner, "banner-wildfire");
+        let mut long = salvage(Family::Fan, &[Item::ShatterShells, Item::ArcEmitter], &[]);
+        synergy_banner(&mut long, Synergy::ForkStorm, 40);
+        shot(&long, "banner-fork-storm");
+        let mut hud = salvage(Family::Ray, &held, &[]);
+        hud.field.leg = Leg::Waves;
+        shot(&hud, "hud-synergies");
+        key(&mut hud, Key::Pause);
+        shot(&hud, "paused-synergies");
+        // The overlap of phase 4: FULL +200 and a kill's points on X1.
+        let mut crowded = deep(5, 2);
+        crowded.banners.live = None;
+        crowded.steps = 1_000;
+        (crowded.field.ship.x, crowded.field.ship.y) = (150.0, 250.0);
+        crowded.callout = Some(Callout {
+            mul: 1,
+            up: false,
+            step: 994,
+        });
+        let pop = |points, full| Pop {
+            x: 150.0,
+            y: 250.0,
+            steps: 12,
+            points,
+            mul: 1,
+            full,
+            ..Pop::default()
+        };
+        crowded.field.pops = vec![pop(0, true), pop(200, false)];
+        shot(&crowded, "callouts-apart");
+        for tint in TINTS {
+            let mut fight = lit(boss_fight(5, 4));
+            fight.field.boss.as_mut().unwrap().crown(tint);
+            fight.field.bullets.clear();
+            shot(&fight, &format!("crown-{}", tint.name().to_lowercase()));
+        }
+    }
+}
+
+/// Whether the pod card's box is drawn on `layout`.
+fn carded(log: &draw::log::Log, layout: &Layout) -> bool {
+    log.boxes.contains(&Game::card_rect(layout.field_rect()))
+}
