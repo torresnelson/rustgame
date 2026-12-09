@@ -288,7 +288,7 @@ pub const DANGER_WHITE: u32 = 4;
 pub const DANGER_FLASH: u32 = 30;
 /// A broken shield's ring shatters: `SHATTER_SHARDS` shards of 2 x 2 px
 /// in the shield's colours fly `SHATTER_REACH` px out from it (clear of
-/// the blinking ship's 16 px sprite) over `SHATTER_STEPS` (0.3 s; drawn
+/// the guarded ship's 16 px sprite) over `SHATTER_STEPS` (0.3 s; drawn
 /// only), with `HITSTOP_SHIELD` and `SHAKE_SHIELD`.
 pub const SHATTER_SHARDS: usize = 12;
 pub const SHATTER_REACH: i32 = 20;

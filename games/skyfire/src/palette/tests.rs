@@ -48,24 +48,25 @@ fn threats_stand_out_on_every_hull() {
 #[test]
 fn pellet_cores_read_on_every_plate() {
     for theme in THEMES {
-        let plate = tiles(theme).hull[1];
-        let core = contrast(PELLET[2], plate);
-        assert!(core >= 4.5, "{theme:?}: {core:.2}");
+        for plate in tiles(theme).hull {
+            let core = contrast(PELLET[2], plate);
+            assert!(core >= 4.5, "{theme:?} {plate:?}: {core:.2}");
+        }
     }
 }
 
 #[test]
 fn stations_still_read_on_the_sky() {
+    // A deck is dark by design (its plates sit in the band where the
+    // cast's bodies stand out): its lit lips carry its outline against
+    // every line colour of every sky mood.
     for theme in THEMES {
-        // The fortress is the dark station by design: its lavender rims
-        // carry it (its lights are square points now, rule B7).
-        let tone = match theme {
-            Theme::Fortress => tiles(theme).hull[2],
-            _ => tiles(theme).hull[1],
-        };
-        for sky in [SPACE].into_iter().chain(SKIES.map(|s| s.core)) {
-            let read = contrast(tone, sky);
-            assert!(read >= 2.5, "{theme:?} {tone:?} on {sky:?}: {read:.2}");
+        let lip = tiles(theme).hull[4];
+        for sky in SKIES {
+            for tone in sky.rows {
+                let read = contrast(lip, tone);
+                assert!(read >= 2.5, "{theme:?} {lip:?} on {tone:?}: {read:.2}");
+            }
         }
     }
 }

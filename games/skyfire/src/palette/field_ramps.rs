@@ -7,7 +7,7 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
 use sandbox_ui::pixel::ramp::{
-    COPPER, FIRE as FIRE_RAMP, GLASS, GOLD, ROSE, Ramp, SKY, SMOKE, STEEL, VIOLET,
+    COPPER, FIRE as FIRE_RAMP, GLASS, GOLD, ROSE, Ramp, SMOKE, STEEL, VIOLET,
 };
 
 /// The fighter: a STEEL hull, a GLASS canopy, white glints.
@@ -41,10 +41,6 @@ pub const RAY_RAMP: Ramp = GLASS;
 pub fn bullet_only(color: Rgb) -> bool {
     ROSE[4..].contains(&color) || VIOLET[4..].contains(&color)
 }
-
-/// The sky's row gradient, top to bottom: SKY steps 3 to 0, the
-/// backdrop's ceiling for the sky (rule 3.5).
-pub const SKY_ROWS: [Rgb; 4] = [SKY[3], SKY[2], SKY[1], SKY[0]];
 
 /// The brightest a backdrop pixel may be, lights apart: DECK step 4.
 #[cfg(test)]

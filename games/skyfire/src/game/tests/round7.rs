@@ -387,11 +387,8 @@ pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
     }
     for (cadet, screen) in [(true, "cadet-shield-gone"), (false, "normal-shield-gone")] {
         let mut game = broken_at(cadet, 160.0);
-        // On a frame the ship shows (it blinks 4 steps on, 4 off).
+        // The ship always shows, its guard rim pulsing.
         game.step(NOTHING);
-        while (game.steps / 4).is_multiple_of(2) {
-            game.step(NOTHING);
-        }
         shot(&game, screen);
     }
 }

@@ -11,25 +11,27 @@ use crate::game::hangar::{self as rules, Light, Mode, Part, Station};
 use crate::game::hub::{
     Control, Focus, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open, RATTLE_STEPS, Target,
 };
-use crate::sprites::{
+use crate::palette::scene_ramps;
+use crate::sprites::hibit_scene::{
     CHART_ICON, DAILY_ICON, GOAL_FLAG, LOG_ICON, MEDAL_DISC, MEDAL_ICON, SETUP_ICON, WIN_MARK,
 };
-use sandbox_ui::pixel::banner::{hazard, plate};
+use sandbox_ui::pixel::banner::hazard;
 use sandbox_ui::pixel::{Drift, Layer, Starfield};
 use skyfire_core::SeedCode;
 use touch::Button;
 
-/// The hangar's own art, for the sprite checks.
+/// The hangar's own art, for the sprite checks: name, frames, inks.
 #[cfg(test)]
-pub const ART: [(&str, &[&str]); 8] = [
-    ("MEDAL_ICON", &MEDAL_ICON),
-    ("LOG_ICON", &LOG_ICON),
-    ("CHART_ICON", &CHART_ICON),
-    ("DAILY_ICON", &DAILY_ICON),
-    ("SETUP_ICON", &SETUP_ICON),
-    ("WIN_MARK", &WIN_MARK),
-    ("GOAL_FLAG", &GOAL_FLAG),
-    ("MEDAL_DISC", &MEDAL_DISC),
+pub const ART: [(&str, &[&str], Inks); 9] = [
+    ("MEDAL_ICON", &MEDAL_ICON, scene_ramps::MEDAL_METAL),
+    ("MEDAL_ICON gold", &MEDAL_ICON, scene_ramps::MEDAL_GOLD),
+    ("LOG_ICON", &LOG_ICON, scene_ramps::LOG_BARS),
+    ("CHART_ICON", &CHART_ICON, scene_ramps::CHART_ROUTE),
+    ("DAILY_ICON", &DAILY_ICON, scene_ramps::DAILY_PAGE),
+    ("SETUP_ICON", &SETUP_ICON, scene_ramps::SETUP_SPEAKER),
+    ("WIN_MARK", &WIN_MARK, scene_ramps::WIN_MARK),
+    ("GOAL_FLAG", &GOAL_FLAG, scene_ramps::GOAL_FLAG),
+    ("MEDAL_DISC", &MEDAL_DISC, scene_ramps::DISC_GOLD),
 ];
 
 /// A bay's sign plate is this tall.
@@ -161,12 +163,16 @@ fn pod_shadow(canvas: &mut Canvas, (cx, cy): (i32, i32), scale: i32, area: Rect)
 
 /// A route node's icon at `at`, lit or a silhouette.
 fn node_at(canvas: &mut Canvas, node: Node, at: (i32, i32), lit: bool, area: Rect) {
-    let icon = Sprite::new(node_icon(node));
     if lit {
-        icon.draw_keyed(canvas, at, &palette::node(node), master::BLACK, area);
+        scene::art_at(
+            canvas,
+            node_icon(node),
+            at,
+            (&palette::node(node), 1, true),
+            area,
+        );
     } else {
-        icon.outline(canvas, at, DIM, Look::PLAIN, 1, area);
-        icon.draw(canvas, at, &master::solid(master::BLACK), area);
+        scene::silhouette(canvas, node_icon(node), at, (DIM, 1), area);
     }
 }
 
@@ -353,10 +359,12 @@ impl Game {
         }
         let Some([first, second]) = goal else { return };
         let width = pixelfont::text_size(&first, 2).0;
-        Sprite::new(&GOAL_FLAG).draw(
+        let flag = (&scene_ramps::GOAL_FLAG, 1, false);
+        scene::art_at(
             canvas,
+            &GOAL_FLAG,
             (cx - width / 2 - 13, wall.goal_y),
-            &palette::MEDAL_GOLD,
+            flag,
             area,
         );
         line(canvas, &first, wall.goal_y, GOLD);
@@ -456,11 +464,11 @@ impl Game {
         }
         let focused = self.hub.focus == Focus::Bay(i);
         let colours = match (sign_lit, focused) {
-            (true, true) => palette::SIGN_FOCUS,
-            (true, false) => palette::SIGN_LIT,
-            (false, _) => palette::SIGN_SHUT,
+            (true, true) => scene_ramps::SIGN_FOCUS,
+            (true, false) => scene_ramps::SIGN_LIT,
+            (false, _) => scene_ramps::SIGN_SHUT,
         };
-        plate(canvas, sign, colours, None, area);
+        scene::sign_plate(canvas, sign, &colours, area);
         note_box(sign);
         let ink = if sign_lit { WHITE } else { DIM };
         centered(
@@ -581,18 +589,17 @@ impl Game {
             _ => None,
         };
         let s = if wall.portrait { 1 } else { 2 };
-        let look = Look::scaled(s);
         let icon = |canvas: &mut Canvas, at: (i32, i32)| {
-            let (rows, colours): (&[&str], Palette) = match station {
-                Station::Medals if rack_full => (&MEDAL_ICON, palette::MEDAL_GOLD),
-                Station::Medals => (&MEDAL_ICON, palette::ICON_METAL),
-                Station::Log => (&LOG_ICON, palette::ICON_BARS),
-                Station::Chart => (&CHART_ICON, palette::ICON_COOL),
-                Station::Daily => (&DAILY_ICON, palette::ICON_COOL),
-                Station::Setup => (&SETUP_ICON, palette::ICON_METAL),
+            let (rows, inks): (&[&str], Inks) = match station {
+                Station::Medals if rack_full => (&MEDAL_ICON, scene_ramps::MEDAL_GOLD),
+                Station::Medals => (&MEDAL_ICON, scene_ramps::MEDAL_METAL),
+                Station::Log => (&LOG_ICON, scene_ramps::LOG_BARS),
+                Station::Chart => (&CHART_ICON, scene_ramps::CHART_ROUTE),
+                Station::Daily => (&DAILY_ICON, scene_ramps::DAILY_PAGE),
+                Station::Setup => (&SETUP_ICON, scene_ramps::SETUP_SPEAKER),
                 Station::Armory => return,
             };
-            Sprite::new(rows).draw_centered(canvas, at, &colours, look, inside);
+            scene::art_centred(canvas, rows, at, &inks, s, inside);
         };
         if station == Station::Armory {
             // The three families' pods; one not open yet a silhouette.
@@ -728,7 +735,8 @@ impl Game {
         };
         let mut x = deck.x + deck.w / 2 - (marks * 8 + count_w) / 2;
         for _ in 0..marks {
-            Sprite::new(&WIN_MARK).draw(canvas, (x, deck.y + 2), &palette::WIN_MARK, area);
+            let mark = (&scene_ramps::WIN_MARK, 1, false);
+            scene::art_at(canvas, &WIN_MARK, (x, deck.y + 2), mark, area);
             x += 8;
         }
         if wins > 9 {
@@ -739,28 +747,10 @@ impl Game {
         }
         // The fighter, nose up, its flame idling, its shadow on the deck.
         let (fx, fy) = wall.fighter;
-        let ship = Sprite::new(&SHIP);
-        let look = Look::scaled(2);
-        let at = (fx - 16, fy - 16);
-        ship.draw_as(
-            canvas,
-            (at.0 + 4, at.1 + 6),
-            &master::solid(master::BLACK),
-            look,
-            area,
-        );
-        ship.draw_keyed_as(canvas, at, &palette::SHIP, look, master::BLACK, area);
-        // On a heat not yet open the fighter is cold: no flame.
-        if !self.hub.locked {
-            let flame = ((self.steps / 8) % 2) as usize;
-            Sprite::new(&FLAME[flame]).draw_as(
-                canvas,
-                (at.0, at.1 + 32),
-                &palette::FLAME,
-                look,
-                area,
-            );
-        }
+        // The hi-bit fighter shown big (two fine px a symbol); on a heat
+        // not yet open it is cold: no flame.
+        let flame = (!self.hub.locked).then_some(((self.steps / 8) % 2) as usize);
+        scene::fighter(canvas, (fx - 16, fy - 16), (2, Some((4, 6)), flame), area);
         // LAUNCH, gold after a stray tap; shut (a grey edge, a dim
         // word) on a heat not yet open.
         let plate_rect = wall.launch;
@@ -802,7 +792,7 @@ impl Game {
         let panel = &layout.hangar.panel;
         fill(canvas, area, area, master::BLACK);
         draw_box(canvas, Rect::new(2, 2, area.w - 4, area.h - 4), None);
-        plate(canvas, panel.head, palette::SIGN_LIT, None, area);
+        scene::sign_plate(canvas, panel.head, &scene_ramps::SIGN_LIT, area);
         note_box(panel.head);
         let head = panel.head;
         label(
@@ -915,13 +905,12 @@ impl Game {
                 row_h - 4,
             );
             let earned = self.progress.medals & (1 << i) != 0;
-            let disc = Sprite::new(&MEDAL_DISC);
             let at = (cell.x + 4, cell.y + 3);
             if earned {
-                disc.draw_keyed(canvas, at, &palette::MEDAL_GOLD, master::BLACK, area);
+                let gold = (&scene_ramps::DISC_GOLD, 1, true);
+                scene::art_at(canvas, &MEDAL_DISC, at, gold, area);
             } else {
-                disc.outline(canvas, at, DIM, Look::PLAIN, 1, area);
-                disc.draw(canvas, at, &master::solid(master::BLACK), area);
+                scene::silhouette(canvas, &MEDAL_DISC, at, (DIM, 1), area);
             }
             let ink = if earned { WHITE } else { master::SILVER };
             label(canvas, medal.name, (cell.x + 22, cell.y + 2), ink, 2);
@@ -934,10 +923,12 @@ impl Game {
             label(canvas, &line, (cell.x + 22, cell.y + 18), colour, second);
             if pinned {
                 canvas.outline(cell, GOLD, 1);
-                Sprite::new(&GOAL_FLAG).draw(
+                let flag = (&scene_ramps::GOAL_FLAG, 1, false);
+                scene::art_at(
                     canvas,
+                    &GOAL_FLAG,
                     (cell.x + cell.w - 14, cell.y + 3),
-                    &palette::MEDAL_GOLD,
+                    flag,
                     area,
                 );
             }

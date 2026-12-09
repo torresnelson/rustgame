@@ -414,3 +414,25 @@ game stays shippable after every phase.
 3. Scanlines: a setting, off by default.
 4. Authoring: hand-placed ramp digits in `const` grids, as today (default; not asked).
 5. Scope: Skyfire only; the other games stay 8-bit.
+
+## The scene (2026-12-09, after the round 15 critique)
+
+- **Sky.** Line colours by mood (`scene_ramps::SKY_CALM` to
+  `SKY_FURY`), five 15-bit stops each, blue to violet to wine to ember
+  over the whole field, none brighter than SKY step 3.
+  `backdrop::smooth_rows` walks them one 5-bit step of one channel at
+  a time, spaced by colour distance, and joins each step with 9 fine
+  rows of 2 x 2 ordered dither. Panels and banner plates use the same
+  tool.
+- **Decks: two value bands, nothing between.** A deck tone between
+  about 0.03 and 0.10 luminance is a dead band: the black keyline is
+  under 3:1 there, and the dimmest cast bodies (dart, drone) are too.
+  So each deck ramp keeps steps 0 to 3 at or under 0.03 (plates,
+  shade, seams) and step 4 at DECK step 4 (lit lips, where the
+  keyline reads). The decks are dark plates with bright edges.
+- **Lights** are the theme's step 4 (`e`), 2 x 2 field px, steady.
+- **Depth.** A half shadow mixed onto space where the hull meets it
+  (3 px right, 5 px down), and a lower deck under each grate at 0.6 of
+  the floor's speed.
+- **Respawn guard.** No blink: a GLASS rim outside the keyline climbs
+  steps 3 to 7 and back, 1.5 times a second.

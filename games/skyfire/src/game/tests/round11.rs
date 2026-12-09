@@ -94,15 +94,22 @@ fn a_locked_heat_draws_launch_shut() {
                 .filter(|c| colours.contains(c))
                 .count()
         };
+        // The flame is FIRE added as light: warm, bright pixels.
+        let burning = |game: &Game| {
+            pixels(game, &layout, flame)
+                .iter()
+                .filter(|&&(r, _, b)| r >= 160 && i32::from(r) > i32::from(b) + 60)
+                .count()
+        };
         // Open: a white word and a burning flame.
         assert!(lit(&open, inside, &[master::WHITE]) > 50);
-        assert!(lit(&open, flame, &palette::FLAME) > 0);
+        assert!(burning(&open) > 0);
         // Locked: a dim word, a grey edge, the flame out, no call.
         assert_eq!(lit(&shut, inside, &[master::WHITE]), 0, "{:?}", layout.size);
         assert!(lit(&shut, inside, &[master::DIM]) > 50);
         let edge = Rect::new(plate.x, plate.y + plate.h / 2, 1, 1);
         assert_eq!(pixels(&shut, &layout, edge), [master::GREY]);
-        assert_eq!(lit(&shut, flame, &palette::FLAME), 0, "flame out");
+        assert_eq!(burning(&shut), 0, "flame out");
         let log = logged(&shut, &layout);
         assert!(!log.said.iter().any(|s| s.text.starts_with("TAP ")));
         // A launch on it still nudges.

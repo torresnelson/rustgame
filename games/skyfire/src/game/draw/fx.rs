@@ -187,7 +187,33 @@ pub struct ShipLook {
     /// Over the QUICK line: a gold flame.
     pub quick: bool,
     pub shield: bool,
+    /// Invulnerable after a respawn: the guard rim pulses round it.
+    pub guarded: bool,
     pub steps: u64,
+}
+
+/// The guard's pulse after a respawn: a GLASS rim outside the ship's
+/// keyline climbs and falls through these steps, each held
+/// `GUARD_HOLD` steps (40 steps a cycle: 1.5 a second, under the 3 a
+/// second flash limit). The ship itself always shows.
+pub const GUARD_STEPS: [Rgb; 8] = [
+    ramp::GLASS[3],
+    ramp::GLASS[4],
+    ramp::GLASS[5],
+    ramp::GLASS[6],
+    ramp::GLASS[7],
+    ramp::GLASS[6],
+    ramp::GLASS[5],
+    ramp::GLASS[4],
+];
+pub const GUARD_HOLD: u64 = 5;
+/// The guard rim's reach past the art, fine px (the keyline takes the
+/// first, so 2 fine px, one field px, show).
+pub const GUARD_REACH: i32 = 3;
+
+/// The guard rim's colour at `steps`.
+pub fn guard_color(steps: u64) -> Rgb {
+    GUARD_STEPS[(steps / GUARD_HOLD % GUARD_STEPS.len() as u64) as usize]
 }
 
 /// The fighter centred on `at` (fine): its shadow mixed onto what is
@@ -201,6 +227,16 @@ pub fn draw_ship(canvas: &mut Canvas, (x, y): (i32, i32), look: ShipLook, area: 
     art.runs(shadow, Look::PLAIN, clip_to, |_, rect| {
         mix(canvas, rect, Level::Half, master::BLACK, area);
     });
+    if look.guarded {
+        super::grown(
+            canvas,
+            &art,
+            top_left,
+            guard_color(look.steps),
+            GUARD_REACH,
+            area,
+        );
+    }
     art.draw_keyed(canvas, top_left, &inks::SHIP_INKS, Look::PLAIN, KEY, area);
     let flame = RampSprite::new(&FLAME[look.flame % 2]);
     let colors = if look.quick {
