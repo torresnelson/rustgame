@@ -1445,9 +1445,13 @@ impl Game {
             });
             self.sounds.push(WIPE_SOUND);
         }
-        if let Some(end) = self.field.take_phases().pop() {
+        // One drain feeds both: the last end, and the NO-HIT and TIME
+        // UP callouts.
+        let ends = self.field.take_phases();
+        if let Some(&end) = ends.last() {
             self.phase_end = Some((end, self.steps));
         }
+        self.banners.phase_ended(&ends, self.steps);
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
         }

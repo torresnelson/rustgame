@@ -8,6 +8,7 @@
 
 use super::round15_ui::at_gate;
 use super::*;
+use crate::game::draw::boss as boss_art;
 use crate::game::draw::map::{
     BACK_WORDS, DIVE_BOSS, DIVE_FRACTURE, DIVE_WORDS, FRACTURE_CALL, GATE_HELP, legs_line,
     legs_to_rung,
@@ -556,7 +557,8 @@ fn boss_fight(zone: u32, leg: u32) -> Game {
 }
 
 /// A zone boss's plate at phase `phase` of three, `left` steps on its
-/// clock: the phase 0 core has one phase, so the plate is set by hand.
+/// clock, set by hand (to draw any attack and clock; the real core's
+/// fights are [`into_phase`] and [`run_clock`]).
 fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> plate::Plate {
     plate::Plate {
         name: "ZONE BOSS",
@@ -569,6 +571,51 @@ fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> p
             attack,
             breaking,
         },
+    }
+}
+
+/// Fire held, nothing else.
+const FIRE: Held = Held {
+    fire: true,
+    ..NOTHING
+};
+
+/// Fire at the zone boss of `game` (in play, at its height) with its hit
+/// points just over its line until it crosses into phase `phase`: a
+/// real phase cleared with no hit.
+fn into_phase(game: &mut Game, phase: u8) {
+    for _ in 0..600 {
+        let boss = game.field.boss.as_mut().expect("a boss");
+        if boss.phase >= phase {
+            return;
+        }
+        boss.hp = boss.phase_line() + 1;
+        game.field.ship.x = boss.x;
+        game.step(FIRE);
+    }
+    panic!("no phase {phase}");
+}
+
+/// Step `game` with no input until its boss's phase clock shows `left`.
+fn run_clock(game: &mut Game, left: u32) {
+    for _ in 0..2_000 {
+        if game.field.boss.unwrap().phase_left() == Some(left) {
+            return;
+        }
+        game.step(NOTHING);
+    }
+    panic!("the clock never showed {left}");
+}
+
+/// Hold fire on `game`'s boss for `steps` steps, its hit points kept
+/// mid-phase: a fight with its part flashing.
+fn under_fire(game: &mut Game, steps: u32) {
+    for _ in 0..steps {
+        let boss = game.field.boss.as_mut().expect("a boss");
+        let (high, low) = (boss.max_hp - boss.phase_line(), boss.phase_line());
+        boss.hp = low + high.min(boss.max_hp / 3) / 2;
+        game.field.ship.x = boss.x;
+        game.step(FIRE);
     }
 }
 
@@ -656,19 +703,92 @@ fn the_clock_reads_in_seconds_and_blinks_red_under_five() {
 
 #[test]
 fn a_zone_boss_plate_comes_from_the_boss() {
-    // Leg D: the zone boss. The phase 0 core has one phase and no clock
-    // on it: the plate says ZONE BOSS, with no phase row yet.
-    let game = boss_fight(3, 4);
+    // Leg D: the zone boss, three phases, each with its clock.
+    let mut game = boss_fight(3, 4);
     let plate = game.boss_plate().unwrap();
     assert_eq!(plate.name, "ZONE BOSS");
     assert!(!plate.warden);
     let boss = game.field.boss.unwrap();
     assert_eq!(plate.clock, boss.phase_left());
-    if boss.phases() > 1 {
-        assert!(matches!(plate.row, plate::Row::Phase { .. }));
-    } else {
-        assert_eq!(plate.row, plate::Row::Empty);
+    assert!(plate.clock.is_some());
+    let phase = |breaking| plate::Row::Phase {
+        phase: boss.phase,
+        phases: 3,
+        attack: boss.phase_attack().name(),
+        breaking,
+    };
+    assert_eq!(plate.row, phase(false));
+    // Into phase 2: its break shows the next attack in gold, no clock.
+    into_phase(&mut game, 2);
+    let boss = game.field.boss.unwrap();
+    assert!(boss.breaking > 0);
+    let plate = game.boss_plate().unwrap();
+    assert_eq!(plate.clock, None);
+    assert_eq!(
+        plate.row,
+        plate::Row::Phase {
+            phase: 2,
+            phases: 3,
+            attack: boss.phase_attack().name(),
+            breaking: true,
+        }
+    );
+    // Its clock starts once the break is over.
+    run_clock(&mut game, skyfire_core::PHASE_STEPS);
+    let plate = game.boss_plate().unwrap();
+    assert!(matches!(
+        plate.row,
+        plate::Row::Phase {
+            phase: 2,
+            breaking: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_real_clean_phase_pops_no_hit_through_the_update() {
+    // One drain of `Field::take_phases` feeds the callouts and
+    // `Game::phase_end`.
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(3, 4);
+        into_phase(&mut game, 2);
+        let (end, _) = game.phase_end.expect("the phase end kept");
+        assert!(end.no_hit && end.bonus > 0, "{end:?}");
+        assert_eq!(game.banners.phase_pops.len(), 1);
+        assert_eq!(game.banners.phase_pops[0].end, end);
+        let log = drawn(&game, &layout);
+        let word = said(&log, plate::NO_HIT_WORD).expect("NO-HIT");
+        assert!(within(layout.field_rect(), word.rect));
+        assert!(said(&log, &format!("+{}", end.bonus)).is_some());
     }
+    // A banner up at once (the bonus can bring EXTRA SHIP): the callout
+    // stands under its band, never across it.
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(3, 4);
+        for _ in 0..40 {
+            game.step(NOTHING);
+        }
+        into_phase(&mut game, 2);
+        let bonus = format!("+{}", game.phase_end.unwrap().0.bonus);
+        for text in ["EXTRA SHIP", "ESCAPED"] {
+            put_banner(&mut game, text, 30);
+            let log = drawn(&game, &layout);
+            let band = *log.bands.last().expect("a band");
+            for word in [plate::NO_HIT_WORD, bonus.as_str()] {
+                let word = said(&log, word).expect("the callout").rect;
+                assert!(!overlap(band, word), "{text}: {word:?} {band:?}");
+                assert!(within(layout.field_rect(), word));
+            }
+        }
+    }
+    // A phase whose clock runs out pops TIME UP.
+    let mut game = boss_fight(3, 4);
+    run_clock(&mut game, 0);
+    game.step(NOTHING);
+    let pop = game.banners.phase_pops.last().expect("a callout");
+    assert!(pop.end.timed_out && !pop.end.no_hit);
+    assert_eq!(game.field.boss.unwrap().phase, 2);
 }
 
 #[test]
@@ -1000,31 +1120,62 @@ fn round16_phase2_screenshots() {
             game.draw(&mut canvas, &layout);
             shots.save(&format!("{name}-{screen}"), &canvas);
         };
-        let zone = boss_fight(3, 4);
-        plate::shown::with(three_phases(2, "STREAM", 724, false), || {
-            shot(&zone, "boss-phase2")
-        });
-        plate::shown::with(three_phases(3, "RING", 900, true), || {
-            shot(&zone, "boss-break3")
-        });
+        // The real core's fights: a phase 2 under fire (its part
+        // flashing), the break into phase 3, a clock under 5 s, NO-HIT
+        // and TIME UP.
+        let phase2 = || {
+            let mut zone = boss_fight(3, 4);
+            into_phase(&mut zone, 2);
+            run_clock(&mut zone, 760);
+            zone.banners.live = None;
+            zone
+        };
+        let mut busy = phase2();
+        under_fire(&mut busy, 36);
+        shot(&busy, "boss-phase2");
+        // A hit the cap left whole, on the flash's beat: its part lights.
+        let mut fire = phase2();
+        for _ in 0..200 {
+            let boss = fire.field.boss.unwrap();
+            let beat = fire.steps % boss_art::PART_FLASH_GAP < boss_art::PART_FLASH_STEPS;
+            if beat && boss.flash > 0 && boss.armoured >= boss_art::ARMOUR_STEPS {
+                break;
+            }
+            under_fire(&mut fire, 1);
+        }
+        shot(&fire, "boss-part-flash");
+        let mut armour = phase2();
+        for _ in 0..600 {
+            if armour.field.boss.unwrap().armoured <= 2 {
+                break;
+            }
+            under_fire(&mut armour, 1);
+        }
+        shot(&armour, "boss-armour");
+        let mut break3 = phase2();
+        into_phase(&mut break3, 3);
+        for _ in 0..20 {
+            break3.step(NOTHING);
+        }
+        shot(&break3, "boss-break3");
         let mut low = boss_fight(3, 4);
-        low.steps = 0;
-        plate::shown::with(three_phases(1, "FAN", 200, false), || {
-            shot(&low, "boss-clock-low")
-        });
+        run_clock(&mut low, 200);
+        while plate::clock_color(200, low.steps).is_none() {
+            low.steps += 1;
+        }
+        shot(&low, "boss-clock-low");
         let mut pop = boss_fight(3, 4);
-        let step = pop.steps;
-        pop.banners
-            .phase_ended(&[phase_end(1, true, false, 2_000)], step.saturating_sub(20));
-        plate::shown::with(three_phases(2, "STREAM", 900, true), || {
-            shot(&pop, "boss-no-hit")
-        });
+        into_phase(&mut pop, 2);
+        for _ in 0..20 {
+            pop.step(NOTHING);
+        }
+        shot(&pop, "boss-no-hit");
         let mut up = boss_fight(3, 4);
-        up.banners
-            .phase_ended(&[phase_end(2, false, true, 0)], step.saturating_sub(10));
-        plate::shown::with(three_phases(3, "RING", 900, true), || {
-            shot(&up, "boss-time-up")
-        });
+        run_clock(&mut up, 0);
+        for _ in 0..10 {
+            up.step(NOTHING);
+        }
+        shot(&up, "boss-time-up");
         let mut leaving = boss_fight(3, 4);
         leaving.field.boss.as_mut().unwrap().leaving = true;
         shot(&leaving, "boss-escaping");
@@ -1034,7 +1185,8 @@ fn round16_phase2_screenshots() {
         put_banner(&mut escaped, "ESCAPED", 30);
         shot(&escaped, "escaped-zone-boss");
         let mut warden = boss_fight(2, 2);
-        warden.field.boss.as_mut().unwrap().warden = Some(skyfire_core::Warden::Picket);
+        assert!(warden.field.boss.unwrap().warden.is_some());
+        under_fire(&mut warden, 30);
         shot(&warden, "warden");
         let mut warning = deep(2, 2);
         warning.steps = 1_000;

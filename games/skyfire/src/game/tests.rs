@@ -415,9 +415,8 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
     game.step(NOTHING);
     assert_eq!(game.banner(), Some("WARNING"));
     // Leg A ends with a warden: its siren is `Sound::WardenWarning`
-    // (round sixteen), named by the sound track; the zone boss keeps
-    // "warning".
-    game.take_sounds();
+    // (round sixteen); the zone boss keeps "warning".
+    assert!(game.take_sounds().contains(&"warden"));
     game.field.start_boss();
     // The fight is cut short here: WARNING is long over by its end.
     game.banners.live = None;
@@ -2433,8 +2432,7 @@ fn a_danger_rise_flashes_the_meter_white_then_red() {
 fn a_fallen_boss_shows_its_tally_counting_up_with_ticks() {
     let mut game = cleared();
     let (tally, _, _) = game.tally.expect("a tally");
-    // (Round sixteen: no time bonus.)
-    assert!(tally.boss_time == 0 && tally.no_miss > 0 && tally.no_bomb > 0);
+    assert!(tally.no_miss > 0 && tally.no_bomb > 0);
     assert_eq!(tally.chain, 26 + skyfire_core::CHAIN_BOSS_LINKS);
     game.take_sounds();
     let mut ticks = 0;
@@ -2475,9 +2473,11 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    // The four rows (round sixteen took the time bonus off), and the
-    // medals this clear won (round ten).
-    assert_eq!(rows.len(), 4 + game.tally_medals.len(), "{rows:?}");
+    // The five rows (round sixteen took the time bonus off and added the
+    // warden's NO-HIT, cleared here with no hit), and the medals this
+    // clear won (round ten).
+    assert_eq!(rows[0].0, "NO-HIT 1/1", "{rows:?}");
+    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
@@ -3789,6 +3789,25 @@ fn a_raging_boss_brings_the_final_step() {
     let boss = game.field.boss.as_mut().unwrap();
     boss.hp = boss.max_hp / 3 - 1;
     assert!(boss.raging());
+    assert_eq!(game.music().tempo, TEMPO_FINAL);
+}
+
+#[test]
+fn a_last_clock_running_low_brings_the_final_step() {
+    // Round sixteen: the last phase's clock (a warden's only one) under
+    // the plate's red 5 s brings the final step, as the overload did.
+    let mut game = in_boss_fight(1, 3);
+    let left = game.field.boss_steps_left().expect("a clock");
+    assert!(left >= draw::plate::CLOCK_LOW, "{left}");
+    assert_eq!(game.music().tempo, TEMPO_BOSS);
+    while game
+        .field
+        .boss_steps_left()
+        .is_some_and(|s| s >= draw::plate::CLOCK_LOW)
+    {
+        game.step(NOTHING);
+    }
+    assert!(!game.field.boss.unwrap().raging());
     assert_eq!(game.music().tempo, TEMPO_FINAL);
 }
 

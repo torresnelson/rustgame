@@ -8,6 +8,7 @@ use sandbox_ui::audio::Music;
 
 use skyfire_core::Field;
 
+use super::draw::plate::CLOCK_LOW;
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
 use crate::music::{DUCK_SECONDS, ducks};
 use crate::palette;
@@ -65,9 +66,9 @@ pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
 /// lift off until the ease ends.
 pub const ARC_STEPS: u32 = 900;
 /// The boss fight: 150 BPM, 163.6 while the danger's mood is the top
-/// one, and 180 (the final arrangement) once the boss rages, the short
-/// fuse's alarm sounds or a final overloads ([`boss_tempo`]); never
-/// slower than the stage step its sector's waves last asked for.
+/// one, and 180 (the final arrangement) once the boss rages or its last
+/// clock runs low ([`boss_tempo`]); never slower than the stage step its
+/// sector's waves last asked for.
 pub const TEMPO_BOSS: u8 = 3;
 pub const TEMPO_BOSS_TOP: u8 = 4;
 pub const TEMPO_FINAL: u8 = 5;
@@ -129,13 +130,15 @@ pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
 /// the boss rages (the third that makes its volleys harder: one rule,
-/// heard and seen), or once a zone boss overloads (each only ever
-/// becomes true within a fight; round fifteen dropped the short fuse and
-/// its alarm); else [`TEMPO_BOSS_TOP`] at the
-/// sky's top mood and [`TEMPO_BOSS`] under it.
+/// heard and seen), or once the clock before it escapes (its last
+/// phase's, [`Field::boss_steps_left`]) is under the plate's red
+/// [`CLOCK_LOW`] (each only ever becomes true within a fight; round
+/// sixteen's phase clocks replace the overload); else [`TEMPO_BOSS_TOP`]
+/// at the sky's top mood and [`TEMPO_BOSS`] under it.
 pub fn boss_tempo(field: &Field) -> u8 {
     let raging = field.boss.is_some_and(|b| b.raging());
-    if raging || field.overloaded() {
+    let hurry = field.boss_steps_left().is_some_and(|left| left < CLOCK_LOW);
+    if raging || hurry {
         TEMPO_FINAL
     } else if palette::mood(field.difficulty()) == STAGE_TEMPOS.len() - 1 {
         TEMPO_BOSS_TOP

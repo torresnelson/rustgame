@@ -1421,7 +1421,11 @@ fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
                 let boss = game.field.boss.as_mut().unwrap();
                 boss.kind = kind;
                 boss.y = BOSS_Y;
-                let name = boss.label();
+                // A leg boss, not a warden (round sixteen): its plate
+                // names its kind.
+                boss.warden = None;
+                let name = game.boss_plate().unwrap().name;
+                assert_eq!(name, game.field.boss.unwrap().label());
                 let area = layout.field_rect();
                 let at = (area.x + 6, area.y + 4);
                 let mut alone = Canvas::new(layout.size.0, layout.size.1);

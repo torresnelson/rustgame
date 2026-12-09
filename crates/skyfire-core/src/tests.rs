@@ -7486,7 +7486,7 @@ fn probe_metrics() {
                 sum(&|r| r.lap1.points) - sum(&|r| r.sources.bosses),
             ),
             ("bosses", sum(&|r| r.sources.bosses)),
-            ("time", sum(&|r| r.sources.boss_time)),
+            ("no-hit", sum(&|r| r.sources.no_hit)),
             ("no miss", sum(&|r| r.sources.no_miss)),
             ("no bomb", sum(&|r| r.sources.no_bomb)),
             ("chain", sum(&|r| r.sources.chain)),

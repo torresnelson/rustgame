@@ -1580,7 +1580,8 @@ impl Game {
         // always reads.
         self.draw_sparks(canvas, layout);
         self.draw_points(canvas, layout);
-        plate::draw_pops(canvas, layout, &self.banners.phase_pops, self.steps);
+        let band = self.live_banner_band(area);
+        plate::draw_pops(canvas, layout, &self.banners.phase_pops, self.steps, band);
         self.draw_callout(canvas, layout);
         // Enemy bullets last of all (rule B1).
         for bullet in &field.bullets {
@@ -2146,6 +2147,19 @@ impl Game {
             let more = live.more.as_deref();
             self.draw_banner(canvas, area, text, more, live.age(self.steps));
         }
+    }
+
+    /// The band of the banner up now in play (canvas px), if one is
+    /// drawn: as [`Game::draw_live_banner`] places it, at full height.
+    fn live_banner_band(&self, area: Rect) -> Option<Rect> {
+        let pick = matches!(self.field.leg, Leg::Route(_) | Leg::Gate);
+        if self.phase != Phase::Playing || pick {
+            return None;
+        }
+        let live = self.banners.shown(self.steps)?;
+        let second = self.second_line(&live.message.text, live.more.as_deref());
+        let height = if second.is_some() { 44 } else { 26 };
+        Some(Rect::new(area.x, area.y + BANNER_Y, area.w, height))
     }
 
     /// A newcomer's still ship: `TOUCH AND DRAG` / `TO FLY` above it,

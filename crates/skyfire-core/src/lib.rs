@@ -2189,10 +2189,6 @@ pub struct Tally {
     pub sector: u32,
     /// The boss's own points, times the chain.
     pub boss: u32,
-    /// The time bonus: always 0 from round sixteen (the cap makes kill
-    /// times uniform; NO-HIT pays instead). It goes once the game's
-    /// tally rows stop reading it.
-    pub boss_time: u32,
     /// NO MISS and NO BOMB (0 for none).
     pub no_miss: u32,
     pub no_bomb: u32,
@@ -2218,7 +2214,7 @@ impl Tally {
             self.phase_bonus,
         ]
         .into_iter()
-        .fold(self.boss_time, u32::saturating_add)
+        .fold(0, u32::saturating_add)
     }
 }
 
@@ -5237,7 +5233,6 @@ impl Field {
         Tally {
             sector,
             boss: points,
-            boss_time: 0,
             no_miss: if self.sector_losses == 0 {
                 self.deep(no_miss)
             } else {

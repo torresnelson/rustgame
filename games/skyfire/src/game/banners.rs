@@ -236,10 +236,6 @@ impl Banners {
     /// The boss phases that ended this step (`Field::take_phases`):
     /// those cleared with no hit or timed out pop at the boss; callouts
     /// older than [`PHASE_POP_STEPS`] go.
-    // Called from `Game::update` with `Field::take_phases` once track A
-    // wires the drain (round sixteen phase 2's hook); until then only the
-    // tests call it.
-    #[allow(dead_code)]
     pub fn phase_ended(&mut self, ends: &[PhaseEnd], step: u64) {
         self.phase_pops
             .retain(|pop| step < pop.step + PHASE_POP_STEPS);

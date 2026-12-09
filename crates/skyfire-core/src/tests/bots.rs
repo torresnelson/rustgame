@@ -203,7 +203,8 @@ pub struct Shields {
 pub struct Sources {
     /// Bosses' own points (times the chain) and their tallies' rows.
     pub bosses: u32,
-    pub boss_time: u32,
+    /// NO-HIT phases' pay (round sixteen; the time bonus is gone).
+    pub no_hit: u32,
     pub no_miss: u32,
     pub no_bomb: u32,
     pub chain: u32,
@@ -827,7 +828,7 @@ pub fn bot_run_field(
             {
                 let sources = &mut stats.sources;
                 sources.bosses += tally.boss;
-                sources.boss_time += tally.boss_time;
+                sources.no_hit += tally.phase_bonus;
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
                 sources.chain += tally.chain_bonus;

@@ -716,7 +716,11 @@ fn a_clean_zone_boss_pays_no_hit_three_times_and_no_time_bonus() {
     assert!(field.boss.is_none() && field.cleared());
     let tally = field.tally.unwrap();
     assert_eq!((tally.phases_clean, tally.phase_bonus), (PHASES, paid));
-    assert_eq!(tally.boss_time, 0, "the time bonus is gone");
+    // The time bonus is gone: the bonus is the four rows and no more.
+    assert_eq!(
+        tally.bonus(),
+        tally.no_miss + tally.no_bomb + tally.chain_bonus + tally.phase_bonus
+    );
     assert_eq!(field.score, score + tally.boss + tally.bonus());
     // Three pods, the first of quality 2 or more.
     let pods: Vec<Item> = field.pedestals.iter().map(|p| p.item).collect();

@@ -237,15 +237,34 @@ pub fn pop_word(end: &PhaseEnd) -> Option<(&'static str, Rgb)> {
     }
 }
 
-/// Draw the phase callouts still up at `step`.
-pub fn draw_pops(canvas: &mut Canvas, layout: &Layout, pops: &[PhasePop], step: u64) {
+/// A callout's word and bonus span this far above and below their
+/// centres (half a scale-2 line, and a px to spare).
+const POP_HALF: i32 = 8;
+
+/// Draw the phase callouts still up at `step`, clear of `band` (the
+/// banner up, canvas px): a callout that would cross it stands under it
+/// (a NO-HIT bonus can bring EXTRA SHIP at once).
+pub fn draw_pops(
+    canvas: &mut Canvas,
+    layout: &Layout,
+    pops: &[PhasePop],
+    step: u64,
+    band: Option<Rect>,
+) {
     let area = layout.field_rect();
     for pop in pops {
         let age = step.saturating_sub(pop.step);
         let Some((word, color)) = pop_word(&pop.end).filter(|_| age < PHASE_POP_STEPS) else {
             continue;
         };
-        let (x, y) = pop_at(&pop.end, age, layout);
+        let (x, mut y) = pop_at(&pop.end, age, layout);
+        let foot = y + if pop.end.bonus > 0 { 16 } else { 0 };
+        if let Some(band) = band
+            && y - POP_HALF < band.y + band.h
+            && foot + POP_HALF > band.y
+        {
+            y = band.y + band.h + POP_HALF;
+        }
         let at = inside_walls(word, 2, (x, y), area);
         outlined(canvas, word, at, color, master::BLACK, 2, area);
         if pop.end.bonus > 0 {
@@ -260,10 +279,6 @@ impl Game {
     /// The boss plate now, if a boss is up (and the pause box is not).
     pub fn boss_plate(&self) -> Option<Plate> {
         let boss = self.field.boss.as_ref()?;
-        #[cfg(test)]
-        if let Some(plate) = shown::get() {
-            return Some(plate);
-        }
         let warden = boss.warden.is_some();
         let zone_boss = self.field.is_final() && !warden;
         let name = if warden {
@@ -319,30 +334,5 @@ impl Game {
         } else {
             text
         }
-    }
-}
-
-/// A plate the tests show in place of the boss's: the phase 0 core has
-/// one phase and no phase clock, so screenshots of a three-phase fight
-/// set it here ([`shown::with`]).
-#[cfg(test)]
-pub mod shown {
-    use super::Plate;
-    use std::cell::Cell;
-
-    thread_local! {
-        static PLATE: Cell<Option<Plate>> = const { Cell::new(None) };
-    }
-
-    pub fn get() -> Option<Plate> {
-        PLATE.with(Cell::get)
-    }
-
-    /// Run `draw` with `plate` shown for any boss up.
-    pub fn with<T>(plate: Plate, draw: impl FnOnce() -> T) -> T {
-        PLATE.with(|p| p.set(Some(plate)));
-        let out = draw();
-        PLATE.with(|p| p.set(None));
-        out
     }
 }
