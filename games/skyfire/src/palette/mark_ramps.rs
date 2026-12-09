@@ -1,0 +1,43 @@
+//! The inks of round sixteen's HUD and card marks
+//! (`sprites::hibit_marks`, `plans/claude/skyfire-round16.md` 5.2).
+//!
+//! A fracture's sigil is a hot fault glowing through a dark plate, the
+//! trait sigil's shape (`plans/claude/ui/skyfire-hibit-look.md`,
+//! section 4: a glyph on a dark plate): the plate in boss-hull
+//! [`PLATE`], the glyph and its rank pips in [`FAULT`], a molten
+//! vermilion of its own, apart from the boons' GOLD. Never the enemy
+//! bullets' ROSE or VIOLET (rule B4).
+
+use sandbox_ui::pixel::ramp::{Inks, PLATE, Ramp};
+
+/// A fracture's glow: dark rust to a white-hot salmon, warm as it
+/// lightens, cool as it darkens (hue about 16 at step 4).
+pub const FAULT: Ramp = [
+    (41, 16, 24),
+    (90, 24, 24),
+    (148, 33, 24),
+    (206, 57, 24),
+    (239, 99, 49),
+    (247, 140, 90),
+    (247, 181, 140),
+    (255, 222, 198),
+];
+
+/// The marks' own ramps, by name.
+#[cfg(test)]
+pub const RAMPS: [(&str, Ramp); 1] = [("FAULT", FAULT)];
+
+/// A fracture sigil's inks: the plate (digits), the fault (`a`-`h`).
+pub const FRACTURE: Inks = [PLATE, FAULT, FAULT];
+
+/// The plate's steps: its body, its shaded rim (bottom and right) and
+/// its lit rim (top and left).
+#[cfg(test)]
+pub const PLATE_BODY: usize = 1;
+#[cfg(test)]
+pub const PLATE_SHADE: usize = 4;
+#[cfg(test)]
+pub const PLATE_LIT: usize = 6;
+/// The glyph's body step (`g`): what carries its shape.
+#[cfg(test)]
+pub const GLYPH_BODY: usize = 6;
