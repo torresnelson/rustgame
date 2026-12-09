@@ -10,7 +10,8 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, CRIMSON, DECK, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL, THORN, WHITE,
+    BRONZE, CHROME, CRIMSON, DECK, EMBER, GILT, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL,
+    THORN, WHITE,
 };
 
 /// The calm sky, top to bottom: SKY step 3 down to step 0 (the old
@@ -107,6 +108,9 @@ pub const NODE_SHOP: Inks = [TEAL, GOLD, GOLD];
 pub const NODE_DERELICT: Inks = [SMOKE, BRONZE, BRONZE];
 pub const NODE_REPAIR: Inks = [GLASS, STEEL, STEEL];
 pub const NODE_FINAL: Inks = [PLATE, CRIMSON, CRIMSON];
+/// The challenge beacon (`hibit_marks::BEACON_ICON`): a chrome mast,
+/// gilt light, an ember heart: the champion's tints.
+pub const NODE_BEACON: Inks = [CHROME, GILT, EMBER];
 
 /// The hangar's bay icons: cool glass and steel for "yours", gold (on
 /// a crimson ribbon) for a full rack of medals.

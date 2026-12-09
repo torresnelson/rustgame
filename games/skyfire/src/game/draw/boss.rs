@@ -8,6 +8,12 @@
 //! steel sparks instead (round sixteen, 2.2): with fire held the hull
 //! keeps its own colours. Positions are fine pixels; every clip `area`
 //! is logical (the field).
+//!
+//! A warden (round sixteen, phase 4) wears a hull of its own, the SKIFF
+//! or the PICKET, carrying the one part its attack fires from and a
+//! slot visor for a core ([`warden_hull`]); a champion wears its tint's
+//! hull ramp and a crest of its tint's shape ([`BossLook::worn`],
+//! [`crest`]).
 
 use super::fx;
 use crate::palette::{KEYLINE, boss_ramps, cast_ramps};
@@ -69,6 +75,12 @@ pub struct Hull {
     pub art: RampSprite<'static>,
     pub sockets: &'static [Socket],
     pub cracks: &'static [Crack],
+    /// A warden's core, its slot visor ([`art::VISOR`]): where it sits
+    /// (fine px from the hull's top-left). `None` on a zone boss, whose
+    /// core is the iris on one of its sockets.
+    pub visor: Option<(i32, i32)>,
+    /// Where a champion's crests sit (fine px from the hull's top-left).
+    pub crests: &'static [(i32, i32)],
 }
 
 /// The hull of a boss of `kind`: today's three kinds are the SLAB, the
@@ -79,18 +91,73 @@ pub fn hull(kind: BossKind) -> Hull {
             art: RampSprite::new(&art::SLAB),
             sockets: &art::SLAB_SOCKETS,
             cracks: &art::SLAB_CRACKS,
+            visor: None,
+            crests: &art::SLAB_CRESTS,
         },
         BossKind::Carrier => Hull {
             art: RampSprite::new(&art::BARGE),
             sockets: &art::BARGE_SOCKETS,
             cracks: &art::BARGE_CRACKS,
+            visor: None,
+            crests: &art::BARGE_CRESTS,
         },
         BossKind::Lancer => Hull {
             art: RampSprite::new(&art::SPIRE),
             sockets: &art::SPIRE_SOCKETS,
             cracks: &art::SPIRE_CRACKS,
+            visor: None,
+            crests: &art::SPIRE_CRESTS,
         },
     }
+}
+
+/// The part a warden firing `attack` carries (round sixteen, 2.6): a
+/// gun for FAN, STREAM and SWEEP, a ring vent for RING, a dart bay for
+/// darts.
+pub fn warden_part(attack: Attack) -> Part {
+    match attack {
+        Attack::Fan | Attack::Stream | Attack::Sweep => Part::Turret,
+        Attack::Ring => Part::Vent,
+        Attack::Spawn => Part::Bay,
+    }
+}
+
+/// A warden's own hull carrying `part` on its one socket: the SKIFF
+/// (its chin) or the PICKET (its crown), each with its visor. No crests:
+/// a champion is a zone boss.
+pub fn warden_hull(warden: Warden, part: Part) -> Hull {
+    let slot = part.warden_slot();
+    match warden {
+        Warden::Skiff => Hull {
+            art: RampSprite::new(&art::SKIFF),
+            sockets: &art::SKIFF_SOCKETS[slot],
+            cracks: &art::SKIFF_CRACKS,
+            visor: Some(art::SKIFF_VISOR_AT),
+            crests: &[],
+        },
+        Warden::Picket => Hull {
+            art: RampSprite::new(&art::PICKET),
+            sockets: &art::PICKET_SOCKETS[slot],
+            cracks: &art::PICKET_CRACKS,
+            visor: Some(art::PICKET_VISOR_AT),
+            crests: &[],
+        },
+    }
+}
+
+/// A warden's visor in frame `frame` ([`REST`] shut, [`ACTIVE`] open,
+/// [`BROKEN`]).
+pub fn visor_art(frame: usize) -> RampSprite<'static> {
+    RampSprite::new(&art::VISOR[frame])
+}
+
+/// A champion's crest: its tint by shape.
+pub fn crest(tint: Tint) -> RampSprite<'static> {
+    RampSprite::new(match tint {
+        Tint::Ember => &art::EMBER_CREST,
+        Tint::Quick => &art::QUICK_CREST,
+        Tint::Gilt => &art::GILT_CREST,
+    })
 }
 
 /// A part's frame `frame` ([`REST`], [`ACTIVE`], [`BROKEN`]).
@@ -176,11 +243,13 @@ pub struct BossLook {
     pub struck: Option<(i16, i16)>,
     /// Steps since a hit the damage cap took some of (`u32::MAX`: none).
     pub armoured: u32,
-    /// A warden: its kind's hull carrying one part, its core (until the
-    /// wardens' own hulls come in round sixteen's phase 4).
+    /// A warden: its own hull ([`warden_hull`]), carrying the part its
+    /// attack fires from, with a visor for a core.
     pub warden: Option<Warden>,
-    /// A champion's tint (drawn from round sixteen's phase 4).
-    #[allow(dead_code)] // carried now (phase 0's interface), drawn in phase 4
+    /// Its attack now (a warden's one): which part a warden carries.
+    pub attack: Attack,
+    /// A champion's tint: its hull ramp swapped
+    /// ([`boss_ramps::tinted`]) and a crest each side ([`crest`]).
     pub tint: Option<Tint>,
     /// Its hit box (logical px): the hull is centred on it.
     pub size: (i32, i32),
@@ -218,6 +287,7 @@ impl BossLook {
             struck: boss.struck,
             armoured: boss.armoured,
             warden: boss.warden,
+            attack: boss.attack,
             tint: boss.champion,
             size: (rect.w.round() as i32, rect.h.round() as i32),
         }
@@ -242,21 +312,55 @@ impl BossLook {
             struck: None,
             armoured: u32::MAX,
             warden: None,
+            attack: kind.attacks(1)[0],
             tint: None,
             size: (w as i32, h as i32),
         }
     }
 
-    /// Whether `socket` carries its part: every socket does, but a
-    /// warden's only its core.
-    pub fn carries(&self, socket: &Socket) -> bool {
-        self.warden.is_none() || socket.part == Part::Iris
+    /// A warden of `warden`'s hull firing `attack`, in `inks`, at rest,
+    /// unhurt and unhit, at step `steps`, its box its own size.
+    #[cfg(test)]
+    pub fn warden(warden: Warden, attack: Attack, inks: Inks, steps: u64) -> Self {
+        let (w, h) = warden.size();
+        Self {
+            warden: Some(warden),
+            attack,
+            size: (w as i32, h as i32),
+            ..Self::plain(BossKind::Core, inks, steps)
+        }
+    }
+
+    /// Its hull: its own as a warden ([`warden_hull`]), else its kind's.
+    pub fn hull(&self) -> Hull {
+        match self.warden {
+            Some(warden) => warden_hull(warden, warden_part(self.attack)),
+            None => hull(self.kind),
+        }
+    }
+
+    /// The inks it wears: its own, its hull ramp swapped for a
+    /// champion's tint.
+    pub fn worn(&self) -> Inks {
+        boss_ramps::tinted(self.inks, self.tint)
+    }
+
+    /// Its visor's frame (a warden's core): shut, open while it can be
+    /// hit, broken on a wreck.
+    pub fn visor_frame(&self) -> usize {
+        if self.wreck {
+            BROKEN
+        } else if self.open {
+            ACTIVE
+        } else {
+            REST
+        }
     }
 
     /// The hull's top-left (fine) when the hit box's is at `at`, `k`
     /// fine px a logical one: centred on the box.
     pub fn hull_at(&self, at: (i32, i32), k: i32) -> (i32, i32) {
-        let (w, h) = hull(self.kind).art.size();
+        let (w, h) = self.hull().art.size();
         (
             at.0 + (self.size.0 * k - w) / 2,
             at.1 + (self.size.1 * k - h) / 2,
@@ -266,7 +370,7 @@ impl BossLook {
     /// Where the last hit landed (fine, from the hull's top-left), `k`
     /// fine px a logical one.
     pub fn struck_at(&self, k: i32) -> Option<(i32, i32)> {
-        let (w, h) = hull(self.kind).art.size();
+        let (w, h) = self.hull().art.size();
         self.struck
             .map(|(x, y)| (i32::from(x) * k + w / 2, i32::from(y) * k + h / 2))
     }
@@ -288,11 +392,12 @@ impl BossLook {
             return None;
         }
         let (px, py) = self.struck_at(k)?;
-        let near = hull(self.kind)
+        let near = self
+            .hull()
             .sockets
             .iter()
             .enumerate()
-            .filter(|&(i, s)| self.carries(s) && self.frame(s, i) != BROKEN)
+            .filter(|&(i, s)| self.frame(s, i) != BROKEN)
             .filter(|(_, s)| {
                 let (x, y) = s.at;
                 (x - PART_REACH..x + 32 + PART_REACH).contains(&px)
@@ -342,12 +447,15 @@ fn socket_centre(socket: &Socket) -> (i32, i32) {
 }
 
 /// A boss with its hit box's top-left at `at` (fine), its hull centred
-/// on the box: its shadow, the keyed hull, its cracks, its parts and
-/// second-form part, then smoke and sparks over what broke. A hit lights one part or a stretch of the rim
+/// on the box: its shadow, the keyed hull, a champion's crests, its
+/// cracks, a warden's visor, its parts and second-form part, then smoke
+/// and sparks over what broke. A champion wears its tint's hull ramp
+/// ([`BossLook::worn`]). A hit lights one part or a stretch of the rim
 /// ([`BossLook::lit`]), never the plates; a capped hit throws grey
 /// sparks off the plate instead ([`armour_sparks`]).
 pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
-    let hull = hull(look.kind);
+    let hull = look.hull();
+    let worn = look.worn();
     let k = canvas.scale();
     let at = look.hull_at(at, k);
     let lit = look.lit(k);
@@ -365,12 +473,10 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
             (at.0 + x, at.1 + y),
         )
     };
-    let carried = || {
-        hull.sockets
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| look.carries(s))
-    };
+    let carried = || hull.sockets.iter().enumerate();
+    let visor = hull
+        .visor
+        .map(|(x, y)| (visor_art(look.visor_frame()), (at.0 + x, at.1 + y)));
     if let Some(Lit::Rim((x, y))) = lit {
         // The rim near the hit, in light: a glint one art px outside the
         // black keyline, which stays (so the hull still stands off a
@@ -403,11 +509,23 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
         let (art, p) = part(i, socket);
         art.keyline(canvas, p, KEYLINE, Look::PLAIN, area);
     }
-    hull.art.draw(canvas, at, &look.inks, Look::PLAIN, area);
+    hull.art.draw(canvas, at, &worn, Look::PLAIN, area);
+    // A champion's crests, keyed on the plate so their shape reads in
+    // any sight; the cracks run over them.
+    if let Some(tint) = look.tint {
+        for &(x, y) in hull.crests {
+            let p = (at.0 + x, at.1 + y);
+            crest(tint).draw_keyed(canvas, p, &worn, Look::PLAIN, KEYLINE, area);
+        }
+    }
     for crack in hull.cracks.iter().filter(|c| look.cracked(c)) {
         let (x, y) = crack.at;
         let p = (at.0 + x, at.1 + y);
-        RampSprite::new(crack.art).draw(canvas, p, &look.inks, Look::PLAIN, area);
+        RampSprite::new(crack.art).draw(canvas, p, &worn, Look::PLAIN, area);
+    }
+    // A warden's visor, keyed on its brow or prow.
+    if let Some((art, p)) = visor {
+        art.draw_keyed(canvas, p, &worn, Look::PLAIN, KEYLINE, area);
     }
     // Each part keyed on the hull too: a dark line where it sits; the
     // one a hit lights in the flash inks.
@@ -416,7 +534,7 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
         let inks = if lit == Some(Lit::Part(i)) {
             &cast_ramps::FLASHED
         } else {
-            &look.inks
+            &worn
         };
         art.draw_keyed(canvas, p, inks, Look::PLAIN, KEYLINE, area);
     }
@@ -435,7 +553,7 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
             );
         }
         let p = (at.0 + x, at.1 + y);
-        frames[usize::from(open)].draw_keyed(canvas, p, &look.inks, Look::PLAIN, KEYLINE, area);
+        frames[usize::from(open)].draw_keyed(canvas, p, &worn, Look::PLAIN, KEYLINE, area);
     }
     for (i, socket) in carried() {
         if look.frame(socket, i) == BROKEN {
@@ -527,19 +645,44 @@ pub fn draw_wreck(
     age: u64,
     area: Rect,
 ) {
-    let burnt = boss_ramps::wrecked(inks);
+    let look = BossLook {
+        mk2: second.then_some(false),
+        ..BossLook::plain(kind, inks, age)
+    };
+    draw_fallen(canvas, &look, centre, age, area);
+}
+
+/// A fallen boss as `look` showed it (its kind or warden hull, its
+/// inks and tint, its second-form part), centred on `centre` (fine),
+/// `age` steps after it fell: [`draw_wreck`]'s hull, burnt from the
+/// inks it wore (a champion's tint too; its crests burnt off), and its
+/// plates flung out. A warden's wreck is its own small hull.
+pub fn draw_fallen(canvas: &mut Canvas, look: &BossLook, centre: (i32, i32), age: u64, area: Rect) {
+    let burnt = boss_ramps::wrecked(look.worn());
     if age < WRECK_HULL_STEPS {
-        let hull = hull(kind);
-        let (w, h) = hull.art.size();
         let sink = (age * SINK_EIGHTHS / 8) as i32;
-        let at = (centre.0 - w / 2, centre.1 - h / 2 + sink);
-        let look = BossLook {
+        let k = canvas.scale();
+        let box_at = (
+            centre.0 - look.size.0 * k / 2,
+            centre.1 - look.size.1 * k / 2 + sink,
+        );
+        let wreck = BossLook {
+            inks: burnt,
+            tint: None,
             stage: 2,
-            mk2: second.then_some(false),
+            open: false,
+            firing: false,
+            ring: false,
+            bays: false,
+            mk2: look.mk2.map(|_| false),
             wreck: true,
-            ..BossLook::plain(kind, burnt, age)
+            steps: age,
+            hit: false,
+            struck: None,
+            armoured: u32::MAX,
+            ..*look
         };
-        draw(canvas, at, &look, area);
+        draw(canvas, box_at, &wreck, area);
     }
     // Its plates, flung out and tumbling (a flip every 6 steps).
     for k in 0..10i64 {
