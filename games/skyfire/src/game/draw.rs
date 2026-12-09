@@ -14,10 +14,7 @@ use crate::sprites::{
     CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME, HOLE, HOLES,
     LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, NODE_DERELICT, NODE_FINAL,
     NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, PORT, PORTS,
-    SHIP, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
-    TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
-    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
-    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
+    SHIP,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::canvas::Level;
@@ -40,10 +37,13 @@ use std::f32::consts::TAU;
 /// touch targets and text sizes stay in logical pixels).
 pub const RENDER_SCALE: i32 = 2;
 
+pub(crate) mod deck;
 pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod wall;
 
+#[cfg(test)]
+pub use deck::tile_art;
 pub(crate) use fx::draw_shot;
 #[cfg(test)]
 pub(crate) use fx::hound_look;
@@ -840,41 +840,6 @@ fn centred_cast(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &I
     art.draw_keyed(canvas, at, inks, Look::PLAIN, palette::KEYLINE, area);
 }
 
-/// A station tile's art and whether it takes the glow sub-palette (its
-/// lights: windows and beacons, square and at most 2 x 2, rule B7).
-pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
-    let art = match tile {
-        Tile::Space => return None,
-        Tile::Top => &TILE_TOP,
-        Tile::Bottom => &TILE_BOTTOM,
-        Tile::Left => &TILE_LEFT,
-        Tile::Right => &TILE_RIGHT,
-        Tile::TopLeft => &TILE_TOP_LEFT,
-        Tile::TopRight => &TILE_TOP_RIGHT,
-        Tile::BottomLeft => &TILE_BOTTOM_LEFT,
-        Tile::BottomRight => &TILE_BOTTOM_RIGHT,
-        Tile::PanelTopLeft => &TILE_PANEL_TL,
-        Tile::PanelTopRight => &TILE_PANEL_TR,
-        Tile::PanelBottomLeft => &TILE_PANEL_BL,
-        Tile::PanelBottomRight => &TILE_PANEL_BR,
-        Tile::Window => return Some((&TILE_WINDOW, true)),
-        Tile::Vent => &TILE_VENT,
-        Tile::Hatch => &TILE_HATCH,
-        Tile::Grate => &TILE_GRATE,
-        Tile::Special => match theme {
-            Theme::Outpost => &TILE_DISH,
-            Theme::Refinery => &TILE_TANK,
-            Theme::Fortress => &TILE_CORE,
-        },
-        Tile::Girder => &TILE_GIRDER,
-        Tile::Dock => &TILE_DOCK,
-        Tile::Pipe => &TILE_PIPE,
-        Tile::Mast => &TILE_MAST,
-        Tile::Beacon => return Some((&TILE_BEACON, true)),
-    };
-    Some((art, false))
-}
-
 /// A hi-bit sprite's two frames.
 type Frames = [RampSprite<'static>; 2];
 
@@ -1652,38 +1617,6 @@ impl Game {
             master::SILVER,
         );
         banner::hazard(canvas, edge, master::BROWN, 0, area);
-    }
-
-    /// The station scrolling down, tile by tile; the one left behind drops
-    /// away fast during a jump.
-    fn draw_station(&self, canvas: &mut Canvas, layout: &Layout) {
-        let area = layout.field_rect();
-        let field = &self.field;
-        if let Leg::Gate = field.leg {
-            // At the gate: nothing below but space.
-            return;
-        }
-        let theme = field.theme();
-        let colors = palette::tiles(theme);
-        let tile = TILE as i64;
-        let (drop, horizon) = backdrop::station_drop(field).unwrap_or((0.0, f32::MAX));
-        let scroll = (field.scroll + drop).floor() as i64;
-        let first = (scroll - FIELD_H as i64).div_euclid(tile);
-        let last = scroll.div_euclid(tile).min((horizon / TILE) as i64);
-        for row in first..=last {
-            let y = area.y + (scroll - (row + 1) * tile) as i32;
-            for column in 0..(FIELD_W / TILE) as i32 {
-                let kind = field.tile_at(column, row);
-                let Some((art, glow)) = tile_art(kind, theme) else {
-                    continue;
-                };
-                // Lights are steady (rule B7): nothing on a deck blinks
-                // like a bullet.
-                let palette = if glow { colors.glow } else { colors.hull };
-                let at = (area.x + column * tile as i32, y);
-                Sprite::new(art).draw(canvas, at, &palette, area);
-            }
-        }
     }
 
     fn draw_enemy(&self, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {

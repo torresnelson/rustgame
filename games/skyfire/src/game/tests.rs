@@ -786,17 +786,22 @@ fn every_sprite_has_three_colours_and_clear() {
     let nodes = crate::game::draw::NODES.map(palette::node);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
-        let tiles = palette::tiles(t);
         let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
         let mk2 = BossKind::ALL.map(palette::boss_mk2);
-        [tiles.hull, tiles.glow, palette::planet(t)]
-            .into_iter()
-            .chain(bosses)
-            .chain(mk2)
+        [palette::planet(t)].into_iter().chain(bosses).chain(mk2)
     });
     for colors in palettes.into_iter().chain(nodes).chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
+        }
+    }
+    // A deck's tones are steps of its named ramps (hi-bit).
+    let deck_ramps = crate::palette::scene_ramps::RAMPS;
+    for &theme in &themes {
+        let tiles = palette::tiles(theme);
+        for color in tiles.hull.into_iter().chain(tiles.glow) {
+            let named = is_master(color) || deck_ramps.iter().any(|(_, r)| r.contains(&color));
+            assert!(named, "{theme:?}: {color:?} is not a ramp step");
         }
     }
     // Each station has its own tile colours.
@@ -808,7 +813,7 @@ fn every_sprite_has_three_colours_and_clear() {
 }
 
 #[test]
-fn every_station_tile_is_eight_by_eight_letters() {
+fn every_station_tile_is_sixteen_fine_symbols() {
     let tiles = [
         Tile::Top,
         Tile::Bottom,
@@ -837,10 +842,15 @@ fn every_station_tile_is_eight_by_eight_letters() {
         assert_eq!(tile_art(Tile::Space, theme), None);
         for tile in tiles {
             let (art, _) = tile_art(tile, theme).unwrap();
-            assert_eq!(art.len(), 8);
+            // 8 x 8 field px at render scale 2, deck steps 0 to 4 and
+            // the light `e` only.
+            assert_eq!(art.len(), 8 * RENDER_SCALE as usize);
             for row in art {
-                assert_eq!(row.len(), 8, "{tile:?}");
-                assert!(row.bytes().all(|b| b"abc.".contains(&b)), "{tile:?}: {row}");
+                assert_eq!(row.len(), art.len(), "{tile:?}");
+                assert!(
+                    row.bytes().all(|b| b"01234e.".contains(&b)),
+                    "{tile:?}: {row}"
+                );
                 // Hull is solid; only grates and pieces over space let it show.
                 if tile.is_hull() && tile != Tile::Grate {
                     assert!(!row.contains('.'), "{tile:?}: {row}");
@@ -3218,6 +3228,7 @@ fn base_before_zones(lap: u32, sector: u32) -> u32 {
 fn old_base(field: &mut skyfire_core::Field, lap: u32, sector: u32) {
     let now = skyfire_core::difficulty(field.stage);
     field.heat += base_before_zones(lap, sector).saturating_sub(now);
+mod scene;
 }
 
 fn in_waves(stage: u32, heat: u32) -> Game {
@@ -3228,7 +3239,6 @@ fn in_waves(stage: u32, heat: u32) -> Game {
     // Fly act two's eased opening first, as a real run would, so the
     // sector's danger (and the music's tempo) is its full value.
     if stage >= skyfire_core::PLATE_FROM {
-mod scene;
         game.field.start_stage(skyfire_core::PLATE_FROM);
     }
     game.field.start_stage(stage);

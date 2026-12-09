@@ -480,9 +480,9 @@ fn backdrop_stays_under_its_ceiling() {
                     now: sky,
                     blend: None,
                 };
-                let planet = palette::planet(theme);
                 backdrop::draw_sky(&mut canvas, area, skies);
                 backdrop::draw(&mut canvas, area, (travel, 0.0, 0), planet, skies, false);
+                let planet = palette::planet(theme);
                 for (w, h) in bright_groups(&canvas, fine, |c| lum(c) > ceiling) {
                     assert!(
                         w <= k && h <= k,
@@ -505,31 +505,40 @@ fn backdrop_stays_under_its_ceiling() {
 
 #[test]
 fn deck_lights_are_square_points() {
-    // Rule B7: a station's lights (its glow tiles' light colour) are
-    // square and at most 2 x 2 field px, so none reads as a bullet; the
-    // rest of a glow tile wears the hull's own tones.
-    let tiles = [
-        Tile::Window,
-        Tile::Beacon,
-        Tile::Special,
-        Tile::Vent,
-        Tile::Top,
-    ];
+    // Rule B7: a station's lights (the theme's light, symbol `e`) are
+    // square and at most 2 x 2 field px (4 x 4 fine), steady and never
+    // a bullet hue, so none reads as a bullet; the rest of every tile
+    // wears the deck's own steps, under the backdrop's ceiling.
+    let ceiling = lum(inks::BACKDROP_CEILING);
+    let k = RENDER_SCALE;
     let whole = Rect::new(0, 0, 8, 8);
     for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+    let fine = Rect::new(0, 0, 8 * k, 8 * k);
         let colors = palette::tiles(theme);
-        assert_eq!(colors.glow[..2], colors.hull[..2], "{theme:?}");
-        assert!(!bullet_only(colors.glow[2]));
+        let light = colors.glow[0];
+        assert!(!bullet_only(light));
+        assert!(colors.hull.iter().all(|&c| lum(c) <= ceiling), "{theme:?}");
         let mut lit = 0;
-        for tile in tiles {
-            let Some((art, true)) = draw::tile_art(tile, theme) else {
+        for tile in [
+            Tile::Window,
+            Tile::Beacon,
+            Tile::Special,
+            Tile::Vent,
+            Tile::Top,
+        ] {
+            let Some((art, glows)) = draw::tile_art(tile, theme) else {
                 continue;
             };
-            lit += 1;
-            let mut canvas = Canvas::new(8, 8);
-            Sprite::new(art).draw(&mut canvas, (0, 0), &colors.glow, whole);
-            for (w, h) in bright_groups(&canvas, whole, |c| c == colors.glow[2]) {
-                assert!(w == h && w <= 2, "{tile:?} on {theme:?}: a {w} x {h} light");
+            let mut canvas = Canvas::with_scale(8, 8, k);
+            draw::deck::draw_tile(&mut canvas, art, (0, 0), &colors.inks, whole);
+            let lights = bright_groups(&canvas, fine, |c| c == light);
+            assert_eq!(glows, !lights.is_empty(), "{tile:?}");
+            lit += usize::from(glows);
+            for (w, h) in lights {
+                assert!(
+                    w == h && w <= 2 * k,
+                    "{tile:?} on {theme:?}: a {w} x {h} light"
+                );
             }
         }
         assert_eq!(lit, 2, "windows and beacons light up");
