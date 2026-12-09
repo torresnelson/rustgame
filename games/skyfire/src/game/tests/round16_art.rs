@@ -10,13 +10,20 @@
 //! most 3 a second, and the hull keeps its own colours with fire held; a
 //! capped hit throws steel sparks and no flash; a warden wears its
 //! kind's hull with its core alone.
+//!
+//! Phase 3: the assist tag keeps a mark's budget in the ship's STEEL
+//! alone, reads apart from a fracture or a boon (a light left-pointing
+//! label, no FAULT or GOLD), and its letter and edges stand out on the
+//! panels and on black, in normal sight and as each dichromat sees it.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
 use crate::game::draw::boss::{self, BossLook, Lit};
 use crate::palette::{boss_ramps, mark_ramps, scene_ramps};
 use crate::sprites::hibit_bosses::Part;
-use crate::sprites::hibit_marks::{PIP, PIP_ROW, SIGIL_FINE, Sigil, fracture_sigil};
+use crate::sprites::hibit_marks::{
+    ASSIST_TAG, PIP, PIP_ROW, SIGIL_FINE, Sigil, TAG_FINE, Tag, assist_tag, fracture_sigil,
+};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, ink};
 use sandbox_ui::pixel::palette::{contrast, luminance};
@@ -314,6 +321,217 @@ fn sigil_sheet() {
         }
     }
     shots.save("sigils", &canvas);
+}
+
+// Phase 3: the assist tag (decision 6, 2.8).
+
+/// The tag's size in art px: one art px taller than the HUD's capitals.
+const TAG_ART: (i32, i32) = (12, 8);
+/// Text against what it sits on (WCAG 1.4.3): the tag's letter.
+const TEXT: f32 = 4.5;
+
+/// The fills the tag sits on: the HUD, pause and game-over panels
+/// (`draw_box`, its two rows) and the bare black round the field.
+fn tag_fills() -> Vec<Rgb> {
+    let mut fills = scene_ramps::PANEL.to_vec();
+    fills.push(sandbox_ui::pixel::palette::BLACK);
+    fills
+}
+
+/// The tag's symbols, row by row.
+fn tag_grid(tag: &Tag) -> Vec<Vec<u8>> {
+    let (w, h) = TAG_FINE;
+    (0..h)
+        .map(|y| (0..w).map(|x| tag.symbol(x, y)).collect())
+        .collect()
+}
+
+/// The symbol of a STEEL step.
+fn step(i: usize) -> u8 {
+    b'0' + i as u8
+}
+
+#[test]
+fn the_assist_tag_keeps_its_budget() {
+    let tag = assist_tag();
+    assert_eq!(
+        TAG_FINE,
+        (TAG_ART.0 * RENDER_SCALE, TAG_ART.1 * RENDER_SCALE)
+    );
+    assert_eq!(tag.art.check(), Ok(()));
+    assert_eq!(tag.art.size(), TAG_FINE);
+    assert_eq!(ASSIST_TAG.len() as i32, TAG_FINE.1);
+    let mut symbols: Vec<u8> = tag_grid(&tag).concat();
+    symbols.retain(|&s| s != b'.');
+    symbols.sort_unstable();
+    symbols.dedup();
+    assert!(
+        symbols.len() <= SIGIL_BUDGET,
+        "{} colours, budget {SIGIL_BUDGET}",
+        symbols.len()
+    );
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    for symbol in symbols {
+        let color = ink(symbol, &tag.inks).expect("a ramp symbol");
+        assert!(ramp::is_15_bit(color), "{color:?}");
+        // Rule B4: the bullets' hues are theirs alone.
+        assert!(!reserved.contains(&color), "{color:?}");
+        // Calm and neutral: the ship's STEEL, never a fracture's FAULT
+        // or a boon's GOLD.
+        assert!(ramp::STEEL.contains(&color), "{color:?}");
+        assert!(!mark_ramps::FAULT.contains(&color), "{color:?}");
+        assert!(!ramp::GOLD.contains(&color), "{color:?}");
+    }
+}
+
+#[test]
+fn the_assist_tag_reads_apart_from_a_fracture() {
+    let tag = assist_tag();
+    let grid = tag_grid(&tag);
+    // A label wider than tall, pointing left: its point's tip on the
+    // left edge in the middle rows, its left corners clear.
+    let (w, h) = TAG_FINE;
+    assert!(w > h);
+    for y in [h / 2 - 1, h / 2] {
+        assert_ne!(grid[y as usize][0], b'.', "the point at row {y}");
+    }
+    for y in [0, h - 1] {
+        assert_eq!(grid[y as usize][..6], *b"......", "corner at row {y}");
+    }
+    // A light face, where a fracture is a dark plate: the face is
+    // brighter than any fracture plate step and the letter darker.
+    let face = mark_ramps::ASSIST[0][mark_ramps::TAG_FACE];
+    let letter = mark_ramps::ASSIST[0][mark_ramps::TAG_LETTER];
+    let plate = mark_ramps::FRACTURE[0];
+    assert!(luminance(face) > luminance(plate[mark_ramps::PLATE_LIT]));
+    assert!(luminance(letter) < luminance(face));
+    let symbols = grid.concat();
+    let count = |s: u8| symbols.iter().filter(|&&x| x == s).count();
+    let most = (b'0'..=b'7').max_by_key(|&s| count(s)).unwrap();
+    assert_eq!(most, step(mark_ramps::TAG_FACE), "the face");
+    // The letter (rule 7): an A at least 3 art px across and tall, its
+    // strokes 1 art px thick, in the face (right of the point).
+    let letter_px: Vec<(i32, i32)> = (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| x >= 8 && tag.symbol(x, y) == step(mark_ramps::TAG_LETTER))
+        .collect();
+    let span = |f: fn(&(i32, i32)) -> i32| {
+        let v: Vec<i32> = letter_px.iter().map(f).collect();
+        v.iter().max().unwrap() - v.iter().min().unwrap() + 1
+    };
+    assert!(span(|p| p.0) >= 3 * RENDER_SCALE);
+    assert!(span(|p| p.1) >= 3 * RENDER_SCALE);
+    for y in 0..h {
+        let mut x = 8;
+        while x < w {
+            if tag.symbol(x, y) != step(mark_ramps::TAG_LETTER) {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < w && tag.symbol(x, y) == step(mark_ramps::TAG_LETTER) {
+                x += 1;
+            }
+            assert!(x - start >= RENDER_SCALE, "a hairline at row {y}");
+        }
+    }
+}
+
+#[test]
+fn the_assist_tag_stands_out_on_the_panels() {
+    // Its edges and face stand 3:1 off every fill (graphics); its letter
+    // 4.5:1 off its face (text); in normal sight and as each dichromat
+    // sees it. And the art uses those steps for those roles.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let inks = mark_ramps::ASSIST;
+    let lit = inks[0][mark_ramps::TAG_LIT];
+    let shade = inks[0][mark_ramps::TAG_SHADE];
+    let face = inks[0][mark_ramps::TAG_FACE];
+    let letter = inks[0][mark_ramps::TAG_LETTER];
+    let mut misses = Vec::new();
+    let mut check = |part: &str, a: Rgb, b: Rgb, want: f32| {
+        let read = contrast(a, b);
+        if read < want {
+            misses.push(format!("{part} on {b:?}: {read:.2}"));
+        }
+        for (sight, matrix) in DICHROMATS {
+            let read = ratio(seen_lum(a, &matrix), seen_lum(b, &matrix));
+            if read < want {
+                misses.push(format!("{part} {sight} on {b:?}: {read:.2}"));
+            }
+        }
+    };
+    for fill in tag_fills() {
+        for (part, color) in [("lit rim", lit), ("shaded rim", shade), ("face", face)] {
+            check(part, color, fill, GRAPHICS);
+        }
+    }
+    check("letter", letter, face, TEXT);
+    assert!(misses.is_empty(), "{misses:#?}");
+    let tag = assist_tag();
+    let (lit, shade) = (step(mark_ramps::TAG_LIT), step(mark_ramps::TAG_SHADE));
+    assert_eq!(tag.symbol(12, 0), lit, "the top rim is lit");
+    assert_eq!(tag.symbol(2, 5), lit, "the upper point is lit");
+    assert_eq!(tag.symbol(2, 10), shade, "the lower point is shaded");
+    assert_eq!(tag.symbol(12, 15), shade, "the bottom rim is shaded");
+    assert_eq!(tag.symbol(23, 8), shade, "the right rim is shaded");
+}
+
+#[test]
+fn an_assist_tag_draws_where_it_says() {
+    // Drawn at a logical top-left on a panel, at scale 1 (the HUD) and
+    // 2 (beside a best), the tag covers 12 x 8 logical px a scale: its
+    // art where it is opaque, the panel elsewhere.
+    let area = Rect::new(0, 0, 40, 30);
+    let at = (5, 3);
+    let k = RENDER_SCALE;
+    let tag = assist_tag();
+    for scale in [1, 2] {
+        let mut canvas = Canvas::with_scale(area.w, area.h, k);
+        canvas.fill_rect(area, scene_ramps::PANEL[0]);
+        tag.draw(&mut canvas, at, scale, area);
+        for y in -2..TAG_FINE.1 * scale + 2 {
+            for x in -2..TAG_FINE.0 * scale + 2 {
+                let symbol = tag.symbol(x.div_euclid(scale), y.div_euclid(scale));
+                let want = ink(symbol, &tag.inks).unwrap_or(scene_ramps::PANEL[0]);
+                let got = canvas.get_fine(at.0 * k + x, at.1 * k + y);
+                assert_eq!(got, Some(want), "scale {scale} ({x}, {y})");
+            }
+        }
+    }
+}
+
+/// The preview sheet, written only when `RUSTGAME_SHOTS` names a folder
+/// (`skyfire-assist.ppm`): on each fill, the tag at 1x beside the HUD's
+/// `ASSIST 80%` and a fracture sigil, at 2x beside a best, and at 4x.
+#[test]
+fn assist_tag_sheet() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let k = RENDER_SCALE;
+    let tag = assist_tag();
+    let fills = tag_fills();
+    let (w, band) = (160, 48);
+    let h = fills.len() as i32 * band;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    for (row, &fill) in fills.iter().enumerate() {
+        let top = row as i32 * band;
+        canvas.fill_rect(Rect::new(0, top, w, band), fill);
+        tag.draw(&mut canvas, (4, top + 4), 1, area);
+        canvas.text("ASSIST 80%", (19, top + 5), ramp::WHITE, 1, None, false);
+        fracture_sigil(Fracture::Crowded, 2).draw(&mut canvas, (82, top + 2), 1, area);
+        tag.draw(&mut canvas, (98, top + 4), 1, area);
+        tag.draw(&mut canvas, (4, top + 20), 2, area);
+        canvas.text("123450", (32, top + 21), ramp::WHITE, 2, None, false);
+        tag.draw_fine(&mut canvas, (104 * k, (top + 14) * k), 4, area);
+    }
+    shots.save("assist", &canvas);
 }
 
 // Phase 2: the part and rim flash, armour sparks and the wardens'
