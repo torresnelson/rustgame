@@ -6,10 +6,12 @@
 //! everything on the field is clipped to it.
 
 use super::*;
+use crate::palette::cast_ramps;
 use crate::palette::{self, Palette};
+use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
-    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
+    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DECOY, DRONE,
     ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP,
     HUNTER, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR,
     ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET,
@@ -26,7 +28,9 @@ use crate::sprites::{
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
+use sandbox_ui::pixel::fine::{Art as RampArt, RampSprite};
 use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::ramp::Inks;
 use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
@@ -734,10 +738,11 @@ pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
     Some((art, false))
 }
 
-/// An enemy's frames and colours (before a hit flash or a mark).
-pub fn enemy_art(kind: Kind) -> (Vec<&'static [&'static str]>, Palette) {
-    match kind {
-        Kind::Dart => (DART.iter().map(|f| &f[..]).collect(), palette::DART),
+/// An enemy's 8-bit frames and colours (before a hit flash or a mark),
+/// or `None` once it is redrawn hi-bit ([`enemy_cast`]).
+pub fn enemy_art(kind: Kind) -> Option<(Vec<&'static [&'static str]>, Palette)> {
+    Some(match kind {
+        Kind::Dart => return None,
         Kind::Sweeper => (SWEEPER.iter().map(|f| &f[..]).collect(), palette::SWEEPER),
         Kind::Gunship => (GUNSHIP.iter().map(|f| &f[..]).collect(), palette::GUNSHIP),
         Kind::Turret => (TURRET.iter().map(|f| &f[..]).collect(), palette::TURRET),
@@ -747,7 +752,67 @@ pub fn enemy_art(kind: Kind) -> (Vec<&'static [&'static str]>, Palette) {
         ),
         Kind::Layer => (LAYER.iter().map(|f| &f[..]).collect(), palette::LAYER),
         Kind::Hunter => (HUNTER.iter().map(|f| &f[..]).collect(), palette::HUNTER),
+    })
+}
+
+/// A hi-bit sprite's two frames.
+type Frames = [RampSprite<'static>; 2];
+
+/// Two `const` frames of ramp art as sprites.
+fn frames<const H: usize>(art: &'static [[&'static str; H]; 2]) -> Frames {
+    [RampSprite::new(&art[0]), RampSprite::new(&art[1])]
+}
+
+/// An enemy's hi-bit frames and inks (before a hit flash or a mark), or
+/// `None` while it still wears its 8-bit art.
+pub fn enemy_cast(kind: Kind) -> Option<(Frames, Inks)> {
+    match kind {
+        Kind::Dart => Some((frames(&hibit_cast::DART), cast_ramps::DART)),
+        _ => None,
     }
+}
+
+/// The silhouette of `art` (drawn at `at`, fine) in `color`, grown by
+/// `reach` fine pixels each way (a diamond): an elite's rim, drawn
+/// before its keyline.
+fn grown(
+    canvas: &mut Canvas,
+    art: &impl RampArt,
+    (x, y): (i32, i32),
+    color: Rgb,
+    reach: i32,
+    area: Rect,
+) {
+    // `keyline` reaches one pixel; shifting it reaches the rest.
+    for dy in -(reach - 1)..=(reach - 1) {
+        let left = reach - 1 - dy.abs();
+        for dx in -left..=left {
+            art.keyline(canvas, (x + dx, y + dy), color, Look::PLAIN, area);
+        }
+    }
+}
+
+/// A plated heavy's rim: the lowest two fine pixels of each column of
+/// `art` drawn at `at` (the side the shots hit), in
+/// `cast_ramps::PLATE_RIM`, inside its keyline.
+fn plate_rim(canvas: &mut Canvas, art: &impl RampArt, (x, y): (i32, i32), area: Rect) {
+    for (column, row) in underside(art) {
+        let rect = Rect::new(x + column, y + row - 1, 1, 2);
+        sandbox_ui::pixel::fine::fill(canvas, rect, area, cast_ramps::PLATE_RIM);
+    }
+}
+
+/// The lowest opaque symbol of each column of `art`: (column, row).
+pub(crate) fn underside(art: &impl RampArt) -> Vec<(i32, i32)> {
+    let (width, height) = art.size();
+    (0..width)
+        .filter_map(|column| {
+            let row = (0..height)
+                .rev()
+                .find(|&r| art.row(r as usize)[column as usize] != b'.')?;
+            Some((column, row))
+        })
+        .collect()
 }
 
 /// A gun port or burning hole, from a boss's top-left.
@@ -1576,17 +1641,41 @@ impl Game {
         let area = layout.field_rect();
         let rect = enemy.rect();
         let at = layout.to_canvas((rect.x, rect.y));
-        let (frames, colors) = enemy_art(enemy.kind);
         let plated = self.field.is_plated(enemy);
         // A plated hit throws sparks instead of the flash.
         let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
+        // Each enemy keeps its own beat.
+        let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
+        if let Some((frames, inks)) = enemy_cast(enemy.kind) {
+            let inks = match enemy.carries {
+                _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
+                Some(_) => cast_ramps::marked(inks),
+                None => inks,
+            };
+            let k = canvas.scale();
+            let fine = (at.0 * k, at.1 * k);
+            let art = frames[frame];
+            if enemy.elite.is_some() {
+                // An elite stands out with a light rim outside its keyline.
+                grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
+            }
+            art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
+            if plated {
+                plate_rim(canvas, &art, fine, area);
+            }
+            // The barrel's ramp steps: dark root, light middle, lit tip.
+            let ramp = inks[0];
+            let barrel = [ramp[1], ramp[6], ramp[6], ramp[4]];
+            return self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
+        }
+        let Some((frames, colors)) = enemy_art(enemy.kind) else {
+            return;
+        };
         let colors = match enemy.carries {
             _ if enemy.flash > 0 && !sparked => palette::flash(colors),
             Some(_) => palette::MARKED,
             None => colors,
         };
-        // Each enemy keeps its own beat.
-        let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
         let sprite = Sprite::new(frames[frame]);
         if enemy.elite.is_some() {
             // An elite stands out with a light rim outside its keyline.
@@ -1596,6 +1685,24 @@ impl Game {
         if plated {
             draw_rim(canvas, frames[frame], at, area);
         }
+        let barrel = [colors[0], colors[2], colors[2], colors[1]];
+        self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
+    }
+
+    /// What goes over an enemy's body: its hot core if a kill fires back,
+    /// an elite's pip and ward, a turret's barrel (in `barrel`'s colours,
+    /// root to tip).
+    fn draw_enemy_marks(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        enemy: &Enemy,
+        frame: usize,
+        barrel: [Rgb; 4],
+    ) {
+        let area = layout.field_rect();
+        let rect = enemy.rect();
+        let at = layout.to_canvas((rect.x, rect.y));
         if fires_back(self.field.zone(), enemy) {
             // The hot core means "a kill from here fires back": it pulses
             // gold and scarlet on its beat, and goes a steady silver
@@ -1628,12 +1735,7 @@ impl Game {
             let ship = self.field.aim_point();
             let (dx, dy) = (ship.0 - enemy.x, ship.1 - enemy.y);
             let length = dx.hypot(dy).max(1.0);
-            for (reach, color) in [
-                (4.0, colors[0]),
-                (6.0, colors[2]),
-                (8.0, colors[2]),
-                (10.0, colors[1]),
-            ] {
+            for (reach, color) in [4.0, 6.0, 8.0, 10.0].into_iter().zip(barrel) {
                 let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
                 let (x, y) = layout.to_canvas(point);
                 fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
@@ -2842,9 +2944,11 @@ impl Game {
     /// The legend's first page: what marked enemies drop, the three gun
     /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
-        let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
-        Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
+        let marked = cast_ramps::marked(cast_ramps::DART);
+        let k = canvas.scale();
+        let dart = RampSprite::new(&hibit_cast::DART[frame]);
+        dart.draw(canvas, ((x - 1) * k, y * k), &marked, Look::PLAIN, area);
         let half = ITEM_SIZE as i32 / 2;
         for (i, text) in drops_legend().iter().enumerate() {
             let mut indent = LEGEND_TEXT;
@@ -3045,7 +3149,9 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         all.push((name, vec![rows]));
     }
     for kind in KINDS {
-        all.push(("enemy", enemy_art(kind).0));
+        if let Some((frames, _)) = enemy_art(kind) {
+            all.push(("enemy", frames));
+        }
     }
     all
 }

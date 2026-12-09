@@ -4,6 +4,11 @@
 //! Animated ones have two or more frames. Station tiles are 8 x 8 rows of
 //! the same letters in their stage's tile palette. Kept one row per line
 //! (no rustfmt) so they read as pictures.
+//!
+//! The hi-bit look redraws them at twice the density, sprite by sprite,
+//! as ramp art: [`hibit_cast`].
+
+pub mod hibit_cast;
 
 /// The fighter, nose up, level.
 #[rustfmt::skip]
@@ -81,39 +86,6 @@ pub const FLAME: [[&str; 4]; 2] = [
         "....bcb..bcb....",
         "....aba..aba....",
         ".....a....a.....",
-    ],
-];
-
-/// A dart: an arrowhead drone diving nose down (fins beat).
-#[rustfmt::skip]
-pub const DART: [[&str; 12]; 2] = [
-    [
-        "cc..........cc",
-        "cbc........cba",
-        ".cbc......cba.",
-        ".cbbc.cc.cbba.",
-        "..cbbcbbcbba..",
-        "..cbbbaabbba..",
-        "...cbaccaba...",
-        "...cbbbbbba...",
-        "....cbbbba....",
-        "....cbbbba....",
-        ".....cbba.....",
-        "......ca......",
-    ],
-    [
-        "..............",
-        "cc..........cc",
-        "cbcc......ccba",
-        ".cbbc.cc.cbba.",
-        "..cbbcbbcbba..",
-        "..cbbbaabbba..",
-        "...cbaaaaba...",
-        "...cbbbbbba...",
-        "....cbbbba....",
-        "....cbbbba....",
-        ".....cbba.....",
-        "......ca......",
     ],
 ];
 

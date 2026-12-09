@@ -2,7 +2,6 @@ use super::*;
 use crate::sprites;
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
-use sandbox_ui::pixel::Sprite;
 
 const THEMES: [Theme; 3] = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
 
@@ -11,8 +10,7 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 15] = [
-    ("dart", DART),
+const THREATS: [(&str, Palette); 14] = [
     ("sweeper", SWEEPER),
     ("gunship", GUNSHIP),
     ("turret", TURRET),
@@ -98,10 +96,13 @@ fn stations_still_read_on_the_sky() {
 
 #[test]
 fn a_dart_over_a_hull_has_its_outline() {
-    // A dart keyed over each plate of each station: every pixel next to
-    // its art (up, down, left, right) is the keyline, everything else
-    // round it is the plate, and the line stands off the plate.
-    let art = Sprite::new(&sprites::DART[0]);
+    // A hi-bit dart keyed over each plate of each station: every fine
+    // pixel next to its art (up, down, left, right) is the keyline,
+    // everything else round it is the plate, and the line stands off
+    // the plate.
+    use sandbox_ui::pixel::fine::{Art, RampSprite};
+    use sandbox_ui::pixel::{Look, ramp};
+    let art = RampSprite::new(&sprites::hibit_cast::DART[0]);
     let (w, h) = art.size();
     let at = (4, 4);
     let area = Rect::new(0, 0, w + 8, h + 8);
@@ -115,7 +116,8 @@ fn a_dart_over_a_hull_has_its_outline() {
         for plate in tiles(theme).hull {
             let mut canvas = Canvas::new(area.w, area.h);
             canvas.fill_rect(area, plate);
-            art.draw_keyed(&mut canvas, at, &DART, KEYLINE, area);
+            let inks = cast_ramps::DART;
+            art.draw_keyed(&mut canvas, at, &inks, Look::PLAIN, KEYLINE, area);
             let mut keyed = 0;
             for y in 0..area.h {
                 for x in 0..area.w {
@@ -138,7 +140,7 @@ fn a_dart_over_a_hull_has_its_outline() {
                 keyed >= (w + h) as usize,
                 "{theme:?}: {keyed} keyline pixels"
             );
-            let edge = contrast(KEYLINE, plate).max(contrast(DART[1], plate));
+            let edge = contrast(KEYLINE, plate).max(contrast(ramp::CRIMSON[4], plate));
             assert!(edge >= GRAPHICS, "{theme:?} {plate:?}: {edge:.2}");
         }
     }

@@ -4,7 +4,7 @@ use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
 use crate::sprites::{
-    BOSS, DART, FREIGHTER, GUNSHIP, ITEM_POD, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
+    BOSS, FREIGHTER, GUNSHIP, ITEM_POD, MINE, PELLET, POD, SHIP, SWEEPER, TURRET,
 };
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
@@ -654,9 +654,6 @@ fn sprites_match_their_hit_boxes() {
         (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    for frame in &DART {
-        assert_eq!(size(frame), Kind::Dart.size());
-    }
     for frame in &SWEEPER {
         assert_eq!(size(frame), Kind::Sweeper.size());
     }
@@ -671,7 +668,16 @@ fn sprites_match_their_hit_boxes() {
     }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
-        for frame in enemy_art(kind).0 {
+        // Hi-bit art is `RENDER_SCALE` times its hit box.
+        if let Some((frames, _)) = draw::enemy_cast(kind) {
+            for art in frames {
+                use sandbox_ui::pixel::fine::Art;
+                let (w, h) = art.size();
+                let k = RENDER_SCALE as f32;
+                assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{kind:?}");
+            }
+        }
+        for frame in enemy_art(kind).map_or(vec![], |a| a.0) {
             assert_eq!(size(frame), kind.size(), "{kind:?}");
         }
     }
@@ -778,12 +784,11 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::SHIP,
         palette::FLAME,
         palette::FLAME_QUICK,
-        palette::DART,
         palette::SWEEPER,
         palette::GUNSHIP,
         palette::TURRET,
         palette::MARKED,
-        palette::flash(palette::DART),
+        palette::flash(palette::SWEEPER),
         palette::ITEM_SPREAD,
         palette::GUN_RAY,
         palette::GUN_HOUND,
@@ -1610,6 +1615,82 @@ fn dangerous(flash: u32) -> Game {
     game
 }
 
+/// The hi-bit cast on one field: one enemy of each kind in a grid (a
+/// marked dart, an elite gunship), a mine, every pod and scrap, the
+/// decoy and two drones, over the outpost's deck.
+fn cast_scene() -> Game {
+    let mut game = playing();
+    game.banners.live = None;
+    game.field.script.clear();
+    game.field.ship.invulnerable = u32::MAX;
+    let field = &mut game.field;
+    field.enemies.clear();
+    field.bullets.clear();
+    field.spawn(Wave::Column { x: 30.0, count: 1 }, None);
+    field.spawn(Wave::Column { x: 30.0, count: 1 }, Some(Pickup::Bomb));
+    field.spawn(
+        Wave::Sweep {
+            left: true,
+            y: 60.0,
+            count: 1,
+        },
+        None,
+    );
+    field.spawn_led(Wave::Gunship { x: 60.0 }, None, Some(Elite::Armoured));
+    field.spawn(Wave::Turrets(Guns::new(&[200.0])), None);
+    field.spawn(Wave::Freighter { x: 120.0 }, None);
+    field.spawn(
+        Wave::Layers {
+            left: false,
+            y: 40.0,
+            count: 1,
+        },
+        None,
+    );
+    field.spawn(Wave::Hunters { x: 90.0, count: 1 }, None);
+    let spots = [
+        (30.0, 40.0),
+        (80.0, 40.0),
+        (130.0, 40.0),
+        (190.0, 50.0),
+        (40.0, 100.0),
+        (110.0, 100.0),
+        (190.0, 110.0),
+        (60.0, 150.0),
+    ];
+    for (enemy, (x, y)) in field.enemies.iter_mut().zip(spots) {
+        (enemy.x, enemy.y) = (x, y);
+    }
+    field.enemies.truncate(spots.len());
+    field.bullets.push(Bullet {
+        x: 150.0,
+        y: 150.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: Some(MINE_STEPS),
+        revenge: false,
+    });
+    let pods = [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Gun(skyfire_core::Family::Ray),
+        Pickup::Gun(skyfire_core::Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+        Pickup::Scrap,
+    ];
+    for (i, item) in pods.into_iter().enumerate() {
+        field.drops.push(Drop {
+            item,
+            x: 30.0 + 36.0 * i as f32,
+            y: 200.0,
+        });
+    }
+    field.decoy = Some((190.0, 160.0, 100));
+    field.drones = vec![(100.0, 250.0), (140.0, 250.0)];
+    game.steps = 3;
+    game
+}
+
 #[test]
 fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
@@ -1780,6 +1861,7 @@ fn screenshots() {
                 shot(&mk2, &format!("mk2-{kind:?}-{pose}").to_lowercase());
             }
         }
+        shot(&cast_scene(), "cast");
         // A ship earned on a full stock pays points.
         let mut full = playing();
         full.banners.live = None;
@@ -3130,6 +3212,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 
 mod banners;
 mod cadet;
+mod hibit_cast;
 mod hub;
 mod qa;
 mod round11;
@@ -4955,9 +5038,13 @@ fn a_dart_over_a_hull_is_keylined() {
         game.field.pops.clear();
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
+        // Hi-bit: the art and its keyline are in fine pixels.
+        let k = RENDER_SCALE;
         let rect = dart.rect();
         let at = layout.to_canvas((rect.x, rect.y));
-        let rows = &DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
+        let at = (at.0 * k, at.1 * k);
+        let rows =
+            &crate::sprites::hibit_cast::DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
         let art = |x: i32, y: i32| {
             let (c, r) = (x - at.0, y - at.1);
             r >= 0
@@ -4967,9 +5054,10 @@ fn a_dart_over_a_hull_is_keylined() {
                     .is_some_and(|row| row.as_bytes().get(c as usize).is_some_and(|&b| b != b'.'))
         };
         let area = layout.field_rect();
+        let area = Rect::new(area.x * k, area.y * k, area.w * k, area.h * k);
         let mut keyed = 0;
-        for y in at.1 - 1..=at.1 + rect.h as i32 {
-            for x in at.0 - 1..=at.0 + rect.w as i32 {
+        for y in at.1 - 1..=at.1 + k * rect.h as i32 {
+            for x in at.0 - 1..=at.0 + k * rect.w as i32 {
                 let near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
                     .iter()
                     .any(|&(dx, dy)| art(x + dx, y + dy));
@@ -4977,7 +5065,7 @@ fn a_dart_over_a_hull_is_keylined() {
                     continue;
                 }
                 assert_eq!(
-                    canvas.get(x, y),
+                    canvas.get_fine(x, y),
                     Some(palette::KEYLINE),
                     "({x}, {y}) {:?}",
                     layout.size

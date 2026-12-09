@@ -3,7 +3,8 @@
 //! the new rules' bests.
 
 use super::*;
-use crate::game::draw::{draw_shot, hound_look};
+use crate::game::draw::{self, draw_shot, hound_look};
+use crate::palette::cast_ramps;
 use crate::sprites::{HOUND_SIDE, HOUND_SLANT, HOUND_UP};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Look;
@@ -457,24 +458,51 @@ fn parked(wave: Wave, sector: u32, cadet: bool) -> Game {
     game
 }
 
-/// Where `game`'s first enemy's sprite is drawn on `layout`, and its
-/// frame now.
-fn enemy_sprite(game: &Game, layout: &Layout) -> ((i32, i32), &'static [&'static str]) {
+/// Fine pixels.
+type Cells = Vec<(i32, i32)>;
+
+/// Where `game`'s first enemy's art is drawn on `layout` (fine
+/// pixels), its frame now as fine cells (an 8-bit sprite's pixel is
+/// K x K of them), and the fine cells its plated rim covers: the lowest
+/// pixel of each column (two fine pixels of a hi-bit sprite).
+fn enemy_cells(game: &Game, layout: &Layout) -> (Cells, Cells, Rgb) {
+    use sandbox_ui::pixel::fine::Art;
+    let k = RENDER_SCALE;
     let enemy = &game.field.enemies[0];
     let rect = enemy.rect();
     let frame = ((game.steps + enemy.x as u64) / 8 % 2) as usize;
-    let at = layout.to_canvas((rect.x, rect.y));
-    (at, enemy_art(enemy.kind).0[frame])
-}
-
-/// The lowest drawn pixel of each column of `rows` drawn at `at`.
-fn underside(rows: &[&str], at: (i32, i32)) -> Vec<(i32, i32)> {
-    (0..rows[0].len())
-        .filter_map(|column| {
-            let row = rows.iter().rposition(|r| r.as_bytes()[column] != b'.')?;
-            Some((at.0 + column as i32, at.1 + row as i32))
+    let (x, y) = layout.to_canvas((rect.x, rect.y));
+    let (x, y) = (x * k, y * k);
+    if let Some((frames, _)) = draw::enemy_cast(enemy.kind) {
+        let art = frames[frame];
+        let (w, h) = art.size();
+        let cells = (0..h)
+            .flat_map(|r| (0..w).map(move |c| (c, r)))
+            .filter(|&(c, r)| art.row(r as usize)[c as usize] != b'.')
+            .map(|(c, r)| (x + c, y + r))
+            .collect();
+        let rim = draw::underside(&art)
+            .into_iter()
+            .flat_map(|(c, r)| [(x + c, y + r - 1), (x + c, y + r)])
+            .collect();
+        return (cells, rim, cast_ramps::PLATE_RIM);
+    }
+    let rows = enemy_art(enemy.kind).unwrap().0[frame];
+    let block = |(c, r): (usize, usize)| {
+        (0..k).flat_map(move |dy| {
+            (0..k).map(move |dx| (x + c as i32 * k + dx, y + r as i32 * k + dy))
         })
-        .collect()
+    };
+    let cells = (0..rows.len())
+        .flat_map(|r| (0..rows[0].len()).map(move |c| (c, r)))
+        .filter(|&(c, r)| rows[r].as_bytes()[c] != b'.')
+        .flat_map(block)
+        .collect();
+    let rim = (0..rows[0].len())
+        .filter_map(|c| Some((c, rows.iter().rposition(|r| r.as_bytes()[c] != b'.')?)))
+        .flat_map(block)
+        .collect();
+    (cells, rim, palette::PLATE_RIM)
 }
 
 #[test]
@@ -497,25 +525,36 @@ fn plated_heavies_wear_a_rim_from_their_sector_and_never_in_cadet() {
             assert_eq!(game.field.is_plated(&enemy), rimmed, "{:?}", enemy.kind);
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
-            let (at, rows) = enemy_sprite(&game, &layout);
-            let under = underside(rows, at);
+            let (cells, under, color) = enemy_cells(&game, &layout);
             let rim = under
                 .iter()
-                .filter(|&&(x, y)| canvas.get(x, y) == Some(palette::PLATE_RIM))
+                .filter(|&&(x, y)| canvas.get_fine(x, y) == Some(color))
                 .count();
             let want = if rimmed { under.len() } else { 0 };
             assert_eq!(rim, want, "{:?} sector {sector} cadet {cadet}", enemy.kind);
             // Only the underside: the rest keeps its colours.
-            let silver = (0..rows.len() as i32)
-                .flat_map(|y| (0..rows[0].len() as i32).map(move |x| (x, y)))
-                .filter(|&(x, y)| canvas.get(at.0 + x, at.1 + y) == Some(palette::PLATE_RIM))
+            let silver = cells
+                .iter()
+                .filter(|&&(x, y)| canvas.get_fine(x, y) == Some(color))
                 .count();
             assert_eq!(silver, want, "{:?}", enemy.kind);
         }
     }
     // Every plated kind's colours leave the rim apart.
     for kind in KINDS.into_iter().filter(|k| k.plated()) {
-        assert!(!enemy_art(kind).1.contains(&palette::PLATE_RIM), "{kind:?}");
+        if let Some((frames, inks)) = draw::enemy_cast(kind) {
+            for art in frames {
+                for symbol in sandbox_ui::pixel::fine::Art::symbols(&art) {
+                    let ink = sandbox_ui::pixel::fine::ink(symbol, &inks);
+                    assert_ne!(ink, Some(cast_ramps::PLATE_RIM), "{kind:?}");
+                }
+            }
+        } else {
+            assert!(
+                !enemy_art(kind).unwrap().1.contains(&palette::PLATE_RIM),
+                "{kind:?}"
+            );
+        }
     }
 }
 
