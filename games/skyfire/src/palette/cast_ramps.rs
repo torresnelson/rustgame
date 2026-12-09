@@ -188,6 +188,40 @@ pub const PANEL: [Rgb; 2] = [SKY[1], SKY[0]];
 /// metal gradient, white above, light steel below (spec section 7).
 pub const VALUE_FOOT: Rgb = STEEL[6];
 
+/// A banner's plate (spec section 7): a two-step body (lighter at the
+/// top), its light rim and the mid line under it, and hazard stripes
+/// for a warning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plate {
+    pub body: [Rgb; 2],
+    pub rim: Rgb,
+    pub mid: Rgb,
+    pub stripes: Option<Rgb>,
+}
+
+/// News, sector titles, records: dark steel, a lit steel rim.
+pub const PLATE_PLAIN: Plate = Plate {
+    body: [STEEL[1], STEEL[0]],
+    rim: STEEL[6],
+    mid: STEEL[4],
+    stripes: None,
+};
+/// An item's name: deep gold, the pods' gold rim.
+pub const PLATE_ITEM: Plate = Plate {
+    body: [GOLD[1], GOLD[0]],
+    rim: GOLD[5],
+    mid: GOLD[3],
+    stripes: None,
+};
+/// WARNING: bronze and black hazard stripes (never the bullets' rose:
+/// rule B4), a lit bronze rim.
+pub const PLATE_WARNING: Plate = Plate {
+    body: [BRONZE[3], BRONZE[2]],
+    rim: BRONZE[6],
+    mid: BRONZE[4],
+    stripes: Some((0, 0, 0)),
+};
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]

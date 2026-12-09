@@ -777,7 +777,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::PORT,
         palette::FIRE,
         palette::SHIELD,
-        palette::ITEM_BANNER,
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),

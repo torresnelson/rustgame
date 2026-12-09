@@ -21,6 +21,7 @@ use crate::sprites::{
     TILE_WINDOW, Tile as Art,
 };
 use sandbox_ui::Canvas;
+use sandbox_ui::canvas::Level;
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::fine::{Art as RampArt, RampSprite};
 use sandbox_ui::pixel::palette as master;
@@ -430,23 +431,35 @@ pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
     }
 }
 
-/// A banner's plate (`banner::plate`) framed to stand off any deck
-/// (round ten, section 5.2): a 1 px black keyline above it, its light
-/// top line 2 px, and a 2 px light line above its 2 px black foot.
+/// A banner's hi-bit plate on `band`, framed to stand off any deck
+/// (round ten, section 5.2, in the spec's section 7 look): a 1 px black
+/// keyline above it with a one-fine-pixel additive glow of its rim over
+/// that, its light rim 2 px, a mid line, a two-step body (hazard stripes
+/// crawling `offset` px for a warning), and a 2 px rim line above its
+/// 2 px black foot.
 pub(crate) fn framed_plate(
     canvas: &mut Canvas,
     band: Rect,
-    colors: Palette,
-    stripes: Option<(Rgb, i32)>,
+    plate: &cast_ramps::Plate,
+    offset: i32,
     area: Rect,
 ) {
-    banner::plate(canvas, band, colors, stripes, area);
+    sandbox_ui::pixel::paint::row_gradient(canvas, band, &plate.body, area);
+    if let Some(color) = plate.stripes {
+        banner::hazard(canvas, band, color, offset, area);
+    }
     let row = |y: i32| Rect::new(band.x, y, band.w, 1);
+    fill(canvas, row(band.y), area, plate.rim);
+    fill(canvas, row(band.y + 1), area, plate.rim);
+    fill(canvas, row(band.y + 2), area, plate.mid);
     fill(canvas, row(band.y - 1), area, master::BLACK);
-    fill(canvas, row(band.y + 1), area, colors[2]);
-    fill(canvas, row(band.y + 2), area, colors[1]);
+    let k = canvas.scale();
+    let glow = Rect::new(band.x * k, (band.y - 1) * k - 1, band.w * k, 1);
+    sandbox_ui::pixel::paint::add(canvas, glow, Level::Quarter, plate.rim, area);
     let foot = Rect::new(band.x, band.y + band.h - 4, band.w, 2);
-    fill(canvas, foot, area, colors[2]);
+    fill(canvas, foot, area, plate.rim);
+    let black = Rect::new(band.x, band.y + band.h - 2, band.w, 2);
+    fill(canvas, black, area, master::BLACK);
 }
 
 /// The item (or service) a banner names, if any.
@@ -2912,16 +2925,14 @@ impl Game {
         let (band, open) = banner::opening(area, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
-        let hull = palette::tiles(self.field.theme()).hull;
-        if warning {
-            let stripes = Some((master::BLACK, self.steps as i32 / 2));
-            let colors = palette::warning_plate(self.field.theme());
-            framed_plate(canvas, band, colors, stripes, area);
+        let plate = if warning {
+            &cast_ramps::PLATE_WARNING
         } else if item.is_some() {
-            framed_plate(canvas, band, palette::ITEM_BANNER, None, area);
+            &cast_ramps::PLATE_ITEM
         } else {
-            framed_plate(canvas, band, hull, None, area);
-        }
+            &cast_ramps::PLATE_PLAIN
+        };
+        framed_plate(canvas, band, plate, self.steps as i32 / 2, area);
         if !open {
             return;
         }

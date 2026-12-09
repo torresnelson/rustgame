@@ -196,24 +196,40 @@ fn drone_colours() -> Vec<Rgb> {
 fn every_plate_stands_off_every_deck() {
     // Round ten (section 5.2): a banner's plate is framed by a black
     // keyline outside a 2 px rim of its light colour; on every hull and
-    // glow tone one of the two stands off the deck at 3:1.
-    let decks: Vec<Rgb> = THEMES
+    // glow tone (and the hi-bit deck's and sky's) one of the two stands
+    // off the deck at 3:1. Its words stand off its body: GOLD titles,
+    // WHITE ones on the warning, WHITE second lines.
+    use sandbox_ui::pixel::ramp;
+    let mut decks: Vec<Rgb> = THEMES
         .iter()
         .flat_map(|&t| tiles(t).hull.into_iter().chain(tiles(t).glow))
         .collect();
-    let mut plates = vec![("item", ITEM_BANNER)];
-    for theme in THEMES {
-        plates.push(("hull", tiles(theme).hull));
-        plates.push(("warning", warning_plate(theme)));
-    }
-    for (name, plate) in plates {
+    decks.extend(&ramp::DECK[..=4]);
+    decks.extend(&ramp::SKY[..=3]);
+    let plates = [
+        ("plain", cast_ramps::PLATE_PLAIN, GOLD),
+        ("item", cast_ramps::PLATE_ITEM, GOLD),
+        ("warning", cast_ramps::PLATE_WARNING, WHITE),
+    ];
+    for (name, plate, title) in plates {
         for &deck in &decks {
-            let best = contrast(BLACK, deck).max(contrast(plate[2], deck));
-            assert!(best >= GRAPHICS, "{name} {plate:?} on {deck:?}: {best:.2}");
+            let best = contrast(BLACK, deck).max(contrast(plate.rim, deck));
+            assert!(best >= GRAPHICS, "{name} on {deck:?}: {best:.2}");
         }
+        for body in plate.body {
+            for words in [title, WHITE] {
+                let read = contrast(words, body);
+                assert!(read >= 4.5, "{name}: {words:?} on {body:?}: {read:.2}");
+            }
+        }
+        // Never the enemy bullets' hues (rule B4).
+        let reserved = |c: &Rgb| ramp::ROSE[4..].contains(c) || ramp::VIOLET[4..].contains(c);
+        assert!(
+            !plate
+                .body
+                .iter()
+                .chain([&plate.rim, &plate.mid])
+                .any(reserved)
+        );
     }
-    // The item plate is framed in the pods' gold, no longer in the
-    // fortress deck's lavender seams.
-    assert_eq!(ITEM_BANNER, [MIDNIGHT, BROWN, GOLD]);
-    assert!(!tiles(Theme::Fortress).hull.contains(&ITEM_BANNER[2]));
 }
