@@ -341,7 +341,7 @@ fn bullets_draw_over_explosions() {
 
 /// Machado, Oliveira and Fernandes (2009) dichromat matrices at full
 /// severity, on linear sRGB.
-const DICHROMATS: [(&str, [[f32; 3]; 3]); 3] = [
+pub(super) const DICHROMATS: [(&str, [[f32; 3]; 3]); 3] = [
     (
         "deuteranopia",
         [
@@ -369,7 +369,7 @@ const DICHROMATS: [(&str, [[f32; 3]; 3]); 3] = [
 ];
 
 /// The relative luminance of `color` as a dichromat (`matrix`) sees it.
-fn seen_lum((r, g, b): Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
+pub(super) fn seen_lum((r, g, b): Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
     let linear = |c: u8| {
         let c = f32::from(c) / 255.0;
         if c <= 0.040_45 {

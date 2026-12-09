@@ -6,18 +6,16 @@
 //! everything on the field is clipped to it.
 
 use super::*;
-use crate::palette::cast_ramps;
 use crate::palette::{self, Palette};
+use crate::palette::{boss_ramps, cast_ramps};
 use crate::sprites::hibit_cast;
 use crate::sprites::{
-    BEACON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES, CARRIER_PORTS,
-    CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME, HOLE, HOLES,
-    LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, NODE_DERELICT, NODE_FINAL,
-    NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, PORT, PORTS,
-    SHIP, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
-    TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
-    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
-    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
+    BEACON, ELITE_PIP, FLAME, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL,
+    NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, SHIP, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
+    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
+    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW,
+    Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::canvas::Level;
@@ -28,7 +26,7 @@ use sandbox_ui::pixel::{Dither, Look, Sprite, banner, dither, fill, hash, logo, 
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
-    BOMB_STEPS, Boss, BossKind, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
+    BOMB_STEPS, Boss, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
     PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
     TILE, Tile, ZONE_LEGS,
@@ -40,6 +38,7 @@ use std::f32::consts::TAU;
 /// touch targets and text sizes stay in logical pixels).
 pub const RENDER_SCALE: i32 = 2;
 
+pub(crate) mod boss;
 pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod wall;
@@ -938,29 +937,8 @@ pub(crate) fn underside(art: &impl RampArt) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// A gun port or burning hole, from a boss's top-left.
-type Spots = &'static [(i32, i32)];
-
-/// A boss's art, gun ports and burning holes (the first three below two
-/// thirds of its health, the rest below one third), by kind.
-/// A second-form part's closed and open frames.
-pub type Mk2Frames = [&'static [&'static str]; 2];
-
-/// A boss's second-form part on lap `lap`: its closed and open frames
-/// and where it goes from the boss's top-left (`None` on lap 1).
-pub fn mk2_part(kind: BossKind, lap: u32) -> Option<(Mk2Frames, (i32, i32))> {
-    if lap < skyfire_core::SECOND_FORM_ZONE {
-        return None;
-    }
-    Some(match kind {
-        BossKind::Core => ([&CORE_COLLAR[0], &CORE_COLLAR[1]], CORE_COLLAR_AT),
-        BossKind::Carrier => (
-            [&CARRIER_BARRELS[0], &CARRIER_BARRELS[1]],
-            CARRIER_BARRELS_AT,
-        ),
-        BossKind::Lancer => ([&LANCER_CROWN[0], &LANCER_CROWN[1]], LANCER_CROWN_AT),
-    })
-}
+#[cfg(test)]
+pub use boss::mk2_part;
 
 /// A second-form part opens this many steps before the boss's third
 /// attack's first volley, and stays open while it runs: a telegraph.
@@ -975,12 +953,11 @@ pub fn mk2_open(boss: &Boss) -> bool {
             .is_some_and(|s| s <= MK2_POSE_STEPS)
 }
 
-pub fn boss_art(kind: BossKind) -> (&'static [&'static str], Spots, Spots) {
-    match kind {
-        BossKind::Core => (&BOSS, &PORTS, &HOLES),
-        BossKind::Carrier => (&CARRIER, &CARRIER_PORTS, &CARRIER_HOLES),
-        BossKind::Lancer => (&LANCER, &LANCER_PORTS, &LANCER_HOLES),
-    }
+/// A boss's hull by kind: its art, its parts' sockets and where its
+/// plates crack (`boss::hull`).
+#[cfg(test)]
+pub fn boss_art(kind: skyfire_core::BossKind) -> boss::Hull {
+    boss::hull(kind)
 }
 
 /// How long a blast lasts: big ones (gunships, bosses, the ship) twice
@@ -1813,82 +1790,28 @@ impl Game {
         }
     }
 
-    /// The boss: its kind's art in its kind's and sector's colours,
-    /// glowing gun ports, and burning holes as it weakens.
+    /// The boss (`boss::draw`): its hull and parts in its form's inks
+    /// over the station's, its core open while it fights, its guns hot
+    /// on their beat, its bays open before darts drop, its second-form
+    /// part open before its third attack; cracked plates, black sockets
+    /// and smoke as it weakens.
     fn draw_boss(&self, canvas: &mut Canvas, layout: &Layout) {
         let Some(boss) = &self.field.boss else {
             return;
         };
         let area = layout.field_rect();
         let rect = boss.rect();
+        // Placed on whole field pixels, like its hit box.
         let (x, y) = layout.to_canvas((rect.x, rect.y));
-        let colors = palette::boss_armour(boss.kind, self.field.theme(), boss.zone);
-        let colors = if boss.flash > 0 {
-            palette::flash(colors)
-        } else {
-            colors
-        };
-        let (art, ports, holes) = boss_art(boss.kind);
-        Sprite::new(art).draw(canvas, (x, y), &colors, area);
-        self.draw_mk2_part(canvas, boss, (x, y), colors, area);
-        let glow = ((self.steps / 6) % 2) as usize;
-        for (px, py) in ports {
-            Sprite::new(&PORT[glow]).draw(canvas, (x + px, y + py), &palette::PORT, area);
-        }
-        let health = boss.hp as f32 / boss.max_hp.max(1) as f32;
-        let burning = match health {
-            h if h < 1.0 / 3.0 => holes.len(),
-            h if h < 2.0 / 3.0 => 3,
-            _ => 0,
-        };
-        let flicker = ((self.steps / 4) % 2) as usize;
-        for (i, (hx, hy)) in holes.iter().take(burning).enumerate() {
-            let frame = (flicker + i) % 2;
-            Sprite::new(&HOLE[frame]).draw(canvas, (x + hx, y + hy), &palette::FIRE, area);
-        }
+        let k = canvas.scale();
+        let inks = boss_ramps::inks(self.field.theme(), boss.zone);
+        let look = boss::BossLook::of(boss, inks, mk2_open(boss), self.steps);
+        boss::draw(canvas, (x * k, y * k), &look, area);
     }
 
-    /// A second-form boss's new hardware ([`mk2_part`]), in its armour,
-    /// open (with its fire showing) from `MK2_POSE_STEPS` before its
-    /// third attack's first volley until that attack ends.
-    fn draw_mk2_part(
-        &self,
-        canvas: &mut Canvas,
-        boss: &Boss,
-        at: (i32, i32),
-        colors: Palette,
-        area: Rect,
-    ) {
-        let Some((frames, (px, py))) = mk2_part(boss.kind, boss.zone) else {
-            return;
-        };
-        let open = mk2_open(boss);
-        let (x, y) = (at.0 + px, at.1 + py);
-        if open && boss.kind == BossKind::Core {
-            let (ex, ey) = CORE_EMITTER_AT;
-            Sprite::new(&CORE_EMITTER).draw(canvas, (at.0 + ex, at.1 + ey), &palette::FIRE, area);
-        }
-        Sprite::new(frames[usize::from(open)]).draw(canvas, (x, y), &colors, area);
-        if !open {
-            return;
-        }
-        // Muzzles, nozzle mouths and the emitter's gap flicker hot.
-        let glows: &[(i32, i32, i32, i32)] = match boss.kind {
-            BossKind::Core => &[(10, 1, 4, 2)],
-            BossKind::Carrier => &[(1, 5, 4, 1), (27, 5, 4, 1)],
-            BossKind::Lancer => &[(1, 0, 4, 2), (22, 0, 4, 2), (43, 0, 4, 2)],
-        };
-        let hot = if (self.steps / 4).is_multiple_of(2) {
-            master::GOLD
-        } else {
-            master::WHITE
-        };
-        for &(gx, gy, w, h) in glows {
-            fill(canvas, Rect::new(x + gx, y + gy, w, h), area, hot);
-        }
-    }
-
-    /// A fallen boss going up: a chain of blasts, then two big ones.
+    /// A fallen boss going up: its burnt hull sinking under a chain of
+    /// blasts, then two big ones, its plates flung out
+    /// (`boss::draw_wreck`).
     fn draw_wreck(&self, canvas: &mut Canvas, layout: &Layout) {
         let Some(wreck) = self.wreck else {
             return;
@@ -1898,6 +1821,10 @@ impl Game {
             return;
         }
         let area = layout.field_rect();
+        let inks = boss_ramps::inks(wreck.theme, wreck.lap);
+        let second = wreck.lap >= skyfire_core::SECOND_FORM_ZONE;
+        let centre = fx::fine_at(canvas, layout, (wreck.x, wreck.y));
+        boss::draw_wreck(canvas, wreck.kind, inks, second, centre, age, area);
         let (cx, cy) = layout.to_canvas((wreck.x, wreck.y));
         for (i, &(dx, dy, start, big)) in WRECK_BLASTS.iter().enumerate() {
             if age >= start {
@@ -1905,18 +1832,6 @@ impl Game {
                 let at = ((cx + dx) * k, (cy + dy) * k);
                 blast(canvas, at, (age - start) as u32, big, i as i64, area);
             }
-        }
-        // Armour plates flung out, in the boss's colours.
-        let colors = palette::boss_armour(wreck.kind, wreck.theme, wreck.lap);
-        for k in 0..10 {
-            let angle = hash(k, 5, 21) * TAU;
-            let reach = 6.0 + age as f32 * (0.8 + hash(k, 6, 21));
-            let (x, y) = (
-                cx + (angle.cos() * reach) as i32,
-                cy + (angle.sin() * reach) as i32,
-            );
-            fill(canvas, Rect::new(x, y, 3, 2), area, colors[1]);
-            fill(canvas, Rect::new(x, y, 3, 1), area, colors[2]);
         }
     }
 
@@ -3137,23 +3052,8 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
                 .map(|f| &f[..])
                 .collect(),
         ),
-        ("BOSS", vec![&BOSS[..]]),
-        ("CARRIER", vec![&CARRIER[..]]),
-        ("LANCER", vec![&LANCER[..]]),
         ("ELITE_PIP", vec![&ELITE_PIP[..]]),
-        ("PORT", PORT.iter().map(|f| &f[..]).collect()),
-        ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
         ("POD", vec![&POD[..]]),
-        ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),
-        ("CORE_EMITTER", vec![&CORE_EMITTER[..]]),
-        (
-            "CARRIER_BARRELS",
-            CARRIER_BARRELS.iter().map(|f| &f[..]).collect(),
-        ),
-        (
-            "LANCER_CROWN",
-            LANCER_CROWN.iter().map(|f| &f[..]).collect(),
-        ),
     ];
     for node in NODES {
         all.push(("node", vec![&node_icon(node)[..]]));

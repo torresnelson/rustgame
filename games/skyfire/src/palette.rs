@@ -7,10 +7,9 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
 use sandbox_ui::pixel::{Dither, Logo, ramp};
-use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_ZONE, Theme};
+use skyfire_core::{Elite, Family, Node, Theme};
 
 pub use sandbox_ui::pixel::Palette;
-pub use sandbox_ui::pixel::palette::flash;
 
 /// The thin dark outline round every threat, pickup and the ship, so
 /// they read over any station plate: no hull tone sits where both a
@@ -61,8 +60,6 @@ pub fn shot(family: Option<Family>) -> Palette {
         Some(Family::Fan) | None => BOLT,
     }
 }
-pub const PORT: Palette = [MAROON, SCARLET, CREAM];
-pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
 
 pub const PULSE: Palette = [BLUE, SKY, ICE];
@@ -138,40 +135,6 @@ pub fn elite(elite: Elite) -> Palette {
         Elite::Armoured => [SLATE, SILVER, WHITE],
         Elite::Shielded => [NAVY, SKY, WHITE],
         Elite::Gunner => [MAROON, RED, SALMON],
-    }
-}
-
-/// A boss's armour by its kind, a colour apart from its station's hull.
-pub fn boss(kind: BossKind, theme: Theme) -> Palette {
-    match (kind, theme) {
-        (BossKind::Core, Theme::Outpost) => [BLACK, MAROON, SALMON],
-        (BossKind::Core, Theme::Refinery) => [BLACK, BLUE, ICE],
-        (BossKind::Core, Theme::Fortress) => [BLACK, PURPLE, ORCHID],
-        (BossKind::Carrier, Theme::Outpost) => [BLACK, TEAL, MINT],
-        (BossKind::Carrier, Theme::Refinery) => [BLACK, FOREST, LIME],
-        (BossKind::Carrier, Theme::Fortress) => [BLACK, RUST, SAND],
-        (BossKind::Lancer, Theme::Outpost) => [BLACK, PURPLE, LAVENDER],
-        (BossKind::Lancer, Theme::Refinery) => [BLACK, MAROON, SALMON],
-        (BossKind::Lancer, Theme::Fortress) => [BLACK, TEAL, MINT],
-    }
-}
-
-/// A boss's second form (lap 2 on): angry warm armour by its kind,
-/// whatever the station.
-pub fn boss_mk2(kind: BossKind) -> Palette {
-    match kind {
-        BossKind::Core => [RUST, SCARLET, SALMON],
-        BossKind::Carrier => [MAROON, RED, SALMON],
-        BossKind::Lancer => [UMBER, COPPER, SAND],
-    }
-}
-
-/// The armour of a boss of `kind` met over `theme` on lap `lap`.
-pub fn boss_armour(kind: BossKind, theme: Theme, lap: u32) -> Palette {
-    if lap >= SECOND_FORM_ZONE {
-        boss_mk2(kind)
-    } else {
-        boss(kind, theme)
     }
 }
 

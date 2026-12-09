@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, POD, SHIP};
+use crate::sprites::{POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -652,7 +652,6 @@ fn sprites_match_their_hit_boxes() {
         (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
         // Hi-bit art is `RENDER_SCALE` times its hit box.
         for art in draw::enemy_cast(kind).0 {
@@ -662,24 +661,29 @@ fn sprites_match_their_hit_boxes() {
             assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{kind:?}");
         }
     }
+    assert_eq!(BossKind::Core.size(), (BOSS_W, BOSS_H));
     for kind in BossKind::ALL {
-        let (art, ports, holes) = boss_art(kind);
-        let (w, h) = kind.size();
-        assert_eq!(size(art), (w, h), "{kind:?}");
-        // Ports (2 x 2) and holes (4 x 4) sit on the boss.
-        for &(x, y) in ports {
-            assert!(
-                x + 2 <= w as i32 && y + 2 <= h as i32,
-                "{kind:?} port {x},{y}"
-            );
+        // A hi-bit hull is `RENDER_SCALE` times its hit box; its parts
+        // (16 x 16 boxes) and cracks sit inside it.
+        use sandbox_ui::pixel::fine::{Art, RampSprite};
+        let hull = boss_art(kind);
+        let (w, h) = hull.art.size();
+        let k = RENDER_SCALE;
+        assert_eq!(((w / k) as f32, (h / k) as f32), kind.size(), "{kind:?}");
+        assert_eq!((w % k, h % k), (0, 0), "{kind:?}");
+        let inside = |(x, y): (i32, i32), (pw, ph): (i32, i32)| {
+            x >= 0 && y >= 0 && x + pw <= w && y + ph <= h
+        };
+        for socket in hull.sockets {
+            let part = draw::boss::part_art(socket.part, 0);
+            assert_eq!(part.size(), (16 * k, 16 * k), "{:?}", socket.part);
+            assert!(inside(socket.at, part.size()), "{kind:?} {socket:?}");
         }
-        for &(x, y) in holes {
-            assert!(
-                x + 4 <= w as i32 && y + 4 <= h as i32,
-                "{kind:?} hole {x},{y}"
-            );
+        for crack in hull.cracks {
+            let size = RampSprite::new(crack.art).size();
+            assert!(inside(crack.at, size), "{kind:?} {crack:?}");
         }
-        assert!(holes.len() > 3);
+        assert!(hull.cracks.len() > 3);
     }
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
@@ -770,8 +774,6 @@ fn every_sprite_has_three_colours_and_clear() {
         FIRE.cool,
         palette::LOGO.rows[..3].try_into().unwrap(),
         palette::LOGO.rows[4..].try_into().unwrap(),
-        palette::PORT,
-        palette::FIRE,
         palette::SHIELD,
         palette::pod(1),
         palette::pod(2),
@@ -787,12 +789,7 @@ fn every_sprite_has_three_colours_and_clear() {
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
-        let bosses = BossKind::ALL.map(|k| palette::boss(k, t));
-        let mk2 = BossKind::ALL.map(palette::boss_mk2);
         [tiles.hull, tiles.glow, palette::planet(t)]
-            .into_iter()
-            .chain(bosses)
-            .chain(mk2)
     });
     for colors in palettes.into_iter().chain(nodes).chain(themed) {
         for color in colors {
@@ -3186,6 +3183,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 
 mod banners;
 mod cadet;
+mod hibit_bosses;
 mod hibit_cast;
 mod hibit_field;
 mod hub;
@@ -4359,42 +4357,49 @@ fn lap_two_shows_both_banners() {
     }
 }
 
-/// The pixels a boss of `kind` met on lap `lap` covers, drawn in one
-/// solid colour (its part closed, or `open`).
-fn boss_mask(kind: BossKind, lap: u32, open: bool) -> Vec<bool> {
+/// The fine pixels of a boss of `kind` met in zone `zone` (its part
+/// closed, or `open`), drawn in its first form's inks on a black canvas
+/// as wide as its box.
+fn boss_pixels(kind: BossKind, zone: u32, open: bool) -> Vec<Option<sandbox_ui::Rgb>> {
     let (w, h) = kind.size();
-    let mut canvas = Canvas::new(w as i32, h as i32);
-    let area = Rect::new(0, 0, w as i32, h as i32);
-    let solid = [sandbox_ui::pixel::palette::WHITE; 3];
-    Sprite::new(boss_art(kind).0).draw(&mut canvas, (0, 0), &solid, area);
-    if let Some((frames, (x, y))) = draw::mk2_part(kind, lap) {
-        Sprite::new(frames[usize::from(open)]).draw(&mut canvas, (x, y), &solid, area);
-    }
-    (0..h as i32)
-        .flat_map(|y| (0..w as i32).map(move |x| (x, y)))
-        .map(|(x, y)| canvas.get(x, y) == Some(sandbox_ui::pixel::palette::WHITE))
+    let (w, h) = (w as i32, h as i32);
+    let mut canvas = Canvas::with_scale(w + 8, h + 8, RENDER_SCALE);
+    let area = Rect::new(0, 0, w + 8, h + 8);
+    let mut boss = Boss::in_zone(0, kind, zone);
+    boss.y = skyfire_core::BOSS_Y;
+    let inks = crate::palette::boss_ramps::inks(Theme::Outpost, 1);
+    let look = draw::boss::BossLook::of(&boss, inks, open, 0);
+    let k = RENDER_SCALE;
+    draw::boss::draw(&mut canvas, (4 * k, 4 * k), &look, area);
+    (0..(h + 8) * k)
+        .flat_map(|y| (0..(w + 8) * k).map(move |x| (x, y)))
+        .map(|(x, y)| canvas.get_fine(x, y))
         .collect()
 }
 
 #[test]
 fn every_second_form_boss_has_a_part_the_first_lacks() {
+    use sandbox_ui::pixel::fine::Art;
+    let k = RENDER_SCALE;
     for kind in BossKind::ALL {
-        let first = boss_mask(kind, 1, false);
+        let first = boss_pixels(kind, 1, false);
         for open in [false, true] {
-            let second = boss_mask(kind, 3, open);
+            let second = boss_pixels(kind, 3, open);
             let new = first.iter().zip(&second).filter(|(a, b)| a != b).count();
-            assert!(new >= 40, "{kind:?} open {open}: {new} px");
+            // At least 40 field px of new hardware.
+            let least = 40 * (k * k) as usize;
+            assert!(new >= least, "{kind:?} open {open}: {new} fine px");
         }
         // The part fits inside the boss's box (its hit box), both frames.
         let (frames, (x, y)) = draw::mk2_part(kind, 3).unwrap();
         let (w, h) = kind.size();
         for frame in frames {
+            let (fw, fh) = frame.size();
             assert!(x >= 0 && y >= 0, "{kind:?}");
-            assert!(x + frame[0].len() as i32 <= w as i32, "{kind:?}");
-            assert!(y + frame.len() as i32 <= h as i32, "{kind:?}");
+            assert!(x + fw <= w as i32 * k, "{kind:?}");
+            assert!(y + fh <= h as i32 * k, "{kind:?}");
         }
-        assert_eq!(frames[0].len(), frames[1].len());
-        assert_eq!(frames[0][0].len(), frames[1][0].len());
+        assert_eq!(frames[0].size(), frames[1].size());
         assert!(draw::mk2_part(kind, 1).is_none());
     }
 }
@@ -4440,6 +4445,8 @@ fn the_mk2_part_opens_before_the_third_attack() {
 
 #[test]
 fn a_second_form_boss_wears_its_mk_two_colours() {
+    use crate::palette::boss_ramps::{FACE, SCORCH};
+    use sandbox_ui::pixel::ramp::PLATE;
     for kind in BossKind::ALL {
         let draw = |lap: u32| {
             let layout = landscape();
@@ -4452,21 +4459,22 @@ fn a_second_form_boss_wears_its_mk_two_colours() {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
             let rect = boss.rect();
+            let k = canvas.scale();
             let (x, y) = layout.to_canvas((rect.x, rect.y));
+            let (w, h) = (rect.w as i32, rect.h as i32);
             let mut colours = Vec::new();
-            for py in y..y + rect.h as i32 {
-                for px in x..x + rect.w as i32 {
-                    colours.extend(canvas.get(px, py));
+            for py in y * k..(y + h) * k {
+                for px in x * k..(x + w) * k {
+                    colours.extend(canvas.get_fine(px, py));
                 }
             }
             colours
         };
         let (first, second) = (draw(1), draw(3));
-        assert!(second.contains(&palette::boss_mk2(kind)[1]), "{kind:?}");
-        assert!(
-            first.contains(&palette::boss(kind, Theme::Outpost)[1]),
-            "{kind:?}"
-        );
+        // The hull's face: PLATE in its first form, SCORCH in its second.
+        assert!(second.contains(&SCORCH[FACE]), "{kind:?}");
+        assert!(!second.contains(&PLATE[FACE]), "{kind:?}");
+        assert!(first.contains(&PLATE[FACE]), "{kind:?}");
         assert_ne!(first, second, "{kind:?}");
     }
 }
