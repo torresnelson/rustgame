@@ -1505,8 +1505,8 @@ fn every_chain_tier_and_length_stays_inside_its_box() {
 #[test]
 fn the_chain_strips_multiplier_never_cuts_its_frame() {
     // Every pixel of the CHAIN box's two frame lines shows as drawn by
-    // `draw_box`, whatever the tier, in both layouts.
-    use sandbox_ui::widgets::draw_box;
+    // `draw_box` (the hi-bit panel), whatever the tier, in both layouts.
+    use crate::game::draw::draw_box;
     let mut cuts = Vec::new();
     for layout in [landscape(), portrait()] {
         let rect = chain_rect(&layout);

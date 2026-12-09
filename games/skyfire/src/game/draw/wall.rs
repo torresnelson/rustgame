@@ -192,6 +192,7 @@ impl Game {
         self.draw_rail(canvas, layout);
         let sound = Button::new(SOUND, "", wall.sound);
         draw_sound_button(canvas, &sound, self.sound_on);
+        panel_frame(canvas, sound.rect);
         if self.fullscreen {
             // Four corner brackets: full screen.
             let rect = wall.full;

@@ -163,9 +163,36 @@ fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
     }
 }
 
-/// `widgets::draw_box`, noted.
-fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
-    widgets::draw_box(canvas, rect, name);
+/// A hi-bit panel's frame on `rect` (spec section 7): the outer line
+/// lit steel on top and left, shaded on bottom and right, a glass line
+/// two pixels in. The shape of `widgets::draw_box`'s frame.
+pub(crate) fn panel_frame(canvas: &mut Canvas, rect: Rect) {
+    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
+    canvas.fill_rect(Rect::new(x, y, w, 1), cast_ramps::FRAME_LIT);
+    canvas.fill_rect(Rect::new(x, y, 1, h), cast_ramps::FRAME_LIT);
+    canvas.fill_rect(
+        Rect::new(x + 1, y + h - 1, w - 1, 1),
+        cast_ramps::FRAME_SHADE,
+    );
+    canvas.fill_rect(
+        Rect::new(x + w - 1, y + 1, 1, h - 1),
+        cast_ramps::FRAME_SHADE,
+    );
+    let inner = Rect::new(x + 2, y + 2, w - 4, h - 4);
+    canvas.outline(inner, cast_ramps::FRAME_INNER, 1);
+}
+
+/// A hi-bit panel (the shape of `widgets::draw_box`): a two-step sky
+/// fill, [`panel_frame`], the title cut into the top edge; noted.
+pub(crate) fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
+    sandbox_ui::pixel::paint::row_gradient(canvas, rect, &cast_ramps::PANEL, rect);
+    panel_frame(canvas, rect);
+    if let Some(title) = name {
+        let (width, height) = pixelfont::text_size(title, 1);
+        let plate = Rect::new(rect.x + 5, rect.y - 3, width + 4, height);
+        canvas.fill_rect(plate, master::BLACK);
+        widgets::label(canvas, title, (rect.x + 7, rect.y - 3), WHITE, 1);
+    }
     #[cfg(test)]
     log::with(|log| {
         log.boxes.push(rect);
@@ -1054,6 +1081,7 @@ impl Game {
             }
             if button.action == SOUND {
                 draw_sound_button(canvas, button, self.sound_on);
+                panel_frame(canvas, button.rect);
             } else {
                 self.draw_button(canvas, button);
             }

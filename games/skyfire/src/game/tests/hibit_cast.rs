@@ -311,3 +311,32 @@ fn every_item_icon_reads_on_the_panels() {
         }
     }
 }
+
+#[test]
+fn panels_wear_the_hibit_frame() {
+    // Spec section 7: lit steel top and left, shaded steel bottom and
+    // right, a glass line inside, a two-step sky fill; the frame stands
+    // off the black round it, and the panel's text off its fill.
+    let rect = Rect::new(10, 10, 60, 40);
+    let mut canvas = Canvas::with_scale(80, 60, RENDER_SCALE);
+    draw::draw_box(&mut canvas, rect, None);
+    assert_eq!(canvas.get(10, 30), Some(cast_ramps::FRAME_LIT));
+    assert_eq!(canvas.get(40, 10), Some(cast_ramps::FRAME_LIT));
+    assert_eq!(canvas.get(69, 30), Some(cast_ramps::FRAME_SHADE));
+    assert_eq!(canvas.get(40, 49), Some(cast_ramps::FRAME_SHADE));
+    assert_eq!(canvas.get(12, 30), Some(cast_ramps::FRAME_INNER));
+    assert_eq!(canvas.get(30, 14), Some(cast_ramps::PANEL[0]));
+    assert_eq!(canvas.get(30, 46), Some(cast_ramps::PANEL[1]));
+    for edge in [
+        cast_ramps::FRAME_LIT,
+        cast_ramps::FRAME_SHADE,
+        cast_ramps::FRAME_INNER,
+    ] {
+        assert!(contrast(edge, BLACK) >= 3.0, "{edge:?}");
+    }
+    for fill in cast_ramps::PANEL {
+        use sandbox_ui::pixel::palette::{DIM, WHITE};
+        assert!(contrast(WHITE, fill) >= 4.5, "{fill:?}");
+        assert!(contrast(DIM, fill) >= 4.5, "{fill:?}");
+    }
+}

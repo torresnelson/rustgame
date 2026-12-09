@@ -176,6 +176,14 @@ pub const LIFE: Inks = [STEEL, GLASS, NONE];
 /// The shield's slot with none held, on a late lap: the sky's dark.
 pub const SHIELD_EMPTY: Inks = [SKY, NONE, NONE];
 
+/// A panel's frame (spec section 7): lit steel on its top and left
+/// edges, shaded steel on its bottom and right, a glass line inside.
+pub const FRAME_LIT: Rgb = STEEL[6];
+pub const FRAME_SHADE: Rgb = STEEL[3];
+pub const FRAME_INNER: Rgb = GLASS[3];
+/// A panel's fill: two steps of the sky, lighter at the top.
+pub const PANEL: [Rgb; 2] = [SKY[1], SKY[0]];
+
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
     [GOLD, inks[1], inks[2]]
