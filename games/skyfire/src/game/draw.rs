@@ -35,6 +35,7 @@ use std::f32::consts::TAU;
 /// touch targets and text sizes stay in logical pixels).
 pub const RENDER_SCALE: i32 = 2;
 
+pub(crate) mod assist;
 pub(crate) mod boss;
 pub(crate) mod cast;
 pub(crate) mod deck;
@@ -85,6 +86,9 @@ pub enum Small {
     /// the gate's stakes: read before a pick, with no time limit; the
     /// cursor's stop is big at the map's foot.
     MapNode,
+    /// The ASSIST tag's word and speed: a record mark at a box's edge,
+    /// the lowest rank of the HUD (round sixteen, 2.8).
+    Assist,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -991,6 +995,9 @@ impl Game {
             let depth_box = layout.stat_boxes.iter().any(|&(n, _)| n == DEPTH_BOX);
             if name == "SCORE" && !depth_box {
                 self.draw_depth(canvas, rect, title);
+            }
+            if name == "SCORE" {
+                self.draw_assist_mark(canvas, rect, true, whole);
             }
             let (x, y) = center(rect);
             let value = match name {
@@ -2199,6 +2206,7 @@ impl Game {
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
         lintel(canvas, rect, &self.code_lintel(), self.code_color());
+        self.draw_assist_mark(canvas, rect, false, area);
         let paused = if self.cadet_run() {
             "CADET PAUSED"
         } else {
@@ -2375,6 +2383,29 @@ impl Game {
         }
     }
 
+    /// The assist the run under way flies with, if any.
+    pub(crate) fn run_assist(&self) -> Option<Assist> {
+        self.field.assisted().then_some(self.assist)
+    }
+
+    /// An assisted run's badge cut into an edge of the box at `rect`,
+    /// at its right: the top edge (the HUD's SCORE box) or the foot (the
+    /// pause and game over boxes, whose top carries the code).
+    fn draw_assist_mark(&self, canvas: &mut Canvas, rect: Rect, top: bool, area: Rect) {
+        let Some(assist) = self.run_assist() else {
+            return;
+        };
+        // The HUD's box edge has room for the tag and speed only.
+        let word = !top;
+        let (w, h) = assist::badge_size(assist, word);
+        let y = if top {
+            (rect.y - 5).max(0)
+        } else {
+            rect.y + rect.h - h / 2 - 1
+        };
+        assist::draw_assist_badge(canvas, assist, word, (rect.x + rect.w - w - 6, y), area);
+    }
+
     /// The game over screen's big lines (scale 3): GAME OVER and the
     /// score, gold once it beat the best.
     pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
@@ -2422,6 +2453,7 @@ impl Game {
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
         lintel(canvas, rect, &self.code_lintel(), self.code_color());
+        self.draw_assist_mark(canvas, rect, false, area);
         let page = self.summary_page_shown();
         let mut y = rect.y + 20;
         if page == 0 {
@@ -2577,7 +2609,12 @@ impl Game {
             if game.new_best {
                 ("NEW BEST!".to_string(), GREEN)
             } else {
-                let mode = if game.cadet_run() { "CADET " } else { "" };
+                // An assisted run's best is the assist best (decision 6).
+                let mode = match (game.run_assist().is_some(), game.cadet_run()) {
+                    (true, _) => "ASSIST ",
+                    (false, true) => "CADET ",
+                    (false, false) => "",
+                };
                 (format!("{mode}BEST {}", game.best), DIM)
             }
         };
@@ -2775,6 +2812,16 @@ impl Game {
             });
         }
         if text == self.sector_name() {
+            // A helped launch says how many ships start shielded (round
+            // sixteen, 2.3), under the first title of zone 1.
+            if self.field.zone() == 1
+                && self.field.zone_leg() == 1
+                && self.field.helped()
+                && let Some(&line) = assist::SHIELDED_LINES.get(self.help_level() as usize)
+                && !line.is_empty()
+            {
+                return Some(line);
+            }
             // A lap's first title tells the twist that meets its waves.
             if self.field.zone_leg() == 1
                 && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
@@ -3100,6 +3147,8 @@ pub mod log {
         pub cuts: Vec<Rect>,
         /// Held fractures' sigils on the HUD: which, its rank, where.
         pub marks: Vec<(Fracture, u8, Rect)>,
+        /// ASSIST tags drawn.
+        pub tags: Vec<Rect>,
     }
 
     thread_local! {

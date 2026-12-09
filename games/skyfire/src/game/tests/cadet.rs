@@ -412,17 +412,20 @@ fn the_title_names_the_rookie_shield() {
         assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
         assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
     }
+    // Round sixteen (2.3): the help level, `SHIELDED START n`, says it
+    // where ROOKIE SHIELD ON was.
     for layout in [landscape(), portrait()] {
         let mut game = new_pilot();
-        assert!(says(&game, &layout, ROOKIE_LINE), "NORMAL, new pilot");
+        let help = draw::assist::shielded_line(game.help_level());
+        assert!(says(&game, &layout, &help), "NORMAL, new pilot");
         assert!(!says(&game, &layout, "DEEP SPACE STRIKE"));
         key(&mut game, Key::Left);
         assert!(says(&game, &layout, CADET_LINE), "CADET says its own");
-        assert!(!says(&game, &layout, ROOKIE_LINE));
+        assert!(!says(&game, &layout, &help));
         // A veteran's title keeps the tagline.
         let veteran = game_on_ready();
         assert!(says(&veteran, &layout, "DEEP SPACE STRIKE"));
-        assert!(!says(&veteran, &layout, ROOKIE_LINE));
+        assert!(!says(&veteran, &layout, &help));
     }
 }
 
