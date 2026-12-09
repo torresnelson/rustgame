@@ -36,15 +36,15 @@ struct Cast {
     frames: Vec<RampSprite<'static>>,
     inks: Inks,
     size: (f32, f32),
+    /// An enemy (which may also fly marked, in gold).
+    enemy: bool,
 }
 
 /// Every hi-bit cast sprite so far.
 fn cast() -> Vec<Cast> {
     let mut all = Vec::new();
     for kind in KINDS {
-        let Some((frames, inks)) = draw::enemy_cast(kind) else {
-            continue;
-        };
+        let (frames, inks) = draw::enemy_cast(kind);
         let class = match kind {
             Kind::Gunship | Kind::Freighter | Kind::Turret | Kind::Layer => Class::Big,
             _ => Class::Small,
@@ -55,6 +55,7 @@ fn cast() -> Vec<Cast> {
             frames: frames.to_vec(),
             inks,
             size: kind.size(),
+            enemy: true,
         });
     }
     all
@@ -151,17 +152,31 @@ fn the_cast_stands_out_on_every_deck_and_sky() {
     tones.extend(&ramp::SKY[..=3]);
     let mut misses = Vec::new();
     for sprite in cast() {
-        let body = body(&sprite.frames[0], &sprite.inks);
-        for &tone in &tones {
-            let edge = contrast(body, tone).max(contrast(BLACK, tone));
-            if edge < 3.0 {
-                misses.push(format!("{} on {tone:?}: {edge:.2}", sprite.name));
+        let mut looks = vec![(sprite.name.clone(), sprite.inks)];
+        if sprite.enemy {
+            looks.push((
+                format!("marked {}", sprite.name),
+                cast_ramps::marked(sprite.inks),
+            ));
+        }
+        for (name, inks) in looks {
+            let body = body(&sprite.frames[0], &inks);
+            for &tone in &tones {
+                let edge = contrast(body, tone).max(contrast(BLACK, tone));
+                if edge < 3.0 {
+                    misses.push(format!("{name} on {tone:?}: {edge:.2}"));
+                }
+            }
+            let inside = contrast(body, BLACK);
+            if inside < 3.0 {
+                misses.push(format!("{name} inside its keyline: {inside:.2}"));
             }
         }
-        let inside = contrast(body, BLACK);
-        if inside < 3.0 {
-            misses.push(format!("{} inside its keyline: {inside:.2}", sprite.name));
-        }
+    }
+    // An elite's rim (round its keyline) stands off every tone too.
+    for &tone in &tones {
+        let rim = contrast(cast_ramps::ELITE_RIM, tone).max(contrast(BLACK, tone));
+        assert!(rim >= 3.0, "elite rim on {tone:?}: {rim:.2}");
     }
     assert!(misses.is_empty(), "{misses:#?}");
 }

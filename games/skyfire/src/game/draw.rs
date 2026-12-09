@@ -18,7 +18,7 @@ use crate::sprites::{
     ICON_MISSILE, ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL,
     ICON_REFILL, ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE,
     ICON_THERMITE, ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES,
-    LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL,
+    LANCER_PORTS, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, MINE, NODE_DERELICT, NODE_FINAL,
     NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD,
     POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM,
     TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE,
@@ -738,20 +738,6 @@ pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
     Some((art, false))
 }
 
-/// An enemy's 8-bit frames and colours (before a hit flash or a mark),
-/// or `None` once it is redrawn hi-bit ([`enemy_cast`]).
-pub fn enemy_art(kind: Kind) -> Option<(Vec<&'static [&'static str]>, Palette)> {
-    Some(match kind {
-        Kind::Dart => return None,
-        Kind::Sweeper => return None,
-        Kind::Gunship => return None,
-        Kind::Turret => return None,
-        Kind::Freighter => return None,
-        Kind::Layer => (LAYER.iter().map(|f| &f[..]).collect(), palette::LAYER),
-        Kind::Hunter => return None,
-    })
-}
-
 /// A hi-bit sprite's two frames.
 type Frames = [RampSprite<'static>; 2];
 
@@ -760,17 +746,16 @@ fn frames<const H: usize>(art: &'static [[&'static str; H]; 2]) -> Frames {
     [RampSprite::new(&art[0]), RampSprite::new(&art[1])]
 }
 
-/// An enemy's hi-bit frames and inks (before a hit flash or a mark), or
-/// `None` while it still wears its 8-bit art.
-pub fn enemy_cast(kind: Kind) -> Option<(Frames, Inks)> {
+/// An enemy's hi-bit frames and inks (before a hit flash or a mark).
+pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
     match kind {
-        Kind::Dart => Some((frames(&hibit_cast::DART), cast_ramps::DART)),
-        Kind::Sweeper => Some((frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER)),
-        Kind::Hunter => Some((frames(&hibit_cast::HUNTER), cast_ramps::HUNTER)),
-        Kind::Gunship => Some((frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP)),
-        Kind::Turret => Some((frames(&hibit_cast::TURRET), cast_ramps::TURRET)),
-        Kind::Freighter => Some((frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER)),
-        _ => None,
+        Kind::Dart => (frames(&hibit_cast::DART), cast_ramps::DART),
+        Kind::Sweeper => (frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER),
+        Kind::Hunter => (frames(&hibit_cast::HUNTER), cast_ramps::HUNTER),
+        Kind::Gunship => (frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP),
+        Kind::Turret => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
+        Kind::Freighter => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
+        Kind::Layer => (frames(&hibit_cast::LAYER), cast_ramps::LAYER),
     }
 }
 
@@ -907,21 +892,6 @@ pub(crate) fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), ar
         fill(canvas, middle, area, colors[1]);
         let tail = Rect::new(left, top + end + body, width, end);
         fill(canvas, tail, area, colors[0]);
-    }
-}
-
-/// A plated heavy's rim: its sprite's lowest pixel in each column (the
-/// side the shots hit) in `palette::PLATE_RIM`, inside its keyline.
-fn draw_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) {
-    let width = rows.first().map_or(0, |r| r.len());
-    for column in 0..width {
-        let lowest = rows
-            .iter()
-            .rposition(|row| row.as_bytes().get(column).is_some_and(|&c| c != b'.'));
-        if let Some(row) = lowest {
-            let pixel = Rect::new(x + column as i32, y + row as i32, 1, 1);
-            fill(canvas, pixel, area, palette::PLATE_RIM);
-        }
     }
 }
 
@@ -1648,46 +1618,27 @@ impl Game {
         let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
-        if let Some((frames, inks)) = enemy_cast(enemy.kind) {
-            let inks = match enemy.carries {
-                _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
-                Some(_) => cast_ramps::marked(inks),
-                None => inks,
-            };
-            let k = canvas.scale();
-            let fine = (at.0 * k, at.1 * k);
-            let art = frames[frame];
-            if enemy.elite.is_some() {
-                // An elite stands out with a light rim outside its keyline.
-                grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
-            }
-            art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
-            if plated {
-                plate_rim(canvas, &art, fine, area);
-            }
-            // The barrel's ramp steps: dark root, lit middle, light tip.
-            let ramp = inks[0];
-            let barrel = [ramp[2], ramp[4], ramp[5], ramp[7]];
-            return self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
-        }
-        let Some((frames, colors)) = enemy_art(enemy.kind) else {
-            return;
+        let (frames, inks) = enemy_cast(enemy.kind);
+        let inks = match enemy.carries {
+            _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
+            Some(_) => cast_ramps::marked(inks),
+            None => inks,
         };
-        let colors = match enemy.carries {
-            _ if enemy.flash > 0 && !sparked => palette::flash(colors),
-            Some(_) => palette::MARKED,
-            None => colors,
-        };
-        let sprite = Sprite::new(frames[frame]);
+        // Placed on whole field pixels, like its hit box.
+        let k = canvas.scale();
+        let fine = (at.0 * k, at.1 * k);
+        let art = frames[frame];
         if enemy.elite.is_some() {
             // An elite stands out with a light rim outside its keyline.
-            sprite.outline(canvas, at, palette::ELITE[1], Look::PLAIN, 2, area);
+            grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
         }
-        sprite.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
+        art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
         if plated {
-            draw_rim(canvas, frames[frame], at, area);
+            plate_rim(canvas, &art, fine, area);
         }
-        let barrel = [colors[0], colors[2], colors[2], colors[1]];
+        // The barrel's ramp steps: dark root, lit middle, light tip.
+        let ramp = inks[0];
+        let barrel = [ramp[2], ramp[4], ramp[5], ramp[7]];
         self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
     }
 
@@ -3163,11 +3114,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
     for (name, rows) in wall::ART {
         all.push((name, vec![rows]));
-    }
-    for kind in KINDS {
-        if let Some((frames, _)) = enemy_art(kind) {
-            all.push(("enemy", frames));
-        }
     }
     all
 }

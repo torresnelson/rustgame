@@ -62,7 +62,7 @@ pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 pub use draw::RENDER_SCALE;
 #[cfg(test)]
-use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
+use draw::{KINDS, all_sprites, boss_art, item_icon, item_look, tile_art};
 
 /// First-time hints, a bit each: the route, a dock, a shop; and the
 /// chain hints, once a run whatever the pilot's runs: CADET's gauge

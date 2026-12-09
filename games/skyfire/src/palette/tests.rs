@@ -10,17 +10,14 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 10] = [
-    ("layer", LAYER),
+const THREATS: [(&str, Palette); 7] = [
     ("mine", MINE),
-    ("marked", MARKED),
     ("pellet", PELLET),
     ("spread", ITEM_SPREAD),
     ("shield", ITEM_SHIELD),
     ("bomb", ITEM_BOMB),
     ("scrap", SCRAP),
     ("ship", SHIP),
-    ("elite", ELITE),
 ];
 
 /// The pods among them: each wears a white 5 x 7 letter in a keyline.

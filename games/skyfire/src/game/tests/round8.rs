@@ -461,10 +461,9 @@ fn parked(wave: Wave, sector: u32, cadet: bool) -> Game {
 /// Fine pixels.
 type Cells = Vec<(i32, i32)>;
 
-/// Where `game`'s first enemy's art is drawn on `layout` (fine
-/// pixels), its frame now as fine cells (an 8-bit sprite's pixel is
-/// K x K of them), and the fine cells its plated rim covers: the lowest
-/// pixel of each column (two fine pixels of a hi-bit sprite).
+/// Where `game`'s first enemy's art is drawn on `layout`: its frame now
+/// as fine cells, and the fine cells its plated rim covers, the lowest
+/// two of each column.
 fn enemy_cells(game: &Game, layout: &Layout) -> (Cells, Cells, Rgb) {
     use sandbox_ui::pixel::fine::Art;
     let k = RENDER_SCALE;
@@ -473,36 +472,19 @@ fn enemy_cells(game: &Game, layout: &Layout) -> (Cells, Cells, Rgb) {
     let frame = ((game.steps + enemy.x as u64) / 8 % 2) as usize;
     let (x, y) = layout.to_canvas((rect.x, rect.y));
     let (x, y) = (x * k, y * k);
-    if let Some((frames, _)) = draw::enemy_cast(enemy.kind) {
-        let art = frames[frame];
-        let (w, h) = art.size();
-        let cells = (0..h)
-            .flat_map(|r| (0..w).map(move |c| (c, r)))
-            .filter(|&(c, r)| art.row(r as usize)[c as usize] != b'.')
-            .map(|(c, r)| (x + c, y + r))
-            .collect();
-        let rim = draw::underside(&art)
-            .into_iter()
-            .flat_map(|(c, r)| [(x + c, y + r - 1), (x + c, y + r)])
-            .collect();
-        return (cells, rim, cast_ramps::PLATE_RIM);
-    }
-    let rows = enemy_art(enemy.kind).unwrap().0[frame];
-    let block = |(c, r): (usize, usize)| {
-        (0..k).flat_map(move |dy| {
-            (0..k).map(move |dx| (x + c as i32 * k + dx, y + r as i32 * k + dy))
-        })
-    };
-    let cells = (0..rows.len())
-        .flat_map(|r| (0..rows[0].len()).map(move |c| (c, r)))
-        .filter(|&(c, r)| rows[r].as_bytes()[c] != b'.')
-        .flat_map(block)
+    let (frames, _) = draw::enemy_cast(enemy.kind);
+    let art = frames[frame];
+    let (w, h) = art.size();
+    let cells = (0..h)
+        .flat_map(|r| (0..w).map(move |c| (c, r)))
+        .filter(|&(c, r)| art.row(r as usize)[c as usize] != b'.')
+        .map(|(c, r)| (x + c, y + r))
         .collect();
-    let rim = (0..rows[0].len())
-        .filter_map(|c| Some((c, rows.iter().rposition(|r| r.as_bytes()[c] != b'.')?)))
-        .flat_map(block)
+    let rim = draw::underside(&art)
+        .into_iter()
+        .flat_map(|(c, r)| [(x + c, y + r - 1), (x + c, y + r)])
         .collect();
-    (cells, rim, palette::PLATE_RIM)
+    (cells, rim, cast_ramps::PLATE_RIM)
 }
 
 #[test]
@@ -542,18 +524,12 @@ fn plated_heavies_wear_a_rim_from_their_sector_and_never_in_cadet() {
     }
     // Every plated kind's colours leave the rim apart.
     for kind in KINDS.into_iter().filter(|k| k.plated()) {
-        if let Some((frames, inks)) = draw::enemy_cast(kind) {
-            for art in frames {
-                for symbol in sandbox_ui::pixel::fine::Art::symbols(&art) {
-                    let ink = sandbox_ui::pixel::fine::ink(symbol, &inks);
-                    assert_ne!(ink, Some(cast_ramps::PLATE_RIM), "{kind:?}");
-                }
+        let (frames, inks) = draw::enemy_cast(kind);
+        for art in frames {
+            for symbol in sandbox_ui::pixel::fine::Art::symbols(&art) {
+                let ink = sandbox_ui::pixel::fine::ink(symbol, &inks);
+                assert_ne!(ink, Some(cast_ramps::PLATE_RIM), "{kind:?}");
             }
-        } else {
-            assert!(
-                !enemy_art(kind).unwrap().1.contains(&palette::PLATE_RIM),
-                "{kind:?}"
-            );
         }
     }
 }
@@ -573,7 +549,7 @@ fn lit_round(game: &Game, layout: &Layout, (x, y): (f32, f32), colors: &[Rgb]) -
 /// The colour most of the gunship's art wears, in `inks`.
 fn gunship_body(inks: sandbox_ui::pixel::ramp::Inks) -> Rgb {
     use sandbox_ui::pixel::fine::{Art, ink};
-    let (frames, _) = draw::enemy_cast(Kind::Gunship).unwrap();
+    let (frames, _) = draw::enemy_cast(Kind::Gunship);
     let art = frames[0];
     let mut counts = std::collections::BTreeMap::new();
     for r in 0..art.size().1 as usize {

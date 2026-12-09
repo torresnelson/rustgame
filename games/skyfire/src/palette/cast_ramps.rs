@@ -10,7 +10,7 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, CRIMSON, EMBER, GOLD, Inks, PLATE, QUICK, Ramp, TEAL, TOXIC,
+    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GOLD, Inks, PLATE, QUICK, Ramp, TEAL, TOXIC,
 };
 
 /// Hunters: an acid lime, off the enemy bullets' magenta (rule B4) and
@@ -60,6 +60,9 @@ pub const TURRET: Inks = [BRONZE, EMBER, NONE];
 
 /// Freighters: bronze crates on a chrome frame.
 pub const FREIGHTER: Inks = [BRONZE, CHROME, NONE];
+
+/// Mine layers: copper, their mine bay ember.
+pub const LAYER: Inks = [COPPER, EMBER, NONE];
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {

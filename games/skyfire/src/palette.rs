@@ -21,14 +21,8 @@ pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
 /// The flame above the QUICK line: all gold and white.
 pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
-/// A mine layer: copper, so its body stands off its black keyline.
-pub const LAYER: Palette = [RUST, COPPER, SAND];
 /// A mine: hot red spikes round a white core.
 pub const MINE: Palette = [MAROON, SCARLET, WHITE];
-/// An elite's outline is the mid colour.
-pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
-/// Marked enemies, which drop an item.
-pub const MARKED: Palette = [BROWN, GOLD, CREAM];
 /// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
 /// the colours of their shots. (The FAN's keeps the spread pod's name,
 /// whose place it takes; its rim is umber, not the QUICK line's brown.)
@@ -54,9 +48,6 @@ pub const RAY: Palette = [BLUE, SKY, WHITE];
 /// The HOUND's darts: neutral silver, so the three guns read gold, blue
 /// and grey, apart under colour blindness and from the green sweepers.
 pub const HOUND: Palette = [GREY, SILVER, WHITE];
-/// A plated heavy's rim along its underside: a cool metal line that
-/// leaves the threat's own warm colours as they are.
-pub const PLATE_RIM: Rgb = SILVER;
 /// A plated hit's sparks: white, then silver and grey as they fade.
 pub const SPARK: Palette = [GREY, SILVER, WHITE];
 /// The enemy pellets' warm hues: no player shot is drawn in any of them

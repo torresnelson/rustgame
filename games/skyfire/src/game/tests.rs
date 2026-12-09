@@ -655,16 +655,11 @@ fn sprites_match_their_hit_boxes() {
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
         // Hi-bit art is `RENDER_SCALE` times its hit box.
-        if let Some((frames, _)) = draw::enemy_cast(kind) {
-            for art in frames {
-                use sandbox_ui::pixel::fine::Art;
-                let (w, h) = art.size();
-                let k = RENDER_SCALE as f32;
-                assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{kind:?}");
-            }
-        }
-        for frame in enemy_art(kind).map_or(vec![], |a| a.0) {
-            assert_eq!(size(frame), kind.size(), "{kind:?}");
+        for art in draw::enemy_cast(kind).0 {
+            use sandbox_ui::pixel::fine::Art;
+            let (w, h) = art.size();
+            let k = RENDER_SCALE as f32;
+            assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{kind:?}");
         }
     }
     for kind in BossKind::ALL {
@@ -770,7 +765,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::SHIP,
         palette::FLAME,
         palette::FLAME_QUICK,
-        palette::MARKED,
         palette::flash(palette::SHIP),
         palette::ITEM_SPREAD,
         palette::GUN_RAY,
@@ -799,9 +793,7 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::LANCE,
         palette::DECOY,
         palette::PULSE,
-        palette::LAYER,
         palette::MINE,
-        palette::ELITE,
         palette::elite(Elite::Armoured),
         palette::elite(Elite::Shielded),
         palette::elite(Elite::Gunner),
@@ -4119,7 +4111,6 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     for p in [
         palette::PELLET,
         palette::MINE,
-        palette::MARKED,
         palette::ITEM_SPREAD,
         palette::GUN_RAY,
         palette::GUN_HOUND,
@@ -4129,6 +4120,11 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     ] {
         fronts.extend([p[1], p[2]]);
     }
+    // A marked enemy's gold (hi-bit: its body and lit steps).
+    fronts.extend([
+        sandbox_ui::pixel::ramp::GOLD[4],
+        sandbox_ui::pixel::ramp::GOLD[6],
+    ]);
     let gap = |front: Rgb, backs: &[Rgb]| {
         backs
             .iter()

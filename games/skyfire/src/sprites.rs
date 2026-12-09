@@ -1169,43 +1169,6 @@ pub const HOLES: [(i32, i32); 7] = [
     (5, 17),
 ];
 
-/// A mine layer: a flat craft with a lit mine bay underneath.
-#[rustfmt::skip]
-pub const LAYER: [[&str; 14]; 2] = [
-    [
-        "....cccccccc....",
-        "..ccbbbbbbbbba..",
-        ".cbbbaaaaaabbba.",
-        "cbbbacccccabbbba",
-        "cbbbbbbbbbbbbbba",
-        "cbcbbcbbbbcbbcba",
-        ".cbbbbbbbbbbbba.",
-        "..aabbbbbbbbaa..",
-        "....abbbbbba....",
-        "....acccccca....",
-        "....abaaaaba....",
-        ".....abbbba.....",
-        "......aaaa......",
-        "................",
-    ],
-    [
-        "....cccccccc....",
-        "..ccbbbbbbbbba..",
-        ".cbbbaaaaaabbba.",
-        "cbbbacccccabbbba",
-        "cbbbbbbbbbbbbbba",
-        "cbbcbbcbbcbbcbba",
-        ".cbbbbbbbbbbbba.",
-        "..aabbbbbbbbaa..",
-        "....abbbbbba....",
-        "....acbcbcba....",
-        "....abaccaba....",
-        ".....abbbba.....",
-        "......aaaa......",
-        "................",
-    ],
-];
-
 /// A mine: a spiked ball, its core blinking (unlike a round pellet).
 #[rustfmt::skip]
 pub const MINE: [[&str; 6]; 2] = [
