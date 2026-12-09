@@ -1188,7 +1188,12 @@ fn a_cadet_run_banks_itself_at_first_light() {
     assert!(!field.pick_boon(0) && !field.dive(), "no choice");
     assert_eq!(field.step(NOTHING), Event::GateOpen, "the news first");
     assert!(field.cadet_clear(), "then banked");
-    assert_eq!(field.banked, Some(bank_bonus(FIRST_LIGHT, field.lives)));
+    // At FIRST LIGHT's x1.25 (round sixteen: the bonus takes the
+    // multiplier).
+    assert_eq!(
+        field.banked,
+        Some(field.deep(bank_bonus(FIRST_LIGHT, field.lives)))
+    );
     assert_eq!(field.step(NOTHING), Event::GameOver);
     assert!(field.lives > 0);
     assert_eq!(field.zone(), FIRST_LIGHT, "no zone 3");
@@ -3699,16 +3704,12 @@ fn every_lap_block_fits_the_budget_and_screen() {
     }
 }
 
-/// A field in zone 5 (heat 2, leg C) whose base is `DANGER_MAX`, its
-/// surge full: the second form, revenge fire and the late blocks.
+/// A field in zone 5 (a base a level up, leg C) whose base is
+/// `DANGER_MAX`, its surge full: the second form, revenge fire and the
+/// late blocks.
 fn lap_two_at_max(seed: u64) -> Field {
-    let mut field = Field::with(
-        seed,
-        Setup {
-            heat: 1,
-            ..Setup::default()
-        },
-    );
+    let mut field = Field::new(seed);
+    field.lift = 1;
     field.start_stage(zone_stage(5, 3));
     assert_eq!(field.base(), DANGER_MAX);
     field.sector_combat = SURGE_STEPS as u32;
@@ -5492,7 +5493,7 @@ fn revenge_fire_starts_in_zone_three() {
 /// at the top danger, if it fires.
 fn revenge_speed(lap: u32, at: (f32, f32)) -> Option<f32> {
     let mut field = empty();
-    field.heat = HEAT_LEVELS;
+    field.lift = HEAT_LEVELS;
     field.stage = zone_stage(lap, 2);
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;
@@ -5652,13 +5653,8 @@ fn every_lap_one_sector_with_spite_can_be_dodged() {
     assert!(SPITE_SHARES[RUN_STAGES as usize - 1] >= 0.4 && most <= 0.5);
     let mut spite_fired = 0;
     for seed in [1, 2, 3] {
-        let mut field = Field::with(
-            seed,
-            Setup {
-                heat: HEAT_LEVELS,
-                ..Setup::default()
-            },
-        );
+        let mut field = Field::new(seed);
+        field.lift = HEAT_LEVELS;
         // Sector 3 first: act two's opening fight (round ten) is behind.
         field.start_stage(3);
         field.start_stage(RUN_STAGES);
@@ -5791,7 +5787,7 @@ fn every_vee_fits_the_field() {
         for arm in 1..=4 {
             let mut field = empty();
             field.stage = zone_stage(lap, 2);
-            field.heat = HEAT_LEVELS;
+            field.lift = HEAT_LEVELS;
             field.spawn(Wave::Vee { x: 120.0, arm }, None);
             for dart in &field.enemies {
                 let (w, _) = dart.kind.size();
@@ -5819,7 +5815,7 @@ fn late_laps_bring_bigger_waves() {
     let size = |lap: u32, wave: Wave| {
         let mut field = empty();
         field.stage = zone_stage(lap.max(PLATEAU_ZONE), 2);
-        field.heat = HEAT_LEVELS;
+        field.lift = HEAT_LEVELS;
         assert_eq!(field.difficulty(), DANGER_MAX);
         field.spawn(wave, None);
         field.enemies.len() + field.pending.len()
@@ -6119,7 +6115,7 @@ fn each_sector_starts_a_base_higher_and_resets_the_surge() {
     // The map reads the next leg's base.
     assert_eq!(field.base_for(4, Node::Boss), 2);
     assert_eq!(field.base_for(6, Node::Nest), 4);
-    field.heat = 1;
+    field.lift = 1;
     assert_eq!(field.base_for(zone_stage(2, 1), Node::Normal), 3);
     assert_eq!(field.base_for(zone_stage(5, 4), Node::Boss), DANGER_MAX);
 }
@@ -6243,9 +6239,9 @@ fn a_strong_ship_meets_elites_at_the_cap() {
     // still brings elites (within the sector's cap and the chance cap).
     let mut promoted = 0;
     for id in 1..=1000 {
-        // Zone 4's leg D at heat 2 (base 10, before the tide).
+        // Zone 4's leg D two levels up (base 10, before the tide).
         let mut field = Field::new(11);
-        field.heat = 2;
+        field.lift = 2;
         field.start_stage(zone_stage(4, 4));
         field.script.clear();
         assert_eq!(field.base(), DANGER_MAX);
@@ -6756,8 +6752,9 @@ fn bank_ends_the_run_with_the_bonus_doubled_at_a_rung() {
         field.take_sounds();
         assert!(field.bank());
         assert!(!field.bank() && !field.dive(), "once");
-        assert_eq!(field.banked, Some(bank_bonus(zone, lives)));
-        assert_eq!(field.score - score, bank_bonus(zone, lives));
+        let bonus = field.deep(bank_bonus(zone, lives));
+        assert_eq!(field.banked, Some(bonus));
+        assert_eq!(field.score - score, bonus);
         assert!(field.take_sounds().contains(&Sound::Bank));
         let events = run(&mut field, NOTHING, 2);
         assert!(events.contains(&Event::GameOver), "{events:?}");
@@ -6831,37 +6828,22 @@ fn the_boons_offer_three_and_a_ship_only_at_a_rung() {
 }
 
 #[test]
-fn heat_raises_every_sector_base() {
+fn heat_starts_fractures_not_higher_bases() {
+    // Round sixteen: heat is fractures (`heat_fractures`); it lifts no
+    // base, so the waves planned are a plain run's.
     for heat in 0..=HEAT_LEVELS {
         let setup = Setup {
             unlocks: Unlocks::ALL,
             heat,
         };
         let field = Field::with(6, setup);
-        assert_eq!(
-            (field.base(), field.difficulty()),
-            (HEAT_STEP * heat, HEAT_STEP * heat)
-        );
+        assert_eq!((field.base(), field.difficulty()), (0, 0));
+        assert_eq!(field.fractures.taken(), heat);
         for stage in 1..=RUN_STAGES {
             let plain = Field::new(6).base_for(stage, Node::Normal);
-            assert_eq!(
-                field.base_for(stage, Node::Normal),
-                plain + HEAT_STEP * heat
-            );
+            assert_eq!(field.base_for(stage, Node::Normal), plain);
         }
     }
-    // The top heat's zone 1 starts where zone 2's leg C does.
-    let lap2 = Field::new(6);
-    let hot = Field::with(
-        6,
-        Setup {
-            unlocks: Unlocks::ALL,
-            heat: HEAT_LEVELS,
-        },
-    );
-    assert_eq!(hot.base(), lap2.base_for(zone_stage(2, 3), Node::Normal));
-    // The script follows the base.
-    assert_ne!(hot.script, Field::new(6).script);
 }
 
 // Bots and balance probes.

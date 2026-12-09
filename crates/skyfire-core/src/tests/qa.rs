@@ -552,8 +552,8 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
                 != u64::from(tally.chain)
                     * u64::from(CHAIN_TALLY_POINTS)
                     * u64::from(tally.chain_mul)
-                    * u64::from(field.depth_quarters())
-                    / 4
+                    * u64::from(field.multiplier_milli())
+                    / 1000
         {
             return Some(format!("chain tally {tally:?}"));
         }
@@ -640,7 +640,9 @@ pub fn soak_keys(field: &mut Field, style: Style, rng: &mut fastrand::Rng) -> He
         }
         Leg::Gate => {
             field.pick_boon(rng.usize(..3));
-            field.dive();
+            if !field.dive() {
+                field.dive_with(Some(rng.usize(..2)));
+            }
             NOTHING
         }
         Leg::Salvage | Leg::Dock(_) => {
@@ -924,20 +926,15 @@ fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
 
 #[test]
 fn dying_over_and_over_never_takes_the_danger_below_the_base() {
-    // Lap 2 at heat 1, sector 2: a pilot who loses a ship whenever one
+    // Lap 2 a level up, sector 2: a pilot who loses a ship whenever one
     // can be hit (ships topped up) never sees the danger under the
     // sector's base, and the run's ramp still climbs between losses.
-    let mut field = Field::with(
-        9,
-        Setup {
-            heat: 1,
-            ..Setup::default()
-        },
-    );
+    let mut field = Field::new(9);
+    field.lift = 1;
     field.stage = zone_stage(3, 2);
     field.script.clear();
     let base = field.base();
-    assert_eq!(base, zone_danger(3, 2) + HEAT_STEP);
+    assert_eq!(base, zone_danger(3, 2) + 1);
     let mut losses = 0;
     for _ in 0..7_200 {
         field.clock = 0;
@@ -1151,7 +1148,7 @@ fn a_kill_on_the_step_the_gauge_runs_out_lands_on_the_lower_tier() {
 fn revenge_contact(lap: u32, gap: f32) -> Option<u32> {
     let mut field = Field::new(7);
     field.leg = Leg::Boss;
-    field.heat = HEAT_LEVELS;
+    field.lift = HEAT_LEVELS;
     field.stage = zone_stage(lap, 2);
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;

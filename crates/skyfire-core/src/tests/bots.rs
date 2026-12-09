@@ -421,6 +421,9 @@ pub fn fracture_policy() -> FracturePolicy {
 /// DIVE by `policy`: a card or a clean dive. With no card on offer it is
 /// a plain dive.
 pub fn dive_by(field: &mut Field, policy: FracturePolicy) {
+    // The clean policies measure decision 2's counterfactual: a clean
+    // dive past offered cards, with no fracture and no rise.
+    field.clean_dive = matches!(policy, FracturePolicy::Alternate | FracturePolicy::Clean);
     let cards = field.fracture_cards();
     if cards.is_empty() {
         field.dive();

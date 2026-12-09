@@ -28,14 +28,16 @@
 //! no enemies: treasure, a shop, a derelict, repairs), and leg D is a
 //! short fight and the zone boss. After it the ship reaches a gate: a
 //! boon, then BANK (the run ends as a clear with a bonus) or DIVE (the
-//! next zone, every point worth a quarter more).
+//! next zone, every point worth a quarter more). From gate 4 a DIVE
+//! takes a fracture ([`fracture`]): a run-wide rule that makes the run
+//! harder and multiplies every point by 1.5 more.
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
 //! hit or a bomb drops it a tier, a lost ship breaks it; its tiers pay
 //! x2, x3 and x5; quick kills score triple, whatever the gun. A danger level (0 to
 //! [`DANGER_MAX`]) drives every live curve: each leg's base from its
-//! zone and leg ([`zone_danger`]), node and heat, plus a ramp with combat
+//! zone and leg ([`zone_danger`]), and node, plus a ramp with combat
 //! time and the ship's gear past its free power ([`Field::gear_free`],
 //! more of it in the run's first two legs), less a level through act
 //! two's first fight ([`ACT_TWO_EASE`]) ([`Field::difficulty`]).
@@ -56,7 +58,7 @@ pub mod station;
 pub mod synergy;
 pub mod zone;
 
-pub use fracture::{FRACTURE_GATE, Fracture, Fractures};
+pub use fracture::{FRACTURE_GATE, Fracture, Fractures, heat_fractures};
 pub use help::{ASSIST_SPEEDS, Assist, HELP_MAX, HELP_START, next_help};
 pub use items::{
     Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
@@ -292,11 +294,11 @@ pub const GEAR_LATE_ZONE: u32 = 3;
 /// `BOSS_TIMEOUT`.
 pub const GEAR_HP_DIV: u32 = 10;
 pub const GEAR_HP_OVER_MAX: u32 = 5;
-/// Heat levels, earned by winning: each starts every leg this many
-/// levels higher. (Round fifteen keeps heat as it was until fractures
-/// replace it, decision 6.)
+/// Heat levels, earned by winning. Heat `n` starts the run with `n`
+/// fractures at rank I ([`heat_fractures`]), so it adds no danger level
+/// of its own any more (round sixteen: `HEAT_STEP` 1 -> 0).
 pub const HEAT_LEVELS: u32 = 3;
-pub const HEAT_STEP: u32 = 1;
+pub const HEAT_STEP: u32 = 0;
 /// A boss under this fraction of its hit points rages: its volleys come
 /// `RAGE_BONUS` levels harder.
 pub const RAGE_HP: (u32, u32) = (1, 3);
@@ -1977,7 +1979,14 @@ pub struct Tally {
 impl Tally {
     /// The bonuses: everything but the boss's own points.
     pub fn bonus(&self) -> u32 {
-        self.boss_time + self.no_miss + self.no_bomb + self.chain_bonus + self.phase_bonus
+        [
+            self.no_miss,
+            self.no_bomb,
+            self.chain_bonus,
+            self.phase_bonus,
+        ]
+        .into_iter()
+        .fold(self.boss_time, u32::saturating_add)
     }
 }
 
@@ -2009,8 +2018,8 @@ pub enum Event {
     GameOver,
 }
 
-/// How a run starts: the docks open and the heat (levels added to every
-/// sector's base).
+/// How a run starts: the docks open and the heat (how many fractures
+/// the run starts with, [`heat_fractures`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Setup {
     pub unlocks: Unlocks,
@@ -2254,10 +2263,20 @@ pub struct Field {
     pub sector_combat: u32,
     /// Steps the danger still eases after a lost ship.
     pub ease: u32,
-    /// The run's heat: it raises every base.
+    /// The run's heat: it started with this many fractures.
     pub heat: u32,
     /// The fractures taken this run ([`fracture`]).
     pub fractures: Fractures,
+    /// Dives that did not raise the depth (a probe's clean dive past
+    /// offered cards; 0 in play, where every dive raises it).
+    flat_dives: u32,
+    /// A probe's counterfactual: clean dives open past offered cards
+    /// (round sixteen's `DIVE CLEAN` row; decision 2 closed them).
+    #[cfg(test)]
+    pub(crate) clean_dive: bool,
+    /// Levels a test or tool lifts every base by, as heat did before
+    /// round sixteen (to reach the top danger early); 0 in play.
+    pub lift: u32,
     /// Free shields taken this zone (only counted against a deep zone's
     /// [`shield_supply`]).
     pub free_shields: u32,
@@ -2392,6 +2411,10 @@ impl Field {
             ease: 0,
             heat: setup.heat,
             fractures: Fractures::default(),
+            flat_dives: 0,
+            #[cfg(test)]
+            clean_dive: false,
+            lift: 0,
             free_shields: 0,
             unlocks: setup.unlocks,
             danger_peak: 0,
@@ -2413,6 +2436,13 @@ impl Field {
             world: 0.0,
             wave_steps: 0,
         };
+        if setup.heat > 0 {
+            field.fractures = heat_fractures(seed, setup.heat);
+            field.restat();
+            field.bombs = (field.bombs
+                + fracture::HEAVY_BOMBS * u32::from(field.fractures.rank(Fracture::HeavySky)))
+            .min(field.stats.bombs_max);
+        }
         field.start_stage(1);
         field
     }
@@ -2479,7 +2509,7 @@ impl Field {
     /// nest.
     pub fn base_for(&self, stage: u32, node: Node) -> u32 {
         let harder = u32::from(matches!(node, Node::Hard | Node::Nest));
-        (difficulty(stage) + harder + HEAT_STEP * self.heat).min(DANGER_MAX)
+        (difficulty(stage) + harder + HEAT_STEP * self.heat + self.lift).min(DANGER_MAX)
     }
 
     /// The zone in play, 1 first.
@@ -2498,6 +2528,7 @@ impl Field {
     /// zone's map (for tests and tools: nothing else is set up; start a
     /// leg after it with [`Field::start_stage`]).
     pub fn set_zone(&mut self, zone: u32) {
+        self.flat_dives = 0;
         self.stage = zone_stage(zone, self.zone_leg());
         self.map = Map::with(self.seed, self.zone(), self.unlocks);
     }
@@ -2507,22 +2538,44 @@ impl Field {
         leg_of(self.stage)
     }
 
-    /// This zone's depth multiplier on every point, in quarters
-    /// ([`depth_quarters`]: 4 is x1.0).
+    /// The depth multiplier on every point, in quarters
+    /// ([`depth_quarters`]: 4 is x1.0): a quarter more for every dive.
     pub fn depth_quarters(&self) -> u32 {
-        depth_quarters(self.zone())
+        fracture::quarters_after(self.zone(), self.flat_dives)
     }
 
-    /// `points` at this zone's depth multiplier.
+    /// `points` at the multiplier now: the depth's and the fractures'
+    /// ([`Field::multiplier_milli`]), at most `u32::MAX`.
     fn deep(&self, points: u32) -> u32 {
-        let points = u64::from(points) * u64::from(self.depth_quarters()) / 4;
+        let points = u64::from(points) * u64::from(self.multiplier_milli()) / 1000;
         points.min(u64::from(u32::MAX)) as u32
     }
 
     /// What banking now would pay: the bonus of this zone's gate with the
-    /// ships in stock ([`bank_bonus`]).
+    /// ships in stock ([`bank_bonus`]), at the multiplier now (round
+    /// sixteen: with compounding fractures a flat bonus was under 1 % of
+    /// a banked score).
     pub fn bank_bonus(&self) -> u32 {
-        bank_bonus(self.zone(), self.lives)
+        self.deep(bank_bonus(self.zone(), self.lives))
+    }
+
+    /// The ship's stats again: its items' ([`Stats::from_items`]), then
+    /// the fractures': HEAVY SKY's speed and bombs, THIN HULL's shields.
+    fn restat(&mut self) {
+        let mut stats = Stats::from_items(&self.items);
+        let heavy = self.fractures.rank(Fracture::HeavySky);
+        if heavy > 0 {
+            let mul = fracture::HEAVY_SPEED_MUL.powi(i32::from(heavy));
+            stats.speed = (stats.speed * mul).max(fracture::HEAVY_SPEED_MIN);
+            stats.drag = (stats.drag * mul).max(fracture::HEAVY_SPEED_MIN);
+            stats.bombs_max += fracture::HEAVY_BOMBS * u32::from(heavy);
+        }
+        stats.no_shield |= self.thin_hull();
+        self.stats = stats;
+        self.bombs = self.bombs.min(self.stats.bombs_max);
+        if self.stats.no_shield {
+            self.ship.shield = false;
+        }
     }
 
     /// The late levels the shown danger adds in this zone
@@ -3243,10 +3296,15 @@ impl Field {
         self.pedestals.clear();
         self.bullets.clear();
         self.leg = Leg::Gate;
+        let mut boons = Boon::offer(self.seed, number, self.lives);
+        // THIN HULL takes the shields: no SHIELD REFIT card.
+        if self.thin_hull() {
+            boons.retain(|&b| b != Boon::ShieldRefit);
+        }
         self.gate = Some(Gate {
             number,
             rung: Rung::at(number),
-            boons: Boon::offer(self.seed, number, self.lives),
+            boons,
             boon: None,
         });
         self.sound(Sound::Gate, from);
@@ -3302,22 +3360,6 @@ impl Field {
         self.banked = Some(bonus);
         self.queued = Event::GameOver;
         self.sound(Sound::Bank, from);
-    }
-
-    /// DIVE: on to the next zone, every point worth a quarter more. Only
-    /// at a gate, once its boon is taken; the jump follows, and the next
-    /// zone's leg A starts with [`Event::ZoneStart`].
-    pub fn dive(&mut self) -> bool {
-        let open = self.gate.as_ref().is_some_and(Gate::open);
-        if self.leg != Leg::Gate || !open || self.banked.is_some() {
-            return false;
-        }
-        let from = self.sounds.len();
-        self.next_node = Some(Node::Normal);
-        self.next_lane = Some(MIDDLE);
-        self.leg = Leg::Clear(CLEAR_STEPS);
-        self.sound(Sound::Dive, from);
-        true
     }
 
     /// A new zone begins (its leg A is starting): its own map (the same
@@ -3534,12 +3576,14 @@ impl Field {
     pub fn spawn_led(&mut self, wave: Wave, drop: Option<Pickup>, elite: Option<Elite>) {
         // A late lap with no free shield left drops scrap instead.
         let drop = match drop {
-            Some(Pickup::Shield) if self.free_shields_left() == Some(0) => Some(Pickup::Scrap),
+            Some(Pickup::Shield) if self.free_shields_left() == Some(0) || self.thin_hull() => {
+                Some(Pickup::Scrap)
+            }
             drop => drop,
         };
         let d = self.difficulty();
         let speed = enemy_speed(d);
-        let extra = extra_enemies(d) + late_extra(self.zone());
+        let extra = extra_enemies(d) + late_extra(self.zone()) + self.crowded_extra();
         let mut group: Vec<(u32, Enemy)> = Vec::new();
         match wave {
             Wave::Column { x, count } => {
@@ -4355,7 +4399,7 @@ impl Field {
             Award::Scrap(count) => self.drop_scrap(at, count),
             Award::Charge(amount) => self.gain_charge(amount, from),
             Award::Bomb => self.drops.push(drop(Pickup::Bomb)),
-            Award::Shield if self.free_shields_left() == Some(0) => {
+            Award::Shield if self.free_shields_left() == Some(0) || self.thin_hull() => {
                 self.drop_scrap(at, 2);
             }
             Award::Shield => self.drops.push(drop(Pickup::Shield)),
@@ -4446,7 +4490,7 @@ impl Field {
         } else {
             self.deep(enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 })
         };
-        self.score += points;
+        self.score = self.score.saturating_add(points);
         self.pops.push(Pop {
             x: enemy.x,
             y: enemy.y,
@@ -4459,6 +4503,9 @@ impl Field {
         });
         let at = (enemy.x, enemy.y);
         self.revenge(&enemy);
+        if enemy.elite.is_some() {
+            self.second_wind(at);
+        }
         self.leave_wave(enemy.wave, Some(at), from);
         if let Some(item) = enemy.carries {
             self.drops.push(Drop {
@@ -4526,6 +4573,32 @@ impl Field {
             ttl: None,
             revenge: true,
         });
+    }
+
+    /// SECOND WIND: a shot-down elite at `at` fires a ring
+    /// ([`Field::wind_ring`] bullets) at [`fracture::WIND_SPEED`] of the
+    /// leg's bullet speed, where a gun may fire (never within
+    /// `SAFE_FIRE_DISTANCE` of the ship, nor in a bomb) and only while
+    /// the ring keeps the field under `BULLETS_READABLE`.
+    fn second_wind(&mut self, at: (f32, f32)) {
+        let count = self.wind_ring();
+        if count == 0
+            || !self.may_fire(at)
+            || self.bullets.len() + count as usize > BULLETS_READABLE
+        {
+            return;
+        }
+        let speed = bullet_speed(self.difficulty()) * self.stats.bullet_mul * fracture::WIND_SPEED;
+        for angle in ring_angles(count, 0.5) {
+            self.bullets.push(Bullet {
+                x: at.0,
+                y: at.1,
+                vx: speed * angle.sin(),
+                vy: speed * angle.cos(),
+                ttl: None,
+                revenge: false,
+            });
+        }
     }
 
     /// Whether `enemy` fires revenge as it dies, for its kind, the lap
@@ -4700,7 +4773,9 @@ impl Field {
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
         let points = self.deep(boss_points(self.base()) * mul);
         let tally = self.tally_for(&boss, points);
-        self.score += points + tally.bonus();
+        self.score = self
+            .score
+            .saturating_add(points.saturating_add(tally.bonus()));
         self.tally = Some(tally);
         self.bullets.clear();
         for (i, (dx, dy)) in [
@@ -4885,7 +4960,7 @@ impl Field {
             }
             Slot::Passive | Slot::Curse => {
                 self.items.push(item);
-                self.stats = Stats::from_items(&self.items);
+                self.restat();
             }
             Slot::Service => {}
         }
@@ -5064,7 +5139,7 @@ impl Field {
             if self.scrap < SCRAP_MAX {
                 self.scrap = (self.scrap + self.stats.scrap_per_drop).min(SCRAP_MAX);
             } else {
-                self.score += self.deep(SCRAP_POINTS);
+                self.score = self.score.saturating_add(self.deep(SCRAP_POINTS));
             }
             self.sound(Sound::Scrap, from);
             return;
@@ -5089,7 +5164,7 @@ impl Field {
             _ => false,
         };
         if !raised {
-            self.score += self.deep(ITEM_POINTS);
+            self.score = self.score.saturating_add(self.deep(ITEM_POINTS));
         }
         self.sound(Sound::PowerUp, from);
         self.raise_peak(from);
@@ -5184,7 +5259,7 @@ impl Field {
             .next_extra
             .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(16));
         if self.lives >= MAX_LIVES {
-            self.score += self.deep(FULL_STOCK_POINTS);
+            self.score = self.score.saturating_add(self.deep(FULL_STOCK_POINTS));
             self.pops.push(Pop {
                 x: self.ship.x,
                 y: self.ship.y,
