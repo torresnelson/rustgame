@@ -1321,69 +1321,6 @@ fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
 }
 
 #[test]
-fn every_sound_the_game_plays_exists_and_is_audible() {
-    let sounds = crate::sounds::sounds();
-    let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
-    let table = [
-        Sound::Shot,
-        Sound::Hit,
-        Sound::Explosion,
-        Sound::EliteDown,
-        Sound::PowerUp,
-        Sound::ShieldHit,
-        Sound::Bomb,
-        Sound::BossWarning,
-        Sound::BossDown,
-        Sound::PlayerHit,
-        Sound::ExtraLife,
-        Sound::Item,
-        Sound::Active,
-        Sound::Charged,
-        Sound::Scrap,
-        Sound::Route,
-        Sound::Pick,
-        Sound::ChainUp(2),
-        Sound::ChainUp(3),
-        Sound::ChainUp(4),
-        Sound::ChainBreak,
-        Sound::ChainDrop(1),
-        Sound::ChainDrop(3),
-        Sound::DangerUp,
-        Sound::BossEscaped,
-        Sound::Ray,
-        Sound::Hound,
-        Sound::Clink,
-    ];
-    let played = table.map(|sound| sound_name(sound).unwrap());
-    // The gate's jingle plays instead of an effect.
-    assert_eq!(sound_name(Sound::Gate), None);
-    for name in played.iter().chain(&[
-        "start",
-        "pause",
-        "resume",
-        "tally",
-        "medal",
-        "countdown",
-        "nudge",
-    ]) {
-        assert!(names.contains(name), "no sound called {name}");
-    }
-    for (i, (name, samples)) in sounds.iter().enumerate() {
-        assert!(!names[i + 1..].contains(name), "{name} twice");
-        assert!(samples.iter().all(|s| s.abs() <= 1.0), "{name} clips");
-        assert!(samples.iter().any(|s| s.abs() > 0.1), "{name} is silent");
-        assert!(
-            samples.len() < sfx::SAMPLE_RATE as usize,
-            "{name} is too long"
-        );
-    }
-    // The shot plays ten times a second: it is over before the next.
-    let shot = &sounds[names.iter().position(|&n| n == "shot").unwrap()].1;
-    let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
-    assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
-}
-
-#[test]
 fn each_gun_and_the_plate_have_their_own_sound() {
     let names = [Sound::Shot, Sound::Ray, Sound::Hound, Sound::Clink].map(sound_name);
     assert_eq!(
@@ -3219,6 +3156,7 @@ mod round13;
 mod round14;
 mod round14_ui;
 mod round15_ui;
+mod round16_sound;
 mod round7;
 mod round8;
 mod scene;
