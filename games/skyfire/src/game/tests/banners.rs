@@ -624,7 +624,7 @@ fn the_tally_fits_four_medals() {
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     game.tally_medals = vec!["CLEAN SECTOR", "NEST RAIDER", "SECOND LAP", "HARD WON"];
     let rows = game.tally_rows();
-    // (Round sixteen: no BOSS TIME row.)
+    // Eight rows: round sixteen took the time bonus off the tally.
     assert_eq!(rows.len(), 8, "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();

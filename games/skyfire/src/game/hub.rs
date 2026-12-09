@@ -91,35 +91,39 @@ pub struct PanelLayout {
     pub pips_y: i32,
 }
 
-/// Upright, on the 256 x 460 canvas.
+/// Upright, on the 256 x 504 canvas (round sixteen phase 2: the canvas
+/// grew 44 px for the DEPTH strip, and the wall grows with it rather
+/// than leave its foot empty): taller bays, the rail band down to the
+/// canvas's foot, a LAUNCH plate 46 px tall (70 CSS px on a 390 px
+/// phone) and the panels' BACK in the thumb's reach.
 pub fn portrait_hangar() -> HangarLayout {
-    let (w, h) = (76, 66);
+    let (w, h) = (76, 72);
     let bay = |i: i32| Rect::new(8 + (i % 3) * (w + 6), 118 + (i / 3) * (h + 6), w, h);
     HangarLayout {
         portrait: true,
         door: Rect::new(52, 10, 152, 58),
         goal_y: 78,
         bays: [bay(0), bay(1), bay(2), bay(3), bay(4), bay(5)],
-        board: Rect::new(8, 118, 240, 138),
-        chip: Rect::new(62, 272, 132, 32),
-        best_at: (128, 318),
-        band: Rect::new(0, 338, 256, 122),
-        fighter: (128, 362),
-        deck: Rect::new(64, 388, 128, 8),
-        // The plate's ring ends on row 440, the call's outline spans
-        // 443 to 458: two clear rows above it, the canvas's last row
-        // free under it (round twelve, F2).
-        launch: Rect::new(40, 402, 176, 35),
-        call: (128, 451),
+        board: Rect::new(8, 118, 240, 150),
+        chip: Rect::new(62, 284, 132, 32),
+        best_at: (128, 332),
+        band: Rect::new(0, 344, 256, 160),
+        fighter: (128, 372),
+        deck: Rect::new(64, 398, 128, 8),
+        // The plate's ring ends on row 462, the call's outline spans
+        // 466 to 481: clear rows above it, the canvas's foot well clear
+        // under it (round twelve, F2).
+        launch: Rect::new(40, 414, 176, 46),
+        call: (128, 474),
         sound: Rect::new(214, 2, 40, 40),
         full: Rect::new(2, 2, 40, 40),
         small: 1,
         panel: PanelLayout {
             head: Rect::new(10, 10, 236, 30),
-            content: Rect::new(12, 50, 232, 342),
-            back: Rect::new(8, 404, 116, 48),
-            action: Rect::new(132, 404, 116, 48),
-            pips_y: 394,
+            content: Rect::new(12, 50, 232, 374),
+            back: Rect::new(8, 446, 116, 48),
+            action: Rect::new(132, 446, 116, 48),
+            pips_y: 436,
         },
     }
 }

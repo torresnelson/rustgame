@@ -77,12 +77,15 @@ pub const BOON_CALL_Y: i32 = 262;
 /// The boon taken, said over BANK and DIVE.
 pub const TOOK_Y: i32 = 84;
 /// BANK and DIVE, left and right, inside the panel's frame, 8 px apart.
-pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 98, 104, 120), (124, 98, 104, 120)];
-/// The stakes in words under the cards, then the next rung.
-pub const STAKES_Y: [i32; 3] = [229, 246, 263];
-pub const NEXT_RUNG_Y: i32 = 280;
-/// The help at the panel's foot.
-pub const HELP_Y: i32 = 296;
+pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 96, 104, 120), (124, 96, 104, 120)];
+/// The stakes in words under the cards (scale 2, 2 px apart), then the
+/// next rung.
+pub const STAKES_Y: [i32; 3] = [224, 240, 256];
+pub const NEXT_RUNG_Y: i32 = 271;
+/// The help at the panel's foot: its scale-2 line ends 8 px above the
+/// panel's inner frame (round sixteen phase 2: at 296 the frame cut its
+/// foot).
+pub const HELP_Y: i32 = 286;
 
 /// The fracture step (round sixteen, from gate 4): the call over the
 /// cards, two full-width cards, the multiplier line, then BACK.

@@ -13,7 +13,7 @@
 //! The rules see the game only through [`Now`], so they are tested
 //! without a `Game`.
 
-use skyfire_core::{Family, Item, Leg};
+use skyfire_core::{Family, Item, Leg, PhaseEnd};
 
 /// A banner shows this many steps (2 s), plus any time its words were
 /// crossed.
@@ -214,11 +214,40 @@ pub struct Banners {
     pub waiting: Vec<Message>,
     /// Interrupted banners that came back (for the probes).
     pub resumed: u32,
+    /// Boss phases that ended with something to say (NO-HIT, TIME UP),
+    /// popped at the boss for [`PHASE_POP_STEPS`] (round sixteen): not
+    /// banners, so they never wait or cut one.
+    pub phase_pops: Vec<PhasePop>,
     #[cfg(test)]
     pub log: Vec<Said>,
 }
 
+/// A phase callout shows this many steps (1.5 s), rising.
+pub const PHASE_POP_STEPS: u64 = 90;
+
+/// A phase callout: a phase that ended and the step it did.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PhasePop {
+    pub end: PhaseEnd,
+    pub step: u64,
+}
+
 impl Banners {
+    /// The boss phases that ended this step (`Field::take_phases`):
+    /// those cleared with no hit or timed out pop at the boss; callouts
+    /// older than [`PHASE_POP_STEPS`] go.
+    // Called from `Game::update` with `Field::take_phases` once track A
+    // wires the drain (round sixteen phase 2's hook); until then only the
+    // tests call it.
+    #[allow(dead_code)]
+    pub fn phase_ended(&mut self, ends: &[PhaseEnd], step: u64) {
+        self.phase_pops
+            .retain(|pop| step < pop.step + PHASE_POP_STEPS);
+        let said = ends.iter().filter(|end| end.no_hit || end.timed_out);
+        self.phase_pops
+            .extend(said.map(|&end| PhasePop { end, step }));
+    }
+
     /// The live banner, while it shows at `step`.
     pub fn shown(&self, step: u64) -> Option<&Live> {
         self.live.as_ref().filter(|live| step < live.until())
@@ -234,6 +263,7 @@ impl Banners {
     pub fn clear(&mut self) {
         self.live = None;
         self.waiting.clear();
+        self.phase_pops.clear();
     }
 
     /// Ask for `message`: it shows now if it may, else it waits.
