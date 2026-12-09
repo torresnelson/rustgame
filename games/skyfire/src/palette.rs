@@ -21,15 +21,6 @@ pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
 /// The flame above the QUICK line: all gold and white.
 pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
-/// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
-/// the colours of their shots. (The FAN's keeps the spread pod's name,
-/// whose place it takes; its rim is umber, not the QUICK line's brown.)
-/// The RAY's body is the bolt's deep blue, not the S pod's sky, and the
-/// B pod is bronze, not the F pod's gold: no two pods share a body.
-pub const ITEM_SPREAD: Palette = [UMBER, GOLD, CREAM];
-pub const GUN_RAY: Palette = [NAVY, BLUE, SKY];
-pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
-pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
 /// The B pod and the bomb icons: bronze, apart from the FAN pod's gold.
 pub const ITEM_BOMB: Palette = [UMBER, BRONZE, SAND];
 /// An enemy pellet: red rim, salmon body, white core. Salmon, not a
@@ -52,15 +43,6 @@ pub const SPARK: Palette = [GREY, SILVER, WHITE];
 /// (a test checks every shot palette).
 #[cfg(test)]
 pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
-
-/// A gun pod's colours by its family.
-pub fn gun_pod(family: Family) -> Palette {
-    match family {
-        Family::Fan => ITEM_SPREAD,
-        Family::Ray => GUN_RAY,
-        Family::Hound => GUN_HOUND,
-    }
-}
 
 /// A gun's name in text (the swap callout, the pause box): its shots'
 /// mid colour, light enough to read on black (the RAY pod's blue is
@@ -113,8 +95,6 @@ pub const SALVAGE: Palette = [UMBER, COPPER, SAND];
 pub const SCANNER: Palette = [FOREST, TEAL, LIME];
 pub const SPARE: Palette = [SLATE, GREY, GOLD];
 pub const MAGNET: Palette = [MAROON, RED, SILVER];
-
-pub const SCRAP: Palette = [RUST, SAND, WHITE];
 
 /// The curses' icons: sickly violets and greens, so they read as cursed.
 pub const GLASS: Palette = [DEEP_VIOLET, LAVENDER, WHITE];

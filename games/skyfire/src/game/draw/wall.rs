@@ -134,63 +134,29 @@ fn tag_size(scale: i32) -> (i32, i32) {
 
 /// A gun pod of `family` centred on `(cx, cy)` at `scale`, its letter
 /// on it.
-fn gun_pod(canvas: &mut Canvas, family: Family, (cx, cy): (i32, i32), scale: i32, area: Rect) {
-    let pod = Sprite::new(&GUN_POD[0]);
-    let (w, h) = pod.size();
-    let at = (cx - w * scale / 2, cy - h * scale / 2);
-    let look = Look::scaled(scale);
-    pod.draw_keyed_as(
-        canvas,
-        at,
-        &palette::gun_pod(family),
-        look,
-        palette::KEYLINE,
-        area,
-    );
-    let letter = Sprite::new(&POD_LETTERS[family_index(family)]);
-    let (lx, ly) = LETTER_AT;
-    letter.draw_keyed_as(
-        canvas,
-        (at.0 + lx * scale, at.1 + ly * scale),
-        &master::solid(master::WHITE),
-        look,
-        master::BLACK,
-        area,
-    );
+fn gun_pod(canvas: &mut Canvas, family: Family, at: (i32, i32), scale: i32, area: Rect) {
+    draw_pod_at(canvas, Pickup::Gun(family), 0, at, scale, area);
 }
 
 /// A shield or bomb pod centred on `(cx, cy)` at `scale`.
-fn item_pod(canvas: &mut Canvas, shield: bool, (cx, cy): (i32, i32), scale: i32, area: Rect) {
-    let pod = Sprite::new(&ITEM_POD[0]);
-    let (w, h) = pod.size();
-    let at = (cx - w * scale / 2, cy - h * scale / 2);
-    let look = Look::scaled(scale);
-    let colours = if shield {
-        palette::ITEM_SHIELD
-    } else {
-        palette::ITEM_BOMB
-    };
-    pod.draw_keyed_as(canvas, at, &colours, look, palette::KEYLINE, area);
-    let letter = Sprite::new(&POD_LETTERS[if shield { LETTER_S } else { LETTER_B }]);
-    let (lx, ly) = LETTER_AT;
-    letter.draw_keyed_as(
-        canvas,
-        (at.0 + lx * scale, at.1 + ly * scale),
-        &master::solid(master::WHITE),
-        look,
-        master::BLACK,
-        area,
-    );
+fn item_pod(canvas: &mut Canvas, shield: bool, at: (i32, i32), scale: i32, area: Rect) {
+    let item = if shield { Pickup::Shield } else { Pickup::Bomb };
+    draw_pod_at(canvas, item, 0, at, scale, area);
 }
 
 /// A pod's dark silhouette with a dim rim: a family not open yet.
 fn pod_shadow(canvas: &mut Canvas, (cx, cy): (i32, i32), scale: i32, area: Rect) {
-    let pod = Sprite::new(&GUN_POD[0]);
-    let (w, h) = pod.size();
-    let at = (cx - w * scale / 2, cy - h * scale / 2);
+    let pod = RampSprite::new(&hibit_cast::GUN_POD[0]);
     let look = Look::scaled(scale);
-    pod.outline(canvas, at, DIM, look, 1, area);
-    pod.draw_as(canvas, at, &master::solid(master::BLACK), look, area);
+    let k = canvas.scale();
+    let at = pod.centred_at((cx * k, cy * k), look);
+    // The rim a field pixel wide, then the silhouette black.
+    for reach in [k * scale, scale] {
+        for (dx, dy) in [(0, -reach), (-reach, 0), (reach, 0), (0, reach)] {
+            pod.draw(canvas, (at.0 + dx, at.1 + dy), &[[DIM; 8]; 3], look, area);
+        }
+    }
+    pod.draw(canvas, at, &[[master::BLACK; 8]; 3], look, area);
 }
 
 /// A route node's icon at `at`, lit or a silhouette.

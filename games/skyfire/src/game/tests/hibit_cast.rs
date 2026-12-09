@@ -17,6 +17,8 @@ enum Class {
     Small,
     /// Gunships, freighters, turrets, layers: 13.
     Big,
+    /// Pods and scrap: 8, the letter apart.
+    Pickup,
 }
 
 impl Class {
@@ -24,6 +26,7 @@ impl Class {
         match self {
             Class::Small => 10,
             Class::Big => 13,
+            Class::Pickup => 8,
         }
     }
 }
@@ -69,6 +72,41 @@ fn cast() -> Vec<Cast> {
             .collect(),
         inks: cast_ramps::MINE,
         size: (6.0, 6.0),
+        enemy: false,
+    });
+    for item in [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Gun(skyfire_core::Family::Ray),
+        Pickup::Gun(skyfire_core::Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+        Pickup::Scrap,
+    ] {
+        let (frames, inks) = draw::item_art(item);
+        let size = if item == Pickup::Scrap {
+            // Scrap is small, centred on its drop.
+            (6.0, 6.0)
+        } else {
+            (ITEM_SIZE, ITEM_SIZE)
+        };
+        all.push(Cast {
+            name: format!("{item:?}"),
+            class: Class::Pickup,
+            frames: frames.to_vec(),
+            inks,
+            size,
+            enemy: false,
+        });
+    }
+    all.push(Cast {
+        name: "letters".into(),
+        class: Class::Pickup,
+        frames: crate::sprites::hibit_cast::POD_LETTERS
+            .iter()
+            .map(|f| RampSprite::new(f))
+            .collect(),
+        inks: cast_ramps::POD_FAN,
+        size: (5.0, 7.0),
         enemy: false,
     });
     all.push(Cast {
@@ -180,7 +218,8 @@ fn the_cast_stands_out_on_every_deck_and_sky() {
     tones.extend(&ramp::DECK[..=1]);
     tones.extend(&ramp::SKY[..=3]);
     let mut misses = Vec::new();
-    for sprite in cast() {
+    // (The pods' letters are text on a face, checked with the pods.)
+    for sprite in cast().into_iter().filter(|s| s.name != "letters") {
         let mut looks = vec![(sprite.name.clone(), sprite.inks)];
         if sprite.enemy {
             looks.push((

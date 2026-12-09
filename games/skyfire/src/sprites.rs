@@ -89,94 +89,6 @@ pub const FLAME: [[&str; 4]; 2] = [
     ],
 ];
 
-/// A gun pod: a diamond (the item pods are round) in its family's
-/// colours, its outline pulsing; its letter is drawn on top
-/// ([`POD_LETTERS`]).
-#[rustfmt::skip]
-pub const GUN_POD: [[&str; 12]; 2] = [
-    [
-        ".....aa.....",
-        "....acba....",
-        "...acbbba...",
-        "..acbbbbba..",
-        ".acbbbbbbba.",
-        "acbbbbbbbbba",
-        "abbbbbbbbbba",
-        ".abbbbbbbba.",
-        "..abbbbbba..",
-        "...abbbba...",
-        "....abba....",
-        ".....aa.....",
-    ],
-    [
-        ".....cc.....",
-        "....ccbc....",
-        "...ccbbbc...",
-        "..ccbbbbbc..",
-        ".ccbbbbbbbc.",
-        "ccbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        ".cbbbbbbbbc.",
-        "..cbbbbbbc..",
-        "...cbbbbc...",
-        "....cbbc....",
-        ".....cc.....",
-    ],
-];
-
-/// The pods' letters, the font's 5 x 7 capitals: F, R and H (in
-/// `Family::ALL` order), then S and B. Drawn white with a black keyline
-/// at `LETTER_AT` on the pod, they are the pod's main shape.
-#[rustfmt::skip]
-pub const POD_LETTERS: [[&str; 7]; 5] = [
-    ["ccccc", "c....", "c....", "cccc.", "c....", "c....", "c...."],
-    ["cccc.", "c...c", "c...c", "cccc.", "c.c..", "c..c.", "c...c"],
-    ["c...c", "c...c", "c...c", "ccccc", "c...c", "c...c", "c...c"],
-    [".cccc", "c....", "c....", ".ccc.", "....c", "....c", "cccc."],
-    ["cccc.", "c...c", "c...c", "cccc.", "c...c", "c...c", "cccc."],
-];
-/// The S and B letters' places in `POD_LETTERS`.
-pub const LETTER_S: usize = 3;
-pub const LETTER_B: usize = 4;
-/// A letter's top left on its pod: rows 3 to 9, columns 3 to 7 of the
-/// 12 x 12 pod; its keyline (one more each side) inside the round pod,
-/// on the diamond's rim at its corners.
-pub const LETTER_AT: (i32, i32) = (3, 3);
-
-/// The S and B items' round pod (the gun pods are diamonds), its outline
-/// pulsing; its letter is drawn on top ([`POD_LETTERS`]).
-#[rustfmt::skip]
-pub const ITEM_POD: [[&str; 12]; 2] = [
-    [
-        "..aaaaaaaa..",
-        ".acccccbbba.",
-        "acbbbbbbbbba",
-        "acbbbbbbbbba",
-        "acbbbbbbbbba",
-        "abbbbbbbbbba",
-        "abbbbbbbbbba",
-        "abbbbbbbbbba",
-        "abbbbbbbbbba",
-        "abbbbbbbbbba",
-        ".abbbbbbbba.",
-        "..aaaaaaaa..",
-    ],
-    [
-        "..cccccccc..",
-        ".cbbbbbbbbc.",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        "cbbbbbbbbbbc",
-        ".cbbbbbbbbc.",
-        "..cccccccc..",
-    ],
-];
-
 /// An enemy bullet: a round glowing pellet (two frames).
 #[rustfmt::skip]
 pub const PELLET: [[&str; 6]; 2] = [
@@ -447,27 +359,6 @@ pub const ICON_SEEKER: [&str; 12] = [
     ".abbbbbbbba.",
     ".aaaaaaaaaa.",
     "..b..b..b...",
-];
-
-/// A bit of scrap: a twisted plate, its glint moving.
-#[rustfmt::skip]
-pub const SCRAP: [[&str; 6]; 2] = [
-    [
-        "..cb..",
-        ".cbba.",
-        "cbbcba",
-        ".abba.",
-        "..ba..",
-        "...a..",
-    ],
-    [
-        "..cc..",
-        ".cbba.",
-        "cbbbba",
-        ".abca.",
-        "..ba..",
-        "...a..",
-    ],
 ];
 
 /// A shield held, for the status row.

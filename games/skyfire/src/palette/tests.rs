@@ -10,17 +10,9 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 6] = [
-    ("pellet", PELLET),
-    ("spread", ITEM_SPREAD),
-    ("shield", ITEM_SHIELD),
-    ("bomb", ITEM_BOMB),
-    ("scrap", SCRAP),
-    ("ship", SHIP),
-];
-
-/// The pods among them: each wears a white 5 x 7 letter in a keyline.
-const PODS: [&str; 3] = ["spread", "shield", "bomb"];
+/// (The hi-bit cast, the pods and scrap among it, has its own test:
+/// `game::tests::hibit_cast`.)
+const THREATS: [(&str, Palette); 2] = [("pellet", PELLET), ("ship", SHIP)];
 
 /// Every tone a station draws: its hull's and its glow's.
 fn tones(theme: Theme) -> impl Iterator<Item = Rgb> {
@@ -35,17 +27,8 @@ fn threats_stand_out_on_every_hull() {
         for tone in tones(theme) {
             for (name, colors) in THREATS {
                 let body = colors[1];
-                // The body or its keyline stands off the plate; a pod's
-                // white letter, its main shape, counts too (the B pod's
-                // bronze is darker than the F pod's gold).
-                let letter = if PODS.contains(&name) {
-                    contrast(WHITE, tone)
-                } else {
-                    0.0
-                };
-                let edge = contrast(body, tone)
-                    .max(contrast(KEYLINE, tone))
-                    .max(letter);
+                // The body or its keyline stands off the plate.
+                let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
                 if edge < GRAPHICS {
                     misses.push(format!("{name} on {theme:?} {tone:?}: {edge:.2}"));
                 }

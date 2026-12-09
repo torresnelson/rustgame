@@ -12,15 +12,14 @@ use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME,
-    GUN_POD, HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC,
-    ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
-    ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
-    ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
-    ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE,
-    ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS,
-    LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
-    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS,
-    SCRAP, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
+    HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
+    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
+    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
+    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
+    ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING,
+    LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LIFE_ICON, NODE_DERELICT,
+    NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET,
+    POD, PORT, PORTS, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
     TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
     TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
     TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW,
@@ -534,67 +533,74 @@ const POINTS_RISE: u32 = 8;
 /// An item's letter and its colour.
 #[cfg(test)]
 pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
-    let (letter, palette) = match item {
-        Pickup::Gun(Family::Fan) => ("F", palette::ITEM_SPREAD),
-        Pickup::Gun(Family::Ray) => ("R", palette::GUN_RAY),
-        Pickup::Gun(Family::Hound) => ("H", palette::GUN_HOUND),
-        Pickup::Shield => ("S", palette::ITEM_SHIELD),
-        Pickup::Bomb => ("B", palette::ITEM_BOMB),
-        Pickup::Scrap => ("", palette::SCRAP),
+    let letter = match item {
+        Pickup::Gun(Family::Fan) => "F",
+        Pickup::Gun(Family::Ray) => "R",
+        Pickup::Gun(Family::Hound) => "H",
+        Pickup::Shield => "S",
+        Pickup::Bomb => "B",
+        Pickup::Scrap => "",
     };
-    (letter, palette[1])
+    (letter, cast_ramps::pod_body(item))
 }
 
-/// An item's two frames (the outline pulses, scrap glints) and palette:
+/// An item's two frames (the rim glints, scrap's glint moves) and inks:
 /// a pod without its letter ([`draw_pod`]).
-pub fn item_art(item: Pickup) -> ([&'static [&'static str]; 2], Palette) {
-    let (frames, colors): (&'static [[&'static str; 12]; 2], Palette) = match item {
-        Pickup::Gun(family) => (&GUN_POD, palette::gun_pod(family)),
-        Pickup::Shield => (&ITEM_POD, palette::ITEM_SHIELD),
-        Pickup::Bomb => (&ITEM_POD, palette::ITEM_BOMB),
-        Pickup::Scrap => return ([&SCRAP[0], &SCRAP[1]], palette::SCRAP),
+pub fn item_art(item: Pickup) -> (Frames, Inks) {
+    let art = match item {
+        Pickup::Gun(_) => frames(&hibit_cast::GUN_POD),
+        Pickup::Shield | Pickup::Bomb => frames(&hibit_cast::ITEM_POD),
+        Pickup::Scrap => frames(&hibit_cast::SCRAP),
     };
-    ([&frames[0], &frames[1]], colors)
+    (art, cast_ramps::pod(item))
 }
 
 /// A pod's letter in `POD_LETTERS` (scrap has none).
 pub(crate) fn pod_letter(item: Pickup) -> Option<usize> {
     match item {
         Pickup::Gun(family) => Some(family_index(family)),
-        Pickup::Shield => Some(LETTER_S),
-        Pickup::Bomb => Some(LETTER_B),
+        Pickup::Shield => Some(hibit_cast::LETTER_S),
+        Pickup::Bomb => Some(hibit_cast::LETTER_B),
         Pickup::Scrap => None,
     }
 }
 
-/// An item centred on `(cx, cy)`, on its `pulse` frame, keyed: a pod
-/// (a gun's diamond, the S and B round) with its 5 x 7 letter white in
-/// a black keyline on top, or scrap.
-pub(crate) fn draw_pod(
+/// An item centred on `(cx, cy)` (field pixels), on its `pulse` frame,
+/// keyed: a pod (a gun's diamond, the S and B capsules) with its 5 x 7
+/// letter dark on its light face, or scrap. `scale` draws it bigger
+/// (the hangar's wall).
+pub(crate) fn draw_pod_at(
     canvas: &mut Canvas,
     item: Pickup,
     pulse: usize,
     (cx, cy): (i32, i32),
+    scale: i32,
     area: Rect,
 ) {
-    let (frames, colors) = item_art(item);
-    let pod = Sprite::new(frames[pulse]);
-    let (w, h) = pod.size();
-    let at = (cx - w / 2, cy - h / 2);
-    pod.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
+    let (frames, inks) = item_art(item);
+    let look = Look::scaled(scale);
+    let k = canvas.scale();
+    let pod = frames[pulse];
+    let at = pod.centred_at((cx * k, cy * k), look);
+    pod.draw_keyed(canvas, at, &inks, look, palette::KEYLINE, area);
     let Some(index) = pod_letter(item) else {
         return;
     };
-    let letter = Sprite::new(&POD_LETTERS[index]);
-    let (lx, ly) = LETTER_AT;
-    let white = master::solid(master::WHITE);
-    letter.draw_keyed(
-        canvas,
-        (at.0 + lx, at.1 + ly),
-        &white,
-        palette::KEYLINE,
-        area,
-    );
+    let letter = RampSprite::new(&hibit_cast::POD_LETTERS[index]);
+    let (lx, ly) = hibit_cast::LETTER_AT;
+    let at = (at.0 + lx * scale, at.1 + ly * scale);
+    letter.draw(canvas, at, &inks, look, area);
+}
+
+/// An item centred on `(cx, cy)`, on its `pulse` frame ([`draw_pod_at`]).
+pub(crate) fn draw_pod(
+    canvas: &mut Canvas,
+    item: Pickup,
+    pulse: usize,
+    at: (i32, i32),
+    area: Rect,
+) {
+    draw_pod_at(canvas, item, pulse, at, 1, area);
 }
 
 /// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame.
@@ -2197,7 +2203,15 @@ impl Game {
             // No room beside the field: scrap and the latest items at its
             // foot (after the ration's pips on a late lap).
             let at = (area.x + 62 + shift, bottom);
-            Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
+            let k = canvas.scale();
+            let scrap = RampSprite::new(&hibit_cast::SCRAP[0]);
+            scrap.draw(
+                canvas,
+                (at.0 * k, at.1 * k),
+                &cast_ramps::SCRAP,
+                Look::PLAIN,
+                area,
+            );
             let scrap = self.field.scrap.to_string();
             label(
                 canvas,
@@ -3077,9 +3091,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("SHIP", vec![&SHIP[..]]),
         ("SHIP_BANK", SHIP_BANK.iter().map(|f| &f[..]).collect()),
         ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
-        ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
-        ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),
-        ("ITEM_POD", ITEM_POD.iter().map(|f| &f[..]).collect()),
         ("PELLET", PELLET.iter().map(|f| &f[..]).collect()),
         ("HOUND_UP", vec![&HOUND_UP[..]]),
         ("HOUND_SLANT", vec![&HOUND_SLANT[..]]),
@@ -3100,7 +3111,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("LIFE_ICON", vec![&LIFE_ICON[..]]),
         ("BOMB_ICON", vec![&BOMB_ICON[..]]),
         ("POD", vec![&POD[..]]),
-        ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
         ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
         ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),
         ("CORE_EMITTER", vec![&CORE_EMITTER[..]]),

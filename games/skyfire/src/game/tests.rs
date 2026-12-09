@@ -3,7 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, ITEM_POD, PELLET, POD, SHIP};
+use crate::sprites::{BOSS, PELLET, POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
@@ -681,7 +681,6 @@ fn sprites_match_their_hit_boxes() {
         }
         assert!(holes.len() > 3);
     }
-    assert_eq!(size(&ITEM_POD[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
         assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));
@@ -764,10 +763,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::FLAME,
         palette::FLAME_QUICK,
         palette::flash(palette::SHIP),
-        palette::ITEM_SPREAD,
-        palette::GUN_RAY,
-        palette::GUN_HOUND,
-        palette::ITEM_SHIELD,
         palette::ITEM_BOMB,
         palette::PELLET,
         palette::BOLT,
@@ -786,7 +781,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),
-        palette::SCRAP,
         palette::LANCE,
         palette::DECOY,
         palette::PULSE,
@@ -4104,16 +4098,18 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     // The mid and light colours of every bullet (revenge fire draws as
     // a pellet too) and pickup, and the QUICK line's lit colour.
     let mut fronts = vec![BROWN];
-    for p in [
-        palette::PELLET,
-        palette::ITEM_SPREAD,
-        palette::GUN_RAY,
-        palette::GUN_HOUND,
-        palette::ITEM_SHIELD,
-        palette::ITEM_BOMB,
-        palette::SCRAP,
+    fronts.extend([palette::PELLET[1], palette::PELLET[2]]);
+    // Every pickup's face and lit step (hi-bit).
+    for item in [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Gun(skyfire_core::Family::Ray),
+        Pickup::Gun(skyfire_core::Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+        Pickup::Scrap,
     ] {
-        fronts.extend([p[1], p[2]]);
+        let inks = crate::palette::cast_ramps::pod(item);
+        fronts.extend([inks[0][5], inks[0][6]]);
     }
     // A marked enemy's gold and a mine's copper and core (hi-bit: their
     // bodies and lit steps).

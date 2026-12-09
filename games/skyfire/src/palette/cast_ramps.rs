@@ -11,8 +11,9 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
     BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, STEEL, TEAL,
-    TOXIC,
+    THORN, TOXIC,
 };
+use skyfire_core::{Family, Pickup};
 
 /// Hunters: an acid lime, off the enemy bullets' magenta (rule B4) and
 /// apart from the sweepers' green and the pickups' gold.
@@ -73,6 +74,64 @@ pub const DRONE: Inks = [STEEL, GLASS, NONE];
 
 /// The decoy: a gold ghost of the fighter.
 pub const DECOY: Inks = [GOLD, CHROME, NONE];
+
+/// `ramp` moved `by` steps (up lighter, down darker), held at its
+/// ends: a palette swap that keeps a sprite's shading but sets its face
+/// a step or two off another sprite's of the same ramp.
+pub const fn shifted(ramp: Ramp, by: i32) -> Ramp {
+    let mut out = ramp;
+    let mut i = 0;
+    while i < 8 {
+        let step = i as i32 + by;
+        let step = if step < 0 {
+            0
+        } else if step > 7 {
+            7
+        } else {
+            step
+        };
+        out[i] = ramp[step as usize];
+        i += 1;
+    }
+    out
+}
+
+/// The pods, by what they hold. The face (step 5 in the art) of each is
+/// a colour apart from the others' under deuteranopia and protanopia
+/// too, and light enough that the pod's darkest step, its letter, reads
+/// on it at 4.5:1: the FAN gold, the RAY glass blue, the HOUND chrome
+/// (each its gun's colour), the shield a pale green, the bomb bronze.
+pub const POD_FAN: Inks = [shifted(GOLD, -1), NONE, NONE];
+pub const POD_RAY: Inks = [shifted(GLASS, -2), NONE, NONE];
+pub const POD_HOUND: Inks = [CHROME, NONE, NONE];
+pub const POD_SHIELD: Inks = [shifted(THORN, 1), NONE, NONE];
+pub const POD_BOMB: Inks = [shifted(BRONZE, -1), NONE, NONE];
+/// Scrap: a bronze plate with a white glint.
+pub const SCRAP: Inks = [BRONZE, NONE, NONE];
+
+/// A pickup's inks.
+pub fn pod(item: Pickup) -> Inks {
+    match item {
+        Pickup::Gun(Family::Fan) => POD_FAN,
+        Pickup::Gun(Family::Ray) => POD_RAY,
+        Pickup::Gun(Family::Hound) => POD_HOUND,
+        Pickup::Shield => POD_SHIELD,
+        Pickup::Bomb => POD_BOMB,
+        Pickup::Scrap => SCRAP,
+    }
+}
+
+/// A pod's face: the colour it reads as.
+#[cfg(test)]
+pub fn pod_body(item: Pickup) -> Rgb {
+    pod(item)[0][5]
+}
+
+/// A pod's letter: its darkest step.
+#[cfg(test)]
+pub fn pod_letter(item: Pickup) -> Rgb {
+    pod(item)[0][0]
+}
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
