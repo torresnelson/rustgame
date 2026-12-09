@@ -652,10 +652,8 @@ fn the_tally_fits_four_medals() {
 #[test]
 fn every_plate_is_framed() {
     for layout in [landscape(), portrait()] {
-        for (text, colors) in [
-            ("DILATOR", palette::ITEM_BANNER),
-            ("EXTRA SHIP", palette::tiles(Theme::Outpost).hull),
-        ] {
+        use crate::palette::cast_ramps::{PLATE_ITEM, PLATE_PLAIN};
+        for (text, plate) in [("DILATOR", PLATE_ITEM), ("EXTRA SHIP", PLATE_PLAIN)] {
             let mut game = playing();
             game.steps += BANNER_STEPS;
             game.field.leg = Leg::Salvage;
@@ -667,10 +665,10 @@ fn every_plate_is_framed() {
             let x = band.x + 3;
             let at = |y: i32| canvas.get(x, y).unwrap();
             assert_eq!(at(band.y - 1), master::BLACK, "{text}: keyline");
-            assert_eq!([at(band.y), at(band.y + 1)], [colors[2]; 2], "{text}: rim");
-            assert_eq!(at(band.y + 2), colors[1], "{text}");
+            assert_eq!([at(band.y), at(band.y + 1)], [plate.rim; 2], "{text}: rim");
+            assert_eq!(at(band.y + 2), plate.mid, "{text}");
             let foot = band.y + band.h;
-            assert_eq!([at(foot - 4), at(foot - 3)], [colors[2]; 2], "{text}");
+            assert_eq!([at(foot - 4), at(foot - 3)], [plate.rim; 2], "{text}");
             assert_eq!([at(foot - 2), at(foot - 1)], [master::BLACK; 2], "{text}");
         }
     }

@@ -6,25 +6,24 @@
 //! everything on the field is clipped to it.
 
 use super::*;
+use crate::palette::cast_ramps;
 use crate::palette::{self, Palette};
+use crate::sprites::hibit_cast;
 use crate::sprites::{
-    BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
-    CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, DART, DECOY, DRONE,
-    ELITE_PIP, FLAME, FREIGHTER, GUN_POD, GUNSHIP, HOLE, HOLES, HUNTER, ICON_AFTERBURNER, ICON_ARC,
-    ICON_COOLANT, ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS,
-    ICON_HEAVY, ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE,
-    ICON_NEEDLE, ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL,
-    ICON_REFIT, ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE,
-    ICON_WING, ITEM_POD, LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER,
-    LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
-    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, POD_LETTERS, PORT, PORTS, SCRAP,
-    SHIELD_ICON, SHIP, SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT,
-    TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST,
-    TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK,
-    TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    BEACON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES, CARRIER_PORTS,
+    CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME, HOLE, HOLES,
+    LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, NODE_DERELICT, NODE_FINAL,
+    NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, POD, PORT, PORTS,
+    SHIP, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
+    TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
+    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
+    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
 };
 use sandbox_ui::Canvas;
+use sandbox_ui::canvas::Level;
+use sandbox_ui::pixel::fine::{Art as RampArt, RampSprite};
 use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::ramp::Inks;
 use sandbox_ui::pixel::{Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
@@ -168,9 +167,36 @@ fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
     }
 }
 
-/// `widgets::draw_box`, noted.
-fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
-    widgets::draw_box(canvas, rect, name);
+/// A hi-bit panel's frame on `rect` (spec section 7): the outer line
+/// lit steel on top and left, shaded on bottom and right, a glass line
+/// two pixels in. The shape of `widgets::draw_box`'s frame.
+pub(crate) fn panel_frame(canvas: &mut Canvas, rect: Rect) {
+    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
+    canvas.fill_rect(Rect::new(x, y, w, 1), cast_ramps::FRAME_LIT);
+    canvas.fill_rect(Rect::new(x, y, 1, h), cast_ramps::FRAME_LIT);
+    canvas.fill_rect(
+        Rect::new(x + 1, y + h - 1, w - 1, 1),
+        cast_ramps::FRAME_SHADE,
+    );
+    canvas.fill_rect(
+        Rect::new(x + w - 1, y + 1, 1, h - 1),
+        cast_ramps::FRAME_SHADE,
+    );
+    let inner = Rect::new(x + 2, y + 2, w - 4, h - 4);
+    canvas.outline(inner, cast_ramps::FRAME_INNER, 1);
+}
+
+/// A hi-bit panel (the shape of `widgets::draw_box`): a two-step sky
+/// fill, [`panel_frame`], the title cut into the top edge; noted.
+pub(crate) fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
+    sandbox_ui::pixel::paint::row_gradient(canvas, rect, &cast_ramps::PANEL, rect);
+    panel_frame(canvas, rect);
+    if let Some(title) = name {
+        let (width, height) = pixelfont::text_size(title, 1);
+        let plate = Rect::new(rect.x + 5, rect.y - 3, width + 4, height);
+        canvas.fill_rect(plate, master::BLACK);
+        widgets::label(canvas, title, (rect.x + 7, rect.y - 3), WHITE, 1);
+    }
     #[cfg(test)]
     log::with(|log| {
         log.boxes.push(rect);
@@ -203,6 +229,37 @@ pub(crate) fn lintel_plate(rect: Rect, text: &str) -> Rect {
     Rect::new(rect.x + (rect.w - w - 6) / 2, rect.y - h + 3, w + 6, h)
 }
 
+/// The glyph rows (of 7) a graded value keeps white, from the top.
+pub const VALUE_WHITE_ROWS: i32 = 4;
+
+/// Grade white text at `scale` 2 or more drawn on `rect`: its lower
+/// glyph rows turn `cast_ramps::VALUE_FOOT`, a metal value as the era's
+/// HUDs drew them. Only white pixels change, so nothing under the text
+/// does.
+fn graded(canvas: &mut Canvas, rect: Rect, color: Rgb, scale: i32) {
+    if color != WHITE || scale < 2 {
+        return;
+    }
+    let k = canvas.scale();
+    let top = (rect.y + VALUE_WHITE_ROWS * scale) * k;
+    let bottom = (rect.y + rect.h) * k;
+    for y in top..bottom {
+        let mut x = rect.x * k;
+        while x < (rect.x + rect.w) * k {
+            // Runs of white, one fill each.
+            let start = x;
+            while x < (rect.x + rect.w) * k && canvas.get_fine(x, y) == Some(WHITE) {
+                x += 1;
+            }
+            if x > start {
+                canvas.fill_fine(Rect::new(start, y, x - start, 1), cast_ramps::VALUE_FOOT);
+            } else {
+                x += 1;
+            }
+        }
+    }
+}
+
 /// Text from its top left (`widgets::label`), noted.
 fn label(
     canvas: &mut Canvas,
@@ -213,6 +270,7 @@ fn label(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::label(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
@@ -227,6 +285,7 @@ fn label_right(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::label_right(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
@@ -241,6 +300,7 @@ fn centered(
 ) -> Rect {
     let size = size.into();
     let rect = widgets::centered(canvas, text, at, color, size.scale());
+    graded(canvas, rect, color, size.scale());
     said(text, size, color, false, rect);
     rect
 }
@@ -290,6 +350,55 @@ pub(crate) fn inside_walls(
     let left = area.x + 1 + w / 2;
     let right = area.x + area.w - 1 - (w - w / 2);
     (x.clamp(left, right.max(left)), y)
+}
+
+/// The logo's sheen sweeps across it once every this many steps (4 s)...
+pub const SHEEN_EVERY: u64 = 240;
+/// ...taking this many (two thirds of a second), this wide in fine
+/// pixels, leaning a fine pixel right for every two down.
+pub const SHEEN_STEPS: u64 = 40;
+const SHEEN_WIDE: i32 = 6;
+
+/// The SKYFIRE logo at `(cx, top)` and `scale` (`pixel::logo` in its
+/// gold grade), with an additive sheen sweeping across its letters once
+/// every `SHEEN_EVERY` steps, unless `calm`.
+pub(crate) fn draw_logo(
+    canvas: &mut Canvas,
+    (cx, top): (i32, i32),
+    scale: i32,
+    steps: u64,
+    calm: bool,
+    area: Rect,
+) -> Rect {
+    let text = "SKYFIRE";
+    let rect = logo(canvas, text, (cx, top), scale, &palette::LOGO, area);
+    let age = steps % SHEEN_EVERY;
+    if calm || age >= SHEEN_STEPS {
+        return rect;
+    }
+    let k = canvas.scale();
+    let (x0, y0) = (rect.x * k, rect.y * k);
+    let span = rect.w * k + rect.h * k / 2 + 2 * SHEEN_WIDE;
+    let lead = x0 - SHEEN_WIDE + span * age as i32 / SHEEN_STEPS as i32;
+    for glyph in pixelfont::pixel_rects(text, scale) {
+        let fine = Rect::new(x0 + glyph.x * k, y0 + glyph.y * k, glyph.w * k, glyph.h * k);
+        for y in fine.y..fine.y + fine.h {
+            let left = lead - (y - y0) / 2;
+            let from = left.max(fine.x);
+            let to = (left + SHEEN_WIDE).min(fine.x + fine.w);
+            if to > from {
+                let row = Rect::new(from, y, to - from, 1);
+                sandbox_ui::pixel::paint::add(
+                    canvas,
+                    row,
+                    Level::Half,
+                    palette::LOGO.rows[0],
+                    area,
+                );
+            }
+        }
+    }
+    rect
 }
 
 /// The explosions of a falling boss: offset from its centre, start step,
@@ -372,23 +481,35 @@ pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
     }
 }
 
-/// A banner's plate (`banner::plate`) framed to stand off any deck
-/// (round ten, section 5.2): a 1 px black keyline above it, its light
-/// top line 2 px, and a 2 px light line above its 2 px black foot.
+/// A banner's hi-bit plate on `band`, framed to stand off any deck
+/// (round ten, section 5.2, in the spec's section 7 look): a 1 px black
+/// keyline above it with a one-fine-pixel additive glow of its rim over
+/// that, its light rim 2 px, a mid line, a two-step body (hazard stripes
+/// crawling `offset` px for a warning), and a 2 px rim line above its
+/// 2 px black foot.
 pub(crate) fn framed_plate(
     canvas: &mut Canvas,
     band: Rect,
-    colors: Palette,
-    stripes: Option<(Rgb, i32)>,
+    plate: &cast_ramps::Plate,
+    offset: i32,
     area: Rect,
 ) {
-    banner::plate(canvas, band, colors, stripes, area);
+    sandbox_ui::pixel::paint::row_gradient(canvas, band, &plate.body, area);
+    if let Some(color) = plate.stripes {
+        banner::hazard(canvas, band, color, offset, area);
+    }
     let row = |y: i32| Rect::new(band.x, y, band.w, 1);
+    fill(canvas, row(band.y), area, plate.rim);
+    fill(canvas, row(band.y + 1), area, plate.rim);
+    fill(canvas, row(band.y + 2), area, plate.mid);
     fill(canvas, row(band.y - 1), area, master::BLACK);
-    fill(canvas, row(band.y + 1), area, colors[2]);
-    fill(canvas, row(band.y + 2), area, colors[1]);
+    let k = canvas.scale();
+    let glow = Rect::new(band.x * k, (band.y - 1) * k - 1, band.w * k, 1);
+    sandbox_ui::pixel::paint::add(canvas, glow, Level::Quarter, plate.rim, area);
     let foot = Rect::new(band.x, band.y + band.h - 4, band.w, 2);
-    fill(canvas, foot, area, colors[2]);
+    fill(canvas, foot, area, plate.rim);
+    let black = Rect::new(band.x, band.y + band.h - 2, band.w, 2);
+    fill(canvas, black, area, master::BLACK);
 }
 
 /// The item (or service) a banner names, if any.
@@ -531,67 +652,74 @@ const POINTS_RISE: u32 = 8;
 /// An item's letter and its colour.
 #[cfg(test)]
 pub fn item_look(item: Pickup) -> (&'static str, Rgb) {
-    let (letter, palette) = match item {
-        Pickup::Gun(Family::Fan) => ("F", palette::ITEM_SPREAD),
-        Pickup::Gun(Family::Ray) => ("R", palette::GUN_RAY),
-        Pickup::Gun(Family::Hound) => ("H", palette::GUN_HOUND),
-        Pickup::Shield => ("S", palette::ITEM_SHIELD),
-        Pickup::Bomb => ("B", palette::ITEM_BOMB),
-        Pickup::Scrap => ("", palette::SCRAP),
+    let letter = match item {
+        Pickup::Gun(Family::Fan) => "F",
+        Pickup::Gun(Family::Ray) => "R",
+        Pickup::Gun(Family::Hound) => "H",
+        Pickup::Shield => "S",
+        Pickup::Bomb => "B",
+        Pickup::Scrap => "",
     };
-    (letter, palette[1])
+    (letter, cast_ramps::pod_body(item))
 }
 
-/// An item's two frames (the outline pulses, scrap glints) and palette:
+/// An item's two frames (the rim glints, scrap's glint moves) and inks:
 /// a pod without its letter ([`draw_pod`]).
-pub fn item_art(item: Pickup) -> ([&'static [&'static str]; 2], Palette) {
-    let (frames, colors): (&'static [[&'static str; 12]; 2], Palette) = match item {
-        Pickup::Gun(family) => (&GUN_POD, palette::gun_pod(family)),
-        Pickup::Shield => (&ITEM_POD, palette::ITEM_SHIELD),
-        Pickup::Bomb => (&ITEM_POD, palette::ITEM_BOMB),
-        Pickup::Scrap => return ([&SCRAP[0], &SCRAP[1]], palette::SCRAP),
+pub fn item_art(item: Pickup) -> (Frames, Inks) {
+    let art = match item {
+        Pickup::Gun(_) => frames(&hibit_cast::GUN_POD),
+        Pickup::Shield | Pickup::Bomb => frames(&hibit_cast::ITEM_POD),
+        Pickup::Scrap => frames(&hibit_cast::SCRAP),
     };
-    ([&frames[0], &frames[1]], colors)
+    (art, cast_ramps::pod(item))
 }
 
 /// A pod's letter in `POD_LETTERS` (scrap has none).
 pub(crate) fn pod_letter(item: Pickup) -> Option<usize> {
     match item {
         Pickup::Gun(family) => Some(family_index(family)),
-        Pickup::Shield => Some(LETTER_S),
-        Pickup::Bomb => Some(LETTER_B),
+        Pickup::Shield => Some(hibit_cast::LETTER_S),
+        Pickup::Bomb => Some(hibit_cast::LETTER_B),
         Pickup::Scrap => None,
     }
 }
 
-/// An item centred on `(cx, cy)`, on its `pulse` frame, keyed: a pod
-/// (a gun's diamond, the S and B round) with its 5 x 7 letter white in
-/// a black keyline on top, or scrap.
-pub(crate) fn draw_pod(
+/// An item centred on `(cx, cy)` (field pixels), on its `pulse` frame,
+/// keyed: a pod (a gun's diamond, the S and B capsules) with its 5 x 7
+/// letter dark on its light face, or scrap. `scale` draws it bigger
+/// (the hangar's wall).
+pub(crate) fn draw_pod_at(
     canvas: &mut Canvas,
     item: Pickup,
     pulse: usize,
     (cx, cy): (i32, i32),
+    scale: i32,
     area: Rect,
 ) {
-    let (frames, colors) = item_art(item);
-    let pod = Sprite::new(frames[pulse]);
-    let (w, h) = pod.size();
-    let at = (cx - w / 2, cy - h / 2);
-    pod.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
+    let (frames, inks) = item_art(item);
+    let look = Look::scaled(scale);
+    let k = canvas.scale();
+    let pod = frames[pulse];
+    let at = pod.centred_at((cx * k, cy * k), look);
+    pod.draw_keyed(canvas, at, &inks, look, palette::KEYLINE, area);
     let Some(index) = pod_letter(item) else {
         return;
     };
-    let letter = Sprite::new(&POD_LETTERS[index]);
-    let (lx, ly) = LETTER_AT;
-    let white = master::solid(master::WHITE);
-    letter.draw_keyed(
-        canvas,
-        (at.0 + lx, at.1 + ly),
-        &white,
-        palette::KEYLINE,
-        area,
-    );
+    let letter = RampSprite::new(&hibit_cast::POD_LETTERS[index]);
+    let (lx, ly) = hibit_cast::LETTER_AT;
+    let at = (at.0 + lx * scale, at.1 + ly * scale);
+    letter.draw(canvas, at, &inks, look, area);
+}
+
+/// An item centred on `(cx, cy)`, on its `pulse` frame ([`draw_pod_at`]).
+pub(crate) fn draw_pod(
+    canvas: &mut Canvas,
+    item: Pickup,
+    pulse: usize,
+    at: (i32, i32),
+    area: Rect,
+) {
+    draw_pod_at(canvas, item, pulse, at, 1, area);
 }
 
 /// A gun pod of `family` centred on `(cx, cy)`, on its `pulse` frame.
@@ -610,41 +738,42 @@ pub(crate) fn family_index(family: Family) -> usize {
     Family::ALL.iter().position(|&f| f == family).unwrap_or(0)
 }
 
-/// An item's icon and its colours.
-pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
-    match item {
-        Item::FusionCell => (&ICON_FUSION, palette::FUSION),
-        Item::CoolantLoop => (&ICON_COOLANT, palette::COOLANT),
-        Item::HeavySlugs => (&ICON_HEAVY, palette::HEAVY),
-        Item::NeedleRounds => (&ICON_NEEDLE, palette::NEEDLE),
-        Item::ShatterShells => (&ICON_SHATTER, palette::SHATTER),
-        Item::SeekerChip => (&ICON_SEEKER, palette::SEEKER),
-        Item::PulseWave => (&ICON_PULSE, palette::PULSE),
-        Item::Dilator => (&ICON_DILATOR, palette::DILATOR),
-        Item::Lance => (&ICON_LANCE, palette::LANCE),
-        Item::Decoy => (&ICON_DECOY, palette::DECOY),
-        Item::MissileRack => (&ICON_MISSILE, palette::MISSILE),
-        Item::RailCoil => (&ICON_RAIL, palette::RAIL),
-        Item::DeflectorRim => (&ICON_DEFLECTOR, palette::DEFLECTOR),
-        Item::WingPods => (&ICON_WING, palette::WING),
-        Item::EscortDrone => (&ICON_DRONE, palette::DRONE_ICON),
-        Item::Afterburner => (&ICON_AFTERBURNER, palette::AFTERBURNER),
-        Item::MicroHull => (&ICON_MICRO, palette::MICRO),
-        Item::ArcEmitter => (&ICON_ARC, palette::ARC),
-        Item::ThermiteTips => (&ICON_THERMITE, palette::THERMITE),
-        Item::ReactivePlating => (&ICON_PLATING, palette::PLATING),
-        Item::Overclock => (&ICON_OVERCLOCK, palette::OVERCLOCK),
-        Item::PhaseShunt => (&ICON_PHASE, palette::PHASE),
-        Item::SalvageRig => (&ICON_SALVAGE, palette::SALVAGE),
-        Item::WreckScanner => (&ICON_SCANNER, palette::SCANNER),
-        Item::SpareParts => (&ICON_SPARE, palette::SPARE),
-        Item::ScrapMagnet => (&ICON_MAGNET, palette::MAGNET),
-        Item::GlassReactor => (&ICON_GLASS, palette::GLASS),
-        Item::HotCore => (&ICON_HOT_CORE, palette::HOT_CORE),
-        Item::BlackMarket => (&ICON_MARKET, palette::MARKET),
-        Item::ShieldRefit => (&ICON_REFIT, palette::REFIT),
-        Item::BombRefill => (&ICON_REFILL, palette::REFILL),
-    }
+/// An item's icon (hi-bit, 24 x 24 fine) and its inks.
+pub fn item_icon(item: Item) -> (&'static [&'static str; 24], Inks) {
+    let art = match item {
+        Item::FusionCell => &hibit_cast::ICON_FUSION,
+        Item::CoolantLoop => &hibit_cast::ICON_COOLANT,
+        Item::HeavySlugs => &hibit_cast::ICON_HEAVY,
+        Item::NeedleRounds => &hibit_cast::ICON_NEEDLE,
+        Item::ShatterShells => &hibit_cast::ICON_SHATTER,
+        Item::SeekerChip => &hibit_cast::ICON_SEEKER,
+        Item::PulseWave => &hibit_cast::ICON_PULSE,
+        Item::Dilator => &hibit_cast::ICON_DILATOR,
+        Item::Lance => &hibit_cast::ICON_LANCE,
+        Item::Decoy => &hibit_cast::ICON_DECOY,
+        Item::MissileRack => &hibit_cast::ICON_MISSILE,
+        Item::RailCoil => &hibit_cast::ICON_RAIL,
+        Item::DeflectorRim => &hibit_cast::ICON_DEFLECTOR,
+        Item::WingPods => &hibit_cast::ICON_WING,
+        Item::EscortDrone => &hibit_cast::ICON_DRONE,
+        Item::Afterburner => &hibit_cast::ICON_AFTERBURNER,
+        Item::MicroHull => &hibit_cast::ICON_MICRO,
+        Item::ArcEmitter => &hibit_cast::ICON_ARC,
+        Item::ThermiteTips => &hibit_cast::ICON_THERMITE,
+        Item::ReactivePlating => &hibit_cast::ICON_PLATING,
+        Item::Overclock => &hibit_cast::ICON_OVERCLOCK,
+        Item::PhaseShunt => &hibit_cast::ICON_PHASE,
+        Item::SalvageRig => &hibit_cast::ICON_SALVAGE,
+        Item::WreckScanner => &hibit_cast::ICON_SCANNER,
+        Item::SpareParts => &hibit_cast::ICON_SPARE,
+        Item::ScrapMagnet => &hibit_cast::ICON_MAGNET,
+        Item::GlassReactor => &hibit_cast::ICON_GLASS,
+        Item::HotCore => &hibit_cast::ICON_HOT_CORE,
+        Item::BlackMarket => &hibit_cast::ICON_MARKET,
+        Item::ShieldRefit => &hibit_cast::ICON_REFIT,
+        Item::BombRefill => &hibit_cast::ICON_REFILL,
+    };
+    (art, cast_ramps::icon(item))
 }
 
 /// A route node's icon.
@@ -675,10 +804,18 @@ pub fn node_hint(node: Node) -> &'static str {
     }
 }
 
-/// Draw an item's icon with its top-left at `at`.
-fn draw_icon(canvas: &mut Canvas, item: Item, at: (i32, i32), area: Rect) {
-    let (rows, colors) = item_icon(item);
-    Sprite::new(rows).draw(canvas, at, &colors, area);
+/// Draw a HUD icon (hi-bit, 14 x 14 fine) with its top-left at `at`
+/// (logical pixels).
+fn draw_hud_icon(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    let k = canvas.scale();
+    RampSprite::new(rows).draw(canvas, (x * k, y * k), inks, Look::PLAIN, area);
+}
+
+/// Draw an item's icon with its top-left at `at` (field pixels).
+fn draw_icon(canvas: &mut Canvas, item: Item, (x, y): (i32, i32), area: Rect) {
+    let (rows, inks) = item_icon(item);
+    let k = canvas.scale();
+    RampSprite::new(rows).draw(canvas, (x * k, y * k), &inks, Look::PLAIN, area);
 }
 
 /// A 1 px gold rim round the 12 x 12 item icon at `at`: a pickup's
@@ -694,11 +831,12 @@ fn pulse_rim(canvas: &mut Canvas, (x, y): (i32, i32), area: Rect) {
     }
 }
 
-/// Draw a sprite centred on `at`.
-fn centred(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), colors: &Palette, area: Rect) {
-    let sprite = Sprite::new(rows);
-    let (w, h) = sprite.size();
-    sprite.draw(canvas, (x - w / 2, y - h / 2), colors, area);
+/// Draw hi-bit art centred on `at` (field pixels), keyed.
+fn centred_cast(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    let art = RampSprite::new(rows);
+    let k = canvas.scale();
+    let at = art.centred_at((x * k, y * k), Look::PLAIN);
+    art.draw_keyed(canvas, at, inks, Look::PLAIN, palette::KEYLINE, area);
 }
 
 /// A station tile's art and whether it takes the glow sub-palette (its
@@ -736,20 +874,68 @@ pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
     Some((art, false))
 }
 
-/// An enemy's frames and colours (before a hit flash or a mark).
-pub fn enemy_art(kind: Kind) -> (Vec<&'static [&'static str]>, Palette) {
+/// A hi-bit sprite's two frames.
+type Frames = [RampSprite<'static>; 2];
+
+/// Two `const` frames of ramp art as sprites.
+fn frames<const H: usize>(art: &'static [[&'static str; H]; 2]) -> Frames {
+    [RampSprite::new(&art[0]), RampSprite::new(&art[1])]
+}
+
+/// An enemy's hi-bit frames and inks (before a hit flash or a mark).
+pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
     match kind {
-        Kind::Dart => (DART.iter().map(|f| &f[..]).collect(), palette::DART),
-        Kind::Sweeper => (SWEEPER.iter().map(|f| &f[..]).collect(), palette::SWEEPER),
-        Kind::Gunship => (GUNSHIP.iter().map(|f| &f[..]).collect(), palette::GUNSHIP),
-        Kind::Turret => (TURRET.iter().map(|f| &f[..]).collect(), palette::TURRET),
-        Kind::Freighter => (
-            FREIGHTER.iter().map(|f| &f[..]).collect(),
-            palette::FREIGHTER,
-        ),
-        Kind::Layer => (LAYER.iter().map(|f| &f[..]).collect(), palette::LAYER),
-        Kind::Hunter => (HUNTER.iter().map(|f| &f[..]).collect(), palette::HUNTER),
+        Kind::Dart => (frames(&hibit_cast::DART), cast_ramps::DART),
+        Kind::Sweeper => (frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER),
+        Kind::Hunter => (frames(&hibit_cast::HUNTER), cast_ramps::HUNTER),
+        Kind::Gunship => (frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP),
+        Kind::Turret => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
+        Kind::Freighter => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
+        Kind::Layer => (frames(&hibit_cast::LAYER), cast_ramps::LAYER),
     }
+}
+
+/// The silhouette of `art` (drawn at `at`, fine) in `color`, grown by
+/// `reach` fine pixels each way (a diamond): an elite's rim, drawn
+/// before its keyline.
+fn grown(
+    canvas: &mut Canvas,
+    art: &impl RampArt,
+    (x, y): (i32, i32),
+    color: Rgb,
+    reach: i32,
+    area: Rect,
+) {
+    // `keyline` reaches one pixel; shifting it reaches the rest.
+    for dy in -(reach - 1)..=(reach - 1) {
+        let left = reach - 1 - dy.abs();
+        for dx in -left..=left {
+            art.keyline(canvas, (x + dx, y + dy), color, Look::PLAIN, area);
+        }
+    }
+}
+
+/// A plated heavy's rim: the lowest two fine pixels of each column of
+/// `art` drawn at `at` (the side the shots hit), in
+/// `cast_ramps::PLATE_RIM`, inside its keyline.
+fn plate_rim(canvas: &mut Canvas, art: &impl RampArt, (x, y): (i32, i32), area: Rect) {
+    for (column, row) in underside(art) {
+        let rect = Rect::new(x + column, y + row - 1, 1, 2);
+        sandbox_ui::pixel::fine::fill(canvas, rect, area, cast_ramps::PLATE_RIM);
+    }
+}
+
+/// The lowest opaque symbol of each column of `art`: (column, row).
+pub(crate) fn underside(art: &impl RampArt) -> Vec<(i32, i32)> {
+    let (width, height) = art.size();
+    (0..width)
+        .filter_map(|column| {
+            let row = (0..height)
+                .rev()
+                .find(|&r| art.row(r as usize)[column as usize] != b'.')?;
+            Some((column, row))
+        })
+        .collect()
 }
 
 /// A gun port or burning hole, from a boss's top-left.
@@ -803,21 +989,6 @@ fn blast_steps(big: bool) -> u32 {
     if big { 2 * POP_STEPS } else { POP_STEPS }
 }
 
-/// A plated heavy's rim: its sprite's lowest pixel in each column (the
-/// side the shots hit) in `palette::PLATE_RIM`, inside its keyline.
-fn draw_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) {
-    let width = rows.first().map_or(0, |r| r.len());
-    for column in 0..width {
-        let lowest = rows
-            .iter()
-            .rposition(|row| row.as_bytes().get(column).is_some_and(|&c| c != b'.'));
-        if let Some(row) = lowest {
-            let pixel = Rect::new(x + column as i32, y + row as i32, 1, 1);
-            fill(canvas, pixel, area, palette::PLATE_RIM);
-        }
-    }
-}
-
 /// Whether field point `(x, y)` is on `rect` or within 4 px of it: a
 /// plated hit's spark lands on the enemy's edge.
 fn near(rect: skyfire_core::FRect, (x, y): (f32, f32)) -> bool {
@@ -851,7 +1022,14 @@ impl Game {
         if let Some((x, y)) = layout.title_pos
             && self.phase != Phase::Ready
         {
-            logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
+            draw_logo(
+                canvas,
+                (x, y - 11),
+                3,
+                self.steps,
+                self.reduced_motion,
+                whole,
+            );
         }
         for &(name, rect) in &layout.stat_boxes {
             if name == "CHAIN" {
@@ -925,6 +1103,7 @@ impl Game {
             }
             if button.action == SOUND {
                 draw_sound_button(canvas, button, self.sound_on);
+                panel_frame(canvas, button.rect);
             } else {
                 self.draw_button(canvas, button);
             }
@@ -1227,10 +1406,11 @@ impl Game {
             let width = lives * 9 - 2;
             for i in 0..lives {
                 let at = (x - width / 2 + i * 9, y - 2);
-                Sprite::new(&LIFE_ICON).draw(canvas, at, &palette::SHIP, rect);
+                draw_hud_icon(canvas, &hibit_cast::LIFE_ICON, at, &cast_ramps::LIFE, rect);
             }
         } else {
-            Sprite::new(&LIFE_ICON).draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
+            let at = (x - 14, y - 2);
+            draw_hud_icon(canvas, &hibit_cast::LIFE_ICON, at, &cast_ramps::LIFE, rect);
             label(
                 canvas,
                 &format!("X{lives}"),
@@ -1265,7 +1445,13 @@ impl Game {
         let width = bombs * 11 - 4;
         for i in 0..bombs {
             let at = (x - width / 2 + i * 11, y + 4);
-            Sprite::new(&BOMB_ICON).draw(canvas, at, &palette::BOMB_ICON, rect);
+            draw_hud_icon(
+                canvas,
+                &hibit_cast::BOMB_ICON,
+                at,
+                &cast_ramps::POD_BOMB,
+                rect,
+            );
         }
     }
 
@@ -1503,26 +1689,49 @@ impl Game {
         let area = layout.field_rect();
         let rect = enemy.rect();
         let at = layout.to_canvas((rect.x, rect.y));
-        let (frames, colors) = enemy_art(enemy.kind);
         let plated = self.field.is_plated(enemy);
         // A plated hit throws sparks instead of the flash.
         let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
-        let colors = match enemy.carries {
-            _ if enemy.flash > 0 && !sparked => palette::flash(colors),
-            Some(_) => palette::MARKED,
-            None => colors,
-        };
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
-        let sprite = Sprite::new(frames[frame]);
+        let (frames, inks) = enemy_cast(enemy.kind);
+        let inks = match enemy.carries {
+            _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
+            Some(_) => cast_ramps::marked(inks),
+            None => inks,
+        };
+        // Placed on whole field pixels, like its hit box.
+        let k = canvas.scale();
+        let fine = (at.0 * k, at.1 * k);
+        let art = frames[frame];
         if enemy.elite.is_some() {
             // An elite stands out with a light rim outside its keyline.
-            sprite.outline(canvas, at, palette::ELITE[1], Look::PLAIN, 2, area);
+            grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
         }
-        sprite.draw_keyed(canvas, at, &colors, palette::KEYLINE, area);
+        art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
         if plated {
-            draw_rim(canvas, frames[frame], at, area);
+            plate_rim(canvas, &art, fine, area);
         }
+        // The barrel's ramp steps: dark root, lit middle, light tip.
+        let ramp = inks[0];
+        let barrel = [ramp[2], ramp[4], ramp[5], ramp[7]];
+        self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
+    }
+
+    /// What goes over an enemy's body: its hot core if a kill fires back,
+    /// an elite's pip and ward, a turret's barrel (in `barrel`'s colours,
+    /// root to tip).
+    fn draw_enemy_marks(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        enemy: &Enemy,
+        frame: usize,
+        barrel: [Rgb; 4],
+    ) {
+        let area = layout.field_rect();
+        let rect = enemy.rect();
+        let at = layout.to_canvas((rect.x, rect.y));
         if fires_back(self.field.zone(), enemy) {
             // The hot core means "a kill from here fires back": it pulses
             // gold and scarlet on its beat, and goes a steady silver
@@ -1555,15 +1764,24 @@ impl Game {
             let ship = self.field.aim_point();
             let (dx, dy) = (ship.0 - enemy.x, ship.1 - enemy.y);
             let length = dx.hypot(dy).max(1.0);
-            for (reach, color) in [
-                (4.0, colors[0]),
-                (6.0, colors[2]),
-                (8.0, colors[2]),
-                (10.0, colors[1]),
-            ] {
-                let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
-                let (x, y) = layout.to_canvas(point);
-                fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
+            // Rasterised at its angle on the fine grid: a keyed run of
+            // fine dots every half pixel, dark root to lit tip.
+            let k = canvas.scale();
+            let (ox, oy) = layout.to_canvas((0.0, 0.0));
+            let dots: Vec<((i32, i32), Rgb)> = (8..=20)
+                .map(|half| {
+                    let reach = half as f32 / 2.0;
+                    let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
+                    let fine = canvas.to_fine((ox as f32 + point.0, oy as f32 + point.1));
+                    (fine, barrel[((half - 8) / 4).min(3) as usize])
+                })
+                .collect();
+            for (size, keyed) in [(k + 2, true), (k, false)] {
+                for &((x, y), color) in &dots {
+                    let dot = Rect::new(x - size / 2, y - size / 2, size, size);
+                    let color = if keyed { palette::KEYLINE } else { color };
+                    sandbox_ui::pixel::fine::fill(canvas, dot, area, color);
+                }
             }
         }
     }
@@ -1741,11 +1959,11 @@ impl Game {
             && (self.steps / 6) % 3 != 2
         {
             let at = layout.to_canvas((x, y));
-            centred(canvas, &DECOY, at, &palette::DECOY, area);
+            centred_cast(canvas, &hibit_cast::DECOY, at, &cast_ramps::DECOY, area);
         }
         for &drone in &field.drones {
             let at = layout.to_canvas(drone);
-            centred(canvas, &DRONE, at, &palette::DRONE, area);
+            centred_cast(canvas, &hibit_cast::DRONE, at, &cast_ramps::DRONE, area);
         }
     }
 
@@ -2014,20 +2232,28 @@ impl Game {
         let rationed = skyfire_core::shield_supply(self.field.zone());
         if self.field.ship.shield || rationed.is_some() {
             // On a late lap the empty slot shows too, dark.
-            let colors = if self.field.ship.shield {
-                palette::SHIELD
+            let (frame, inks) = if self.field.ship.shield {
+                (0, cast_ramps::POD_SHIELD)
             } else {
-                palette::SHIELD_EMPTY
+                (1, cast_ramps::SHIELD_EMPTY)
             };
             let at = (area.x + 50, bottom);
-            Sprite::new(&SHIELD_ICON).draw(canvas, at, &colors, area);
+            draw_hud_icon(canvas, &hibit_cast::SHIELD_ICON[frame], at, &inks, area);
         }
         let shift = rationed.map_or(0, |supply| self.draw_ration(canvas, area, supply));
         if layout.cargo.is_none() {
             // No room beside the field: scrap and the latest items at its
             // foot (after the ration's pips on a late lap).
             let at = (area.x + 62 + shift, bottom);
-            Sprite::new(&SCRAP[0]).draw(canvas, at, &palette::SCRAP, area);
+            let k = canvas.scale();
+            let scrap = RampSprite::new(&hibit_cast::SCRAP[0]);
+            scrap.draw(
+                canvas,
+                (at.0 * k, at.1 * k),
+                &cast_ramps::SCRAP,
+                Look::PLAIN,
+                area,
+            );
             let scrap = self.field.scrap.to_string();
             label(
                 canvas,
@@ -2655,16 +2881,14 @@ impl Game {
         let (band, open) = banner::opening(area, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
-        let hull = palette::tiles(self.field.theme()).hull;
-        if warning {
-            let stripes = Some((master::BLACK, self.steps as i32 / 2));
-            let colors = palette::warning_plate(self.field.theme());
-            framed_plate(canvas, band, colors, stripes, area);
+        let plate = if warning {
+            &cast_ramps::PLATE_WARNING
         } else if item.is_some() {
-            framed_plate(canvas, band, palette::ITEM_BANNER, None, area);
+            &cast_ramps::PLATE_ITEM
         } else {
-            framed_plate(canvas, band, hull, None, area);
-        }
+            &cast_ramps::PLATE_PLAIN
+        };
+        framed_plate(canvas, band, plate, self.steps as i32 / 2, area);
         if !open {
             return;
         }
@@ -2752,9 +2976,11 @@ impl Game {
     /// The legend's first page: what marked enemies drop, the three gun
     /// pods on one line.
     fn draw_drops_legend(&self, canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
-        let marked = palette::MARKED;
         let frame = ((self.steps / 8) % 2) as usize;
-        Sprite::new(&DART[frame]).draw(canvas, (x - 1, y), &marked, area);
+        let marked = cast_ramps::marked(cast_ramps::DART);
+        let k = canvas.scale();
+        let dart = RampSprite::new(&hibit_cast::DART[frame]);
+        dart.draw(canvas, ((x - 1) * k, y * k), &marked, Look::PLAIN, area);
         let half = ITEM_SIZE as i32 / 2;
         for (i, text) in drops_legend().iter().enumerate() {
             let mut indent = LEGEND_TEXT;
@@ -2904,9 +3130,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     let mut all: Vec<(&'static str, Vec<&'static [&'static str]>)> = vec![
         ("SHIP", vec![&SHIP[..]]),
         ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
-        ("GUN_POD", GUN_POD.iter().map(|f| &f[..]).collect()),
-        ("POD_LETTERS", POD_LETTERS.iter().map(|f| &f[..]).collect()),
-        ("ITEM_POD", ITEM_POD.iter().map(|f| &f[..]).collect()),
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST
@@ -2920,13 +3143,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
         ("ELITE_PIP", vec![&ELITE_PIP[..]]),
         ("PORT", PORT.iter().map(|f| &f[..]).collect()),
         ("HOLE", HOLE.iter().map(|f| &f[..]).collect()),
-        ("LIFE_ICON", vec![&LIFE_ICON[..]]),
-        ("BOMB_ICON", vec![&BOMB_ICON[..]]),
         ("POD", vec![&POD[..]]),
-        ("DRONE", vec![&DRONE[..]]),
-        ("DECOY", vec![&DECOY[..]]),
-        ("SCRAP", SCRAP.iter().map(|f| &f[..]).collect()),
-        ("SHIELD_ICON", vec![&SHIELD_ICON[..]]),
         ("CORE_COLLAR", CORE_COLLAR.iter().map(|f| &f[..]).collect()),
         ("CORE_EMITTER", vec![&CORE_EMITTER[..]]),
         (
@@ -2938,18 +3155,12 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
             LANCER_CROWN.iter().map(|f| &f[..]).collect(),
         ),
     ];
-    for item in Item::ALL.into_iter().chain(Item::SERVICES) {
-        all.push(("icon", vec![&item_icon(item).0[..]]));
-    }
     for node in NODES {
         all.push(("node", vec![&node_icon(node)[..]]));
     }
     all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
     for (name, rows) in wall::ART {
         all.push((name, vec![rows]));
-    }
-    for kind in KINDS {
-        all.push(("enemy", enemy_art(kind).0));
     }
     all
 }

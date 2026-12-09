@@ -2,7 +2,6 @@ use super::*;
 use crate::sprites;
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
-use sandbox_ui::pixel::Sprite;
 
 const THEMES: [Theme; 3] = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
 
@@ -11,26 +10,9 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 15] = [
-    ("dart", DART),
-    ("sweeper", SWEEPER),
-    ("gunship", GUNSHIP),
-    ("turret", TURRET),
-    ("layer", LAYER),
-    ("hunter", HUNTER),
-    ("mine", MINE),
-    ("marked", MARKED),
-    ("pellet", PELLET),
-    ("spread", ITEM_SPREAD),
-    ("shield", ITEM_SHIELD),
-    ("bomb", ITEM_BOMB),
-    ("scrap", SCRAP),
-    ("ship", SHIP),
-    ("elite", ELITE),
-];
-
-/// The pods among them: each wears a white 5 x 7 letter in a keyline.
-const PODS: [&str; 3] = ["spread", "shield", "bomb"];
+/// (The hi-bit cast, the pods and scrap among it, has its own test:
+/// `game::tests::hibit_cast`.)
+const THREATS: [(&str, Palette); 2] = [("pellet", PELLET), ("ship", SHIP)];
 
 /// Every tone a station draws: its hull's and its glow's.
 fn tones(theme: Theme) -> impl Iterator<Item = Rgb> {
@@ -45,17 +27,8 @@ fn threats_stand_out_on_every_hull() {
         for tone in tones(theme) {
             for (name, colors) in THREATS {
                 let body = colors[1];
-                // The body or its keyline stands off the plate; a pod's
-                // white letter, its main shape, counts too (the B pod's
-                // bronze is darker than the F pod's gold).
-                let letter = if PODS.contains(&name) {
-                    contrast(WHITE, tone)
-                } else {
-                    0.0
-                };
-                let edge = contrast(body, tone)
-                    .max(contrast(KEYLINE, tone))
-                    .max(letter);
+                // The body or its keyline stands off the plate.
+                let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
                 if edge < GRAPHICS {
                     misses.push(format!("{name} on {theme:?} {tone:?}: {edge:.2}"));
                 }
@@ -99,10 +72,13 @@ fn stations_still_read_on_the_sky() {
 
 #[test]
 fn a_dart_over_a_hull_has_its_outline() {
-    // A dart keyed over each plate of each station: every pixel next to
-    // its art (up, down, left, right) is the keyline, everything else
-    // round it is the plate, and the line stands off the plate.
-    let art = Sprite::new(&sprites::DART[0]);
+    // A hi-bit dart keyed over each plate of each station: every fine
+    // pixel next to its art (up, down, left, right) is the keyline,
+    // everything else round it is the plate, and the line stands off
+    // the plate.
+    use sandbox_ui::pixel::fine::{Art, RampSprite};
+    use sandbox_ui::pixel::{Look, ramp};
+    let art = RampSprite::new(&sprites::hibit_cast::DART[0]);
     let (w, h) = art.size();
     let at = (4, 4);
     let area = Rect::new(0, 0, w + 8, h + 8);
@@ -116,7 +92,8 @@ fn a_dart_over_a_hull_has_its_outline() {
         for plate in tiles(theme).hull {
             let mut canvas = Canvas::new(area.w, area.h);
             canvas.fill_rect(area, plate);
-            art.draw_keyed(&mut canvas, at, &DART, KEYLINE, area);
+            let inks = cast_ramps::DART;
+            art.draw_keyed(&mut canvas, at, &inks, Look::PLAIN, KEYLINE, area);
             let mut keyed = 0;
             for y in 0..area.h {
                 for x in 0..area.w {
@@ -139,7 +116,7 @@ fn a_dart_over_a_hull_has_its_outline() {
                 keyed >= (w + h) as usize,
                 "{theme:?}: {keyed} keyline pixels"
             );
-            let edge = contrast(KEYLINE, plate).max(contrast(DART[1], plate));
+            let edge = contrast(KEYLINE, plate).max(contrast(ramp::CRIMSON[4], plate));
             assert!(edge >= GRAPHICS, "{theme:?} {plate:?}: {edge:.2}");
         }
     }
@@ -149,24 +126,40 @@ fn a_dart_over_a_hull_has_its_outline() {
 fn every_plate_stands_off_every_deck() {
     // Round ten (section 5.2): a banner's plate is framed by a black
     // keyline outside a 2 px rim of its light colour; on every hull and
-    // glow tone one of the two stands off the deck at 3:1.
-    let decks: Vec<Rgb> = THEMES
+    // glow tone (and the hi-bit deck's and sky's) one of the two stands
+    // off the deck at 3:1. Its words stand off its body: GOLD titles,
+    // WHITE ones on the warning, WHITE second lines.
+    use sandbox_ui::pixel::ramp;
+    let mut decks: Vec<Rgb> = THEMES
         .iter()
         .flat_map(|&t| tiles(t).hull.into_iter().chain(tiles(t).glow))
         .collect();
-    let mut plates = vec![("item", ITEM_BANNER)];
-    for theme in THEMES {
-        plates.push(("hull", tiles(theme).hull));
-        plates.push(("warning", warning_plate(theme)));
-    }
-    for (name, plate) in plates {
+    decks.extend(&ramp::DECK[..=4]);
+    decks.extend(&ramp::SKY[..=3]);
+    let plates = [
+        ("plain", cast_ramps::PLATE_PLAIN, GOLD),
+        ("item", cast_ramps::PLATE_ITEM, GOLD),
+        ("warning", cast_ramps::PLATE_WARNING, WHITE),
+    ];
+    for (name, plate, title) in plates {
         for &deck in &decks {
-            let best = contrast(BLACK, deck).max(contrast(plate[2], deck));
-            assert!(best >= GRAPHICS, "{name} {plate:?} on {deck:?}: {best:.2}");
+            let best = contrast(BLACK, deck).max(contrast(plate.rim, deck));
+            assert!(best >= GRAPHICS, "{name} on {deck:?}: {best:.2}");
         }
+        for body in plate.body {
+            for words in [title, WHITE] {
+                let read = contrast(words, body);
+                assert!(read >= 4.5, "{name}: {words:?} on {body:?}: {read:.2}");
+            }
+        }
+        // Never the enemy bullets' hues (rule B4).
+        let reserved = |c: &Rgb| ramp::ROSE[4..].contains(c) || ramp::VIOLET[4..].contains(c);
+        assert!(
+            !plate
+                .body
+                .iter()
+                .chain([&plate.rim, &plate.mid])
+                .any(reserved)
+        );
     }
-    // The item plate is framed in the pods' gold, no longer in the
-    // fortress deck's lavender seams.
-    assert_eq!(ITEM_BANNER, [MIDNIGHT, BROWN, GOLD]);
-    assert!(!tiles(Theme::Fortress).hull.contains(&ITEM_BANNER[2]));
 }

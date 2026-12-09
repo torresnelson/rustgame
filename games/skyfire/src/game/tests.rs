@@ -3,14 +3,14 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
-use crate::sprites::{BOSS, DART, FREIGHTER, GUNSHIP, ITEM_POD, POD, SHIP, SWEEPER, TURRET};
+use crate::sprites::{BOSS, POD, SHIP};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::audio::{Music, Track};
 use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::paint::overlaps;
 use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::pixel::sprite::{Sprite, color_of};
+use sandbox_ui::pixel::sprite::Sprite;
 use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 use skyfire_core::items::PEDESTAL_SIZE;
 use skyfire_core::{
@@ -652,25 +652,14 @@ fn sprites_match_their_hit_boxes() {
         (rows[0].len() as f32, rows.len() as f32)
     };
     assert_eq!(size(&SHIP), (SHIP_W, SHIP_H));
-    for frame in &DART {
-        assert_eq!(size(frame), Kind::Dart.size());
-    }
-    for frame in &SWEEPER {
-        assert_eq!(size(frame), Kind::Sweeper.size());
-    }
-    for frame in &GUNSHIP {
-        assert_eq!(size(frame), Kind::Gunship.size());
-    }
-    for frame in &TURRET {
-        assert_eq!(size(frame), Kind::Turret.size());
-    }
-    for frame in &FREIGHTER {
-        assert_eq!(size(frame), Kind::Freighter.size());
-    }
     assert_eq!(size(&BOSS), (BOSS_W, BOSS_H));
     for kind in KINDS {
-        for frame in enemy_art(kind).0 {
-            assert_eq!(size(frame), kind.size(), "{kind:?}");
+        // Hi-bit art is `RENDER_SCALE` times its hit box.
+        for art in draw::enemy_cast(kind).0 {
+            use sandbox_ui::pixel::fine::Art;
+            let (w, h) = art.size();
+            let k = RENDER_SCALE as f32;
+            assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{kind:?}");
         }
     }
     for kind in BossKind::ALL {
@@ -692,10 +681,12 @@ fn sprites_match_their_hit_boxes() {
         }
         assert!(holes.len() > 3);
     }
-    assert_eq!(size(&ITEM_POD[0]), (ITEM_SIZE, ITEM_SIZE));
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
-        assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));
+        // Hi-bit: 24 x 24 fine, twice the 12 x 12 item.
+        let k = RENDER_SCALE as f32;
+        let (w, h) = size(&item_icon(item).0[..]);
+        assert_eq!((w / k, h / k), (ITEM_SIZE, ITEM_SIZE));
     }
     // Pellets, mines and HOUND darts: `tests::hibit_field`.
     for (name, frames) in all_sprites() {
@@ -771,17 +762,6 @@ fn every_sprite_has_three_colours_and_clear() {
     let palettes = [
         palette::SHIP,
         palette::FLAME,
-        palette::DART,
-        palette::SWEEPER,
-        palette::GUNSHIP,
-        palette::TURRET,
-        palette::MARKED,
-        palette::flash(palette::DART),
-        palette::ITEM_SPREAD,
-        palette::GUN_RAY,
-        palette::GUN_HOUND,
-        palette::ITEM_SHIELD,
-        palette::ITEM_BOMB,
         palette::PELLET,
         palette::BOLT,
         palette::RAY,
@@ -793,34 +773,17 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::PORT,
         palette::FIRE,
         palette::SHIELD,
-        palette::SHIELD_EMPTY,
-        palette::BOMB_ICON,
-        palette::ITEM_BANNER,
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),
-        palette::FREIGHTER,
-        palette::SCRAP,
-        palette::DRONE,
         palette::LANCE,
-        palette::DECOY,
         palette::PULSE,
-        palette::LAYER,
-        palette::HUNTER,
-        palette::MINE,
-        palette::ELITE,
         palette::elite(Elite::Armoured),
         palette::elite(Elite::Shielded),
         palette::elite(Elite::Gunner),
-        palette::GLASS,
-        palette::HOT_CORE,
-        palette::MARKET,
-        palette::REFIT,
-        palette::REFILL,
         palette::BEACON,
     ];
     let nodes = crate::game::draw::NODES.map(palette::node);
-    let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
@@ -831,7 +794,7 @@ fn every_sprite_has_three_colours_and_clear() {
             .chain(bosses)
             .chain(mk2)
     });
-    for colors in palettes.into_iter().chain(icons).chain(nodes).chain(themed) {
+    for colors in palettes.into_iter().chain(nodes).chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
@@ -1440,9 +1403,15 @@ fn every_item_icon_differs() {
     for (i, a) in Item::ALL.iter().enumerate() {
         for b in &Item::ALL[i + 1..] {
             assert_ne!(item_icon(*a).0, item_icon(*b).0, "{a:?} and {b:?}");
-            assert_ne!(item_icon(*a).1, item_icon(*b).1, "{a:?} and {b:?}");
         }
     }
+    // Hi-bit: 31 icons over the cast's ramps share some ramps; their
+    // shapes tell them apart, and no ramp dresses more than four.
+    let mut by_ramp = std::collections::HashMap::new();
+    for item in Item::ALL {
+        *by_ramp.entry(item_icon(item).1[0]).or_insert(0) += 1;
+    }
+    assert!(by_ramp.values().all(|&n| n <= 4), "{by_ramp:?}");
 }
 
 #[test]
@@ -1454,13 +1423,15 @@ fn the_items_held_show_beside_the_field_or_at_its_foot() {
         game.field.take_item(Item::CoolantLoop);
         let mut after = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut after, &layout);
-        let (rows, colors) = item_icon(Item::CoolantLoop);
+        let (rows, inks) = item_icon(Item::CoolantLoop);
+        // Hi-bit: look for the icon's fine pixels at every field pixel.
+        let k = RENDER_SCALE;
         let found = (0..layout.size.1).any(|y| {
             (0..layout.size.0).any(|x| {
                 rows.iter().enumerate().all(|(r, row)| {
-                    row.bytes().enumerate().all(|(c, letter)| {
-                        let want = color_of(letter, &colors);
-                        want.is_none() || after.get(x + c as i32, y + r as i32) == want
+                    row.bytes().enumerate().all(|(c, symbol)| {
+                        let want = sandbox_ui::pixel::fine::ink(symbol, &inks);
+                        want.is_none() || after.get_fine(k * x + c as i32, k * y + r as i32) == want
                     })
                 })
             })
@@ -1615,6 +1586,82 @@ fn dangerous(flash: u32) -> Game {
     game.step(NOTHING);
     game.take_sounds();
     game.danger_flash = flash;
+    game
+}
+
+/// The hi-bit cast on one field: one enemy of each kind in a grid (a
+/// marked dart, an elite gunship), a mine, every pod and scrap, the
+/// decoy and two drones, over the outpost's deck.
+fn cast_scene() -> Game {
+    let mut game = playing();
+    game.banners.live = None;
+    game.field.script.clear();
+    game.field.ship.invulnerable = u32::MAX;
+    let field = &mut game.field;
+    field.enemies.clear();
+    field.bullets.clear();
+    field.spawn(Wave::Column { x: 30.0, count: 1 }, None);
+    field.spawn(Wave::Column { x: 30.0, count: 1 }, Some(Pickup::Bomb));
+    field.spawn(
+        Wave::Sweep {
+            left: true,
+            y: 60.0,
+            count: 1,
+        },
+        None,
+    );
+    field.spawn_led(Wave::Gunship { x: 60.0 }, None, Some(Elite::Armoured));
+    field.spawn(Wave::Turrets(Guns::new(&[200.0])), None);
+    field.spawn(Wave::Freighter { x: 120.0 }, None);
+    field.spawn(
+        Wave::Layers {
+            left: false,
+            y: 40.0,
+            count: 1,
+        },
+        None,
+    );
+    field.spawn(Wave::Hunters { x: 90.0, count: 1 }, None);
+    let spots = [
+        (30.0, 40.0),
+        (80.0, 40.0),
+        (130.0, 40.0),
+        (190.0, 50.0),
+        (40.0, 100.0),
+        (110.0, 100.0),
+        (190.0, 110.0),
+        (60.0, 150.0),
+    ];
+    for (enemy, (x, y)) in field.enemies.iter_mut().zip(spots) {
+        (enemy.x, enemy.y) = (x, y);
+    }
+    field.enemies.truncate(spots.len());
+    field.bullets.push(Bullet {
+        x: 150.0,
+        y: 150.0,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: Some(MINE_STEPS),
+        revenge: false,
+    });
+    let pods = [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Gun(skyfire_core::Family::Ray),
+        Pickup::Gun(skyfire_core::Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+        Pickup::Scrap,
+    ];
+    for (i, item) in pods.into_iter().enumerate() {
+        field.drops.push(Drop {
+            item,
+            x: 30.0 + 36.0 * i as f32,
+            y: 200.0,
+        });
+    }
+    field.decoy = Some((190.0, 160.0, 100));
+    field.drones = vec![(100.0, 250.0), (140.0, 250.0)];
+    game.steps = 3;
     game
 }
 
@@ -1788,6 +1835,7 @@ fn screenshots() {
                 shot(&mk2, &format!("mk2-{kind:?}-{pose}").to_lowercase());
             }
         }
+        shot(&cast_scene(), "cast");
         // A ship earned on a full stock pays points.
         let mut full = playing();
         full.banners.live = None;
@@ -3138,6 +3186,7 @@ fn a_medal_finished_by_the_last_crash_still_counts() {
 
 mod banners;
 mod cadet;
+mod hibit_cast;
 mod hibit_field;
 mod hub;
 mod qa;
@@ -4066,19 +4115,27 @@ fn enemy_bullets_and_pickups_stand_out_on_every_sky() {
     // The mid and light colours of every bullet (revenge fire draws as
     // a pellet too) and pickup, and the QUICK line's lit colour.
     let mut fronts = vec![BROWN];
-    for p in [
-        palette::PELLET,
-        palette::MINE,
-        palette::MARKED,
-        palette::ITEM_SPREAD,
-        palette::GUN_RAY,
-        palette::GUN_HOUND,
-        palette::ITEM_SHIELD,
-        palette::ITEM_BOMB,
-        palette::SCRAP,
+    fronts.extend([palette::PELLET[1], palette::PELLET[2]]);
+    // Every pickup's face and lit step (hi-bit).
+    for item in [
+        Pickup::Gun(skyfire_core::Family::Fan),
+        Pickup::Gun(skyfire_core::Family::Ray),
+        Pickup::Gun(skyfire_core::Family::Hound),
+        Pickup::Shield,
+        Pickup::Bomb,
+        Pickup::Scrap,
     ] {
-        fronts.extend([p[1], p[2]]);
+        let inks = crate::palette::cast_ramps::pod(item);
+        fronts.extend([inks[0][5], inks[0][6]]);
     }
+    // A marked enemy's gold and a mine's copper and core (hi-bit: their
+    // bodies and lit steps).
+    fronts.extend([
+        sandbox_ui::pixel::ramp::COPPER[4],
+        sandbox_ui::pixel::ramp::EMBER[7],
+        sandbox_ui::pixel::ramp::GOLD[4],
+        sandbox_ui::pixel::ramp::GOLD[6],
+    ]);
     let gap = |front: Rgb, backs: &[Rgb]| {
         backs
             .iter()
@@ -4969,9 +5026,13 @@ fn a_dart_over_a_hull_is_keylined() {
         game.field.pops.clear();
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
+        // Hi-bit: the art and its keyline are in fine pixels.
+        let k = RENDER_SCALE;
         let rect = dart.rect();
         let at = layout.to_canvas((rect.x, rect.y));
-        let rows = &DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
+        let at = (at.0 * k, at.1 * k);
+        let rows =
+            &crate::sprites::hibit_cast::DART[((game.steps + dart.x as u64) / 8 % 2) as usize];
         let art = |x: i32, y: i32| {
             let (c, r) = (x - at.0, y - at.1);
             r >= 0
@@ -4981,9 +5042,10 @@ fn a_dart_over_a_hull_is_keylined() {
                     .is_some_and(|row| row.as_bytes().get(c as usize).is_some_and(|&b| b != b'.'))
         };
         let area = layout.field_rect();
+        let area = Rect::new(area.x * k, area.y * k, area.w * k, area.h * k);
         let mut keyed = 0;
-        for y in at.1 - 1..=at.1 + rect.h as i32 {
-            for x in at.0 - 1..=at.0 + rect.w as i32 {
+        for y in at.1 - 1..=at.1 + k * rect.h as i32 {
+            for x in at.0 - 1..=at.0 + k * rect.w as i32 {
                 let near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
                     .iter()
                     .any(|&(dx, dy)| art(x + dx, y + dy));
@@ -4991,7 +5053,7 @@ fn a_dart_over_a_hull_is_keylined() {
                     continue;
                 }
                 assert_eq!(
-                    canvas.get(x, y),
+                    canvas.get_fine(x, y),
                     Some(palette::KEYLINE),
                     "({x}, {y}) {:?}",
                     layout.size

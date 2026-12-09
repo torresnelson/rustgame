@@ -3,8 +3,10 @@
 //! the new rules' bests.
 
 use super::*;
+use crate::game::draw;
 use crate::game::draw::RENDER_SCALE;
 use crate::game::draw::{draw_shot, hound_look};
+use crate::palette::cast_ramps;
 use crate::palette::field_ramps::{self as inks, bullet_only};
 use crate::sprites::hibit_field::{HOUND_SIDE, HOUND_SLANT, HOUND_UP};
 use sandbox_ui::Rgb;
@@ -198,9 +200,38 @@ fn player_shots_draw_under_enemy_bullets() {
 
 // Gun pods.
 
+/// Where the pod centred on field pixel `(cx, cy)` has its letter's top
+/// left and its face, in fine pixels.
+pub(super) fn pod_spots((cx, cy): (i32, i32)) -> ((i32, i32), (i32, i32)) {
+    use crate::sprites::hibit_cast::{LETTER_AT, POD_FACE};
+    let k = RENDER_SCALE;
+    let (fx, fy) = (cx * k, cy * k);
+    let left = (fx - 12 + LETTER_AT.0, fy - 12 + LETTER_AT.1);
+    (left, (fx + POD_FACE.0, fy + POD_FACE.1))
+}
+
+/// Whether the pod for letter `index` shows its face (not a facet or
+/// its rim) under the letter's fine `(x, y)`: where a gap in the letter
+/// must not read as the letter.
+pub(super) fn on_face(index: usize, (x, y): (i32, i32)) -> bool {
+    use crate::sprites::hibit_cast::{GUN_POD, ITEM_POD, LETTER_AT};
+    let pod = if index < 3 { &GUN_POD[0] } else { &ITEM_POD[0] };
+    let (px, py) = ((LETTER_AT.0 + x) as usize, (LETTER_AT.1 + y) as usize);
+    pod.get(py)
+        .and_then(|r| r.as_bytes().get(px))
+        .is_some_and(|&b| b == b'5' || b == b'6')
+}
+
+/// Whether the hi-bit pod letter `index` has ink at fine `(x, y)`.
+pub(super) fn letter_ink(index: usize, (x, y): (i32, i32)) -> bool {
+    let rows = &crate::sprites::hibit_cast::POD_LETTERS[index];
+    rows.get(y as usize)
+        .and_then(|r| r.as_bytes().get(x as usize))
+        .is_some_and(|&b| b != b'.')
+}
+
 #[test]
 fn gun_pods_show_their_letter() {
-    use crate::sprites::{LETTER_AT, POD_LETTERS};
     let layout = landscape();
     let mut seen = Vec::new();
     for family in Family::ALL {
@@ -215,24 +246,27 @@ fn gun_pods_show_their_letter() {
         });
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
-        let (cx, cy) = layout.to_canvas(at);
-        let left = (cx - 6 + LETTER_AT.0, cy - 6 + LETTER_AT.1);
-        let letter = &POD_LETTERS[draw::family_index(family)];
-        for (y, row) in letter.iter().enumerate() {
-            for (x, cell) in row.chars().enumerate() {
-                let p = canvas.get(left.0 + x as i32, left.1 + y as i32);
-                // The letter white, its gaps not.
-                let white = p == Some(master::WHITE);
-                assert_eq!(white, cell == 'c', "{family:?} ({x}, {y})");
+        let item = Pickup::Gun(family);
+        let (left, face) = pod_spots(layout.to_canvas(at));
+        let index = draw::family_index(family);
+        let dark = cast_ramps::pod_letter(item);
+        for y in 0..14 {
+            for x in 0..10 {
+                let p = canvas.get_fine(left.0 + x, left.1 + y);
+                // The letter dark, its gaps not.
+                let ink = letter_ink(index, (x, y));
+                if ink || on_face(index, (x, y)) {
+                    assert_eq!(p == Some(dark), ink, "{family:?} ({x}, {y})");
+                }
             }
         }
         let name = family.letter().to_string();
-        assert_eq!(item_look(Pickup::Gun(family)).0, name);
-        // The diamond's body in the family's colours, right of the
-        // letter (its keyline is left of it).
-        let body = palette::gun_pod(family)[1];
-        assert_eq!(canvas.get(cx + 4, cy), Some(body), "{family:?}");
-        seen.push(letter);
+        assert_eq!(item_look(item).0, name);
+        // The diamond's face in the family's colours, right of the
+        // letter.
+        let body = cast_ramps::pod_body(item);
+        assert_eq!(canvas.get_fine(face.0, face.1), Some(body), "{family:?}");
+        seen.push(index);
     }
     seen.dedup();
     assert_eq!(seen.len(), 3, "each family its own letter");
@@ -240,24 +274,23 @@ fn gun_pods_show_their_letter() {
 
 #[test]
 fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
-    use crate::sprites::{GUN_POD, LETTER_AT, POD_LETTERS};
+    use crate::sprites::hibit_cast::{GUN_POD, ITEM_POD, LETTER_AT};
     use sandbox_ui::pixel::palette::contrast;
-    for frame in &GUN_POD {
-        assert_eq!(frame.len() as f32, ITEM_SIZE);
-        assert!(frame.iter().all(|row| row.len() as f32 == ITEM_SIZE));
+    let fine = ITEM_SIZE * RENDER_SCALE as f32;
+    for frame in GUN_POD.iter().chain(&ITEM_POD) {
+        assert_eq!(frame.len() as f32, fine);
+        assert!(frame.iter().all(|row| row.len() as f32 == fine));
     }
-    // A 5 x 7 letter sits inside the diamond, its keyline inside the
-    // pod's 12 x 12 (on the diamond's rim at its corners: the UI audit's
-    // pods, where the letter is the pod's main shape).
-    for letter in &POD_LETTERS[..3] {
-        for (y, row) in letter.iter().enumerate() {
-            for (x, cell) in row.chars().enumerate() {
-                let px = (LETTER_AT.0 + x as i32) as usize;
-                let py = (LETTER_AT.1 + y as i32) as usize;
-                if cell == 'c' {
-                    assert_ne!(GUN_POD[0][py].as_bytes()[px], b'.', "({px}, {py})");
+    // Every 5 x 7 letter (10 x 14 fine) sits inside its pod, on the face.
+    for index in 0..5 {
+        let pod = if index < 3 { &GUN_POD[0] } else { &ITEM_POD[0] };
+        for y in 0..14 {
+            for x in 0..10 {
+                let px = (LETTER_AT.0 + x) as usize;
+                let py = (LETTER_AT.1 + y) as usize;
+                if letter_ink(index, (x, y)) {
+                    assert_ne!(pod[py].as_bytes()[px], b'.', "{index} ({px}, {py})");
                 }
-                assert!(px >= 1 && px + 1 < 12 && py >= 1 && py + 1 < 12);
             }
         }
     }
@@ -265,21 +298,20 @@ fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
         let tiles = palette::tiles(theme);
         for tone in tiles.hull.into_iter().chain(tiles.glow) {
             for family in Family::ALL {
-                // The body, its keyline or the white letter, now the
-                // pod's main shape (the RAY's blue body is darker than
-                // the S pod's sky, so on the darkest tones the letter
-                // carries it).
-                let body = palette::gun_pod(family)[1];
-                let edge = contrast(body, tone)
-                    .max(contrast(palette::KEYLINE, tone))
-                    .max(contrast(master::WHITE, tone));
+                // The face or its keyline.
+                let body = cast_ramps::pod_body(Pickup::Gun(family));
+                let edge = contrast(body, tone).max(contrast(palette::KEYLINE, tone));
                 assert!(edge >= 3.0, "{family:?} on {theme:?} {tone:?}: {edge:.2}");
             }
         }
     }
     for family in Family::ALL {
-        let body = palette::gun_pod(family)[1];
+        let item = Pickup::Gun(family);
+        let body = cast_ramps::pod_body(item);
         assert!(contrast(body, palette::KEYLINE) >= 3.0, "{family:?}");
+        // The dark letter reads on the face as text does.
+        let letter = contrast(cast_ramps::pod_letter(item), body);
+        assert!(letter >= 4.5, "{family:?}: {letter:.2}");
     }
 }
 
@@ -300,11 +332,19 @@ fn the_hud_shows_the_gun() {
                 game.field.ship.level = level;
                 let mut canvas = Canvas::new(layout.size.0, layout.size.1);
                 let log = draw::log::record(|| game.draw(&mut canvas, &layout));
-                // The held family's pod, its body right of its letter
-                // (5 x 7 from the pod's (3, 3)).
-                let body = palette::gun_pod(family)[1];
-                assert_eq!(canvas.get(icon.0 + 4, icon.1), Some(body), "{family:?}");
-                assert_eq!(canvas.get(icon.0 - 3, icon.1 - 3), Some(master::WHITE));
+                // The held family's pod, its face right of its letter,
+                // its letter dark.
+                let item = Pickup::Gun(family);
+                let (left, face) = pod_spots(icon);
+                let body = cast_ramps::pod_body(item);
+                assert_eq!(canvas.get_fine(face.0, face.1), Some(body), "{family:?}");
+                let index = draw::family_index(family);
+                let (x0, y0) = (0..10)
+                    .flat_map(|y| (0..10).map(move |x| (x, y)))
+                    .find(|&p| letter_ink(index, p))
+                    .unwrap();
+                let ink = canvas.get_fine(left.0 + x0, left.1 + y0);
+                assert_eq!(ink, Some(cast_ramps::pod_letter(item)));
                 // The first level's pip, lit once the gun is up.
                 let lit = if level > 0 {
                     master::GOLD
@@ -457,24 +497,33 @@ fn parked(wave: Wave, sector: u32, cadet: bool) -> Game {
     game
 }
 
-/// Where `game`'s first enemy's sprite is drawn on `layout`, and its
-/// frame now.
-fn enemy_sprite(game: &Game, layout: &Layout) -> ((i32, i32), &'static [&'static str]) {
+/// Fine pixels.
+type Cells = Vec<(i32, i32)>;
+
+/// Where `game`'s first enemy's art is drawn on `layout`: its frame now
+/// as fine cells, and the fine cells its plated rim covers, the lowest
+/// two of each column.
+fn enemy_cells(game: &Game, layout: &Layout) -> (Cells, Cells, Rgb) {
+    use sandbox_ui::pixel::fine::Art;
+    let k = RENDER_SCALE;
     let enemy = &game.field.enemies[0];
     let rect = enemy.rect();
     let frame = ((game.steps + enemy.x as u64) / 8 % 2) as usize;
-    let at = layout.to_canvas((rect.x, rect.y));
-    (at, enemy_art(enemy.kind).0[frame])
-}
-
-/// The lowest drawn pixel of each column of `rows` drawn at `at`.
-fn underside(rows: &[&str], at: (i32, i32)) -> Vec<(i32, i32)> {
-    (0..rows[0].len())
-        .filter_map(|column| {
-            let row = rows.iter().rposition(|r| r.as_bytes()[column] != b'.')?;
-            Some((at.0 + column as i32, at.1 + row as i32))
-        })
-        .collect()
+    let (x, y) = layout.to_canvas((rect.x, rect.y));
+    let (x, y) = (x * k, y * k);
+    let (frames, _) = draw::enemy_cast(enemy.kind);
+    let art = frames[frame];
+    let (w, h) = art.size();
+    let cells = (0..h)
+        .flat_map(|r| (0..w).map(move |c| (c, r)))
+        .filter(|&(c, r)| art.row(r as usize)[c as usize] != b'.')
+        .map(|(c, r)| (x + c, y + r))
+        .collect();
+    let rim = draw::underside(&art)
+        .into_iter()
+        .flat_map(|(c, r)| [(x + c, y + r - 1), (x + c, y + r)])
+        .collect();
+    (cells, rim, cast_ramps::PLATE_RIM)
 }
 
 #[test]
@@ -497,25 +546,30 @@ fn plated_heavies_wear_a_rim_from_their_sector_and_never_in_cadet() {
             assert_eq!(game.field.is_plated(&enemy), rimmed, "{:?}", enemy.kind);
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
-            let (at, rows) = enemy_sprite(&game, &layout);
-            let under = underside(rows, at);
+            let (cells, under, color) = enemy_cells(&game, &layout);
             let rim = under
                 .iter()
-                .filter(|&&(x, y)| canvas.get(x, y) == Some(palette::PLATE_RIM))
+                .filter(|&&(x, y)| canvas.get_fine(x, y) == Some(color))
                 .count();
             let want = if rimmed { under.len() } else { 0 };
             assert_eq!(rim, want, "{:?} sector {sector} cadet {cadet}", enemy.kind);
             // Only the underside: the rest keeps its colours.
-            let silver = (0..rows.len() as i32)
-                .flat_map(|y| (0..rows[0].len() as i32).map(move |x| (x, y)))
-                .filter(|&(x, y)| canvas.get(at.0 + x, at.1 + y) == Some(palette::PLATE_RIM))
+            let silver = cells
+                .iter()
+                .filter(|&&(x, y)| canvas.get_fine(x, y) == Some(color))
                 .count();
             assert_eq!(silver, want, "{:?}", enemy.kind);
         }
     }
     // Every plated kind's colours leave the rim apart.
     for kind in KINDS.into_iter().filter(|k| k.plated()) {
-        assert!(!enemy_art(kind).1.contains(&palette::PLATE_RIM), "{kind:?}");
+        let (frames, inks) = draw::enemy_cast(kind);
+        for art in frames {
+            for symbol in sandbox_ui::pixel::fine::Art::symbols(&art) {
+                let ink = sandbox_ui::pixel::fine::ink(symbol, &inks);
+                assert_ne!(ink, Some(cast_ramps::PLATE_RIM), "{kind:?}");
+            }
+        }
     }
 }
 
@@ -529,6 +583,21 @@ fn lit_round(game: &Game, layout: &Layout, (x, y): (f32, f32), colors: &[Rgb]) -
         .flat_map(|y| (cx - 8..cx + 8).map(move |x| (x, y)))
         .filter(|&(x, y)| canvas.get(x, y).is_some_and(|c| colors.contains(&c)))
         .count()
+}
+
+/// The colour most of the gunship's art wears, in `inks`.
+fn gunship_body(inks: sandbox_ui::pixel::ramp::Inks) -> Rgb {
+    use sandbox_ui::pixel::fine::{Art, ink};
+    let (frames, _) = draw::enemy_cast(Kind::Gunship);
+    let art = frames[0];
+    let mut counts = std::collections::BTreeMap::new();
+    for r in 0..art.size().1 as usize {
+        for &symbol in art.row(r).iter().filter(|&&b| b != b'.') {
+            *counts.entry(symbol).or_insert(0) += 1;
+        }
+    }
+    let body = counts.into_iter().max_by_key(|&(_, n)| n).unwrap().0;
+    ink(body, &inks).unwrap()
 }
 
 #[test]
@@ -551,7 +620,7 @@ fn a_plated_hit_throws_sparks_instead_of_the_flash() {
     };
     // No white flash on the gunship: its body keeps its teal.
     game.sparks.push(spark);
-    let teal = palette::GUNSHIP[1];
+    let teal = gunship_body(cast_ramps::GUNSHIP);
     assert!(lit_round(&game, &layout, (enemy.x, enemy.y), &[teal]) > 10);
     // The sparks alone, the flash over.
     game.field.enemies[0].flash = 0;
@@ -581,7 +650,7 @@ fn a_plated_hit_throws_sparks_instead_of_the_flash() {
     flat.field.enemies[0].flash = 2;
     flat.sparks = vec![spark];
     flat.steps = spark.step;
-    let flashed = palette::flash(palette::GUNSHIP)[1];
+    let flashed = gunship_body(cast_ramps::FLASHED);
     assert_ne!(flashed, teal);
     assert!(lit_round(&flat, &layout, (enemy.x, enemy.y), &[flashed]) > 10);
 }
@@ -648,8 +717,9 @@ fn the_legend_shows_the_three_gun_pods_on_one_line() {
         let mut right = 0;
         for (k, family) in Family::ALL.into_iter().enumerate() {
             let cx = x + 6 + k as i32 * LEGEND_POD_PITCH;
-            let body = palette::gun_pod(family)[1];
-            assert_eq!(canvas.get(cx + 4, top + 6), Some(body), "{family:?}");
+            let body = cast_ramps::pod_body(Pickup::Gun(family));
+            let (_, face) = pod_spots((cx, top + 6));
+            assert_eq!(canvas.get_fine(face.0, face.1), Some(body), "{family:?}");
             right = cx + 6;
         }
         let line = log.said.iter().find(|s| s.text == "GUN: NEW OR UP");

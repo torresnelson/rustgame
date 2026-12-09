@@ -97,8 +97,8 @@ const PODS: [(Pickup, char); 5] = [
 
 #[test]
 fn pod_letters_are_five_by_seven() {
-    use crate::sprites::LETTER_AT;
-    use sandbox_ui::pixel::palette as master;
+    use super::round8::{on_face, pod_spots};
+    use crate::palette::cast_ramps;
     let layout = portrait();
     for (item, letter) in PODS {
         let mut game = playing();
@@ -111,24 +111,30 @@ fn pod_letters_are_five_by_seven() {
         });
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
-        let (cx, cy) = layout.to_canvas(at);
-        let left = (cx - 6 + LETTER_AT.0, cy - 6 + LETTER_AT.1);
+        let (left, face) = pod_spots(layout.to_canvas(at));
         let glyph = pixelfont::glyph_pixels(letter);
+        let dark = cast_ramps::pod_letter(item);
         for y in 0..7 {
             for x in 0..5 {
-                let p = canvas.get(left.0 + x, left.1 + y);
+                // The font's capital, two fine pixels a field pixel, dark
+                // on the pod's light face; its gaps not.
                 let ink = glyph.contains(&(x, y));
-                // The font's capital in white, its gaps not.
-                assert_eq!(p == Some(master::WHITE), ink, "{letter} ({x}, {y})");
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let fine = (2 * x + dx, 2 * y + dy);
+                    let p = canvas.get_fine(left.0 + fine.0, left.1 + fine.1);
+                    let index = PODS.iter().position(|&(_, l)| l == letter).unwrap();
+                    if ink || on_face(index, fine) {
+                        assert_eq!(p == Some(dark), ink, "{letter} ({x}, {y})");
+                    }
+                }
             }
         }
-        // A black keyline round it: the pixel left of its top left ink.
-        let (x0, y0) = glyph[0];
-        let edge = canvas.get(left.0 + x0 - 1, left.1 + y0);
-        assert_eq!(edge, Some(palette::KEYLINE), "{letter}");
-        // The pod's body shows right of the letter.
-        let (_, colors) = draw::item_art(item);
-        assert_eq!(canvas.get(cx + 4, cy), Some(colors[1]), "{letter}");
+        // The letter reads on the face as text does (4.5:1), and the
+        // face shows right of the letter.
+        let body = cast_ramps::pod_body(item);
+        let read = sandbox_ui::pixel::palette::contrast(dark, body);
+        assert!(read >= 4.5, "{letter}: {read:.2}");
+        assert_eq!(canvas.get_fine(face.0, face.1), Some(body), "{letter}");
     }
 }
 
@@ -200,15 +206,20 @@ const SIGHTS: [(&str, [[f32; 3]; 3]); 3] = [
 fn pod_bodies_stand_apart() {
     for (i, (a, la)) in PODS.into_iter().enumerate() {
         for (b, lb) in PODS.into_iter().skip(i + 1) {
-            let (ca, cb) = (draw::item_art(a).1[1], draw::item_art(b).1[1]);
+            use crate::palette::cast_ramps::pod_body;
+            let (ca, cb) = (pod_body(a), pod_body(b));
             for (sight, matrix) in &SIGHTS {
+                // Hi-bit: faces light enough to carry a dark letter at
+                // 4.5:1 leave less room between them than round ten's
+                // 37 (28 at worst: H and S for deuteranopes); the
+                // letters and shapes (diamond, capsule) carry the rest.
                 let apart = seen_apart(ca, cb, matrix);
-                assert!(apart >= 37.0, "{la} and {lb} {sight}: {apart:.1}");
+                assert!(apart >= 28.0, "{la} and {lb} {sight}: {apart:.1}");
             }
         }
     }
-    // The HUD's bomb icons wear the B pod's colours.
-    assert_eq!(palette::BOMB_ICON, palette::ITEM_BOMB);
+    // The HUD's bomb icons wear the B pod's colours (`draw_button` draws
+    // them in `cast_ramps::POD_BOMB`).
 }
 
 // Shots over decks (3.3).
