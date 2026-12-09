@@ -25,9 +25,9 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held,
-    Item, Leg, Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, SeedCode,
-    Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
+    Assist, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H,
+    Held, Item, Leg, Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START,
+    SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -980,6 +980,9 @@ pub struct Game {
     /// CADET is picked for the next run (the enemy world at
     /// `CADET_RATE`, its own best, no medals, no heat opened).
     pub cadet: bool,
+    /// The assist options picked in SETUP for the next run
+    /// ([`Game::set_assist`]).
+    pub assist: Assist,
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
     records: Vec<(u32, Vec<u32>)>,
@@ -1102,6 +1105,7 @@ impl Game {
             bare_before: None,
             heat: 0,
             cadet: false,
+            assist: Assist::OFF,
             short_runs: 0,
             chip_tap: None,
             nudge: None,
@@ -1705,6 +1709,39 @@ impl Game {
     /// `LAUNCH_SHIELD_SECTOR`: the rookie shields are over.
     pub fn rookie_days_over(&self) -> bool {
         self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
+    }
+
+    /// The saved run the title offers to resume: its zone, and whether
+    /// resuming costs a ship (it was saved in flight). Phase 0: none.
+    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    pub fn resume_offer(&self) -> Option<(u32, bool)> {
+        None
+    }
+
+    /// Fly the saved run on from its gate (`resume` is the pause's). Phase
+    /// 0: nothing to resume.
+    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    pub fn resume_run(&mut self) {}
+
+    /// Forget the saved run (`DROP SAVED RUN?`). Phase 0: none is kept.
+    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    pub fn drop_save(&mut self) {}
+
+    /// Pick the assist options for the next run (SETUP's rows).
+    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    pub fn set_assist(&mut self, assist: Assist) {
+        self.assist = assist;
+    }
+
+    /// The pilot's help level: ships launched shielded in zone 1.
+    /// Phase 0: the rookie shields, all ships or none.
+    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    pub fn help_level(&self) -> u32 {
+        if self.launch_shielded() {
+            skyfire_core::HELP_MAX
+        } else {
+            0
+        }
     }
 
     /// The next launch is the pilot's first without rookie shields
@@ -2622,6 +2659,7 @@ impl Game {
         if self.rookie_run {
             self.field.launch_shield();
         }
+        self.field.set_assist(self.assist);
         self.bare_before = self.progress.bare;
         self.pass_bare();
         self.run_medals = 0;
