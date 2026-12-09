@@ -624,7 +624,8 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
             Leg::Waves => {
                 // Lap 1: the sky's moods. Later: the sector arc, the
                 // lap's floor, one up after 15 s of the sector's
-                // combat unless a lost ship's ease lasts.
+                // combat unless a lost ship's ease lasts; the floor one
+                // higher with three fracture ranks held.
                 let step = match field.lap() {
                     0 | 1 => match d {
                         0..=2 => 0,
@@ -633,7 +634,8 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
                         _ => 3,
                     },
                     lap => {
-                        let floor = if lap == 2 { 2 } else { 3 };
+                        let deep = u8::from(field.fractures.taken() >= 3);
+                        let floor = if lap == 2 { 2 } else { 3 } + deep;
                         floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
                     }
                 };
@@ -1818,8 +1820,9 @@ fn the_music_renders_progressively_in_play() {
     let (_, first) = clocked.first_ready.unwrap();
     let (frames, all) = clocked.all_ready.unwrap();
     assert!(first <= 3.0 && all <= 15.0, "{clocked:?}");
-    // Rendering ends within 600 frames of the session's start.
-    assert!(frames <= 600, "{clocked:?}");
+    // Rendering ends within 640 frames of the session's start (600
+    // before round sixteen phase 6's deep lift, a tenth more to render).
+    assert!(frames <= 640, "{clocked:?}");
     // Lap 3 cues step 3 from its first wave: the loop starts on step 0,
     // climbs through the steps as they are rendered, on bar lines, and
     // plays the cued step within a bar of its render.

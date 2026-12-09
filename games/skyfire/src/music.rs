@@ -15,9 +15,9 @@
 //! 5. effects on noise: crashes on the drop, risers through the build,
 //!    solar wind.
 //!
-//! Each tempo step ([`TEMPO_FRAMES`], 120 to 163.6 BPM, the boss's final
-//! 180) is a 16-bar loop of its own: groove A (bar 1 is the drop), the
-//! hook and the motif (bars 5 to 8), groove B with the filter rising
+//! Each tempo step ([`TEMPO_FRAMES`], 120 to 180 BPM: the stage's deep
+//! lift and the boss's final) is a 16-bar loop of its own: groove A
+//! (bar 1 is the drop), the hook and the motif (bars 5 to 8), groove B with the filter rising
 //! (9 to 12), a two-bar breakdown where the motif sounds slow over a low
 //! pedal (13, 14) and a two-bar build (15, 16). The danger also sets the
 //! desk ([`Mix`]): the filter opens, the resonance and echo grow, the
@@ -90,8 +90,9 @@ pub const TEMPO_FRAMES: [u32; 6] = [30, 28, 26, 24, 22, 20];
 /// The title's frames per beat: 120 BPM.
 pub const TITLE_FRAMES: u32 = 30;
 /// The steps the stage is rendered at, from the calmest to the
-/// overdrive.
-pub const STAGE_STEPS: [u8; 5] = [0, 1, 2, 3, 4];
+/// overdrive and the deep lift (180 BPM, a run holding three fracture
+/// ranks, round sixteen phase 6).
+pub const STAGE_STEPS: [u8; 6] = [0, 1, 2, 3, 4, 5];
 /// The boss's steps: the fight (150 BPM), the fight at the sky's top mood
 /// (163.6) and the final (180).
 pub const BOSS_STEPS: [u8; 3] = [3, 4, 5];
@@ -108,7 +109,9 @@ const SEED: u16 = 0xAC1D;
 /// Each stage step's level: every voice's gain times it, measured so the
 /// step peaks between 0.28 and `PEAK` before the trim and the steps climb in loudness
 /// (the tests hold both).
-const STAGE_LEVEL: [f32; 5] = [0.5415, 0.5755, 0.5769, 0.582, 0.5785];
+/// The deep lift (step 5) sits level with the overdrive: the tempo, the
+/// second crash and the desk carry it, not the loudness.
+const STAGE_LEVEL: [f32; 6] = [0.5415, 0.5755, 0.5769, 0.582, 0.5785, 0.5785];
 /// The boss's levels by step (3, 4, 5).
 const BOSS_LEVEL: [f32; 3] = [0.5317, 0.5194, 0.5393];
 /// The title's level.
@@ -509,15 +512,16 @@ struct Desk {
 /// The stage's voice gains by step: kick and bass, acid, hook, kit,
 /// effects. The hook and the kit are a little louder at the calm steps,
 /// where they carry the phone band.
-const STAGE_GAINS: [[f32; 5]; 5] = [
+const STAGE_GAINS: [[f32; 5]; 6] = [
     [0.34, 0.16, 0.15, 0.18, 0.08],
     [0.34, 0.22, 0.09, 0.12, 0.1],
     [0.34, 0.22, 0.07, 0.12, 0.1],
     [0.34, 0.22, 0.07, 0.12, 0.1],
     [0.34, 0.22, 0.07, 0.12, 0.1],
+    [0.34, 0.22, 0.07, 0.12, 0.1],
 ];
 
-const STAGE_DESK: [Desk; 5] = [
+const STAGE_DESK: [Desk; 6] = [
     Desk {
         sweep: 0.65,
         resonance: 0.80,
@@ -554,6 +558,17 @@ const STAGE_DESK: [Desk; 5] = [
         sweep: 1.90,
         resonance: 0.90,
         acid_pump: 0.40,
+        feedback: 0.60,
+        mix: 0.45,
+        hook_pump: 0.50,
+    },
+    // The deep lift: the filter wider and ringing a little more, the
+    // pump a little deeper; the echo as the overdrive's (at 180 BPM its
+    // repeats already crowd the 16ths).
+    Desk {
+        sweep: 2.20,
+        resonance: 0.91,
+        acid_pump: 0.45,
         feedback: 0.60,
         mix: 0.45,
         hook_pump: 0.50,
@@ -703,17 +718,18 @@ fn stage_kit(step: usize) -> Vec<String> {
     ])
 }
 
-/// The effects: a crash on the drop from step 2, the riser through the
-/// breakdown's second bar and the build, cut with the air.
+/// The effects: a crash on the drop from step 2 (and on groove B's
+/// entry, bar 9, at the deep lift), the riser through the breakdown's
+/// second bar and the build, cut with the air.
 fn stage_effects(step: usize) -> Vec<String> {
-    let top = if step >= 2 {
-        "x . . . . . . . . . . . . . . -".to_owned()
-    } else {
-        rest()
-    };
+    let crash = "x . . . . . . . . . . . . . . -".to_owned();
+    let top = if step >= 2 { crash.clone() } else { rest() };
+    let groove_b = if step >= 5 { crash } else { rest() };
     cat(vec![
         vec![top],
-        n(12, &rest()),
+        n(7, &rest()),
+        vec![groove_b],
+        n(4, &rest()),
         bars(&[
             "r . . . . . . . . . . . . . . .",
             ". . . . . . . . . . . . . . . .",
@@ -722,11 +738,13 @@ fn stage_effects(step: usize) -> Vec<String> {
     ])
 }
 
-/// The stage at `step` (0 to 4): its song and its desk.
+/// The stage at `step` (0 to 5): its song and its desk. The deep lift
+/// (5) is the overdrive's arrangement at 180 BPM with a crash on groove
+/// B and a wider filter.
 ///
 /// # Panics
 ///
-/// If `step` is over 4.
+/// If `step` is over 5.
 pub fn stage(step: u8) -> (Song, Mix) {
     let s = usize::from(step);
     let d = &STAGE_DESK[s];
