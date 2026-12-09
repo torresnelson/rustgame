@@ -238,6 +238,7 @@ pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
 pub mod boss_ramps;
 pub mod cast_ramps;
 pub mod field_ramps;
+pub mod mark_ramps;
 pub mod scene_ramps;
 
 #[cfg(test)]
