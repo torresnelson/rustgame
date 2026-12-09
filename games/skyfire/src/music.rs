@@ -51,8 +51,25 @@ pub use jingles::{best, clear, over, victory};
 /// hold every variant to it).
 #[cfg(test)]
 pub const PEAK: f32 = 0.35;
-/// Effects loud enough to duck the music under them.
-pub const DUCK_UNDER: [&str; 4] = ["playerhit", "bossdown", "bomb", "elitedown"];
+/// Effects loud enough to duck the music under them: the loud impacts,
+/// and round sixteen's key moments (the boss siren, BANK, DIVE and a
+/// fracture; the gate's stingers too, [`ducks`]).
+pub const DUCK_UNDER: [&str; 8] = [
+    "playerhit",
+    "bossdown",
+    "bomb",
+    "elitedown",
+    "warning",
+    "bank",
+    "dive",
+    "fracture",
+];
+
+/// Whether effect `name` ducks the music: one of [`DUCK_UNDER`] or a
+/// gate stinger ([`crate::sounds::GATE_SOUNDS`]).
+pub fn ducks(name: &str) -> bool {
+    DUCK_UNDER.contains(&name) || crate::sounds::GATE_SOUNDS.contains(&name)
+}
 /// Seconds the music stays ducked after one of them.
 pub const DUCK_SECONDS: f32 = 0.4;
 

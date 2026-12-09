@@ -9,7 +9,7 @@ use sandbox_ui::audio::Music;
 use skyfire_core::Field;
 
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
-use crate::music::{DUCK_SECONDS, DUCK_UNDER};
+use crate::music::{DUCK_SECONDS, ducks};
 use crate::palette;
 
 /// The music's loops and jingles, by name (the music module renders
@@ -212,7 +212,7 @@ impl Game {
         for name in self.take_jingles() {
             music.jingle(name);
         }
-        if sounds.iter().any(|name| DUCK_UNDER.contains(name)) {
+        if sounds.iter().any(|name| ducks(name)) {
             music.duck(DUCK_SECONDS);
         }
     }
