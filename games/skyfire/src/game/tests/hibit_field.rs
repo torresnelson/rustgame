@@ -662,3 +662,63 @@ fn effect_budget_holds() {
         );
     }
 }
+
+/// A busy fight frame by frame (bullets over explosions, the ship
+/// banking and firing, shielded), written only when `RUSTGAME_SHOTS`
+/// names a folder: `skyfire-fight-<layout>-<nn>`.
+#[test]
+fn fight_frames() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let mut game = playing();
+        game.banners.live = None;
+        busy(&mut game);
+        game.field.ship.shield = true;
+        game.field.ship.invulnerable = u32::MAX / 2;
+        for _ in 0..10 {
+            game.step(NOTHING);
+        }
+        // Two blasts with pellets flying through them.
+        for (i, &(x, y, big)) in [(80.0, 150.0, true), (160.0, 190.0, false)]
+            .iter()
+            .enumerate()
+        {
+            game.field.pops.push(Pop {
+                x,
+                y,
+                steps: if big {
+                    2 * skyfire_core::POP_STEPS
+                } else {
+                    skyfire_core::POP_STEPS
+                },
+                big,
+                ..Pop::default()
+            });
+            for k in 0..5 {
+                game.field.bullets.push(Bullet {
+                    x: x - 16.0 + 8.0 * k as f32,
+                    y: y - 20.0 + 4.0 * (k + i) as f32,
+                    vx: 0.3 * (k as f32 - 2.0),
+                    vy: 1.4,
+                    ttl: None,
+                    revenge: false,
+                });
+            }
+        }
+        for frame in 0..12 {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("fight-{name}-{frame:02}"), &canvas);
+            for _ in 0..3 {
+                game.step(Held {
+                    fire: true,
+                    left: frame < 6,
+                    right: frame >= 8,
+                    ..NOTHING
+                });
+            }
+        }
+    }
+}
