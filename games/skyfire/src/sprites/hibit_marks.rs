@@ -408,9 +408,6 @@ pub const BACKLASH: [&str; 24] = [
 
 /// `synergy`'s sigil: a [`Sigil`] like a fracture's, the whole 24 x 24
 /// fine taken by its hexagon, so it has no rank and no pips (`rank` 0).
-// Drawn on the HUD by the screens track (round sixteen, phase 5); until
-// that lands only the tests and the preview sheet draw it.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn synergy_sigil(synergy: Synergy) -> Sigil {
     let rows: &'static [&'static str] = match synergy {
         Synergy::Skewer => &SKEWER,

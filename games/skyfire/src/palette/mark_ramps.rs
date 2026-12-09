@@ -85,8 +85,6 @@ pub const TAG_SHADE: usize = 3;
 pub const TAG_LETTER: usize = 1;
 
 /// A synergy sigil's inks: LINK for every symbol.
-// Read by `hibit_marks::synergy_sigil`, which the HUD draws from phase 5.
-#[cfg_attr(not(test), allow(dead_code))]
 pub const SYNERGY: Inks = [LINK, LINK, LINK];
 
 /// The synergy sigil's steps: its well (the hexagon's inside), its lit
@@ -107,9 +105,6 @@ pub const GLYPH_TOP: usize = 7;
 /// the plate's and the map's), for a known tint: saturated steps of the
 /// tint's own ramp, never its near-white top, so QUICK's crown reads a
 /// cold blue, GILT's gold and EMBER's red. Its shape still carries it.
-// For `draw::plate::mark_inks` (the screens track's), which still takes
-// steps 4 and 7; until it calls this only the tests do.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn crown(tint: Tint) -> (Rgb, Rgb) {
     match tint {
         Tint::Ember => (EMBER[3], EMBER[5]),

@@ -2590,12 +2590,6 @@ use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::synergy::Half;
 use skyfire_core::{POP_STEPS, Pedestal, Pop, Synergy};
 
-/// Stand in for the core's synergy rules on this test's thread
-/// (`draw::synergy::STAND_IN`) until track A forms them.
-fn standing_in() {
-    syn::STAND_IN.with(|on| on.set(true));
-}
-
 /// The gun, the items held and the item offered that form `synergy`.
 fn halves(synergy: Synergy) -> (Family, Vec<Item>, Item) {
     let (a, b) = synergy.pair();
@@ -2611,7 +2605,6 @@ fn halves(synergy: Synergy) -> (Family, Vec<Item>, Item) {
 /// A salvage in zone 5 with `offers` resting at `PEDESTAL_Y` 50 px
 /// apart, the gun `gun` and `held` items, the ship low.
 fn salvage(gun: Family, held: &[Item], offers: &[Item]) -> Game {
-    standing_in();
     let mut game = deep(5, 2);
     game.banners.live = None;
     game.field.leg = Leg::Salvage;
@@ -3082,11 +3075,230 @@ fn round16_p5_screenshots() {
             fight.field.boss.as_mut().unwrap().crown(tint);
             fight.field.bullets.clear();
             shot(&fight, &format!("crown-{}", tint.name().to_lowercase()));
+            if tint == Tint::Gilt {
+                let boss = fight.field.boss.take().unwrap();
+                fight.steps += 12;
+                fight.wreck = Some(Wreck {
+                    x: boss.x,
+                    y: boss.y,
+                    step: fight.steps - 12,
+                    theme: fight.field.theme(),
+                    kind: boss.kind,
+                    lap: boss.zone,
+                    warden: None,
+                    attack: boss.attack,
+                    champion: boss.champion,
+                });
+                shot(&fight, "crown-gilt-fallen");
+            }
         }
+        // The real thing: a pod taken, its item's news, then the
+        // synergy's banner opened.
+        let mut taken = offering(Synergy::Wildfire);
+        take_pod(&mut taken, Item::ArcEmitter);
+        until_banner(&mut taken, &syn::banner_key(Synergy::Wildfire), 600);
+        for _ in 0..30 {
+            taken.step(NOTHING);
+        }
+        shot(&taken, "banner-real-wildfire");
+        // A real late field: stackers (one glowing) and a waller's marks.
+        shot(&late_field(), "late-field");
     }
 }
 
 /// Whether the pod card's box is drawn on `layout`.
 fn carded(log: &draw::log::Log, layout: &Layout) -> bool {
     log.boxes.contains(&Game::card_rect(layout.field_rect()))
+}
+
+// The WALLER's telegraph: its coming gap marked before the wall drops.
+
+#[test]
+fn a_waller_marks_its_gap_before_the_wall_drops_in_both_layouts() {
+    use crate::game::draw::cast::wall_mark_ink;
+    use sandbox_ui::pixel::ramp;
+    use skyfire_core::{WALL_GAP, WALL_LEAD, WALL_Y};
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    for layout in [portrait(), landscape()] {
+        let mut game = deep(6, 1);
+        game.field.script.clear();
+        game.field.enemies.clear();
+        game.field.bullets.clear();
+        game.field.spawn(
+            Wave::Waller {
+                left: true,
+                y: WALL_Y,
+            },
+            None,
+        );
+        let mut gap = None;
+        for _ in 0..600 {
+            game.field.ship.invulnerable = u32::MAX / 2;
+            game.step(NOTHING);
+            if let Some(&(x, left)) = game.field.wall_marks().first() {
+                assert_eq!(left, WALL_LEAD, "marked as the gap is fixed");
+                gap = Some(x);
+                break;
+            }
+        }
+        let gap = gap.expect("the waller fixes a gap");
+        let area = layout.field_rect();
+        let (ox, _) = layout.to_canvas((0.0, 0.0));
+        let half = WALL_GAP / 2.0;
+        // Every step until the wall drops: two brackets just outside the
+        // gap's clear edges near the field's top, brightening, steady.
+        let mut inks = Vec::new();
+        while let Some(&(x, left)) = game.field.wall_marks().first() {
+            assert_eq!(x, gap, "the gap stays where it was marked");
+            let log = drawn(&game, &layout);
+            let [(l, ink), (r, ink_r)] = log.wall_marks[..] else {
+                panic!("{:?}", log.wall_marks);
+            };
+            assert_eq!(l.x + l.w, ox + (gap - half).round() as i32);
+            assert_eq!(r.x, ox + (gap + half).round() as i32);
+            for bar in [l, r] {
+                assert!(within(area, bar), "{bar:?}");
+                assert!(bar.y < area.y + 64, "near the top: {bar:?}");
+            }
+            assert_eq!(ink, ink_r);
+            assert_eq!(ink, wall_mark_ink(left));
+            assert!(!reserved.contains(&ink), "never a bullet's hue");
+            if inks.last() != Some(&ink) {
+                inks.push(ink);
+            }
+            game.field.ship.invulnerable = u32::MAX / 2;
+            game.step(NOTHING);
+        }
+        // Lighter each change, never back (no blink): a few steps in all.
+        let lum = |(r, g, b): Rgb| 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+        assert!(inks.len() >= 3 && inks.len() <= 4, "{inks:?}");
+        assert!(inks.windows(2).all(|w| lum(w[1]) > lum(w[0])), "{inks:?}");
+        // The wall that dropped has its way through where it was marked.
+        let row: Vec<f32> = game.field.bullets.iter().map(|b| b.x).collect();
+        assert!(row.len() > 20, "{row:?}");
+        let left = row
+            .iter()
+            .copied()
+            .filter(|&x| x < gap)
+            .fold(f32::MIN, f32::max);
+        let right = row
+            .iter()
+            .copied()
+            .filter(|&x| x > gap)
+            .fold(f32::MAX, f32::min);
+        assert!(
+            ((left + right) / 2.0 - gap).abs() < 0.01,
+            "{left} {right} {gap}"
+        );
+        assert!(right - left > WALL_GAP, "{left} {right}");
+        assert!(game.field.wall_marks().is_empty());
+    }
+}
+
+/// `game` with its ship flown into the pod offering `item` (armed): the
+/// step it takes it.
+fn take_pod(game: &mut Game, item: Item) {
+    let pod = game.field.pedestals.iter_mut().find(|p| p.item == item);
+    let pod = pod.expect("the pod");
+    pod.armed = true;
+    let (x, y) = (pod.x, pod.y);
+    (game.field.ship.x, game.field.ship.y) = (x, y);
+    game.step(NOTHING);
+    assert!(game.field.items.contains(&item), "{item:?} taken");
+}
+
+/// Step `game` until `text` is up on the banner, within `steps`.
+fn until_banner(game: &mut Game, text: &str, steps: u32) {
+    for _ in 0..steps {
+        if game.banner() == Some(text) {
+            return;
+        }
+        game.field.ship.invulnerable = u32::MAX / 2;
+        game.step(NOTHING);
+    }
+    panic!("{text} never up: {:?} {:?}", game.banner(), game.waiting());
+}
+
+#[test]
+fn taking_a_pod_that_forms_a_synergy_banners_the_item_then_the_synergy() {
+    for synergy in Synergy::ALL {
+        let (_, _, offered) = halves(synergy);
+        let mut game = offering(synergy);
+        take_pod(&mut game, offered);
+        assert_eq!(game.synergy.map(|(s, _)| s), Some(synergy));
+        assert_eq!(game.held_synergies(), [synergy]);
+        let key = syn::banner_key(synergy);
+        // The item's own news first (after a gun's prompt, if one is
+        // up), the synergy's waiting behind it.
+        let plan = game.plan(&key).expect("planned");
+        assert_eq!(plan, (BannerRank::News, BannerExpiry::Never, 2));
+        assert!(
+            game.waiting().contains(&key.as_str()),
+            "{:?}",
+            game.waiting()
+        );
+        until_banner(&mut game, offered.info().name, 600);
+        assert!(
+            game.waiting().contains(&key.as_str()),
+            "{:?}",
+            game.waiting()
+        );
+        until_banner(&mut game, &key, 600);
+    }
+    // In a fight the synergy's plate reads in one line.
+    let mut fight = offering(Synergy::Skewer);
+    fight.field.leg = Leg::Waves;
+    let key = syn::banner_key(Synergy::Skewer);
+    assert_eq!(fight.plan(&key).map(|p| p.2), Some(1));
+}
+
+/// A real zone 6 field: a waller flown onto the field, then two
+/// stackers, stepped until both show and one glows (its stack to come)
+/// while the waller's marks are up; no banner.
+fn late_field() -> Game {
+    use skyfire_core::{Enemy, WALL_LEAD, WALL_Y};
+    let mut game = deep(6, 1);
+    game.banners.live = None;
+    game.field.script.clear();
+    game.field.enemies.clear();
+    game.field.bullets.clear();
+    game.field.spawn(
+        Wave::Waller {
+            left: true,
+            y: WALL_Y,
+        },
+        None,
+    );
+    let mut stackers = false;
+    for _ in 0..900 {
+        game.field.ship.invulnerable = u32::MAX / 2;
+        game.step(NOTHING);
+        let waller = game.field.enemies.iter().find(|e| e.kind == Kind::Waller);
+        if !stackers && waller.is_some_and(|w| w.x >= 0.0) {
+            game.field
+                .spawn(Wave::Stackers { x: 120.0, count: 2 }, None);
+            stackers = true;
+        }
+        let stacking = game
+            .field
+            .enemies
+            .iter()
+            .filter(|e| e.kind == Kind::Stacker);
+        let shown: Vec<&Enemy> = stacking.filter(|e| e.y > 16.0).collect();
+        let glowing = shown.iter().filter(|e| e.stack_lead()).count();
+        let marked = game
+            .field
+            .wall_marks()
+            .first()
+            .is_some_and(|m| m.1 < WALL_LEAD);
+        if shown.len() == 2 && glowing == 1 && marked {
+            game.banners = Default::default();
+            return game;
+        }
+    }
+    panic!("no glowing stacker under a marked wall");
 }

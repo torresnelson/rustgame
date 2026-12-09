@@ -36,9 +36,6 @@ pub const BANNER_KEY: &str = "SYNERGY: ";
 
 /// The banner message for `synergy` forming (`SYNERGY: SKEWER`), for
 /// `Game::show`.
-// Asked by the rules track's event handling (`Sound::Synergy`) once it
-// lands; until then only the tests ask it.
-#[allow(dead_code)]
 pub fn banner_key(synergy: Synergy) -> String {
     format!("{BANNER_KEY}{}", synergy.name())
 }
@@ -49,16 +46,10 @@ pub fn from_banner(text: &str) -> Option<Synergy> {
     Synergy::ALL.into_iter().find(|s| s.name() == name)
 }
 
-/// The initial a stand-in sigil shows (all six differ).
-fn initial(synergy: Synergy) -> &'static str {
-    &synergy.name()[..1]
-}
-
 /// Draw `synergy`'s sigil with its top left at `at` (logical), at
-/// `scale`; the rect it covers. A stand-in until the art track's
-/// `hibit_marks::synergy_sigil` lands: a black plate with a gold rim
-/// and the name's initial in white, so the six differ by shape, never
-/// by colour alone.
+/// `scale`; the rect it covers: its hexagon in LINK aqua
+/// (`hibit_marks::synergy_sigil`), the six told apart by their glyphs,
+/// never by colour alone.
 pub(crate) fn draw_sigil(
     canvas: &mut Canvas,
     synergy: Synergy,
@@ -68,84 +59,22 @@ pub(crate) fn draw_sigil(
 ) -> Rect {
     let size = SYNERGY_MARK * scale;
     let rect = Rect::new(at.0, at.1, size, size);
-    fill(canvas, rect, area, master::BLACK);
-    let rim = Rect::new(
-        rect.x + scale,
-        rect.y + scale,
-        size - 2 * scale,
-        size - 2 * scale,
-    );
-    fill(canvas, rim, area, master::GOLD);
-    let face = Rect::new(
-        rim.x + scale,
-        rim.y + scale,
-        rim.w - 2 * scale,
-        rim.h - 2 * scale,
-    );
-    fill(canvas, face, area, master::NAVY);
-    let (w, h) = pixelfont::text_size(initial(synergy), scale);
-    let letter = (rect.x + (size - w + 1) / 2, rect.y + (size - h) / 2);
-    widgets::label(canvas, initial(synergy), letter, WHITE, scale);
+    crate::sprites::hibit_marks::synergy_sigil(synergy).draw(canvas, at, scale, area);
     #[cfg(test)]
     log::with(|log| log.synergies.push((synergy, rect)));
     rect
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Test-only: stand in for the core's synergy rules (phase 0 stubs
-    /// form none) with the rule of 2.7, read from `Synergy::pair`, so
-    /// the screens can be tested before track A lands. Drop it once the
-    /// core forms them.
-    pub static STAND_IN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// The stand-in rule: whether both halves of `synergy` are held, with
-/// gun `gun` and items `held`.
-#[cfg(test)]
-pub fn stand_in_holds(synergy: Synergy, gun: Family, held: &[Item]) -> bool {
-    let has = |half| match half {
-        synergy::Half::Gun(family) => family == gun,
-        synergy::Half::Item(item) => held.contains(&item),
-    };
-    let (a, b) = synergy.pair();
-    has(a) && has(b)
-}
-
-#[cfg(test)]
-fn stand_in() -> bool {
-    STAND_IN.with(std::cell::Cell::get)
 }
 
 impl Game {
     /// The synergy taking `item` from a pod would form now, if any
     /// (`synergy::forms` with the gun and the items held).
     pub fn pod_synergy(&self, item: Item) -> Option<Synergy> {
-        let (gun, held) = (self.field.ship.family, &self.field.items);
-        let formed = synergy::forms(gun, held, item);
-        #[cfg(test)]
-        if formed.is_none() && stand_in() {
-            let mut after = held.clone();
-            after.push(item);
-            return Synergy::ALL
-                .into_iter()
-                .find(|&s| !stand_in_holds(s, gun, held) && stand_in_holds(s, gun, &after));
-        }
-        formed
+        synergy::forms(self.field.ship.family, &self.field.items, item)
     }
 
     /// The synergies held now, as the core lists them.
     pub fn held_synergies(&self) -> Vec<Synergy> {
-        let held = self.field.synergies();
-        #[cfg(test)]
-        if held.is_empty() && stand_in() {
-            let (gun, items) = (self.field.ship.family, &self.field.items);
-            return Synergy::ALL
-                .into_iter()
-                .filter(|&s| stand_in_holds(s, gun, items))
-                .collect();
-        }
-        held
+        self.field.synergies()
     }
 
     /// The pod the card speaks for, and its synergy: while the pods of

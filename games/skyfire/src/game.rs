@@ -1479,8 +1479,10 @@ impl Game {
             });
             self.sounds.push(WIPE_SOUND);
         }
-        // A synergy formed (the field sounds it): the last one's banner.
-        if let Some(&formed) = self.field.take_synergies().last() {
+        // A synergy formed (the field sounds it): the last one's banner,
+        // asked after the item's own (below).
+        let formed = self.field.take_synergies().last().copied();
+        if let Some(formed) = formed {
             self.synergy = Some((formed, self.steps));
         }
         // One drain feeds the NO-HIT and TIME UP callouts.
@@ -1639,6 +1641,9 @@ impl Game {
                 }
                 return self.finish();
             }
+        }
+        if let Some(formed) = formed {
+            self.show(draw::synergy::banner_key(formed));
         }
         self.release_held();
         self.keep_flight_save();
@@ -2475,6 +2480,11 @@ impl Game {
                 };
                 (Rank::News, held.map_or(Expiry::Never, Expiry::Held), lines)
             }
+            _ if draw::synergy::from_banner(text).is_some() => (
+                Rank::News,
+                Expiry::Never,
+                if self.fighting() { 1 } else { 2 },
+            ),
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS
                 .iter()

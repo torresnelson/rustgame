@@ -1,7 +1,8 @@
 //! The cast on the field: which hi-bit art and inks each kind of enemy
 //! wears ([`enemy_cast`]) and how an enemy is drawn over the field (its
-//! beat, hit flash, carrier mark, elite rim, plate rim, hot core, pip,
-//! ward and turret barrel).
+//! beat, a STACKER's glowing lead, hit flash, carrier mark, elite rim,
+//! plate rim, hot core, pip, ward and turret barrel); a WALLER's gap
+//! marks.
 
 use super::*;
 use crate::sprites::hibit_late;
@@ -23,16 +24,82 @@ pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
 
 /// A stacker's frames while it leads a stack of shots (its nose glows
 /// for `STACK_LEAD` steps, round sixteen 2.7): drawn in its idle frames'
-/// place, in the same inks.
-// The core does not yet say when a stacker leads (a request to the
-// rules track: an `Enemy` accessor for its lead); the tests and the
-// preview sheet draw it until then.
-#[cfg_attr(not(test), allow(dead_code))]
+/// place, in the same inks, while `Enemy::stack_lead`.
 pub fn stacker_lead() -> Frames {
     frames(&hibit_late::STACKER_LEAD)
 }
 
+/// A WALLER's gap marks (`Field::wall_marks`): a bracket each side of
+/// the coming gap, `[` and `]`, their bars just outside its clear
+/// `WALL_GAP`, so the space between them is the way through. Each is
+/// `WALL_MARK_H` logical px tall, its top `WALL_MARK_TOP` field px down
+/// (under the waller's row at `WALL_Y`), its bar `WALL_MARK_BAR` wide
+/// and its feet `WALL_MARK_FOOT` long, keyed in black.
+pub const WALL_MARK_TOP: f32 = 44.0;
+pub const WALL_MARK_H: i32 = 10;
+pub const WALL_MARK_BAR: i32 = 2;
+pub const WALL_MARK_FOOT: i32 = 3;
+
+/// The marks' ink with `left` steps before the wall drops: the waller's
+/// own MOSS from its mid step, a step lighter at 30 and at 10 steps
+/// left; steady, never a blink.
+pub fn wall_mark_ink(left: u32) -> Rgb {
+    let step = match left {
+        31.. => 5,
+        11..=30 => 6,
+        _ => 7,
+    };
+    cast_ramps::MOSS[step]
+}
+
+/// The two brackets round the gap centred on `gap` (field x), with
+/// field `(0, 0)` at `origin` (canvas px): left then right, each its
+/// bar, top foot and bottom foot.
+pub fn wall_mark_rects(gap: f32, origin: (i32, i32)) -> [[Rect; 3]; 2] {
+    let half = skyfire_core::WALL_GAP / 2.0;
+    let x = |fx: f32| origin.0 + fx.round() as i32;
+    let top = origin.1 + WALL_MARK_TOP.round() as i32;
+    let (bar, foot, h) = (WALL_MARK_BAR, WALL_MARK_FOOT, WALL_MARK_H);
+    let bracket = |bar_x: i32, foot_x: i32| {
+        [
+            Rect::new(bar_x, top, bar, h),
+            Rect::new(foot_x, top, foot, bar),
+            Rect::new(foot_x, top + h - bar, foot, bar),
+        ]
+    };
+    let (left, right) = (x(gap - half), x(gap + half));
+    [bracket(left - bar, left), bracket(right, right - foot)]
+}
+
 impl Game {
+    /// Mark each WALLER's coming gap (`Field::wall_marks`) with its two
+    /// brackets near the field's top, brightening as the wall nears.
+    pub(super) fn draw_wall_marks(&self, canvas: &mut Canvas, layout: &Layout) {
+        let area = layout.field_rect();
+        let origin = layout.to_canvas((0.0, 0.0));
+        for (gap, left) in self.field.wall_marks() {
+            let ink = wall_mark_ink(left);
+            let brackets = wall_mark_rects(gap, origin);
+            for (key, color) in [(1, palette::KEYLINE), (0, ink)] {
+                for part in brackets.iter().flatten() {
+                    let grown = Rect::new(
+                        part.x - key,
+                        part.y - key,
+                        part.w + 2 * key,
+                        part.h + 2 * key,
+                    );
+                    fill(canvas, grown, area, color);
+                }
+            }
+            #[cfg(test)]
+            log::with(|log| {
+                for bracket in &brackets {
+                    log.wall_marks.push((bracket[0], ink));
+                }
+            });
+        }
+    }
+
     /// Draw `enemy`: its frame on its own beat, flashed, marked or
     /// plated, an elite's rim, then its marks.
     pub(super) fn draw_enemy(&self, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {
@@ -45,6 +112,11 @@ impl Game {
         // Each enemy keeps its own beat.
         let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
         let (frames, inks) = enemy_cast(enemy.kind);
+        let frames = if enemy.stack_lead() {
+            stacker_lead()
+        } else {
+            frames
+        };
         let inks = match enemy.carries {
             _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
             Some(_) => cast_ramps::marked(inks),

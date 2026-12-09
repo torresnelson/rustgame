@@ -25,7 +25,6 @@
 
 use super::*;
 pub use crate::game::banners::PhasePop;
-use sandbox_ui::pixel::ramp;
 use skyfire_core::{PhaseEnd, Tint};
 
 /// The clock's right edge, this far in from the field's right edge.
@@ -84,18 +83,13 @@ pub fn champion_line(tint: Tint) -> &'static str {
 }
 
 /// The champion mark's colours, dark band and light points: the tint's
-/// own ramp (the hull's ramp swap), or orchid and magenta (the map's boss colour)
-/// before a tint is known. The points take the ramp's most coloured
-/// step that still reads 4.5:1 on black (the top steps of QUICK and
-/// GILT are all but white), the band a darker step of it at 3:1.
+/// crown inks (`mark_ramps::crown`), or orchid and magenta (the map's
+/// boss colour) before a tint is known.
 pub fn mark_inks(tint: Option<Tint>) -> (Rgb, Rgb) {
-    let (ramp, band, point) = match tint {
-        Some(Tint::Ember) => (ramp::EMBER, 3, 4),
-        Some(Tint::Quick) => (ramp::QUICK, 1, 3),
-        Some(Tint::Gilt) => (ramp::GILT, 2, 3),
-        None => return (master::MAGENTA, master::ORCHID),
-    };
-    (ramp[band], ramp[point])
+    tint.map_or(
+        (master::MAGENTA, master::ORCHID),
+        crate::palette::mark_ramps::crown,
+    )
 }
 
 /// The champion mark: a three-pointed crown, one char a logical px

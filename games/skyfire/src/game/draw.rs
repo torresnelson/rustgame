@@ -25,8 +25,8 @@ use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
     FULL_STOCK_POINTS, Family, Fracture, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
-    POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT,
-    RUN_STAGES, TILE, Tile, ZONE_LEGS,
+    POP_STEPS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE,
+    Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -1620,6 +1620,7 @@ impl Game {
             self.draw_pedestal(canvas, layout, pod);
         }
         self.draw_exit(canvas, layout);
+        self.draw_wall_marks(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1825,7 +1826,7 @@ impl Game {
         }
         if let Some((x, y, steps)) = field.pulse {
             let grown = (PULSE_STEPS + 1 - steps) as f32 / PULSE_STEPS as f32;
-            let radius = (PULSE_RADIUS * grown).round() as i32;
+            let radius = (field.pulse_radius() * grown).round() as i32;
             let at = layout.to_canvas((x, y));
             ring(canvas, at, radius, 2, palette::PULSE[1], area);
             ring(canvas, at, radius - 2, 1, palette::PULSE[2], area);
@@ -3278,6 +3279,8 @@ pub mod log {
         pub champions: Vec<(Rect, bool)>,
         /// Synergy sigils drawn: which, and where.
         pub synergies: Vec<(Synergy, Rect)>,
+        /// WALLER gap marks drawn: each bracket's bar, and its ink.
+        pub wall_marks: Vec<(Rect, Rgb)>,
     }
 
     thread_local! {
