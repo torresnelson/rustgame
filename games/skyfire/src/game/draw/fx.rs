@@ -14,7 +14,7 @@ use crate::sprites::hibit_field::{
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::fine::{self, Art, RampSprite};
-use sandbox_ui::pixel::{Blend, Level, Look, add, mix, ramp};
+use sandbox_ui::pixel::{Blend, Level, Look, add, hash, mix, ramp};
 use sandbox_ui::{Rgb, pixel::palette as master};
 use skyfire_core::{Bullet, Family, Shot};
 use std::f32::consts::TAU;
@@ -284,6 +284,151 @@ pub fn ring(
         for x0 in [cx - outer, cx + hole] {
             let rect = Rect::new(x0, cy + dy, outer - hole, 1);
             fine::blend(canvas, rect, area, color, how);
+        }
+    }
+}
+
+/// A small explosion's fireball grows to this radius (fine px): 20
+/// field px across, 1.7 x a dart. A big one (gunships, bosses, the
+/// ship) twice as wide.
+pub const FIREBALL_R: i32 = 20;
+/// The share of an explosion's life its fireball burns (the rest is
+/// smoke and the last sparks).
+const FIREBALL_LIFE: f32 = 0.65;
+
+/// What an explosion is drawn from: where (fine), how old of how long,
+/// how big (1 or 2) and its seed (the sparks' and smoke's angles).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Explosion {
+    pub centre: (i32, i32),
+    pub age: u32,
+    pub steps: u32,
+    pub size: i32,
+    pub seed: i64,
+}
+
+/// A generated explosion on the FIRE and SMOKE ramps: a white flash, a
+/// fireball that swells and cools from white through gold and orange to
+/// red with a ragged edge, a shock ring and sparks of added light, then
+/// translucent smoke drifting up. The same arguments always draw the
+/// same frame.
+pub fn explode(canvas: &mut Canvas, blast: Explosion, area: Rect) {
+    let Explosion {
+        centre: (cx, cy),
+        age,
+        steps,
+        size,
+        seed,
+    } = blast;
+    if age >= steps {
+        return;
+    }
+    let t = age as f32 / steps.max(1) as f32;
+    let full = (FIREBALL_R * size) as f32;
+    // Smoke under the fire: faint puffs leaving the centre and rising.
+    if t > 0.4 {
+        let puffs = 3 * size;
+        for i in 0..puffs {
+            let angle = TAU * (i as f32 + hash(seed, i as i64, 41)) / puffs as f32;
+            let reach = full * 0.5 * t;
+            let x = cx + (angle.cos() * reach) as i32;
+            let y = cy + (angle.sin() * reach - full * 0.4 * t) as i32;
+            let r = ((2.0 + 5.0 * t) * size as f32) as i32;
+            let color = inks::SMOKE_RAMP[3 + (i % 2) as usize];
+            disc(canvas, (x, y), r, Blend::Mix(Level::Quarter), color, area);
+        }
+    }
+    // The fireball: swells fast, then cools and shrinks into the smoke.
+    if t < FIREBALL_LIFE {
+        let heat = 1.0 - (t / FIREBALL_LIFE).powf(1.5);
+        let grow = (t / 0.25).min(1.0);
+        let r = (full * (0.4 + 0.6 * grow) * (0.7 + 0.3 * heat)) as i32;
+        fireball(canvas, (cx, cy), r, heat, seed, area);
+    }
+    // The first two steps: a white flash at its heart.
+    if age < 2 {
+        let r = 5 * size;
+        glow(canvas, (cx, cy), r + 3, Level::Half, ramp::WHITE, area);
+        disc(
+            canvas,
+            (cx, cy),
+            r,
+            Blend::Add(Level::Full),
+            ramp::WHITE,
+            area,
+        );
+    }
+    // The shock ring, racing out and gone by half its life.
+    if t < 0.5 {
+        let r = (full * (0.5 + 2.0 * t)) as i32;
+        let level = if t < 0.25 {
+            Level::Half
+        } else {
+            Level::Quarter
+        };
+        ring(
+            canvas,
+            (cx, cy),
+            r,
+            size,
+            Blend::Add(level),
+            inks::FIRE[5],
+            area,
+        );
+    }
+    // Sparks flung out, white-hot, then orange, then gone.
+    if t < 0.8 {
+        let (level, color) = if t < 0.4 {
+            (Level::Full, inks::FIRE[7])
+        } else {
+            (Level::Half, inks::FIRE[5])
+        };
+        let sparks = 6 * size;
+        for i in 0..sparks {
+            let angle = TAU * (i as f32 + hash(seed, i as i64, 43)) / sparks as f32;
+            let speed = 0.7 + 0.6 * hash(seed, i as i64, 47);
+            let reach = full * (0.3 + 1.6 * t * speed);
+            let x = cx + (angle.cos() * reach) as i32;
+            let y = cy + (angle.sin() * reach) as i32;
+            add(canvas, Rect::new(x - 1, y - 1, 2, 2), level, color, area);
+        }
+    }
+}
+
+/// A fireball of radius `r` (fine) round `centre` at `heat` (1 white
+/// hot, 0 spent): FIRE steps falling from the middle out, its edge
+/// ragged by a steady per-pixel hash. Opaque, in horizontal runs.
+fn fireball(canvas: &mut Canvas, (cx, cy): (i32, i32), r: i32, heat: f32, seed: i64, area: Rect) {
+    if r <= 0 {
+        return;
+    }
+    let rf = r as f32;
+    for dy in -r..=r {
+        let mut run: Option<(i32, Rgb)> = None;
+        for dx in -r..=r + 1 {
+            let color = if dx > r {
+                None
+            } else {
+                let d = ((dx * dx + dy * dy) as f32).sqrt() / rf;
+                // Rough in 2 x 2 clumps, more so toward the edge.
+                let (bx, by) = (i64::from(dx.div_euclid(2)), i64::from(dy.div_euclid(2)));
+                let rough = hash(bx, by, seed as u64) - 0.5;
+                let d = d + 0.5 * rough * d;
+                (d < 1.0).then(|| {
+                    let step = 2.0 + 5.5 * heat - 3.5 * d;
+                    inks::FIRE[step.round().clamp(0.0, 7.0) as usize]
+                })
+            };
+            match (run, color) {
+                (Some((_, a)), Some(b)) if a == b => {}
+                _ => {
+                    if let Some((start, a)) = run {
+                        let rect = Rect::new(cx + start, cy + dy, dx - start, 1);
+                        fine::fill(canvas, rect, area, a);
+                    }
+                    run = color.map(|c| (dx, c));
+                }
+            }
         }
     }
 }

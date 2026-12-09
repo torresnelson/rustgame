@@ -6,13 +6,15 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
-use sandbox_ui::pixel::ramp::{COPPER, FIRE, GLASS, GOLD, ROSE, Ramp, SKY, STEEL, VIOLET};
+use sandbox_ui::pixel::ramp::{
+    COPPER, FIRE as FIRE_RAMP, GLASS, GOLD, ROSE, Ramp, SKY, SMOKE, STEEL, VIOLET,
+};
 
 /// The fighter: a STEEL hull, a GLASS canopy, white glints.
 pub const SHIP_INKS: Inks = [STEEL, GLASS, STEEL];
 /// The engine flames, added as light: FIRE, or GOLD over the QUICK
 /// line.
-pub const FLAME_INKS: Inks = [FIRE, FIRE, FIRE];
+pub const FLAME_INKS: Inks = [FIRE_RAMP, FIRE_RAMP, FIRE_RAMP];
 pub const FLAME_QUICK_INKS: Inks = [GOLD, GOLD, GOLD];
 /// The shield bubble: a GLASS tint over the ship, a rim of added light.
 pub const SHIELD_TINT: Rgb = GLASS[3];
@@ -47,3 +49,7 @@ pub const SKY_ROWS: [Rgb; 4] = [SKY[3], SKY[2], SKY[1], SKY[0]];
 /// The brightest a backdrop pixel may be, lights apart: DECK step 4.
 #[cfg(test)]
 pub const BACKDROP_CEILING: Rgb = sandbox_ui::pixel::ramp::DECK[4];
+
+/// Explosions: the FIRE ramp's steps by heat, SMOKE as they cool.
+pub const FIRE: Ramp = FIRE_RAMP;
+pub const SMOKE_RAMP: Ramp = SMOKE;

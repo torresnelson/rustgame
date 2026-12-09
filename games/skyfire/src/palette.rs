@@ -72,8 +72,12 @@ pub const HOUND: Palette = [GREY, SILVER, WHITE];
 /// A plated heavy's rim along its underside: a cool metal line that
 /// leaves the threat's own warm colours as they are.
 pub const PLATE_RIM: Rgb = SILVER;
-/// A plated hit's sparks: white, then silver and grey as they fade.
-pub const SPARK: Palette = [GREY, SILVER, WHITE];
+/// A plated hit's sparks: white, then STEEL's light steps as they fade.
+pub const SPARK: Palette = [
+    sandbox_ui::pixel::ramp::STEEL[4],
+    sandbox_ui::pixel::ramp::STEEL[6],
+    sandbox_ui::pixel::ramp::WHITE,
+];
 
 /// A gun pod's colours by its family.
 pub fn gun_pod(family: Family) -> Palette {

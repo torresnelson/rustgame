@@ -531,3 +531,134 @@ fn deck_lights_are_square_points() {
         assert_eq!(lit, 2, "windows and beacons light up");
     }
 }
+
+/// An explosion alone on a black canvas.
+fn explosion(age: u32, big: bool) -> Canvas {
+    let area = Rect::new(0, 0, 80, 80);
+    let mut canvas = Canvas::with_scale(80, 80, RENDER_SCALE);
+    let blast = fx::Explosion {
+        centre: (80, 80),
+        age,
+        steps: if big { 36 } else { 18 },
+        size: if big { 2 } else { 1 },
+        seed: 7,
+    };
+    fx::explode(&mut canvas, blast, area);
+    canvas
+}
+
+/// Every fine pixel of `canvas`.
+fn fine_pixels(canvas: &Canvas) -> Vec<Rgb> {
+    let (w, h) = canvas.fine_size();
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .map(|(x, y)| canvas.get_fine(x, y).unwrap())
+        .collect()
+}
+
+#[test]
+fn explosions_cool_through_the_fire_ramp() {
+    for big in [false, true] {
+        let steps = if big { 36 } else { 18 };
+        let at = |age| fine_pixels(&explosion(age, big));
+        // A white flash first, then a gold heart, then red embers and
+        // smoke, then nothing.
+        assert!(at(0).contains(&ramp::WHITE), "big {big}");
+        let mid = at(steps / 4);
+        assert!(mid.iter().any(|c| FIRE[4..7].contains(c)), "big {big}");
+        let late = at(steps / 2 + steps / 8);
+        assert!(!late.iter().any(|c| FIRE[6..].contains(c)), "big {big}");
+        assert!(late.iter().any(|c| FIRE[..4].contains(c)), "big {big}");
+        assert!(at(steps).iter().all(|&c| c == (0, 0, 0)), "big {big}: over");
+        // The same arguments draw the same frame.
+        assert_eq!(at(steps / 3), at(steps / 3));
+        // A big one reaches further than a small one.
+        let reach = |pixels: &[Rgb]| pixels.iter().filter(|&&c| c != (0, 0, 0)).count();
+        if big {
+            assert!(reach(&mid) > reach(&fine_pixels(&explosion(steps / 8, false))));
+        }
+    }
+}
+
+#[test]
+fn explosions_stay_on_the_field() {
+    // Clipped to its area: a blast at the corner of a field drawn in the
+    // middle of a larger canvas paints nothing outside it.
+    let mut canvas = Canvas::with_scale(100, 100, RENDER_SCALE);
+    let area = Rect::new(20, 20, 60, 60);
+    for age in [0, 4, 10, 20, 30] {
+        let blast = fx::Explosion {
+            centre: (40, 40),
+            age,
+            steps: 36,
+            size: 2,
+            seed: 3,
+        };
+        fx::explode(&mut canvas, blast, area);
+    }
+    let (w, h) = canvas.fine_size();
+    for y in 0..h {
+        for x in 0..w {
+            let inside = (40..160).contains(&x) && (40..160).contains(&y);
+            if !inside {
+                assert_eq!(canvas.get_fine(x, y), Some((0, 0, 0)), "({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn effect_budget_holds() {
+    // Section 6: at most about 20,000 blended pixels a frame at render
+    // scale 1, so 80,000 fine pixels at 2, on the busiest field: every
+    // enemy, the readable ceiling of bullets, blasts big and small at
+    // their hottest, the ship shielded and firing.
+    let budget = 20_000 * (RENDER_SCALE * RENDER_SCALE) as usize;
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        game.banners.live = None;
+        busy(&mut game);
+        game.field.ship.shield = true;
+        game.field.ship.invulnerable = u32::MAX / 2;
+        for _ in 0..20 {
+            game.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+        }
+        game.field.ship.invulnerable = 0;
+        game.field.bullets = (0..skyfire_core::BULLETS_READABLE)
+            .map(|i| Bullet {
+                x: 10.0 + (i % 12) as f32 * 20.0,
+                y: 20.0 + (i / 12) as f32 * 40.0,
+                vx: 0.0,
+                vy: 1.0,
+                ttl: None,
+                revenge: false,
+            })
+            .collect();
+        game.field.pops = (0..8)
+            .map(|i| Pop {
+                x: 30.0 + i as f32 * 25.0,
+                y: 120.0 + (i % 2) as f32 * 60.0,
+                steps: if i < 2 {
+                    2 * skyfire_core::POP_STEPS - 12
+                } else {
+                    10
+                },
+                big: i < 2,
+                ..Pop::default()
+            })
+            .collect();
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let blended = canvas.blended();
+        println!("{:?}: {blended} blended of {budget}", layout.size);
+        assert!(blended > 0);
+        assert!(
+            blended <= budget,
+            "{:?}: {blended} of {budget}",
+            layout.size
+        );
+    }
+}

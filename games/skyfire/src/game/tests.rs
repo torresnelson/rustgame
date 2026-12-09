@@ -1276,7 +1276,7 @@ fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
         let around = (-12..=12).flat_map(|dx| (-8..=8).map(move |dy| (x + dx, y + dy)));
         if around
             .filter_map(|(x, y)| canvas.get(x, y))
-            .any(|c| FIRE.hot.contains(&c) && c != master_white())
+            .any(|c| crate::palette::field_ramps::FIRE[2..].contains(&c))
         {
             fires += 1;
         }

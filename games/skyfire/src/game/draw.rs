@@ -24,9 +24,8 @@ use crate::sprites::{
     TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
-use sandbox_ui::pixel::blast::FIRE;
 use sandbox_ui::pixel::palette as master;
-use sandbox_ui::pixel::{Burst, Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
+use sandbox_ui::pixel::{Dither, Look, Sprite, banner, dither, fill, hash, logo, ring};
 use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_sound_button};
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
@@ -826,18 +825,17 @@ fn near(rect: skyfire_core::FRect, (x, y): (f32, f32)) -> bool {
     x >= rect.x - m && x <= rect.x + rect.w + m && y >= rect.y - m && y <= rect.y + rect.h + m
 }
 
-/// An explosion `age` steps old centred on `at`: big ones twice the
-/// size, `seed` setting the debris angles.
+/// An explosion `age` steps old centred on `at` (fine px): big ones
+/// twice the size, `seed` setting its sparks and smoke (`fx::explode`).
 fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, area: Rect) {
-    let burst = Burst {
-        center: at,
+    let blast = fx::Explosion {
+        centre: at,
         age,
         steps: blast_steps(big),
-        scale: if big { 2 } else { 1 },
-        speed: if big { 1.2 } else { 1.3 },
+        size: if big { 2 } else { 1 },
         seed,
     };
-    FIRE.draw(canvas, burst, area);
+    fx::explode(canvas, blast, area);
 }
 
 impl Game {
@@ -1376,7 +1374,7 @@ impl Game {
         // Explosions under the shots, the ship and every bullet (rule
         // B1): a pellet always reads on top.
         for pop in field.pops.iter().filter(|p| !p.full) {
-            let at = layout.to_canvas((pop.x, pop.y));
+            let at = fx::fine_at(canvas, layout, (pop.x, pop.y));
             let seed = (pop.x * 7.0 + pop.y * 13.0) as i64;
             let age = blast_steps(pop.big).saturating_sub(pop.steps);
             blast(canvas, at, age, pop.big, seed, area);
@@ -1685,7 +1683,8 @@ impl Game {
         let (cx, cy) = layout.to_canvas((wreck.x, wreck.y));
         for (i, &(dx, dy, start, big)) in WRECK_BLASTS.iter().enumerate() {
             if age >= start {
-                let at = (cx + dx, cy + dy);
+                let k = canvas.scale();
+                let at = ((cx + dx) * k, (cy + dy) * k);
                 blast(canvas, at, (age - start) as u32, big, i as i64, area);
             }
         }
