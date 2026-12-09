@@ -2,7 +2,6 @@ use super::*;
 use crate::sprites;
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
-use sandbox_ui::pixel::Sprite;
 
 const THEMES: [Theme; 3] = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
 
@@ -11,26 +10,9 @@ const GRAPHICS: f32 = 3.0;
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
-const THREATS: [(&str, Palette); 15] = [
-    ("dart", DART),
-    ("sweeper", SWEEPER),
-    ("gunship", GUNSHIP),
-    ("turret", TURRET),
-    ("layer", LAYER),
-    ("hunter", HUNTER),
-    ("mine", MINE),
-    ("marked", MARKED),
-    ("pellet", PELLET),
-    ("spread", ITEM_SPREAD),
-    ("shield", ITEM_SHIELD),
-    ("bomb", ITEM_BOMB),
-    ("scrap", SCRAP),
-    ("ship", SHIP),
-    ("elite", ELITE),
-];
-
-/// The pods among them: each wears a white 5 x 7 letter in a keyline.
-const PODS: [&str; 3] = ["spread", "shield", "bomb"];
+/// (The hi-bit cast, the pods and scrap among it, has its own test:
+/// `game::tests::hibit_cast`.)
+const THREATS: [(&str, Palette); 2] = [("pellet", PELLET), ("ship", SHIP)];
 
 /// Every tone a station draws: its hull's and its glow's.
 fn tones(theme: Theme) -> impl Iterator<Item = Rgb> {
@@ -45,17 +27,8 @@ fn threats_stand_out_on_every_hull() {
         for tone in tones(theme) {
             for (name, colors) in THREATS {
                 let body = colors[1];
-                // The body or its keyline stands off the plate; a pod's
-                // white letter, its main shape, counts too (the B pod's
-                // bronze is darker than the F pod's gold).
-                let letter = if PODS.contains(&name) {
-                    contrast(WHITE, tone)
-                } else {
-                    0.0
-                };
-                let edge = contrast(body, tone)
-                    .max(contrast(KEYLINE, tone))
-                    .max(letter);
+                // The body or its keyline stands off the plate.
+                let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
                 if edge < GRAPHICS {
                     misses.push(format!("{name} on {theme:?} {tone:?}: {edge:.2}"));
                 }
@@ -84,9 +57,10 @@ fn pellet_cores_read_on_every_plate() {
 #[test]
 fn stations_still_read_on_the_sky() {
     for theme in THEMES {
-        // The fortress is the dark station by design: its glow carries it.
+        // The fortress is the dark station by design: its lavender rims
+        // carry it (its lights are square points now, rule B7).
         let tone = match theme {
-            Theme::Fortress => tiles(theme).glow[1],
+            Theme::Fortress => tiles(theme).hull[2],
             _ => tiles(theme).hull[1],
         };
         for sky in [SPACE].into_iter().chain(SKIES.map(|s| s.core)) {
@@ -98,10 +72,13 @@ fn stations_still_read_on_the_sky() {
 
 #[test]
 fn a_dart_over_a_hull_has_its_outline() {
-    // A dart keyed over each plate of each station: every pixel next to
-    // its art (up, down, left, right) is the keyline, everything else
-    // round it is the plate, and the line stands off the plate.
-    let art = Sprite::new(&sprites::DART[0]);
+    // A hi-bit dart keyed over each plate of each station: every fine
+    // pixel next to its art (up, down, left, right) is the keyline,
+    // everything else round it is the plate, and the line stands off
+    // the plate.
+    use sandbox_ui::pixel::fine::{Art, RampSprite};
+    use sandbox_ui::pixel::{Look, ramp};
+    let art = RampSprite::new(&sprites::hibit_cast::DART[0]);
     let (w, h) = art.size();
     let at = (4, 4);
     let area = Rect::new(0, 0, w + 8, h + 8);
@@ -115,7 +92,8 @@ fn a_dart_over_a_hull_has_its_outline() {
         for plate in tiles(theme).hull {
             let mut canvas = Canvas::new(area.w, area.h);
             canvas.fill_rect(area, plate);
-            art.draw_keyed(&mut canvas, at, &DART, KEYLINE, area);
+            let inks = cast_ramps::DART;
+            art.draw_keyed(&mut canvas, at, &inks, Look::PLAIN, KEYLINE, area);
             let mut keyed = 0;
             for y in 0..area.h {
                 for x in 0..area.w {
@@ -138,69 +116,8 @@ fn a_dart_over_a_hull_has_its_outline() {
                 keyed >= (w + h) as usize,
                 "{theme:?}: {keyed} keyline pixels"
             );
-            let edge = contrast(KEYLINE, plate).max(contrast(DART[1], plate));
+            let edge = contrast(KEYLINE, plate).max(contrast(ramp::CRIMSON[4], plate));
             assert!(edge >= GRAPHICS, "{theme:?} {plate:?}: {edge:.2}");
-        }
-    }
-}
-
-/// Machado, Oliveira and Fernandes (2009) dichromat matrices at full
-/// severity, on linear sRGB.
-const DEUTERANOPIA: [[f32; 3]; 3] = [
-    [0.367_322, 0.860_646, -0.227_968],
-    [0.280_085, 0.672_501, 0.047_413],
-    [-0.011_820, 0.042_940, 0.968_881],
-];
-const PROTANOPIA: [[f32; 3]; 3] = [
-    [0.152_286, 1.052_583, -0.204_868],
-    [0.114_503, 0.786_281, 0.099_216],
-    [-0.003_882, -0.048_116, 1.051_998],
-];
-
-/// `color` as a dichromat sees it (`matrix`), in CIELAB under D65:
-/// `[L*, a*, b*]`.
-fn simulated_lab((r, g, b): Rgb, matrix: &[[f32; 3]; 3]) -> [f32; 3] {
-    let linear = |c: u8| {
-        let c = f32::from(c) / 255.0;
-        if c <= 0.040_45 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let rgb = [linear(r), linear(g), linear(b)];
-    let [r, g, b] = matrix.map(|row| (0..3).map(|i| row[i] * rgb[i]).sum::<f32>().clamp(0.0, 1.0));
-    let x = 0.4124 * r + 0.3576 * g + 0.1805 * b;
-    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    let z = 0.0193 * r + 0.1192 * g + 0.9505 * b;
-    let f = |t: f32| {
-        const E: f32 = 6.0 / 29.0;
-        if t > E * E * E {
-            t.cbrt()
-        } else {
-            t / (3.0 * E * E) + 4.0 / 29.0
-        }
-    };
-    let (fx, fy, fz) = (f(x / 0.950_47), f(y), f(z / 1.088_83));
-    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
-}
-
-/// The pellet's lit body stays on the warm (yellow, b* +20 or more) side
-/// of CIELAB for deuteranopes and protanopes, and at least CIE76 dE 35
-/// from every colour of the escort drones, which wear the ship's cool
-/// blues and silvers.
-#[test]
-fn pellets_stay_warm_for_colour_blind_eyes() {
-    for (name, matrix) in [("deuteranopia", DEUTERANOPIA), ("protanopia", PROTANOPIA)] {
-        let body = simulated_lab(PELLET[1], &matrix);
-        assert!(body[2] >= 20.0, "{name}: b* {:.1}", body[2]);
-        for drone in DRONE {
-            let other = simulated_lab(drone, &matrix);
-            let de = (0..3)
-                .map(|i| (body[i] - other[i]).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            assert!(de >= 35.0, "{name}: dE {de:.1} from {drone:?}");
         }
     }
 }
@@ -209,24 +126,40 @@ fn pellets_stay_warm_for_colour_blind_eyes() {
 fn every_plate_stands_off_every_deck() {
     // Round ten (section 5.2): a banner's plate is framed by a black
     // keyline outside a 2 px rim of its light colour; on every hull and
-    // glow tone one of the two stands off the deck at 3:1.
-    let decks: Vec<Rgb> = THEMES
+    // glow tone (and the hi-bit deck's and sky's) one of the two stands
+    // off the deck at 3:1. Its words stand off its body: GOLD titles,
+    // WHITE ones on the warning, WHITE second lines.
+    use sandbox_ui::pixel::ramp;
+    let mut decks: Vec<Rgb> = THEMES
         .iter()
         .flat_map(|&t| tiles(t).hull.into_iter().chain(tiles(t).glow))
         .collect();
-    let mut plates = vec![("item", ITEM_BANNER)];
-    for theme in THEMES {
-        plates.push(("hull", tiles(theme).hull));
-        plates.push(("warning", warning_plate(theme)));
-    }
-    for (name, plate) in plates {
+    decks.extend(&ramp::DECK[..=4]);
+    decks.extend(&ramp::SKY[..=3]);
+    let plates = [
+        ("plain", cast_ramps::PLATE_PLAIN, GOLD),
+        ("item", cast_ramps::PLATE_ITEM, GOLD),
+        ("warning", cast_ramps::PLATE_WARNING, WHITE),
+    ];
+    for (name, plate, title) in plates {
         for &deck in &decks {
-            let best = contrast(BLACK, deck).max(contrast(plate[2], deck));
-            assert!(best >= GRAPHICS, "{name} {plate:?} on {deck:?}: {best:.2}");
+            let best = contrast(BLACK, deck).max(contrast(plate.rim, deck));
+            assert!(best >= GRAPHICS, "{name} on {deck:?}: {best:.2}");
         }
+        for body in plate.body {
+            for words in [title, WHITE] {
+                let read = contrast(words, body);
+                assert!(read >= 4.5, "{name}: {words:?} on {body:?}: {read:.2}");
+            }
+        }
+        // Never the enemy bullets' hues (rule B4).
+        let reserved = |c: &Rgb| ramp::ROSE[4..].contains(c) || ramp::VIOLET[4..].contains(c);
+        assert!(
+            !plate
+                .body
+                .iter()
+                .chain([&plate.rim, &plate.mid])
+                .any(reserved)
+        );
     }
-    // The item plate is framed in the pods' gold, no longer in the
-    // fortress deck's lavender seams.
-    assert_eq!(ITEM_BANNER, [MIDNIGHT, BROWN, GOLD]);
-    assert!(!tiles(Theme::Fortress).hull.contains(&ITEM_BANNER[2]));
 }

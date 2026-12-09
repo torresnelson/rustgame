@@ -6,7 +6,7 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
-use sandbox_ui::pixel::{Dither, Logo};
+use sandbox_ui::pixel::{Dither, Logo, ramp};
 use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_ZONE, Theme};
 
 pub use sandbox_ui::pixel::Palette;
@@ -19,36 +19,16 @@ pub const KEYLINE: Rgb = BLACK;
 
 pub const SHIP: Palette = [BLUE, SILVER, WHITE];
 pub const FLAME: Palette = [SCARLET, GOLD, WHITE];
-/// The flame above the QUICK line: all gold and white.
-pub const FLAME_QUICK: Palette = [GOLD, CREAM, WHITE];
-pub const DART: Palette = [MAROON, RED, SALMON];
-pub const SWEEPER: Palette = [FOREST, LEAF, LIME];
-pub const GUNSHIP: Palette = [SLATE, TEAL, MINT];
-pub const TURRET: Palette = [BLACK, SCARLET, CREAM];
-/// A mine layer: copper, so its body stands off its black keyline.
-pub const LAYER: Palette = [RUST, COPPER, SAND];
-pub const HUNTER: Palette = [BLACK, MAGENTA, ORCHID];
-/// A mine: hot red spikes round a white core.
-pub const MINE: Palette = [MAROON, SCARLET, WHITE];
-/// An elite's outline is the mid colour.
-pub const ELITE: Palette = [INDIGO, LAVENDER, WHITE];
-/// Marked enemies, which drop an item.
-pub const MARKED: Palette = [BROWN, GOLD, CREAM];
-/// The gun pods by family: the FAN gold, the RAY blue, the HOUND silver,
-/// the colours of their shots. (The FAN's keeps the spread pod's name,
-/// whose place it takes; its rim is umber, not the QUICK line's brown.)
-/// The RAY's body is the bolt's deep blue, not the S pod's sky, and the
-/// B pod is bronze, not the F pod's gold: no two pods share a body.
-pub const ITEM_SPREAD: Palette = [UMBER, GOLD, CREAM];
-pub const GUN_RAY: Palette = [NAVY, BLUE, SKY];
-pub const GUN_HOUND: Palette = [SLATE, SILVER, WHITE];
-pub const ITEM_SHIELD: Palette = [NAVY, SKY, WHITE];
-/// The B pod and the bomb icons: bronze, apart from the FAN pod's gold.
-pub const ITEM_BOMB: Palette = [UMBER, BRONZE, SAND];
-/// An enemy pellet: red rim, salmon body, white core. Salmon, not a
-/// pink, so it stays warm for deuteranopes and protanopes and apart
-/// from the cool escort drones.
-pub const PELLET: Palette = [RED, SALMON, WHITE];
+/// An enemy pellet: a ROSE rim and body round a white core (rim, body,
+/// core of its ramp art, `sprites::hibit_field::PELLET`). Pink, which
+/// no other sprite wears (rule B4); shape, core, keyline and blink carry
+/// it where colour cannot (B5).
+#[cfg(test)]
+pub const PELLET: Palette = [
+    sandbox_ui::pixel::ramp::ROSE[3],
+    sandbox_ui::pixel::ramp::ROSE[5],
+    sandbox_ui::pixel::ramp::WHITE,
+];
 /// The ship's shots: twin bolts, gold edges round a white core. The
 /// FAN's, and every shot no gun family fired (wing pods, drones,
 /// shards).
@@ -59,24 +39,12 @@ pub const RAY: Palette = [BLUE, SKY, WHITE];
 /// The HOUND's darts: neutral silver, so the three guns read gold, blue
 /// and grey, apart under colour blindness and from the green sweepers.
 pub const HOUND: Palette = [GREY, SILVER, WHITE];
-/// A plated heavy's rim along its underside: a cool metal line that
-/// leaves the threat's own warm colours as they are.
-pub const PLATE_RIM: Rgb = SILVER;
-/// A plated hit's sparks: white, then silver and grey as they fade.
-pub const SPARK: Palette = [GREY, SILVER, WHITE];
-/// The enemy pellets' warm hues: no player shot is drawn in any of them
-/// (a test checks every shot palette).
-#[cfg(test)]
-pub const PELLET_HUES: [Rgb; 5] = [RED, SCARLET, SALMON, MAGENTA, ORCHID];
-
-/// A gun pod's colours by its family.
-pub fn gun_pod(family: Family) -> Palette {
-    match family {
-        Family::Fan => ITEM_SPREAD,
-        Family::Ray => GUN_RAY,
-        Family::Hound => GUN_HOUND,
-    }
-}
+/// A plated hit's sparks: white, then STEEL's light steps as they fade.
+pub const SPARK: Palette = [
+    sandbox_ui::pixel::ramp::STEEL[4],
+    sandbox_ui::pixel::ramp::STEEL[6],
+    sandbox_ui::pixel::ramp::WHITE,
+];
 
 /// A gun's name in text (the swap callout, the pause box): its shots'
 /// mid colour, light enough to read on black (the RAY pod's blue is
@@ -96,54 +64,10 @@ pub fn shot(family: Option<Family>) -> Palette {
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
 pub const SHIELD: Palette = [BLUE, SKY, WHITE];
-/// The shield's slot at the field's foot with none held, on a late lap.
-pub const SHIELD_EMPTY: Palette = [MIDNIGHT, DUSK, DUSK];
-pub const BOMB_ICON: Palette = ITEM_BOMB;
 
-/// The item icons: each item keeps its own colours everywhere.
-pub const FUSION: Palette = [UMBER, GOLD, CREAM];
-pub const COOLANT: Palette = [NAVY, AZURE, ICE];
-pub const HEAVY: Palette = [SLATE, GREY, SILVER];
-pub const NEEDLE: Palette = [FOREST, LEAF, LIME];
-pub const SHATTER: Palette = [MAROON, SCARLET, SALMON];
-pub const SEEKER: Palette = [PURPLE, MAGENTA, ORCHID];
 pub const PULSE: Palette = [BLUE, SKY, ICE];
-pub const DILATOR: Palette = [INDIGO, LAVENDER, WHITE];
 /// The lance's icon and its beam.
 pub const LANCE: Palette = [NAVY, SKY, WHITE];
-/// The decoy's icon and the decoy itself.
-pub const DECOY: Palette = [BROWN, GOLD, WHITE];
-pub const MISSILE: Palette = [RUST, RED, WHITE];
-pub const RAIL: Palette = [SLATE, TEAL, MINT];
-pub const DEFLECTOR: Palette = [BLUE, AZURE, ICE];
-pub const WING: Palette = [GREY, SILVER, WHITE];
-pub const DRONE_ICON: Palette = [FOREST, GREEN, MINT];
-pub const AFTERBURNER: Palette = [RUST, COPPER, GOLD];
-pub const MICRO: Palette = [DEEP_VIOLET, INDIGO, LAVENDER];
-pub const ARC: Palette = [NAVY, AZURE, WHITE];
-pub const THERMITE: Palette = [RUST, SCARLET, GOLD];
-pub const PLATING: Palette = [UMBER, BROWN, SAND];
-pub const OVERCLOCK: Palette = [MAROON, MAGENTA, ORCHID];
-pub const PHASE: Palette = [PURPLE, ORCHID, WHITE];
-pub const SALVAGE: Palette = [UMBER, COPPER, SAND];
-pub const SCANNER: Palette = [FOREST, TEAL, LIME];
-pub const SPARE: Palette = [SLATE, GREY, GOLD];
-pub const MAGNET: Palette = [MAROON, RED, SILVER];
-
-/// The cargo freighter, scrap, and the escort drones (the fighter's
-/// colours).
-pub const FREIGHTER: Palette = [UMBER, COPPER, CREAM];
-pub const SCRAP: Palette = [RUST, SAND, WHITE];
-pub const DRONE: Palette = SHIP;
-
-/// The curses' icons: sickly violets and greens, so they read as cursed.
-pub const GLASS: Palette = [DEEP_VIOLET, LAVENDER, WHITE];
-pub const HOT_CORE: Palette = [MAROON, MAGENTA, LIME];
-pub const MARKET: Palette = [DEEP_VIOLET, PURPLE, LIME];
-
-/// The services' icons.
-pub const REFIT: Palette = [TEAL, MINT, WHITE];
-pub const REFILL: Palette = [RUST, GOLD, CREAM];
 
 /// A route card's icon by its node: fights warm, docks cool or gold.
 pub fn node(node: Node) -> Palette {
@@ -173,18 +97,10 @@ pub fn pod(quality: u8) -> Palette {
     [SLATE, GREY, light]
 }
 
-/// The band behind an item's name when it is taken: framed in the
-/// pods' gold (round ten), not the fortress deck's lavender seams.
-pub const ITEM_BANNER: Palette = [MIDNIGHT, BROWN, GOLD];
-
-/// The WARNING plate over a `theme`'s deck: maroon with the hull's
-/// mid tone, a red rim.
-pub fn warning_plate(theme: Theme) -> Palette {
-    [MAROON, tiles(theme).hull[1], RED]
-}
-
-/// A station's tile palette: the hull's colours and the glow of its
-/// windows and lights, each a sub-palette of three.
+/// A station's tile palette: the hull's colours and its lights (the
+/// glow: the hull's dark and mid tones, the light itself), each a
+/// sub-palette of three. Only a light's own pixels are bright: square,
+/// at most 2 x 2 and steady (rule B7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tiles {
     pub hull: Palette,
@@ -201,17 +117,17 @@ pub fn tiles(theme: Theme) -> Tiles {
         // Gunmetal plates, dark seams, cyan windows.
         Theme::Outpost => Tiles {
             hull: [MIDNIGHT, GUNMETAL, GREY],
-            glow: [MIDNIGHT, AZURE, SKY],
+            glow: [MIDNIGHT, GUNMETAL, SKY],
         },
         // Bronze plates, amber lights.
         Theme::Refinery => Tiles {
             hull: [WINE, BRONZE, COPPER],
-            glow: [WINE, BROWN, GOLD],
+            glow: [WINE, BRONZE, GOLD],
         },
         // Dark violet armour, lavender rims, cold cyan core light.
         Theme::Fortress => Tiles {
             hull: [BLACK, DEEP_VIOLET, LAVENDER],
-            glow: [MIDNIGHT, SKY, ICE],
+            glow: [BLACK, DEEP_VIOLET, ICE],
         },
     }
 }
@@ -259,20 +175,32 @@ pub fn boss_armour(kind: BossKind, theme: Theme, lap: u32) -> Palette {
     }
 }
 
-/// A distant planet's colours (dark, mid, lit) over each station.
+/// A distant planet's colours (dark, mid, lit) over each station: dim
+/// ramp steps under the backdrop's ceiling (DECK step 4), so nothing
+/// far away outshines what flies.
 pub fn planet(theme: Theme) -> Palette {
+    use sandbox_ui::pixel::ramp::{BRONZE as BRONZE_RAMP, MIST, NEBULA};
     match theme {
-        Theme::Outpost => [MIDNIGHT, INDIGO, LAVENDER],
-        Theme::Refinery => [UMBER, RUST, SAND],
-        Theme::Fortress => [SLATE, TEAL, MINT],
+        Theme::Outpost => [NEBULA[1], NEBULA[3], NEBULA[5]],
+        Theme::Refinery => [BRONZE_RAMP[0], BRONZE_RAMP[1], BRONZE_RAMP[2]],
+        Theme::Fortress => [MIST[1], MIST[2], MIST[3]],
     }
 }
 
-/// The SKYFIRE logo: chunky letters graded cream to copper from the
-/// top, a maroon outline and a black drop shadow.
+/// The SKYFIRE logo (hi-bit, spec section 7): chunky letters graded
+/// through the gold ramp's steps 7 to 3 from the top, a dark gold
+/// keyline and a black drop shadow; `game::draw` sweeps a sheen over it.
 pub const LOGO: Logo = Logo {
-    rows: [CREAM, CREAM, GOLD, GOLD, SAND, COPPER, COPPER],
-    outline: MAROON,
+    rows: [
+        ramp::GOLD[7],
+        ramp::GOLD[6],
+        ramp::GOLD[6],
+        ramp::GOLD[5],
+        ramp::GOLD[4],
+        ramp::GOLD[4],
+        ramp::GOLD[3],
+    ],
+    outline: ramp::GOLD[0],
     shadow: BLACK,
 };
 
@@ -346,6 +274,9 @@ pub const BEACON_OFF: [Rgb; 2] = [NIGHT, DIM];
 pub const ICON_BARS: Palette = [NAVY, SKY, WHITE];
 /// The win marks on the launch deck.
 pub const WIN_MARK: Palette = [NAVY, SKY, WHITE];
+
+pub mod cast_ramps;
+pub mod field_ramps;
 
 #[cfg(test)]
 mod tests;

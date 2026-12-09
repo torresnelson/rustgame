@@ -62,7 +62,7 @@ pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 pub use draw::RENDER_SCALE;
 #[cfg(test)]
-use draw::{KINDS, all_sprites, boss_art, enemy_art, item_icon, item_look, tile_art};
+use draw::{KINDS, all_sprites, boss_art, item_icon, item_look, tile_art};
 
 /// First-time hints, a bit each: the route, a dock, a shop; and the
 /// chain hints, once a run whatever the pilot's runs: CADET's gauge
@@ -247,6 +247,9 @@ pub const ITEM_PULSE_BEAT: u64 = 15;
 pub const WRECK_STEPS: u64 = 100;
 /// The ship banks when it moves sideways faster than this (px a step).
 pub const BANK_SPEED: f32 = 0.5;
+/// A bank held this many steps (0.1 s) leans the ship over into its
+/// hard pose (drawing only).
+pub const LEAN_STEPS: u32 = 6;
 /// Hit-stop: the whole field freezes this many steps when the ship is
 /// lost (100 ms, felt but short), a boss falls (the biggest event), an
 /// elite dies (a small crunch) or a shield breaks (as an elite). Ordinary
@@ -461,6 +464,23 @@ pub struct SkyChange {
 }
 
 impl Game {
+    /// The ship's pose follows its bank: the first lean at once, the
+    /// hard one once the bank has held `LEAN_STEPS`, level again a step
+    /// a step.
+    fn lean_into_bank(&mut self) {
+        if self.bank == 0 {
+            self.lean -= self.lean.signum();
+            self.lean_held = 0;
+        } else if self.lean.signum() != self.bank {
+            (self.lean, self.lean_held) = (self.bank, 0);
+        } else {
+            self.lean_held += 1;
+            if self.lean_held >= LEAN_STEPS {
+                self.lean = 2 * self.bank;
+            }
+        }
+    }
+
     /// The sky to draw now: the old mood for the first third of
     /// `SKY_FADE`, both half dithered for the next, then the new.
     pub fn skies(&self) -> backdrop::Skies {
@@ -892,6 +912,9 @@ pub struct Game {
     /// Scanlines over the screen: a setting, off by default (the hi-bit
     /// look); `main` passes it to the display each frame.
     pub scanlines: bool,
+    /// Calm motion (the player's "reduce motion"): no decorative motion
+    /// such as the logo's sheen. Off by default; a shell may set it.
+    pub reduced_motion: bool,
     /// The step the music's level last changed, for its note.
     music_changed: Option<u64>,
     /// Seeds the next game's field.
@@ -911,6 +934,11 @@ pub struct Game {
     pub travel: f32,
     /// -1 banking left, 1 right, 0 level.
     pub bank: i32,
+    /// The ship's drawn pose, -2 to 2 (hard left to hard right): one
+    /// step into a bank at once, the second after `LEAN_STEPS` of it,
+    /// back to level a step a step. Drawing only.
+    pub lean: i32,
+    lean_held: u32,
     pub wreck: Option<Wreck>,
     /// The map's choice under the keyboard cursor, left to right.
     pub route_cursor: usize,
@@ -1059,6 +1087,7 @@ impl Game {
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
             scanlines: false,
+            reduced_motion: false,
             music_changed: None,
             seed,
             sounds: Vec::new(),
@@ -1069,6 +1098,8 @@ impl Game {
             drags: Vec::new(),
             travel: 0.0,
             bank: 0,
+            lean: 0,
+            lean_held: 0,
             wreck: None,
             route_cursor: 0,
             held_banners: Vec::new(),
@@ -1363,6 +1394,7 @@ impl Game {
                 self.travel += 1.0;
             }
             self.bank = 0;
+            (self.lean, self.lean_held) = (0, 0);
             if self.phase == Phase::Ready {
                 self.hangar_step();
                 // A light-up recorded on entry is kept at once.
@@ -1437,6 +1469,7 @@ impl Game {
         } else {
             0
         };
+        self.lean_into_bank();
         self.travel += 1.0 + backdrop::warp(&self.field);
         // A boss can fall on the step a ship is lost, which the step
         // reports instead: the clear still counts.
