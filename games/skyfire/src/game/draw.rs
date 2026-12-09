@@ -1203,15 +1203,27 @@ impl Game {
             return;
         }
         draw_box(canvas, rect, Some(DEPTH_BOX));
-        let (x, y) = center(rect);
+        let (x, _) = center(rect);
         let scale = fit(&mul, rect.w - 8, Small::Overflow);
-        let top = if held.is_empty() { y - 5 } else { y - 10 };
-        centered(canvas, &mul, (x, top + 7), GREEN, scale);
+        let (_, mul_h) = pixelfont::text_size(&mul, scale.scale());
+        // The room between the title's foot and the inner frame, the
+        // gaps spread evenly round the multiplier and the sigils (round
+        // sixteen phase 2: they were stacked 1 px apart, 2 px off the
+        // frame).
+        let (top, foot) = depth_room(rect);
+        let marks = if held.is_empty() { 0 } else { FRACTURE_MARK };
+        let parts = mul_h + marks;
+        let gaps = if held.is_empty() { 2 } else { 3 };
+        let gap = (foot - top - parts) / gaps;
+        let spare = (foot - top - parts) - gap * gaps;
+        let mul_top = top + gap + spare / 2;
+        centered(canvas, &mul, (x, mul_top + mul_h / 2), GREEN, scale);
         let pitch = FRACTURE_MARK + 2;
         let width = held.len() as i32 * pitch - 2;
         let left = x - width / 2;
+        let marks_top = mul_top + mul_h + gap;
         for (i, &(fracture, rank)) in held.iter().enumerate() {
-            let at = (left + i as i32 * pitch, rect.y + rect.h - FRACTURE_MARK - 5);
+            let at = (left + i as i32 * pitch, marks_top);
             draw_fracture_mark(canvas, fracture, rank, at, rect);
         }
     }
@@ -2988,6 +3000,13 @@ pub(crate) fn draw_fracture_sigil(
     area: Rect,
 ) {
     crate::sprites::hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)
+}
+
+/// The rows free inside a titled box `rect`: from under its title (cut
+/// into the top edge) to its inner frame line, exclusive.
+pub(crate) fn depth_room(rect: Rect) -> (i32, i32) {
+    let (_, title_h) = pixelfont::text_size(DEPTH_BOX, 1);
+    (rect.y - 3 + title_h, rect.y + rect.h - 3)
 }
 
 /// A held fracture on the HUD: its sigil at scale 1, the rank in its

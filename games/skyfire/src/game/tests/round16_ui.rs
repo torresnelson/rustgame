@@ -9,7 +9,8 @@
 use super::round15_ui::at_gate;
 use super::*;
 use crate::game::draw::map::{
-    BACK_WORDS, DIVE_BOSS, DIVE_FRACTURE, DIVE_WORDS, FRACTURE_CALL, legs_line, legs_to_rung,
+    BACK_WORDS, DIVE_BOSS, DIVE_FRACTURE, DIVE_WORDS, FRACTURE_CALL, GATE_HELP, legs_line,
+    legs_to_rung,
 };
 use crate::game::draw::{DEPTH_BOX, FRACTURE_MARK};
 use crate::game::gate::FRACTURE_STEP;
@@ -536,4 +537,108 @@ fn round16_screenshots() {
         shot(&back, "gate4-fracture-back");
         shot(&dealt(&[Fracture::HeavySky], &held), "gate4-fracture-one");
     }
+}
+
+// Phase 2's fixes from the phase 1 merge.
+
+#[test]
+fn the_gate_help_clears_the_panel_frame_in_both_layouts() {
+    let held = [(Fracture::Crowded, 2), (Fracture::ThinHull, 1)];
+    let mut deep_gate = armed_gate(4);
+    deep_gate.field.fractures = holding(&held);
+    for layout in [portrait(), landscape()] {
+        let panel = lanes::on_canvas(lanes::panel(), &layout);
+        // Inside the panel's inner (blue) frame line, with a row spare.
+        let inner = Rect::new(panel.x + 4, panel.y + 4, panel.w - 8, panel.h - 8);
+        for game in [&at_gate(4), &armed_gate(3), &deep_gate] {
+            let log = drawn(game, &layout);
+            let help = said(&log, GATE_HELP).expect("help");
+            assert!(within(inner, help.rect), "{:?} in {inner:?}", help.rect);
+            for line in log.said.iter().filter(|l| l.text != GATE_HELP) {
+                if within(panel, line.rect) {
+                    assert!(!overlap(help.rect, line.rect), "{}", line.text);
+                }
+            }
+        }
+    }
+    // The stakes clear the cards and each other.
+    let card = lanes::choice_card(0);
+    assert!(lanes::STAKES_Y[0] - 7 > card.y + card.h);
+    for pair in lanes::STAKES_Y.windows(2) {
+        assert!(pair[1] - pair[0] >= 15);
+    }
+    const {
+        assert!(lanes::NEXT_RUNG_Y - 3 > lanes::STAKES_Y[2] + 7);
+        assert!(lanes::HELP_Y - 7 > lanes::NEXT_RUNG_Y + 4);
+    }
+}
+
+#[test]
+fn the_sideways_depth_box_spaces_its_multiplier_and_sigils() {
+    let layout = landscape();
+    let rect = layout
+        .stat_boxes
+        .iter()
+        .find(|&&(name, _)| name == DEPTH_BOX)
+        .unwrap()
+        .1;
+    let (top, foot) = draw::depth_room(rect);
+    let held = [
+        (Fracture::Crowded, 3),
+        (Fracture::HeavySky, 2),
+        (Fracture::SecondWind, 1),
+        (Fracture::ThinHull, 1),
+    ];
+    for n in 0..=held.len() {
+        let mut game = deep(5, 3);
+        game.field.fractures = holding(&held[..n]);
+        let log = drawn(&game, &layout);
+        let mul = log
+            .said
+            .iter()
+            .find(|l| l.text == game.field.multiplier_label() && within(rect, l.rect))
+            .expect("multiplier");
+        let above = mul.rect.y - top;
+        assert!(above >= 3, "{above}");
+        if n == 0 {
+            let below = foot - (mul.rect.y + mul.rect.h);
+            assert!((above - below).abs() <= 1, "{above} {below}");
+            continue;
+        }
+        for &(_, _, mark) in &log.marks {
+            let between = mark.y - (mul.rect.y + mul.rect.h);
+            let below = foot - (mark.y + mark.h);
+            assert!(between >= 3, "{between}");
+            assert!(below >= 3, "{below}");
+            assert!((above - below).abs() <= 1, "{above} {below}");
+        }
+    }
+}
+
+#[test]
+fn the_upright_hangar_fills_its_canvas() {
+    let layout = portrait();
+    let hangar = &layout.hangar;
+    let (w, h) = layout.size;
+    // The rail band runs to the canvas's foot: no empty rows under it.
+    assert_eq!(hangar.band.y + hangar.band.h, h);
+    assert_eq!(hangar.band.w, w);
+    // LAUNCH is at least 44 px tall on the canvas (about 70 CSS px).
+    assert!(hangar.launch.h >= 44);
+    assert!(within(hangar.band, hangar.launch));
+    // The call under it ends above the foot, the bays and the chip
+    // stack without touching.
+    assert!(hangar.call.1 + 8 < h - 8);
+    assert!(hangar.launch.y + hangar.launch.h + 4 <= hangar.call.1 - 8);
+    let last = hangar.bays[5];
+    assert!(last.y + last.h < hangar.chip.y);
+    assert!(hangar.chip.y + hangar.chip.h < hangar.best_at.1 - 7);
+    assert!(hangar.best_at.1 + 7 < hangar.band.y);
+    // The panels' BACK and its action sit low, in the thumb's reach,
+    // under their content.
+    let panel = &hangar.panel;
+    assert!(panel.back.y + panel.back.h <= h - 8);
+    assert!(panel.back.y + panel.back.h >= h - 16);
+    assert!(panel.content.y + panel.content.h <= panel.pips_y);
+    assert!(panel.pips_y < panel.back.y);
 }
