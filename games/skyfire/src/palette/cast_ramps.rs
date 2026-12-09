@@ -10,10 +10,10 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, STEEL, TEAL,
-    THORN, TOXIC,
+    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SMOKE, STEEL,
+    TEAL, THORN, TOXIC,
 };
-use skyfire_core::{Family, Pickup};
+use skyfire_core::{Family, Item, Pickup};
 
 /// Hunters: an acid lime, off the enemy bullets' magenta (rule B4) and
 /// apart from the sweepers' green and the pickups' gold.
@@ -131,6 +131,44 @@ pub fn pod_body(item: Pickup) -> Rgb {
 #[cfg(test)]
 pub fn pod_letter(item: Pickup) -> Rgb {
     pod(item)[0][0]
+}
+
+/// An item's icon's inks: its own ramp (a second for an accent, a
+/// spark or a cursed glow). Icons of one ramp differ by their shape.
+pub fn icon(item: Item) -> Inks {
+    match item {
+        Item::FusionCell => [GOLD, NONE, NONE],
+        Item::CoolantLoop => [GLASS, NONE, NONE],
+        Item::HeavySlugs => [CHROME, NONE, NONE],
+        Item::NeedleRounds => [THORN, NONE, NONE],
+        Item::ShatterShells => [EMBER, NONE, NONE],
+        Item::SeekerChip => [CRIMSON, NONE, NONE],
+        Item::PulseWave => [GLASS, NONE, NONE],
+        Item::Dilator => [PLATE, NONE, NONE],
+        Item::Lance => [GLASS, NONE, NONE],
+        Item::Decoy => [GOLD, NONE, NONE],
+        Item::MissileRack => [EMBER, NONE, NONE],
+        Item::RailCoil => [TEAL, NONE, NONE],
+        Item::DeflectorRim => [STEEL, NONE, NONE],
+        Item::WingPods => [CHROME, NONE, NONE],
+        Item::EscortDrone => [THORN, NONE, NONE],
+        Item::Afterburner => [COPPER, GOLD, NONE],
+        Item::MicroHull => [PLATE, NONE, NONE],
+        Item::ArcEmitter => [GLASS, NONE, NONE],
+        Item::ThermiteTips => [EMBER, GOLD, NONE],
+        Item::ReactivePlating => [BRONZE, NONE, NONE],
+        Item::Overclock => [EMBER, NONE, NONE],
+        Item::PhaseShunt => [PLATE, NONE, NONE],
+        Item::SalvageRig => [COPPER, NONE, NONE],
+        Item::WreckScanner => [TEAL, THORN, NONE],
+        Item::SpareParts => [CHROME, GOLD, NONE],
+        Item::ScrapMagnet => [CRIMSON, CHROME, NONE],
+        Item::GlassReactor => [PLATE, NONE, NONE],
+        Item::HotCore => [COPPER, THORN, NONE],
+        Item::BlackMarket => [SMOKE, THORN, NONE],
+        Item::ShieldRefit => [TEAL, NONE, NONE],
+        Item::BombRefill => [GOLD, NONE, NONE],
+    }
 }
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.

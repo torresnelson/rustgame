@@ -683,7 +683,10 @@ fn sprites_match_their_hit_boxes() {
     }
     assert_eq!(size(&POD), (PEDESTAL_SIZE, PEDESTAL_SIZE));
     for item in Item::ALL {
-        assert_eq!(size(&item_icon(item).0[..]), (ITEM_SIZE, ITEM_SIZE));
+        // Hi-bit: 24 x 24 fine, twice the 12 x 12 item.
+        let k = RENDER_SCALE as f32;
+        let (w, h) = size(&item_icon(item).0[..]);
+        assert_eq!((w / k, h / k), (ITEM_SIZE, ITEM_SIZE));
     }
     // A pellet is centred on its bullet and a little bigger than its
     // hit circle, so it reads.
@@ -782,20 +785,13 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::pod(2),
         palette::pod(3),
         palette::LANCE,
-        palette::DECOY,
         palette::PULSE,
         palette::elite(Elite::Armoured),
         palette::elite(Elite::Shielded),
         palette::elite(Elite::Gunner),
-        palette::GLASS,
-        palette::HOT_CORE,
-        palette::MARKET,
-        palette::REFIT,
-        palette::REFILL,
         palette::BEACON,
     ];
     let nodes = crate::game::draw::NODES.map(palette::node);
-    let icons = Item::ALL.map(|item| item_icon(item).1);
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().flat_map(|&t| {
         let tiles = palette::tiles(t);
@@ -806,7 +802,7 @@ fn every_sprite_has_three_colours_and_clear() {
             .chain(bosses)
             .chain(mk2)
     });
-    for colors in palettes.into_iter().chain(icons).chain(nodes).chain(themed) {
+    for colors in palettes.into_iter().chain(nodes).chain(themed) {
         for color in colors {
             assert!(is_master(color), "{color:?} is not in the palette");
         }
@@ -1400,9 +1396,15 @@ fn every_item_icon_differs() {
     for (i, a) in Item::ALL.iter().enumerate() {
         for b in &Item::ALL[i + 1..] {
             assert_ne!(item_icon(*a).0, item_icon(*b).0, "{a:?} and {b:?}");
-            assert_ne!(item_icon(*a).1, item_icon(*b).1, "{a:?} and {b:?}");
         }
     }
+    // Hi-bit: 31 icons over the cast's ramps share some ramps; their
+    // shapes tell them apart, and no ramp dresses more than four.
+    let mut by_ramp = std::collections::HashMap::new();
+    for item in Item::ALL {
+        *by_ramp.entry(item_icon(item).1[0]).or_insert(0) += 1;
+    }
+    assert!(by_ramp.values().all(|&n| n <= 4), "{by_ramp:?}");
 }
 
 #[test]
@@ -1414,13 +1416,15 @@ fn the_items_held_show_beside_the_field_or_at_its_foot() {
         game.field.take_item(Item::CoolantLoop);
         let mut after = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut after, &layout);
-        let (rows, colors) = item_icon(Item::CoolantLoop);
+        let (rows, inks) = item_icon(Item::CoolantLoop);
+        // Hi-bit: look for the icon's fine pixels at every field pixel.
+        let k = RENDER_SCALE;
         let found = (0..layout.size.1).any(|y| {
             (0..layout.size.0).any(|x| {
                 rows.iter().enumerate().all(|(r, row)| {
-                    row.bytes().enumerate().all(|(c, letter)| {
-                        let want = color_of(letter, &colors);
-                        want.is_none() || after.get(x + c as i32, y + r as i32) == want
+                    row.bytes().enumerate().all(|(c, symbol)| {
+                        let want = sandbox_ui::pixel::fine::ink(symbol, &inks);
+                        want.is_none() || after.get_fine(k * x + c as i32, k * y + r as i32) == want
                     })
                 })
             })

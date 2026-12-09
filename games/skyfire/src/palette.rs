@@ -66,44 +66,9 @@ pub const SHIELD: Palette = [BLUE, SKY, WHITE];
 pub const SHIELD_EMPTY: Palette = [MIDNIGHT, DUSK, DUSK];
 pub const BOMB_ICON: Palette = ITEM_BOMB;
 
-/// The item icons: each item keeps its own colours everywhere.
-pub const FUSION: Palette = [UMBER, GOLD, CREAM];
-pub const COOLANT: Palette = [NAVY, AZURE, ICE];
-pub const HEAVY: Palette = [SLATE, GREY, SILVER];
-pub const NEEDLE: Palette = [FOREST, LEAF, LIME];
-pub const SHATTER: Palette = [MAROON, SCARLET, SALMON];
-pub const SEEKER: Palette = [PURPLE, MAGENTA, ORCHID];
 pub const PULSE: Palette = [BLUE, SKY, ICE];
-pub const DILATOR: Palette = [INDIGO, LAVENDER, WHITE];
 /// The lance's icon and its beam.
 pub const LANCE: Palette = [NAVY, SKY, WHITE];
-/// The decoy's icon and the decoy itself.
-pub const DECOY: Palette = [BROWN, GOLD, WHITE];
-pub const MISSILE: Palette = [RUST, RED, WHITE];
-pub const RAIL: Palette = [SLATE, TEAL, MINT];
-pub const DEFLECTOR: Palette = [BLUE, AZURE, ICE];
-pub const WING: Palette = [GREY, SILVER, WHITE];
-pub const DRONE_ICON: Palette = [FOREST, GREEN, MINT];
-pub const AFTERBURNER: Palette = [RUST, COPPER, GOLD];
-pub const MICRO: Palette = [DEEP_VIOLET, INDIGO, LAVENDER];
-pub const ARC: Palette = [NAVY, AZURE, WHITE];
-pub const THERMITE: Palette = [RUST, SCARLET, GOLD];
-pub const PLATING: Palette = [UMBER, BROWN, SAND];
-pub const OVERCLOCK: Palette = [MAROON, MAGENTA, ORCHID];
-pub const PHASE: Palette = [PURPLE, ORCHID, WHITE];
-pub const SALVAGE: Palette = [UMBER, COPPER, SAND];
-pub const SCANNER: Palette = [FOREST, TEAL, LIME];
-pub const SPARE: Palette = [SLATE, GREY, GOLD];
-pub const MAGNET: Palette = [MAROON, RED, SILVER];
-
-/// The curses' icons: sickly violets and greens, so they read as cursed.
-pub const GLASS: Palette = [DEEP_VIOLET, LAVENDER, WHITE];
-pub const HOT_CORE: Palette = [MAROON, MAGENTA, LIME];
-pub const MARKET: Palette = [DEEP_VIOLET, PURPLE, LIME];
-
-/// The services' icons.
-pub const REFIT: Palette = [TEAL, MINT, WHITE];
-pub const REFILL: Palette = [RUST, GOLD, CREAM];
 
 /// A route card's icon by its node: fights warm, docks cool or gold.
 pub fn node(node: Node) -> Palette {

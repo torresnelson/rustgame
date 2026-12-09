@@ -98,6 +98,17 @@ fn cast() -> Vec<Cast> {
             enemy: false,
         });
     }
+    for item in Item::ALL {
+        let (rows, inks) = draw::item_icon(item);
+        all.push(Cast {
+            name: format!("icon {item:?}"),
+            class: Class::Pickup,
+            frames: vec![RampSprite::new(rows)],
+            inks,
+            size: (ITEM_SIZE, ITEM_SIZE),
+            enemy: false,
+        });
+    }
     all.push(Cast {
         name: "letters".into(),
         class: Class::Pickup,
@@ -218,8 +229,10 @@ fn the_cast_stands_out_on_every_deck_and_sky() {
     tones.extend(&ramp::DECK[..=1]);
     tones.extend(&ramp::SKY[..=3]);
     let mut misses = Vec::new();
-    // (The pods' letters are text on a face, checked with the pods.)
-    for sprite in cast().into_iter().filter(|s| s.name != "letters") {
+    // (The pods' letters are text on a face, checked with the pods; the
+    // item icons sit in the HUD and in their pods' cradles, below.)
+    let field = |s: &Cast| s.name != "letters" && !s.name.starts_with("icon ");
+    for sprite in cast().into_iter().filter(field) {
         let mut looks = vec![(sprite.name.clone(), sprite.inks)];
         if sprite.enemy {
             looks.push((
@@ -247,4 +260,28 @@ fn the_cast_stands_out_on_every_deck_and_sky() {
         assert!(rim >= 3.0, "elite rim on {tone:?}: {rim:.2}");
     }
     assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn every_item_icon_reads_on_the_panels() {
+    // An icon's lit step stands 4.5:1 off the panels' darkest fill and
+    // its body (the colour most of it wears) 2:1, so line icons (rings,
+    // bolts) read by their light edges.
+    use sandbox_ui::pixel::palette::luminance;
+    for item in Item::ALL.into_iter().chain(Item::SERVICES) {
+        let (rows, inks) = draw::item_icon(item);
+        let art = RampSprite::new(rows);
+        let lightest = art
+            .symbols()
+            .into_iter()
+            .filter_map(|s| ink(s, &inks))
+            .max_by(|a, b| luminance(*a).total_cmp(&luminance(*b)))
+            .unwrap();
+        for back in [BLACK, ramp::SKY[2]] {
+            let lit = contrast(lightest, back);
+            assert!(lit >= 4.5, "{item:?} on {back:?}: {lit:.2}");
+            let read = contrast(body(&art, &inks), back);
+            assert!(read >= 2.0, "{item:?} body on {back:?}: {read:.2}");
+        }
+    }
 }

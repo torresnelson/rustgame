@@ -12,18 +12,13 @@ use crate::sprites::hibit_cast;
 use crate::sprites::{
     BEACON, BOMB_ICON, BOSS, CARRIER, CARRIER_BARRELS, CARRIER_BARRELS_AT, CARRIER_HOLES,
     CARRIER_PORTS, CORE_COLLAR, CORE_COLLAR_AT, CORE_EMITTER, CORE_EMITTER_AT, ELITE_PIP, FLAME,
-    HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, ICON_AFTERBURNER, ICON_ARC, ICON_COOLANT,
-    ICON_DECOY, ICON_DEFLECTOR, ICON_DILATOR, ICON_DRONE, ICON_FUSION, ICON_GLASS, ICON_HEAVY,
-    ICON_HOT_CORE, ICON_LANCE, ICON_MAGNET, ICON_MARKET, ICON_MICRO, ICON_MISSILE, ICON_NEEDLE,
-    ICON_OVERCLOCK, ICON_PHASE, ICON_PLATING, ICON_PULSE, ICON_RAIL, ICON_REFILL, ICON_REFIT,
-    ICON_SALVAGE, ICON_SCANNER, ICON_SEEKER, ICON_SHATTER, ICON_SPARE, ICON_THERMITE, ICON_WING,
-    LANCER, LANCER_CROWN, LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LIFE_ICON, NODE_DERELICT,
-    NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET,
-    POD, PORT, PORTS, SHIELD_ICON, SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT,
-    TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH,
-    TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE,
-    TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW,
-    Tile as Art,
+    HOLE, HOLES, HOUND_SIDE, HOUND_SLANT, HOUND_UP, LANCER, LANCER_CROWN, LANCER_CROWN_AT,
+    LANCER_HOLES, LANCER_PORTS, LIFE_ICON, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST,
+    NODE_PATROL, NODE_REPAIR, NODE_SHOP, NODE_TREASURE, PELLET, POD, PORT, PORTS, SHIELD_ICON,
+    SHIP, SHIP_BANK, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE,
+    TILE_DISH, TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
+    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
+    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -619,41 +614,42 @@ pub(crate) fn family_index(family: Family) -> usize {
     Family::ALL.iter().position(|&f| f == family).unwrap_or(0)
 }
 
-/// An item's icon and its colours.
-pub fn item_icon(item: Item) -> (&'static [&'static str; 12], Palette) {
-    match item {
-        Item::FusionCell => (&ICON_FUSION, palette::FUSION),
-        Item::CoolantLoop => (&ICON_COOLANT, palette::COOLANT),
-        Item::HeavySlugs => (&ICON_HEAVY, palette::HEAVY),
-        Item::NeedleRounds => (&ICON_NEEDLE, palette::NEEDLE),
-        Item::ShatterShells => (&ICON_SHATTER, palette::SHATTER),
-        Item::SeekerChip => (&ICON_SEEKER, palette::SEEKER),
-        Item::PulseWave => (&ICON_PULSE, palette::PULSE),
-        Item::Dilator => (&ICON_DILATOR, palette::DILATOR),
-        Item::Lance => (&ICON_LANCE, palette::LANCE),
-        Item::Decoy => (&ICON_DECOY, palette::DECOY),
-        Item::MissileRack => (&ICON_MISSILE, palette::MISSILE),
-        Item::RailCoil => (&ICON_RAIL, palette::RAIL),
-        Item::DeflectorRim => (&ICON_DEFLECTOR, palette::DEFLECTOR),
-        Item::WingPods => (&ICON_WING, palette::WING),
-        Item::EscortDrone => (&ICON_DRONE, palette::DRONE_ICON),
-        Item::Afterburner => (&ICON_AFTERBURNER, palette::AFTERBURNER),
-        Item::MicroHull => (&ICON_MICRO, palette::MICRO),
-        Item::ArcEmitter => (&ICON_ARC, palette::ARC),
-        Item::ThermiteTips => (&ICON_THERMITE, palette::THERMITE),
-        Item::ReactivePlating => (&ICON_PLATING, palette::PLATING),
-        Item::Overclock => (&ICON_OVERCLOCK, palette::OVERCLOCK),
-        Item::PhaseShunt => (&ICON_PHASE, palette::PHASE),
-        Item::SalvageRig => (&ICON_SALVAGE, palette::SALVAGE),
-        Item::WreckScanner => (&ICON_SCANNER, palette::SCANNER),
-        Item::SpareParts => (&ICON_SPARE, palette::SPARE),
-        Item::ScrapMagnet => (&ICON_MAGNET, palette::MAGNET),
-        Item::GlassReactor => (&ICON_GLASS, palette::GLASS),
-        Item::HotCore => (&ICON_HOT_CORE, palette::HOT_CORE),
-        Item::BlackMarket => (&ICON_MARKET, palette::MARKET),
-        Item::ShieldRefit => (&ICON_REFIT, palette::REFIT),
-        Item::BombRefill => (&ICON_REFILL, palette::REFILL),
-    }
+/// An item's icon (hi-bit, 24 x 24 fine) and its inks.
+pub fn item_icon(item: Item) -> (&'static [&'static str; 24], Inks) {
+    let art = match item {
+        Item::FusionCell => &hibit_cast::ICON_FUSION,
+        Item::CoolantLoop => &hibit_cast::ICON_COOLANT,
+        Item::HeavySlugs => &hibit_cast::ICON_HEAVY,
+        Item::NeedleRounds => &hibit_cast::ICON_NEEDLE,
+        Item::ShatterShells => &hibit_cast::ICON_SHATTER,
+        Item::SeekerChip => &hibit_cast::ICON_SEEKER,
+        Item::PulseWave => &hibit_cast::ICON_PULSE,
+        Item::Dilator => &hibit_cast::ICON_DILATOR,
+        Item::Lance => &hibit_cast::ICON_LANCE,
+        Item::Decoy => &hibit_cast::ICON_DECOY,
+        Item::MissileRack => &hibit_cast::ICON_MISSILE,
+        Item::RailCoil => &hibit_cast::ICON_RAIL,
+        Item::DeflectorRim => &hibit_cast::ICON_DEFLECTOR,
+        Item::WingPods => &hibit_cast::ICON_WING,
+        Item::EscortDrone => &hibit_cast::ICON_DRONE,
+        Item::Afterburner => &hibit_cast::ICON_AFTERBURNER,
+        Item::MicroHull => &hibit_cast::ICON_MICRO,
+        Item::ArcEmitter => &hibit_cast::ICON_ARC,
+        Item::ThermiteTips => &hibit_cast::ICON_THERMITE,
+        Item::ReactivePlating => &hibit_cast::ICON_PLATING,
+        Item::Overclock => &hibit_cast::ICON_OVERCLOCK,
+        Item::PhaseShunt => &hibit_cast::ICON_PHASE,
+        Item::SalvageRig => &hibit_cast::ICON_SALVAGE,
+        Item::WreckScanner => &hibit_cast::ICON_SCANNER,
+        Item::SpareParts => &hibit_cast::ICON_SPARE,
+        Item::ScrapMagnet => &hibit_cast::ICON_MAGNET,
+        Item::GlassReactor => &hibit_cast::ICON_GLASS,
+        Item::HotCore => &hibit_cast::ICON_HOT_CORE,
+        Item::BlackMarket => &hibit_cast::ICON_MARKET,
+        Item::ShieldRefit => &hibit_cast::ICON_REFIT,
+        Item::BombRefill => &hibit_cast::ICON_REFILL,
+    };
+    (art, cast_ramps::icon(item))
 }
 
 /// A route node's icon.
@@ -684,10 +680,11 @@ pub fn node_hint(node: Node) -> &'static str {
     }
 }
 
-/// Draw an item's icon with its top-left at `at`.
-fn draw_icon(canvas: &mut Canvas, item: Item, at: (i32, i32), area: Rect) {
-    let (rows, colors) = item_icon(item);
-    Sprite::new(rows).draw(canvas, at, &colors, area);
+/// Draw an item's icon with its top-left at `at` (field pixels).
+fn draw_icon(canvas: &mut Canvas, item: Item, (x, y): (i32, i32), area: Rect) {
+    let (rows, inks) = item_icon(item);
+    let k = canvas.scale();
+    RampSprite::new(rows).draw(canvas, (x * k, y * k), &inks, Look::PLAIN, area);
 }
 
 /// A 1 px gold rim round the 12 x 12 item icon at `at`: a pickup's
@@ -3123,9 +3120,6 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
             LANCER_CROWN.iter().map(|f| &f[..]).collect(),
         ),
     ];
-    for item in Item::ALL.into_iter().chain(Item::SERVICES) {
-        all.push(("icon", vec![&item_icon(item).0[..]]));
-    }
     for node in NODES {
         all.push(("node", vec![&node_icon(node)[..]]));
     }
