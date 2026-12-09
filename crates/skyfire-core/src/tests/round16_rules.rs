@@ -67,3 +67,26 @@ fn a_new_boss_is_a_plain_full_boss() {
         assert!(w <= BOSS_W && h <= BOSS_H, "{warden:?}");
     }
 }
+
+#[test]
+fn a_helped_run_launches_shielded() {
+    let mut field = Field::new(2);
+    field.set_help(0);
+    assert!(!field.helped() && !field.ship.shield);
+    field.set_help(HELP_START);
+    assert!(field.helped() && field.ship.shield);
+}
+
+#[test]
+fn only_an_assist_on_marks_the_run() {
+    let mut field = Field::new(2);
+    assert!(!field.assisted());
+    field.set_assist(Assist::default());
+    assert!(!field.assisted());
+    assert!(ASSIST_SPEEDS.contains(&Assist::OFF.speed));
+    field.set_assist(Assist {
+        speed: ASSIST_SPEEDS[2],
+        shield: false,
+    });
+    assert!(field.assisted());
+}

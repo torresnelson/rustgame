@@ -57,6 +57,7 @@ pub mod synergy;
 pub mod zone;
 
 pub use fracture::{FRACTURE_GATE, Fracture, Fractures};
+pub use help::{ASSIST_SPEEDS, Assist, HELP_MAX, HELP_START, next_help};
 pub use items::{
     Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
     wipe_award,
@@ -2272,6 +2273,8 @@ pub struct Field {
     sparks: Vec<(f32, f32)>,
     /// Steps before plating may clink again ([`CLINK_GAP`]).
     clink_wait: u32,
+    /// The assist options flown with ([`Field::set_assist`]).
+    assist: Assist,
     /// How fast the enemy world runs ([`Field::set_pace`]); in `Cadet`,
     /// the share of a beat (guns, the boss) and of a world step (waiting
     /// enemies, combat time) gathered so far, and the steps of this
@@ -2388,6 +2391,7 @@ impl Field {
             sounds: Vec::new(),
             sparks: Vec::new(),
             clink_wait: 0,
+            assist: Assist::OFF,
             pace: Pace::Full,
             beats: 0.0,
             world: 0.0,
