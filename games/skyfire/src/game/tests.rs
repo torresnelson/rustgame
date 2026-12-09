@@ -812,7 +812,6 @@ fn every_sprite_has_three_colours_and_clear() {
         palette::DECOY,
         palette::PULSE,
         palette::LAYER,
-        palette::HUNTER,
         palette::MINE,
         palette::ELITE,
         palette::elite(Elite::Armoured),

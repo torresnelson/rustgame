@@ -1345,39 +1345,6 @@ pub const LAYER: [[&str; 14]; 2] = [
     ],
 ];
 
-/// A hunter: a small pronged drone with a staring eye (it blinks).
-#[rustfmt::skip]
-pub const HUNTER: [[&str; 12]; 2] = [
-    [
-        "c....cc....c",
-        "cb..cbba..ba",
-        ".cbcbbbbaba.",
-        "..cbbccbba..",
-        "..cbcaacba..",
-        "..cbcaacba..",
-        "..cbbccbba..",
-        ".cbabbbbaba.",
-        "cb..abba..ba",
-        "c....aa....a",
-        "............",
-        "............",
-    ],
-    [
-        "............",
-        "c....cc....c",
-        "cb..cbba..ba",
-        ".cbcbbbbaba.",
-        "..cbbccbba..",
-        "..cbcccbba..",
-        "..cbbccbba..",
-        ".cbabbbbaba.",
-        "cb..abba..ba",
-        "c....aa....a",
-        "............",
-        "............",
-    ],
-];
-
 /// A mine: a spiked ball, its core blinking (unlike a round pellet).
 #[rustfmt::skip]
 pub const MINE: [[&str; 6]; 2] = [

@@ -25,7 +25,6 @@ pub const GUNSHIP: Palette = [SLATE, TEAL, MINT];
 pub const TURRET: Palette = [BLACK, SCARLET, CREAM];
 /// A mine layer: copper, so its body stands off its black keyline.
 pub const LAYER: Palette = [RUST, COPPER, SAND];
-pub const HUNTER: Palette = [BLACK, MAGENTA, ORCHID];
 /// A mine: hot red spikes round a white core.
 pub const MINE: Palette = [MAROON, SCARLET, WHITE];
 /// An elite's outline is the mid colour.

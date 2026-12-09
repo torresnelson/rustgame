@@ -9,12 +9,24 @@
 //! ramp, `a`-`h` the second, `p`-`w` the third.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{CHROME, CRIMSON, GOLD, Inks, PLATE, QUICK, Ramp, TOXIC};
+use sandbox_ui::pixel::ramp::{CHROME, CRIMSON, EMBER, GOLD, Inks, PLATE, QUICK, Ramp, TOXIC};
 
-/// Skyfire's own ramps, by name (none yet: the cast draws with the
-/// shared ramps so far).
+/// Hunters: an acid lime, off the enemy bullets' magenta (rule B4) and
+/// apart from the sweepers' green and the pickups' gold.
+pub const VENOM: Ramp = [
+    (24, 24, 33),
+    (49, 57, 24),
+    (90, 99, 16),
+    (140, 148, 16),
+    (181, 189, 24),
+    (214, 222, 66),
+    (231, 239, 132),
+    (247, 247, 198),
+];
+
+/// Skyfire's own ramps, by name.
 #[cfg(test)]
-pub const RAMPS: [(&str, Ramp); 0] = [];
+pub const RAMPS: [(&str, Ramp); 1] = [("VENOM", VENOM)];
 
 /// A hit flash: every step of a sprite raised to the light end of the
 /// near-white champion ramp, its shading kept. Not a ramp of its own (it
@@ -34,6 +46,9 @@ pub const DART: Inks = [CRIMSON, CHROME, NONE];
 
 /// Sweepers: a toxic disc, a chrome dome.
 pub const SWEEPER: Inks = [TOXIC, CHROME, NONE];
+
+/// Hunters: venom prongs, an ember eye.
+pub const HUNTER: Inks = [VENOM, EMBER, NONE];
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {
