@@ -312,14 +312,8 @@ impl Game {
         }
         let scale = 3;
         let top = door.y + (door.h - 7 * scale) / 2 - 2;
-        logo(
-            canvas,
-            "SKYFIRE",
-            (door.x + door.w / 2, top),
-            scale,
-            &palette::LOGO,
-            area,
-        );
+        let at = (door.x + door.w / 2, top);
+        draw_logo(canvas, at, scale, self.steps, self.reduced_motion, area);
     }
 
     /// Under the door: the pinned goal (gold flag, gold then white), or

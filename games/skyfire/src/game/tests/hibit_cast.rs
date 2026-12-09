@@ -370,3 +370,39 @@ fn white_values_wear_a_metal_gradient() {
         assert!(contrast(cast_ramps::VALUE_FOOT, fill) >= 4.5);
     }
 }
+
+#[test]
+fn the_logo_sheen_sweeps_every_four_seconds_unless_calm() {
+    // Gold graded 7 to 3; a sheen (additive, so lighter, never another
+    // hue) crosses it in its first `SHEEN_STEPS` of every 240 steps and
+    // never under reduced motion; under 3 sweeps a second (WCAG 2.3.1).
+    use sandbox_ui::pixel::palette::luminance;
+    assert_eq!(palette::LOGO.rows[0], ramp::GOLD[7]);
+    assert_eq!(palette::LOGO.rows[6], ramp::GOLD[3]);
+    const { assert!(draw::SHEEN_EVERY >= 60 && draw::SHEEN_STEPS < draw::SHEEN_EVERY) };
+    let area = Rect::new(0, 0, 120, 40);
+    let shot = |steps: u64, calm: bool| {
+        let mut canvas = Canvas::with_scale(area.w, area.h, RENDER_SCALE);
+        draw::draw_logo(&mut canvas, (60, 10), 2, steps, calm, area);
+        canvas
+    };
+    let still = shot(draw::SHEEN_STEPS, false);
+    let lit = |canvas: &Canvas| {
+        let (w, h) = canvas.fine_size();
+        let mut n = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let (a, b) = (canvas.get_fine(x, y), still.get_fine(x, y));
+                if a != b {
+                    assert!(luminance(a.unwrap()) >= luminance(b.unwrap()));
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    assert!(lit(&shot(draw::SHEEN_STEPS / 2, false)) > 0);
+    assert_eq!(lit(&shot(draw::SHEEN_STEPS / 2, true)), 0);
+    assert_eq!(lit(&shot(draw::SHEEN_EVERY - 1, false)), 0);
+    assert!(lit(&shot(draw::SHEEN_EVERY + 10, false)) > 0);
+}

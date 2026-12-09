@@ -6,7 +6,7 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::*;
-use sandbox_ui::pixel::{Dither, Logo};
+use sandbox_ui::pixel::{Dither, Logo, ramp};
 use skyfire_core::{BossKind, Elite, Family, Node, SECOND_FORM_ZONE, Theme};
 
 pub use sandbox_ui::pixel::Palette;
@@ -178,11 +178,20 @@ pub fn planet(theme: Theme) -> Palette {
     }
 }
 
-/// The SKYFIRE logo: chunky letters graded cream to copper from the
-/// top, a maroon outline and a black drop shadow.
+/// The SKYFIRE logo (hi-bit, spec section 7): chunky letters graded
+/// through the gold ramp's steps 7 to 3 from the top, a dark gold
+/// keyline and a black drop shadow; `game::draw` sweeps a sheen over it.
 pub const LOGO: Logo = Logo {
-    rows: [CREAM, CREAM, GOLD, GOLD, SAND, COPPER, COPPER],
-    outline: MAROON,
+    rows: [
+        ramp::GOLD[7],
+        ramp::GOLD[6],
+        ramp::GOLD[6],
+        ramp::GOLD[5],
+        ramp::GOLD[4],
+        ramp::GOLD[4],
+        ramp::GOLD[3],
+    ],
+    outline: ramp::GOLD[0],
     shadow: BLACK,
 };
 

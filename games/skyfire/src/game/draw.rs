@@ -349,6 +349,55 @@ pub(crate) fn inside_walls(
     (x.clamp(left, right.max(left)), y)
 }
 
+/// The logo's sheen sweeps across it once every this many steps (4 s)...
+pub const SHEEN_EVERY: u64 = 240;
+/// ...taking this many (two thirds of a second), this wide in fine
+/// pixels, leaning a fine pixel right for every two down.
+pub const SHEEN_STEPS: u64 = 40;
+const SHEEN_WIDE: i32 = 6;
+
+/// The SKYFIRE logo at `(cx, top)` and `scale` (`pixel::logo` in its
+/// gold grade), with an additive sheen sweeping across its letters once
+/// every `SHEEN_EVERY` steps, unless `calm`.
+pub(crate) fn draw_logo(
+    canvas: &mut Canvas,
+    (cx, top): (i32, i32),
+    scale: i32,
+    steps: u64,
+    calm: bool,
+    area: Rect,
+) -> Rect {
+    let text = "SKYFIRE";
+    let rect = logo(canvas, text, (cx, top), scale, &palette::LOGO, area);
+    let age = steps % SHEEN_EVERY;
+    if calm || age >= SHEEN_STEPS {
+        return rect;
+    }
+    let k = canvas.scale();
+    let (x0, y0) = (rect.x * k, rect.y * k);
+    let span = rect.w * k + rect.h * k / 2 + 2 * SHEEN_WIDE;
+    let lead = x0 - SHEEN_WIDE + span * age as i32 / SHEEN_STEPS as i32;
+    for glyph in pixelfont::pixel_rects(text, scale) {
+        let fine = Rect::new(x0 + glyph.x * k, y0 + glyph.y * k, glyph.w * k, glyph.h * k);
+        for y in fine.y..fine.y + fine.h {
+            let left = lead - (y - y0) / 2;
+            let from = left.max(fine.x);
+            let to = (left + SHEEN_WIDE).min(fine.x + fine.w);
+            if to > from {
+                let row = Rect::new(from, y, to - from, 1);
+                sandbox_ui::pixel::paint::add(
+                    canvas,
+                    row,
+                    Level::Half,
+                    palette::LOGO.rows[0],
+                    area,
+                );
+            }
+        }
+    }
+    rect
+}
+
 /// The explosions of a falling boss: offset from its centre, start step,
 /// and whether it is a big one.
 const WRECK_BLASTS: [(i32, i32, u64, bool); 9] = [
@@ -1054,7 +1103,14 @@ impl Game {
         if let Some((x, y)) = layout.title_pos
             && self.phase != Phase::Ready
         {
-            logo(canvas, "SKYFIRE", (x, y - 11), 3, &palette::LOGO, whole);
+            draw_logo(
+                canvas,
+                (x, y - 11),
+                3,
+                self.steps,
+                self.reduced_motion,
+                whole,
+            );
         }
         for &(name, rect) in &layout.stat_boxes {
             if name == "CHAIN" {

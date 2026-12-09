@@ -892,6 +892,9 @@ pub struct Game {
     /// Scanlines over the screen: a setting, off by default (the hi-bit
     /// look); `main` passes it to the display each frame.
     pub scanlines: bool,
+    /// Calm motion (the player's "reduce motion"): no decorative motion
+    /// such as the logo's sheen. Off by default; a shell may set it.
+    pub reduced_motion: bool,
     /// The step the music's level last changed, for its note.
     music_changed: Option<u64>,
     /// Seeds the next game's field.
@@ -1059,6 +1062,7 @@ impl Game {
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
             scanlines: false,
+            reduced_motion: false,
             music_changed: None,
             seed,
             sounds: Vec::new(),
