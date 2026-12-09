@@ -2,9 +2,8 @@
 //! synergy sigils, the beacon icon, the assist tag
 //! (`plans/claude/skyfire-round16.md`, 5.2).
 //!
-//! Phase 1 draws the fracture sigils, phase 3 the assist tag; the
-//! synergy sigil (phase 5) and the beacon icon (phase 4) come with their
-//! phases.
+//! Phase 1 draws the fracture sigils, phase 3 the assist tag, phase 4
+//! the beacon icon; the synergy sigil (phase 5) comes with its phase.
 //!
 //! A fracture sigil is the trait sigil's size, 12 x 12 art px (24 x 24
 //! fine): a chamfered dark plate (boss-hull PLATE, its rim lit top and
@@ -27,7 +26,7 @@
 //! capitals, so it sits on one line beside `ASSIST 80%` or a best. Its
 //! light face carries it off a dark panel without a keyline.
 
-use crate::palette::mark_ramps;
+use crate::palette::{mark_ramps, scene_ramps};
 use pixelfont::Rect;
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::Look;
@@ -248,7 +247,7 @@ pub const ASSIST_TAG: [&str; 16] = [
     ".......3333333333333333.",
 ];
 
-/// A mark drawn whole from one sprite: the assist tag.
+/// A mark drawn whole from one sprite: the assist tag, the beacon icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag {
     /// The art (`TAG_FINE`).
@@ -290,4 +289,69 @@ impl Tag {
             b'.'
         }
     }
+}
+
+/// The challenge beacon's map icon's size in fine pixels (16 x 16 art
+/// px, a route card's icon).
+#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
+pub const BEACON_FINE: (i32, i32) = (32, 32);
+
+/// The challenge beacon (round sixteen, 2.7): a mast on a broad foot,
+/// its lamp throwing two wedges of light out to the sides, widening as
+/// they go. No other route icon is a mast, and none throws wedges: it
+/// reads apart by shape (a dart's vee, a warning triangle, a hive, a
+/// chest, a shop's front, a split hull, a cross, a skull).
+#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
+#[rustfmt::skip]
+pub const BEACON_ICON: [&str; 32] = [
+    "................................",
+    "................................",
+    "................................",
+    ".............777773.............",
+    "............75555533............",
+    ".gd........7555555533........gd.",
+    ".geggd.....755wwwt532.....gggdd.",
+    ".geeeeggd..755wvvt532..gggeeedd.",
+    ".geeeeeffgd755wvvt532ggffeeeedd.",
+    ".geeeeefffd755wvvt532gfffeeeedd.",
+    ".geeeeeeefd755tttt532gfeeeeeedd.",
+    ".geeeeddddd7555555532dddddeeedd.",
+    ".gedddddd..2333333332..dddddddd.",
+    ".gdddd........7632........ddddd.",
+    ".dd...........7632...........dd.",
+    ".............766633.............",
+    ".............766632.............",
+    ".............766632.............",
+    ".............766632.............",
+    ".............766632.............",
+    ".............766632.............",
+    ".............766632.............",
+    "............76666633............",
+    "............75555532............",
+    "............23333332............",
+    ".......777777777777777773.......",
+    "......76666666666666666633......",
+    "......75555555555555555532......",
+    ".....7333333333333333333333.....",
+    "................................",
+    "................................",
+    "................................",
+];
+
+/// The challenge beacon's route card icon, drawn as a [`Tag`]: a
+/// chrome mast, gilt light and an ember heart
+/// (`scene_ramps::NODE_BEACON`, also `palette::node(Node::Beacon)`).
+#[allow(dead_code)] // track B draws it on the route card (phase 4 merge)
+pub fn beacon_icon() -> Tag {
+    Tag {
+        art: RampSprite::new(&BEACON_ICON),
+        inks: scene_ramps::NODE_BEACON,
+    }
+}
+
+/// The beacon icon's rows, the type of the other route icons
+/// (`draw::node_icon`), drawn in `palette::node(Node::Beacon)`.
+#[allow(dead_code)] // track B swaps it into `node_icon` (phase 4 merge)
+pub fn beacon_rows() -> &'static [&'static str] {
+    &BEACON_ICON
 }

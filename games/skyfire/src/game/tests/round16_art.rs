@@ -8,27 +8,35 @@
 //!
 //! Phase 2: a hit lights one part, or the rim near it, on a beat of at
 //! most 3 a second, and the hull keeps its own colours with fire held; a
-//! capped hit throws steel sparks and no flash; a warden wears its
-//! kind's hull with its core alone.
+//! capped hit throws steel sparks and no flash.
 //!
 //! Phase 3: the assist tag keeps a mark's budget in the ship's STEEL
 //! alone, reads apart from a fracture or a boon (a light left-pointing
 //! label, no FAULT or GOLD), and its letter and edges stand out on the
 //! panels and on black, in normal sight and as each dichromat sees it.
+//!
+//! Phase 4: the wardens wear hulls of their own, twice their boxes,
+//! smaller and plainer than any zone boss, with the part their attack
+//! fires from and a visor that opens by shape; a champion's tint is a
+//! hull ramp swap that stands 3:1 off every deck in any sight, with a
+//! crest of its own shape on plate no part covers; the beacon's route
+//! icon keeps a part's budget and reads apart from every other by shape.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
 use crate::game::draw::boss::{self, BossLook, Lit};
-use crate::palette::{boss_ramps, mark_ramps, scene_ramps};
-use crate::sprites::hibit_bosses::Part;
+use crate::palette::{KEYLINE, boss_ramps, mark_ramps, scene_ramps};
+use crate::sprites::hibit_bosses::{ACTIVE, BROKEN, Part, REST};
 use crate::sprites::hibit_marks::{
-    ASSIST_TAG, PIP, PIP_ROW, SIGIL_FINE, Sigil, TAG_FINE, Tag, assist_tag, fracture_sigil,
+    ASSIST_TAG, BEACON_FINE, BEACON_ICON, PIP, PIP_ROW, SIGIL_FINE, Sigil, TAG_FINE, Tag,
+    assist_tag, beacon_icon, fracture_sigil,
 };
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::fine::{Art, ink};
+use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
 use sandbox_ui::pixel::palette::{contrast, luminance};
-use sandbox_ui::pixel::ramp;
-use skyfire_core::Fracture;
+use sandbox_ui::pixel::ramp::{self, Inks};
+use skyfire_core::{Attack, Fracture, Tint, Warden};
+use std::collections::HashSet;
 
 /// The trait sigil's budget (look spec, section 4): 12 x 12 art px, at
 /// most 6 colours.
@@ -783,43 +791,6 @@ fn the_flash_and_sparks_read_and_keep_off_the_bullets() {
     }
 }
 
-#[test]
-fn a_warden_wears_its_hull_with_one_part() {
-    // Until the wardens' own hulls come (phase 4), a warden is its
-    // kind's hull carrying one part, its core: no other socket, no
-    // second-form part, centred on its hit box whatever its size.
-    let k = RENDER_SCALE;
-    for kind in BossKind::ALL {
-        for warden in [skyfire_core::Warden::Skiff, skyfire_core::Warden::Picket] {
-            let mut boss = fighting(kind, skyfire_core::SECOND_FORM_ZONE);
-            boss.warden = Some(warden);
-            let inks = boss_ramps::inks(Theme::Outpost, boss.zone);
-            let look = BossLook::of(&boss, inks, true, 0);
-            assert_eq!(look.mk2, None, "{kind:?}");
-            let hull = boss::hull(kind);
-            let carried: Vec<_> = hull.sockets.iter().filter(|s| look.carries(s)).collect();
-            assert_eq!(carried.len(), 1, "{kind:?}");
-            assert_eq!(carried[0].part, Part::Iris, "{kind:?}");
-            // Centred on its box, whether the box is its kind's or the
-            // warden's own: the same picture on the board either way.
-            let (ww, wh) = warden.size();
-            let own = BossLook {
-                size: (ww as i32, wh as i32),
-                ..look
-            };
-            assert!(changed(&alone(&look), &alone(&own)).is_empty(), "{kind:?}");
-            let (w, h) = hull.art.size();
-            let at = (40, 30);
-            let (x, y) = own.hull_at(at, k);
-            assert_eq!(
-                (x + w / 2, y + h / 2),
-                (at.0 + own.size.0 * k / 2, at.1 + own.size.1 * k / 2),
-                "{kind:?} {warden:?}"
-            );
-        }
-    }
-}
-
 /// Before and after frame strips of a boss under held fire for 2 s,
 /// written only when `RUSTGAME_SHOTS` names a folder:
 /// `skyfire-heldfire-<kind>-<before|after>-<nn>`, one frame every 2
@@ -892,6 +863,798 @@ fn held_fire_frames() {
                 boss::draw(&mut before, (x * k, y * k), &old, layout.field_rect());
             }
             shots.save(&format!("heldfire-{kind:?}-before-{frame:02}"), &before);
+        }
+    }
+}
+
+// Phase 4: the wardens' own hulls, the champions' tints and crests, and
+// the challenge beacon's icon (2.6, 2.7).
+
+const WARDENS: [Warden; 2] = [Warden::Skiff, Warden::Picket];
+const THEMES: [Theme; 3] = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
+/// A part's colour budget (look spec, section 4), for the crests, the
+/// visor and the beacon icon.
+const PART_BUDGET: usize = 12;
+
+/// A warden of `warden` firing `attack` in zone `zone`, at its height,
+/// fighting.
+fn warden_boss(warden: Warden, attack: Attack, zone: u32) -> Boss {
+    let mut boss = Boss::warden(5, BossKind::Core, zone, (warden, attack));
+    boss.y = skyfire_core::BOSS_Y;
+    boss
+}
+
+/// `look` with its box the warden's own (track A's `Warden::size()`),
+/// whatever box the core gives it now.
+fn own_box(look: BossLook) -> BossLook {
+    let (w, h) = look.warden.map_or((0.0, 0.0), Warden::size);
+    BossLook {
+        size: (w as i32, h as i32),
+        ..look
+    }
+}
+
+/// The opaque pixels of `rows`.
+fn shape_of(rows: &[&str]) -> HashSet<(i32, i32)> {
+    let mut out = HashSet::new();
+    for (y, row) in rows.iter().enumerate() {
+        for (x, s) in row.bytes().enumerate() {
+            if s != b'.' {
+                out.insert((x as i32, y as i32));
+            }
+        }
+    }
+    out
+}
+
+/// How much of two shapes' pixels they share (intersection over
+/// union): 1 the same shape, 0 nothing in common.
+fn shared(a: &HashSet<(i32, i32)>, b: &HashSet<(i32, i32)>) -> f32 {
+    a.intersection(b).count() as f32 / a.union(b).count().max(1) as f32
+}
+
+/// The opaque pixels of `art` (any frame) placed at `at`.
+fn placed(art: &RampSprite, at: (i32, i32)) -> HashSet<(i32, i32)> {
+    let (w, h) = art.size();
+    let mut out = HashSet::new();
+    for y in 0..h {
+        for x in 0..w {
+            if art.row(y as usize)[x as usize] != b'.' {
+                out.insert((at.0 + x, at.1 + y));
+            }
+        }
+    }
+    out
+}
+
+/// Whether every pixel of `art` at `at` lies on `hull`'s plate, a pixel
+/// inside its edge.
+fn on_plate(hull: &RampSprite, art: &RampSprite, at: (i32, i32)) -> bool {
+    let (w, h) = hull.size();
+    let solid = |x: i32, y: i32| {
+        (0..w).contains(&x) && (0..h).contains(&y) && hull.row(y as usize)[x as usize] != b'.'
+    };
+    placed(art, at).into_iter().all(|(x, y)| {
+        [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .all(|&(dx, dy)| solid(x + dx, y + dy))
+    })
+}
+
+#[test]
+fn warden_hulls_fit_their_sizes() {
+    // A warden's hull is twice its hit box (2x art density, `Warden::size`)
+    // and everything on it (its part, its visor, its cracks) lies within
+    // the hull: the art never asks for a bigger box. Its part fires, so
+    // it never breaks; its cracks lie on its plate.
+    let k = RENDER_SCALE;
+    for warden in WARDENS {
+        let (w, h) = warden.size();
+        for part in [Part::Turret, Part::Vent, Part::Bay] {
+            let name = format!("{warden:?} {part:?}");
+            let hull = boss::warden_hull(warden, part);
+            let (hw, hh) = hull.art.size();
+            assert_eq!((hw, hh), (w as i32 * k, h as i32 * k), "{name}");
+            assert_eq!(hull.art.check(), Ok(()), "{name}");
+            let inside = |(x, y): (i32, i32), (sw, sh): (i32, i32)| {
+                x >= 0 && y >= 0 && x + sw <= hw && y + sh <= hh
+            };
+            let [socket] = hull.sockets else {
+                panic!("{name}: one socket");
+            };
+            assert_eq!(socket.part, part, "{name}");
+            assert_eq!(socket.breaks, None, "{name}: a warden's part fires");
+            for frame in [REST, ACTIVE, BROKEN] {
+                let art = boss::part_art(part, frame);
+                assert!(inside(socket.at, art.size()), "{name} {frame}");
+                let visor = hull.visor.expect("a warden's core");
+                assert!(inside(visor, boss::visor_art(frame).size()), "{name}");
+            }
+            assert!(!hull.cracks.is_empty(), "{name}");
+            for crack in hull.cracks {
+                let art = RampSprite::new(crack.art);
+                assert!(on_plate(&hull.art, &art, crack.at), "{name} {crack:?}");
+            }
+            assert!(hull.crests.is_empty(), "{name}: champions are zone bosses");
+        }
+    }
+}
+
+#[test]
+fn a_warden_reads_as_a_lesser_threat() {
+    // Smaller and plainer than any zone boss: under half the smallest
+    // zone boss's box and about half its plate (under 60 %), one part
+    // against three or more, a slot visor for a core (not the iris), no
+    // second-form part.
+    let plate = |art: &RampSprite| placed(art, (0, 0)).len();
+    let smallest = BossKind::ALL
+        .iter()
+        .map(|&kind| plate(&boss::hull(kind).art))
+        .min()
+        .unwrap();
+    for kind in BossKind::ALL {
+        assert!(boss::hull(kind).sockets.len() >= 3, "{kind:?}");
+    }
+    for warden in WARDENS {
+        let hull = boss::warden_hull(warden, Part::Turret);
+        assert!(5 * plate(&hull.art) < 3 * smallest, "{warden:?}");
+        let (w, h) = warden.size();
+        for kind in BossKind::ALL {
+            let (kw, kh) = kind.size();
+            assert!(2.0 * w * h < kw * kh, "{warden:?} {kind:?}");
+        }
+        assert!(
+            hull.sockets.iter().all(|s| s.part != Part::Iris),
+            "{warden:?}"
+        );
+        let boss = warden_boss(warden, Attack::Fan, skyfire_core::SECOND_FORM_ZONE + 2);
+        let look = BossLook::of(&boss, boss_ramps::inks(Theme::Outpost, boss.zone), true, 0);
+        assert_eq!(look.mk2, None, "{warden:?}");
+    }
+}
+
+#[test]
+fn a_warden_wears_its_own_hull_and_the_part_it_fires_from() {
+    // A warden draws its own hull, centred on its box, carrying the part
+    // its attack fires from (a gun for FAN, STREAM and SWEEP, a vent for
+    // RING, a bay for darts), drawn pixel for pixel at its socket, and its
+    // visor open while it fights.
+    let k = RENDER_SCALE;
+    let wants = [
+        (Attack::Fan, Part::Turret),
+        (Attack::Stream, Part::Turret),
+        (Attack::Sweep, Part::Turret),
+        (Attack::Ring, Part::Vent),
+        (Attack::Spawn, Part::Bay),
+    ];
+    for warden in WARDENS {
+        for (attack, part) in wants {
+            let name = format!("{warden:?} {attack:?}");
+            assert_eq!(boss::warden_part(attack), part, "{name}");
+            let boss = warden_boss(warden, attack, 9);
+            let inks = boss_ramps::inks(Theme::Fortress, boss.zone);
+            let look = own_box(BossLook::of(&boss, inks, false, 0));
+            assert_eq!(look.warden, Some(warden), "{name}");
+            let hull = look.hull();
+            assert_eq!(hull.sockets[0].part, part, "{name}");
+            let (w, h) = hull.art.size();
+            let board = board_at(&look);
+            let at = look.hull_at(board, k);
+            assert_eq!(at, board, "{name}: the hull is its box");
+            assert_eq!(
+                (at.0 + w / 2, at.1 + h / 2),
+                (board.0 + look.size.0 * k / 2, board.1 + look.size.1 * k / 2),
+                "{name}"
+            );
+            let canvas = alone(&look);
+            let socket = hull.sockets[0];
+            let art = boss::part_art(part, look.frame(&socket, 0));
+            let visor = boss::visor_art(look.visor_frame());
+            assert_eq!(look.visor_frame(), ACTIVE, "{name}: open while it fights");
+            let pieces = [(art, socket.at), (visor, hull.visor.unwrap())];
+            for (art, (sx, sy)) in pieces {
+                let (pw, ph) = art.size();
+                for y in 0..ph {
+                    for x in 0..pw {
+                        let symbol = art.row(y as usize)[x as usize];
+                        let Some(want) = ink(symbol, &inks) else {
+                            continue;
+                        };
+                        let got = canvas.get_fine(at.0 + sx + x, at.1 + sy + y);
+                        // The visor sits under the part where they touch.
+                        if got != Some(want) && art.size() == visor.size() {
+                            continue;
+                        }
+                        assert_eq!(got, Some(want), "{name} ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_wardens_visor_opens_by_shape() {
+    // A warden's core reads open or shut by shape, never colour alone:
+    // the same bezel, shut on a seam, open on a long slit of white at
+    // least 6 art px long; never round (three times as wide as tall).
+    // Shut while it comes down, open while it fights, broken on a wreck.
+    let [shut, open, broken] = [REST, ACTIVE, BROKEN].map(boss::visor_art);
+    let (w, h) = shut.size();
+    assert!(w >= 3 * h, "a slot, not a ball");
+    let outline = |art: &RampSprite| placed(art, (0, 0));
+    assert_eq!(outline(&shut), outline(&open));
+    assert_eq!(outline(&shut), outline(&broken));
+    let slit = |art: &RampSprite| {
+        (0..h)
+            .map(|y| art.row(y as usize).iter().filter(|&&s| s == b'W').count())
+            .max()
+            .unwrap()
+    };
+    assert_eq!(slit(&shut), 0);
+    assert!(slit(&open) >= 2 * 6, "{}", slit(&open));
+    assert_eq!(slit(&broken), 0);
+    for warden in WARDENS {
+        let mut boss = warden_boss(warden, Attack::Fan, 1);
+        let inks = boss_ramps::inks(Theme::Outpost, 1);
+        assert_eq!(BossLook::of(&boss, inks, false, 0).visor_frame(), ACTIVE);
+        boss.y = skyfire_core::BOSS_Y - 20.0;
+        assert_eq!(BossLook::of(&boss, inks, false, 0).visor_frame(), REST);
+        let wreck = BossLook {
+            wreck: true,
+            ..BossLook::warden(warden, Attack::Fan, inks, 0)
+        };
+        assert_eq!(wreck.visor_frame(), BROKEN);
+    }
+}
+
+#[test]
+fn a_fallen_warden_burns_in_its_own_hull() {
+    // A warden's wreck is its own small hull, burnt, not a zone boss's:
+    // what it draws round its centre stays inside its box (grown by the
+    // shadow and the keyline), early on, before its plates fly far.
+    let k = RENDER_SCALE;
+    let inks = boss_ramps::inks(Theme::Outpost, 1);
+    for warden in WARDENS {
+        let look = own_box(BossLook::warden(warden, Attack::Ring, inks, 0));
+        let mut canvas = Canvas::with_scale(BOARD.0, BOARD.1, k);
+        let area = Rect::new(0, 0, BOARD.0, BOARD.1);
+        canvas.fill_rect(area, BACK);
+        let centre = (BOARD.0 * k / 2, BOARD.1 * k / 2);
+        boss::draw_fallen(&mut canvas, &look, centre, 0, area);
+        let (w, h) = (look.size.0 * k, look.size.1 * k);
+        let (x0, y0) = (centre.0 - w / 2 - 2, centre.1 - h / 2 - 2);
+        let (x1, y1) = (x0 + w + 4 + boss::SHADOW.0, y0 + h + 4 + boss::SHADOW.1);
+        let hull_pixels = covered(&canvas)
+            .into_iter()
+            .filter(|&(x, y)| (x0..x1).contains(&x) && (y0..y1).contains(&y))
+            .count();
+        assert!(hull_pixels > 0, "{warden:?}");
+        // The burnt hull: no pixel in its plain inks' face.
+        let face = inks[0][boss_ramps::FACE];
+        assert!(
+            pixels(&canvas).all(|(x, y)| canvas.get_fine(x, y) != Some(face)),
+            "{warden:?}: burnt"
+        );
+    }
+}
+
+/// Every champion's inks: each tint over each station, in each form.
+fn champion_inks() -> Vec<(String, Tint, Inks)> {
+    let mut all = Vec::new();
+    for tint in boss_ramps::TINTS {
+        for theme in THEMES {
+            for zone in [1, skyfire_core::SECOND_FORM_ZONE] {
+                let inks = boss_ramps::tinted(boss_ramps::inks(theme, zone), Some(tint));
+                all.push((format!("{tint:?} {theme:?} zone {zone}"), tint, inks));
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn champions_stand_out_on_every_deck() {
+    // A champion's face (its tint's step 6, the colour most of its hull
+    // wears) or its black keyline stands 3:1 off every deck and sky tone,
+    // in normal sight and as each dichromat sees it; its face stands 3:1
+    // off its keyline; its hull ramp is the tint's (a ramp swap), its
+    // trim and core its own; and no tint wears a bullet's ROSE or VIOLET
+    // (rule B4; every step is checked in `every_boss_sprite_keeps_its_budget`).
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let tones = super::hibit_bosses::deck_tones();
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    let mut misses = Vec::new();
+    for (name, tint, inks) in champion_inks() {
+        assert_eq!(inks[0], boss_ramps::champion(tint), "{name}");
+        assert!(inks[0].iter().all(|c| !reserved.contains(c)), "{name}");
+        let body = inks[0][boss_ramps::FACE];
+        for &tone in &tones {
+            let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
+            if edge < GRAPHICS {
+                misses.push(format!("{name} on {tone:?}: {edge:.2}"));
+            }
+            for (sight, matrix) in DICHROMATS {
+                let deck = seen_lum(tone, &matrix);
+                let edge = ratio(seen_lum(body, &matrix), deck)
+                    .max(ratio(seen_lum(KEYLINE, &matrix), deck));
+                if edge < GRAPHICS {
+                    misses.push(format!("{name} {sight} on {tone:?}: {edge:.2}"));
+                }
+            }
+        }
+        let inside = contrast(body, KEYLINE);
+        if inside < GRAPHICS {
+            misses.push(format!("{name} inside its keyline: {inside:.2}"));
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+    for pair in boss_ramps::RAMPS.iter().map(|(_, r)| r) {
+        assert!(pair.windows(2).all(|w| luminance(w[0]) < luminance(w[1])));
+    }
+}
+
+#[test]
+fn champions_read_apart_from_each_other_and_the_plain_boss() {
+    // Where hue reads, each tint's face is a colour of its own: at least
+    // 32 apart (a plain RGB distance) from the others and from the plain
+    // and second-form faces. Where it does not, the crest carries it
+    // (next test).
+    let dist = |a: Rgb, b: Rgb| {
+        let d = |x: u8, y: u8| (i32::from(x) - i32::from(y)).pow(2);
+        ((d(a.0, b.0) + d(a.1, b.1) + d(a.2, b.2)) as f32).sqrt()
+    };
+    let face = |inks: Inks| inks[0][boss_ramps::FACE];
+    let mut faces: Vec<(String, Rgb)> = boss_ramps::TINTS
+        .iter()
+        .map(|&t| (format!("{t:?}"), boss_ramps::champion(t)[boss_ramps::FACE]))
+        .collect();
+    faces.push(("plain".into(), face(boss_ramps::inks(Theme::Outpost, 1))));
+    let second = skyfire_core::SECOND_FORM_ZONE;
+    faces.push((
+        "second".into(),
+        face(boss_ramps::inks(Theme::Outpost, second)),
+    ));
+    for (i, (a, ca)) in faces.iter().enumerate() {
+        for (b, cb) in &faces[i + 1..] {
+            assert!(dist(*ca, *cb) >= 32.0, "{a} and {b}: {ca:?} {cb:?}");
+        }
+    }
+}
+
+/// A champion's crest art.
+fn crest_rows(tint: Tint) -> &'static [&'static str] {
+    use crate::sprites::hibit_bosses::{EMBER_CREST, GILT_CREST, QUICK_CREST};
+    match tint {
+        Tint::Ember => &EMBER_CREST,
+        Tint::Quick => &QUICK_CREST,
+        Tint::Gilt => &GILT_CREST,
+    }
+}
+
+#[test]
+fn every_tint_wears_a_crest_of_its_own() {
+    // Colour is never the only cue: each tint has a crest whose shape
+    // shares at most 60 % of its pixels with another's (a blaze, two
+    // chevrons, a crown), at least 4 x 5 art px. Every zone hull wears it
+    // on plate clear of every part and second-form part, so nothing
+    // covers it.
+    for (i, &a) in boss_ramps::TINTS.iter().enumerate() {
+        let shape = shape_of(crest_rows(a));
+        let (w, h) = RampSprite::new(crest_rows(a)).size();
+        let xs = shape.iter().map(|p| p.0);
+        let ys = shape.iter().map(|p| p.1);
+        let across = xs.clone().max().unwrap() - xs.min().unwrap() + 1;
+        let tall = ys.clone().max().unwrap() - ys.min().unwrap() + 1;
+        assert!(
+            across >= 8 && tall >= 10,
+            "{a:?}: {across} x {tall} of {w} x {h}"
+        );
+        for &b in &boss_ramps::TINTS[i + 1..] {
+            let s = shared(&shape, &shape_of(crest_rows(b)));
+            assert!(s <= 0.6, "{a:?} and {b:?} share {s:.2}");
+        }
+    }
+    for kind in BossKind::ALL {
+        let hull = boss::hull(kind);
+        assert!(!hull.crests.is_empty(), "{kind:?}");
+        let mut parts = HashSet::new();
+        for socket in hull.sockets {
+            for frame in [REST, ACTIVE, BROKEN] {
+                parts.extend(placed(&boss::part_art(socket.part, frame), socket.at));
+            }
+        }
+        let (frames, at) = boss::mk2_frames(kind);
+        for frame in &frames {
+            parts.extend(placed(frame, at));
+        }
+        for tint in boss_ramps::TINTS {
+            let crest = boss::crest(tint);
+            for &at in hull.crests {
+                assert!(on_plate(&hull.art, &crest, at), "{kind:?} {tint:?}");
+                let clash = placed(&crest, at).intersection(&parts).count();
+                assert_eq!(clash, 0, "{kind:?} {tint:?}: under a part");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_champion_shows_its_crest_where_it_says() {
+    // Drawn, a champion differs from a boss in its tint's inks with no
+    // crest only where its crests are (and their keylines), and there in
+    // most of their pixels: the crest is drawn, keyed, over the plate.
+    let k = RENDER_SCALE;
+    for kind in BossKind::ALL {
+        for tint in boss_ramps::TINTS {
+            let zone = skyfire_core::SECOND_FORM_ZONE;
+            let boss = fighting(kind, zone);
+            let inks = boss_ramps::inks(Theme::Outpost, zone);
+            let champion = BossLook {
+                tint: Some(tint),
+                ..BossLook::of(&boss, inks, false, 0)
+            };
+            let bare = BossLook {
+                inks: boss_ramps::tinted(inks, Some(tint)),
+                tint: None,
+                ..champion
+            };
+            let diff = changed(&alone(&champion), &alone(&bare));
+            let at = champion.hull_at(board_at(&champion), k);
+            let crest = boss::crest(tint);
+            let mut near = HashSet::new();
+            let mut drawn = HashSet::new();
+            for &(x, y) in champion.hull().crests {
+                for p in placed(&crest, (at.0 + x, at.1 + y)) {
+                    drawn.insert(p);
+                    for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        near.insert((p.0 + dx, p.1 + dy));
+                    }
+                }
+            }
+            assert!(diff.iter().all(|p| near.contains(p)), "{kind:?} {tint:?}");
+            let shown = diff.iter().filter(|p| drawn.contains(p)).count();
+            assert!(
+                2 * shown >= drawn.len(),
+                "{kind:?} {tint:?}: {shown} of {}",
+                drawn.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_beacon_icon_keeps_its_budget() {
+    // A route card's icon (16 x 16 art px), at most a part's 12 colours,
+    // 15-bit and off the bullets' hues; its inks are the beacon node's.
+    let icon = beacon_icon();
+    assert_eq!(icon.art.check(), Ok(()));
+    assert_eq!(icon.art.size(), BEACON_FINE);
+    let symbols = icon.art.symbols();
+    assert!(symbols.len() <= PART_BUDGET, "{} colours", symbols.len());
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    for symbol in symbols {
+        let color = ink(symbol, &icon.inks).unwrap();
+        assert!(ramp::is_15_bit(color), "{color:?}");
+        assert!(!reserved.contains(&color), "{color:?}");
+    }
+    assert_eq!(icon.inks, crate::palette::node(Node::Beacon));
+    assert_eq!(crate::sprites::hibit_marks::beacon_rows(), &BEACON_ICON[..]);
+    assert_ne!(
+        crate::palette::node(Node::Beacon),
+        crate::palette::node(Node::Hard)
+    );
+}
+
+#[test]
+fn the_beacon_icon_reads_apart_from_every_route_icon() {
+    // By shape alone: the beacon's silhouette shares at most 60 % of its
+    // pixels with any other route card's icon. And it stands off the
+    // card's black: most of its pixels (the mast, the beams) 3:1 or more.
+    let beacon = shape_of(&BEACON_ICON);
+    for node in [
+        Node::Normal,
+        Node::Hard,
+        Node::Nest,
+        Node::Treasure,
+        Node::Shop,
+        Node::Derelict,
+        Node::Repair,
+        Node::Boss,
+    ] {
+        let s = shared(&beacon, &shape_of(crate::game::draw::node_icon(node)));
+        assert!(s <= 0.6, "{node:?}: {s:.2}");
+    }
+    let icon = beacon_icon();
+    let black = sandbox_ui::pixel::palette::BLACK;
+    let bright = beacon
+        .iter()
+        .filter(|&&(x, y)| {
+            let symbol = icon.symbol(x, y);
+            contrast(ink(symbol, &icon.inks).unwrap(), black) >= GRAPHICS
+        })
+        .count();
+    assert!(
+        10 * bright >= 9 * beacon.len(),
+        "{bright} of {}",
+        beacon.len()
+    );
+}
+
+#[test]
+fn the_beacon_icon_draws_where_it_says() {
+    // Drawn at a logical top-left on a route card's black, at scale 1
+    // and 2, the icon covers 16 x 16 logical px a scale: its art where it
+    // is opaque, the card elsewhere, pixel for pixel.
+    let black = sandbox_ui::pixel::palette::BLACK;
+    let area = Rect::new(0, 0, 48, 40);
+    let at = (5, 3);
+    let k = RENDER_SCALE;
+    let icon = beacon_icon();
+    for scale in [1, 2] {
+        let mut canvas = Canvas::with_scale(area.w, area.h, k);
+        canvas.fill_rect(area, black);
+        icon.draw(&mut canvas, at, scale, area);
+        for y in -2..BEACON_FINE.1 * scale + 2 {
+            for x in -2..BEACON_FINE.0 * scale + 2 {
+                let symbol = icon.symbol(x.div_euclid(scale), y.div_euclid(scale));
+                let want = ink(symbol, &icon.inks).unwrap_or(black);
+                let got = canvas.get_fine(at.0 * k + x, at.1 * k + y);
+                assert_eq!(got, Some(want), "scale {scale} ({x}, {y})");
+            }
+        }
+    }
+}
+
+/// The preview sheets, written only when `RUSTGAME_SHOTS` names a
+/// folder:
+/// - `skyfire-wardens`: each warden with each part, shut and open, at
+///   1x on four backdrop tones, then at 2x (each tone a band);
+/// - `skyfire-champions`: each zone hull plain, second form and in each
+///   tint (zone 3), at 1x on the outpost deck and the refinery's;
+/// - `skyfire-beacon`: every route card icon on its black card, the
+///   beacon last, at 1x and 3x.
+#[test]
+fn round16_phase4_sheets() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let k = RENDER_SCALE;
+    let tones = [
+        ramp::DECK[1],
+        ramp::SKY[2],
+        ramp::DECK[4],
+        palette::tiles(Theme::Refinery).hull[1],
+    ];
+    let attacks = [Attack::Fan, Attack::Ring, Attack::Spawn];
+    let (cell_w, cell_h) = (50, 36);
+    let band = cell_h + 72;
+    let w = cell_w * (attacks.len() as i32 * 2) * 2 + 8;
+    let h = band * tones.len() as i32;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    for (row, &tone) in tones.iter().enumerate() {
+        let top = row as i32 * band;
+        canvas.fill_rect(Rect::new(0, top, w, band), tone);
+        let mut x = 4;
+        for warden in WARDENS {
+            for attack in attacks {
+                for open in [false, true] {
+                    let inks = boss_ramps::inks(Theme::Outpost, 1);
+                    let look = BossLook {
+                        open,
+                        firing: open,
+                        ring: open,
+                        bays: open,
+                        ..BossLook::warden(warden, attack, inks, 0)
+                    };
+                    boss::draw(&mut canvas, (x * k, (top + 4) * k), &look, area);
+                    x += cell_w;
+                }
+            }
+        }
+        // 2x: the same at double size (a phone held close), one each.
+        let mut x = 4;
+        for warden in WARDENS {
+            let inks = boss_ramps::inks(Theme::Outpost, 1);
+            let look = BossLook {
+                open: true,
+                firing: true,
+                ..BossLook::warden(warden, Attack::Fan, inks, 0)
+            };
+            let mut big = Canvas::with_scale(48, 32, k);
+            let small = Rect::new(0, 0, 48, 32);
+            big.fill_rect(small, tone);
+            boss::draw(&mut big, (4 * k, 2 * k), &look, small);
+            for yy in 0..64 {
+                for xx in 0..96 {
+                    let c = big.get_fine(xx, yy).unwrap();
+                    let at = Rect::new(x * k + xx * 2, (top + cell_h) * k + yy * 2, 2, 2);
+                    canvas.fill_fine(at, c);
+                }
+            }
+            x += 100;
+        }
+    }
+    shots.save("wardens", &canvas);
+
+    let kinds = BossKind::ALL;
+    let (cw, ch) = (80, 48);
+    let looks = 5;
+    let w = cw * looks + 8;
+    let h = ch * kinds.len() as i32 * 2 + 8;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    for (band, theme) in [Theme::Outpost, Theme::Refinery].into_iter().enumerate() {
+        let top = band as i32 * ch * kinds.len() as i32;
+        let tone = palette::tiles(theme).hull[1];
+        canvas.fill_rect(Rect::new(0, top, w, ch * kinds.len() as i32), tone);
+        for (row, &kind) in kinds.iter().enumerate() {
+            let y = top + row as i32 * ch + 4;
+            let second = skyfire_core::SECOND_FORM_ZONE;
+            let mut column = |i: i32, zone: u32, tint: Option<Tint>| {
+                let mut look = BossLook::of(
+                    &fighting(kind, zone),
+                    boss_ramps::inks(theme, zone),
+                    false,
+                    0,
+                );
+                look.tint = tint;
+                look.stage = 0;
+                let (bw, _) = kind.size();
+                let x = 4 + i * cw + (cw - bw as i32) / 2;
+                boss::draw(&mut canvas, (x * k, y * k), &look, area);
+            };
+            column(0, 1, None);
+            column(1, second, None);
+            for (i, tint) in boss_ramps::TINTS.into_iter().enumerate() {
+                column(2 + i as i32, second, Some(tint));
+            }
+        }
+    }
+    shots.save("champions", &canvas);
+
+    let nodes = [
+        Node::Normal,
+        Node::Hard,
+        Node::Nest,
+        Node::Treasure,
+        Node::Shop,
+        Node::Derelict,
+        Node::Repair,
+        Node::Boss,
+    ];
+    let w = 24 * (nodes.len() as i32 + 1) + 56 + 8;
+    let mut canvas = Canvas::with_scale(w, 60, k);
+    let area = Rect::new(0, 0, w, 60);
+    canvas.fill_rect(area, sandbox_ui::pixel::palette::BLACK);
+    for (i, &node) in nodes.iter().enumerate() {
+        let rows = crate::game::draw::node_icon(node);
+        let inks = crate::palette::node(node);
+        RampSprite::new(rows).draw(
+            &mut canvas,
+            ((4 + i as i32 * 24) * k, 4 * k),
+            &inks,
+            sandbox_ui::pixel::Look::PLAIN,
+            area,
+        );
+    }
+    let icon = beacon_icon();
+    icon.draw(&mut canvas, (4 + nodes.len() as i32 * 24, 4), 1, area);
+    icon.draw(&mut canvas, (4 + (nodes.len() as i32 + 1) * 24, 4), 3, area);
+    shots.save("beacon", &canvas);
+}
+
+/// Before and after crops of a warden fight, written only when
+/// `RUSTGAME_SHOTS` names a folder: `skyfire-warden-<hull>-<attack>-
+/// <before|after>-<nn>`, a frame every 6 steps for 1 s with fire held.
+/// Before: phase 3's stand-in (its kind's hull with only its core,
+/// redrawn here as it was drawn). After: the game's own frame.
+#[test]
+fn warden_fight_frames() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let layout = landscape();
+    let k = RENDER_SCALE;
+    for (warden, kind, attack) in [
+        (Warden::Skiff, BossKind::Core, Attack::Fan),
+        (Warden::Picket, BossKind::Carrier, Attack::Ring),
+        (Warden::Skiff, BossKind::Lancer, Attack::Spawn),
+    ] {
+        let mut game = playing();
+        game.banners.live = None;
+        game.field.set_zone(5);
+        game.field.script.clear();
+        game.field.leg = Leg::Boss;
+        let mut start = Boss::warden(5, kind, 5, (warden, attack));
+        start.y = skyfire_core::BOSS_Y;
+        game.field.boss = Some(start);
+        for step in 0..60u32 {
+            game.field.ship.invulnerable = u32::MAX / 2;
+            game.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+            let Some(b) = game.field.boss.as_mut() else {
+                break;
+            };
+            b.hp = start.hp;
+            b.x = start.x;
+            if step % 6 != 0 {
+                continue;
+            }
+            let frame = step / 6;
+            let mut after = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut after, &layout);
+            let name = format!("warden-{warden:?}-{attack:?}");
+            shots.save(&format!("{name}-after-{frame:02}"), &after);
+            let b = game.field.boss.unwrap();
+            let mut before = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut before, &layout);
+            // Paint over the new hull with the deck under it, then draw
+            // the stand-in: the kind's hull, its core alone.
+            let inks = boss_ramps::inks(game.field.theme(), b.zone);
+            let look = BossLook::of(&b, inks, false, game.steps);
+            let rect = b.rect();
+            let (x, y) = layout.to_canvas((rect.x, rect.y));
+            stand_in(&mut before, (x * k, y * k), &look, layout.field_rect());
+            shots.save(&format!("{name}-before-{frame:02}"), &before);
+        }
+    }
+}
+
+/// Phase 3's warden, redrawn for the before crops: its kind's hull keyed
+/// over its shadow, its core alone on its socket, centred on its box.
+fn stand_in(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
+    let hull = boss::hull(look.kind);
+    let k = canvas.scale();
+    let (w, h) = hull.art.size();
+    let at = (
+        at.0 + (look.size.0 * k - w) / 2,
+        at.1 + (look.size.1 * k - h) / 2,
+    );
+    let look_plain = sandbox_ui::pixel::Look::PLAIN;
+    let key = crate::palette::KEYLINE;
+    hull.art.keyline(canvas, at, key, look_plain, area);
+    hull.art.draw(canvas, at, &look.inks, look_plain, area);
+    for socket in hull.sockets.iter().filter(|s| s.part == Part::Iris) {
+        let art = boss::part_art(Part::Iris, if look.open { ACTIVE } else { REST });
+        let p = (at.0 + socket.at.0, at.1 + socket.at.1);
+        art.draw_keyed(canvas, p, &look.inks, look_plain, key, area);
+    }
+}
+
+#[test]
+fn a_champion_wears_its_tint_on_the_hull() {
+    // Through the game's own path (`BossLook::of` a boss whose
+    // `champion` is set, drawn in its zone's plain inks), the hull itself
+    // wears the tint: its face is the tint's on the plate, and the plain
+    // face is gone.
+    for kind in BossKind::ALL {
+        for tint in boss_ramps::TINTS {
+            let zone = skyfire_core::SECOND_FORM_ZONE;
+            let mut boss = fighting(kind, zone);
+            boss.champion = Some(tint);
+            let inks = boss_ramps::inks(Theme::Outpost, zone);
+            let canvas = alone(&BossLook::of(&boss, inks, false, 0));
+            let count = |c: Rgb| {
+                pixels(&canvas)
+                    .filter(|&(x, y)| canvas.get_fine(x, y) == Some(c))
+                    .count()
+            };
+            let tinted = count(boss_ramps::champion(tint)[boss_ramps::FACE]);
+            let plain = count(inks[0][boss_ramps::FACE]);
+            assert!(tinted > 1000, "{kind:?} {tint:?}: {tinted}");
+            assert_eq!(plain, 0, "{kind:?} {tint:?}");
         }
     }
 }

@@ -9,13 +9,17 @@
 //! second form wears [`SCORCH`], the same values in a burnt warm metal,
 //! so the form reads by hue where hue reads and by its new part where it
 //! does not. Never the enemy bullets' ROSE or VIOLET (rule B4).
+//!
+//! A champion (round sixteen, 2.7) swaps its hull ramp for its tint's
+//! ([`tinted`]): EMBER red, QUICK near-white, GILT gold, each held to
+//! the same 3:1 rule; its crests carry the tint by shape.
 
 use super::cast_ramps::shifted;
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, FIRE, GLASS, Inks, ORGAN, PLATE, Ramp, SMOKE, STEEL,
+    BRONZE, CHROME, EMBER, FIRE, GILT, GLASS, Inks, ORGAN, PLATE, QUICK, Ramp, SMOKE, STEEL,
 };
-use skyfire_core::{SECOND_FORM_ZONE, Theme};
+use skyfire_core::{SECOND_FORM_ZONE, Theme, Tint};
 
 /// A second-form hull: plate scorched by its own guns, rust in the
 /// shade, a hot orange where lit, its dark steps cool and violet.
@@ -30,9 +34,65 @@ pub const SCORCH: Ramp = [
     (247, 214, 165),
 ];
 
+/// `ramp` one step deeper, `darkest` under it: the art's face step 6
+/// wears the ramp's step 5, so a pale tint ramp reads as a strong
+/// colour on a hull.
+const fn deeper(ramp: Ramp, darkest: Rgb) -> Ramp {
+    [
+        darkest, ramp[0], ramp[1], ramp[2], ramp[3], ramp[4], ramp[5], ramp[6],
+    ]
+}
+
+/// An EMBER champion's hull: EMBER's deep crimson shade under a hot
+/// coral face and a light glowing toward gold. EMBER's own face step is
+/// a salmon too close to [`SCORCH`]; its step 5, a step deeper, goes too
+/// dark for protanopes on the mid decks (2.4:1).
+pub const EMBER_HULL: Ramp = [
+    EMBER[0],
+    EMBER[1],
+    EMBER[2],
+    EMBER[3],
+    EMBER[4],
+    (239, 99, 66),
+    (247, 140, 107),
+    (247, 198, 173),
+];
+/// A GILT champion's hull: the tint a step deeper, a rich gold face
+/// (its own is a cream too close to QUICK's near-white).
+pub const GILT_HULL: Ramp = deeper(GILT, (41, 24, 16));
+
 /// The bosses' own ramps, by name.
 #[cfg(test)]
-pub const RAMPS: [(&str, Ramp); 1] = [("SCORCH", SCORCH)];
+pub const RAMPS: [(&str, Ramp); 3] = [
+    ("SCORCH", SCORCH),
+    ("EMBER_HULL", EMBER_HULL),
+    ("GILT_HULL", GILT_HULL),
+];
+
+/// The champion tints, for the tests.
+#[cfg(test)]
+pub const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
+
+/// A champion's hull ramp (round sixteen, 2.7; look spec, section 3: a
+/// hull ramp swap, never new art): EMBER red, QUICK a cold near-white,
+/// GILT gold.
+pub fn champion(tint: Tint) -> Ramp {
+    match tint {
+        Tint::Ember => EMBER_HULL,
+        Tint::Quick => QUICK,
+        Tint::Gilt => GILT_HULL,
+    }
+}
+
+/// `inks` worn by a champion of `tint`: its hull ramp swapped for the
+/// tint's, its trim and core kept (no tint: `inks` as they are). The
+/// crest (`hibit_bosses::*_CREST`) carries the tint by shape.
+pub fn tinted(inks: Inks, tint: Option<Tint>) -> Inks {
+    match tint {
+        Some(tint) => [champion(tint), inks[1], inks[2]],
+        None => inks,
+    }
+}
 
 /// The step of the hull ramp a boss's faces wear (its body).
 #[cfg(test)]

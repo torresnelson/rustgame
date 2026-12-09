@@ -10,7 +10,8 @@ use super::*;
 use crate::game::draw::boss::{self, BossLook};
 use crate::palette::{KEYLINE, boss_ramps, cast_ramps};
 use crate::sprites::hibit_bosses::{
-    ACTIVE, BARRELS, BROKEN, COLLAR, CROWN, EMITTER, Part, REST, SHARDS, Socket,
+    ACTIVE, BARRELS, BROKEN, COLLAR, CROWN, EMBER_CREST, EMITTER, GILT_CREST, PICKET, Part,
+    QUICK_CREST, REST, SHARDS, SKIFF, Socket, VISOR,
 };
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
@@ -36,6 +37,15 @@ fn all_inks() -> Vec<(String, Inks)> {
                 format!("{theme:?} zone {zone} wreck"),
                 boss_ramps::wrecked(inks),
             ));
+            // A champion's (round sixteen): its tint's hull ramp.
+            for tint in boss_ramps::TINTS {
+                let tinted = boss_ramps::tinted(inks, Some(tint));
+                all.push((format!("{theme:?} zone {zone} {tint:?}"), tinted));
+                all.push((
+                    format!("{theme:?} zone {zone} {tint:?} wreck"),
+                    boss_ramps::wrecked(tinted),
+                ));
+            }
         }
     }
     all.push(("flash".into(), cast_ramps::FLASHED));
@@ -69,6 +79,20 @@ fn all_art() -> Vec<(String, &'static [&'static str], usize)> {
     }
     for shard in SHARDS {
         all.push(("shard".into(), shard, PART_BUDGET));
+    }
+    // Round sixteen: the wardens' hulls, their visor and cracks, and the
+    // champions' crests (the size of a part's detail, its budget).
+    all.push(("SKIFF".into(), &SKIFF[..], HULL_BUDGET));
+    all.push(("PICKET".into(), &PICKET[..], HULL_BUDGET));
+    for (i, frame) in VISOR.iter().enumerate() {
+        all.push((format!("visor {i}"), &frame[..], PART_BUDGET));
+    }
+    for (name, rows) in [
+        ("ember crest", &EMBER_CREST),
+        ("quick crest", &QUICK_CREST),
+        ("gilt crest", &GILT_CREST),
+    ] {
+        all.push((name.into(), &rows[..], PART_BUDGET));
     }
     all
 }
