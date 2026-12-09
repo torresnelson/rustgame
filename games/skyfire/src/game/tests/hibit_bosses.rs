@@ -157,7 +157,7 @@ fn dressed(kind: BossKind) -> HashMap<u8, usize> {
 
 /// Every tone a boss flies over: each station's plates and glows, the
 /// hi-bit deck's steps 0 to 4 and the sky's 0 to 3.
-fn deck_tones() -> Vec<Rgb> {
+pub(super) fn deck_tones() -> Vec<Rgb> {
     let mut tones: Vec<Rgb> = THEMES
         .iter()
         .flat_map(|&t| {
@@ -455,7 +455,8 @@ fn fx_at(canvas: &Canvas, layout: &Layout, at: (f32, f32)) -> (i32, i32) {
 /// A boss fight at its busiest: the busy field, every bullet the rules
 /// allow, a boss in its second form at a quarter of its health (every
 /// part that can break broken and smoking, its part open) and a wreck
-/// going up beside it.
+/// going up beside it; the boss just hit, the cap biting (armour
+/// sparks flying).
 fn boss_fight(kind: BossKind) -> Game {
     let mut game = playing();
     game.banners.live = None;
@@ -465,6 +466,9 @@ fn boss_fight(kind: BossKind) -> Game {
     let mut boss = Boss::in_zone(5, kind, skyfire_core::SECOND_FORM_ZONE);
     boss.y = skyfire_core::BOSS_Y;
     boss.hp = boss.max_hp / 4;
+    boss.flash = skyfire_core::FLASH_STEPS;
+    boss.struck = Some((4, 10));
+    boss.armoured = 1;
     game.field.boss = Some(boss);
     game.field.bullets = (0..skyfire_core::BULLETS_READABLE)
         .map(|i| Bullet {

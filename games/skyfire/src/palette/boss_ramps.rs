@@ -12,7 +12,9 @@
 
 use super::cast_ramps::shifted;
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{BRONZE, CHROME, FIRE, Inks, ORGAN, PLATE, Ramp, SMOKE};
+use sandbox_ui::pixel::ramp::{
+    BRONZE, CHROME, FIRE, GLASS, Inks, ORGAN, PLATE, Ramp, SMOKE, STEEL,
+};
 use skyfire_core::{SECOND_FORM_ZONE, Theme};
 
 /// A second-form hull: plate scorched by its own guns, rust in the
@@ -79,3 +81,12 @@ pub const SMOKE_PUFF: [Rgb; 2] = [SMOKE[4], SMOKE[6]];
 
 /// Sparks from a broken socket, added as light: white-hot, then gold.
 pub const SPARK: [Rgb; 2] = [FIRE[7], FIRE[5]];
+
+/// A hit on no part lights the hull's keyline near it (round sixteen,
+/// 2.2): a glint on the rim in the player's glass, never the plate.
+pub const RIM_LIT: Rgb = GLASS[5];
+
+/// A capped hit's chips of steel glancing off the plate, fresh to
+/// spent: grey and opaque, duller than a broken socket's fire sparks
+/// and well under the bullets' white cores.
+pub const ARMOUR_SPARK: [Rgb; 3] = [STEEL[6], STEEL[5], STEEL[4]];

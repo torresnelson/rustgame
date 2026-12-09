@@ -5,10 +5,17 @@
 //! art px, 6 colours, off the bullets' hues), show their rank by shape,
 //! and stand out on the panels and gate cards they sit on, in normal
 //! sight and as the three dichromats see it.
+//!
+//! Phase 2: a hit lights one part, or the rim near it, on a beat of at
+//! most 3 a second, and the hull keeps its own colours with fire held; a
+//! capped hit throws steel sparks and no flash; a warden wears its
+//! kind's hull with its core alone.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
-use crate::palette::{mark_ramps, scene_ramps};
+use crate::game::draw::boss::{self, BossLook, Lit};
+use crate::palette::{boss_ramps, mark_ramps, scene_ramps};
+use crate::sprites::hibit_bosses::Part;
 use crate::sprites::hibit_marks::{PIP, PIP_ROW, SIGIL_FINE, Sigil, fracture_sigil};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, ink};
@@ -307,4 +314,366 @@ fn sigil_sheet() {
         }
     }
     shots.save("sigils", &canvas);
+}
+
+// Phase 2: the part and rim flash, armour sparks and the wardens'
+// stand-in look (2.2). The core does not set `struck` and `armoured`
+// yet, so these tests set them by hand.
+
+/// A boss of `kind` in zone `zone` at its height, at half its health
+/// (its first part broken, its first plates cracked).
+fn fighting(kind: BossKind, zone: u32) -> Boss {
+    let mut boss = Boss::in_zone(5, kind, zone);
+    boss.y = skyfire_core::BOSS_Y;
+    boss.hp = boss.max_hp / 2;
+    boss
+}
+
+/// The sky a lone boss is drawn over in these tests.
+const BACK: Rgb = ramp::DECK[1];
+/// The board a lone boss is drawn on (logical px).
+const BOARD: (i32, i32) = (120, 80);
+
+/// The hit box's top-left (fine) of `look` centred on the [`BOARD`].
+fn board_at(look: &BossLook) -> (i32, i32) {
+    let k = RENDER_SCALE;
+    let (w, h) = look.size;
+    ((BOARD.0 - w) / 2 * k, (BOARD.1 - h) / 2 * k)
+}
+
+/// `look` alone on a [`BOARD`] of [`BACK`], its hit box centred.
+fn alone(look: &BossLook) -> Canvas {
+    let area = Rect::new(0, 0, BOARD.0, BOARD.1);
+    let mut canvas = Canvas::with_scale(BOARD.0, BOARD.1, RENDER_SCALE);
+    canvas.fill_rect(area, BACK);
+    boss::draw(&mut canvas, board_at(look), look, area);
+    canvas
+}
+
+/// Every fine pixel of a board.
+fn pixels(canvas: &Canvas) -> impl Iterator<Item = (i32, i32)> {
+    let (w, h) = canvas.fine_size();
+    (0..h).flat_map(move |y| (0..w).map(move |x| (x, y)))
+}
+
+/// The fine pixels where two boards differ.
+fn changed(a: &Canvas, b: &Canvas) -> Vec<(i32, i32)> {
+    pixels(a)
+        .filter(|&(x, y)| a.get_fine(x, y) != b.get_fine(x, y))
+        .collect()
+}
+
+/// The fine pixels a boss covers on its board.
+fn covered(canvas: &Canvas) -> Vec<(i32, i32)> {
+    pixels(canvas)
+        .filter(|&(x, y)| canvas.get_fine(x, y) != Some(BACK))
+        .collect()
+}
+
+/// Where held fire lands on step `step`: along the hull's underside,
+/// its middle and its flanks, the way a weaving ship's shots do.
+fn spray(kind: BossKind, step: u32) -> (i16, i16) {
+    let (w, h) = kind.size();
+    let (w, h) = (w as i32, h as i32);
+    let x = (step as i32 * 7) % w - w / 2;
+    let y = match step % 3 {
+        0 => h / 2 - 2,
+        1 => h / 4,
+        _ => 0,
+    };
+    (x as i16, y as i16)
+}
+
+#[test]
+fn held_fire_keeps_the_hull_in_its_own_colours() {
+    // The critique (round 16, problem 2): any hit inked the whole hull
+    // white for 4 steps, so with fire held the boss flickered or stayed
+    // white, hiding its cracks and bays. Now, hit every step for 2 s, at
+    // least 80 % of what the boss covers keeps its own colours on every
+    // frame; a flash lights at most one part or a stretch of rim, on a
+    // beat of at most 3 a second.
+    let k = RENDER_SCALE;
+    for kind in BossKind::ALL {
+        for zone in [1, skyfire_core::SECOND_FORM_ZONE] {
+            let inks = boss_ramps::inks(Theme::Outpost, zone);
+            let mut boss = fighting(kind, zone);
+            let mut flashes = 0;
+            let mut was_lit = false;
+            for step in 0..120 {
+                boss.flash = skyfire_core::FLASH_STEPS;
+                boss.struck = Some(spray(kind, step));
+                let look = BossLook::of(&boss, inks, false, u64::from(step));
+                let (hit, calm) = (alone(&look), alone(&BossLook { hit: false, ..look }));
+                let body = covered(&calm);
+                let diff = changed(&hit, &calm);
+                let lost = diff.iter().filter(|p| body.contains(p)).count();
+                let name = format!("{kind:?} zone {zone} step {step}");
+                assert!(
+                    (body.len() - lost) * 100 >= body.len() * 80,
+                    "{name}: {lost} of {} lost",
+                    body.len()
+                );
+                let lit = look.lit(k);
+                assert_eq!(diff.is_empty(), lit.is_none(), "{name}: {lit:?}");
+                if !diff.is_empty() && !was_lit {
+                    flashes += 1;
+                }
+                was_lit = !diff.is_empty();
+                // What changed lies within the part it lit (with its
+                // keyline) or the rim's reach round the hit.
+                let hull = look.hull_at(board_at(&look), k);
+                let (x0, y0, x1, y1) = match lit {
+                    None => (0, 0, 0, 0),
+                    Some(Lit::Part(i)) => {
+                        let (sx, sy) = boss::hull(kind).sockets[i].at;
+                        let (x, y) = (hull.0 + sx, hull.1 + sy);
+                        (x - k, y - k, x + 32 + k, y + 32 + k)
+                    }
+                    Some(Lit::Rim((rx, ry))) => {
+                        let (cx, cy) = ((hull.0 + rx) / k, (hull.1 + ry) / k);
+                        let r = boss::RIM_REACH;
+                        ((cx - r) * k, (cy - r) * k, (cx + r) * k, (cy + r) * k)
+                    }
+                };
+                for &(x, y) in &diff {
+                    assert!(
+                        (x0..x1).contains(&x) && (y0..y1).contains(&y),
+                        "{name}: {lit:?} changed ({x}, {y})"
+                    );
+                }
+                // A rim flash lights the keyline only: the plate keeps
+                // its colours.
+                if let Some(Lit::Rim(_)) = lit {
+                    for &(x, y) in &diff {
+                        assert_eq!(hit.get_fine(x, y), Some(boss_ramps::RIM_LIT), "{name}");
+                    }
+                }
+            }
+            // Fire held 2 s: it does show, at most 3 times a second.
+            assert!(
+                (1..=6).contains(&flashes),
+                "{kind:?} zone {zone}: {flashes}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hit_lights_the_part_it_lands_on() {
+    // A hit on a part's middle lights that part (on the beat); one on a
+    // broken part lights the rim near it instead.
+    let k = RENDER_SCALE;
+    for kind in BossKind::ALL {
+        let hull = boss::hull(kind);
+        let (w, h) = hull.art.size();
+        let mut boss = fighting(kind, 1);
+        boss.hp = boss.max_hp;
+        boss.flash = skyfire_core::FLASH_STEPS;
+        let inks = boss_ramps::inks(Theme::Outpost, 1);
+        for (i, socket) in hull.sockets.iter().enumerate() {
+            let (x, y) = (socket.at.0 + 16 - w / 2, socket.at.1 + 16 - h / 2);
+            boss.struck = Some(((x / k) as i16, (y / k) as i16));
+            let look = BossLook::of(&boss, inks, false, 0);
+            assert_eq!(look.lit(k), Some(Lit::Part(i)), "{kind:?} {socket:?}");
+            let off_beat = BossLook::of(&boss, inks, false, boss::PART_FLASH_STEPS);
+            assert_eq!(off_beat.lit(k), None, "{kind:?}");
+            if let Some(stage) = socket.breaks {
+                let broken = BossLook { stage, ..look };
+                assert!(matches!(broken.lit(k), Some(Lit::Rim(_))), "{kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_capped_hit_throws_sparks_and_no_flash() {
+    // A capped hit (`Boss::armoured`) shows less than one that told: a
+    // few grey chips of steel off the plate, on the beat or off it, and
+    // no flash anywhere.
+    let k = RENDER_SCALE;
+    let sparks = boss_ramps::ARMOUR_SPARK;
+    for kind in BossKind::ALL {
+        let inks = boss_ramps::inks(Theme::Outpost, 1);
+        let mut boss = fighting(kind, 1);
+        boss.flash = skyfire_core::FLASH_STEPS;
+        boss.struck = Some(spray(kind, 0));
+        for age in 0..boss::ARMOUR_STEPS {
+            boss.armoured = age;
+            for steps in [0, 1, 7] {
+                let look = BossLook::of(&boss, inks, false, steps);
+                assert!(look.deflected());
+                assert_eq!(look.lit(k), None, "{kind:?} age {age}");
+                let hit = alone(&look);
+                let diff = changed(&hit, &alone(&BossLook { hit: false, ..look }));
+                assert!(!diff.is_empty(), "{kind:?} age {age}: no sparks");
+                assert!(diff.len() <= 5 * 4, "{kind:?} age {age}: {}", diff.len());
+                for (x, y) in diff {
+                    let c = hit.get_fine(x, y).unwrap();
+                    assert!(sparks.contains(&c), "{kind:?} age {age}: {c:?}");
+                }
+            }
+        }
+        // Spent: nothing once `ARMOUR_STEPS` have passed and the flash
+        // ran out.
+        boss.armoured = boss::ARMOUR_STEPS;
+        boss.flash = 0;
+        let look = BossLook::of(&boss, inks, false, 0);
+        let calm = BossLook::of(&fighting(kind, 1), inks, false, 0);
+        assert!(changed(&alone(&look), &alone(&calm)).is_empty());
+    }
+}
+
+#[test]
+fn the_flash_and_sparks_read_and_keep_off_the_bullets() {
+    // The lit rim stands 4.5:1 off the keyline it sits on, in normal
+    // sight and as each dichromat sees it; the rim and the sparks wear no bullet hue (B4) and stay
+    // under a bullet's white core.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    let rim = boss_ramps::RIM_LIT;
+    let mut misses = Vec::new();
+    // The glint lies outside the black keyline, which stays: it reads
+    // against that line on any deck, and the line keeps the hull off a
+    // light one (`bosses_stand_out_on_every_deck`).
+    for tone in [crate::palette::KEYLINE] {
+        let c = contrast(rim, tone);
+        if c < 4.5 {
+            misses.push(format!("rim on {tone:?}: {c:.2}"));
+        }
+        for (sight, matrix) in DICHROMATS {
+            let c = ratio(seen_lum(rim, &matrix), seen_lum(tone, &matrix));
+            if c < 4.5 {
+                misses.push(format!("rim {sight} on {tone:?}: {c:.2}"));
+            }
+        }
+    }
+    // And on the dark decks and skies it lights up the edge outright.
+    for tone in ramp::DECK[..=2].iter().chain(&ramp::SKY[..=3]) {
+        let c = contrast(rim, *tone);
+        if c < 3.0 {
+            misses.push(format!("rim on {tone:?}: {c:.2}"));
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+    for c in boss_ramps::ARMOUR_SPARK.into_iter().chain([rim]) {
+        assert!(!reserved.contains(&c), "{c:?}");
+        assert!(luminance(c) < luminance(ramp::WHITE), "{c:?}");
+    }
+}
+
+#[test]
+fn a_warden_wears_its_hull_with_one_part() {
+    // Until the wardens' own hulls come (phase 4), a warden is its
+    // kind's hull carrying one part, its core: no other socket, no
+    // second-form part, centred on its hit box whatever its size.
+    let k = RENDER_SCALE;
+    for kind in BossKind::ALL {
+        for warden in [skyfire_core::Warden::Skiff, skyfire_core::Warden::Picket] {
+            let mut boss = fighting(kind, skyfire_core::SECOND_FORM_ZONE);
+            boss.warden = Some(warden);
+            let inks = boss_ramps::inks(Theme::Outpost, boss.zone);
+            let look = BossLook::of(&boss, inks, true, 0);
+            assert_eq!(look.mk2, None, "{kind:?}");
+            let hull = boss::hull(kind);
+            let carried: Vec<_> = hull.sockets.iter().filter(|s| look.carries(s)).collect();
+            assert_eq!(carried.len(), 1, "{kind:?}");
+            assert_eq!(carried[0].part, Part::Iris, "{kind:?}");
+            // Centred on its box, whether the box is its kind's or the
+            // warden's own: the same picture on the board either way.
+            let (ww, wh) = warden.size();
+            let own = BossLook {
+                size: (ww as i32, wh as i32),
+                ..look
+            };
+            assert!(changed(&alone(&look), &alone(&own)).is_empty(), "{kind:?}");
+            let (w, h) = hull.art.size();
+            let at = (40, 30);
+            let (x, y) = own.hull_at(at, k);
+            assert_eq!(
+                (x + w / 2, y + h / 2),
+                (at.0 + own.size.0 * k / 2, at.1 + own.size.1 * k / 2),
+                "{kind:?} {warden:?}"
+            );
+        }
+    }
+}
+
+/// Before and after frame strips of a boss under held fire for 2 s,
+/// written only when `RUSTGAME_SHOTS` names a folder:
+/// `skyfire-heldfire-<kind>-<before|after>-<nn>`, one frame every 2
+/// steps. Before: the old look, the whole hull in the flash inks while
+/// hit (drawn over the frame). After: the part and rim flash, then from
+/// the second second on the cap biting (armour sparks).
+#[test]
+fn held_fire_frames() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let layout = landscape();
+    let k = RENDER_SCALE;
+    for kind in [BossKind::Core, BossKind::Carrier, BossKind::Lancer] {
+        let mut game = playing();
+        game.banners.live = None;
+        game.field.set_zone(1);
+        game.field.script.clear();
+        game.field.leg = Leg::Boss;
+        let start = fighting(kind, 1);
+        game.field.boss = Some(start);
+        let mut armoured = u32::MAX;
+        for step in 0..120u32 {
+            // Weave under the boss with fire held.
+            let sway = (step as f32 * 0.08).sin() * 26.0;
+            game.field.ship.x = start.x + sway;
+            game.field.ship.invulnerable = u32::MAX / 2;
+            game.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+            let Some(b) = game.field.boss.as_mut() else {
+                break;
+            };
+            b.hp = start.hp;
+            // Held in place, so the strip frames it.
+            b.x = start.x;
+            armoured = armoured.saturating_add(1);
+            // Held fire lands a hit every 4 steps or so (set by hand: the
+            // shots in this scene do not always reach the hull).
+            if step % 4 == 0 {
+                b.flash = skyfire_core::FLASH_STEPS;
+                let (w, h) = kind.size();
+                let x = (game.field.ship.x - b.x).clamp(-w / 2.0 + 2.0, w / 2.0 - 2.0);
+                b.struck = Some((x as i16, (h / 2.0 - 3.0) as i16));
+                if step >= 60 {
+                    armoured = 0;
+                }
+            }
+            b.armoured = armoured;
+            if step % 2 != 0 {
+                continue;
+            }
+            let frame = step / 2;
+            let mut after = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut after, &layout);
+            shots.save(&format!("heldfire-{kind:?}-after-{frame:02}"), &after);
+            let b = game.field.boss.unwrap();
+            let mut before = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut before, &layout);
+            if b.flash > 0 {
+                let inks = boss_ramps::inks(game.field.theme(), b.zone);
+                let old = BossLook {
+                    inks: crate::palette::cast_ramps::FLASHED,
+                    hit: false,
+                    ..BossLook::of(&b, inks, false, game.steps)
+                };
+                let rect = b.rect();
+                let (x, y) = layout.to_canvas((rect.x, rect.y));
+                boss::draw(&mut before, (x * k, y * k), &old, layout.field_rect());
+            }
+            shots.save(&format!("heldfire-{kind:?}-before-{frame:02}"), &before);
+        }
+    }
 }

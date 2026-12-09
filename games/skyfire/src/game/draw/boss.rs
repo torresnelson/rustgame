@@ -3,7 +3,10 @@
 //! keyed in black, over a translucent shadow; damage shown by shape
 //! (cracked plates, black sockets) with smoke and sparks rising from
 //! what broke; and the wreck, burnt dark and sinking under its blasts
-//! while its plates fly. Positions are fine pixels; every clip `area`
+//! while its plates fly. A hit lights only the part it landed on, or the
+//! rim near it, on a beat of at most 3 a second, and a capped hit throws
+//! steel sparks instead (round sixteen, 2.2): with fire held the hull
+//! keeps its own colours. Positions are fine pixels; every clip `area`
 //! is logical (the field).
 
 use super::fx;
@@ -17,7 +20,7 @@ use sandbox_ui::pixel::fine::{self, Art, RampSprite};
 use sandbox_ui::pixel::palette::BLACK;
 use sandbox_ui::pixel::ramp::Inks;
 use sandbox_ui::pixel::{Blend, Level, Look, add, hash, mix};
-use skyfire_core::{Attack, Boss, BossKind, SECOND_FORM_ZONE};
+use skyfire_core::{Attack, Boss, BossKind, SECOND_FORM_ZONE, Tint, Warden};
 use std::f32::consts::TAU;
 
 /// A boss's shadow falls this far down and right (fine px), a quarter mix
@@ -41,6 +44,24 @@ const PUFF_STEPS: u64 = 36;
 const PUFFS: u64 = 3;
 /// Sparks spit from a broken socket for 4 steps in every this many.
 const SPARK_EVERY: u64 = 30;
+/// A hit lights the part it struck (or the hull's rim near it) for this
+/// many steps (round sixteen, 2.2) ...
+pub const PART_FLASH_STEPS: u64 = 2;
+/// ... at most once in every this many, on one beat for the whole boss:
+/// 3 a second, under WCAG 2.3.1's three flashes, however fast the shots
+/// land. The hull keeps its own colours throughout, so its cracks, bays
+/// and core read with fire held.
+pub const PART_FLASH_GAP: u64 = 20;
+/// A hit lands on a part when it falls within this many fine px of the
+/// part's box.
+const PART_REACH: i32 = 4;
+/// The rim lights this far (logical px) each side of a hit on no part.
+pub const RIM_REACH: i32 = 12;
+/// A capped hit throws armour sparks for this many steps after it, and
+/// nothing flashes: the plate turned it.
+pub const ARMOUR_STEPS: u32 = 8;
+/// Sparks a capped hit throws.
+const ARMOUR_SPARKS: i64 = 5;
 
 /// A hull's art and layout.
 #[derive(Clone, Copy)]
@@ -149,6 +170,30 @@ pub struct BossLook {
     /// A wreck: every part broken, every plate cracked.
     pub wreck: bool,
     pub steps: u64,
+    /// Hit in the last few steps (`Boss::flash`).
+    pub hit: bool,
+    /// Where the last hit landed, from the centre (logical px).
+    pub struck: Option<(i16, i16)>,
+    /// Steps since a hit the damage cap took some of (`u32::MAX`: none).
+    pub armoured: u32,
+    /// A warden: its kind's hull carrying one part, its core (until the
+    /// wardens' own hulls come in round sixteen's phase 4).
+    pub warden: Option<Warden>,
+    /// A champion's tint (drawn from round sixteen's phase 4).
+    #[allow(dead_code)] // carried now (phase 0's interface), drawn in phase 4
+    pub tint: Option<Tint>,
+    /// Its hit box (logical px): the hull is centred on it.
+    pub size: (i32, i32),
+}
+
+/// What a hit lights ([`BossLook::lit`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lit {
+    /// The part on the hull's socket of this index.
+    Part(usize),
+    /// The hull's keyline rim near this point (fine, from the hull's
+    /// top-left).
+    Rim((i32, i32)),
 }
 
 impl BossLook {
@@ -156,22 +201,111 @@ impl BossLook {
     /// open or not.
     pub fn of(boss: &Boss, inks: Inks, mk2_open: bool, steps: u64) -> Self {
         let fighting = !boss.entering();
+        let rect = boss.rect();
         Self {
             kind: boss.kind,
-            inks: if boss.flash > 0 {
-                cast_ramps::FLASHED
-            } else {
-                inks
-            },
+            inks,
             stage: damage(boss.hp, boss.max_hp),
             open: fighting,
             firing: fighting,
             ring: boss.steps_to(Attack::Ring) == Some(0),
             bays: boss.steps_to(Attack::Spawn).is_some_and(|s| s <= BAY_LEAD),
-            mk2: (boss.zone >= SECOND_FORM_ZONE).then_some(mk2_open),
+            // A warden carries one part: no second-form part.
+            mk2: (boss.zone >= SECOND_FORM_ZONE && boss.warden.is_none()).then_some(mk2_open),
             wreck: false,
             steps,
+            hit: boss.flash > 0,
+            struck: boss.struck,
+            armoured: boss.armoured,
+            warden: boss.warden,
+            tint: boss.champion,
+            size: (rect.w.round() as i32, rect.h.round() as i32),
         }
+    }
+
+    /// A boss of `kind` in `inks` at rest, unhurt and unhit, at step
+    /// `steps`: the start of the wreck's look and the sheets'.
+    pub fn plain(kind: BossKind, inks: Inks, steps: u64) -> Self {
+        let (w, h) = kind.size();
+        Self {
+            kind,
+            inks,
+            stage: 0,
+            open: false,
+            firing: false,
+            ring: false,
+            bays: false,
+            mk2: None,
+            wreck: false,
+            steps,
+            hit: false,
+            struck: None,
+            armoured: u32::MAX,
+            warden: None,
+            tint: None,
+            size: (w as i32, h as i32),
+        }
+    }
+
+    /// Whether `socket` carries its part: every socket does, but a
+    /// warden's only its core.
+    pub fn carries(&self, socket: &Socket) -> bool {
+        self.warden.is_none() || socket.part == Part::Iris
+    }
+
+    /// The hull's top-left (fine) when the hit box's is at `at`, `k`
+    /// fine px a logical one: centred on the box.
+    pub fn hull_at(&self, at: (i32, i32), k: i32) -> (i32, i32) {
+        let (w, h) = hull(self.kind).art.size();
+        (
+            at.0 + (self.size.0 * k - w) / 2,
+            at.1 + (self.size.1 * k - h) / 2,
+        )
+    }
+
+    /// Where the last hit landed (fine, from the hull's top-left), `k`
+    /// fine px a logical one.
+    pub fn struck_at(&self, k: i32) -> Option<(i32, i32)> {
+        let (w, h) = hull(self.kind).art.size();
+        self.struck
+            .map(|(x, y)| (i32::from(x) * k + w / 2, i32::from(y) * k + h / 2))
+    }
+
+    /// The plate turned the last hit (the damage cap took some of it):
+    /// its sparks fly and nothing flashes.
+    pub fn deflected(&self) -> bool {
+        self.hit && self.armoured < ARMOUR_STEPS
+    }
+
+    /// What the last hit lights this step, `k` fine px a logical one:
+    /// the part it landed on (the nearest, if it fell between two), or
+    /// else the hull's rim near it. Only on the boss's flash beat
+    /// ([`PART_FLASH_STEPS`] in every [`PART_FLASH_GAP`]); never for a
+    /// capped hit, a wreck or a broken part.
+    pub fn lit(&self, k: i32) -> Option<Lit> {
+        let beat = self.steps % PART_FLASH_GAP < PART_FLASH_STEPS;
+        if !beat || !self.hit || self.wreck || self.deflected() {
+            return None;
+        }
+        let (px, py) = self.struck_at(k)?;
+        let near = hull(self.kind)
+            .sockets
+            .iter()
+            .enumerate()
+            .filter(|&(i, s)| self.carries(s) && self.frame(s, i) != BROKEN)
+            .filter(|(_, s)| {
+                let (x, y) = s.at;
+                (x - PART_REACH..x + 32 + PART_REACH).contains(&px)
+                    && (y - PART_REACH..y + 32 + PART_REACH).contains(&py)
+            })
+            .min_by_key(|(_, s)| {
+                let (cx, cy) = socket_centre(s);
+                (cx - px).pow(2) + (cy - py).pow(2)
+            });
+        Some(match near {
+            Some((i, _)) => Lit::Part(i),
+            None => Lit::Rim((px, py)),
+        })
     }
 
     /// The frame of the part on `socket` (its `index` on the hull).
@@ -207,11 +341,16 @@ fn socket_centre(socket: &Socket) -> (i32, i32) {
     }
 }
 
-/// A boss with its hull's top-left at `at` (fine): its shadow, the
-/// keyed hull, its cracks, its parts and second-form part, then smoke
-/// and sparks over what broke.
+/// A boss with its hit box's top-left at `at` (fine), its hull centred
+/// on the box: its shadow, the keyed hull, its cracks, its parts and
+/// second-form part, then smoke and sparks over what broke. A hit lights one part or a stretch of the rim
+/// ([`BossLook::lit`]), never the plates; a capped hit throws grey
+/// sparks off the plate instead ([`armour_sparks`]).
 pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
     let hull = hull(look.kind);
+    let k = canvas.scale();
+    let at = look.hull_at(at, k);
+    let lit = look.lit(k);
     let clip_to = fine::fine_area(canvas, area);
     let shadow = (at.0 + SHADOW.0, at.1 + SHADOW.1);
     hull.art.runs(shadow, Look::PLAIN, clip_to, |_, rect| {
@@ -226,8 +365,41 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
             (at.0 + x, at.1 + y),
         )
     };
+    let carried = || {
+        hull.sockets
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| look.carries(s))
+    };
+    if let Some(Lit::Rim((x, y))) = lit {
+        // The rim near the hit, in light: a glint one art px outside the
+        // black keyline, which stays (so the hull still stands off a
+        // light deck), never on the plate inside it.
+        let (cx, cy) = ((at.0 + x).div_euclid(k), (at.1 + y).div_euclid(k));
+        let reach = 2 * RIM_REACH;
+        let near = Rect::new(cx - RIM_REACH, cy - RIM_REACH, reach, reach);
+        if let Some(near) = clip_logical(near, area) {
+            let rows = fine::fine_area(canvas, near);
+            let out = [
+                (0, -2),
+                (-2, 0),
+                (2, 0),
+                (0, 2),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ];
+            for (dx, dy) in out {
+                let p = (at.0 + dx * k, at.1 + dy * k);
+                hull.art.runs(p, Look::PLAIN, rows, |_, rect| {
+                    fine::fill(canvas, rect, near, boss_ramps::RIM_LIT);
+                });
+            }
+        }
+    }
     hull.art.keyline(canvas, at, KEYLINE, Look::PLAIN, area);
-    for (i, socket) in hull.sockets.iter().enumerate() {
+    for (i, socket) in carried() {
         let (art, p) = part(i, socket);
         art.keyline(canvas, p, KEYLINE, Look::PLAIN, area);
     }
@@ -237,10 +409,16 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
         let p = (at.0 + x, at.1 + y);
         RampSprite::new(crack.art).draw(canvas, p, &look.inks, Look::PLAIN, area);
     }
-    // Each part keyed on the hull too: a dark line where it sits.
-    for (i, socket) in hull.sockets.iter().enumerate() {
+    // Each part keyed on the hull too: a dark line where it sits; the
+    // one a hit lights in the flash inks.
+    for (i, socket) in carried() {
         let (art, p) = part(i, socket);
-        art.draw_keyed(canvas, p, &look.inks, Look::PLAIN, KEYLINE, area);
+        let inks = if lit == Some(Lit::Part(i)) {
+            &cast_ramps::FLASHED
+        } else {
+            &look.inks
+        };
+        art.draw_keyed(canvas, p, inks, Look::PLAIN, KEYLINE, area);
     }
     if let Some(open) = look.mk2 {
         let open = open && !look.wreck;
@@ -259,11 +437,47 @@ pub fn draw(canvas: &mut Canvas, at: (i32, i32), look: &BossLook, area: Rect) {
         let p = (at.0 + x, at.1 + y);
         frames[usize::from(open)].draw_keyed(canvas, p, &look.inks, Look::PLAIN, KEYLINE, area);
     }
-    for (i, socket) in hull.sockets.iter().enumerate() {
+    for (i, socket) in carried() {
         if look.frame(socket, i) == BROKEN {
             let (x, y) = socket_centre(socket);
             smoke(canvas, (at.0 + x, at.1 + y), look.steps, i as i64, area);
         }
+    }
+    if look.deflected()
+        && let Some((x, y)) = look.struck_at(k)
+    {
+        let hit = (at.0 + x, at.1 + y);
+        armour_sparks(canvas, hit, look.armoured, look.steps, area);
+    }
+}
+
+/// The part of `rect` inside `area` (both logical), if any.
+fn clip_logical(rect: Rect, area: Rect) -> Option<Rect> {
+    let (x0, y0) = (rect.x.max(area.x), rect.y.max(area.y));
+    let x1 = (rect.x + rect.w).min(area.x + area.w);
+    let y1 = (rect.y + rect.h).min(area.y + area.h);
+    (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, x1 - x0, y1 - y0))
+}
+
+/// A capped hit at `hit` (fine), `age` steps before step `steps`:
+/// [`ARMOUR_SPARKS`] chips of steel glancing back off the plate, down
+/// and out the way the shot came, dimming as they fly. Opaque and small
+/// (1 art px), no glow and no flash: the plate turned the shot, so the
+/// boss shows less than for a hit that told. Steady: seeded by the
+/// hit's step and place.
+pub fn armour_sparks(canvas: &mut Canvas, hit: (i32, i32), age: u32, steps: u64, area: Rect) {
+    let (cx, cy) = hit;
+    let seed = steps.wrapping_sub(u64::from(age)) as i64 + i64::from(cx) * 31;
+    let fade = (age as usize * 3 / ARMOUR_STEPS as usize).min(2);
+    let color = boss_ramps::ARMOUR_SPARK[fade];
+    let reach = 3.0 + age as f32 * 2.5;
+    for j in 0..ARMOUR_SPARKS {
+        // A fan under the hit, from down-right round to down-left.
+        let spread = (j as f32 + hash(seed, j, 71)) / ARMOUR_SPARKS as f32;
+        let angle = TAU * (0.1 + 0.3 * spread);
+        let x = cx + (angle.cos() * reach) as i32;
+        let y = cy + (angle.sin() * reach) as i32;
+        fine::fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
     }
 }
 
@@ -320,16 +534,10 @@ pub fn draw_wreck(
         let sink = (age * SINK_EIGHTHS / 8) as i32;
         let at = (centre.0 - w / 2, centre.1 - h / 2 + sink);
         let look = BossLook {
-            kind,
-            inks: burnt,
             stage: 2,
-            open: false,
-            firing: false,
-            ring: false,
-            bays: false,
             mk2: second.then_some(false),
             wreck: true,
-            steps: age,
+            ..BossLook::plain(kind, burnt, age)
         };
         draw(canvas, at, &look, area);
     }
