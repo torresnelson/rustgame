@@ -9,7 +9,7 @@
 //! ramp, `a`-`h` the second, `p`-`w` the third.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{CHROME, CRIMSON, GOLD, Inks, PLATE, QUICK, Ramp};
+use sandbox_ui::pixel::ramp::{CHROME, CRIMSON, GOLD, Inks, PLATE, QUICK, Ramp, TOXIC};
 
 /// Skyfire's own ramps, by name (none yet: the cast draws with the
 /// shared ramps so far).
@@ -31,6 +31,9 @@ const NONE: Ramp = CHROME;
 
 /// Darts: crimson blades, a chrome canopy.
 pub const DART: Inks = [CRIMSON, CHROME, NONE];
+
+/// Sweepers: a toxic disc, a chrome dome.
+pub const SWEEPER: Inks = [TOXIC, CHROME, NONE];
 
 /// A marked enemy (it drops an item) wears gold for its first ramp.
 pub fn marked(inks: Inks) -> Inks {

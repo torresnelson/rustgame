@@ -89,39 +89,6 @@ pub const FLAME: [[&str; 4]; 2] = [
     ],
 ];
 
-/// A sweeper: a spinning disc craft (its rim lights run).
-#[rustfmt::skip]
-pub const SWEEPER: [[&str; 12]; 2] = [
-    [
-        "..............",
-        ".....cccc.....",
-        "....cbbbbc....",
-        "...cbaaabbc...",
-        "..cbbbbbbbbc..",
-        ".cbbbbbbbbbbc.",
-        "cbabcbabcbabcb",
-        "cbbbbbbbbbbbba",
-        ".cbbbbbbbbbba.",
-        "..caaaaaaaaa..",
-        "..............",
-        "..............",
-    ],
-    [
-        "..............",
-        ".....cccc.....",
-        "....cbbbbc....",
-        "...cbaaabbc...",
-        "..cbbbbbbbbc..",
-        ".cbbbbbbbbbbc.",
-        "abcbabcbabcbab",
-        "cbbbbbbbbbbbba",
-        ".cbbbbbbbbbba.",
-        "..caaaaaaaaa..",
-        "..............",
-        "..............",
-    ],
-];
-
 /// A gunship: a heavy armoured craft, its gun ports glowing.
 #[rustfmt::skip]
 pub const GUNSHIP: [[&str; 20]; 2] = [

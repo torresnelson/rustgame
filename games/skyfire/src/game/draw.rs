@@ -21,10 +21,10 @@ use crate::sprites::{
     LANCER_CROWN_AT, LANCER_HOLES, LANCER_PORTS, LAYER, LETTER_AT, LETTER_B, LETTER_S, LIFE_ICON,
     MINE, NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
     NODE_TREASURE, PELLET, POD, POD_LETTERS, PORT, PORTS, SCRAP, SHIELD_ICON, SHIP, SHIP_BANK,
-    SWEEPER, TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH,
-    TILE_DOCK, TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL,
-    TILE_PANEL_BR, TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP,
-    TILE_TOP_LEFT, TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
+    TILE_BEACON, TILE_BOTTOM, TILE_BOTTOM_LEFT, TILE_BOTTOM_RIGHT, TILE_CORE, TILE_DISH, TILE_DOCK,
+    TILE_GIRDER, TILE_GRATE, TILE_HATCH, TILE_LEFT, TILE_MAST, TILE_PANEL_BL, TILE_PANEL_BR,
+    TILE_PANEL_TL, TILE_PANEL_TR, TILE_PIPE, TILE_RIGHT, TILE_TANK, TILE_TOP, TILE_TOP_LEFT,
+    TILE_TOP_RIGHT, TILE_VENT, TILE_WINDOW, TURRET, Tile as Art,
 };
 use sandbox_ui::Canvas;
 use sandbox_ui::pixel::blast::FIRE;
@@ -743,7 +743,7 @@ pub fn tile_art(tile: Tile, theme: Theme) -> Option<(&'static Art, bool)> {
 pub fn enemy_art(kind: Kind) -> Option<(Vec<&'static [&'static str]>, Palette)> {
     Some(match kind {
         Kind::Dart => return None,
-        Kind::Sweeper => (SWEEPER.iter().map(|f| &f[..]).collect(), palette::SWEEPER),
+        Kind::Sweeper => return None,
         Kind::Gunship => (GUNSHIP.iter().map(|f| &f[..]).collect(), palette::GUNSHIP),
         Kind::Turret => (TURRET.iter().map(|f| &f[..]).collect(), palette::TURRET),
         Kind::Freighter => (
@@ -768,6 +768,7 @@ fn frames<const H: usize>(art: &'static [[&'static str; H]; 2]) -> Frames {
 pub fn enemy_cast(kind: Kind) -> Option<(Frames, Inks)> {
     match kind {
         Kind::Dart => Some((frames(&hibit_cast::DART), cast_ramps::DART)),
+        Kind::Sweeper => Some((frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER)),
         _ => None,
     }
 }
