@@ -21,6 +21,14 @@
 //! hull ramp swap that stands 3:1 off every deck in any sight, with a
 //! crest of its own shape on plate no part covers; the beacon's route
 //! icon keeps a part's budget and reads apart from every other by shape.
+//!
+//! Phase 5: the STACKER and WALLER keep their budgets and hit boxes,
+//! stand off every deck and sky in any sight, and read apart from every
+//! other enemy as black shapes; the stacker's lead lights its lens; the
+//! waller takes the plate rim. The synergy sigils keep a sigil's budget,
+//! read apart from the fractures, boons and assist tag, and draw pixel
+//! exact. A fallen champion burns as dark as a plain wreck, and the
+//! champion's crown carries its tint, not white.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
@@ -1668,6 +1676,945 @@ fn a_champion_wears_its_tint_on_the_hull() {
             let plain = count(inks[0][boss_ramps::FACE]);
             assert!(tinted > 1000, "{kind:?} {tint:?}: {tinted}");
             assert_eq!(plain, 0, "{kind:?} {tint:?}");
+        }
+    }
+}
+
+// Phase 5: the late kinds (2.7), the synergy sigils, and two phase 4
+// follow-ups (a fallen champion burns dark; the crown carries its tint).
+
+use crate::game::draw::cast::stacker_lead;
+use crate::palette::cast_ramps;
+use crate::sprites::hibit_marks::synergy_sigil;
+use skyfire_core::Synergy;
+
+/// Every kind of enemy, the late ones last.
+const ALL_KINDS: [Kind; 9] = [
+    Kind::Dart,
+    Kind::Sweeper,
+    Kind::Hunter,
+    Kind::Gunship,
+    Kind::Turret,
+    Kind::Freighter,
+    Kind::Layer,
+    Kind::Stacker,
+    Kind::Waller,
+];
+const LATE: [Kind; 2] = [Kind::Stacker, Kind::Waller];
+
+/// The late kinds' frames, with the inks they are drawn in: idle, a
+/// stacker's lead, flashed and marked (the marks' first ramp is gold).
+fn late_looks() -> Vec<(String, Kind, RampSprite<'static>, Inks)> {
+    let mut all = Vec::new();
+    for kind in LATE {
+        let (frames, inks) = draw::enemy_cast(kind);
+        let mut arts: Vec<(String, RampSprite<'static>)> = frames
+            .iter()
+            .enumerate()
+            .map(|(i, &a)| (format!("{kind:?} {i}"), a))
+            .collect();
+        if kind == Kind::Stacker {
+            for (i, &a) in stacker_lead().iter().enumerate() {
+                arts.push((format!("{kind:?} lead {i}"), a));
+            }
+        }
+        for (name, art) in arts {
+            all.push((name.clone(), kind, art, inks));
+            all.push((format!("{name} flashed"), kind, art, cast_ramps::FLASHED));
+            all.push((
+                format!("{name} marked"),
+                kind,
+                art,
+                cast_ramps::marked(inks),
+            ));
+        }
+    }
+    all
+}
+
+#[test]
+fn late_kinds_keep_their_budgets() {
+    // Twice their hit boxes (which art never changes), every frame the
+    // same size, within their class's colours (section 4: a 16 x 16
+    // stacker is small, 10; a 32 x 16 waller big, 13), every colour a
+    // ramp step and none a bullet's ROSE or VIOLET 4 to 7 (rule B4).
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    let k = RENDER_SCALE as f32;
+    for (name, kind, art, inks) in late_looks() {
+        assert_eq!(art.check(), Ok(()), "{name}");
+        let (w, h) = art.size();
+        assert_eq!((w as f32 / k, h as f32 / k), kind.size(), "{name}");
+        let budget = match kind {
+            Kind::Stacker => 10,
+            _ => 13,
+        };
+        let symbols = art.symbols();
+        assert!(
+            symbols.len() <= budget,
+            "{name}: {} colours, budget {budget}",
+            symbols.len()
+        );
+        for symbol in symbols {
+            let color = ink(symbol, &inks).expect("a ramp symbol");
+            let own = cast_ramps::RAMPS.iter().any(|(_, r)| r.contains(&color));
+            assert!(ramp::is_ramp_step(color) || own, "{name}: {color:?}");
+            assert!(ramp::is_15_bit(color), "{name}: {color:?}");
+            assert!(!reserved.contains(&color), "{name}: {color:?}");
+        }
+    }
+    // The waller is plated (it takes the plate rim) and the stacker not:
+    // the core's rule, which the art follows.
+    assert!(Kind::Waller.plated() && !Kind::Stacker.plated());
+}
+
+/// The colour most of `art`'s pixels wear.
+fn most_worn(art: &RampSprite, inks: &Inks) -> Rgb {
+    let (w, h) = art.size();
+    let mut counts = std::collections::HashMap::new();
+    for r in 0..h as usize {
+        for &symbol in &art.row(r)[..w as usize] {
+            if symbol != b'.' {
+                *counts.entry(symbol).or_insert(0) += 1;
+            }
+        }
+    }
+    let most = counts.into_iter().max_by_key(|&(s, n)| (n, s)).unwrap().0;
+    ink(most, inks).unwrap()
+}
+
+#[test]
+fn late_kinds_stand_out_on_every_deck_and_sky() {
+    // On every tone under the action (each station's plates and glows,
+    // the deck's steps 0 to 4, the sky's 0 to 3), the body (the colour
+    // most of it wears) or its black keyline stands 3:1 off the tone, in
+    // normal sight and as each dichromat sees it; and the body 3:1 off
+    // its keyline. Plain, flashed and marked.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let tones = super::hibit_bosses::deck_tones();
+    let mut misses = Vec::new();
+    for (name, _, art, inks) in late_looks() {
+        let body = most_worn(&art, &inks);
+        for &tone in &tones {
+            let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
+            if edge < GRAPHICS {
+                misses.push(format!("{name} on {tone:?}: {edge:.2}"));
+            }
+            for (sight, matrix) in DICHROMATS {
+                let deck = seen_lum(tone, &matrix);
+                let edge = ratio(seen_lum(body, &matrix), deck)
+                    .max(ratio(seen_lum(KEYLINE, &matrix), deck));
+                if edge < GRAPHICS {
+                    misses.push(format!("{name} {sight} on {tone:?}: {edge:.2}"));
+                }
+            }
+        }
+        let inside = contrast(body, KEYLINE);
+        if inside < GRAPHICS {
+            misses.push(format!("{name} inside its keyline: {inside:.2}"));
+        }
+        for (sight, matrix) in DICHROMATS {
+            let inside = ratio(seen_lum(body, &matrix), seen_lum(KEYLINE, &matrix));
+            if inside < GRAPHICS {
+                misses.push(format!("{name} {sight} inside its keyline: {inside:.2}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn the_stacker_lead_reads_by_its_lens() {
+    // The tell before a stack (2.7): the lens in its nose, 4 x 2 art px
+    // (rule 7), goes from a dark ember to a light one, at least 3:1
+    // brighter, in every sight; the body does not change.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let (idle, inks) = draw::enemy_cast(Kind::Stacker);
+    let lead = stacker_lead();
+    let lens = |art: &RampSprite| -> Vec<(i32, i32, u8)> {
+        (28..32)
+            .flat_map(|y| (12..20).map(move |x| (x, y)))
+            .map(|(x, y)| (x, y, art.row(y as usize)[x as usize]))
+            .collect()
+    };
+    for (i, art) in idle.iter().chain(&lead).enumerate() {
+        let cells = lens(art);
+        assert_eq!(cells.len(), 8 * 4, "frame {i}");
+        assert!(
+            cells.iter().all(|&(_, _, s)| (b'a'..=b'h').contains(&s)),
+            "frame {i}: the lens is all ember"
+        );
+    }
+    let mean = |art: &RampSprite, matrix: Option<&[[f32; 3]; 3]>| {
+        let cells = lens(art);
+        let sum: f32 = cells
+            .iter()
+            .map(|&(_, _, s)| {
+                let c = ink(s, &inks).unwrap();
+                // Normal sight: the identity, linearised as the WCAG does.
+                let normal = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+                seen_lum(c, matrix.unwrap_or(&normal))
+            })
+            .sum();
+        sum / cells.len() as f32
+    };
+    for idle in &idle {
+        for lead in &lead {
+            assert!(ratio(mean(lead, None), mean(idle, None)) >= GRAPHICS);
+            for (sight, matrix) in DICHROMATS {
+                let read = ratio(mean(lead, Some(&matrix)), mean(idle, Some(&matrix)));
+                assert!(read >= GRAPHICS, "{sight}: {read:.2}");
+            }
+            // Only the lens and the vents change: the stack's shape and
+            // its jade body stay.
+            for y in 0..32 {
+                for (a, b) in idle.row(y).iter().zip(lead.row(y)) {
+                    assert_eq!(*a == b'.', *b == b'.', "row {y}: same silhouette");
+                    if a.is_ascii_digit() || b.is_ascii_digit() {
+                        assert_eq!(a, b, "row {y}: the jade is the same");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An enemy's opaque fine pixels (frame 0), as a set.
+fn mask(kind: Kind) -> HashSet<(i32, i32)> {
+    let (frames, _) = draw::enemy_cast(kind);
+    let art = frames[0];
+    let (w, h) = art.size();
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| art.row(y as usize)[x as usize] != b'.')
+        .collect()
+}
+
+/// `a` and `b` as a phone shows them at 1x: one logical px lit where
+/// any of its fine px is.
+fn logical(cells: &HashSet<(i32, i32)>) -> HashSet<(i32, i32)> {
+    cells
+        .iter()
+        .map(|&(x, y)| (x / RENDER_SCALE, y / RENDER_SCALE))
+        .collect()
+}
+
+/// The share of their union two silhouettes differ in, laid with their
+/// centres together, at the best of small shifts (the closest match).
+fn differ(a: &HashSet<(i32, i32)>, b: &HashSet<(i32, i32)>) -> f32 {
+    let centre = |s: &HashSet<(i32, i32)>| {
+        let (x0, x1) = (
+            s.iter().map(|p| p.0).min().unwrap(),
+            s.iter().map(|p| p.0).max().unwrap(),
+        );
+        let (y0, y1) = (
+            s.iter().map(|p| p.1).min().unwrap(),
+            s.iter().map(|p| p.1).max().unwrap(),
+        );
+        ((x0 + x1) / 2, (y0 + y1) / 2)
+    };
+    let (ca, cb) = (centre(a), centre(b));
+    let mut best = f32::MAX;
+    for dx in -2..=2 {
+        for dy in -2..=2 {
+            let moved: HashSet<(i32, i32)> = b
+                .iter()
+                .map(|&(x, y)| (x - cb.0 + ca.0 + dx, y - cb.1 + ca.1 + dy))
+                .collect();
+            let union = a.union(&moved).count();
+            let both = a.intersection(&moved).count();
+            best = best.min((union - both) as f32 / union as f32);
+        }
+    }
+    best
+}
+
+#[test]
+fn late_kinds_read_apart_by_silhouette() {
+    // As black shapes, at the fine density and at 1x on a phone, each
+    // late kind differs from every other enemy in at least a third of
+    // the pixels the two cover, at their closest overlap.
+    for kind in LATE {
+        for other in ALL_KINDS.into_iter().filter(|&o| o != kind) {
+            let fine = differ(&mask(kind), &mask(other));
+            let phone = differ(&logical(&mask(kind)), &logical(&mask(other)));
+            assert!(fine >= 1.0 / 3.0, "{kind:?} and {other:?}: {fine:.2} fine");
+            assert!(
+                phone >= 1.0 / 3.0,
+                "{kind:?} and {other:?}: {phone:.2} at 1x"
+            );
+        }
+    }
+    // And by their own marks of shape: the stacker's three plates
+    // narrow down its spine with deep notches between them (only the
+    // 4 px spine between), the waller's underside is crenellated (five
+    // gaps between its towers and teeth) and its towers stand above it.
+    let stacker = logical(&mask(Kind::Stacker));
+    for y in [4, 8] {
+        let width = (0..16).filter(|&x| stacker.contains(&(x, y))).count();
+        assert_eq!(width, 4, "the notch at row {y}");
+    }
+    let widths: Vec<usize> = [2, 6, 10]
+        .iter()
+        .map(|&y| (0..16).filter(|&x| stacker.contains(&(x, y))).count())
+        .collect();
+    assert!(
+        widths.windows(2).all(|w| w[0] > w[1]),
+        "plates narrow: {widths:?}"
+    );
+    assert!(widths[2] >= 8, "the last plate: {widths:?}");
+    let waller = logical(&mask(Kind::Waller));
+    let row: Vec<bool> = (0..32).map(|x| waller.contains(&(x, 12))).collect();
+    let gaps = row.windows(2).filter(|w| w[0] && !w[1]).count();
+    assert_eq!(gaps, 5, "the waller's ports: {row:?}");
+    let top: Vec<bool> = (0..32).map(|x| waller.contains(&(x, 1))).collect();
+    assert!(
+        top[..5].iter().all(|&t| t) && top[27..].iter().all(|&t| t),
+        "towers"
+    );
+    assert!(
+        top[5..27].iter().all(|&t| !t),
+        "the slab sits below its towers"
+    );
+}
+
+/// A game in play with one enemy of `kind` at field (120, 100), plain
+/// (no mark, elite, spite or flash) and nothing else on the field.
+fn with_one(kind: Kind) -> Game {
+    let mut game = playing();
+    game.field.script.clear();
+    game.field.spawn(Wave::Column { x: 120.0, count: 1 }, None);
+    game.field.enemies.truncate(1);
+    let enemy = &mut game.field.enemies[0];
+    enemy.kind = kind;
+    enemy.hp = kind.hp();
+    (enemy.x, enemy.y) = (120.0, 100.0);
+    enemy.carries = None;
+    enemy.elite = None;
+    enemy.spite = false;
+    enemy.flash = 0;
+    game
+}
+
+#[test]
+fn late_kinds_fit_their_hit_boxes() {
+    // Drawn in play, the art covers its hit box (twice it in fine px)
+    // edge to edge, and nothing it draws strays past it but the 1 fine
+    // px keyline.
+    let k = RENDER_SCALE;
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        for kind in LATE {
+            let mut game = with_one(kind);
+            let rect = game.field.enemies[0].rect();
+            let mut with = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut with, &layout);
+            game.field.enemies.clear();
+            let mut without = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut without, &layout);
+            let drawn = changed(&with, &without);
+            assert!(!drawn.is_empty(), "{name} {kind:?}");
+            let (x, y) = layout.to_canvas((rect.x, rect.y));
+            let (x0, y0) = (x * k, y * k);
+            let (x1, y1) = (x0 + rect.w as i32 * k, y0 + rect.h as i32 * k);
+            for &(px, py) in &drawn {
+                assert!(
+                    (x0 - 1..=x1).contains(&px) && (y0 - 1..=y1).contains(&py),
+                    "{name} {kind:?}: ({px}, {py}) outside {x0}..{x1} x {y0}..{y1}"
+                );
+            }
+            let min_x = drawn.iter().map(|p| p.0).min().unwrap();
+            let max_x = drawn.iter().map(|p| p.0).max().unwrap();
+            let min_y = drawn.iter().map(|p| p.1).min().unwrap();
+            let max_y = drawn.iter().map(|p| p.1).max().unwrap();
+            assert!(min_x <= x0 && max_x >= x1 - 1, "{name} {kind:?}: its width");
+            assert!(
+                min_y <= y0 && max_y >= y1 - 1,
+                "{name} {kind:?}: its height"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_waller_takes_the_plate_rim_and_the_stacker_not() {
+    // From the plating sector on, a plated heavy's underside wears the
+    // plate rim (a cool chrome no plated kind wears in its art): the
+    // waller's towers and teeth, never the stacker.
+    let layout = landscape();
+    for kind in LATE {
+        let mut game = with_one(kind);
+        game.field.stage = skyfire_core::PLATE_FROM;
+        let plated = game.field.is_plated(&game.field.enemies[0]);
+        assert_eq!(plated, kind.plated(), "{kind:?}");
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        let rim = pixels(&canvas)
+            .filter(|&(x, y)| canvas.get_fine(x, y) == Some(cast_ramps::PLATE_RIM))
+            .count();
+        if plated {
+            // Two fine px under each of its 64 columns.
+            assert!(rim >= 2 * 64, "{kind:?}: {rim}");
+        }
+        let (frames, inks) = draw::enemy_cast(kind);
+        for art in frames {
+            for symbol in art.symbols() {
+                assert_ne!(ink(symbol, &inks), Some(cast_ramps::PLATE_RIM), "{kind:?}");
+            }
+        }
+    }
+}
+
+// The synergy sigils.
+
+fn all_synergy_sigils() -> Vec<(Synergy, Sigil)> {
+    Synergy::ALL
+        .into_iter()
+        .map(|s| (s, synergy_sigil(s)))
+        .collect()
+}
+
+#[test]
+fn synergy_sigils_keep_the_sigil_budget() {
+    // A fracture sigil's type and size (12 x 12 art px), rank 0 and no
+    // pips, at most 6 colours, all LINK, none a bullet's.
+    let reserved: Vec<Rgb> = ramp::ROSE[4..]
+        .iter()
+        .chain(&ramp::VIOLET[4..])
+        .copied()
+        .collect();
+    for (s, sigil) in all_synergy_sigils() {
+        assert_eq!(sigil.plate.check(), Ok(()), "{s:?}");
+        assert_eq!(sigil.plate.size(), SIGIL_FINE, "{s:?}");
+        assert_eq!(sigil.rank, 0, "{s:?}");
+        assert_eq!(sigil.pips().count(), 0, "{s:?}");
+        assert_eq!(sigil.inks, mark_ramps::SYNERGY, "{s:?}");
+        let symbols = sigil.plate.symbols();
+        assert!(symbols.len() <= SIGIL_BUDGET, "{s:?}: {}", symbols.len());
+        for symbol in symbols {
+            let color = ink(symbol, &sigil.inks).unwrap();
+            assert!(mark_ramps::LINK.contains(&color), "{s:?}: {color:?}");
+            assert!(!reserved.contains(&color), "{s:?}: {color:?}");
+        }
+    }
+}
+
+#[test]
+fn synergy_sigils_read_apart_from_the_other_marks() {
+    // By shape: a hexagon, its four corners clear where a fracture's
+    // square plate is solid but for a 2 px chamfer, pointed on top and
+    // below; by colour where colour reads: no step of FAULT, GOLD (the
+    // boons) or STEEL (the assist tag). And the six glyphs differ in a
+    // third of the pixels either covers.
+    let hexagon = |sigil: &Sigil| -> Vec<bool> {
+        (0..24)
+            .flat_map(|y| (0..24).map(move |x| (x, y)))
+            .map(|(x, y)| sigil.symbol(x, y) != b'.')
+            .collect()
+    };
+    let fracture = hexagon(&fracture_sigil(Fracture::Crowded, 0));
+    for (s, sigil) in all_synergy_sigils() {
+        for (x, y) in [
+            (0, 0),
+            (23, 0),
+            (0, 23),
+            (23, 23),
+            (4, 1),
+            (19, 1),
+            (4, 22),
+            (19, 22),
+        ] {
+            assert_eq!(sigil.symbol(x, y), b'.', "{s:?}: corner ({x}, {y})");
+        }
+        for y in [0, 23] {
+            let row: Vec<u8> = (0..24).map(|x| sigil.symbol(x, y)).collect();
+            let width = row.iter().filter(|&&c| c != b'.').count();
+            assert!(width <= 4, "{s:?}: a point at row {y}, {width} wide");
+        }
+        let shape = hexagon(&sigil);
+        let apart = shape.iter().zip(&fracture).filter(|(a, b)| a != b).count();
+        assert!(
+            apart >= 24 * 24 / 8,
+            "{s:?}: {apart} px from a fracture's plate"
+        );
+        for symbol in sigil.plate.symbols() {
+            let color = ink(symbol, &sigil.inks).unwrap();
+            for (name, r) in [
+                ("FAULT", mark_ramps::FAULT),
+                ("GOLD", ramp::GOLD),
+                ("STEEL", ramp::STEEL),
+            ] {
+                assert!(!r.contains(&color), "{s:?}: a {name} step");
+            }
+        }
+    }
+    let glyph_step = |i: usize| b'0' + i as u8;
+    let glyph = |s: Synergy| -> Vec<bool> {
+        let sigil = synergy_sigil(s);
+        (0..24)
+            .flat_map(|y| (0..24).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let c = sigil.symbol(x, y);
+                [
+                    mark_ramps::GLYPH,
+                    mark_ramps::GLYPH_TOP,
+                    mark_ramps::RIM_LIT,
+                ]
+                .iter()
+                .any(|&i| c == glyph_step(i))
+                    && (3..21).contains(&x)
+                    && (3..21).contains(&y)
+            })
+            .collect()
+    };
+    for (i, &a) in Synergy::ALL.iter().enumerate() {
+        for &b in &Synergy::ALL[i + 1..] {
+            let (ga, gb) = (glyph(a), glyph(b));
+            let union = ga.iter().zip(&gb).filter(|(x, y)| **x || **y).count();
+            let differ = ga.iter().zip(&gb).filter(|(x, y)| x != y).count();
+            assert!(differ * 3 >= union, "{a:?} and {b:?}: {differ} of {union}");
+        }
+    }
+}
+
+#[test]
+fn synergy_sigils_stand_out_on_the_panels() {
+    // On every panel and card fill the lit rim stands 3:1 off the fill;
+    // inside, the glyph's body 3:1 off the well; in every sight. The art
+    // wears those steps in those roles: the top and left rims lit, the
+    // right and lower rims shaded, the well the most worn step, and the
+    // glyph (rule 7) at least 3 art px across and tall.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let link = mark_ramps::LINK;
+    let (lit, well, glyph) = (
+        link[mark_ramps::RIM_LIT],
+        link[mark_ramps::WELL],
+        link[mark_ramps::GLYPH],
+    );
+    let mut misses = Vec::new();
+    let mut pairs: Vec<(String, Rgb, Rgb)> = fills()
+        .into_iter()
+        .map(|f| (format!("lit rim on {f:?}"), lit, f))
+        .collect();
+    pairs.push(("glyph in its well".into(), glyph, well));
+    for (what, a, b) in pairs {
+        if contrast(a, b) < GRAPHICS {
+            misses.push(format!("{what}: {:.2}", contrast(a, b)));
+        }
+        for (sight, matrix) in DICHROMATS {
+            let read = ratio(seen_lum(a, &matrix), seen_lum(b, &matrix));
+            if read < GRAPHICS {
+                misses.push(format!("{what} {sight}: {read:.2}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+    let step = |i: usize| b'0' + i as u8;
+    for (s, sigil) in all_synergy_sigils() {
+        assert_eq!(sigil.symbol(11, 0), step(mark_ramps::RIM_LIT), "{s:?}: top");
+        assert_eq!(
+            sigil.symbol(0, 10),
+            step(mark_ramps::RIM_LIT),
+            "{s:?}: left"
+        );
+        assert_eq!(
+            sigil.symbol(23, 10),
+            step(mark_ramps::RIM_SHADE),
+            "{s:?}: right"
+        );
+        assert_eq!(
+            sigil.symbol(12, 23),
+            step(mark_ramps::RIM_SHADE),
+            "{s:?}: foot"
+        );
+        let mut counts = std::collections::HashMap::new();
+        for y in 0..24 {
+            for x in 0..24 {
+                *counts.entry(sigil.symbol(x, y)).or_insert(0) += 1;
+            }
+        }
+        counts.remove(&b'.');
+        let most = counts.iter().max_by_key(|&(s, n)| (n, s)).unwrap().0;
+        assert_eq!(*most, step(mark_ramps::WELL), "{s:?}: the well");
+        let lit_glyph: Vec<(i32, i32)> = (3..21)
+            .flat_map(|y| (3..21).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let c = sigil.symbol(x, y);
+                c == step(mark_ramps::GLYPH) || c == step(mark_ramps::GLYPH_TOP)
+            })
+            .collect();
+        let span = |f: fn(&(i32, i32)) -> i32| {
+            let v: Vec<i32> = lit_glyph.iter().map(f).collect();
+            v.iter().max().unwrap() - v.iter().min().unwrap() + 1
+        };
+        assert!(span(|p| p.0) >= 3 * RENDER_SCALE, "{s:?}: glyph width");
+        assert!(span(|p| p.1) >= 3 * RENDER_SCALE, "{s:?}: glyph height");
+    }
+}
+
+#[test]
+fn a_synergy_sigil_draws_where_it_says() {
+    // Pixel exact: drawn at a logical top-left on a panel, at scale 1
+    // and 2, every fine px is its art where opaque and the panel
+    // elsewhere.
+    let k = RENDER_SCALE;
+    for scale in [1, 2] {
+        let area = Rect::new(0, 0, 40, 40);
+        let at = (5, 3);
+        for (s, sigil) in all_synergy_sigils() {
+            let mut canvas = Canvas::with_scale(area.w, area.h, k);
+            canvas.fill_rect(area, scene_ramps::PANEL[0]);
+            sigil.draw(&mut canvas, at, scale, area);
+            for y in 0..SIGIL_FINE.1 * scale {
+                for x in 0..SIGIL_FINE.0 * scale {
+                    let symbol = sigil.symbol(x / scale, y / scale);
+                    let want = ink(symbol, &sigil.inks).unwrap_or(scene_ramps::PANEL[0]);
+                    let got = canvas.get_fine(at.0 * k + x, at.1 * k + y);
+                    assert_eq!(got, Some(want), "{s:?} x{scale} ({x}, {y})");
+                }
+            }
+            // Nothing past its box.
+            let outside = pixels(&canvas)
+                .filter(|&(x, y)| {
+                    let (dx, dy) = (x - at.0 * k, y - at.1 * k);
+                    !((0..SIGIL_FINE.0 * scale).contains(&dx)
+                        && (0..SIGIL_FINE.1 * scale).contains(&dy))
+                })
+                .all(|(x, y)| canvas.get_fine(x, y) == Some(scene_ramps::PANEL[0]));
+            assert!(outside, "{s:?} x{scale}");
+        }
+    }
+}
+
+// Phase 4 follow-ups.
+
+#[test]
+fn a_fallen_champion_burns_dark() {
+    // Every champion's wreck hull is burnt: its face no lighter than a
+    // plain wreck's (the plain hull two steps down), in every sight, and
+    // far darker than its living face; yet each tint's wreck is its own
+    // (it burns from its tint, not as the plain boss).
+    let face = boss_ramps::FACE;
+    for theme in THEMES {
+        for zone in [1, skyfire_core::SECOND_FORM_ZONE] {
+            let plain = boss_ramps::inks(theme, zone);
+            let plain_wreck = boss_ramps::wrecked(plain)[0][face];
+            let ceiling = luminance(boss_ramps::wrecked(boss_ramps::inks(theme, 1))[0][face])
+                .max(luminance(plain_wreck));
+            for tint in boss_ramps::TINTS {
+                let worn = boss_ramps::tinted(plain, Some(tint));
+                let burnt = boss_ramps::wrecked(worn);
+                let wreck_face = burnt[0][face];
+                let name = format!("{tint:?} {theme:?} zone {zone}");
+                assert!(
+                    luminance(wreck_face) <= ceiling * 1.05,
+                    "{name}: {wreck_face:?} {:.3} over {ceiling:.3}",
+                    luminance(wreck_face)
+                );
+                let live = worn[0][face];
+                let fall = contrast(live, wreck_face);
+                assert!(fall >= 2.0, "{name}: {live:?} to {wreck_face:?}, {fall:.2}");
+                for (sight, matrix) in DICHROMATS {
+                    let seen = seen_lum(wreck_face, &matrix);
+                    let roof = seen_lum(
+                        boss_ramps::wrecked(boss_ramps::inks(theme, 1))[0][face],
+                        &matrix,
+                    )
+                    .max(seen_lum(plain_wreck, &matrix));
+                    assert!(
+                        seen <= roof * 1.15 + 0.01,
+                        "{name} {sight}: {seen:.3} {roof:.3}"
+                    );
+                }
+                assert_ne!(burnt[0], boss_ramps::wrecked(plain)[0], "{name}");
+                // Trim and core burn as before.
+                assert_eq!(burnt[1], boss_ramps::wrecked(plain)[1], "{name}");
+                assert_eq!(burnt[2], boss_ramps::wrecked(plain)[2], "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fallen_gilt_champion_draws_no_bright_gold() {
+    // Through the wreck's own path (`draw_fallen`), a GILT champion's
+    // hull shows none of its living gold steps (4 to 7 of GILT_HULL)
+    // and its face is the burnt one.
+    let k = RENDER_SCALE;
+    let wreck = crate::game::Wreck {
+        x: 120.0,
+        y: 120.0,
+        step: 0,
+        theme: Theme::Outpost,
+        kind: BossKind::Core,
+        lap: 3,
+        warden: None,
+        attack: Attack::Ring,
+        champion: Some(Tint::Gilt),
+    };
+    let inks = boss_ramps::inks(Theme::Outpost, 3);
+    let look = BossLook::fallen(&wreck, inks);
+    let area = Rect::new(0, 0, BOARD.0, BOARD.1);
+    let mut canvas = Canvas::with_scale(BOARD.0, BOARD.1, k);
+    canvas.fill_rect(area, BACK);
+    boss::draw_fallen(
+        &mut canvas,
+        &look,
+        (BOARD.0 * k / 2, BOARD.1 * k / 2),
+        0,
+        area,
+    );
+    let bright: Vec<Rgb> = boss_ramps::GILT_HULL[4..].to_vec();
+    let mut burnt_face = 0;
+    for (x, y) in pixels(&canvas) {
+        let c = canvas.get_fine(x, y).unwrap();
+        assert!(!bright.contains(&c), "({x}, {y}): {c:?}");
+        if c == boss_ramps::GILT_WRECK[boss_ramps::FACE] {
+            burnt_face += 1;
+        }
+    }
+    assert!(burnt_face > 500, "{burnt_face}");
+}
+
+#[test]
+fn the_crown_carries_its_tint() {
+    // The champion's crown (`mark_ramps::crown`, for the HUD's, plate's
+    // and map's mark): its light points are a colour, not white (a
+    // channel spread of at least 25 % of the brightest), each tint's
+    // apart from the others' (32 apart), on its black plate 4.5:1 (the
+    // tint's name is written in it) and the band 3:1, in every sight.
+    let ratio = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+    let black = sandbox_ui::pixel::palette::BLACK;
+    let spread = |(r, g, b): Rgb| {
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        f32::from(hi - lo) / f32::from(hi.max(1))
+    };
+    let dist = |a: Rgb, b: Rgb| {
+        let d = |x: u8, y: u8| (i32::from(x) - i32::from(y)).pow(2);
+        ((d(a.0, b.0) + d(a.1, b.1) + d(a.2, b.2)) as f32).sqrt()
+    };
+    for tint in boss_ramps::TINTS {
+        let (band, point) = mark_ramps::crown(tint);
+        assert!(spread(point) >= 0.25, "{tint:?}: {point:?} is near white");
+        assert!(luminance(point) < 230.0, "{tint:?}: {point:?}");
+        assert!(contrast(point, black) >= TEXT, "{tint:?} point");
+        assert!(contrast(band, black) >= GRAPHICS, "{tint:?} band");
+        for (sight, matrix) in DICHROMATS {
+            let read = ratio(seen_lum(point, &matrix), seen_lum(black, &matrix));
+            assert!(read >= TEXT, "{tint:?} {sight}: {read:.2}");
+        }
+        // Its own tint's ramp.
+        let own = match tint {
+            Tint::Ember => ramp::EMBER,
+            Tint::Quick => ramp::QUICK,
+            Tint::Gilt => ramp::GILT,
+        };
+        assert!(own.contains(&band) && own.contains(&point), "{tint:?}");
+    }
+    for (i, &a) in boss_ramps::TINTS.iter().enumerate() {
+        for &b in &boss_ramps::TINTS[i + 1..] {
+            let (pa, pb) = (mark_ramps::crown(a).1, mark_ramps::crown(b).1);
+            assert!(dist(pa, pb) >= 32.0, "{a:?} and {b:?}");
+        }
+    }
+}
+
+// Preview sheets and a field shot, written only when `RUSTGAME_SHOTS`
+// names a folder.
+
+/// The late kinds (every frame: idle, lead, flashed, marked) at 1x and
+/// 4x on the deck and sky tones; the synergy sigils at 1x and 4x on the
+/// panel fills beside the fracture sigils and the assist tag; the
+/// champions' wrecks before and after; the crowns. `skyfire-late.ppm`,
+/// `skyfire-synergy.ppm`, `skyfire-wrecks.ppm`.
+#[test]
+fn late_sheet() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let k = RENDER_SCALE;
+    let looks = late_looks();
+    let tones: Vec<Rgb> = vec![
+        ramp::SKY[0],
+        ramp::SKY[3],
+        ramp::DECK[1],
+        ramp::DECK[3],
+        ramp::DECK[4],
+        palette::tiles(Theme::Refinery).hull[1],
+    ];
+    let pad = 4;
+    // The widest frame (the waller, 64 fine) at 4x, in logical px.
+    let cell = 64 * 4 / k + pad;
+    let band = pad + 16 + 2 * pad + 32 * 4 / k + pad;
+    let w = pad + looks.len() as i32 * cell;
+    let h = tones.len() as i32 * band;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    for (row, &tone) in tones.iter().enumerate() {
+        let top = row as i32 * band;
+        canvas.fill_rect(Rect::new(0, top, w, band), tone);
+        for (i, (_, _, art, inks)) in looks.iter().enumerate() {
+            let x = pad + i as i32 * cell;
+            let look1 = sandbox_ui::pixel::Look::PLAIN;
+            art.draw_keyed(
+                &mut canvas,
+                (x * k, (top + pad) * k),
+                inks,
+                look1,
+                KEYLINE,
+                area,
+            );
+            let look4 = sandbox_ui::pixel::Look::scaled(4);
+            art.draw_keyed(
+                &mut canvas,
+                (x * k, (top + pad + 18) * k),
+                inks,
+                look4,
+                KEYLINE,
+                area,
+            );
+        }
+    }
+    shots.save("late", &canvas);
+
+    // The sigils.
+    let mut sigils: Vec<Sigil> = Synergy::ALL.into_iter().map(synergy_sigil).collect();
+    sigils.extend(
+        Fracture::ALL
+            .into_iter()
+            .map(|f| fracture_sigil(f, f.max_rank())),
+    );
+    let fills = fills();
+    let small = SIGIL_ART + pad;
+    let big = SIGIL_ART * 4 + pad;
+    let band = SIGIL_ART + 4 * SIGIL_ART + 3 * pad;
+    let w = pad + (sigils.len() as i32 + 1) * big;
+    let h = fills.len() as i32 * band;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    for (row, &fill) in fills.iter().enumerate() {
+        let top = row as i32 * band;
+        canvas.fill_rect(Rect::new(0, top, w, band), fill);
+        for (i, sigil) in sigils.iter().enumerate() {
+            sigil.draw(&mut canvas, (pad + i as i32 * small, top + pad), 1, area);
+            let at = ((pad + i as i32 * big) * k, (top + 2 * pad + SIGIL_ART) * k);
+            sigil.draw_fine(&mut canvas, at, 4, area);
+        }
+        let tag = assist_tag();
+        let x = pad + sigils.len() as i32 * small;
+        tag.draw(&mut canvas, (x, top + pad), 1, area);
+        let at = (
+            (pad + sigils.len() as i32 * big) * k,
+            (top + 2 * pad + SIGIL_ART) * k,
+        );
+        tag.draw_fine(&mut canvas, at, 4, area);
+    }
+    shots.save("synergy", &canvas);
+
+    // Wrecks: each tint, living then fallen; then the crowns' colours as
+    // swatches (band, points) on black.
+    let tints = [None, Some(Tint::Ember), Some(Tint::Quick), Some(Tint::Gilt)];
+    let (cw, ch) = (80, 50);
+    let w = cw * tints.len() as i32;
+    let h = ch * 2 + 16;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    canvas.fill_rect(area, ramp::DECK[1]);
+    for (i, &tint) in tints.iter().enumerate() {
+        let inks = boss_ramps::inks(Theme::Outpost, 3);
+        let wreck = crate::game::Wreck {
+            x: 0.0,
+            y: 0.0,
+            step: 0,
+            theme: Theme::Outpost,
+            kind: BossKind::Core,
+            lap: 3,
+            warden: None,
+            attack: Attack::Ring,
+            champion: tint,
+        };
+        let fallen = BossLook::fallen(&wreck, inks);
+        let mut live = BossLook::plain(BossKind::Core, inks, 0);
+        live.tint = tint;
+        let cx = i as i32 * cw + cw / 2;
+        let (bw, bh) = live.size;
+        boss::draw(
+            &mut canvas,
+            ((cx - bw / 2) * k, (ch / 2 - bh / 2) * k),
+            &live,
+            area,
+        );
+        boss::draw_fallen(&mut canvas, &fallen, (cx * k, (ch + ch / 2) * k), 0, area);
+        if let Some(tint) = tint {
+            let (band, point) = mark_ramps::crown(tint);
+            let y = 2 * ch + 2;
+            canvas.fill_rect(
+                Rect::new(cx - 14, y, 28, 12),
+                sandbox_ui::pixel::palette::BLACK,
+            );
+            canvas.fill_rect(Rect::new(cx - 12, y + 2, 10, 8), band);
+            canvas.fill_rect(Rect::new(cx + 2, y + 2, 10, 8), point);
+        }
+    }
+    shots.save("wrecks", &canvas);
+}
+
+/// The late kinds in play, in both layouts, and a frame strip of their
+/// beat: `skyfire-r16p5-<layout>-late` and `skyfire-r16p5-strip-<nn>`.
+#[test]
+fn late_field_shots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r16p5") else {
+        return;
+    };
+    let place = |game: &mut Game| {
+        game.field.script.clear();
+        game.field.set_zone(6);
+        game.field.stage = skyfire_core::PLATE_FROM;
+        game.field.spawn(Wave::Column { x: 120.0, count: 4 }, None);
+        let spots = [
+            (Kind::Waller, (120.0, 60.0)),
+            (Kind::Stacker, (60.0, 110.0)),
+            (Kind::Stacker, (180.0, 120.0)),
+            (Kind::Hunter, (120.0, 150.0)),
+        ];
+        for (enemy, (kind, at)) in game.field.enemies.iter_mut().zip(spots) {
+            enemy.kind = kind;
+            enemy.hp = kind.hp();
+            (enemy.x, enemy.y) = at;
+            enemy.carries = None;
+            enemy.elite = None;
+            enemy.spite = false;
+        }
+        game.field.enemies.truncate(spots.len());
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let mut game = playing();
+        game.banners.live = None;
+        place(&mut game);
+        for _ in 0..30 {
+            game.field.ship.invulnerable = u32::MAX / 2;
+            game.step(Held {
+                fire: true,
+                ..NOTHING
+            });
+            place(&mut game);
+        }
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        shots.save(&format!("{name}-late"), &canvas);
+    }
+    let layout = portrait();
+    let mut game = playing();
+    game.banners.live = None;
+    place(&mut game);
+    for frame in 0..8 {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        shots.save(&format!("strip-{frame:02}"), &canvas);
+        for _ in 0..4 {
+            game.steps += 1;
         }
     }
 }

@@ -4,6 +4,7 @@
 //! ward and turret barrel).
 
 use super::*;
+use crate::sprites::hibit_late;
 
 /// An enemy's hi-bit frames and inks (before a hit flash or a mark).
 pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
@@ -15,11 +16,20 @@ pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
         Kind::Turret => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
         Kind::Freighter => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
         Kind::Layer => (frames(&hibit_cast::LAYER), cast_ramps::LAYER),
-        // Stand-ins until the art track draws the late kinds (phase 5):
-        // none flies before then.
-        Kind::Stacker => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
-        Kind::Waller => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
+        Kind::Stacker => (frames(&hibit_late::STACKER), cast_ramps::STACKER),
+        Kind::Waller => (frames(&hibit_late::WALLER), cast_ramps::WALLER),
     }
+}
+
+/// A stacker's frames while it leads a stack of shots (its nose glows
+/// for `STACK_LEAD` steps, round sixteen 2.7): drawn in its idle frames'
+/// place, in the same inks.
+// The core does not yet say when a stacker leads (a request to the
+// rules track: an `Enemy` accessor for its lead); the tests and the
+// preview sheet draw it until then.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn stacker_lead() -> Frames {
+    frames(&hibit_late::STACKER_LEAD)
 }
 
 impl Game {
