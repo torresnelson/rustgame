@@ -127,6 +127,11 @@ pub struct RunStats {
     pub gates: Vec<(u32, u32, u32, u32)>,
     /// Every boss met (round fifteen's `probe_bosses`).
     pub bosses: Vec<BossFight>,
+    /// The fractures held at the run's end, by [`Fracture::ALL`]'s
+    /// order (round sixteen's `probe_wall`).
+    pub fractures: [u8; 4],
+    /// The run met a STACKER, a WALLER.
+    pub met: [bool; 2],
 }
 
 /// One boss met: where, how tough, and how it ended.
@@ -145,6 +150,18 @@ pub struct BossFight {
     pub escaped: bool,
     /// The final of a lap.
     pub last: bool,
+    /// A warden, a zone boss (leg D), a champion.
+    pub warden: bool,
+    pub zone_boss: bool,
+    pub champion: bool,
+    /// Its phases that ended, those that timed out and those cleared
+    /// with NO-HIT ([`Field::take_phases`]).
+    pub phases: u32,
+    pub timeouts: u32,
+    pub no_hits: u32,
+    /// Damage dealt to it and damage its cap took, in tenths.
+    pub dealt: u32,
+    pub capped: u32,
 }
 
 /// What a run's items and scrap did.
@@ -376,6 +393,57 @@ pub fn gate_policy() -> GatePolicy {
     })
 }
 
+/// How the bots take fracture cards when they DIVE
+/// (`SKYFIRE_PROBE_FRACTURE`): `first` (unset) the first card, `avoid`
+/// any card but THIN HULL, `alternate` a clean dive and a card in turn
+/// where a clean dive is open, `clean` a clean dive where open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FracturePolicy {
+    First,
+    Avoid,
+    Alternate,
+    Clean,
+}
+
+/// The fracture policy `SKYFIRE_PROBE_FRACTURE` names.
+pub fn fracture_policy() -> FracturePolicy {
+    static POLICY: std::sync::OnceLock<FracturePolicy> = std::sync::OnceLock::new();
+    *POLICY.get_or_init(
+        || match std::env::var("SKYFIRE_PROBE_FRACTURE").as_deref() {
+            Ok("avoid") => FracturePolicy::Avoid,
+            Ok("alternate") => FracturePolicy::Alternate,
+            Ok("clean") => FracturePolicy::Clean,
+            _ => FracturePolicy::First,
+        },
+    )
+}
+
+/// DIVE by `policy`: a card or a clean dive. With no card on offer it is
+/// a plain dive.
+pub fn dive_by(field: &mut Field, policy: FracturePolicy) {
+    let cards = field.fracture_cards();
+    if cards.is_empty() {
+        field.dive();
+        return;
+    }
+    let clean = field.dive_clean_open();
+    let gate = field.gate.as_ref().map_or(0, |g| g.number);
+    let card = match policy {
+        FracturePolicy::First => Some(0),
+        FracturePolicy::Avoid => Some(
+            cards
+                .iter()
+                .position(|&c| c != Fracture::ThinHull)
+                .unwrap_or(0),
+        ),
+        FracturePolicy::Alternate if clean && gate.is_multiple_of(2) => None,
+        FracturePolicy::Alternate => Some(0),
+        FracturePolicy::Clean if clean => None,
+        FracturePolicy::Clean => Some(0),
+    };
+    field.dive_with(card);
+}
+
 /// The bots' boon: a ship, a shield with none on, bombs, else the first.
 pub fn boon_pick(field: &Field) -> usize {
     let Some(gate) = &field.gate else {
@@ -411,7 +479,7 @@ pub fn at_gate(field: &mut Field, policy: GatePolicy) {
     if bank {
         field.bank();
     } else {
-        field.dive();
+        dive_by(field, fracture_policy());
     }
 }
 
@@ -617,8 +685,30 @@ pub fn bot_run_field(
                 max_hp: boss.max_hp,
                 power: field.power(),
                 last: field.is_final(),
+                warden: boss.warden.is_some(),
+                zone_boss: field.zone_leg() == ZONE_LEGS,
+                champion: boss.champion.is_some(),
                 ..BossFight::default()
             });
+        }
+        let phases = field.take_phases();
+        if boss_from.is_some()
+            && let Some(fight) = stats.bosses.last_mut()
+        {
+            fight.phases += phases.len() as u32;
+            fight.timeouts += phases.iter().filter(|p| p.timed_out).count() as u32;
+            fight.no_hits += phases.iter().filter(|p| p.no_hit).count() as u32;
+            if let Some(boss) = field.boss {
+                fight.dealt = boss.max_hp - boss.hp;
+                fight.capped = boss.capped;
+            }
+        }
+        for enemy in &field.enemies {
+            match enemy.kind {
+                Kind::Stacker => stats.met[0] = true,
+                Kind::Waller => stats.met[1] = true,
+                _ => {}
+            }
         }
         if let Some(from) = boss_from {
             let fell = event == Event::StageClear || field.cleared();
@@ -629,6 +719,9 @@ pub fn bot_run_field(
                 fight.steps = step + 1 - from;
                 fight.fell = fell;
                 fight.escaped = escaped;
+                if fell {
+                    fight.dealt = fight.max_hp;
+                }
                 boss_from = None;
             }
         }
@@ -773,6 +866,7 @@ pub fn bot_run_field(
     stats.economy.wipes = field.wipe_count;
     stats.sector = run_sector(&field);
     stats.score = field.score;
+    stats.fractures = Fracture::ALL.map(|f| field.fractures.rank(f));
     stats
 }
 
