@@ -281,8 +281,12 @@ fn bests_past_u32_max_are_kept_and_read_back() {
 
 /// A game waiting at gate `gate` (the zone boss down), its gate save
 /// kept.
-fn gate_kept(gate: u32) -> Game {
-    let mut game = playing();
+pub(super) fn gate_kept(gate: u32) -> Game {
+    gate_kept_from(playing(), gate)
+}
+
+/// `game`, in play, flown on to gate `gate` as [`gate_kept`].
+pub(super) fn gate_kept_from(mut game: Game, gate: u32) -> Game {
     game.field.stage = skyfire_core::zone_stage(gate, skyfire_core::ZONE_LEGS);
     game.field.node = Node::Boss;
     game.field.leg = Leg::Salvage;

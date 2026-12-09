@@ -748,15 +748,13 @@ fn a_zone_boss_plate_comes_from_the_boss() {
 
 #[test]
 fn a_real_clean_phase_pops_no_hit_through_the_update() {
-    // One drain of `Field::take_phases` feeds the callouts and
-    // `Game::phase_end`.
+    // One drain of `Field::take_phases` feeds the callouts.
     for layout in [portrait(), landscape()] {
         let mut game = boss_fight(3, 4);
         into_phase(&mut game, 2);
-        let (end, _) = game.phase_end.expect("the phase end kept");
-        assert!(end.no_hit && end.bonus > 0, "{end:?}");
         assert_eq!(game.banners.phase_pops.len(), 1);
-        assert_eq!(game.banners.phase_pops[0].end, end);
+        let end = game.banners.phase_pops[0].end;
+        assert!(end.no_hit && end.bonus > 0, "{end:?}");
         let log = drawn(&game, &layout);
         let word = said(&log, plate::NO_HIT_WORD).expect("NO-HIT");
         assert!(within(layout.field_rect(), word.rect));
@@ -770,7 +768,8 @@ fn a_real_clean_phase_pops_no_hit_through_the_update() {
             game.step(NOTHING);
         }
         into_phase(&mut game, 2);
-        let bonus = format!("+{}", game.phase_end.unwrap().0.bonus);
+        let pop = game.banners.phase_pops.last().expect("the callout");
+        let bonus = format!("+{}", pop.end.bonus);
         for text in ["EXTRA SHIP", "ESCAPED"] {
             put_banner(&mut game, text, 30);
             let log = drawn(&game, &layout);
@@ -1226,9 +1225,8 @@ fn round16_phase2_screenshots() {
     }
 }
 
-// Phase 3: the way back in (2.3, 2.5, 2.8). The core keeps no save yet
-// (`Game::resume_offer` is a stub), so the hangar's offer is faked in
-// `Hub::fake_save`, which also records RESUME and the drop.
+// Phase 3: the way back in (2.3, 2.5, 2.8). The hangar's offer is the
+// core's own: a run flown to a gate, its save text read back.
 
 use super::hub::{early, opened, pilot, veteran_pilot};
 use crate::game::draw::assist::{
@@ -1236,21 +1234,57 @@ use crate::game::draw::assist::{
     SHIELD_ROW, SPEED_ROW, SURE,
 };
 use crate::game::hangar::Station;
-use crate::game::hub::{ASSIST_PAGE, FakeSave, Fresh};
+use crate::game::hub::{ASSIST_PAGE, Fresh};
 use skyfire_core::{ASSIST_SPEEDS, Assist};
 
 /// 48 CSS px, the target size asked for.
 const TARGET_CSS: f32 = 48.0;
 
-/// A pilot back in the hangar with a run saved in zone `zone`
+/// The save text of a run flown to the gate before zone `zone` (`costs`:
+/// dived from it, so resuming costs a ship), made once per kind.
+fn save_text(zone: u32, costs: bool) -> String {
+    use std::sync::Mutex;
+    static MADE: Mutex<Vec<((u32, bool), String)>> = Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, text)) = made.iter().find(|(k, _)| *k == (zone, costs)) {
+        return text.clone();
+    }
+    let mut run = super::round16_rules::gate_kept(zone - 1);
+    if costs {
+        dive_on(&mut run);
+    }
+    let text = run
+        .saves()
+        .into_iter()
+        .find_map(|(k, v)| (k == RUN_KEY).then_some(v))
+        .expect("the run saved");
+    made.push(((zone, costs), text.clone()));
+    text
+}
+
+/// `game` with the run of [`save_text`] read back, as a reopened tab
+/// finds it.
+fn with_save(mut game: Game, zone: u32, costs: bool) -> Game {
+    game.read_run_save(Some(save_text(zone, costs)));
+    assert_eq!(game.resume_offer(), Some((zone, costs)));
+    game
+}
+
+/// A pilot back in the hangar with a run saved for zone `zone`
 /// (`costs`: saved in flight, resuming costs a ship).
 fn saved(zone: u32, costs: bool) -> Game {
-    let mut game = early();
-    game.hub.fake_save = Some(FakeSave {
-        offer: Some((zone, costs)),
-        ..FakeSave::default()
-    });
-    game
+    with_save(early(), zone, costs)
+}
+
+/// The saved run flies on: in play, past zone 1, the save still kept.
+fn resumed(game: &Game) -> bool {
+    game.phase == Phase::Playing && game.field.zone() > 1 && game.saved_run.is_some()
+}
+
+/// The saved run is gone: no save kept (a fresh run, if one flies,
+/// starts in zone 1).
+fn dropped(game: &Game) -> bool {
+    game.saved_run.is_none() && game.field.zone() == 1
 }
 
 /// A tap at `pos`, a second after the last input (no echo).
@@ -1263,10 +1297,6 @@ fn tap_at(game: &mut Game, layout: &Layout, pos: (i32, i32)) {
 
 fn tap_rect(game: &mut Game, layout: &Layout, rect: Rect) {
     tap_at(game, layout, center(rect));
-}
-
-fn fake(game: &Game) -> FakeSave {
-    game.hub.fake_save.expect("a faked save")
 }
 
 /// `rect` in CSS px on a 390 x 844 phone: (w, h).
@@ -1284,8 +1314,8 @@ fn a_saved_run_shows_resume_with_its_zone_and_cost_in_both_layouts() {
     for layout in [portrait(), landscape()] {
         let canvas = whole_canvas(&layout);
         let wall = &layout.hangar;
-        let log = drawn(&saved(5, true), &layout);
-        let resume = said(&log, "RESUME ZONE 5").expect("RESUME ZONE 5");
+        let log = drawn(&saved(4, true), &layout);
+        let resume = said(&log, "RESUME ZONE 4").expect("RESUME ZONE 4");
         assert!(within(wall.resume, resume.rect), "{:?}", layout.size);
         let new_run = said(&log, NEW_RUN).expect("NEW RUN");
         assert!(within(wall.fresh, new_run.rect));
@@ -1308,6 +1338,46 @@ fn a_saved_run_shows_resume_with_its_zone_and_cost_in_both_layouts() {
         let log = drawn(&early(), &layout);
         assert!(said(&log, "LAUNCH").is_some());
         assert!(said(&log, NEW_RUN).is_none());
+    }
+}
+
+#[test]
+fn a_run_left_at_a_gate_resumes_from_the_hangar_into_the_same_zone() {
+    for layout in [portrait(), landscape()] {
+        // Flown to gate 3; the tab closes there, with everything saved.
+        let mut flown = super::round16_rules::gate_kept(3);
+        let saves = flown.saves();
+        // Not reloading: DIVE on into zone 4.
+        dive_on(&mut flown);
+        assert_eq!(flown.field.zone(), 4);
+        // The tab reopens on the hangar: RESUME ZONE 4, free from a gate.
+        let mut back = Game::new(false, 77, 0);
+        back.load(|k| saves.iter().find(|(s, _)| s == k).map(|(_, v)| v.clone()));
+        assert_eq!(back.phase, Phase::Ready);
+        assert_eq!(back.resume_offer(), Some((4, false)));
+        let log = drawn(&back, &layout);
+        let plate = said(&log, &assist_ui::resume_line(4)).expect("RESUME ZONE 4");
+        assert!(within(layout.hangar.resume, plate.rect));
+        assert!(said(&log, RESUME_COST).is_none());
+        // The bays light their news first; then RESUME takes a tap.
+        while back.lighting().is_some() {
+            back.steps += 1;
+        }
+        let runs = back.progress.runs;
+        tap_rect(&mut back, &layout, layout.hangar.resume);
+        assert_eq!((back.phase, back.field.leg), (Phase::Playing, Leg::Gate));
+        assert_eq!(back.progress.runs, runs, "a resume is not a new run");
+        assert_eq!(back.splits, flown.splits[..back.splits.len()]);
+        // The same DIVE lands on the same next zone.
+        dive_on(&mut back);
+        assert_eq!(back.field.zone(), 4);
+        assert_eq!(back.field.stage, flown.field.stage);
+        assert_eq!(back.field.map, flown.field.map);
+        assert_eq!(back.field.boss_kind(), flown.field.boss_kind());
+        assert_eq!(
+            (back.field.score, back.field.lives, back.field.bombs),
+            (flown.field.score, flown.field.lives, flown.field.bombs)
+        );
     }
 }
 
@@ -1342,34 +1412,33 @@ fn resume_and_new_run_are_thumb_sized_apart_and_clear_of_the_wall() {
 #[test]
 fn resume_answers_a_tap_a_click_space_and_p() {
     for layout in [portrait(), landscape()] {
-        let mut game = saved(5, true);
+        let mut game = saved(4, true);
         tap_rect(&mut game, &layout, layout.hangar.resume);
-        assert!(fake(&game).resumed, "a tap");
-        assert!(!fake(&game).dropped);
-        let mut game = saved(5, true);
+        assert!(resumed(&game), "a tap");
+        let mut game = saved(4, true);
         game.steps += 60;
         let pos = center(layout.hangar.resume);
         let id = PointerId::MouseLeft;
         game.handle(Event::Press { id, pos }, &layout);
-        assert!(fake(&game).resumed, "a click");
+        assert!(resumed(&game), "a click");
     }
     for start in [Key::Fire, Key::Start, Key::Pause] {
-        let mut game = saved(5, false);
+        let mut game = saved(4, false);
         assert_eq!(game.hub.focus, Focus::Launch, "the focus starts on RESUME");
         key(&mut game, start);
-        assert!(fake(&game).resumed, "{start:?}");
-        assert_eq!(game.phase, Phase::Ready, "the stub's resume starts nothing");
+        assert!(resumed(&game), "{start:?}");
+        assert_eq!(game.field.leg, Leg::Gate, "a gate save resumes at its gate");
     }
 }
 
 #[test]
 fn new_run_asks_before_it_drops_the_save() {
     for layout in [portrait(), landscape()] {
-        let mut game = saved(5, true);
+        let mut game = saved(4, true);
         tap_rect(&mut game, &layout, layout.hangar.fresh);
         assert_eq!(game.phase, Phase::Ready, "a first tap only asks");
         assert_eq!(game.drop_asked(), Some(Fresh::Launch));
-        assert!(!fake(&game).dropped);
+        assert!(game.resume_offer().is_some(), "still saved");
         let log = drawn(&game, &layout);
         let sure = said(&log, SURE).expect("SURE?");
         assert_eq!(sure.color, master::RED);
@@ -1381,9 +1450,9 @@ fn new_run_asks_before_it_drops_the_save() {
         let pos = center(layout.hangar.fresh);
         game.steps += 30;
         game.handle(Event::Press { id, pos }, &layout);
-        assert!(fake(&game).dropped);
-        assert!(!fake(&game).resumed);
+        assert!(dropped(&game));
         assert_eq!(game.phase, Phase::Playing);
+        assert_eq!(game.progress.runs, early().progress.runs + 1, "one new run");
     }
 }
 
@@ -1391,30 +1460,30 @@ fn new_run_asks_before_it_drops_the_save() {
 fn the_ask_lapses_and_any_other_input_disarms_it() {
     let layout = portrait();
     // Too late: the second press asks again.
-    let mut game = saved(5, true);
+    let mut game = saved(4, true);
     tap_rect(&mut game, &layout, layout.hangar.fresh);
     game.steps += END_RUN_STEPS;
     assert_eq!(game.drop_asked(), None);
     tap_rect(&mut game, &layout, layout.hangar.fresh);
     assert_eq!(game.phase, Phase::Ready);
-    assert!(!fake(&game).dropped);
+    assert!(game.resume_offer().is_some());
     // A key between: disarmed, the next press asks again.
-    let mut game = saved(5, true);
+    let mut game = saved(4, true);
     tap_rect(&mut game, &layout, layout.hangar.fresh);
     key(&mut game, Key::Left);
     assert_eq!(game.drop_asked(), None);
     tap_rect(&mut game, &layout, layout.hangar.fresh);
     assert_eq!(game.phase, Phase::Ready);
-    assert!(!fake(&game).dropped);
+    assert!(game.resume_offer().is_some());
     // A finger lifting is not a new input: the ask stays.
-    let mut game = saved(5, true);
+    let mut game = saved(4, true);
     tap_rect(&mut game, &layout, layout.hangar.fresh);
     assert_eq!(game.drop_asked(), Some(Fresh::Launch));
 }
 
 #[test]
 fn keys_reach_new_run_above_resume_and_confirm_it() {
-    let mut game = saved(5, true);
+    let mut game = saved(4, true);
     key(&mut game, Key::Up);
     assert_eq!(game.hub.focus, Focus::Fresh);
     key(&mut game, Key::Up);
@@ -1427,10 +1496,10 @@ fn keys_reach_new_run_above_resume_and_confirm_it() {
     key(&mut game, Key::Fire);
     assert_eq!(game.drop_asked(), Some(Fresh::Launch));
     key(&mut game, Key::Fire);
-    assert!(fake(&game).dropped);
+    assert!(dropped(&game));
     assert_eq!(game.phase, Phase::Playing);
     // Esc from NEW RUN goes back to RESUME.
-    let mut game = saved(5, true);
+    let mut game = saved(4, true);
     key(&mut game, Key::Up);
     key(&mut game, Key::Escape);
     assert_eq!(game.hub.focus, Focus::Launch);
@@ -1440,29 +1509,21 @@ fn keys_reach_new_run_above_resume_and_confirm_it() {
 fn a_stray_tap_on_the_rail_never_starts_or_drops_a_saved_run() {
     for layout in [portrait(), landscape()] {
         let wall = &layout.hangar;
-        let mut game = saved(5, true);
+        let mut game = saved(4, true);
         game.take_sounds();
         // The rail's corner, off both plates.
         let corner = (wall.band.x + wall.band.w - 2, wall.band.y + 8);
         assert!(!full_hit(wall.resume, corner) && !full_hit(wall.fresh, corner));
         tap_at(&mut game, &layout, corner);
         assert_eq!(game.phase, Phase::Ready);
-        let untouched = FakeSave {
-            offer: Some((5, true)),
-            ..FakeSave::default()
-        };
-        assert_eq!(fake(&game), untouched);
+        assert_eq!(game.resume_offer(), Some((4, true)), "untouched");
         assert!(game.take_sounds().contains(&"nudge"));
     }
 }
 
 #[test]
 fn fly_today_asks_too_with_a_run_saved() {
-    let mut daily = opened(veteran_pilot(), Station::Daily);
-    daily.hub.fake_save = Some(FakeSave {
-        offer: Some((3, false)),
-        ..FakeSave::default()
-    });
+    let mut daily = with_save(opened(veteran_pilot(), Station::Daily), 3, false);
     key(&mut daily, Key::Fire);
     assert_eq!(daily.drop_asked(), Some(Fresh::Daily));
     assert_eq!(daily.phase, Phase::Ready);
@@ -1478,7 +1539,8 @@ fn fly_today_asks_too_with_a_run_saved() {
         assert!(said(&log, SURE).is_some_and(|l| within(panel.action, l.rect)));
     }
     key(&mut daily, Key::Fire);
-    assert!(fake(&daily).dropped);
+    assert!(dropped(&daily));
+    assert!(daily.daily_run);
     assert_eq!(daily.phase, Phase::Playing);
 }
 
@@ -1670,6 +1732,37 @@ fn an_assisted_run_wears_its_tag_on_the_hud_in_both_layouts() {
 }
 
 #[test]
+fn a_resumed_run_wears_the_assist_it_was_saved_with() {
+    for layout in [portrait(), landscape()] {
+        // Saved at gate 2, flown slow and shielded.
+        let mut run = early();
+        run.set_assist(SLOW_SHIELDED);
+        key(&mut run, Key::Fire);
+        let run = super::round16_rules::gate_kept_from(run, 2);
+        let text = run
+            .saves()
+            .into_iter()
+            .find_map(|(k, v)| (k == RUN_KEY).then_some(v))
+            .unwrap();
+        // Back in the hangar the next run's pick is another.
+        let mut back = early();
+        back.read_run_save(Some(text));
+        let picked = Assist {
+            speed: 90,
+            shield: false,
+        };
+        back.set_assist(picked);
+        key(&mut back, Key::Start);
+        assert_eq!(back.phase, Phase::Playing);
+        assert_eq!(back.run_assist(), Some(SLOW_SHIELDED), "the save's");
+        back.banners.live = None;
+        let log = drawn(&back, &layout);
+        assert_eq!(log.tags.len(), 1);
+        assert!(said(&log, "X0.8").is_some() && said(&log, "X0.9").is_none());
+    }
+}
+
+#[test]
 fn pause_and_game_over_carry_the_tag_and_the_assist_best() {
     for layout in [portrait(), landscape()] {
         let area = layout.field_rect();
@@ -1688,6 +1781,7 @@ fn pause_and_game_over_carry_the_tag_and_the_assist_best() {
         key(&mut game, Key::Pause);
         game.best = 900_000;
         game.field.lives = 1;
+        game.field.ship.shield = false;
         shoot_ship(&mut game);
         assert_eq!(game.phase, Phase::Over);
         let log = drawn(&game, &layout);
@@ -1696,6 +1790,32 @@ fn pause_and_game_over_carry_the_tag_and_the_assist_best() {
         assert!(overlap(badge.rect, rect) && within(area, badge.rect));
         let best = said(&log, "ASSIST BEST 900000").expect("the assist best");
         assert!(!overlap(best.rect, badge.rect));
+    }
+}
+
+#[test]
+fn the_log_lists_the_assist_best_once_there_is_one() {
+    let mut game = veteran_pilot();
+    let names =
+        |game: &Game| -> Vec<String> { game.log_rows().into_iter().map(|r| r.name).collect() };
+    assert!(!names(&game).contains(&"ASSIST".to_string()));
+    let all_heats = names(&game).len();
+    game.set_assist(SLOW_SHIELDED);
+    game.best = 4_321;
+    game.set_assist(Assist::OFF);
+    assert_eq!(game.assist_best(), 4_321);
+    let rows = game.log_rows();
+    let row = rows.last().unwrap();
+    assert_eq!((row.name.as_str(), row.best), ("ASSIST", 4_321));
+    assert_eq!(rows.len(), all_heats + 1);
+    let game = opened(game, Station::Log);
+    for layout in [portrait(), landscape()] {
+        let content = layout.hangar.panel.content;
+        let last = Game::log_row_rect(&layout, rows.len() - 1);
+        assert!(within(content, last), "{:?}: {last:?}", layout.size);
+        let log = drawn(&game, &layout);
+        let words = said(&log, "ASSIST").expect("the ASSIST row");
+        assert!(within(last, words.rect));
     }
 }
 
@@ -1727,7 +1847,7 @@ fn the_shielded_start_shows_on_launch_and_under_the_first_title() {
     for layout in [portrait(), landscape()] {
         // A pilot whose next run is helped.
         let mut game = pilot(1, 0, 0);
-        let ships = game.shielded_start();
+        let ships = game.help_level();
         assert!(ships > 0);
         let line = assist_ui::shielded_line(ships);
         let log = drawn(&game, &layout);
@@ -1753,7 +1873,7 @@ fn the_shielded_start_shows_on_launch_and_under_the_first_title() {
         assert_eq!(game.second_line(&title, None), Some(line.as_str()));
         // A veteran's launch keeps the plain plate.
         let veteran = early();
-        assert_eq!(veteran.shielded_start(), 0);
+        assert_eq!(veteran.help_level(), 0);
         let log = drawn(&veteran, &layout);
         let start = assist_ui::SHIELDED_START;
         assert!(!log.said.iter().any(|l| l.text.starts_with(start)));
@@ -1772,16 +1892,16 @@ fn round16_p3_screenshots() {
             game.draw(&mut canvas, &layout);
             shots.save(&format!("{name}-{screen}"), &canvas);
         };
-        let mut resume = saved(5, true);
+        let mut resume = saved(4, true);
         resume.steps = 0;
         shot(&resume, "hangar-resume-costs");
         let mut free = saved(12, false);
         free.steps = 0;
         shot(&free, "hangar-resume-gate");
-        let mut ask = saved(5, true);
+        let mut ask = saved(4, true);
         tap_rect(&mut ask, &layout, layout.hangar.fresh);
         shot(&ask, "hangar-drop-ask");
-        let mut keyed = saved(5, true);
+        let mut keyed = saved(4, true);
         key(&mut keyed, Key::Up);
         shot(&keyed, "hangar-new-run-focus");
         shot(&pilot(1, 0, 0), "hangar-shielded-start");
@@ -1799,16 +1919,17 @@ fn round16_p3_screenshots() {
         key(&mut play, Key::Pause);
         play.best = 900_000;
         play.field.lives = 1;
+        play.field.ship.shield = false;
         shoot_ship(&mut play);
         shot(&play, "over-assist");
         let mut launch = pilot(1, 0, 0);
         key(&mut launch, Key::Fire);
+        // The banner open, its second line up.
+        for _ in 0..30 {
+            launch.step(NOTHING);
+        }
         shot(&launch, "launch-shielded");
-        let mut daily = opened(veteran_pilot(), Station::Daily);
-        daily.hub.fake_save = Some(FakeSave {
-            offer: Some((3, false)),
-            ..FakeSave::default()
-        });
+        let mut daily = with_save(opened(veteran_pilot(), Station::Daily), 3, false);
         key(&mut daily, Key::Fire);
         shot(&daily, "daily-drop-ask");
     }

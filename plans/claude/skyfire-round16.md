@@ -1001,6 +1001,25 @@ and the CADET cap (decision 8). Nothing of 2.3's constants was retuned.
   lands, LAUNCH (and Enter) on the hangar resume the saved run; a fresh
   run needs `drop_save` first. DAILY and SEEDED launches drop it.
 
+**Phase 3 merge** (tracks A, B and D together):
+- The hangar reads the real `Game::resume_offer`: RESUME (LAUNCH's
+  place, Space, Enter, P) calls `resume_run`; NEW RUN, FLY TODAY and FLY
+  CODE ask `DROP SAVED RUN?` and on SURE? call `drop_save`, then start
+  through `begin`, which finds no save and starts once. `begin` still
+  resumes a save it is handed and drops one for DAILY and SEEDED, so
+  no path starts twice. B's test-only `Hub::fake_save` is gone: the
+  tests fly a run to a gate and read its save text back.
+- The HUD, pause and game over badges read the run's own assist
+  (`Field::assist`), so a resumed run wears its save's; the launch
+  banner's `SHIELDED START n` reads `Field::help_ships`, the hangar's
+  `Game::help_level`.
+- The ASSIST tag is track D's art (`hibit_marks::assist_tag`).
+- The hangar's wings goal follows the help level: `WINGS IN n RUNS`,
+  `EACH TO SECTOR 4` (`WINGS IN 1 RUN`, `REACH SECTOR 4`), shown while
+  NORMAL's help is above 0.
+- The LOG lists ASSIST (its best and splits) once an assisted run has
+  set a best.
+
 ## 7. Risks
 
 - **Bots are not people.**

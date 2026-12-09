@@ -11,17 +11,16 @@
 //!   tag's shape and the words carry it, never its colour alone. Where
 //!   there is room (pause, game over, the hangar) the word `ASSIST`
 //!   comes too.
-//! - **The tag** is track D's `sprites::hibit_marks::assist_tag()`
-//!   (12 x 8 logical px at scale 1); until it lands,
-//!   [`draw_assist_tag_scaled`] draws a stand-in plate of the same
-//!   footprint, so the swap is one line.
+//! - **The tag** is `sprites::hibit_marks::assist_tag()`, a STEEL label
+//!   12 x 8 logical px at scale 1 ([`draw_assist_tag_scaled`]).
 
 use super::*;
+use crate::sprites::hibit_marks::TAG_FINE;
 use skyfire_core::Assist;
 
-/// The tag's footprint at scale 1 (logical px): track D's `TAG_FINE`
+/// The tag's footprint at scale 1 (logical px): the art's `TAG_FINE`
 /// (24 x 16) at render scale 2.
-pub const TAG: (i32, i32) = (12, 8);
+pub const TAG: (i32, i32) = (TAG_FINE.0 / RENDER_SCALE, TAG_FINE.1 / RENDER_SCALE);
 /// The badge's parts this far apart (logical px).
 pub const BADGE_GAP: i32 = 3;
 /// The badge's word, where there is room.
@@ -99,10 +98,8 @@ pub(crate) fn draw_assist_tag(canvas: &mut Canvas, at: (i32, i32), area: Rect) -
     draw_assist_tag_scaled(canvas, at, 1, area)
 }
 
-/// The ASSIST tag at `scale` (2 beside a scale-2 line). A stand-in for
-/// track D's `sprites::hibit_marks::assist_tag().draw(canvas, at, scale,
-/// area)`, the same footprint: a navy plate keyed in black, its top lit
-/// sky, an `A` in white.
+/// The ASSIST tag at `scale` (2 beside a scale-2 line), its top left at
+/// `at` (logical); the rect it covers.
 pub(crate) fn draw_assist_tag_scaled(
     canvas: &mut Canvas,
     at: (i32, i32),
@@ -110,22 +107,10 @@ pub(crate) fn draw_assist_tag_scaled(
     area: Rect,
 ) -> Rect {
     let rect = Rect::new(at.0, at.1, TAG.0 * scale, TAG.1 * scale);
-    stand_in_tag(canvas, rect, scale, area);
+    crate::sprites::hibit_marks::assist_tag().draw(canvas, at, scale, area);
     #[cfg(test)]
     log::with(|log| log.tags.push(rect));
     rect
-}
-
-/// The stand-in tag's plate at `rect`.
-fn stand_in_tag(canvas: &mut Canvas, rect: Rect, scale: i32, area: Rect) {
-    fill(canvas, rect, area, master::BLACK);
-    let inner = Rect::new(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
-    fill(canvas, inner, area, master::NAVY);
-    let top = Rect::new(inner.x, inner.y, inner.w, scale);
-    fill(canvas, top, area, master::SKY);
-    let (w, h) = pixelfont::text_size("A", scale);
-    let at = (rect.x + (rect.w - w) / 2, rect.y + rect.h - h);
-    widgets::label(canvas, "A", at, WHITE, scale);
 }
 
 /// The badge's size for `assist`: the tag, `ASSIST` if `word`, the speed

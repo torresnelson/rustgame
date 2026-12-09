@@ -7,7 +7,7 @@
 
 use super::medals::{self, MEDALS};
 use super::progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, Progress, SHOP_FROM_RUN};
-use skyfire_core::{HEAT_LEVELS, ROOKIE_GRADUATE, RUN_STAGES};
+use skyfire_core::{HEAT_LEVELS, HELP_TAPER_LEG, RUN_STAGES};
 
 /// A bay on the hangar wall, in reading order (two rows of three).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -301,6 +301,19 @@ fn you(have: u32, need: u32) -> String {
     format!("YOU {} OF {need}", have.min(need))
 }
 
+/// The wings with `help` levels of help left: `WINGS IN 2 RUNS`,
+/// `EACH TO SECTOR 4` (a run that falls short adds one back).
+fn wings_goal(help: u32) -> Goal {
+    if help == 1 {
+        goal("WINGS IN 1 RUN", format!("REACH SECTOR {HELP_TAPER_LEG}"))
+    } else {
+        goal(
+            format!("WINGS IN {help} RUNS"),
+            format!("EACH TO SECTOR {HELP_TAPER_LEG}"),
+        )
+    }
+}
+
 /// What a heat not yet open asks: `WIN AT NORMAL`, and how far the
 /// pilot's best run has got on lap 1 for the first.
 fn heat_goal(progress: &Progress, heat: u32) -> Goal {
@@ -313,18 +326,17 @@ fn heat_goal(progress: &Progress, heat: u32) -> Goal {
 }
 
 /// The goals that may be pinned at `mode`, in the design's order from
-/// its rule 3 (rules 1 and 2 are `pinned_goal`'s): the rookie shields'
-/// end, a dock opening next run whatever happens, the medal the last run
+/// its rule 3 (rules 1 and 2 are `pinned_goal`'s): the wings (the help
+/// level tapered to 0), a dock opening next run whatever happens, the medal the last run
 /// came nearest to, the next rungs by sector, and beating `best` (the
 /// mode's best). The last always applies.
 fn goals(progress: &Progress, mode: Mode, best: u64) -> Vec<Goal> {
     let mut list = Vec::new();
-    if mode == Mode::Heat(0) && progress.normal < ROOKIE_GRADUATE {
-        // A promotion to chase, not a prize (round thirteen, 2 C).
-        list.push(goal(
-            format!("WINGS AT SECTOR {ROOKIE_GRADUATE}"),
-            you(progress.normal, ROOKIE_GRADUATE),
-        ));
+    if mode == Mode::Heat(0) && progress.help > 0 {
+        // A promotion to chase, not a prize (round thirteen, 2 C): each
+        // run to `HELP_TAPER_LEG` takes a level of help off (round
+        // sixteen, 2.3), so the wings are that many such runs away.
+        list.push(wings_goal(progress.help));
     }
     let next = progress.runs.saturating_add(1);
     if next == SHOP_FROM_RUN {
@@ -537,12 +549,16 @@ mod tests {
 
     /// A pilot who has flown `runs` runs, the furthest to `sector`
     /// (all at NORMAL), with the hangar having shown `seen`.
+    /// A pilot `runs` runs in, its best `sector`, its help as a save of
+    /// that depth loads (none past the old rookie runs).
     fn pilot(runs: u32, sector: u32, seen: u32) -> Progress {
+        let veteran = sector >= super::super::progress::VETERAN_SECTOR;
         Progress {
             runs,
             sector,
             normal: sector,
             seen: Some(seen),
+            help: if veteran { 0 } else { skyfire_core::HELP_START },
             ..Progress::default()
         }
     }
@@ -713,7 +729,7 @@ mod tests {
         );
         assert_eq!(
             goal(&rookie, Mode::Heat(0)).unwrap(),
-            "WINGS AT SECTOR 3 / YOU 1 OF 3"
+            "WINGS IN 3 RUNS / EACH TO SECTOR 4"
         );
         // Past the rookie shields, the shop opening next run.
         let one = pilot(1, 3, 0);

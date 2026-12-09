@@ -197,16 +197,6 @@ pub enum Fresh {
     Code,
 }
 
-/// A stand-in for the core's run save in tests: the stubs keep none
-/// (`Game::resume_offer` is `None` until track A fills it in).
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FakeSave {
-    pub offer: Option<(u32, bool)>,
-    pub resumed: bool,
-    pub dropped: bool,
-}
-
 /// What lights up: a bay, or a heat's beacon over the door.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lamp {
@@ -301,8 +291,6 @@ pub struct Hub {
     /// While an input is handled: what was armed before it (any key or
     /// press disarms; the same start again confirms).
     confirming: Option<Fresh>,
-    #[cfg(test)]
-    pub fake_save: Option<FakeSave>,
 }
 
 /// A LOG row: a mode open (its record slot) or the next locked heat.
@@ -475,7 +463,7 @@ impl Game {
             // The rail can only mean "launch": a tap there launches at
             // once, as a key does (round twelve, D2 A).
             let wall = &layout.hangar;
-            let saved = self.saved_run().is_some();
+            let saved = self.resume_offer().is_some();
             if !saved && full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
                 self.launch();
             }
@@ -527,7 +515,7 @@ impl Game {
     /// A key on the wall.
     fn wall_key(&mut self, key: Key) -> Option<Outcome> {
         let first = self.first_launch();
-        let saved = self.saved_run().is_some();
+        let saved = self.resume_offer().is_some();
         match (key, self.hub.focus) {
             // A run saved: LAUNCH is RESUME, NEW RUN sits above it.
             (Key::Pause, _) | (Key::Fire | Key::Start, Focus::Launch) if saved => {
@@ -594,7 +582,7 @@ impl Game {
             self.chip_tap = Some((left, self.steps));
             return;
         }
-        if self.saved_run().is_some() {
+        if self.resume_offer().is_some() {
             // Only the plates act on the rail: a stray tap there never
             // starts, nor drops, the run saved.
             if full_hit(wall.resume, pos) {
@@ -648,31 +636,10 @@ impl Game {
         self.begin();
     }
 
-    /// Ships the next launch starts shielded (round sixteen, 2.3): the
-    /// help level, on NORMAL and its heats; CADET flies without it.
-    pub fn shielded_start(&self) -> u32 {
-        if self.cadet { 0 } else { self.help_level() }
-    }
-
-    /// The run saved, as the hangar offers it: its zone, and whether
-    /// resuming costs a ship.
-    pub fn saved_run(&self) -> Option<(u32, bool)> {
-        #[cfg(test)]
-        if let Some(fake) = self.hub.fake_save {
-            return fake.offer;
-        }
-        self.resume_offer()
-    }
-
     /// RESUME: the saved run flies on from its gate.
     fn resume_saved(&mut self) {
         self.hub.open = None;
         self.hub.entry = None;
-        #[cfg(test)]
-        if let Some(fake) = self.hub.fake_save.as_mut() {
-            fake.offer = None;
-            fake.resumed = true;
-        }
         self.resume_run();
     }
 
@@ -686,16 +653,11 @@ impl Game {
     /// with one, a first press asks (`DROP SAVED RUN?`, the `nudge`
     /// blip) and a second in time drops the save and goes on.
     fn fresh_start(&mut self, fresh: Fresh) -> bool {
-        if self.saved_run().is_none() {
+        if self.resume_offer().is_none() {
             return true;
         }
         if self.hub.confirming == Some(fresh) {
             self.hub.confirming = None;
-            #[cfg(test)]
-            if let Some(fake) = self.hub.fake_save.as_mut() {
-                fake.offer = None;
-                fake.dropped = true;
-            }
             self.drop_save();
             return true;
         }
@@ -794,7 +756,8 @@ impl Game {
     }
 
     /// The LOG's rows: CADET, NORMAL, each heat open, then the next heat
-    /// not yet open (no record, not a target).
+    /// not yet open (no record, not a target), and ASSIST once an
+    /// assisted run has set a best (decision 6).
     pub fn log_rows(&self) -> Vec<LogRow> {
         let row = |name: String, slot: usize| {
             let (best, splits) = &self.records[slot];
@@ -829,6 +792,9 @@ impl Game {
                 cleared: 0,
                 old: 0,
             });
+        }
+        if self.assist_best() > 0 {
+            rows.push(row("ASSIST".to_string(), ASSIST_SLOT));
         }
         rows
     }

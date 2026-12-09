@@ -2383,9 +2383,10 @@ impl Game {
         }
     }
 
-    /// The assist the run under way flies with, if any.
+    /// The assist the run under way flies with, if any: the field's own
+    /// (a resumed run's is its save's, whatever SETUP picks next).
     pub(crate) fn run_assist(&self) -> Option<Assist> {
-        self.field.assisted().then_some(self.assist)
+        self.field.assisted().then(|| self.field.assist())
     }
 
     /// An assisted run's badge cut into an edge of the box at `rect`,
@@ -2817,7 +2818,7 @@ impl Game {
             if self.field.zone() == 1
                 && self.field.zone_leg() == 1
                 && self.field.helped()
-                && let Some(&line) = assist::SHIELDED_LINES.get(self.help_level() as usize)
+                && let Some(&line) = assist::SHIELDED_LINES.get(self.field.help_ships() as usize)
                 && !line.is_empty()
             {
                 return Some(line);

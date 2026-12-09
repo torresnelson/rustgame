@@ -601,11 +601,20 @@ fn the_graduation_is_a_promotion() {
     // Its goal names what it earns.
     let game = rookie();
     let goal = game.pinned_goal().unwrap();
-    // (The hangar's goal still counts the old graduation; track B moves
-    // it to the help level.)
-    let old = skyfire_core::ROOKIE_GRADUATE;
-    assert_eq!(goal[0], format!("WINGS AT SECTOR {old}"));
-    assert_eq!(goal[1], format!("YOU 1 OF {old}"));
+    // It follows the help level: a run to sector 4 per level left.
+    let leg = skyfire_core::HELP_TAPER_LEG;
+    assert_eq!(goal[0], "WINGS IN 1 RUN");
+    assert_eq!(goal[1], format!("REACH SECTOR {leg}"));
+    let mut fresh = rookie();
+    fresh.progress.help = skyfire_core::HELP_MAX;
+    let goal = fresh.pinned_goal().unwrap();
+    assert_eq!(goal[0], format!("WINGS IN {} RUNS", skyfire_core::HELP_MAX));
+    assert_eq!(goal[1], format!("EACH TO SECTOR {leg}"));
+    // A pilot weaned off help has no wings left to chase, whatever
+    // sector it has reached.
+    let mut weaned = rookie();
+    weaned.progress.help = 0;
+    assert!(!weaned.pinned_goal().unwrap()[0].starts_with("WINGS"));
     // The run that earns it: a green headline in place of the best
     // pair, the tip says what changes, the medal chime.
     let mut game = rookie();

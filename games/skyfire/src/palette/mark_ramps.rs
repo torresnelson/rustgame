@@ -47,7 +47,6 @@ pub const PLATE_LIT: usize = 6;
 pub const GLYPH_BODY: usize = 6;
 
 /// The assist tag's inks: STEEL for every symbol.
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 pub const ASSIST: Inks = [STEEL, STEEL, STEEL];
 
 /// The assist tag's steps: its face, its lit rim (top and upper point),

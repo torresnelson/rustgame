@@ -222,7 +222,6 @@ impl Sigil {
 
 /// The assist tag's size in fine pixels (12 x 8 art px at render scale
 /// 2).
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 pub const TAG_FINE: (i32, i32) = (24, 16);
 
 /// The assist tag: a STEEL label pointing left, lit on its top and
@@ -230,7 +229,6 @@ pub const TAG_FINE: (i32, i32) = (24, 16);
 /// punched in the point and an A engraved on its face (its shoulders
 /// eased by one step).
 #[rustfmt::skip]
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 pub const ASSIST_TAG: [&str; 16] = [
     ".......6666666666666666.",
     "......666666666666666633",
@@ -252,7 +250,6 @@ pub const ASSIST_TAG: [&str; 16] = [
 
 /// A mark drawn whole from one sprite: the assist tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 pub struct Tag {
     /// The art (`TAG_FINE`).
     pub art: RampSprite<'static>,
@@ -261,7 +258,6 @@ pub struct Tag {
 
 /// The tag that marks an assisted run (decision 6): on the HUD, pause,
 /// game over and beside an assisted best.
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 pub fn assist_tag() -> Tag {
     Tag {
         art: RampSprite::new(&ASSIST_TAG),
@@ -269,7 +265,6 @@ pub fn assist_tag() -> Tag {
     }
 }
 
-#[allow(dead_code, reason = "a round 16 seam the screens draw from phase 3")]
 impl Tag {
     /// Draw with the top-left at `at` (fine pixels), each art pixel
     /// `scale` times, clipped to `area` (logical).

@@ -358,7 +358,7 @@ impl Game {
             _ if self.first_bare_launch() => Some(ROOKIE_OFF_LINE.to_string()),
             None if self.cadet => Some(CADET_LINE.to_string()),
             // Round sixteen, 2.3: the help level where ROOKIE was.
-            None if self.shielded_start() > 0 => Some(assist::shielded_line(self.shielded_start())),
+            None if self.help_level() > 0 => Some(assist::shielded_line(self.help_level())),
             None => Some(TAGLINE.to_string()),
             Some(_) => None,
         };
@@ -729,7 +729,7 @@ impl Game {
             area,
             master::DUSK,
         );
-        if let Some(saved) = self.saved_run() {
+        if let Some(saved) = self.resume_offer() {
             // The plates take the deck's place: no fighter waits on it.
             return self.draw_saved_rail(canvas, layout, saved);
         }
@@ -790,7 +790,7 @@ impl Game {
             (false, false) => WHITE,
         };
         let (px, py) = center(plate_rect);
-        let ships = self.shielded_start();
+        let ships = self.help_level();
         if ships > 0 && !self.hub.locked {
             // The help level on the launch itself (round sixteen, 2.3):
             // this launch, and the next ships, come shielded.
