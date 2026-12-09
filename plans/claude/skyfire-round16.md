@@ -829,6 +829,67 @@ offered yet, so `avoid`, `alternate` and `clean` give the same):
 The help row only measures the stub (help never tapers); phase 3's
 `next_help` replaces it.
 
+### 6.2 Phase 1, track A (the wall)
+
+Measured on `skyfire-r16-p1-a` at `SKYFIRE_PROBE_SEEDS=200`: fractures
+from gate 4, no clean dive, x1.5 a rank compounding, the bank bonus at
+the multiplier, heat as fractures. There is no cap, no phases and no
+wardens yet, so these numbers come from the fractures alone.
+`SKYFIRE_PROBE_FRACTURE=clean` and `alternate` use a test-only
+counterfactual (`Field::clean_dive`): a dive past the cards with no
+fracture and no depth rise.
+
+**Tuned within 2.1's ranges.** At the low ends (CROWDED +2, HEAVY SKY
+x0.9, ring 6), greedy ran 34 / 12 / 1 past zone 10 / 14 / the hour
+cap, against G1's 30 / 10 / 0. The largest score was 67 % of
+`u32::MAX`. At the top of each range the run is walled.
+
+| Constant | Plan | Built | Greedy past 10 / 14 / cap |
+|---|---|---|---|
+| `CROWDED_EXTRA` | 2 (probed 2, 4) | 4 a rank | 34 / 12 / 1 -> 20 / 7 / 0 |
+| `HEAVY_SPEED_MUL` | 0.9 (probed 0.9, 0.85) | 0.85 a rank, floor 1.75 | (same run) |
+| `WIND_RING` | 6 (probed 6, 10) | 10, +2 a rank | (same run) |
+
+| Goal | Target | Measured | Met |
+|---|---|---|---|
+| G1 | greedy past zone 10 / 14 / cap at most 30 / 10 / 0 | 20 / 7 / 0 | yes |
+| G2 | avoiding bot past zone 14 at most 40 | 26 (greedy); safe 20, aiming 18 | yes |
+| G4 | greedy ships lost a minute, zones 9-12 over 4-6, at least 2.5 | 0.66 / 0.18 = 3.7 (aiming 3.2, safe 2.1) | yes |
+| G10 | greedy mean, a fracture every gate over DIVE CLEAN, at least 1.5 | 71 382 774 / 6 404 049 = 11.1 | yes |
+| G11 | rung rule, banked over dived on, 0.7 to 1.3 on medians | medians 16 983 168 / 35 685 011 = 0.48; means 1.30 (18 banked, 55 dived) | no (medians) |
+
+- **G11 misses on medians.** Only 18 runs bank. With the plan's
+  constants (low ends) the same probe read 0.87 on medians (23 banked).
+  The divers that survive the wall score more, but there are fewer of
+  them. The bank bonus is still about a tenth of a banked score, even
+  at the multiplier. `BANK_POINTS` has no range in the plan, so it was
+  left at 5 000. Phase 6 should judge G11 again once the cap and
+  wardens are in.
+- **Score size (section 7).** The largest greedy score is 1 789 798 451
+  (41.7 % of `u32::MAX`). The THIN HULL dodger (`avoid`) reaches
+  2 583 847 544 (60.2 %), past the half that section 7 sets as the
+  trigger for u64 scores. Every addition saturates, so nothing wraps.
+  The lead decides: u64 scores before phase 1 merges, or wait for
+  phase 2's cap to shorten those runs.
+- **G3** is unchanged (greedy 94 / 73 reach zones 2 and 3; 67 zone 4).
+- **G9**: greedy zones 2.49 to 2.69 min (phase 6).
+
+Full rows (`first`, all pilots; reach zones 1-16):
+
+| Pilot | Policy | Reaching zones 1-16 | Past 10 / 14 / cap | Lost a minute 9-12 / 4-6 | Mean (median, largest) |
+|---|---|---|---|---|---|
+| Greedy | first | 200, 94, 73, 67, 65, 63, 62, 58, 48, 41, 20, 19, 16, 13, 7, 7 | 20 / 7 / 0 | 0.66 / 0.18 = 3.7 | 71 382 774 (68 150, 1 789 798 451) |
+| Safe | first | 200, 174, 111, 88, 79, 69, 59, 50, 35, 25, 16, 14, 6, 4, 1, 1 | 16 / 1 / 0 | 0.75 / 0.36 = 2.1 | 19 877 268 (272 083, 1 373 013 257) |
+| Aiming | first | 200, 96, 69, 60, 60, 58, 58, 52, 41, 30, 20, 15, 12, 9, 7, 4 | 20 / 7 / 0 | 0.72 / 0.23 = 3.2 | 48 829 375 (57 700, 1 322 360 960) |
+| Greedy | avoid | 200, 94, 73, 67, 65, 65, 65, 63, 63, 61, 53, 51, 48, 45, 26, 19 | 53 / 26 / 0 | 0.36 / 0.10 = 3.6 | 191 383 557 (68 150, 2 583 847 544) |
+| Greedy | clean | 200, 94, 73, 67, 65, 65, 65, 65, 65, 64, 63, 61, 59, 59, 58, 57 | 63 / 58 / 50 | 0.14 / 0.09 = 1.5 | 6 404 049 (68 150, 24 565 164) |
+| Greedy | alternate (low-end constants) | 200, 94, 73, 67, 65, 65, 64, 60, 55, 52, 41, 38, 33, 29, 23, 21 | 41 / 23 / 5 | 0.37 / 0.13 = 2.9 | 38 871 422 |
+| Greedy | first, gate rung | 200, 94, 68, 64, 61, 60, 56, 53, 41, 36, 16, 15, 10, 9, 3, 3 | 16 / 3 / 0 | - | 44 420 619 (banked 18, dived 55) |
+
+The lapsing pilot does not move (26 reach zone 2). The `alternate` row
+was measured before tuning. With the top-range constants it was not
+run again: decision 2 closed clean dives, so it is only a reference.
+
 ## 7. Risks
 
 - **Bots are not people.**
