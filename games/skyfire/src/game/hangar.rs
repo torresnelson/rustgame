@@ -408,7 +408,7 @@ pub fn also_goals(progress: &Progress, mode: Mode, best: u32) -> Vec<String> {
 /// Where DAILY's record is saved: `day,best,tries` (the day number, that
 /// day's best score and how many times it was flown). Another day's
 /// record reads as none: yesterday's best is dropped.
-pub const DAILY_KEY: &str = "skyfire.daily.r9";
+pub const DAILY_KEY: &str = "skyfire.daily.r10";
 /// Mixed with the day number for DAILY's seed, so the day's route is
 /// none of the seeds a clock gives an ordinary run.
 pub const DAILY_SALT: u64 = 0xD417_5EED_0F5C_F1E5;

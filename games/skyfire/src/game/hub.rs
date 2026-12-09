@@ -253,8 +253,9 @@ pub struct LogRow {
     pub best: u32,
     /// Sectors its best run cleared.
     pub cleared: usize,
-    /// Its best under round eight's rules, kept apart (0 for none):
-    /// shown marked `R8` (round fourteen, decision 6).
+    /// Its best under the rules before (round nine's), kept apart (0
+    /// for none): shown marked `R9` (round fourteen, decision 6; round
+    /// sixteen moved it on a round).
     pub old: u32,
 }
 
@@ -638,9 +639,9 @@ impl Game {
                 best,
                 cleared,
                 old: if slot == self.slot() {
-                    self.r8_best().unwrap_or(0)
+                    self.r9_best().unwrap_or(0)
                 } else {
-                    self.r8_bests.get(slot).copied().unwrap_or(0)
+                    self.r9_bests.get(slot).copied().unwrap_or(0)
                 },
             }
         };

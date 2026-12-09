@@ -1152,14 +1152,14 @@ impl Game {
         }
     }
 
-    /// The depth multiplier beside the SCORE box's title, green, from
-    /// zone 2 (`SCORE X1.25`): every point is worth that much more.
+    /// The multiplier beside the SCORE box's title, green, once it is
+    /// above x1 (`SCORE X1.25`): every point is worth that much more.
+    /// Only a layout with no DEPTH box shows it.
     fn draw_depth(&self, canvas: &mut Canvas, rect: Rect, title: &str) {
-        let zone = self.field.zone();
-        if zone < 2 {
+        if self.field.multiplier_milli() <= 1000 {
             return;
         }
-        let mul = skyfire_core::zone::depth_label(zone);
+        let mul = self.field.multiplier_label();
         let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 6;
         let (w, h) = pixelfont::text_size(&mul, 1);
         let plate = Rect::new(x - 2, rect.y - 3, w + 4, h);
@@ -1198,7 +1198,7 @@ impl Game {
             let y = rect.y + (rect.h - FRACTURE_MARK) / 2;
             for (i, &(fracture, rank)) in held.iter().enumerate() {
                 let at = (x + i as i32 * FRACTURE_MARK_PITCH, y);
-                draw_fracture_mark(canvas, fracture, rank, at, true, rect);
+                draw_fracture_mark(canvas, fracture, rank, at, rect);
             }
             return;
         }
@@ -1212,7 +1212,7 @@ impl Game {
         let left = x - width / 2;
         for (i, &(fracture, rank)) in held.iter().enumerate() {
             let at = (left + i as i32 * pitch, rect.y + rect.h - FRACTURE_MARK - 5);
-            draw_fracture_mark(canvas, fracture, rank, at, false, rect);
+            draw_fracture_mark(canvas, fracture, rank, at, rect);
         }
     }
 
@@ -2179,7 +2179,7 @@ impl Game {
         centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
         // The zone, the leg and the multiplier: off the upright HUD, so
         // said here.
-        let depth = skyfire_core::zone::depth_label(self.field.zone());
+        let depth = self.field.multiplier_label();
         let zone = format!("ZONE {} {depth}", self.sector_label());
         centered(canvas, &zone, (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
@@ -2961,33 +2961,11 @@ pub const DEPTH_BOX: &str = "DEPTH";
 /// A fracture's sigil at scale 1: 12 logical px square (the art
 /// track's `SIGIL_FINE`, 24 fine px). The HUD draws it at scale 1, the
 /// gate's cards at [`CARD_SIGIL_SCALE`].
-pub const FRACTURE_MARK: i32 = 12;
+pub const FRACTURE_MARK: i32 = crate::sprites::hibit_marks::SIGIL_FINE.0 / RENDER_SCALE;
 pub const CARD_SIGIL_SCALE: i32 = 2;
-/// A held fracture's place in the upright DEPTH strip: its sigil and
-/// rank pips, this far from the next.
+/// A held fracture's place in the upright DEPTH strip: its sigil (rank
+/// pips and all), this far from the next.
 pub const FRACTURE_MARK_PITCH: i32 = 20;
-
-/// A fracture's colour, warm (a fracture is a danger the pilot took):
-/// its rank pips, and the stand-in sigil's rim and letter. Each also has
-/// its own letter or sigil, so colour is never the only cue.
-pub fn fracture_color(fracture: Fracture) -> Rgb {
-    match fracture {
-        Fracture::Crowded => master::SALMON,
-        Fracture::HeavySky => master::ORCHID,
-        Fracture::SecondWind => master::GOLD,
-        Fracture::ThinHull => master::SCARLET,
-    }
-}
-
-/// A fracture's letter on its stand-in sigil: C, H, W, T.
-pub fn fracture_letter(fracture: Fracture) -> &'static str {
-    match fracture {
-        Fracture::Crowded => "C",
-        Fracture::HeavySky => "H",
-        Fracture::SecondWind => "W",
-        Fracture::ThinHull => "T",
-    }
-}
 
 /// A rank as the cards say it: I, II, III.
 pub fn roman(rank: u8) -> &'static str {
@@ -2999,13 +2977,8 @@ pub fn roman(rank: u8) -> &'static str {
 }
 
 /// `fracture`'s sigil at `rank` (0: a bare plate, offered not held),
-/// [`FRACTURE_MARK`] x `scale` px square, its logical top left at `at`.
-///
-/// A stand-in for the art track's `sprites::hibit_marks::fracture_sigil`
-/// (branch `skyfire-r16-p1-d`); at merge this body becomes the one line
-/// `hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)`.
-/// Until then: a black tile, a rim and the fracture's letter in its
-/// colour.
+/// [`FRACTURE_MARK`] x `scale` px square with its rank pips, its logical
+/// top left at `at`.
 pub(crate) fn draw_fracture_sigil(
     canvas: &mut Canvas,
     fracture: Fracture,
@@ -3014,57 +2987,24 @@ pub(crate) fn draw_fracture_sigil(
     scale: i32,
     area: Rect,
 ) {
-    let _ = rank;
-    let size = FRACTURE_MARK * scale;
-    let rect = Rect::new(at.0, at.1, size, size);
-    let color = fracture_color(fracture);
-    fill(canvas, rect, area, master::BLACK);
-    canvas.outline(rect, color, scale.min(2));
-    let letter = if scale >= 2 { scale } else { 1 };
-    centered(
-        canvas,
-        fracture_letter(fracture),
-        center(rect),
-        color,
-        letter,
-    );
+    crate::sprites::hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)
 }
 
-/// The ranks of `fracture` under its card sigil: a pip a rank up to its
-/// top rank, lit to `rank`.
-pub(crate) fn draw_rank_pips(
-    canvas: &mut Canvas,
-    fracture: Fracture,
-    rank: u8,
-    (x, y): (i32, i32),
-) {
-    for i in 0..fracture.max_rank() {
-        let pip = Rect::new(x + i as i32 * 11, y, 9, 5);
-        let lit = (i < rank).then_some((fracture_color(fracture), master::WHITE));
-        draw_cell(canvas, pip, lit);
-    }
-}
-
-/// A held fracture on the HUD: its sigil at scale 1, and with `pips`
-/// its rank as stacked pips right of it (three at most, lit to the
-/// rank).
+/// A held fracture on the HUD: its sigil at scale 1, the rank in its
+/// pips.
 fn draw_fracture_mark(
     canvas: &mut Canvas,
     fracture: Fracture,
     rank: u8,
-    (x, y): (i32, i32),
-    pips: bool,
+    at: (i32, i32),
     area: Rect,
 ) {
-    draw_fracture_sigil(canvas, fracture, rank, (x, y), 1, area);
-    if !pips {
-        return;
-    }
-    let color = fracture_color(fracture);
-    for i in 0..fracture.max_rank() as i32 {
-        let pip = Rect::new(x + FRACTURE_MARK + 1, y + FRACTURE_MARK - 3 - i * 4, 3, 3);
-        draw_cell(canvas, pip, (i < rank as i32).then_some((color, color)));
-    }
+    draw_fracture_sigil(canvas, fracture, rank, at, 1, area);
+    #[cfg(test)]
+    log::with(|log| {
+        let rect = Rect::new(at.0, at.1, FRACTURE_MARK, FRACTURE_MARK);
+        log.marks.push((fracture, rank, rect));
+    });
 }
 
 /// What a draw said, for the tests: every line of text and the boxes
@@ -3072,6 +3012,7 @@ fn draw_fracture_mark(
 #[cfg(test)]
 pub mod log {
     use super::{Rect, Rgb, Size};
+    use skyfire_core::Fracture;
     use std::cell::RefCell;
 
     /// A line of text as drawn.
@@ -3099,6 +3040,8 @@ pub mod log {
         /// Black plates cut into a frame (a lintel): the frame's lines
         /// stop under them.
         pub cuts: Vec<Rect>,
+        /// Held fractures' sigils on the HUD: which, its rank, where.
+        pub marks: Vec<(Fracture, u8, Rect)>,
     }
 
     thread_local! {

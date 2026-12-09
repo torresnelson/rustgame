@@ -19,7 +19,6 @@
 //! releases act through [`Game::handle`]; frames come out on a
 //! [`Canvas`](sandbox_ui::Canvas).
 
-use crate::sounds::sound_name;
 use crate::{backdrop, palette};
 use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
@@ -710,20 +709,15 @@ pub const STRIP_H: i32 = 20;
 
 /// Upright, the zone, its depth and multiplier, and the fractures
 /// (round sixteen): a strip of its own between the meters and the
-/// field, `("DEPTH", PORTRAIT_DEPTH)` in the stat boxes once the screens
-/// draw it.
-#[allow(
-    dead_code,
-    reason = "a round 16 seam the screens add with their DEPTH drawing"
-)]
+/// field (`("DEPTH", PORTRAIT_DEPTH)` in the stat boxes).
 pub const PORTRAIT_DEPTH: Rect = Rect::new(4, 62, 248, STRIP_H);
 
 /// Upright: scores on top, the field, ACTIVE and BOMB side by side under
 /// it.
 pub fn portrait() -> Layout {
     Layout {
-        size: (256, 482),
-        field: (8, 86),
+        size: (256, 504),
+        field: (8, 108),
         title_pos: None,
         stat_boxes: vec![
             // Nine digits at scale 2: the sector is on its banner, the
@@ -734,22 +728,23 @@ pub fn portrait() -> Layout {
             // of scale 2 text inside the frame's two lines.
             ("CHAIN", Rect::new(4, 40, 124, STRIP_H)),
             ("DANGER", Rect::new(128, 40, 124, STRIP_H)),
-            // Round sixteen's DEPTH strip (`PORTRAIT_DEPTH`) joins here
-            // with the screens' drawing of it: drawn as a plain box, its
-            // title cuts the CHAIN strip's frame.
+            // Round sixteen's zone, multiplier and fractures: a strip
+            // of its own, the canvas 22 px taller for it (at 390 CSS px
+            // wide the width still sets the scale).
+            ("DEPTH", PORTRAIT_DEPTH),
         ],
         buttons: vec![
             // Touch targets keep `SOUND_MIN` (40): from the top edge, so
             // they end with the boxes.
             Button::new("pause", "II", Rect::new(212, 0, 40, 40)),
-            Button::new("active", "ACTIVE", Rect::new(8, 414, 116, 60)),
-            Button::new("bomb", "BOMB", Rect::new(132, 414, 116, 60)),
+            Button::new("active", "ACTIVE", Rect::new(8, 436, 116, 60)),
+            Button::new("bomb", "BOMB", Rect::new(132, 436, 116, 60)),
             sound_button(Rect::new(168, 0, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),
         cargo: None,
-        full: full_button((8, 86)),
+        full: full_button((8, 108)),
         hangar: hub::portrait_hangar(),
     }
 }
@@ -1506,7 +1501,8 @@ impl Game {
         let sounds = sounds
             .into_iter()
             .filter(|&s| !(over && s == Sound::PlayerHit));
-        self.sounds.extend(sounds.filter_map(sound_name));
+        self.sounds
+            .extend(sounds.filter_map(|s| crate::sounds::field_sound(s, &self.field)));
         match event {
             FieldEvent::Nothing => {}
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
@@ -2650,15 +2646,16 @@ impl Game {
     }
 
     /// The rules round 8 best of the mode picked (CADET's, or the heat's),
-    /// if one was set: the LOG shows it as `R8`.
-    // Read by the ui-expert's LOG (round fourteen's UI branch).
+    /// if one was set (the LOG showed it as `R8` before round sixteen).
+    // The LOG reads `r9_best` from round sixteen; tests still check the
+    // `.r8` keys load.
+    #[cfg(test)]
     pub fn r8_best(&self) -> Option<u32> {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
     }
 
     /// The rules round 9 best of the mode picked (CADET's, or the heat's),
     /// if one was set: the LOG shows it as `R9` (round sixteen).
-    #[allow(dead_code, reason = "a round 16 seam the LOG reads from phase 1")]
     pub fn r9_best(&self) -> Option<u32> {
         Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }

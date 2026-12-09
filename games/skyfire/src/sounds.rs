@@ -463,9 +463,6 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
 /// The sound for `sound` on `field`: [`sound_name`], but the gate's
 /// stinger a semitone higher each gate ([`gate_sound`] of the gate
 /// `field` is at).
-// The game calls it in place of `sound_name` from phase one's merge
-// (`game.rs` is the rules track's); until then only the tests do.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn field_sound(sound: Sound, field: &Field) -> Option<&'static str> {
     match (sound, &field.gate) {
         (Sound::Gate, Some(gate)) => Some(gate_sound(gate.number)),

@@ -3,6 +3,7 @@
 use super::*;
 use crate::backdrop::{self, LAYERS};
 use crate::palette;
+use crate::sounds::sound_name;
 use crate::sprites::POD;
 use pixelfont::Rect;
 use sandbox_ui::Canvas;

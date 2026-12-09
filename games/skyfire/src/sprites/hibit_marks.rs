@@ -28,7 +28,6 @@ use sandbox_ui::pixel::ramp::Inks;
 use skyfire_core::Fracture;
 
 /// A sigil's size in fine pixels (12 x 12 art px at render scale 2).
-#[allow(dead_code, reason = "track B lays out its cards and HUD by it")]
 pub const SIGIL_FINE: (i32, i32) = (24, 24);
 /// The pip row's top, in fine pixels from the sigil's top (a 1 art px
 /// gap under the plate).
@@ -153,7 +152,6 @@ pub struct Sigil {
 
 /// `fracture`'s sigil at `rank` (clamped to its top rank; 0 draws the
 /// plate with no pips, for a fracture not yet taken).
-#[allow(dead_code, reason = "track B's gate cards and depth HUD draw it")]
 pub fn fracture_sigil(fracture: Fracture, rank: u8) -> Sigil {
     let rows: &'static [&'static str] = match fracture {
         Fracture::Crowded => &CROWDED,
@@ -168,7 +166,6 @@ pub fn fracture_sigil(fracture: Fracture, rank: u8) -> Sigil {
     }
 }
 
-#[allow(dead_code, reason = "track B's gate cards and depth HUD draw it")]
 impl Sigil {
     /// The pips' top-left corners, fine, from the sigil's top-left.
     pub fn pips(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
@@ -197,7 +194,8 @@ impl Sigil {
     }
 
     /// The symbol at fine `(x, y)` of the sigil (`.` clear), pips over
-    /// the plate.
+    /// the plate (the art tests read the sigil by it).
+    #[cfg(test)]
     pub fn symbol(&self, x: i32, y: i32) -> u8 {
         for (px, py) in self.pips() {
             let (c, r) = (x - px, y - py);

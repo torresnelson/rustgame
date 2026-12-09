@@ -294,6 +294,12 @@ fn big_hud_values_stay_inside_their_boxes() {
                     if let Some(&(_, other)) = other {
                         canvas.fill_rect(other, sandbox_ui::pixel::palette::BLACK);
                     }
+                    // The zone's multiplier and leg show in the DEPTH box
+                    // too (round sixteen).
+                    if let Some(&(_, depth)) = layout.stat_boxes.iter().find(|(n, _)| *n == "DEPTH")
+                    {
+                        canvas.fill_rect(depth, sandbox_ui::pixel::palette::BLACK);
+                    }
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                     // The zone's multiplier rides on the SCORE box's title
                     // (round fifteen).

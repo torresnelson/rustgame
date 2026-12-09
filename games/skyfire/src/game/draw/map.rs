@@ -9,7 +9,7 @@ use crate::game::lanes::{
     GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};
-use skyfire_core::zone::{Rung, depth_label};
+use skyfire_core::zone::Rung;
 
 /// How a link between two nodes is drawn: by width as well as colour,
 /// so the plan reads without colour.
@@ -249,7 +249,7 @@ impl Game {
         // Zone and multiplier either side of leg A.
         let row = fy + LEG_Y[0] - 7;
         label(canvas, &format!("ZONE {zone}"), (fx + 10, row), GOLD, 2);
-        let mul = depth_label(zone);
+        let mul = self.field.multiplier_label();
         label_right(canvas, &mul, (fx + 230, row), GREEN, 2);
         // The cursor's stop in words, and the help.
         let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
@@ -507,8 +507,8 @@ impl Game {
             }
             let rank = self.fracture_rank_next(fracture);
             let at = (rect.x + 8, rect.y + 7);
+            // The sigil's own pips show the rank it comes at.
             draw_fracture_sigil(canvas, fracture, rank, at, CARD_SIGIL_SCALE, area);
-            draw_rank_pips(canvas, fracture, rank, (at.0, at.1 + sigil + 3));
             let (head, plain) = if armed { (GOLD, WHITE) } else { (DIM, DIM) };
             let left = rect.x + 8 + sigil + 8;
             label(canvas, fracture.name(), (left, rect.y + 9), head, 2);

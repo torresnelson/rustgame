@@ -89,7 +89,7 @@ impl Fracture {
         let i = usize::from(rank.clamp(1, 3) - 1);
         match self {
             Fracture::Crowded => ["+4 PER WAVE", "+8 PER WAVE", "+12 PER WAVE"][i],
-            Fracture::HeavySky => ["SPEED -15%", "SPEED -28%", "SPEED -30%"][i],
+            Fracture::HeavySky => ["SPEED X0.85", "SPEED X0.72", "SPEED X0.7"][i],
             Fracture::SecondWind => ["ELITE RING 10", "ELITE RING 12", "ELITE RING 14"][i],
             Fracture::ThinHull => "NO SHIELDS",
         }

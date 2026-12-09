@@ -215,8 +215,15 @@ fn a_tap_after_the_echo_or_elsewhere_acts() {
             let twice = tapped_twice(make(), &layout, pos, ECHO_STEPS);
             let at = format!("{name}, {:?}", layout.size);
             match name {
-                "fly again" | "fly today" => {
-                    assert_eq!(twice.field.bombs, START_BOMBS - 1, "{at}")
+                "fly again" => assert_eq!(twice.field.bombs, START_BOMBS - 1, "{at}"),
+                // Upright, DAILY's action no longer sits over BOMB since
+                // round sixteen's DEPTH strip moved the buttons down: the
+                // second tap bombs only where it lands on BOMB.
+                "fly today" => {
+                    let bomb = layout.buttons.iter().find(|b| b.action == "bomb");
+                    let on_bomb = bomb.is_some_and(|b| full_hit(b.rect, pos));
+                    let bombs = START_BOMBS - u32::from(on_bomb);
+                    assert_eq!(twice.field.bombs, bombs, "{at}")
                 }
                 "pause" => assert_eq!(twice.phase, Phase::Playing, "{at}"),
                 "end run" => assert_eq!(twice.phase, Phase::Over, "{at}"),

@@ -56,20 +56,12 @@ impl Game {
     /// The fracture cards this gate offers DIVE (none before
     /// [`FRACTURE_GATE`](skyfire_core::FRACTURE_GATE)).
     pub fn fracture_offer(&self) -> Vec<Fracture> {
-        #[cfg(test)]
-        if let Some(cards) = stand_in::CARDS.with(|c| c.borrow().clone()) {
-            return cards;
-        }
         self.field.fracture_cards()
     }
 
     /// The fractures the run holds and their ranks, in
     /// [`Fracture::ALL`]'s order.
     pub fn fractures_held(&self) -> Vec<(Fracture, u8)> {
-        #[cfg(test)]
-        if let Some(held) = stand_in::HELD.with(|h| h.borrow().clone()) {
-            return held;
-        }
         let held = &self.field.fractures;
         Fracture::ALL
             .into_iter()
@@ -134,21 +126,10 @@ impl Game {
             self.boon_at = Some(self.steps);
             return;
         }
-        if self.dive_card(row) {
+        if self.field.dive_with(Some(row)) {
             self.gate_cursor = 0;
             self.boon_at = None;
         }
-    }
-
-    /// DIVE with card `card`.
-    fn dive_card(&mut self, card: usize) -> bool {
-        #[cfg(test)]
-        if stand_in::CARDS.with(|c| c.borrow().is_some()) {
-            // The stub core takes no card: note it, and dive as before.
-            stand_in::TAKEN.with(|t| t.borrow_mut().push(card));
-            return self.field.dive();
-        }
-        self.field.dive_with(Some(card))
     }
 
     /// A key on the fracture step: Up and Down walk the cards and BACK,
@@ -240,33 +221,5 @@ impl Game {
             return true;
         }
         false
-    }
-}
-
-/// Stand-ins for the core's fracture state in tests, until the rules
-/// track deals cards and ranks (phase 0 stubs offer none and give
-/// `Fractures` no setter): the cards on offer, the fractures held, and
-/// the cards a DIVE took.
-#[cfg(test)]
-pub mod stand_in {
-    use skyfire_core::Fracture;
-    use std::cell::RefCell;
-
-    thread_local! {
-        pub static CARDS: RefCell<Option<Vec<Fracture>>> = const { RefCell::new(None) };
-        pub static HELD: RefCell<Option<Vec<(Fracture, u8)>>> = const { RefCell::new(None) };
-        pub static TAKEN: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// Offer `cards` and hold `held` on this thread from now on.
-    pub fn set(cards: &[Fracture], held: &[(Fracture, u8)]) {
-        CARDS.with(|c| *c.borrow_mut() = Some(cards.to_vec()));
-        HELD.with(|h| *h.borrow_mut() = Some(held.to_vec()));
-        TAKEN.with(|t| t.borrow_mut().clear());
-    }
-
-    /// The cards taken since [`set`].
-    pub fn taken() -> Vec<usize> {
-        TAKEN.with(|t| t.borrow().clone())
     }
 }

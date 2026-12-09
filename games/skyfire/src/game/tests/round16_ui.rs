@@ -2,9 +2,9 @@
 //! fracture step, the depth HUD, the DIVE card, phase plates,
 //! RESUME, SETUP's assist rows.
 //!
-//! The phase 0 core offers no fracture card and has no way to set a
-//! rank, so the fracture tests set the cards on offer and the ranks held
-//! through `gate::stand_in` (a test-only override on this thread).
+//! The cards are the real core's: a test picks the pair on offer by
+//! holding every other fracture at its top rank ([`dealt`]), and sets
+//! ranks with `Fractures::with`.
 
 use super::round15_ui::at_gate;
 use super::*;
@@ -12,11 +12,11 @@ use crate::game::draw::map::{
     BACK_WORDS, DIVE_BOSS, DIVE_FRACTURE, DIVE_WORDS, FRACTURE_CALL, legs_line, legs_to_rung,
 };
 use crate::game::draw::{DEPTH_BOX, FRACTURE_MARK};
-use crate::game::gate::{FRACTURE_STEP, stand_in};
+use crate::game::gate::FRACTURE_STEP;
 use crate::game::lanes;
-use skyfire_core::Fracture;
 use skyfire_core::route::ZONE_LEGS;
 use skyfire_core::zone::Rung;
+use skyfire_core::{Fracture, Fractures};
 
 /// What `game` draws on `layout`.
 fn drawn(game: &Game, layout: &Layout) -> draw::log::Log {
@@ -64,15 +64,48 @@ fn armed_gate(number: u32) -> Game {
     game
 }
 
-/// Gate 4 with `cards` on offer and `held` held, at the fracture step,
-/// armed.
-fn fracture_gate(cards: &[Fracture], held: &[(Fracture, u8)]) -> Game {
-    stand_in::set(cards, held);
-    let mut game = armed_gate(4);
+/// `held` as the run's fractures.
+fn holding(held: &[(Fracture, u8)]) -> Fractures {
+    held.iter()
+        .fold(Fractures::default(), |all, &(f, rank)| all.with(f, rank))
+}
+
+/// From the gate's step `game` is at, DIVE opens the fracture step and
+/// it arms.
+fn to_fracture_step(mut game: Game) -> Game {
     key(&mut game, Key::Right);
     key(&mut game, Key::Fire);
     assert!(game.fracture_step());
     game.steps += GATE_ARM_STEPS;
+    game
+}
+
+/// Gate 4 holding `held`, at the fracture step with the cards the core
+/// deals, armed.
+fn fracture_gate(held: &[(Fracture, u8)]) -> Game {
+    let mut game = armed_gate(4);
+    game.field.fractures = holding(held);
+    to_fracture_step(game)
+}
+
+/// Gate 4 at the fracture step, armed, with `cards` on offer (in the
+/// order the core deals them): `held` held, and every other fracture at
+/// its top rank, so only `cards` are left to deal.
+fn dealt(cards: &[Fracture], held: &[(Fracture, u8)]) -> Game {
+    let mut game = armed_gate(4);
+    let mut all = holding(held);
+    for f in Fracture::ALL {
+        if !cards.contains(&f) {
+            all = all.with(f, f.max_rank());
+        }
+    }
+    game.field.fractures = all;
+    let game = to_fracture_step(game);
+    let mut offer = game.fracture_offer();
+    offer.sort_by_key(|f| f.index());
+    let mut want = cards.to_vec();
+    want.sort_by_key(|f| f.index());
+    assert_eq!(offer, want);
     game
 }
 
@@ -86,48 +119,13 @@ fn deep(zone: u32, leg: u32) -> Game {
     game
 }
 
-/// The layouts with the DEPTH box the HUD asks of the rules track (the
-/// hook in this phase's report): upright, a full-width strip under
-/// CHAIN and DANGER with the canvas 22 px taller (at 390 CSS px wide
-/// nothing shrinks: the width still sets the scale); sideways, the BEST
-/// box's right half.
-fn with_depth(layout: Layout) -> Layout {
-    let mut layout = layout;
-    if layout.size.0 < layout.size.1 {
-        let dy = 22;
-        layout.size.1 += dy;
-        layout.field.1 += dy;
-        for button in &mut layout.buttons {
-            if button.rect.y > layout.field.1 {
-                button.rect.y += dy;
-            }
-        }
-        layout.full.y += dy;
-        layout
-            .stat_boxes
-            .push((DEPTH_BOX, Rect::new(4, 62, 248, STRIP_H)));
-    } else {
-        for (name, rect) in &mut layout.stat_boxes {
-            if *name == "BEST" {
-                rect.w = 70;
-            }
-        }
-        layout
-            .stat_boxes
-            .push((DEPTH_BOX, Rect::new(78, 64, 70, 44)));
-    }
-    layout
-}
-
-/// Every pair of cards a gate can deal, and one card alone.
+/// Every set of cards a gate can deal: each pair, and one card alone.
 fn deals() -> Vec<Vec<Fracture>> {
     let mut deals = Vec::new();
-    for a in Fracture::ALL {
+    for (i, &a) in Fracture::ALL.iter().enumerate() {
         deals.push(vec![a]);
-        for b in Fracture::ALL {
-            if a != b {
-                deals.push(vec![a, b]);
-            }
+        for &b in &Fracture::ALL[i + 1..] {
+            deals.push(vec![a, b]);
         }
     }
     deals
@@ -135,8 +133,10 @@ fn deals() -> Vec<Vec<Fracture>> {
 
 #[test]
 fn dive_from_gate_four_opens_the_cards_and_back_returns_by_key() {
-    let mut game = fracture_gate(&[Fracture::Crowded, Fracture::ThinHull], &[]);
+    let mut game = fracture_gate(&[]);
     assert_eq!(game.field.leg, Leg::Gate);
+    let cards = game.fracture_offer();
+    assert_eq!(cards.len(), 2, "{cards:?}");
     assert_eq!(game.fracture_row(), 0, "the first card first");
     // Down twice walks to BACK; Fire there returns to BANK and DIVE,
     // the cursor on DIVE and armed again.
@@ -158,14 +158,14 @@ fn dive_from_gate_four_opens_the_cards_and_back_returns_by_key() {
     assert_eq!(game.fracture_row(), 2, "Up from the first wraps to BACK");
     key(&mut game, Key::Up);
     key(&mut game, Key::Fire);
-    assert_eq!(stand_in::taken(), vec![1]);
+    assert_eq!(game.field.fractures.rank(cards[1]), 1, "the second card");
+    assert_eq!(game.field.fractures.taken(), 1);
     assert!(matches!(game.field.leg, Leg::Clear(_)), "dived");
     assert_eq!(game.gate_cursor, 0);
 }
 
 #[test]
 fn a_mashed_fire_never_takes_a_card_before_the_step_arms() {
-    stand_in::set(&[Fracture::HeavySky, Fracture::SecondWind], &[]);
     let mut game = armed_gate(4);
     key(&mut game, Key::Right);
     for _ in 0..GATE_ARM_STEPS {
@@ -173,20 +173,19 @@ fn a_mashed_fire_never_takes_a_card_before_the_step_arms() {
         game.steps += 1;
     }
     assert!(game.fracture_step());
-    assert!(stand_in::taken().is_empty());
+    assert_eq!(game.field.fractures.taken(), 0);
     assert_eq!(game.field.leg, Leg::Gate);
 }
 
 #[test]
 fn a_tap_takes_a_card_once_armed_and_bank_stays_the_way_out() {
     for layout in [portrait(), landscape()] {
-        stand_in::set(&[Fracture::Crowded, Fracture::SecondWind], &[]);
         let mut game = armed_gate(4);
         tap_field(&mut game, &layout, lanes::choice_card(1));
         assert!(game.fracture_step());
         // The DIVE tap's twin lands on a card: nothing yet.
         tap_field(&mut game, &layout, lanes::fracture_card(0));
-        assert!(stand_in::taken().is_empty());
+        assert_eq!(game.field.fractures.taken(), 0);
         game.steps += GATE_ARM_STEPS;
         // BACK, then BANK ends the run as a clear.
         tap_field(&mut game, &layout, lanes::back_row());
@@ -194,22 +193,22 @@ fn a_tap_takes_a_card_once_armed_and_bank_stays_the_way_out() {
         game.steps += GATE_ARM_STEPS;
         tap_field(&mut game, &layout, lanes::choice_card(0));
         assert!(game.field.banked.is_some(), "banked");
-        assert!(stand_in::taken().is_empty());
+        assert_eq!(game.field.fractures.taken(), 0);
 
-        stand_in::set(&[Fracture::Crowded, Fracture::SecondWind], &[]);
-        let mut game = fracture_gate(&[Fracture::Crowded, Fracture::SecondWind], &[]);
+        let mut game = fracture_gate(&[]);
+        let cards = game.fracture_offer();
         tap_field(&mut game, &layout, lanes::fracture_card(1));
-        assert_eq!(stand_in::taken(), vec![1]);
+        assert_eq!(game.field.fractures.rank(cards[1]), 1);
+        assert_eq!(game.field.fractures.taken(), 1);
         assert!(matches!(game.field.leg, Leg::Clear(_)));
     }
 }
 
 #[test]
 fn before_gate_four_dive_dives_at_once() {
-    // The phase 0 core offers no card anywhere; with none on offer DIVE
-    // flies on with no third step, by key and by tap.
+    // No card is on offer before gate 4: DIVE flies on with no third
+    // step, by key and by tap.
     for number in [1, 2, 3] {
-        stand_in::set(&[], &[]);
         let mut game = armed_gate(number);
         key(&mut game, Key::Right);
         key(&mut game, Key::Fire);
@@ -224,16 +223,25 @@ fn before_gate_four_dive_dives_at_once() {
 
 #[test]
 fn the_real_core_offers_cards_from_gate_four() {
-    // Live once the rules track deals cards: until then the stub offers
-    // none, and this only checks gates before 4 offer none either.
     for number in 1..=8 {
         let game = armed_gate(number);
         let cards = game.field.fracture_cards();
+        assert_eq!(game.fracture_offer(), cards);
         if number < skyfire_core::FRACTURE_GATE {
             assert!(cards.is_empty(), "gate {number}");
+        } else {
+            assert_eq!(cards.len(), skyfire_core::fracture::FRACTURE_CARDS);
+            assert_ne!(cards[0], cards[1], "gate {number}");
         }
-        assert!(cards.len() <= skyfire_core::fracture::FRACTURE_CARDS);
     }
+    // With every fracture at its top rank DIVE needs no card: no step.
+    let mut game = armed_gate(4);
+    game.field.fractures = holding(&Fracture::ALL.map(|f| (f, f.max_rank())));
+    assert!(game.fracture_offer().is_empty());
+    key(&mut game, Key::Right);
+    key(&mut game, Key::Fire);
+    assert!(!game.fracture_step());
+    assert!(matches!(game.field.leg, Leg::Clear(_)));
 }
 
 #[test]
@@ -265,11 +273,11 @@ fn the_fracture_step_reads_whole_in_both_layouts() {
                 vec![],
                 vec![(Fracture::Crowded, 2), (Fracture::HeavySky, 2)],
             ] {
-                let game = fracture_gate(&deal, &held);
+                let game = dealt(&deal, &held);
                 let log = drawn(&game, &layout);
                 assert!(said(&log, FRACTURE_CALL).is_some());
                 assert!(said(&log, BACK_WORDS).is_some());
-                for (i, f) in deal.iter().enumerate() {
+                for (i, f) in game.fracture_offer().iter().enumerate() {
                     let card = lanes::on_canvas(lanes::fracture_card(i), &layout);
                     let name = said(&log, f.name()).expect("its name");
                     assert_eq!(name.size, draw::Size::Scale(2), "{}", f.name());
@@ -294,7 +302,7 @@ fn the_fracture_step_reads_whole_in_both_layouts() {
 
 #[test]
 fn a_card_shows_the_rank_it_comes_at() {
-    let game = fracture_gate(
+    let game = dealt(
         &[Fracture::Crowded, Fracture::ThinHull],
         &[(Fracture::Crowded, 2)],
     );
@@ -309,24 +317,34 @@ fn a_card_shows_the_rank_it_comes_at() {
 fn the_dive_card_names_the_next_zone_and_its_boss() {
     for layout in [portrait(), landscape()] {
         for number in 1..=12 {
-            stand_in::set(&[], &[]);
             let game = armed_gate(number);
+            // From gate 4 a dive takes a card: the card shows the
+            // multiplier with it, and the foot says so.
+            let fractured = number >= skyfire_core::FRACTURE_GATE;
             let (_, boss) = game.field.next_zone_boss();
             let log = drawn(&game, &layout);
             let card = lanes::on_canvas(lanes::choice_card(1), &layout);
+            let foot = if fractured {
+                DIVE_FRACTURE
+            } else {
+                DIVE_WORDS[1]
+            };
             for text in [
                 DIVE_WORDS[0].to_string(),
                 format!("ZONE {}", number + 1),
-                game.field.dive_label(false),
+                game.field.dive_label(fractured),
                 DIVE_BOSS.to_string(),
                 boss.to_string(),
-                DIVE_WORDS[1].to_string(),
+                foot.to_string(),
             ] {
                 let inside = log
                     .said
                     .iter()
                     .any(|l| l.text == text && within(card, l.rect));
                 assert!(inside, "gate {number}: {text}");
+            }
+            if fractured {
+                assert!(said(&log, DIVE_WORDS[1]).is_none());
             }
             // The card's lines keep apart.
             let lines: Vec<_> = log.said.iter().filter(|l| within(card, l.rect)).collect();
@@ -336,11 +354,6 @@ fn the_dive_card_names_the_next_zone_and_its_boss() {
                 }
             }
         }
-        // From gate 4 the foot says a fracture comes with the dive.
-        stand_in::set(&[Fracture::Crowded, Fracture::HeavySky], &[]);
-        let log = drawn(&armed_gate(4), &layout);
-        assert!(said(&log, DIVE_FRACTURE).is_some());
-        assert!(said(&log, DIVE_WORDS[1]).is_none());
     }
 }
 
@@ -362,7 +375,6 @@ fn the_gate_and_game_over_say_how_far_the_next_rung_is() {
     for layout in [portrait(), landscape()] {
         let area = layout.field_rect();
         for number in 1..=13 {
-            stand_in::set(&[], &[]);
             let log = drawn(&armed_gate(number), &layout);
             let (legs, rung) = legs_to_rung(number + 1, 1);
             let line = said(&log, &legs_line(legs, rung)).expect("the goal line");
@@ -388,7 +400,7 @@ fn the_gate_and_game_over_say_how_far_the_next_rung_is() {
 
 #[test]
 fn the_depth_box_shows_zone_and_multiplier_big_in_both_layouts() {
-    for layout in [with_depth(portrait()), with_depth(landscape())] {
+    for layout in [portrait(), landscape()] {
         let upright = layout.size.0 < layout.size.1;
         let rect = layout
             .stat_boxes
@@ -406,8 +418,8 @@ fn the_depth_box_shows_zone_and_multiplier_big_in_both_layouts() {
                 (Fracture::ThinHull, 1),
             ],
         ] {
-            stand_in::set(&[], &held);
-            let game = deep(5, 3);
+            let mut game = deep(5, 3);
+            game.field.fractures = holding(&held);
             let log = drawn(&game, &layout);
             let mul = log
                 .said
@@ -421,25 +433,32 @@ fn the_depth_box_shows_zone_and_multiplier_big_in_both_layouts() {
                 assert!(within(rect, zone.rect));
                 assert!(!overlap(zone.rect, mul.rect));
             }
-            // Every fracture's letter inside the box and clear of the
-            // numbers.
-            for &(f, _) in &held {
-                let letter = draw::fracture_letter(f);
-                let mark = log
-                    .said
+            // Every fracture's sigil, at its rank, inside the box and
+            // clear of the numbers and of each other.
+            assert_eq!(log.marks.len(), held.len());
+            for &(f, rank) in &held {
+                let &(_, shown, mark) = log
+                    .marks
                     .iter()
-                    .find(|l| l.text == letter && within(rect, l.rect))
-                    .unwrap_or_else(|| panic!("{letter}"));
-                assert!(!overlap(mark.rect, mul.rect), "{letter}");
-                assert!(mark.rect.h <= FRACTURE_MARK);
+                    .find(|m| m.0 == f)
+                    .unwrap_or_else(|| panic!("{f:?}"));
+                assert_eq!(shown, rank, "{f:?}");
+                assert!(within(rect, mark), "{f:?} {mark:?}");
+                assert!(!overlap(mark, mul.rect), "{f:?}");
+                assert!(mark.h <= FRACTURE_MARK);
+            }
+            for (i, a) in log.marks.iter().enumerate() {
+                for b in &log.marks[i + 1..] {
+                    assert!(!overlap(a.2, b.2), "{:?} over {:?}", a.0, b.0);
+                }
             }
         }
     }
 }
 
 #[test]
-fn the_proposed_depth_layouts_fit_without_overlaps() {
-    for layout in [with_depth(portrait()), with_depth(landscape())] {
+fn the_depth_layouts_fit_without_overlaps() {
+    for layout in [portrait(), landscape()] {
         let canvas = Rect::new(0, 0, layout.size.0, layout.size.1);
         let mut rects: Vec<Rect> = layout.stat_boxes.iter().map(|&(_, r)| r).collect();
         rects.extend(layout.buttons.iter().map(|b| b.rect));
@@ -459,9 +478,10 @@ fn the_proposed_depth_layouts_fit_without_overlaps() {
 
 #[test]
 fn without_a_depth_box_the_score_title_keeps_the_multiplier() {
-    for layout in [portrait(), landscape()] {
-        stand_in::set(&[], &[]);
-        let game = deep(5, 3);
+    for mut layout in [portrait(), landscape()] {
+        layout.stat_boxes.retain(|&(name, _)| name != DEPTH_BOX);
+        let mut game = deep(5, 3);
+        game.field.fractures = holding(&[(Fracture::Crowded, 1)]);
         let log = drawn(&game, &layout);
         assert!(said(&log, &game.field.multiplier_label()).is_some());
     }
@@ -469,7 +489,7 @@ fn without_a_depth_box_the_score_title_keeps_the_multiplier() {
 
 #[test]
 fn the_fracture_step_cursor_survives_a_pause() {
-    let mut game = fracture_gate(&[Fracture::Crowded, Fracture::ThinHull], &[]);
+    let mut game = fracture_gate(&[]);
     key(&mut game, Key::Down);
     key(&mut game, Key::Pause);
     key(&mut game, Key::Pause);
@@ -484,19 +504,12 @@ fn round16_screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r16") else {
         return;
     };
-    let layouts = [
-        ("landscape", landscape()),
-        ("portrait", portrait()),
-        ("landscape-depth", with_depth(landscape())),
-        ("portrait-depth", with_depth(portrait())),
-    ];
-    for (name, layout) in layouts {
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
         let shot = |game: &Game, screen: &str| {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
             shots.save(&format!("{name}-{screen}"), &canvas);
         };
-        stand_in::set(&[], &[]);
         shot(&deep(1, 1), "play-z1");
         shot(&deep(5, 3), "play-z5");
         shot(&at_gate(4), "gate4-boons");
@@ -510,19 +523,17 @@ fn round16_screenshots() {
             (Fracture::SecondWind, 1),
             (Fracture::ThinHull, 1),
         ];
-        stand_in::set(&[Fracture::Crowded, Fracture::HeavySky], &held);
-        shot(&armed_gate(4), "gate4-dive");
-        shot(&deep(7, 2), "play-z7-fractures");
-        shot(
-            &fracture_gate(&[Fracture::Crowded, Fracture::HeavySky], &held),
-            "gate4-fracture",
-        );
-        let mut back = fracture_gate(&[Fracture::SecondWind, Fracture::ThinHull], &[]);
+        let mut dive = armed_gate(4);
+        dive.field.fractures = holding(&held);
+        shot(&dive, "gate4-dive");
+        let mut play = deep(7, 2);
+        play.field.fractures = holding(&held);
+        shot(&play, "play-z7-fractures");
+        shot(&fracture_gate(&held), "gate4-fracture");
+        let mut back = fracture_gate(&[]);
         key(&mut back, Key::Down);
         key(&mut back, Key::Down);
         shot(&back, "gate4-fracture-back");
-        let one = fracture_gate(&[Fracture::ThinHull], &held);
-        shot(&one, "gate4-fracture-one");
-        stand_in::set(&[], &[]);
+        shot(&dealt(&[Fracture::HeavySky], &held), "gate4-fracture-one");
     }
 }

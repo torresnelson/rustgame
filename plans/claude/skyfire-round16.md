@@ -905,6 +905,12 @@ run again: decision 2 closed clean dives, so it is only a reference.
   is 4.5 % of `u32::MAX`, but single runs were not printed. From phase
   1, `probe_wall` prints the largest score. If any run passes half of
   `u32::MAX`, scores and records move to `u64` before phase 1 merges.
+  - **Phase 1 merge: kept at u32.** Track A's THIN HULL dodger reached
+    2 583 847 544 (60.2 % of `u32::MAX`), past that trigger. The lead
+    kept scores at u32 for the merge: every addition saturates, so
+    nothing wraps, and phase 2's boss cap is expected to shorten those
+    runs. The u64 move is to be judged again after phase 2, on
+    `probe_wall`'s largest score with the cap in.
 - **Save cheese.** The in-flight cost is the only guard; QA reloads
   after every loss.
 - **Scope.** Phases 1 to 3 answer the critique's items 1 to 5. Phase 5
