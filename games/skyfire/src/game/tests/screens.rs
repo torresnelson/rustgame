@@ -99,7 +99,7 @@ fn the_chip_moat_covers_no_button() {
 // END RUN in the pause box (S11).
 
 /// A game in play at `score` (the best 500), paused.
-fn paused_at(score: u32) -> Game {
+fn paused_at(score: u64) -> Game {
     let mut game = playing();
     game.field.score = score;
     key(&mut game, Key::Pause);
@@ -234,6 +234,8 @@ fn an_ended_run_is_no_cadet_tip_loss() {
         } else {
             game.field.lives = 1;
             game.field.bombs = 0;
+            // (The help an early end brings back, round sixteen.)
+            game.field.ship.shield = false;
             shoot_ship(&mut game);
         }
         assert_eq!(game.phase, Phase::Over, "run {run}");

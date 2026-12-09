@@ -43,7 +43,7 @@ pub const CALL_FIRST: &str = "TAP OR PRESS SPACE";
 pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 /// Upright, a DAILY best past this many points shows in thousands
 /// (`123K`), so it fits a bay at scale 2.
-pub const DAILY_DIGITS_MAX: u32 = 99_999;
+pub const DAILY_DIGITS_MAX: u64 = 99_999;
 /// The seed entry's words (round fourteen): what a code is, the action,
 /// the status lines and the keys sideways.
 /// The LOG's mark on a best from the rules before (rules round 9).
@@ -1051,7 +1051,7 @@ impl Game {
             DIM,
             small,
         );
-        let gains: Vec<u32> = (0..RUN_STAGES as usize)
+        let gains: Vec<u64> = (0..RUN_STAGES as usize)
             .map(|i| {
                 let before = if i == 0 {
                     0
@@ -1069,8 +1069,7 @@ impl Game {
             let x = content.x + 8 + i as i32 * bw;
             let flown = i < splits.len();
             if flown {
-                let h =
-                    (((base - top) as u64 * u64::from(gain)) / u64::from(top_gain)).max(2) as i32;
+                let h = (((base - top) as u64).saturating_mul(gain) / top_gain).max(2) as i32;
                 let bar = Rect::new(x + 3, base - h, bw - 6, h);
                 canvas.fill_rect(bar, master::BLUE);
                 canvas.fill_rect(Rect::new(bar.x, bar.y, bar.w, 2), master::SKY);

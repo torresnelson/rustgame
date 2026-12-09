@@ -4496,7 +4496,7 @@ fn the_zone_boss_is_the_maps_kind_and_its_salvage_leads_to_the_gate() {
 }
 
 /// What `play_run` logs each step: stage, node, score and items held.
-type RunLog = Vec<(u32, Node, u32, usize)>;
+type RunLog = Vec<(u32, Node, u64, usize)>;
 
 /// A whole run, always taking the left card and the first pod, with an
 /// unhittable ship, waves cut short and bosses that fall to one shot:
@@ -4713,7 +4713,7 @@ fn hot_core_bullets_stay_under_the_contact_limit() {
 // The kill chain and quick kills.
 
 /// Shoot down an old dart (no quick bonus) parked high up; the points.
-fn kill_dart(field: &mut Field) -> u32 {
+fn kill_dart(field: &mut Field) -> u64 {
     let score = field.score;
     field.enemies.push(aged(parked(Kind::Dart, 60.0, 40.0)));
     let last = field.enemies.len() - 1;
@@ -4742,7 +4742,7 @@ fn kills_within_the_gauge_build_a_chain_and_multiply() {
     assert_eq!(count(&field.take_sounds(), Sound::ChainUp(2)), 1);
     for (links, mul) in [(CHAIN_TIERS[1], 3), (CHAIN_TIERS[2], 5)] {
         field.chain.links = links - 1;
-        assert_eq!(kill_dart(&mut field), mul * Kind::Dart.points());
+        assert_eq!(kill_dart(&mut field), u64::from(mul) * Kind::Dart.points());
         assert!(field.take_sounds().contains(&Sound::ChainUp(mul)));
     }
     assert_eq!(field.chain.best, CHAIN_TIERS[2]);
@@ -6362,12 +6362,15 @@ fn a_boss_fall_pays_the_chain_held_times_its_multiplier() {
     field.chain.links = CHAIN_TIERS[2];
     field.chain.gauge = CHAIN_STEPS;
     let links = CHAIN_TIERS[2] + CHAIN_BOSS_LINKS;
-    assert_eq!(down(&mut field).chain_bonus, links * CHAIN_TALLY_POINTS * 5);
+    assert_eq!(
+        down(&mut field).chain_bonus,
+        u64::from(links) * CHAIN_TALLY_POINTS * 5
+    );
     // No chain, no bonus; the final pays it too.
     let mut field = boss_after(Node::Normal, 2, 0);
     assert_eq!(
         down(&mut field).chain_bonus,
-        CHAIN_BOSS_LINKS * CHAIN_TALLY_POINTS
+        u64::from(CHAIN_BOSS_LINKS) * CHAIN_TALLY_POINTS
     );
     let mut field = boss_after(Node::Boss, ZONE_LEGS, 0);
     field.chain.links = 10;
@@ -6379,7 +6382,7 @@ fn a_boss_fall_pays_the_chain_held_times_its_multiplier() {
     field.chain.gauge = CHAIN_STEPS;
     assert_eq!(
         down(&mut field).chain_bonus,
-        15 * CHAIN_TALLY_POINTS * 2 * depth_quarters(2) / 4
+        15 * CHAIN_TALLY_POINTS * 2 * u64::from(depth_quarters(2)) / 4
     );
 }
 
@@ -6456,7 +6459,7 @@ fn no_miss_and_no_bomb_pay_once_per_sector() {
     let mut field = boss_after(Node::Normal, 11, 0);
     assert_eq!(
         down(&mut field).no_bomb,
-        11 * NO_BOMB_POINTS * depth_quarters(3) / 4
+        11 * NO_BOMB_POINTS * u64::from(depth_quarters(3)) / 4
     );
 }
 
@@ -6485,7 +6488,11 @@ fn hard_and_nest_pay_double_for_no_miss() {
         (Node::Nest, NO_MISS_HARD_MUL),
     ] {
         let tally = down(&mut boss_after(node, 3, 0));
-        assert_eq!(tally.no_miss, 3 * NO_MISS_POINTS * mul, "{node:?}");
+        assert_eq!(
+            tally.no_miss,
+            3 * NO_MISS_POINTS * u64::from(mul),
+            "{node:?}"
+        );
         assert_eq!(tally.no_bomb, 3 * NO_BOMB_POINTS, "{node:?}");
     }
 }
@@ -6721,7 +6728,7 @@ fn points_grow_a_quarter_each_zone() {
         field.enemies.push(aged(parked(Kind::Dart, 100.0, 100.0)));
         field.chain = Chain::default();
         assert!(field.damage(0, u32::MAX, 0));
-        let want = Kind::Dart.points() * depth_quarters(zone) / 4;
+        let want = Kind::Dart.points() * u64::from(depth_quarters(zone)) / 4;
         assert_eq!(field.score, want, "zone {zone}");
         assert_eq!(field.pops.last().unwrap().points, want);
     }
@@ -6967,7 +6974,7 @@ fn cadet_teaches_the_chain() {
         })
     };
     let x2 = |runs: &[bots::RunStats]| {
-        let total = |f: fn(&bots::Kills) -> u32| runs.iter().map(|r| f(&r.lap1)).sum::<u32>();
+        let total = |f: fn(&bots::Kills) -> u64| runs.iter().map(|r| f(&r.lap1)).sum::<u64>();
         total(|k| k.points_x2) as f32 / total(|k| k.points).max(1) as f32
     };
     let greedy = runs(bots::Bot::Greedy);
@@ -7109,11 +7116,11 @@ fn probe_metrics() {
             .map(|(_, r)| r.lap1_score as f32 / (r.lap1_steps as f32 / 3600.0))
             .sum::<f32>()
             / n as f32;
-        let mut winners: Vec<u32> = runs.iter().filter_map(|(_, r)| r.win_score).collect();
+        let mut winners: Vec<u64> = runs.iter().filter_map(|(_, r)| r.win_score).collect();
         let winners_median = median(&mut winners);
         let shares = |part: &str, get: &dyn Fn(&RunStats) -> bots::Kills| {
             let total =
-                |f: &dyn Fn(bots::Kills) -> u32| runs.iter().map(|(_, r)| f(get(r))).sum::<u32>();
+                |f: &dyn Fn(bots::Kills) -> u64| runs.iter().map(|(_, r)| f(get(r))).sum::<u64>();
             let kp = total(&|k| k.points).max(1) as f32;
             let mut best: Vec<u32> = runs.iter().map(|(_, r)| get(r).best_chain).collect();
             let chain = |links: u32| {
@@ -7125,8 +7132,9 @@ fn probe_metrics() {
             let mut breaks: Vec<u32> = runs.iter().map(|(_, r)| get(r).breaks).collect();
             println!(
                 "{bot} {part}: kills {}, quick share {:.3}, x2 share {:.2}, x3 share {:.2}, top tier share {:.2}, best chain {}, CHAIN 25 in {}/{n}, CHAIN 60 in {}/{n}, drops/run {}, breaks/run {}",
-                total(&|k| k.kills),
-                total(&|k| k.quick) as f32 / total(&|k| k.kills).max(1) as f32,
+                total(&|k| u64::from(k.kills)),
+                total(&|k| u64::from(k.quick)) as f32
+                    / total(&|k| u64::from(k.kills)).max(1) as f32,
                 total(&|k| k.points_x2) as f32 / kp,
                 total(&|k| k.points_x3) as f32 / kp,
                 total(&|k| k.points_x4) as f32 / kp,
@@ -7141,7 +7149,7 @@ fn probe_metrics() {
             "{bot}: wins {wins}/{n}, sector {}, laps {}, score {}, lap 1 score/min {score_min:.0}, winners' median {winners_median}, first loss {}, run steps {}, extra lives {}",
             pick(&|r| r.sector),
             pick(&|r| r.laps),
-            pick(&|r| r.score),
+            median(&mut runs.iter().map(|(_, r)| r.score).collect::<Vec<_>>()),
             pick(&|r| r.first_loss.unwrap_or(r.steps)),
             pick(&|r| r.steps),
             pick(&|r| r.extra_lives),
@@ -7194,7 +7202,7 @@ fn probe_metrics() {
             seconds(median(&mut boss.clone())),
             seconds(slow),
             per_min(kills, fight),
-            pick(&|r| r.score),
+            median(&mut runs.iter().map(|(_, r)| r.score).collect::<Vec<_>>()),
         );
         // Round six's gate: lap 1 clears by the ships lost in lap 1.
         let mut by_lost = [0; 4];
@@ -7463,11 +7471,11 @@ fn probe_metrics() {
             sum.drops, sum.pods, sum.starts, sum.absorbed
         );
         println!("{line}");
-        let mut scores: Vec<u32> = runs
+        let mut scores: Vec<u64> = runs
             .iter()
             .filter_map(|(_, r)| r.lap_scores.get(1).copied())
             .collect();
-        let mut scores3: Vec<u32> = runs
+        let mut scores3: Vec<u64> = runs
             .iter()
             .filter_map(|(_, r)| r.lap_scores.get(2).copied())
             .collect();
@@ -7477,7 +7485,7 @@ fn probe_metrics() {
             median(&mut scores3)
         );
         // Lap 1's score by source, summed over the runs.
-        let sum = |f: &dyn Fn(&RunStats) -> u32| runs.iter().map(|(_, r)| f(r)).sum::<u32>() as f32;
+        let sum = |f: &dyn Fn(&RunStats) -> u64| runs.iter().map(|(_, r)| f(r)).sum::<u64>() as f32;
         let all = sum(&|r| r.lap1_score).max(1.0);
         let parts = [
             // (Kill points count each boss's blast too: take it out.)
@@ -7550,13 +7558,13 @@ fn probe_metrics() {
     let runs_of = |name: &str| {
         all.iter()
             .find(|(bot, _)| *bot == name)
-            .map(|(_, runs)| runs.iter().map(|(_, r)| r.score).collect::<Vec<u32>>())
+            .map(|(_, runs)| runs.iter().map(|(_, r)| r.score).collect::<Vec<u64>>())
             .unwrap_or_default()
     };
     let (greedy, safe) = (runs_of("Greedy"), runs_of("Safe"));
     let paired = greedy.iter().zip(&safe).filter(|(g, s)| g > s).count();
-    let geomean = |scores: &[u32]| {
-        let logs: f64 = scores.iter().map(|&s| f64::from(s.max(1)).ln()).sum();
+    let geomean = |scores: &[u64]| {
+        let logs: f64 = scores.iter().map(|&s| (s.max(1) as f64).ln()).sum();
         (logs / scores.len().max(1) as f64).exp()
     };
     let (g, s) = (geomean(&greedy), geomean(&safe));
@@ -7566,7 +7574,7 @@ fn probe_metrics() {
         g / s.max(1.0)
     );
     for block in [3, 10] {
-        let best = |scores: &[u32]| -> Vec<u32> {
+        let best = |scores: &[u64]| -> Vec<u64> {
             scores
                 .chunks(block)
                 .map(|c| c.iter().copied().max().unwrap_or(0))
@@ -7579,8 +7587,8 @@ fn probe_metrics() {
             gb.len()
         );
     }
-    let over = |scores: &[u32], at: u32| scores.iter().filter(|&&s| s >= at).count();
-    let under = |scores: &[u32], at: u32| scores.iter().filter(|&&s| s < at).count();
+    let over = |scores: &[u64], at: u64| scores.iter().filter(|&&s| s >= at).count();
+    let under = |scores: &[u64], at: u64| scores.iter().filter(|&&s| s < at).count();
     println!(
         "runs over a million greedy {}, safe {}; under 50 000 greedy {}, safe {}",
         over(&greedy, 1_000_000),

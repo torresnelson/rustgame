@@ -860,7 +860,7 @@ fn the_escaped_banner_says_what_was_lost() {
 }
 
 /// A phase end at the boss.
-fn phase_end(phase: u8, no_hit: bool, timed_out: bool, bonus: u32) -> skyfire_core::PhaseEnd {
+fn phase_end(phase: u8, no_hit: bool, timed_out: bool, bonus: u64) -> skyfire_core::PhaseEnd {
     skyfire_core::PhaseEnd {
         phase,
         timed_out,

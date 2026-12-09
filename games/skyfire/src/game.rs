@@ -25,8 +25,8 @@ use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
     Assist, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H,
-    Held, Item, Leg, Node, PLAYER_TOP, Pace, PhaseEnd, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT,
-    SHIP_START, SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
+    Held, Item, Leg, Node, PLAYER_TOP, Pace, PhaseEnd, RunSave, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT,
+    SHIP_START, SeedCode, Setup, Sound, Tally, Theme, WIDTH as FIELD_W, next_help, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -135,6 +135,13 @@ pub const SPLITS_KEY: &str = "skyfire.splits.r10";
 /// table, apart from the normal pace's and the heats'.
 pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
 pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r10";
+/// Assisted runs' best and best run's splits (decision 6): one table for
+/// every assisted run, whatever its mode; no medals, no ladder lights.
+pub const ASSIST_BEST_KEY: &str = "skyfire.best.assist.r10";
+pub const ASSIST_SPLITS_KEY: &str = "skyfire.splits.assist.r10";
+/// The gate save ([`RunSave`]): the run as it waited at its last gate, or
+/// dived from it, plus its `splits`; empty once the run is over.
+pub const RUN_KEY: &str = "skyfire.run.r10";
 /// The deepest NORMAL zone and leg reached, as `7-3` (written from
 /// [`Progress::depth`] for the records; the progress holds it).
 pub const DEPTH_KEY: &str = "skyfire.depth.r10";
@@ -152,25 +159,26 @@ pub const SEED_KEY: &str = "skyfire.seed";
 /// The title's tagline once for a pilot who flew before round eight:
 /// the guns and the bests are new.
 pub const NEW_RULES_LINE: &str = "NEW RULES";
-/// CADET's record sits after the heats' in [`Game`]'s table.
+/// CADET's record sits after the heats' in [`Game`]'s table, and the
+/// assisted runs' after it.
 const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
+const ASSIST_SLOT: usize = CADET_SLOT + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
-/// A new pilot's NORMAL runs come with rookie shields (the first ship,
-/// and each new ship in sector 1, `skyfire_core::LAUNCH_SHIELD_UNTIL`)
-/// until one of them reaches this sector (`Progress::normal`): the
-/// graduation. (Probed, the lapsing pilot, 100 seeds: runs ending in
-/// sector 1 51 -> 7. Round thirteen: the core's own
-/// `ROOKIE_GRADUATE`, as the shields inside a run now end at sector 2.)
-pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::ROOKIE_GRADUATE;
+/// A pilot's NORMAL runs come with help (`Progress::help` ships launched
+/// shielded in zone 1, round sixteen 2.3): a run that reaches this run
+/// leg (zone 1's leg D) tapers it one level, one that ends before it
+/// grows it; the run that takes it to 0 earns the wings.
+#[cfg(test)]
+pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::HELP_TAPER_LEG;
 /// The title's tagline while a new pilot has NORMAL picked: the rookie
 /// shields are on.
 pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
 /// The hangar's line, over any goal, until the first run without rookie
-/// shields starts (`Game::first_bare_launch`), and the tip of the game
-/// over that earns the wings: what changes (round thirteen, decision
-/// 2 C).
+/// shields starts (`Game::first_bare_launch`: the help level has tapered
+/// to 0), and the tip of the game over that earns the wings: what
+/// changes (round thirteen, decision 2 C).
 pub const ROOKIE_OFF_LINE: &str = "ROOKIE SHIELD OFF";
 /// The game over tip of the run that first reaches
 /// `LAUNCH_SHIELD_SECTOR` at NORMAL: the rookie shields are over.
@@ -509,14 +517,14 @@ pub enum Outcome {
 }
 
 /// Splits as text: numbers joined by commas.
-pub fn splits_text(splits: &[u32]) -> String {
-    let parts: Vec<String> = splits.iter().map(u32::to_string).collect();
+pub fn splits_text(splits: &[u64]) -> String {
+    let parts: Vec<String> = splits.iter().map(u64::to_string).collect();
     parts.join(",")
 }
 
 /// Splits from text; anything unreadable gives none.
-pub fn parse_splits(text: &str) -> Vec<u32> {
-    let parts: Result<Vec<u32>, _> = text
+pub fn parse_splits(text: &str) -> Vec<u64> {
+    let parts: Result<Vec<u64>, _> = text
         .split(',')
         .filter(|p| !p.trim().is_empty())
         .map(|p| p.trim().parse())
@@ -608,6 +616,10 @@ fn slot_key(key: &str, slot: usize) -> String {
         (CADET_SLOT, R8_BEST_KEY) => R8_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, R9_BEST_KEY) => R9_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
+        (ASSIST_SLOT, STORAGE_KEY) => ASSIST_BEST_KEY.to_string(),
+        (ASSIST_SLOT, SPLITS_KEY) => ASSIST_SPLITS_KEY.to_string(),
+        // No assisted best before round sixteen: a key never written.
+        (ASSIST_SLOT, key) => format!("{key}.assist"),
         (heat, _) => heat_key(key, heat as u32),
     }
 }
@@ -617,10 +629,10 @@ fn slot_key(key: &str, slot: usize) -> String {
 #[derive(Clone, Debug)]
 struct Kept {
     progress: Progress,
-    records: Vec<(u32, Vec<u32>)>,
+    records: Vec<(u64, Vec<u64>)>,
     daily: Daily,
     /// The best, its splits and the pace to beat, as they were.
-    best: (u32, Vec<u32>, u32, Vec<u32>),
+    best: (u64, Vec<u64>, u64, Vec<u64>),
 }
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
@@ -862,7 +874,7 @@ pub struct Yardstick {
     pub mark: Mark,
     /// The number to beat as the run started (the best, or the bare
     /// best); for `BareSet`, the bare best this run set (its score).
-    pub value: u32,
+    pub value: u64,
     /// The run's score passed `value` (`BareSet`: always).
     pub beaten: bool,
 }
@@ -872,16 +884,16 @@ pub struct Game {
     pub phase: Phase,
     pub field: Field,
     /// The best score, live once this run has passed it.
-    pub best: u32,
+    pub best: u64,
     /// This run has beaten the best it started with.
     pub new_best: bool,
     /// The best score when this run started.
-    pub old_best: u32,
+    pub old_best: u64,
     /// This run's score at the end of each sector (run order), the best
     /// run's (to save), and the one this run races (its pace).
-    pub splits: Vec<u32>,
-    pub best_splits: Vec<u32>,
-    pub rival: Vec<u32>,
+    pub splits: Vec<u64>,
+    pub best_splits: Vec<u64>,
+    pub rival: Vec<u64>,
     /// Steps since the start, for banners and blinking.
     pub steps: u64,
     /// The banner up now and the messages waiting for it.
@@ -997,7 +1009,7 @@ pub struct Game {
     /// shields (`launch_shielded` as it started).
     pub rookie_run: bool,
     /// The bare best (`Progress::bare`) as the run under way started.
-    bare_before: Option<u32>,
+    bare_before: Option<u64>,
     /// The heat picked for the next run, and each heat's best score and
     /// splits, then CADET's (the picked one's mirror `best` and
     /// `best_splits`).
@@ -1010,19 +1022,25 @@ pub struct Game {
     pub assist: Assist,
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
-    records: Vec<(u32, Vec<u32>)>,
+    records: Vec<(u64, Vec<u64>)>,
     /// The rules round 8 bests by slot, as `records` (0: none), read
     /// only, for the LOG.
-    r8_bests: Vec<u32>,
+    r8_bests: Vec<u64>,
     /// The rules round 9 bests by slot, as `records` (0: none), read
     /// only, for the LOG.
-    r9_bests: Vec<u32>,
+    r9_bests: Vec<u64>,
     /// The code of the SEEDED run flying or over ([`Game::launch_seeded`]),
     /// and the code typed last (saved under [`SEED_KEY`]).
     pub seeded: Option<SeedCode>,
     pub typed_code: Option<SeedCode>,
     /// What a SEEDED run put aside.
     kept: Option<Box<Kept>>,
+    /// The gate save in hand, with the run's splits: written at each
+    /// gate and on DIVE, gone when the run ends ([`RUN_KEY`]).
+    saved_run: Option<(RunSave, Vec<u64>)>,
+    /// A gate save was found unreadable (another version) and dropped:
+    /// the title may say so once.
+    pub dropped_save: bool,
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
@@ -1059,7 +1077,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(web: bool, seed: u64, best: u32) -> Self {
+    pub fn new(web: bool, seed: u64, best: u64) -> Self {
         // Every run's seed has a code: its low bits only.
         let seed = run_seed(seed);
         Self {
@@ -1142,12 +1160,14 @@ impl Game {
             echo: None,
             item_taken: None,
             owed_lines: Vec::new(),
-            records: vec![(0, Vec::new()); CADET_SLOT + 1],
-            r8_bests: vec![0; CADET_SLOT + 1],
-            r9_bests: vec![0; CADET_SLOT + 1],
+            records: vec![(0, Vec::new()); ASSIST_SLOT + 1],
+            r8_bests: vec![0; ASSIST_SLOT + 1],
+            r9_bests: vec![0; ASSIST_SLOT + 1],
             seeded: None,
             typed_code: None,
             kept: None,
+            saved_run: None,
+            dropped_save: false,
         }
     }
 
@@ -1181,7 +1201,9 @@ impl Game {
 
     /// The record picked for the next run.
     fn slot(&self) -> usize {
-        if self.cadet {
+        if self.assist != Assist::OFF {
+            ASSIST_SLOT
+        } else if self.cadet {
             CADET_SLOT
         } else {
             self.heat as usize
@@ -1190,7 +1212,9 @@ impl Game {
 
     /// The record of the run under way (or just over).
     fn run_slot(&self) -> usize {
-        if self.cadet_run() {
+        if self.field.assisted() {
+            ASSIST_SLOT
+        } else if self.cadet_run() {
             CADET_SLOT
         } else {
             self.field.heat as usize
@@ -1299,6 +1323,8 @@ impl Game {
         if self.cadet {
             field.set_pace(Pace::Cadet);
         }
+        // DAILY flies as it is for everyone: no assist.
+        field.set_assist(self.assist);
         field
     }
 
@@ -1562,7 +1588,7 @@ impl Game {
                 if first {
                     self.jingles.push(JINGLE_VICTORY);
                 }
-                if first && !self.cadet_run() && self.seeded.is_none() {
+                if first && self.ladder_run() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1573,6 +1599,7 @@ impl Game {
                 }
                 self.reach();
                 self.pass_best();
+                self.keep_gate_save();
                 self.saving = true;
             }
             FieldEvent::ZoneStart => {
@@ -1603,6 +1630,7 @@ impl Game {
             }
         }
         self.release_held();
+        self.keep_flight_save();
         self.award(event);
         self.chain_hint();
         if self.shield_news && self.field.free_shields > 0 {
@@ -1684,8 +1712,8 @@ impl Game {
     /// a jingle each, kept in the progress (and saved).
     fn award(&mut self, event: FieldEvent) {
         // CADET earns none: the medals mean the normal pace; a seeded
-        // run keeps none.
-        if self.cadet_run() || self.seeded.is_some() {
+        // or assisted run keeps none (decision 6).
+        if !self.ladder_run() {
             return;
         }
         let new = medals::earned(&self.field, event) & !self.progress.medals;
@@ -1715,6 +1743,10 @@ impl Game {
     /// The furthest sector reached over all runs moves on with this one.
     fn reach(&mut self) {
         let sector = self.field.run_sector();
+        if self.field.assisted() {
+            // An assisted run lights nothing on the ladder (decision 6).
+            return;
+        }
         self.progress.sector = self.progress.sector.max(sector);
         if !self.cadet_run() {
             self.progress.normal = self.progress.normal.max(sector);
@@ -1738,49 +1770,153 @@ impl Game {
         self.progress.runs > 0 && self.progress.rules < RULES
     }
 
-    /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
-    /// reached `LAUNCH_SHIELD_SECTOR`) comes with rookie shields.
+    /// The next NORMAL run comes with help ([`Game::help_level`] above
+    /// 0): its first ships launch shielded in zone 1.
     pub fn launch_shielded(&self) -> bool {
-        !self.cadet && self.progress.normal < LAUNCH_SHIELD_SECTOR
+        self.help_level() > 0
     }
 
-    /// The run under way is the rookie run that first reached
-    /// `LAUNCH_SHIELD_SECTOR`: the rookie shields are over.
+    /// The run under way (or just over) was helped and took the help to
+    /// 0 as it ended: the rookie shields are over (the wings).
     pub fn rookie_days_over(&self) -> bool {
-        self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
+        self.rookie_run && self.phase == Phase::Over && self.progress.help == 0
     }
 
-    /// The saved run the title offers to resume: its zone, and whether
-    /// resuming costs a ship (it was saved in flight). Phase 0: none.
-    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
+    /// The run under way (or just over) counts for the ladder: medals,
+    /// wins, heats, the depth and the nearest medal. Not CADET, SEEDED
+    /// or assisted (decision 6).
+    fn ladder_run(&self) -> bool {
+        !self.cadet_run() && self.seeded.is_none() && !self.field.assisted()
+    }
+
+    /// The saved run the title offers to resume: the zone it flies next,
+    /// and whether resuming costs a ship (it was saved in flight, with
+    /// a ship to spare; with one left it resumes at the gate for free).
+    /// Only on the ready screen.
     pub fn resume_offer(&self) -> Option<(u32, bool)> {
-        None
-    }
-
-    /// Fly the saved run on from its gate (`resume` is the pause's). Phase
-    /// 0: nothing to resume.
-    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
-    pub fn resume_run(&mut self) {}
-
-    /// Forget the saved run (`DROP SAVED RUN?`). Phase 0: none is kept.
-    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
-    pub fn drop_save(&mut self) {}
-
-    /// Pick the assist options for the next run (SETUP's rows).
-    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
-    pub fn set_assist(&mut self, assist: Assist) {
-        self.assist = assist;
-    }
-
-    /// The pilot's help level: ships launched shielded in zone 1.
-    /// Phase 0: the rookie shields, all ships or none.
-    #[allow(dead_code, reason = "a round 16 seam the screens use from phase 3")]
-    pub fn help_level(&self) -> u32 {
-        if self.launch_shielded() {
-            skyfire_core::HELP_MAX
-        } else {
-            0
+        if self.phase != Phase::Ready {
+            return None;
         }
+        let (save, _) = self.saved_run.as_ref()?;
+        Some((save.gate + 1, save.flight && save.lives > 1))
+    }
+
+    /// Fly the saved run on from its gate (or into the next zone, less
+    /// a ship, if it was saved in flight); `resume` is the pause's. A
+    /// SEEDED run comes back as one (it still keeps nothing); the mode,
+    /// heat and assist are the save's.
+    pub fn resume_run(&mut self) {
+        if self.resume_offer().is_none() {
+            return;
+        }
+        let Some((save, splits)) = self.saved_run.clone() else {
+            return;
+        };
+        let slot = self.slot();
+        self.records[slot] = (self.best, self.best_splits.clone());
+        self.cadet = save.pace == Pace::Cadet;
+        self.heat = save.heat;
+        self.assist = save.assist;
+        self.load_heat();
+        if save.seeded {
+            self.seed_aside(SeedCode::from_seed(save.seed));
+        }
+        self.daily_run = false;
+        self.start(Field::resume(&save), false);
+        self.splits = splits;
+    }
+
+    /// Forget the saved run (`DROP SAVED RUN?`): its key is emptied on
+    /// the next save. Safe to call with none, and twice.
+    pub fn drop_save(&mut self) {
+        if self.saved_run.take().is_some() {
+            self.saving = true;
+        }
+    }
+
+    /// Pick the assist options for the next run (SETUP's rows): an
+    /// assisted run has its own best and pace to beat.
+    pub fn set_assist(&mut self, assist: Assist) {
+        if assist == self.assist {
+            return;
+        }
+        let slot = self.slot();
+        self.records[slot] = (self.best, self.best_splits.clone());
+        self.assist = assist;
+        // Kept as a setting, as the scanlines are.
+        self.progress.assist = assist;
+        self.saving = true;
+        if self.phase == Phase::Over {
+            return;
+        }
+        self.load_heat();
+        self.field = self.new_field();
+    }
+
+    /// The best of the assisted runs (0 for none), for the LOG (track
+    /// B drops the `cfg` as it shows it).
+    #[cfg(test)]
+    pub fn assist_best(&self) -> u64 {
+        if self.slot() == ASSIST_SLOT {
+            self.best
+        } else {
+            self.records[ASSIST_SLOT].0
+        }
+    }
+
+    /// The pilot's help level for the next run: ships launched shielded
+    /// in zone 1 (`Progress::help`; none in CADET, which shields every
+    /// ship, nor under THIN HULL, which the core enforces). It moves as
+    /// a run ends; the run's own is `Field::help_ships`.
+    pub fn help_level(&self) -> u32 {
+        if self.cadet { 0 } else { self.progress.help }
+    }
+
+    /// Keep the gate save of the gate just reached (none where the run
+    /// banks itself).
+    fn keep_gate_save(&mut self) {
+        if let Some(save) = self.field.gate_save() {
+            self.saved_run = Some((save, self.splits.clone()));
+        }
+    }
+
+    /// Mark the save in flight once the ship has dived from its gate:
+    /// the boon and the fracture applied.
+    fn keep_flight_save(&mut self) {
+        let flying = self.saved_run.as_ref().is_some_and(|(s, _)| s.flight);
+        if flying || self.phase != Phase::Playing {
+            return;
+        }
+        if let Some(save) = self.field.flight_save() {
+            self.saved_run = Some((save, self.splits.clone()));
+            self.saving = true;
+        }
+    }
+
+    /// The gate save's text, splits added (empty for none).
+    fn run_save_text(&self) -> String {
+        self.saved_run
+            .as_ref()
+            .map_or(String::new(), |(save, splits)| {
+                format!("{}splits={};", save.to_text(), splits_text(splits))
+            })
+    }
+
+    /// Read a gate save written by [`Game::run_save_text`]; an unreadable
+    /// one (another version) is dropped and noted.
+    fn read_run_save(&mut self, text: Option<String>) {
+        let text = text.unwrap_or_default();
+        if text.trim().is_empty() {
+            self.saved_run = None;
+            return;
+        }
+        let splits = text
+            .split(';')
+            .find_map(|part| part.trim().strip_prefix("splits="))
+            .map(parse_splits)
+            .unwrap_or_default();
+        self.saved_run = RunSave::parse(&text).map(|save| (save, splits));
+        self.dropped_save = self.saved_run.is_none();
     }
 
     /// The next launch is the pilot's first without rookie shields
@@ -1880,7 +2016,7 @@ impl Game {
         self.splits.resize(sector - 1, score);
         self.splits.push(score);
         let rival = *self.rival.get(sector - 1)?;
-        Some(i64::from(score) - i64::from(rival))
+        Some(score.cast_signed().saturating_sub(rival.cast_signed()))
     }
 
     /// Keep the best live once the score passes it; the moment it first
@@ -1921,6 +2057,7 @@ impl Game {
             let mut saves = vec![
                 (PROGRESS_KEY.to_string(), kept.progress.to_text()),
                 (MUSIC_KEY.to_string(), self.music_level.to_string()),
+                (RUN_KEY.to_string(), self.run_save_text()),
             ];
             saves.extend(code);
             return saves;
@@ -1928,6 +2065,7 @@ impl Game {
         let mut saves = vec![
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
             (MUSIC_KEY.to_string(), self.music_level.to_string()),
+            (RUN_KEY.to_string(), self.run_save_text()),
         ];
         saves.extend(code);
         if self.progress.depth > 0 {
@@ -2003,9 +2141,12 @@ impl Game {
         let depth = load(DEPTH_KEY).and_then(|t| progress::parse_depth(&t));
         self.progress.depth = self.progress.depth.max(depth.unwrap_or(0));
         self.typed_code = load(SEED_KEY).and_then(|t| SeedCode::parse(&t).ok());
+        self.read_run_save(load(RUN_KEY));
         (self.best, self.best_splits) = self.records[0].clone();
         self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
+        self.assist = Assist::OFF;
+        self.set_assist(self.progress.assist);
         self.pick_mode(self.progress.cadet, self.progress.pick);
         let today = self.today();
         self.daily = load(DAILY_KEY).map_or(Daily::default().on(today), |text| {
@@ -2665,13 +2806,13 @@ impl Game {
     // The LOG reads `r9_best` from round sixteen; tests still check the
     // `.r8` keys load.
     #[cfg(test)]
-    pub fn r8_best(&self) -> Option<u32> {
+    pub fn r8_best(&self) -> Option<u64> {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
     }
 
     /// The rules round 9 best of the mode picked (CADET's, or the heat's),
     /// if one was set: the LOG shows it as `R9` (round sixteen).
-    pub fn r9_best(&self) -> Option<u32> {
+    pub fn r9_best(&self) -> Option<u64> {
         Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }
 
@@ -2680,6 +2821,13 @@ impl Game {
     /// best, ladder or progress), so all it changes comes back as it is
     /// put away. The code is kept as the last typed ([`SEED_KEY`]).
     pub fn launch_seeded(&mut self, code: SeedCode) {
+        self.seed_aside(code);
+        self.begin();
+    }
+
+    /// Put aside what a SEEDED run of `code` must not change, and set it
+    /// up to fly (nothing to beat).
+    fn seed_aside(&mut self, code: SeedCode) {
         if self.phase == Phase::Over {
             self.put_run_away();
         }
@@ -2702,14 +2850,27 @@ impl Game {
         self.old_best = 0;
         self.best_splits.clear();
         self.rival.clear();
-        self.begin();
     }
 
     /// A run starts: counted (and saved), with the docks and heat the
-    /// progress opens.
+    /// progress opens. From the hangar with a run saved, LAUNCH resumes
+    /// it: a new run needs the save dropped first (`DROP SAVED RUN?`,
+    /// [`Game::drop_save`]). A DAILY or SEEDED launch drops it.
     fn begin(&mut self) {
+        if self.daily_run || self.seeded.is_some() {
+            self.drop_save();
+        } else if self.resume_offer().is_some() {
+            return self.resume_run();
+        }
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
+        let field = self.new_field();
+        self.start(field, true);
+    }
+
+    /// Fly `field`: a new run's (`fresh`, given its help), or a resumed
+    /// one's.
+    fn start(&mut self, field: Field, fresh: bool) {
         self.progress.rules = RULES;
         // The heats open are no longer news once a run flies.
         let heats: Vec<Part> = (1..=self.progress.heat).map(Part::Heat).collect();
@@ -2718,13 +2879,13 @@ impl Game {
         self.hub.locked = false;
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
-        self.field = self.new_field();
+        self.field = field;
         self.held = self.field.ship.family;
-        self.rookie_run = self.launch_shielded();
-        if self.rookie_run {
-            self.field.launch_shield();
+        if fresh {
+            self.field.set_help(self.help_level());
         }
-        self.field.set_assist(self.assist);
+        self.rookie_run = self.field.helped();
+        self.splits.clear();
         self.bare_before = self.progress.bare;
         self.pass_bare();
         self.run_medals = 0;
@@ -2824,6 +2985,15 @@ impl Game {
             self.jingles.push(JINGLE_OVER);
         }
         self.reach();
+        // The run is over: its save goes, and the help grows or tapers
+        // (CADET, SEEDED and assisted runs leave it alone).
+        self.saved_run = None;
+        let normal = self.ladder_run() && !self.daily_run;
+        self.progress.help = next_help(
+            self.progress.help,
+            self.field.run_sector(),
+            normal && !self.cadet_run(),
+        );
         if self.rookie_days_over() {
             // The wings: the medal chime, no new sound (round thirteen,
             // decision 2 C).

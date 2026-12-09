@@ -27,7 +27,7 @@ pub struct Soak {
     pub steps: u32,
     pub laps: u32,
     pub run_sector: u32,
-    pub score: u32,
+    pub score: u64,
     pub best_chain: u32,
     pub escapes: u32,
     pub clears: u32,
@@ -58,7 +58,7 @@ pub struct Soak {
     /// carrier flying) as a lap's ration ran out.
     pub ships_earned: u32,
     pub full_paid: u32,
-    pub max_chain_bonus: u32,
+    pub max_chain_bonus: u64,
     pub falls_on_loss_with_chain: u32,
     pub stale_shields: u32,
 }
@@ -433,14 +433,14 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
 }
 
 /// The score the `n`th ship (0 first) comes at: `EXTRA_SHIP_FIRST`,
-/// then gaps doubling (60 000, 180 000, 420 000, ...), held at
-/// `u32::MAX` once past it. Restated in `u64`.
-pub fn ship_mark(n: u32) -> u32 {
-    let mut mark = u64::from(EXTRA_SHIP_FIRST);
+/// then gaps doubling (60 000, 180 000, 420 000, ...). Scores are
+/// 64-bit (round sixteen, decision 7).
+pub fn ship_mark(n: u32) -> u64 {
+    let mut mark = EXTRA_SHIP_FIRST;
     for k in 1..=n {
-        mark += u64::from(EXTRA_SHIP_FIRST) << k.min(40);
+        mark += EXTRA_SHIP_FIRST << k.min(40);
     }
-    mark.min(u64::from(u32::MAX)) as u32
+    mark
 }
 
 /// The ids of every enemy on the field or waiting to come in.
@@ -553,9 +553,9 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
             ..Chain::default()
         };
         if tally.chain_mul != probe.mul()
-            || u64::from(tally.chain_bonus)
+            || tally.chain_bonus
                 != u64::from(tally.chain)
-                    * u64::from(CHAIN_TALLY_POINTS)
+                    * CHAIN_TALLY_POINTS
                     * u64::from(tally.chain_mul)
                     * u64::from(field.multiplier_milli())
                     / 1000
@@ -1253,13 +1253,14 @@ fn a_run_scoring_60_000_in_sector_2_holds_four_ships() {
 #[test]
 fn ships_come_at_doubling_marks_until_the_score_tops_out() {
     // A score raised to each mark in turn earns one ship a step, at
-    // 60 000, 180 000, 420 000 and so on; a full stock pays points; once
-    // the marks pass `u32::MAX` no more ships come, and nothing panics.
+    // 60 000, 180 000, 420 000 and so on; a full stock pays points; the
+    // gaps keep doubling (64-bit scores), so a score just under
+    // `u32::MAX` has had its 16 ships, and nothing panics.
     let mut field = Field::new(5);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
     let mut n = 0;
-    while field.next_ship_at() < u32::MAX {
+    while field.next_ship_at() < u64::from(u32::MAX) {
         let mark = field.next_ship_at();
         assert_eq!(mark, ship_mark(n));
         let lives = field.lives;
@@ -1274,7 +1275,7 @@ fn ships_come_at_doubling_marks_until_the_score_tops_out() {
     // The 16 ships a score can give, the last at 3 932 100 000.
     assert_eq!(ship_mark(15), 3_932_100_000);
     assert_eq!(n, 16);
-    field.score = u32::MAX - 1;
+    field.score = u64::from(u32::MAX) - 1;
     assert_eq!(field.step(NOTHING), Event::Nothing);
     assert_eq!(field.ships_earned, 16);
 }

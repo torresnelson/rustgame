@@ -99,8 +99,8 @@ fn minutes(steps: u32) -> f32 {
     steps as f32 / bots::MINUTE
 }
 
-fn mean(values: &[u32]) -> f64 {
-    let sum = values.iter().fold(0.0, |sum, &v| sum + f64::from(v));
+fn mean(values: &[u64]) -> f64 {
+    let sum = values.iter().fold(0.0, |sum, &v| sum + v as f64);
     sum / values.len().max(1) as f64
 }
 
@@ -226,13 +226,13 @@ fn probe_wall() {
         );
         // G10, G11: scores; banked runs against those that reached
         // FIRST LIGHT (the first bank) and flew on.
-        let mut scores: Vec<u32> = runs.iter().map(|r| r.score).collect();
-        let mut banked: Vec<u32> = runs
+        let mut scores: Vec<u64> = runs.iter().map(|r| r.score).collect();
+        let mut banked: Vec<u64> = runs
             .iter()
             .filter(|r| r.banked.is_some())
             .map(|r| r.score)
             .collect();
-        let mut diving: Vec<u32> = runs
+        let mut diving: Vec<u64> = runs
             .iter()
             .filter(|r| r.banked.is_none() && r.won)
             .map(|r| r.score)
@@ -244,11 +244,11 @@ fn probe_wall() {
             mean(&scores),
             median(&mut scores),
             scores.iter().max().copied().unwrap_or(0),
-            100.0 * f64::from(scores.iter().max().copied().unwrap_or(0)) / f64::from(u32::MAX),
+            100.0 * scores.iter().max().copied().unwrap_or(0) as f64 / f64::from(u32::MAX),
             banked.len(),
             diving.len(),
             bm / dm.max(1.0),
-            f64::from(bmed) / f64::from(dmed.max(1)),
+            bmed as f64 / dmed.max(1) as f64,
         );
         // Fractures taken, by kind.
         let taken: Vec<String> = Fracture::ALL

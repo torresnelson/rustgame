@@ -254,13 +254,13 @@ pub struct Hub {
 pub struct LogRow {
     pub name: String,
     pub slot: Option<usize>,
-    pub best: u32,
+    pub best: u64,
     /// Sectors its best run cleared.
     pub cleared: usize,
     /// Its best under the rules before (round nine's), kept apart (0
     /// for none): shown marked `R9` (round fourteen, decision 6; round
     /// sixteen moved it on a round).
-    pub old: u32,
+    pub old: u64,
 }
 
 impl Game {

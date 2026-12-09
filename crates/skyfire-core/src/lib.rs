@@ -59,7 +59,9 @@ pub mod synergy;
 pub mod zone;
 
 pub use fracture::{FRACTURE_GATE, Fracture, Fractures, heat_fractures};
-pub use help::{ASSIST_SPEEDS, Assist, HELP_MAX, HELP_START, next_help};
+pub use help::{
+    ASSIST_SHIELDS, ASSIST_SPEEDS, Assist, HELP_MAX, HELP_START, HELP_TAPER_LEG, next_help,
+};
 pub use items::{
     Award, Item, ItemInfo, Pedestal, Pool, SALVAGE_AWARD, ShotMods, Slot, Stats, scrap_roll,
     wipe_award,
@@ -426,8 +428,8 @@ pub const SECOND_FORM_ZONE: u32 = 3;
 pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 /// A boss is worth this much, and this much more per level of its
 /// sector's base danger.
-pub const BOSS_POINTS: u32 = 5000;
-pub const BOSS_POINTS_STEP: u32 = 1000;
+pub const BOSS_POINTS: u64 = 5000;
+pub const BOSS_POINTS_STEP: u64 = 1000;
 /// A plain boss (one made by [`Boss::in_zone`], no longer met in a
 /// run) not downed this many steps (50 s) after it arrives escapes: no
 /// points, no scrap, one pod. Round sixteen's bosses run on their phase
@@ -450,6 +452,11 @@ pub const ARMOR_MIN_STEPS: u32 = 1_800;
 pub const ARMOR_MIN_EARLY: u32 = 1_440;
 pub const ARMOR_EARLY_UNTIL: u32 = 2;
 pub const ARMOR_FLOOR: (u32, u32) = (1, 10);
+/// A CADET boss's cap holds this share (numerator, denominator) of the
+/// NORMAL one's steps, a warden's too (round sixteen, decision 8): a
+/// CADET zone boss lasts about 18 s (14.4 s in zones 1 and 2), not 30 s,
+/// and still breaks through its three phases.
+pub const CADET_ARMOR: (u32, u32) = (3, 5);
 /// At most one `Sound::Armour` this many steps (6 a second).
 pub const ARMOUR_SOUND_GAP: u32 = 10;
 /// A zone boss's phases, at its hit point thirds; each fires one attack
@@ -466,9 +473,9 @@ pub const PHASE_BREAK_STEPS: u32 = 45;
 /// A phase cleared by damage with no hit on the ship (shield hits
 /// count) and no bomb pays this (phases 1 to 3), times the depth
 /// multiplier: NO-HIT.
-pub const PHASE_BONUS: [u32; PHASES as usize] = [2_000, 3_000, 5_000];
+pub const PHASE_BONUS: [u64; PHASES as usize] = [2_000, 3_000, 5_000];
 /// A warden's single phase cleared with NO-HIT pays this.
-pub const WARDEN_NO_HIT: u32 = 1_000;
+pub const WARDEN_NO_HIT: u64 = 1_000;
 /// A warden (fight legs A to C; round sixteen, 2.2) has this share
 /// (numerator, denominator) of [`boss_hp`], its own cap of
 /// `WARDEN_ARMOR_STEPS` (10 s), and escapes after `WARDEN_TIMEOUT`
@@ -485,9 +492,9 @@ pub const BOSS_LEAVE_SPEED: f32 = 1.2;
 /// A leg cleared with no ship lost pays this much per leg number
 /// over the run (zone 3 leg B is 10), twice on a hard node or a nest;
 /// with no bomb dropped, this much.
-pub const NO_MISS_POINTS: u32 = 1_000;
+pub const NO_MISS_POINTS: u64 = 1_000;
 pub const NO_MISS_HARD_MUL: u32 = 2;
-pub const NO_BOMB_POINTS: u32 = 500;
+pub const NO_BOMB_POINTS: u64 = 500;
 
 /// Late rules step up every this many zones (a lap before round
 /// fifteen was two zones' worth of legs).
@@ -618,7 +625,7 @@ pub const ITEM_SIZE: f32 = 12.0;
 pub const ITEM_SPEED: f32 = 0.8;
 pub const PICKUP_DISTANCE: f32 = 12.0;
 /// An item that cannot raise anything any more scores this.
-pub const ITEM_POINTS: u32 = 500;
+pub const ITEM_POINTS: u64 = 500;
 pub const START_LIVES: u32 = 3;
 /// Ships held at most: a buffer, not a bank (9 refilled three times a
 /// minute made late hits free; probed, 5 still left a lap 1 winner most
@@ -631,9 +638,9 @@ pub const MAX_LIVES: u32 = 4;
 /// an hour; gaps growing by 80 000 still gave late laps a ship each).
 /// Round eleven brought the first from 80 000 to 60 000, in reach
 /// before act two's opening fight, where three ships run out.
-pub const EXTRA_SHIP_FIRST: u32 = 60_000;
+pub const EXTRA_SHIP_FIRST: u64 = 60_000;
 /// A ship earned with the stock full pays this instead.
-pub const FULL_STOCK_POINTS: u32 = 20_000;
+pub const FULL_STOCK_POINTS: u64 = 20_000;
 pub const START_BOMBS: u32 = 3;
 pub const MAX_BOMBS: u32 = 5;
 /// A bomb's damage to every enemy on screen, and to a boss.
@@ -677,7 +684,7 @@ pub const FREIGHTER_SCRAP: u32 = 5;
 pub const BOSS_SCRAP: u32 = 5;
 /// Scrap held at most; scrap picked up at the cap scores this instead.
 pub const SCRAP_MAX: u32 = 99;
-pub const SCRAP_POINTS: u32 = 50;
+pub const SCRAP_POINTS: u64 = 50;
 /// Several scrap drops spread this far either side of where they fell.
 pub const SCRAP_SCATTER: f32 = 6.0;
 /// A scrap magnet pulls drops this close in at this speed.
@@ -757,7 +764,7 @@ pub const CHAIN_BOSS_LINKS: u32 = 5;
 /// At a boss's fall the chain still held pays this much per link (its
 /// own 5 counted), times its multiplier, in the tally: a hunter's 34
 /// links at x3 are 10 200, a timid 12 at x2 are 2 400.
-pub const CHAIN_TALLY_POINTS: u32 = 100;
+pub const CHAIN_TALLY_POINTS: u64 = 100;
 /// A chain at least this long sounds its break (on a lost ship).
 pub const CHAIN_BREAK_SOUND: u32 = CHAIN_TIERS[0];
 /// Quick kill: an enemy shot down younger than this (0.75 s from its
@@ -916,8 +923,8 @@ pub fn stream_gap(d: u32) -> u32 {
     STREAM_GAPS[level(d)]
 }
 
-pub fn boss_points(d: u32) -> u32 {
-    BOSS_POINTS + BOSS_POINTS_STEP * d.min(DANGER_MAX)
+pub fn boss_points(d: u32) -> u64 {
+    BOSS_POINTS + BOSS_POINTS_STEP * u64::from(d.min(DANGER_MAX))
 }
 
 /// Bullets in a boss's ring.
@@ -1185,7 +1192,7 @@ impl Kind {
             }
     }
 
-    pub fn points(self) -> u32 {
+    pub fn points(self) -> u64 {
         match self {
             Kind::Dart => 100,
             Kind::Sweeper => 150,
@@ -1529,7 +1536,7 @@ pub struct Pop {
     pub big: bool,
     /// The points scored (0 for none), at the chain's multiplier `mul`
     /// (0 for none), and whether the kill was quick.
-    pub points: u32,
+    pub points: u64,
     pub mul: u32,
     pub quick: bool,
     /// A ship earned with the stock full ([`FULL_STOCK_POINTS`]).
@@ -1673,7 +1680,7 @@ pub struct PhaseEnd {
     /// Cleared with no hit on the ship and no bomb.
     pub no_hit: bool,
     /// What NO-HIT paid (0 for none), and where to pop it.
-    pub bonus: u32,
+    pub bonus: u64,
     pub x: f32,
     pub y: f32,
 }
@@ -1785,7 +1792,7 @@ pub struct Boss {
     spoiled: bool,
     /// Phases cleared with NO-HIT so far, and what they paid.
     clean: u8,
-    paid: u32,
+    paid: u64,
     /// The cap's refill: steps of `max_hp` it takes to refill a whole
     /// `max_hp` (0: no cap, a plain boss).
     armor_steps: u32,
@@ -2188,25 +2195,25 @@ pub struct Tally {
     /// The run's leg number (zone 3 leg C is 11).
     pub sector: u32,
     /// The boss's own points, times the chain.
-    pub boss: u32,
+    pub boss: u64,
     /// NO MISS and NO BOMB (0 for none).
-    pub no_miss: u32,
-    pub no_bomb: u32,
+    pub no_miss: u64,
+    pub no_bomb: u64,
     /// The chain when the boss fell (its own links counted), its
     /// multiplier then, and what it paid ([`CHAIN_TALLY_POINTS`]).
     pub chain: u32,
     pub chain_mul: u32,
-    pub chain_bonus: u32,
+    pub chain_bonus: u64,
     /// Steps from the boss's arrival to its fall.
     pub steps: u32,
     /// Phases cleared with NO-HIT, and what they paid.
     pub phases_clean: u8,
-    pub phase_bonus: u32,
+    pub phase_bonus: u64,
 }
 
 impl Tally {
     /// The bonuses: everything but the boss's own points.
-    pub fn bonus(&self) -> u32 {
+    pub fn bonus(&self) -> u64 {
         [
             self.no_miss,
             self.no_bomb,
@@ -2214,7 +2221,7 @@ impl Tally {
             self.phase_bonus,
         ]
         .into_iter()
-        .fold(0, u32::saturating_add)
+        .fold(0, u64::saturating_add)
     }
 }
 
@@ -2297,24 +2304,39 @@ impl Pace {
     /// The wave clock after `steps` steps of a stage's waves: `steps` at
     /// `Full`, whole steps of the slower world in `Cadet`.
     pub fn clock_at(self, steps: u32) -> u32 {
-        match self {
-            Pace::Full => steps,
-            Pace::Cadet => (steps as f32 * CADET_RATE) as u32,
-        }
+        clock_at_rate(self.rate(), steps)
     }
 
     /// The step of a stage's waves on which the wave clock reaches
     /// `clock` (the first `s` with `clock_at(s) >= clock`).
     pub fn steps_to(self, clock: u32) -> u32 {
-        let mut s = (clock as f32 / self.rate()).ceil() as u32;
-        while self.clock_at(s) < clock {
-            s += 1;
-        }
-        while s > 0 && self.clock_at(s - 1) >= clock {
-            s -= 1;
-        }
-        s
+        steps_to_rate(self.rate(), clock)
     }
+}
+
+/// The wave clock after `steps` steps of a stage's waves with the enemy
+/// world at `rate` ([`Field::world_rate`]): `steps` at full speed, whole
+/// steps of the slower world below it.
+pub fn clock_at_rate(rate: f32, steps: u32) -> u32 {
+    if rate >= 1.0 {
+        steps
+    } else {
+        (steps as f32 * rate) as u32
+    }
+}
+
+/// The step of a stage's waves on which the wave clock at `rate`
+/// reaches `clock` (the first `s` with `clock_at_rate(rate, s) >=
+/// clock`).
+pub fn steps_to_rate(rate: f32, clock: u32) -> u32 {
+    let mut s = (clock as f32 / rate).ceil() as u32;
+    while clock_at_rate(rate, s) < clock {
+        s += 1;
+    }
+    while s > 0 && clock_at_rate(rate, s - 1) >= clock {
+        s -= 1;
+    }
+    s
 }
 
 /// A wave of two or more enemies on the field or still to come.
@@ -2368,10 +2390,10 @@ pub struct Field {
     pub script: Vec<Cue>,
     /// The next cue of the script to come in.
     pub next_cue: usize,
-    pub score: u32,
+    pub score: u64,
     pub lives: u32,
     pub bombs: u32,
-    next_extra: u32,
+    next_extra: u64,
     /// Ships the score has given (with the stock full or not).
     pub ships_earned: u32,
     pub ship: Ship,
@@ -2399,7 +2421,7 @@ pub struct Field {
     /// The gate the ship waits at ([`Leg::Gate`]), or the last one passed.
     pub gate: Option<Gate>,
     /// The bonus the run banked ([`Field::bank`]): the run is over.
-    pub banked: Option<u32>,
+    pub banked: Option<u64>,
     /// The gate where the run banks itself on arrival, with no boon
     /// (CADET and DAILY: FIRST LIGHT); `None` to let the pilot choose.
     pub bank_at: Option<u32>,
@@ -2481,6 +2503,14 @@ pub struct Field {
     /// A new pilot's run ([`Field::launch_shield`]): its ships respawn
     /// shielded in lap 1 before [`LAUNCH_SHIELD_UNTIL`].
     rookie: bool,
+    /// The help level the run launched with ([`Field::set_help`]), and
+    /// the ships launched so far (the first is 1).
+    help: u32,
+    launched: u32,
+    /// The zone EXTRA SHIELD last gave its shield in (0: none yet).
+    assist_zone: u32,
+    /// The fracture the last dive took, for its flight save.
+    dive_card: Option<Fracture>,
     /// Each kill's revenge check, its enemy's id and whether it fired
     /// (for the tests that hold [`Field::fires_back_now`] to its word).
     #[cfg(test)]
@@ -2632,6 +2662,10 @@ impl Field {
             chain: Chain::default(),
             engaged: false,
             rookie: false,
+            help: 0,
+            launched: 1,
+            assist_zone: 0,
+            dive_card: None,
             #[cfg(test)]
             avenged: Vec::new(),
             combat: 0,
@@ -2773,17 +2807,21 @@ impl Field {
     }
 
     /// `points` at the multiplier now: the depth's and the fractures'
-    /// ([`Field::multiplier_milli`]), at most `u32::MAX`.
-    fn deep(&self, points: u32) -> u32 {
-        let points = u64::from(points) * u64::from(self.multiplier_milli()) / 1000;
-        points.min(u64::from(u32::MAX)) as u32
+    /// ([`Field::multiplier_milli`]). Scores are 64-bit (round
+    /// sixteen, decision 7): ten fractures deep is about x58, far from
+    /// `u64::MAX`; the multiply still saturates, as it costs nothing.
+    fn deep(&self, points: impl Into<u64>) -> u64 {
+        points
+            .into()
+            .saturating_mul(u64::from(self.multiplier_milli()))
+            / 1000
     }
 
     /// What banking now would pay: the bonus of this zone's gate with the
     /// ships in stock ([`bank_bonus`]), at the multiplier now (round
     /// sixteen: with compounding fractures a flat bonus was under 1 % of
     /// a banked score).
-    pub fn bank_bonus(&self) -> u32 {
+    pub fn bank_bonus(&self) -> u64 {
         self.deep(bank_bonus(self.zone(), self.lives))
     }
 
@@ -2801,7 +2839,8 @@ impl Field {
         stats.no_shield |= self.thin_hull();
         self.stats = stats;
         self.bombs = self.bombs.min(self.stats.bombs_max);
-        if self.stats.no_shield {
+        // EXTRA SHIELD's shield is the player's: THIN HULL leaves it.
+        if self.stats.no_shield && !self.assist.shield {
             self.ship.shield = false;
         }
     }
@@ -3149,7 +3188,7 @@ impl Field {
         // A turret coming in at clock `at` does so on step
         // `steps_to(at)` (`at` at full pace) and rides at world y
         // `start + SCROLL_SPEED * (step - 1) + ENTRY` (see `spawn`).
-        let pace = self.pace;
+        let rate = self.world_rate();
         let guns: Vec<(f32, f32)> = self
             .script
             .iter()
@@ -3158,7 +3197,7 @@ impl Field {
                 _ => None,
             })
             .flat_map(|(at, guns)| {
-                let step = pace.steps_to(at) as f32;
+                let step = steps_to_rate(rate, at) as f32;
                 let y = start + SCROLL_SPEED * (step - 1.0) + ENTRY - base;
                 (0..guns.len as usize).map(move |i| (guns.xs[i], y))
             })
@@ -3183,22 +3222,21 @@ impl Field {
         // dilated, and in CADET); ground guns and the boss act on beats:
         // every step at full rate, every other one while dilated.
         let dilated = if self.dilate > 0 { DILATE_RATE } else { 1.0 };
-        let rate = dilated * self.pace.rate();
+        let rate = dilated * self.world_rate();
         self.scroll += SCROLL_SPEED;
         let world = self.world_step();
         self.tick(world);
         self.ramp_danger(from, world);
         self.drain_chain(from);
-        let beat = match self.pace {
-            Pace::Full => rate == 1.0 || self.dilate.is_multiple_of(2),
-            Pace::Cadet => {
-                self.beats += rate;
-                let beat = self.beats >= 1.0;
-                if beat {
-                    self.beats -= 1.0;
-                }
-                beat
+        let beat = if self.full_world() {
+            rate == 1.0 || self.dilate.is_multiple_of(2)
+        } else {
+            self.beats += rate;
+            let beat = self.beats >= 1.0;
+            if beat {
+                self.beats -= 1.0;
             }
+            beat
         };
         let mut event = std::mem::replace(&mut self.queued, Event::Nothing);
         event = event.max(self.advance_stage(from));
@@ -3260,10 +3298,10 @@ impl Field {
     /// Whether the enemy world takes a whole step now: always at full
     /// pace, `CADET_RATE` of the steps in CADET.
     fn world_step(&mut self) -> bool {
-        if self.pace == Pace::Full {
+        if self.full_world() {
             return true;
         }
-        self.world += self.pace.rate();
+        self.world += self.world_rate();
         let step = self.world >= 1.0;
         if step {
             self.world -= 1.0;
@@ -3310,7 +3348,12 @@ impl Field {
         }
         let grace = self.stats.grace;
         let rookie = self.rookie && self.stage < LAUNCH_SHIELD_UNTIL;
-        let shielded = (self.pace == Pace::Cadet || rookie) && !self.stats.no_shield;
+        let arriving = self.ship.respawn == 1 && self.lives > 0;
+        if arriving {
+            self.launched = self.launched.saturating_add(1);
+        }
+        let helped = self.help_shields(self.launched);
+        let shielded = (self.pace == Pace::Cadet || rookie || helped) && !self.stats.no_shield;
         let ship = &mut self.ship;
         ship.invulnerable = ship.invulnerable.saturating_sub(1);
         if ship.respawn > 0 && self.lives > 0 {
@@ -3318,7 +3361,7 @@ impl Field {
             if ship.respawn == 0 {
                 (ship.x, ship.y) = SHIP_START;
                 ship.invulnerable = INVULNERABLE_STEPS + grace;
-                // A CADET ship comes shielded, and a rookie's early on.
+                // A CADET ship comes shielded, and a helped one in zone 1.
                 ship.shield |= shielded;
             }
         }
@@ -3345,8 +3388,9 @@ impl Field {
         match self.leg {
             Leg::Waves => {
                 self.wave_steps += 1;
-                let pace = self.pace;
-                self.clock += pace.clock_at(self.wave_steps) - pace.clock_at(self.wave_steps - 1);
+                let rate = self.world_rate();
+                self.clock +=
+                    clock_at_rate(rate, self.wave_steps) - clock_at_rate(rate, self.wave_steps - 1);
                 while let Some(&cue) = self
                     .script
                     .get(self.next_cue)
@@ -3471,6 +3515,7 @@ impl Field {
         let mut hp = boss.hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
         if self.pace == Pace::Cadet {
             hp = (hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
+            boss.armor_steps = boss.armor_steps * CADET_ARMOR.0 / CADET_ARMOR.1;
         }
         boss.set_hp(hp);
         self.boss = Some(boss);
@@ -3673,6 +3718,7 @@ impl Field {
         if self.stats.mantle {
             self.free_shield();
         }
+        self.assist_shield();
         self.exit_armed = false;
         self.closing_set = 0;
         self.lay_station();
@@ -4472,7 +4518,7 @@ impl Field {
     /// What NO-HIT pays for the phase in play if it is cleared now: its
     /// [`PHASE_BONUS`] (a warden's [`WARDEN_NO_HIT`]) at the depth
     /// multiplier, or 0 after a hit or a bomb.
-    fn no_hit_bonus(&self, boss: &Boss) -> u32 {
+    fn no_hit_bonus(&self, boss: &Boss) -> u64 {
         if boss.spoiled {
             return 0;
         }
@@ -4487,7 +4533,7 @@ impl Field {
     /// The phase in play was cleared by damage: its end is reported,
     /// and NO-HIT counted and sounded. What it pays is returned, for the
     /// caller to score.
-    fn phase_cleared(&mut self, from: usize) -> u32 {
+    fn phase_cleared(&mut self, from: usize) -> u64 {
         let Some(boss) = self.boss else {
             return 0;
         };
@@ -4857,7 +4903,7 @@ impl Field {
         let points = if enemy.worthless {
             0
         } else {
-            self.deep(enemy.kind.points() * mul * if quick { QUICK_MUL } else { 1 })
+            self.deep(enemy.kind.points() * u64::from(mul * if quick { QUICK_MUL } else { 1 }))
         };
         self.score = self.score.saturating_add(points);
         self.pops.push(Pop {
@@ -5173,7 +5219,7 @@ impl Field {
         };
         self.cleared = true;
         let mul = self.link(CHAIN_BOSS_LINKS, true, from);
-        let points = self.deep(boss_points(self.base()) * mul);
+        let points = self.deep(boss_points(self.base()) * u64::from(mul));
         let tally = self.tally_for(&boss, points);
         // The earlier phases' NO-HIT scored as they ended.
         let owed = tally
@@ -5226,10 +5272,10 @@ impl Field {
     /// BOMB, by the run's sector number, the chain held (none after a
     /// lost ship: its chain is broken), and its phases' NO-HIT (round
     /// sixteen: the time bonus is gone).
-    fn tally_for(&self, boss: &Boss, points: u32) -> Tally {
+    fn tally_for(&self, boss: &Boss, points: u64) -> Tally {
         let sector = self.run_sector();
         let hard = matches!(self.node, Node::Hard | Node::Nest);
-        let no_miss = NO_MISS_POINTS * sector * if hard { NO_MISS_HARD_MUL } else { 1 };
+        let no_miss = NO_MISS_POINTS * u64::from(sector * if hard { NO_MISS_HARD_MUL } else { 1 });
         Tally {
             sector,
             boss: points,
@@ -5239,13 +5285,15 @@ impl Field {
                 0
             },
             no_bomb: if self.sector_bombs == 0 {
-                self.deep(NO_BOMB_POINTS * sector)
+                self.deep(NO_BOMB_POINTS * u64::from(sector))
             } else {
                 0
             },
             chain: self.chain.links,
             chain_mul: self.chain.mul(),
-            chain_bonus: self.deep(self.chain.links * CHAIN_TALLY_POINTS * self.chain.mul()),
+            chain_bonus: self.deep(
+                u64::from(self.chain.links) * CHAIN_TALLY_POINTS * u64::from(self.chain.mul()),
+            ),
             steps: boss.sway,
             phases_clean: boss.clean,
             phase_bonus: boss.paid,
@@ -5659,7 +5707,7 @@ impl Field {
 
     /// The score at which the next ship comes ([`EXTRA_SHIP_FIRST`],
     /// the gaps doubling).
-    pub fn next_ship_at(&self) -> u32 {
+    pub fn next_ship_at(&self) -> u64 {
         self.next_extra
     }
 
@@ -5674,7 +5722,7 @@ impl Field {
         self.ships_earned += 1;
         self.next_extra = self
             .next_extra
-            .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(16));
+            .saturating_add(EXTRA_SHIP_FIRST << self.ships_earned.min(40));
         if self.lives >= MAX_LIVES {
             self.score = self.score.saturating_add(self.deep(FULL_STOCK_POINTS));
             self.pops.push(Pop {

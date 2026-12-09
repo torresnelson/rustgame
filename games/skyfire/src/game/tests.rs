@@ -44,7 +44,8 @@ fn game() -> Game {
 /// at the top so a best set later by a test stays one with it.
 fn veteran(mut game: Game) -> Game {
     game.progress.normal = LAUNCH_SHIELD_SECTOR;
-    game.progress.bare = Some(u32::MAX);
+    game.progress.help = 0;
+    game.progress.bare = Some(u64::MAX);
     game
 }
 
@@ -2458,7 +2459,7 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     assert_eq!((tally.chain, tally.chain_mul), (links, 3));
     assert_eq!(
         tally.chain_bonus,
-        links * skyfire_core::CHAIN_TALLY_POINTS * 3
+        u64::from(links) * skyfire_core::CHAIN_TALLY_POINTS * 3
     );
     for _ in 0..TALLY_STEPS + HITSTOP_MAX as u64 {
         game.step(NOTHING);
@@ -2575,7 +2576,7 @@ fn pace_compares_with_the_best_runs_splits() {
     // (Sector 2 since round fifteen: sector 3 goes straight to the boss.)
     let mut game = cleared_with_rival(&[1_000, 2_000, 3_000]);
     let (_, _, pace) = game.tally.unwrap();
-    assert_eq!(pace, Some(i64::from(game.field.score) - 2_000));
+    assert_eq!(pace, Some(game.field.score.cast_signed() - 2_000));
     assert_eq!(game.splits.len(), 2);
     assert_eq!(game.splits[1], game.field.score);
     // The best run never got here: no pace.
@@ -2595,7 +2596,7 @@ fn pace_compares_with_the_best_runs_splits() {
 }
 
 /// [`cleared`] after a best run with these splits.
-fn cleared_with_rival(rival: &[u32]) -> Game {
+fn cleared_with_rival(rival: &[u64]) -> Game {
     let mut game = playing();
     game.rival = rival.to_vec();
     let mut done = cleared_from(game);
@@ -2746,6 +2747,10 @@ fn progress_round_trips_and_tolerates_old_saves() {
         scanlines: true,
         help: 1,
         depth: 6,
+        assist: Assist {
+            speed: 80,
+            shield: true,
+        },
     };
     assert_eq!(Progress::parse(&progress.to_text()), progress);
     assert_eq!(Progress::parse(""), Progress::default());
@@ -4687,7 +4692,7 @@ fn the_field_gauge_draws_only_inside_the_field() {
 
 /// A game over at sector `stage` with `score`, the best `best` before
 /// the run.
-fn over_with(stage: u32, score: u32, best: u32) -> Game {
+fn over_with(stage: u32, score: u64, best: u64) -> Game {
     let mut game = veteran(Game::new(false, 1, best));
     key(&mut game, Key::Start);
     game.field.leg = Leg::Boss;
@@ -4842,6 +4847,8 @@ fn a_tap_on_the_heat_chip_picks_and_a_tap_elsewhere_flies() {
     key(&mut game, Key::Left);
     game.field.lives = 1;
     game.field.leg = Leg::Boss;
+    // (The help an early end brings back, round sixteen.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     for _ in 0..RESTART_STEPS {
         game.step(NOTHING);
@@ -5346,6 +5353,8 @@ fn two_short_runs_suggest_cadet() {
         game.field.leg = Leg::Boss;
         game.field.lives = 1;
         game.field.bombs = 0;
+        // (The help an early end brings back, round sixteen.)
+        game.field.ship.shield = false;
         shoot_ship(&mut game);
         let tip = game.summary_tip();
         assert_eq!(tip == "TRY CADET", run == 1, "run {run}: {tip}");

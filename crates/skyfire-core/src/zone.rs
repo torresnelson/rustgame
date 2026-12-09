@@ -64,22 +64,22 @@ pub fn depth_label(zone: u32) -> String {
 
 /// The bank bonus: this much times the gate's number times (ships + 1),
 /// doubled at a rung ([`bank_bonus`]).
-pub const BANK_POINTS: u32 = 5_000;
+pub const BANK_POINTS: u64 = 5_000;
 pub const RUNG_BANK_MUL: u32 = 2;
 
 /// What banking at gate `gate` with `ships` ships in stock pays:
 /// `BANK_POINTS x gate x (ships + 1)`, doubled at a rung. FIRST LIGHT
 /// with 2 ships: 5 000 x 2 x 3 x 2 = 60 000.
-pub fn bank_bonus(gate: u32, ships: u32) -> u32 {
+pub fn bank_bonus(gate: u32, ships: u32) -> u64 {
     let mul = if Rung::at(gate).is_some() {
         RUNG_BANK_MUL
     } else {
         1
     };
     BANK_POINTS
-        .saturating_mul(gate)
-        .saturating_mul(ships + 1)
-        .saturating_mul(mul)
+        .saturating_mul(u64::from(gate))
+        .saturating_mul(u64::from(ships) + 1)
+        .saturating_mul(u64::from(mul))
 }
 
 /// A named gate where banking is worth most: every [`RUNG_EVERY`]th.

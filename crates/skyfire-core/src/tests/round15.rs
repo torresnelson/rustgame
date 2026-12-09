@@ -100,10 +100,10 @@ fn probe_zones() {
             .flat_map(|r| r.lap_starts.windows(2).map(|w| w[1] - w[0]))
             .collect();
         let mut wins: Vec<u32> = runs.iter().filter_map(|r| r.win_steps).collect();
-        let banks: Vec<u32> = runs.iter().filter_map(|r| r.banked).collect();
-        let mean = |v: &[u32]| v.iter().map(|&s| s as f64).sum::<f64>() / v.len().max(1) as f64;
-        let all: Vec<u32> = runs.iter().map(|r| r.score).collect();
-        let banked: Vec<u32> = runs
+        let banks: Vec<u64> = runs.iter().filter_map(|r| r.banked).collect();
+        let mean = |v: &[u64]| v.iter().map(|&s| s as f64).sum::<f64>() / v.len().max(1) as f64;
+        let all: Vec<u64> = runs.iter().map(|r| r.score).collect();
+        let banked: Vec<u64> = runs
             .iter()
             .filter(|r| r.banked.is_some())
             .map(|r| r.score)
@@ -130,7 +130,7 @@ fn probe_zones() {
             ends[(z as usize).min(11)] += 1;
         }
         let mut steps: Vec<u32> = runs.iter().map(|r| r.steps).collect();
-        let mut scores: Vec<u32> = runs.iter().map(|r| r.score).collect();
+        let mut scores: Vec<u64> = runs.iter().map(|r| r.score).collect();
         println!(
             "{name} death depth: zone median {}, p10 {}, p90 {}, past zone 10 {past10}; ends by zone 1.. {:?}; run median {:.2} min, score median {}",
             median(&mut depth),

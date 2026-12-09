@@ -17,9 +17,11 @@ pub(super) fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
     game.progress.normal = sector;
     game.progress.seen = Some(seen);
     game.progress.rules = RULES;
-    if sector >= LAUNCH_SHIELD_SECTOR {
-        // A graduate's bare best is its best (see `veteran`).
-        game.progress.bare = Some(u32::MAX);
+    if sector >= progress::VETERAN_SECTOR {
+        // A graduate's bare best is its best (see `veteran`), and it
+        // flies with no help, as its save would load.
+        game.progress.bare = Some(u64::MAX);
+        game.progress.help = 0;
     }
     game.enter_hangar();
     game.hub.skipped = true;
@@ -232,6 +234,8 @@ fn over_from(mut game: Game) -> Game {
     assert_eq!(game.phase, Phase::Playing);
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     game.steps += RESTART_STEPS;
@@ -997,6 +1001,8 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     game.field.score = 5_000;
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     assert!(!game.heat_offered(), "no chip after a DAILY run");

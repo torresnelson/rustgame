@@ -88,6 +88,8 @@ fn over_from(mut game: Game) -> Game {
     key(&mut game, Key::Start);
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     game.steps += RESTART_STEPS;
@@ -532,12 +534,15 @@ fn rookie() -> Game {
     game.progress.runs = 1;
     game.progress.normal = 1;
     game.progress.rules = RULES;
+    // Round sixteen: its last level of help, so one run reaching leg D
+    // (`LAUNCH_SHIELD_SECTOR`) earns the wings.
+    game.progress.help = 1;
     game
 }
 
 /// Fly the run under way on to sector `stage` with `score`, then end it
 /// (END RUN), its game over taking taps.
-pub(super) fn end_at(game: &mut Game, stage: u32, score: u32) {
+pub(super) fn end_at(game: &mut Game, stage: u32, score: u64) {
     game.field.score = score;
     while game.field.stage < stage {
         game.field.leg = Leg::Clear(1);
@@ -596,8 +601,11 @@ fn the_graduation_is_a_promotion() {
     // Its goal names what it earns.
     let game = rookie();
     let goal = game.pinned_goal().unwrap();
-    assert_eq!(goal[0], format!("WINGS AT SECTOR {LAUNCH_SHIELD_SECTOR}"));
-    assert_eq!(goal[1], format!("YOU 1 OF {LAUNCH_SHIELD_SECTOR}"));
+    // (The hangar's goal still counts the old graduation; track B moves
+    // it to the help level.)
+    let old = skyfire_core::ROOKIE_GRADUATE;
+    assert_eq!(goal[0], format!("WINGS AT SECTOR {old}"));
+    assert_eq!(goal[1], format!("YOU 1 OF {old}"));
     // The run that earns it: a green headline in place of the best
     // pair, the tip says what changes, the medal chime.
     let mut game = rookie();
@@ -625,7 +633,7 @@ fn the_graduation_is_a_promotion() {
 
 /// A veteran with NORMAL best 5000 and bare best `bare`, flying a run to
 /// `score`: its game over.
-fn bare_over(bare: Option<u32>, score: u32) -> Game {
+fn bare_over(bare: Option<u64>, score: u64) -> Game {
     let mut game = veteran(Game::new(false, 1, 5_000));
     game.progress.bare = bare;
     key(&mut game, Key::Start);

@@ -265,6 +265,7 @@ impl Field {
                 }
                 let from = self.sounds.len();
                 self.take_fracture(fracture);
+                self.dive_card = Some(fracture);
                 self.sound(Sound::Fracture, from);
                 true
             }
@@ -287,6 +288,7 @@ impl Field {
             return false;
         }
         let from = self.sounds.len();
+        self.dive_card = None;
         self.next_node = Some(Node::Normal);
         self.next_lane = Some(MIDDLE);
         self.leg = Leg::Clear(crate::CLEAR_STEPS);

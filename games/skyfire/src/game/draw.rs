@@ -649,7 +649,7 @@ pub fn tier_color(mul: u32, steps: u64) -> Rgb {
 
 /// A kill's points pop up when worth at least this (or when chained or
 /// quick), rising this many px.
-const POINTS_SHOWN: u32 = 200;
+const POINTS_SHOWN: u64 = 200;
 const POINTS_RISE: u32 = 8;
 
 /// An item's letter and its colour.
@@ -2278,7 +2278,7 @@ impl Game {
         let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
             return Vec::new();
         };
-        let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
+        let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
         // NO-HIT phases (round sixteen) replace the time bonus: a zone
         // boss has three, a warden one.
@@ -2878,7 +2878,7 @@ fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) 
 
 /// A game over margin line, `BEATEN BY 12300` or `MISSED BY 86350`; in
 /// thousands (`MISSED BY 864197K`) when the points would not fit the box.
-fn by(words: &str, points: u32) -> String {
+fn by(words: &str, points: u64) -> String {
     match points {
         0..100_000_000 => format!("{words} BY {points}"),
         _ => format!("{words} BY {}K", points / 1_000),

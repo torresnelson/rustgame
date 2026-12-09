@@ -68,16 +68,16 @@ pub struct RunStats {
     /// The lap 1 final fell.
     pub won: bool,
     /// The score when the lap 1 final fell.
-    pub win_score: Option<u32>,
+    pub win_score: Option<u64>,
     /// The lap the run ended in.
     pub laps: u32,
-    pub score: u32,
+    pub score: u64,
     /// Kills and the chain over the whole run, and in lap 1 alone.
     pub all: Kills,
     pub lap1: Kills,
     /// Steps and score at the lap 1 end (its win, or the run's end).
     pub lap1_steps: u32,
-    pub lap1_score: u32,
+    pub lap1_score: u64,
     /// Per run sector (index 0 is sector 1, lap 2 sector 1 is index 8):
     /// hits taken and combat steps.
     pub sector_hits: Vec<(u32, u32)>,
@@ -88,7 +88,7 @@ pub struct RunStats {
     /// Combat steps per run sector flown with the gun at level 0.
     pub sector_lvl0: Vec<u32>,
     /// The score at each fight sector's end: (run sector, score).
-    pub splits: Vec<(u32, u32)>,
+    pub splits: Vec<(u32, u64)>,
     pub extra_lives: u32,
     /// The run sector in which the score gave the first ship.
     pub first_ship: Option<u32>,
@@ -100,7 +100,7 @@ pub struct RunStats {
     pub shown: Vec<(u32, u32, u32, u32)>,
     /// The step each lap started (lap 1 at 0) and the score then.
     pub lap_starts: Vec<u32>,
-    pub lap_scores: Vec<u32>,
+    pub lap_scores: Vec<u64>,
     /// Ships the score gave and ships lost, per lap (index 0 is lap 1).
     pub lap_ships: Vec<(u32, u32)>,
     /// The most steps spent in one salvage.
@@ -122,9 +122,9 @@ pub struct RunStats {
     /// The step FIRST LIGHT (gate 2) was reached.
     pub win_steps: Option<u32>,
     /// The bank bonus, if the run banked.
-    pub banked: Option<u32>,
+    pub banked: Option<u64>,
     /// Each gate reached: (gate, step, score, ships).
-    pub gates: Vec<(u32, u32, u32, u32)>,
+    pub gates: Vec<(u32, u32, u64, u32)>,
     /// Every boss met (round fifteen's `probe_bosses`).
     pub bosses: Vec<BossFight>,
     /// The fractures held at the run's end, by [`Fracture::ALL`]'s
@@ -202,14 +202,14 @@ pub struct Shields {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sources {
     /// Bosses' own points (times the chain) and their tallies' rows.
-    pub bosses: u32,
+    pub bosses: u64,
     /// NO-HIT phases' pay (round sixteen; the time bonus is gone).
-    pub no_hit: u32,
-    pub no_miss: u32,
-    pub no_bomb: u32,
-    pub chain: u32,
+    pub no_hit: u64,
+    pub no_miss: u64,
+    pub no_bomb: u64,
+    pub chain: u64,
     /// The lap's victory bonus.
-    pub victory: u32,
+    pub victory: u64,
 }
 
 /// Kills and the chain over part of a run.
@@ -219,11 +219,11 @@ pub struct Kills {
     /// Kills that were quick.
     pub quick: u32,
     /// Points from kills, and from kills at x2 or more and x3 or more.
-    pub points: u32,
-    pub points_x2: u32,
-    pub points_x3: u32,
+    pub points: u64,
+    pub points_x2: u64,
+    pub points_x3: u64,
     /// Points from kills at the top tier's multiplier.
-    pub points_x4: u32,
+    pub points_x4: u64,
     pub best_chain: u32,
     /// The chain fell a tier but kept links, or broke to nothing.
     pub drops: u32,
@@ -954,7 +954,7 @@ impl Books {
 }
 
 /// The median of `values` (0 for none).
-pub fn median(values: &mut [u32]) -> u32 {
+pub fn median<T: Copy + Ord + Default>(values: &mut [T]) -> T {
     values.sort_unstable();
-    values.get(values.len() / 2).copied().unwrap_or(0)
+    values.get(values.len() / 2).copied().unwrap_or_default()
 }

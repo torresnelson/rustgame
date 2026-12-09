@@ -266,7 +266,7 @@ fn each_rank_pays_half_again_compounding() {
     assert_eq!(field.dive_label(false), "X3.37");
     assert_eq!(field.dive_label(true), "X5.06");
     // Every point and the bank bonus take it.
-    assert_eq!(field.deep(1000), 3000);
+    assert_eq!(field.deep(1000u32), 3000);
     assert_eq!(
         field.bank_bonus(),
         zone::bank_bonus(5, field.lives) * 3,
@@ -275,7 +275,7 @@ fn each_rank_pays_half_again_compounding() {
 }
 
 #[test]
-fn ten_fractures_deep_in_zone_fourteen_stay_under_u32_max() {
+fn scores_are_64_bit_and_pass_u32_max_without_a_cap() {
     let mut field = Field::new(11);
     field.set_zone(14);
     for f in Fracture::ALL {
@@ -286,14 +286,25 @@ fn ten_fractures_deep_in_zone_fourteen_stay_under_u32_max() {
     assert_eq!(milli, fracture::multiplier_milli(17, 10));
     assert!((245_000..246_000).contains(&milli), "{milli}");
     // The biggest boss, chained, at that multiplier fits with room.
-    let boss = field.deep(boss_points(DANGER_MAX) * CHAIN_MAX_MUL);
-    assert!(u64::from(boss) * 100 < u64::from(u32::MAX), "{boss}");
-    // And a score at the top saturates rather than wrapping.
-    assert_eq!(field.deep(u32::MAX), u32::MAX);
+    let boss = field.deep(boss_points(DANGER_MAX) * u64::from(CHAIN_MAX_MUL));
+    assert!(boss * 100 < u64::from(u32::MAX), "{boss}");
+    // Decision 7: a score past `u32::MAX` goes on counting (it used to
+    // stop there), and a top score still saturates rather than wraps.
+    assert_eq!(
+        field.deep(u32::MAX),
+        u64::from(u32::MAX) * u64::from(milli) / 1000
+    );
+    assert!(field.deep(u32::MAX) > u64::from(u32::MAX));
     let mut gate = gate_open(14);
-    gate.score = u32::MAX - 10;
+    gate.score = u64::from(u32::MAX) - 10;
+    let bonus = gate.bank_bonus();
     assert!(gate.bank());
-    assert_eq!(gate.score, u32::MAX);
+    assert_eq!(gate.score, u64::from(u32::MAX) - 10 + bonus);
+    assert!(gate.score > u64::from(u32::MAX));
+    let mut gate = gate_open(14);
+    gate.score = u64::MAX - 10;
+    assert!(gate.bank());
+    assert_eq!(gate.score, u64::MAX);
 }
 
 #[test]
@@ -861,4 +872,386 @@ fn a_capped_spread_ticks_its_armour_once_a_step() {
     want[0] = 1;
     want[ARMOUR_SOUND_GAP as usize] = 1;
     assert_eq!(ticks, want);
+}
+
+#[test]
+fn help_grows_before_leg_d_and_tapers_from_it() {
+    assert_eq!((HELP_START, HELP_MAX, HELP_TAPER_LEG), (3, 3, 4));
+    // A run that ends early in zone 1 adds one, up to the most.
+    assert_eq!(next_help(0, 1, true), 1);
+    assert_eq!(next_help(2, HELP_TAPER_LEG - 1, true), 3);
+    assert_eq!(next_help(HELP_MAX, 2, true), HELP_MAX);
+    // One that reaches leg D takes one away, down to none.
+    assert_eq!(next_help(3, HELP_TAPER_LEG, true), 2);
+    assert_eq!(next_help(1, 20, true), 0);
+    assert_eq!(next_help(0, 20, true), 0);
+    // CADET, assisted and SEEDED runs leave it alone.
+    for (help, leg) in [(0, 1), (2, 1), (2, 9)] {
+        assert_eq!(next_help(help, leg, false), help);
+    }
+}
+
+/// Lose the ship in play and fly until the next one is in: whether it
+/// came shielded.
+fn next_launch_shielded(field: &mut Field) -> bool {
+    field.enemies.clear();
+    field.pending.clear();
+    field.lives = START_LIVES;
+    field.ship.shield = false;
+    field.ship.invulnerable = 0;
+    field.bullets.push(Bullet {
+        x: field.ship.x,
+        y: field.ship.y,
+        vx: 0.0,
+        vy: 0.0,
+        ttl: None,
+        revenge: false,
+    });
+    assert_eq!(field.step(NOTHING), Event::ShipLost);
+    while !field.ship.in_play() {
+        field.bullets.clear();
+        field.step(NOTHING);
+    }
+    field.ship.shield
+}
+
+#[test]
+fn help_shields_the_first_ships_of_zone_one_only() {
+    for help in 0..=HELP_MAX {
+        let mut field = Field::new(4);
+        field.set_help(help);
+        assert_eq!(field.helped(), help > 0);
+        assert_eq!(field.ship.shield, help > 0, "help {help}: the first ship");
+        // Ships 2 to 4: shielded while within the help level.
+        for ship in 2..=4 {
+            assert_eq!(
+                next_launch_shielded(&mut field),
+                ship <= help,
+                "help {help}, ship {ship}"
+            );
+        }
+    }
+    // Zone 2 has no help, whatever is left of it.
+    let mut field = Field::new(4);
+    field.set_help(HELP_MAX);
+    field.set_zone(2);
+    assert!(!next_launch_shielded(&mut field));
+    // THIN HULL takes it, as it takes every shield.
+    let mut field = Field::new(4);
+    field.take_fracture(Fracture::ThinHull);
+    field.set_help(HELP_MAX);
+    assert!(!field.ship.shield);
+    assert!(!next_launch_shielded(&mut field));
+}
+
+#[test]
+fn game_speed_slows_the_enemy_world_and_not_the_ship() {
+    let slow = Assist {
+        speed: 70,
+        shield: false,
+    };
+    assert_eq!(Assist::OFF.rate(), 1.0);
+    assert!((slow.rate() - 0.7).abs() < 1e-6);
+    let mut full = Field::new(8);
+    let mut field = Field::new(8);
+    field.set_assist(slow);
+    assert!(field.assisted());
+    assert!((field.world_rate() - 0.7).abs() < 1e-6);
+    // With CADET the two multiply.
+    let mut cadet = Field::new(8);
+    cadet.set_pace(Pace::Cadet);
+    cadet.set_assist(slow);
+    assert!((cadet.world_rate() - CADET_RATE * 0.7).abs() < 1e-6);
+    let right = Held {
+        right: true,
+        ..NOTHING
+    };
+    for _ in 0..300 {
+        full.step(right);
+        field.step(right);
+    }
+    // The wave clock runs at 70 %; the ship keeps its full speed.
+    assert_eq!(full.clock, 300);
+    assert_eq!(field.clock, clock_at_rate(0.7, 300));
+    assert_eq!(field.ship.x, full.ship.x);
+    // The guns' emplacements still meet the slower turrets.
+    for rate in [0.7_f32, 0.8, 0.9] {
+        for clock in [0, 1, 59, 600, 1_799] {
+            let s = steps_to_rate(rate, clock);
+            assert!(clock_at_rate(rate, s) >= clock);
+            assert!(s == 0 || clock_at_rate(rate, s - 1) < clock);
+        }
+    }
+}
+
+#[test]
+fn extra_shield_comes_once_a_zone_even_under_thin_hull() {
+    let assist = Assist {
+        speed: 100,
+        shield: true,
+    };
+    let mut field = Field::new(6);
+    field.take_fracture(Fracture::ThinHull);
+    field.set_assist(assist);
+    assert!(field.assisted());
+    assert!(field.ship.shield, "zone 1's, at once");
+    field.ship.shield = false;
+    field.start_stage(2);
+    assert!(!field.ship.shield, "one a zone");
+    field.start_stage(zone_stage(2, 1));
+    assert!(field.ship.shield, "zone 2's, THIN HULL or not");
+    // Without it, nothing.
+    let mut field = Field::new(6);
+    field.start_stage(zone_stage(2, 1));
+    assert!(!field.ship.shield);
+}
+
+#[test]
+fn a_cadet_boss_fight_is_three_fifths_as_long() {
+    for (zone, leg, normal) in [
+        (1, ZONE_LEGS, ARMOR_MIN_EARLY),
+        (2, ZONE_LEGS, ARMOR_MIN_EARLY),
+        (3, ZONE_LEGS, ARMOR_MIN_STEPS),
+        (1, 1, WARDEN_ARMOR_STEPS),
+        (4, 2, WARDEN_ARMOR_STEPS),
+    ] {
+        let full = boss_fight(zone, leg);
+        assert_eq!(full.boss.unwrap().armor_steps, normal);
+        let cadet = cadet_boss_fight(zone, leg);
+        assert_eq!(
+            cadet.boss.unwrap().armor_steps,
+            normal * CADET_ARMOR.0 / CADET_ARMOR.1,
+            "zone {zone} leg {leg}"
+        );
+    }
+    // 30 s -> 18 s, the early 24 s -> 14.4 s, a warden's 10 s -> 6 s.
+    assert_eq!(ARMOR_MIN_STEPS * CADET_ARMOR.0 / CADET_ARMOR.1, 1_080);
+    assert_eq!(ARMOR_MIN_EARLY * CADET_ARMOR.0 / CADET_ARMOR.1, 864);
+    assert_eq!(WARDEN_ARMOR_STEPS * CADET_ARMOR.0 / CADET_ARMOR.1, 360);
+    // Under the same strong fire (a two-hundredth of its hit points a
+    // step) a CADET zone boss falls well before a NORMAL one, still
+    // through all three phases.
+    let fight = |mut field: Field| {
+        let hp = field.boss.unwrap().max_hp;
+        let (mut steps, mut phases) = (0, Vec::new());
+        while field.boss.is_some() && steps < 4_000 {
+            field.bullets.clear();
+            strike(&mut field, (hp / 200).max(1));
+            field.step(NOTHING);
+            phases.extend(field.take_phases().into_iter().map(|p| p.phase));
+            steps += 1;
+        }
+        (steps, phases)
+    };
+    let (normal, _) = fight(boss_fight(3, ZONE_LEGS));
+    let (cadet, phases) = fight(cadet_boss_fight(3, ZONE_LEGS));
+    assert_eq!(phases, [1, 2, 3]);
+    // (Measured 522 against 982 steps: the floor's tenth lets some
+    // through either way.)
+    assert!(
+        (normal * 40..=normal * 70).contains(&(cadet * 100)),
+        "CADET {cadet}, NORMAL {normal}"
+    );
+}
+
+/// [`boss_fight`] in CADET.
+fn cadet_boss_fight(zone: u32, leg: u32) -> Field {
+    let mut field = Field::new(7);
+    field.set_pace(Pace::Cadet);
+    field.set_zone(zone);
+    field.stage = zone_stage(zone, leg);
+    field.node = if leg == ZONE_LEGS {
+        Node::Boss
+    } else {
+        Node::Normal
+    };
+    field.leg = Leg::Boss;
+    field.script.clear();
+    field.enemies.clear();
+    field.pending.clear();
+    field.ship.invulnerable = u32::MAX;
+    field.start_boss();
+    field.boss.as_mut().unwrap().y = BOSS_Y;
+    field.take_sounds();
+    field
+}
+
+/// A field run to gate `gate` of seed 23 with some gear on, waiting
+/// there.
+fn geared_gate(gate: u32) -> Field {
+    let mut field = Field::new(23);
+    field.items = vec![Item::FusionCell, Item::CoolantLoop];
+    field.claimed = Item::FusionCell.bit() | Item::CoolantLoop.bit();
+    field.restat();
+    field.start_stage(zone_stage(gate, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    field.score = 4_321_987_654;
+    field.scrap = 17;
+    field.ship.family = Family::Ray;
+    field.ship.level = 1;
+    field.combat = 9_000;
+    field.leave_stage();
+    field.take_sounds();
+    field
+}
+
+#[test]
+fn a_run_save_reads_back_as_written() {
+    let mut field = geared_gate(5);
+    field.take_fracture(Fracture::Crowded);
+    field.take_fracture(Fracture::Crowded);
+    field.take_fracture(Fracture::SecondWind);
+    field.set_assist(Assist {
+        speed: 80,
+        shield: true,
+    });
+    let save = field.gate_save().expect("a gate save");
+    assert_eq!((save.gate, save.flight), (5, false));
+    assert_eq!(save.score, 4_321_987_654, "64-bit");
+    let text = save.to_text();
+    assert!(text.starts_with("v=1;"), "{text}");
+    assert!(text.contains("fr=C2H0W1T0;"), "{text}");
+    assert_eq!(RunSave::parse(&text), Some(save.clone()));
+    // Unknown keys (the game's splits) are ignored.
+    let more = format!("{text}splits=1,2,3;");
+    assert_eq!(RunSave::parse(&more), Some(save.clone()));
+    // In flight, with the card the dive took.
+    assert!(field.pick_boon(0));
+    assert!(field.dive_with(Some(0)));
+    let flight = field.flight_save().expect("a flight save");
+    assert!(flight.flight && flight.card.is_some() && flight.boon.is_some());
+    assert_eq!(RunSave::parse(&flight.to_text()), Some(flight));
+}
+
+#[test]
+fn a_bad_save_line_never_flies() {
+    let save = geared_gate(3).gate_save().unwrap();
+    let text = save.to_text();
+    let swap = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        text.replace(from, to)
+    };
+    for bad in [
+        swap("v=1;", "v=2;"),
+        swap("v=1;", ""),
+        swap("lives=", "ships="),
+        swap(&format!("lives={};", save.lives), "lives=0;"),
+        swap(&format!("lives={};", save.lives), "lives=9;"),
+        swap(&format!("lives={};", save.lives), "lives=two;"),
+        swap("gun=R;", "gun=X;"),
+        swap("fr=C0H0W0T0;", "fr=C4H0W0T0;"),
+        swap("fr=C0H0W0T0;", "fr=C0H0;"),
+        swap("assist=100.0;", "assist=55.0;"),
+        swap("items=", "items=999."),
+        swap("flight=0;", "flight=1;"),
+        swap("mode=n;", "mode=q;"),
+        text[..text.len() / 2].to_string(),
+    ] {
+        assert_eq!(RunSave::parse(&bad), None, "{bad}");
+    }
+}
+
+/// Fly `field` on until the next zone's leg A starts.
+fn to_next_zone(field: &mut Field) {
+    for _ in 0..1_000 {
+        if field.step(NOTHING) == Event::ZoneStart {
+            return;
+        }
+    }
+    panic!("no next zone");
+}
+
+#[test]
+fn a_resumed_gate_flies_the_same_next_zone() {
+    // G18: save, reload, continue gives the same next zone (map, pods,
+    // bosses) as not reloading.
+    for gate in [1, 3, FRACTURE_GATE, 6] {
+        let mut field = geared_gate(gate);
+        field.take_fracture(Fracture::HeavySky);
+        let save = field.gate_save().unwrap();
+        let text = save.to_text();
+        let mut resumed = Field::resume(&RunSave::parse(&text).unwrap());
+        assert_eq!(resumed.leg, Leg::Gate);
+        assert_eq!(resumed.gate, field.gate, "gate {gate}");
+        assert_eq!(resumed.fracture_cards(), field.fracture_cards());
+        assert_eq!(resumed.take_sounds(), [], "no arrival again");
+        for f in [&mut field, &mut resumed] {
+            assert!(f.pick_boon(0));
+            let card = (!f.fracture_cards().is_empty()).then_some(0);
+            assert!(f.dive_with(card));
+            to_next_zone(f);
+        }
+        assert_eq!(resumed.zone(), gate + 1);
+        assert_eq!(resumed.map, field.map, "gate {gate}");
+        assert_eq!(resumed.script, field.script);
+        assert_eq!(resumed.boss_offer, field.boss_offer);
+        assert_eq!(resumed.boss_kind(), field.boss_kind());
+        assert_eq!(resumed.next_zone_boss(), field.next_zone_boss());
+        assert_eq!(resumed.multiplier_milli(), field.multiplier_milli());
+        assert_eq!(resumed.difficulty(), field.difficulty());
+        assert_eq!(
+            (resumed.score, resumed.lives, resumed.bombs, resumed.scrap),
+            (field.score, field.lives, field.bombs, field.scrap)
+        );
+        assert_eq!(resumed.items, field.items);
+        assert_eq!(resumed.fractures, field.fractures);
+        assert_eq!(resumed.ship.family, field.ship.family);
+    }
+}
+
+#[test]
+fn a_flight_resume_costs_a_ship_or_waits_at_the_gate() {
+    let mut field = geared_gate(FRACTURE_GATE);
+    assert!(field.pick_boon(0));
+    let cards = field.fracture_cards();
+    assert!(field.dive_with(Some(1)));
+    let save = field.flight_save().unwrap();
+    assert_eq!(save.card, Some(cards[1]));
+    // With ships to spare: the next zone, a ship less.
+    let mut resumed = Field::resume(&save);
+    assert_eq!(resumed.lives, field.lives - 1);
+    assert_eq!(resumed.fractures, field.fractures);
+    to_next_zone(&mut resumed);
+    to_next_zone(&mut field);
+    assert_eq!(resumed.zone(), FRACTURE_GATE + 1);
+    assert_eq!(resumed.map, field.map);
+    assert_eq!(resumed.script, field.script);
+    // With one ship left: back at the gate, the boon used, the card
+    // back on offer, no ship taken.
+    let last = RunSave { lives: 1, ..save };
+    let mut gate = Field::resume(&last);
+    assert_eq!((gate.leg, gate.lives), (Leg::Gate, 1));
+    assert_eq!(gate.fractures.taken(), 0);
+    assert_eq!(gate.fracture_cards(), cards);
+    assert!(gate.gate.as_ref().unwrap().open(), "the boon is used");
+    assert!(!gate.pick_boon(0));
+    assert!(gate.dive_with(Some(1)));
+}
+
+#[test]
+fn a_save_keeps_the_run_kind_and_only_choosing_gates_save() {
+    // A SEEDED run comes back SEEDED, its help with it.
+    let code = SeedCode::from_seed(23);
+    let mut field = Field::seeded(code, Setup::default());
+    field.set_help(2);
+    field.start_stage(zone_stage(2, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    field.leave_stage();
+    let save = field.gate_save().unwrap();
+    assert!(save.seeded && save.help == 2);
+    let resumed = Field::resume(&save);
+    assert!(resumed.is_seeded() && resumed.helped());
+    assert_eq!(resumed.code(), field.code());
+    // A gate that banks itself (CADET, DAILY at FIRST LIGHT) saves
+    // nothing, nor does a banked run.
+    let cadet = at_gate(Pace::Cadet, FIRST_LIGHT);
+    assert_eq!(cadet.gate_save(), None);
+    let mut banked = gate_open(2);
+    assert!(banked.bank());
+    assert_eq!(banked.gate_save(), None);
+    // Away from a gate there is nothing to save.
+    assert_eq!(Field::new(3).gate_save(), None);
+    assert_eq!(gate_open(2).flight_save(), None, "not yet dived");
 }

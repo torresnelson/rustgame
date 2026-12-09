@@ -317,7 +317,7 @@ fn heat_goal(progress: &Progress, heat: u32) -> Goal {
 /// end, a dock opening next run whatever happens, the medal the last run
 /// came nearest to, the next rungs by sector, and beating `best` (the
 /// mode's best). The last always applies.
-fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
+fn goals(progress: &Progress, mode: Mode, best: u64) -> Vec<Goal> {
     let mut list = Vec::new();
     if mode == Mode::Heat(0) && progress.normal < ROOKIE_GRADUATE {
         // A promotion to chase, not a prize (round thirteen, 2 C).
@@ -379,7 +379,7 @@ fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
 /// `best`): none on a first launch (the call to start is the only
 /// text); CADET's clear; a heat not yet open, its condition; else the
 /// first of [`goals`].
-pub fn pinned_goal(progress: &Progress, mode: Mode, best: u32) -> Option<Goal> {
+pub fn pinned_goal(progress: &Progress, mode: Mode, best: u64) -> Option<Goal> {
     if progress.runs == 0 {
         return None;
     }
@@ -395,7 +395,7 @@ pub fn pinned_goal(progress: &Progress, mode: Mode, best: u32) -> Option<Goal> {
 
 /// The next two goals after the pinned one, a line each: what else the
 /// pilot can do (MEDALS' ALSO lines).
-pub fn also_goals(progress: &Progress, mode: Mode, best: u32) -> Vec<String> {
+pub fn also_goals(progress: &Progress, mode: Mode, best: u64) -> Vec<String> {
     let pinned = pinned_goal(progress, mode, best);
     goals(progress, mode, best)
         .into_iter()
@@ -448,7 +448,7 @@ pub fn daily_route(day: u64, unlocks: skyfire_core::Unlocks) -> skyfire_core::Ma
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Daily {
     pub day: u64,
-    pub best: u32,
+    pub best: u64,
     pub tries: u32,
 }
 
@@ -467,7 +467,7 @@ impl Daily {
         match numbers[..] {
             [day, best, tries] if day == today => Daily {
                 day,
-                best: u32::try_from(best).unwrap_or(u32::MAX),
+                best,
                 tries: u32::try_from(tries).unwrap_or(u32::MAX),
             },
             _ => fresh,

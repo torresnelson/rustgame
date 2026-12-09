@@ -934,6 +934,73 @@ and the leg still ends at the gate. Every constant is the plan's
 - **Cap share**: 55 to 72 % of the damage dealt to greedy's zone
   bosses (the plan's 63 %), 42 to 65 % to wardens.
 
+### 6.4 Phase 3, track A (the way back in)
+
+Measured on `skyfire-r16-p3-a` at `SKYFIRE_PROBE_SEEDS=200`, on top of
+phases 1 and 2: the help level (`next_help`, from `HELP_START` 3,
+tapering from leg D), assist, the gate save, 64-bit scores (decision 7)
+and the CADET cap (decision 8). Nothing of 2.3's constants was retuned.
+
+`probe_careers_r16` (learning pilot, lapse 0.6 to 0.3, 200 pilots):
+
+| Rule | Run 1 median | Runs 2 / 3 / 4 of run 1 | Leg-1 ends, runs 1-4 | Still helped at run 8 |
+|---|---|---|---|---|
+| the old rookie shields (with phases 1 and 2) | 29 050 | 70 / 75 / 60 % | 15, 70, 83, 82 | 0 |
+| **help level, as built** | 34 200 | **102 / 115 / 121 %** | 15, 25, 18, 19 | **155** |
+
+| Goal | Target | Measured | Met |
+|---|---|---|---|
+| G12 | runs 2, 3, 4 each at least 90 % of run 1 | 102, 115, 121 % (prototype 93, 105, 95 %) | yes |
+| G13 | pilots still helped at run 8 under 160 | 155 (prototype 146) | yes, by 5 |
+| G18 | save, reload, continue flies the same next zone | `a_resumed_gate_flies_the_same_next_zone` (map, script, pods, bosses, multiplier, danger) | yes (real test) |
+
+- **Help by run** (pilots helped, runs 1-8): 200, 200, 200, 194, 195,
+  178, 179, 155. The longer runs of the cap and wardens keep more runs
+  ending before leg D than the prototype's, so the taper is slower.
+- **Phases 1 and 2 hold.** The probes fly bare (no help, no assist), and
+  `probe_wall` and `probe_bosses_r16` reproduce phase 2 exactly: greedy
+  past zone 10 / 14 / cap 14 / 1 / 0; greedy reach zones 1-8 200, 100,
+  69, 62, 60, 59, 54, 49; zone boss median greedy 19.6-23.8 s, aiming
+  19.8-24.4 s, safe 23.2-27.0 s; wardens 7.7-12.1 s; greedy lost a minute
+  9-12 over 4-6 3.1.
+- **The lapsing pilot** still reaches zone 2 in 11 runs of 200 (the
+  probe flies it bare; help is per pilot career, measured above).
+- **Score size.** Scores, bests, splits, the tally, the bank bonus and
+  the save texts are `u64` (decision 7); the largest probe score (safe,
+  1 375 940 114) no longer has a ceiling to watch. Ship marks keep
+  doubling past `u32::MAX` (`<< min(40)`), so no ship comes every step.
+- **CADET cap** (decision 8): `CADET_ARMOR` 3/5. Zone boss 1 080 steps
+  (864 in zones 1-2), warden 360. Under the same strong fire a CADET zone
+  3 boss falls in 522 steps against NORMAL's 982, through all three
+  phases (`a_cadet_boss_fight_is_three_fifths_as_long`).
+
+**As built** (choices the plan left open):
+- **Help.** `Field::set_help(n)` shields ships 1 to n launched in zone
+  1; THIN HULL takes it. `Game::help_level()` is `Progress::help` (0 in
+  CADET). A run's end moves it through `next_help`, NORMAL only: CADET,
+  SEEDED and assisted runs leave it, and so does DAILY. The wings
+  (`rookie_days_over`) go to the helped run that takes it to 0.
+  `LAUNCH_SHIELD_SECTOR` is now `HELP_TAPER_LEG` (4); old saves migrate
+  by `progress::VETERAN_SECTOR` (the old graduation, 3).
+- **Assist.** `Field::world_rate()` = pace rate x GAME SPEED, used for
+  the world step, the boss beats, the wave clock and the gun plan.
+  EXTRA SHIELD: once a zone at the first leg start without one, THIN
+  HULL or not. An assisted run keeps `skyfire.best.assist.r10` (and
+  `.splits.assist.r10`), lights no medal, win, heat, depth or nearest
+  medal, and leaves the help alone. The assist picked is kept in the
+  progress (`speed=80;extra=1`), as the scanlines are.
+- **Save.** Written at each choosing gate (`gate_save`) and on DIVE
+  (`flight_save`) under `skyfire.run.r10`, emptied when the run ends or
+  is dropped. The text holds 2.5's fields plus `docks`, `boon`, `card`,
+  `claimed`, `combat`, `lost`, `restock` and `rng`, so the zone rebuilds
+  exactly. An in-flight resume costs a ship; with one ship left it
+  resumes at the gate, the boon used and the dive's card back on offer.
+  CADET and DAILY bank themselves at FIRST LIGHT, so they never save;
+  SEEDED saves and resumes as SEEDED (still recording nothing).
+- **LAUNCH with a save resumes it.** Until track B's `DROP SAVED RUN?`
+  lands, LAUNCH (and Enter) on the hangar resume the saved run; a fresh
+  run needs `drop_save` first. DAILY and SEEDED launches drop it.
+
 ## 7. Risks
 
 - **Bots are not people.**
@@ -955,6 +1022,8 @@ and the leg still ends at the gate. Every constant is the plan's
     nothing wraps, and phase 2's boss cap is expected to shorten those
     runs. The u64 move is to be judged again after phase 2, on
     `probe_wall`'s largest score with the cap in.
+  - **Phase 3: moved to u64** (decision 7): scores, bests, splits,
+    the tally, the bank bonus and the save texts; the watch is closed.
 - **Save cheese.** The in-flight cost is the only guard; QA reloads
   after every loss.
 - **Scope.** Phases 1 to 3 answer the critique's items 1 to 5. Phase 5
@@ -1027,3 +1096,13 @@ and the leg still ends at the gate. Every constant is the plan's
 5. GAME SPEED slows the enemy world only, as CADET does (recommended).
 6. Assisted runs: their own best, marked `ASSIST`, no medals or ladder
    lights (recommended).
+
+### Decided (2026-12-09, phase 3)
+
+7. Scores move to 64-bit in phase 3: the score, bests, splits, the
+   tally, the bank bonus, the save keys and the save text, old saves
+   migrating as they load. The saturation worries `u64` makes moot go;
+   saturating adds stay where they are still cheap.
+8. CADET boss fights last about 60 % as long: the cap's least fight
+   steps scale by 3/5 in CADET (30 s to 18 s, the early 24 s to 14.4 s,
+   a warden's 10 s to 6 s), so they still run through their phases.

@@ -150,3 +150,258 @@ fn a_heat_run_launches_with_its_fractures() {
     );
     assert_eq!(game.field.multiplier_label(), "X2.25");
 }
+
+/// Fly `game`'s run on to run leg `stage`, then end it (END RUN).
+fn end_run_at(game: &mut Game, stage: u32) {
+    while game.field.stage < stage {
+        game.field.leg = Leg::Clear(1);
+        game.stop = 0;
+        game.step(NOTHING);
+    }
+    key(game, Key::Pause);
+    key(game, Key::End);
+    key(game, Key::End);
+    assert_eq!(game.phase, Phase::Over);
+    game.steps += RESTART_STEPS;
+}
+
+/// A new pilot (full help) on the ready screen.
+fn new_pilot() -> Game {
+    let mut game = Game::new(false, 1, 0);
+    game.load(|_| None);
+    game
+}
+
+#[test]
+fn help_grows_after_an_early_end_and_tapers_after_leg_d() {
+    let mut game = new_pilot();
+    assert_eq!(game.help_level(), skyfire_core::HELP_START);
+    key(&mut game, Key::Start);
+    assert!(game.rookie_run && game.field.helped() && game.field.ship.shield);
+    // An early end in zone 1 keeps it full.
+    end_run_at(&mut game, 2);
+    assert_eq!(game.progress.help, skyfire_core::HELP_MAX);
+    assert!(!game.rookie_days_over());
+    // Each run that reaches zone 1's leg D takes one away.
+    for left in (0..skyfire_core::HELP_MAX).rev() {
+        key(&mut game, Key::Start);
+        assert_eq!(game.phase, Phase::Playing);
+        assert!(game.field.helped());
+        end_run_at(&mut game, skyfire_core::HELP_TAPER_LEG);
+        assert_eq!(game.progress.help, left);
+        // The run's own help stays as it launched.
+        assert_eq!(game.field.help_ships(), left + 1);
+        assert_eq!(game.rookie_days_over(), left == 0, "{left}");
+    }
+    // Bare now: no help, no shield; an early end brings one back.
+    key(&mut game, Key::Start);
+    assert!(!game.field.helped() && !game.field.ship.shield);
+    end_run_at(&mut game, 1);
+    assert_eq!(game.progress.help, 1);
+    // Kept in the progress.
+    let text = game.progress.to_text();
+    assert_eq!(Progress::parse(&text).help, 1);
+}
+
+#[test]
+fn cadet_and_assisted_runs_leave_the_help_alone() {
+    let mut game = new_pilot();
+    game.progress.help = 1;
+    game.pick_mode(true, 0);
+    assert_eq!(game.help_level(), 0, "CADET shields every ship");
+    key(&mut game, Key::Start);
+    end_run_at(&mut game, skyfire_core::HELP_TAPER_LEG);
+    assert_eq!(game.progress.help, 1);
+    let mut game = new_pilot();
+    game.progress.help = 1;
+    game.set_assist(Assist {
+        speed: 80,
+        shield: false,
+    });
+    key(&mut game, Key::Start);
+    assert!(game.field.assisted());
+    end_run_at(&mut game, skyfire_core::HELP_TAPER_LEG);
+    assert_eq!(game.progress.help, 1);
+}
+
+#[test]
+fn an_assisted_run_keeps_its_own_best_and_no_medals_or_ladder() {
+    let mut game = game();
+    let normal = game.best;
+    game.set_assist(Assist {
+        speed: 90,
+        shield: true,
+    });
+    assert_eq!(game.best, 0, "its own best");
+    key(&mut game, Key::Start);
+    assert!(game.field.assisted());
+    let (depth, normal_reach, medals) = (
+        game.progress.depth,
+        game.progress.normal,
+        game.progress.medals,
+    );
+    game.field.score = 7_000_000_000;
+    game.field.chain.best = 99;
+    game.step(NOTHING);
+    end_run_at(&mut game, 6);
+    let score = game.field.score;
+    assert!(score >= 7_000_000_000);
+    assert_eq!(game.best, score);
+    assert_eq!(game.progress.medals, medals, "no medals");
+    assert_eq!(
+        (game.progress.depth, game.progress.normal),
+        (depth, normal_reach),
+        "no ladder lights"
+    );
+    let saves = game.saves();
+    assert_eq!(stored(&saves, ASSIST_BEST_KEY), Some(score.to_string()));
+    assert_eq!(game.assist_best(), score);
+    // Off again: the NORMAL best is as it was.
+    game.set_assist(Assist::OFF);
+    key(&mut game, Key::Start);
+    assert_eq!(game.old_best, normal);
+}
+
+#[test]
+fn bests_past_u32_max_are_kept_and_read_back() {
+    let mut game = playing();
+    game.field.score = 12_345_678_901;
+    game.step(NOTHING);
+    end_run_at(&mut game, 2);
+    let score = game.field.score;
+    assert!(score > u64::from(u32::MAX));
+    let saves = game.saves();
+    assert_eq!(stored(&saves, STORAGE_KEY), Some(score.to_string()));
+    let mut back = Game::new(false, 1, 0);
+    back.load(|k| stored(&saves, k));
+    assert_eq!(back.best, score);
+    assert_eq!(back.best_splits, game.best_splits);
+    assert!(back.best_splits.iter().any(|&s| s > u64::from(u32::MAX)));
+}
+
+/// A game waiting at gate `gate` (the zone boss down), its gate save
+/// kept.
+fn gate_kept(gate: u32) -> Game {
+    let mut game = playing();
+    game.field.stage = skyfire_core::zone_stage(gate, skyfire_core::ZONE_LEGS);
+    game.field.node = Node::Boss;
+    game.field.leg = Leg::Salvage;
+    game.field.pedestals.clear();
+    game.field.score = 3_000_000;
+    for _ in 0..2_000 {
+        if game.field.leg == Leg::Gate {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    assert_eq!(game.field.leg, Leg::Gate);
+    assert_eq!(game.step(NOTHING), Outcome::Save, "the gate is kept");
+    game
+}
+
+#[test]
+fn a_gate_saves_the_run_and_the_title_resumes_it() {
+    let mut game = gate_kept(3);
+    let text = stored(&game.saves(), RUN_KEY).unwrap();
+    assert!(
+        text.starts_with("v=1;") && text.contains("gate=3;"),
+        "{text}"
+    );
+    assert!(text.contains("splits="), "{text}");
+    // A closed tab: the next load offers zone 4, for free.
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| text.clone()));
+    assert_eq!(back.resume_offer(), Some((4, false)));
+    back.resume_run();
+    assert_eq!(back.phase, Phase::Playing);
+    assert_eq!(back.field.leg, Leg::Gate);
+    assert_eq!(back.field.score, game.field.score);
+    assert_eq!(back.field.gate, game.field.gate);
+    assert_eq!(back.resume_offer(), None, "in play");
+    // DIVE marks it in flight: resuming then costs a ship.
+    dive_on(&mut game);
+    let flight = stored(&game.saves(), RUN_KEY).unwrap();
+    assert!(flight.contains("flight=1;"), "{flight}");
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| flight.clone()));
+    let lives = game.field.lives;
+    assert_eq!(back.resume_offer(), Some((4, lives > 1)));
+    back.resume_run();
+    jump(&mut back);
+    assert_eq!(back.field.zone(), 4);
+    assert_eq!(back.field.lives, lives - 1);
+    assert_eq!(back.field.map, game.field.map);
+}
+
+#[test]
+fn the_save_goes_when_the_run_ends_or_is_dropped() {
+    // A lost run deletes it.
+    let mut game = gate_kept(2);
+    assert!(!stored(&game.saves(), RUN_KEY).unwrap().is_empty());
+    dive_on(&mut game);
+    key(&mut game, Key::Pause);
+    key(&mut game, Key::End);
+    key(&mut game, Key::End);
+    assert_eq!(game.phase, Phase::Over);
+    assert_eq!(stored(&game.saves(), RUN_KEY).as_deref(), Some(""));
+    // DROP SAVED RUN.
+    let game = gate_kept(3);
+    let text = stored(&game.saves(), RUN_KEY).unwrap();
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| text.clone()));
+    assert!(back.resume_offer().is_some());
+    back.drop_save();
+    assert_eq!(back.resume_offer(), None);
+    assert_eq!(stored(&back.saves(), RUN_KEY).as_deref(), Some(""));
+    // LAUNCH with a run saved resumes it (a new run needs it dropped
+    // first); a DAILY launch drops it.
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| text.clone()));
+    key(&mut back, Key::Start);
+    assert_eq!((back.phase, back.field.leg), (Phase::Playing, Leg::Gate));
+    assert_eq!(back.field.zone(), 3);
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| text.clone()));
+    back.fly_daily();
+    assert!(back.daily_run);
+    assert_eq!(stored(&back.saves(), RUN_KEY).as_deref(), Some(""));
+}
+
+#[test]
+fn a_save_of_another_version_is_dropped_with_a_notice() {
+    let mut game = Game::new(false, 9, 0);
+    game.load(|k| (k == RUN_KEY).then(|| "v=0;seed=4;gate=3;".to_string()));
+    assert_eq!(game.resume_offer(), None);
+    assert!(game.dropped_save);
+    let mut game = Game::new(false, 9, 0);
+    game.load(|_| None);
+    assert!(!game.dropped_save);
+}
+
+#[test]
+fn a_seeded_run_saves_and_resumes_as_seeded() {
+    let mut game = game();
+    let code = SeedCode::from_seed(0x1234);
+    game.launch_seeded(code);
+    game.field.leg = Leg::Boss;
+    game.banners.live = None;
+    game.field.stage = skyfire_core::zone_stage(2, skyfire_core::ZONE_LEGS);
+    game.field.node = Node::Boss;
+    game.field.leg = Leg::Salvage;
+    game.field.pedestals.clear();
+    for _ in 0..2_000 {
+        if game.field.leg == Leg::Gate {
+            break;
+        }
+        game.step(NOTHING);
+    }
+    game.step(NOTHING);
+    let text = stored(&game.saves(), RUN_KEY).unwrap();
+    assert!(text.contains("code=1;"), "{text}");
+    let mut back = Game::new(false, 9, 0);
+    back.load(|k| (k == RUN_KEY).then(|| text.clone()));
+    back.resume_run();
+    assert_eq!(back.seeded, Some(code));
+    assert!(back.field.is_seeded());
+    assert_eq!(back.best, 0, "a SEEDED run records nothing");
+}

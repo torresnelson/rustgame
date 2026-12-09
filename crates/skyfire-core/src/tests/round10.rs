@@ -63,7 +63,7 @@ fn shot_of(family: Family) -> Shot {
 
 /// Shoot down a young gunship, made `quirk`, with `shot`, the ship's
 /// centre at `y`: whether the kill was quick, and the score it paid.
-fn kill(shot: &Shot, y: f32, quirk: fn(&mut Enemy)) -> (bool, u32) {
+fn kill(shot: &Shot, y: f32, quirk: fn(&mut Enemy)) -> (bool, u64) {
     let mut field = empty();
     field.ship.y = y;
     let mut young = parked(Kind::Gunship, 60.0, 40.0);
@@ -76,7 +76,7 @@ fn kill(shot: &Shot, y: f32, quirk: fn(&mut Enemy)) -> (bool, u32) {
 
 #[test]
 fn a_hound_kill_at_the_quick_line_is_quick() {
-    let quick = (true, QUICK_MUL * Kind::Gunship.points());
+    let quick = (true, u64::from(QUICK_MUL) * Kind::Gunship.points());
     for family in Family::ALL {
         let shot = shot_of(family);
         assert_eq!(kill(&shot, QUICK_LINE, |_| {}), quick, "{family:?}");
