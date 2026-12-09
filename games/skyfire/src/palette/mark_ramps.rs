@@ -11,8 +11,17 @@
 //! The assist tag is the ship's calm [`STEEL`] alone: a light label
 //! with a dark engraved letter, apart from both the fracture's hot fault
 //! on a dark plate and the boons' GOLD.
+//!
+//! A synergy's sigil (phase 5) is a hexagon in [`LINK`], an aqua of its
+//! own: a lit rim round a dark well, the glyph embossed in light steps.
+//! No FAULT, GOLD or STEEL, and never ROSE or VIOLET.
+//!
+//! A champion's crown mark ([`crown`]) takes a saturated step of its
+//! tint, so the crown carries the tint's colour, not white.
 
-use sandbox_ui::pixel::ramp::{Inks, PLATE, Ramp, STEEL};
+use sandbox_ui::Rgb;
+use sandbox_ui::pixel::ramp::{EMBER, GILT, Inks, PLATE, QUICK, Ramp, STEEL};
+use skyfire_core::Tint;
 
 /// A fracture's glow: dark rust to a white-hot salmon, warm as it
 /// lightens, cool as it darkens (hue about 16 at step 4).
@@ -27,9 +36,23 @@ pub const FAULT: Ramp = [
     (255, 222, 198),
 ];
 
+/// A synergy's aqua: two halves joined, a cool blue-green apart from the
+/// fault's vermilion, the boons' gold and the tag's steel (hue about 170
+/// at step 4).
+pub const LINK: Ramp = [
+    (8, 24, 33),
+    (16, 49, 57),
+    (16, 90, 90),
+    (24, 132, 123),
+    (41, 181, 156),
+    (99, 214, 189),
+    (165, 239, 222),
+    (222, 255, 247),
+];
+
 /// The marks' own ramps, by name.
 #[cfg(test)]
-pub const RAMPS: [(&str, Ramp); 1] = [("FAULT", FAULT)];
+pub const RAMPS: [(&str, Ramp); 2] = [("FAULT", FAULT), ("LINK", LINK)];
 
 /// A fracture sigil's inks: the plate (digits), the fault (`a`-`h`).
 pub const FRACTURE: Inks = [PLATE, FAULT, FAULT];
@@ -60,3 +83,37 @@ pub const TAG_LIT: usize = 6;
 pub const TAG_SHADE: usize = 3;
 #[cfg(test)]
 pub const TAG_LETTER: usize = 1;
+
+/// A synergy sigil's inks: LINK for every symbol.
+// Read by `hibit_marks::synergy_sigil`, which the HUD draws from phase 5.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const SYNERGY: Inks = [LINK, LINK, LINK];
+
+/// The synergy sigil's steps: its well (the hexagon's inside), its lit
+/// rim (top and left), its shaded rim (right and below, and the glyph's
+/// shadow), and the glyph's body, left edge and lit top.
+#[cfg(test)]
+pub const WELL: usize = 1;
+#[cfg(test)]
+pub const RIM_LIT: usize = 6;
+#[cfg(test)]
+pub const RIM_SHADE: usize = 3;
+#[cfg(test)]
+pub const GLYPH: usize = 5;
+#[cfg(test)]
+pub const GLYPH_TOP: usize = 7;
+
+/// A champion's crown mark, its dark band and light points (the HUD's,
+/// the plate's and the map's), for a known tint: saturated steps of the
+/// tint's own ramp, never its near-white top, so QUICK's crown reads a
+/// cold blue, GILT's gold and EMBER's red. Its shape still carries it.
+// For `draw::plate::mark_inks` (the screens track's), which still takes
+// steps 4 and 7; until it calls this only the tests do.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn crown(tint: Tint) -> (Rgb, Rgb) {
+    match tint {
+        Tint::Ember => (EMBER[3], EMBER[5]),
+        Tint::Quick => (QUICK[1], QUICK[3]),
+        Tint::Gilt => (GILT[2], GILT[3]),
+    }
+}
