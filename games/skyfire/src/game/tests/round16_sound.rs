@@ -3,6 +3,9 @@
 //! the key moments carry on a phone speaker.
 
 use super::*;
+use crate::sounds::{GATE_SOUNDS, field_sound, gate_sound};
+use sfx::{SAMPLE_RATE, band_rms, crossings_per_second, db, peak, rms};
+use skyfire_core::zone::Gate;
 
 #[test]
 fn every_sound_the_game_plays_exists_and_is_audible() {
@@ -26,6 +29,11 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Scrap,
         Sound::Route,
         Sound::Pick,
+        Sound::Gate,
+        Sound::Boon,
+        Sound::Bank,
+        Sound::Dive,
+        Sound::Fracture,
         Sound::ChainUp(2),
         Sound::ChainUp(3),
         Sound::ChainUp(4),
@@ -39,17 +47,30 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Clink,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
-    // The gate's jingle plays instead of an effect.
-    assert_eq!(sound_name(Sound::Gate), None);
-    for name in played.iter().chain(&[
-        "start",
-        "pause",
-        "resume",
-        "tally",
-        "medal",
-        "countdown",
-        "nudge",
-    ]) {
+    // Each key moment has its own sound, none borrowed (round sixteen:
+    // the gate was silent, BANK borrowed `life` and DIVE `pick`).
+    for (sound, name) in [
+        (Sound::Gate, "gate"),
+        (Sound::Bank, "bank"),
+        (Sound::Dive, "dive"),
+        (Sound::Fracture, "fracture"),
+        (Sound::BossWarning, "warning"),
+    ] {
+        assert_eq!(sound_name(sound), Some(name), "{sound:?}");
+    }
+    for name in played
+        .iter()
+        .chain(&[
+            "start",
+            "pause",
+            "resume",
+            "tally",
+            "medal",
+            "countdown",
+            "nudge",
+        ])
+        .chain(&GATE_SOUNDS)
+    {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -65,4 +86,184 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let shot = &sounds[names.iter().position(|&n| n == "shot").unwrap()].1;
     let gap = skyfire_core::FIRE_COOLDOWN as f32 / 60.0;
     assert!(shot.len() as f32 / (sfx::SAMPLE_RATE as f32) < gap);
+}
+
+/// Round sixteen's key moments (G17), every gate's rung included.
+fn key_moments() -> Vec<&'static str> {
+    ["bank", "dive", "fracture", "warning"]
+        .into_iter()
+        .chain(GATE_SOUNDS)
+        .collect()
+}
+
+/// A sound's samples by name.
+fn get(name: &str) -> Vec<f32> {
+    crate::sounds::sounds()
+        .into_iter()
+        .find(|&(n, _)| n == name)
+        .map(|(_, samples)| samples)
+        .unwrap_or_else(|| panic!("no sound {name}"))
+}
+
+/// The share of `samples`' energy above `hz` (through `sfx::band_rms`'s
+/// high-pass).
+fn share_above(samples: &[f32], hz: f32) -> f32 {
+    (band_rms(samples, hz) / rms(samples)).powi(2)
+}
+
+/// The phone band (RMS above 300 Hz) in dBFS, as the older sound
+/// tests and `sound_probe.sh` measure it.
+fn phone(samples: &[f32]) -> f32 {
+    db(band_rms(samples, 300.0))
+}
+
+/// The stage loop at tempo step 3 at full volume, before any ducking.
+fn stage3() -> Vec<f32> {
+    let (song, mix) = crate::music::stage(3);
+    sfx::music::render_mixed(&song, &mix)
+}
+
+#[test]
+fn the_key_moments_carry_on_a_phone_speaker() {
+    // G17: at least 60 % of the energy above 500 Hz, at most 5 % below
+    // 120 Hz (the deep part a phone speaker drops), and an RMS of at
+    // least -16 dBFS. DIVE borrowed `pick` before: 75 % below 120 Hz
+    // (its pulse's DC) at -17.3 dB.
+    for name in key_moments() {
+        let x = get(name);
+        let above = share_above(&x, 500.0);
+        let deep = 1.0 - share_above(&x, 120.0);
+        let level = db(rms(&x));
+        assert!(above >= 0.6, "{name}: {:.0} % above 500 Hz", 100.0 * above);
+        assert!(deep <= 0.05, "{name}: {:.1} % below 120 Hz", 100.0 * deep);
+        assert!(level >= -16.0, "{name}: RMS {level:.1} dBFS");
+    }
+}
+
+#[test]
+fn the_key_moments_sit_over_the_music_and_never_clip() {
+    // Each is short (the plan's lengths, give or take a frame), ends at
+    // rest, peaks no higher than the bomb (0.45), so played over
+    // stage@3 at full volume (no ducking) the mix stays under full
+    // scale; and on a phone it is at least 6 dB over stage@3, like the
+    // gameplay cues.
+    let longest = [
+        ("bank", 0.6),
+        ("dive", 0.35),
+        ("fracture", 0.3),
+        ("warning", 0.8),
+    ];
+    let music = stage3();
+    let band = phone(&music);
+    for name in key_moments() {
+        let x = get(name);
+        let seconds = x.len() as f32 / SAMPLE_RATE as f32;
+        let most = longest
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or(0.45, |&(_, s)| s);
+        assert!(seconds <= most + 0.02, "{name} lasts {seconds:.3} s");
+        assert!(x[x.len() - 1].abs() < 1e-3, "{name} ends at rest");
+        assert!(peak(&x) <= 0.45, "{name} peak {:.3}", peak(&x));
+        let beat = SAMPLE_RATE as usize / 2;
+        for start in (0..music.len() - x.len()).step_by(beat) {
+            let mixed = music[start..].iter().zip(&x).map(|(m, s)| m + s);
+            let top = mixed.fold(0.0f32, |top, s| top.max(s.abs()));
+            assert!(top < 1.0, "{name} over stage@3 at {start} peaks {top:.2}");
+        }
+        assert!(
+            phone(&x) - band >= 6.0,
+            "{name} {:+.1} dB over stage@3",
+            phone(&x) - band
+        );
+        assert!(crate::music::ducks(name), "{name} ducks the music");
+    }
+}
+
+/// Pitch movement: zero crossings per second of the second half over
+/// the first's (over 1 rises, under 1 falls).
+fn glide(samples: &[f32]) -> f32 {
+    let (first, second) = samples.split_at(samples.len() / 2);
+    crossings_per_second(second) / crossings_per_second(first)
+}
+
+#[test]
+fn the_gate_stinger_climbs_a_semitone_a_gate_to_an_octave() {
+    // The pitch ladder: gate 1 plays `gate`, each gate a semitone over
+    // the last (its crossings 2^(1/12) as many, within a few percent:
+    // the pulse on top shares them), the thirteenth an octave up, and
+    // deeper gates stay there.
+    assert_eq!(gate_sound(1), "gate");
+    assert_eq!(gate_sound(0), "gate", "no gate 0, but no panic");
+    assert_eq!(gate_sound(2), "gate2");
+    assert_eq!(gate_sound(13), "gate13");
+    assert_eq!(gate_sound(40), "gate13");
+    let bright: Vec<f32> = GATE_SOUNDS
+        .iter()
+        .map(|name| crossings_per_second(&get(name)))
+        .collect();
+    let semitone = 2f32.powf(1.0 / 12.0);
+    for (pair, names) in bright.windows(2).zip(GATE_SOUNDS.windows(2)) {
+        let step = pair[1] / pair[0];
+        assert!(
+            (step / semitone - 1.0).abs() < 0.03,
+            "{} over {}: {step:.3}",
+            names[1],
+            names[0]
+        );
+    }
+    let octave = bright[12] / bright[0];
+    assert!((octave / 2.0 - 1.0).abs() < 0.03, "octave {octave:.3}");
+    // It rises within itself too: good news.
+    assert!(glide(&get("gate")) > 1.1, "gate {}", glide(&get("gate")));
+}
+
+#[test]
+fn the_field_picks_the_gate_s_rung() {
+    let mut field = Field::new(7);
+    assert_eq!(
+        field_sound(Sound::Gate, &field),
+        Some("gate"),
+        "no gate yet"
+    );
+    for (number, name) in [(1, "gate"), (5, "gate5"), (20, "gate13")] {
+        field.gate = Some(Gate {
+            number,
+            rung: None,
+            boons: Vec::new(),
+            boon: None,
+        });
+        assert_eq!(field_sound(Sound::Gate, &field), Some(name));
+    }
+    // Everything else as `sound_name` says.
+    for sound in [Sound::Dive, Sound::Bank, Sound::Shot, Sound::PhaseBreak] {
+        assert_eq!(field_sound(sound, &field), sound_name(sound));
+    }
+}
+
+#[test]
+fn the_key_moments_sound_apart() {
+    // Heard with eyes closed (human check 4): DIVE falls where the gate
+    // and BANK rise, and DIVE no longer sounds like the card pick it
+    // borrowed (the pick slides up, thin and short).
+    // (The sweep, before the noise tail's hiss.)
+    let sweep = &get("dive")[..(0.24 * SAMPLE_RATE as f32) as usize];
+    assert!(glide(sweep) < 0.9, "dive {}", glide(sweep));
+    assert!(glide(&get("pick")) > 1.1, "pick {}", glide(&get("pick")));
+    assert!(get("dive").len() > 3 * get("pick").len());
+    // BANK ends on a long bell, the gate on a short pulse: BANK is the
+    // longer, and its last third the softer.
+    let tail = |x: &[f32]| rms(&x[2 * x.len() / 3..]) / rms(x);
+    assert!(get("bank").len() > get("gate").len());
+    // The fracture's minor second falls (after its crack, 0.05 s); the
+    // siren keeps going.
+    let fracture = get("fracture");
+    let at = |s: f32| (s * SAMPLE_RATE as f32) as usize;
+    let fall = crossings_per_second(&fracture[at(0.17)..at(0.28)])
+        / crossings_per_second(&fracture[at(0.06)..at(0.14)]);
+    assert!(
+        (fall - 830.6 / 880.0).abs() < 0.02,
+        "fracture falls {fall:.3}"
+    );
+    assert!(tail(&get("warning")) > 0.5, "the siren holds to its end");
 }
