@@ -43,6 +43,7 @@ pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod plate;
 pub(crate) mod scene;
+pub(crate) mod synergy;
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -359,6 +360,59 @@ pub(crate) fn inside_walls(
     let left = area.x + 1 + w / 2;
     let right = area.x + area.w - 1 - (w - w / 2);
     (x.clamp(left, right.max(left)), y)
+}
+
+/// The rect `text` covers at `size` centred on `at`, as `outlined`
+/// draws it (its 1 px outline is outside the rect).
+pub(crate) fn word_rect(text: &str, size: impl Into<Size>, at: (i32, i32)) -> Rect {
+    let (w, h) = pixelfont::text_size(text, size.into().scale());
+    Rect::new(at.0 - w / 2, at.1 - h / 2, w, h)
+}
+
+/// The smallest rect holding `a` and `b`.
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    let right = (a.x + a.w).max(b.x + b.w);
+    let bottom = (a.y + a.h).max(b.y + b.h);
+    Rect::new(x, y, right - x, bottom - y)
+}
+
+/// Outlined words stand at least this far apart (their 1 px outlines
+/// never touch).
+pub const POP_GAP: i32 = 2;
+
+/// How far to move the pop-up `rect` up or down (canvas px) so it is
+/// [`POP_GAP`] clear of every rect `taken`, staying on `area`: up past
+/// what it meets (away from the ship), else down; where neither fits,
+/// it stays.
+pub(crate) fn clear_of(rect: Rect, taken: &[Rect], area: Rect) -> i32 {
+    let meets = |dy: i32| {
+        let r = Rect::new(rect.x, rect.y + dy, rect.w, rect.h);
+        taken.iter().copied().find(|t| {
+            r.x < t.x + t.w + POP_GAP
+                && t.x < r.x + r.w + POP_GAP
+                && r.y < t.y + t.h + POP_GAP
+                && t.y < r.y + r.h + POP_GAP
+        })
+    };
+    let fits = |dy: i32| rect.y + dy >= area.y && rect.y + rect.h + dy <= area.y + area.h;
+    for up in [true, false] {
+        let mut dy = 0;
+        for _ in 0..=taken.len() {
+            let Some(t) = meets(dy) else {
+                if fits(dy) {
+                    return dy;
+                }
+                break;
+            };
+            dy = if up {
+                t.y - POP_GAP - rect.h - rect.y
+            } else {
+                t.y + t.h + POP_GAP - rect.y
+            };
+        }
+    }
+    0
 }
 
 /// The logo's sheen sweeps across it once every this many steps (4 s)...
@@ -1083,7 +1137,8 @@ impl Game {
         }
     }
 
-    /// The CARGO box: every item held, in the order taken.
+    /// The CARGO box: every item held, in the order taken, then the
+    /// synergies they make, a sigil each, on the row after.
     fn draw_cargo(&self, canvas: &mut Canvas, rect: Rect) {
         draw_box(canvas, rect, Some("CARGO"));
         if self.field.items.is_empty() {
@@ -1102,6 +1157,15 @@ impl Game {
             if self.item_pulse(item) {
                 pulse_rim(canvas, at, rect);
             }
+        }
+        let rows = self.field.items.len().div_ceil(columns) as i32;
+        for (i, &formed) in self.held_synergies().iter().enumerate() {
+            let (column, row) = ((i % columns) as i32, rows + (i / columns) as i32);
+            let at = (
+                rect.x + 8 + column * ICON_PITCH,
+                rect.y + 12 + row * ICON_PITCH,
+            );
+            synergy::draw_sigil(canvas, formed, at, 1, rect);
         }
     }
 
@@ -1322,9 +1386,26 @@ impl Game {
 
     /// The points a kill scored, rising over the blast: white, gold at x2
     /// or more, with QUICK over a quick kill. Small ordinary kills show
-    /// none.
+    /// none. No two pop-ups, and no pop-up and the callout over the
+    /// ship, ever overlap: each is moved clear of those placed before it
+    /// ([`clear_of`]), the callout first, where it stands.
     fn draw_points(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
+        let mut taken: Vec<Rect> = self.callout_rect(layout).into_iter().collect();
+        let mut pop = |canvas: &mut Canvas, lines: &[(&str, (i32, i32), Rgb)]| {
+            let rects = lines
+                .iter()
+                .map(|&(text, at, _)| word_rect(text, Small::Points, at));
+            let Some(block) = rects.reduce(union) else {
+                return;
+            };
+            let dy = clear_of(block, &taken, area);
+            for &(text, (x, y), color) in lines {
+                let at = (x, y + dy);
+                outlined(canvas, text, at, color, master::BLACK, Small::Points, area);
+            }
+            taken.push(Rect::new(block.x, block.y + dy, block.w, block.h));
+        };
         if let Some((x, y, step)) = self.bonus
             && self.steps.saturating_sub(step) < BONUS_STEPS
         {
@@ -1333,64 +1414,38 @@ impl Game {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * age / BONUS_STEPS as u32) as i32;
             let text = format!("+{ITEM_POINTS}");
-            let at = (x, y - 12 - rise);
-            outlined(canvas, &text, at, GOLD, master::BLACK, Small::Points, area);
+            pop(canvas, &[(&text, (x, y - 12 - rise), GOLD)]);
         }
-        for pop in &self.field.pops {
-            if pop.full {
+        for p in &self.field.pops {
+            if p.full {
                 // A ship earned with the stock full pays points instead.
-                let (x, y) = layout.to_canvas((pop.x, pop.y));
-                let age = (2 * POP_STEPS).saturating_sub(pop.steps);
+                let (x, y) = layout.to_canvas((p.x, p.y));
+                let age = (2 * POP_STEPS).saturating_sub(p.steps);
                 let y = y - 16 - (POINTS_RISE * age / POP_STEPS) as i32;
-                outlined(
-                    canvas,
-                    "FULL",
-                    (x, y - 9),
-                    master::SKY,
-                    master::BLACK,
-                    Small::Points,
-                    area,
-                );
                 let text = format!("+{FULL_STOCK_POINTS}");
-                outlined(
+                pop(
                     canvas,
-                    &text,
-                    (x, y),
-                    GOLD,
-                    master::BLACK,
-                    Small::Points,
-                    area,
+                    &[("FULL", (x, y - 9), master::SKY), (&text, (x, y), GOLD)],
                 );
                 continue;
             }
-            let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
-            if pop.points == 0 || !shown {
+            let shown = p.points >= POINTS_SHOWN || p.mul >= 2 || p.quick;
+            if p.points == 0 || !shown {
                 continue;
             }
-            let (x, y) = layout.to_canvas((pop.x, pop.y));
-            let age = POP_STEPS - pop.steps.min(POP_STEPS);
+            let (x, y) = layout.to_canvas((p.x, p.y));
+            let age = POP_STEPS - p.steps.min(POP_STEPS);
             let y = y - 12 - (POINTS_RISE * age / POP_STEPS) as i32;
-            let color = if pop.mul >= 2 { GOLD } else { WHITE };
-            let text = pop.points.to_string();
-            outlined(
-                canvas,
-                &text,
-                (x, y),
-                color,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
-            if pop.quick {
-                outlined(
+            let color = if p.mul >= 2 { GOLD } else { WHITE };
+            let text = p.points.to_string();
+            if p.quick {
+                let quick = inside_walls("QUICK", Small::Points, (x, y - 9), area);
+                pop(
                     canvas,
-                    "QUICK",
-                    inside_walls("QUICK", Small::Points, (x, y - 9), area),
-                    master::LIME,
-                    master::BLACK,
-                    Small::Points,
-                    area,
+                    &[("QUICK", quick, master::LIME), (&text, (x, y), color)],
                 );
+            } else {
+                pop(canvas, &[(&text, (x, y), color)]);
             }
         }
         // A wipe: WIPE rises off the formation's last kill.
@@ -1398,30 +1453,14 @@ impl Game {
             let (x, y) = layout.to_canvas((wipe.x, wipe.y));
             let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
             let at = inside_walls(WIPE_WORD, Small::Points, (x, y - 20 - rise), area);
-            outlined(
-                canvas,
-                WIPE_WORD,
-                at,
-                master::SKY,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
+            pop(canvas, &[(WIPE_WORD, at, master::SKY)]);
         }
         // QUICK held where its points rose to, after they go.
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
             let at = inside_walls("QUICK", Small::Points, (x, y - 12 - rise - 9), area);
-            outlined(
-                canvas,
-                "QUICK",
-                at,
-                master::LIME,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
+            pop(canvas, &[("QUICK", at, master::LIME)]);
         }
     }
 
@@ -1804,8 +1843,10 @@ impl Game {
     }
 
     /// An item pod: the cradle lit in its quality's colour, the item's
-    /// icon bobbing in it, and a hint once the pods have come to rest;
-    /// in the last seconds of a salvage or dock the pods blink.
+    /// icon bobbing in it (with a synergy's sigil over it when taking it
+    /// would form one), and a hint once the pods have come to rest,
+    /// with the synergy card under it; in the last seconds of a salvage
+    /// or dock the pods blink.
     fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
@@ -1816,6 +1857,8 @@ impl Game {
             Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
             let bob = ((self.steps / 16) % 2) as i32;
             draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
+            // Taking it would form a synergy: it wears the sigil.
+            self.draw_pod_sigil(canvas, pod, (x, y), area);
         }
         if pod.price > 0 {
             let color = if field.scrap >= pod.price {
@@ -1829,6 +1872,7 @@ impl Game {
         if pod != &field.pedestals[0] {
             return;
         }
+        self.draw_synergy_card(canvas, area);
         if let Some(text) = self.pod_hint()
             && (ending || (self.steps / 20) % 3 != 2)
         {
@@ -1899,10 +1943,18 @@ impl Game {
     /// sinking, for `CALLOUT_STEPS`; a gun swap's family name, in its
     /// colour, rising for `SWAP_STEPS` (over a tier's).
     fn draw_callout(&self, canvas: &mut Canvas, layout: &Layout) {
-        if self.phase != Phase::Playing && self.phase != Phase::Paused {
-            return;
+        if let Some((text, at, color, scale)) = self.callout_words(layout) {
+            let area = layout.field_rect();
+            outlined(canvas, &text, at, color, master::BLACK, scale, area);
         }
-        let area = layout.field_rect();
+    }
+
+    /// The callout over the ship now, if any: its words, centre, colour
+    /// and scale.
+    fn callout_words(&self, layout: &Layout) -> Option<(String, (i32, i32), Rgb, i32)> {
+        if self.phase != Phase::Playing && self.phase != Phase::Paused {
+            return None;
+        }
         let (x, y) = layout.to_canvas(self.field.ship.pos());
         let y = y - CALLOUT_ABOVE;
         if let Some((family, step)) = self.swap
@@ -1911,15 +1963,12 @@ impl Game {
             let age = self.steps - step;
             let y = y - CALLOUT_RISE * age as i32 / SWAP_STEPS as i32;
             let color = palette::gun_text(family);
-            outlined(canvas, family.name(), (x, y), color, master::BLACK, 2, area);
-            return;
+            return Some((family.name().to_string(), (x, y), color, 2));
         }
-        let Some(callout) = self.callout else {
-            return;
-        };
+        let callout = self.callout?;
         let age = self.steps.saturating_sub(callout.step);
         if age >= CALLOUT_STEPS {
-            return;
+            return None;
         }
         let (color, y) = if callout.up {
             (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
@@ -1929,8 +1978,14 @@ impl Game {
                 y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32,
             )
         };
-        let text = format!("X{}", callout.mul);
-        outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
+        Some((format!("X{}", callout.mul), (x, y), color, 3))
+    }
+
+    /// Where the callout over the ship stands now (canvas px), if one
+    /// shows: the pop-ups keep clear of it.
+    pub(crate) fn callout_rect(&self, layout: &Layout) -> Option<Rect> {
+        let (text, at, _, scale) = self.callout_words(layout)?;
+        Some(word_rect(&text, Size::Scale(scale), at))
     }
 
     /// The QUICK line: dashed across the field in a fight (dim below it,
@@ -2108,13 +2163,23 @@ impl Game {
                 WHITE,
                 Small::Status,
             );
-            let items = &self.field.items;
-            let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
-            for (i, &item) in latest.iter().enumerate() {
-                let at = (
+            // The synergies held lead the row (a few at most), the
+            // latest items fill the rest of its slots.
+            let formed = self.held_synergies();
+            let formed = &formed[..formed.len().min(synergy::STRIP_SYNERGIES)];
+            let slot = |i: usize| {
+                (
                     area.x + 92 + shift + i as i32 * (ICON_PITCH - 3),
                     item_strip_y(area),
-                );
+                )
+            };
+            for (i, &s) in formed.iter().enumerate() {
+                synergy::draw_sigil(canvas, s, slot(i), 1, area);
+            }
+            let items = &self.field.items;
+            let latest = &items[items.len().saturating_sub(STRIP_ITEMS - formed.len())..];
+            for (i, &item) in latest.iter().enumerate() {
+                let at = slot(formed.len() + i);
                 draw_icon(canvas, item, at, area);
                 if self.item_pulse(item) {
                     pulse_rim(canvas, at, area);
@@ -2752,8 +2817,9 @@ impl Game {
         }
     }
 
-    /// The pause screen's list of the items held, newest first, icon and
-    /// name.
+    /// The pause screen's list: the synergies held first (all but one
+    /// row at most, newest first), sigil, gold name and what it does,
+    /// then the items held, newest first, icon and name.
     fn draw_build(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let items = &self.field.items;
@@ -2761,10 +2827,23 @@ impl Game {
             return;
         }
         let rows = build_rows(layout);
-        let rect = Self::build_rect(area, items.len().min(rows));
-        draw_box(canvas, rect, Some(&self.cargo_title(rows)));
-        for (i, &item) in items.iter().rev().take(rows).enumerate() {
-            let y = rect.y + 10 + i as i32 * BUILD_PITCH;
+        let formed = self.held_synergies();
+        let formed: Vec<_> = formed.into_iter().rev().take(rows - 1).collect();
+        let item_rows = rows - formed.len();
+        let shown = formed.len() + items.len().min(item_rows);
+        let rect = Self::build_rect(area, shown);
+        draw_box(canvas, rect, Some(&self.cargo_title(item_rows)));
+        let row_y = |i: usize| rect.y + 10 + i as i32 * BUILD_PITCH;
+        for (i, &s) in formed.iter().enumerate() {
+            let y = row_y(i);
+            synergy::draw_sigil(canvas, s, (rect.x + 10, y + 1), 1, area);
+            let size = fit(s.name(), rect.w - 34, Small::Overflow);
+            label(canvas, s.name(), (rect.x + 28, y), GOLD, size);
+            let line = (rect.x + 28, y + BUILD_LINE);
+            label(canvas, s.about(), line, master::SILVER, Small::ItemLine);
+        }
+        for (i, &item) in items.iter().rev().take(item_rows).enumerate() {
+            let y = row_y(formed.len() + i);
             draw_icon(canvas, item, (rect.x + 10, y + 1), area);
             let info = item.info();
             let size = fit(info.name, rect.w - 34, Small::Overflow);
@@ -2788,11 +2867,12 @@ impl Game {
     ) {
         let warning = text == "WARNING";
         let item = banner_item(text);
+        let formed = synergy::from_banner(text);
         let second = self.second_line(text, more);
         let height = if second.is_some() { 44 } else { 26 };
         // A warden's warning: WARDEN on a plate narrower than a boss's.
         let shown = self.banner_text(text);
-        let area_band = if shown != text && second.is_none() {
+        let area_band = if warning && shown != text && second.is_none() {
             let w = plate::WARDEN_BAND_W;
             Rect::new(area.x + (area.w - w) / 2, area.y, w, area.h)
         } else {
@@ -2803,7 +2883,7 @@ impl Game {
         let middle = area.x + area.w / 2;
         let plate = if warning {
             &cast_ramps::PLATE_WARNING
-        } else if item.is_some() {
+        } else if item.is_some() || formed.is_some() {
             &cast_ramps::PLATE_ITEM
         } else {
             &cast_ramps::PLATE_PLAIN
@@ -2813,7 +2893,10 @@ impl Game {
             return;
         }
         // WARNING blinks; a twist under it stays steady to be read.
-        if !(warning && (self.steps / 10) % 2 == 1) {
+        if let Some(formed) = formed {
+            // A synergy: its name between two sigils.
+            self.draw_synergy_title(canvas, formed, (middle, band.y + TITLE_LINE), area);
+        } else if !(warning && (self.steps / 10) % 2 == 1) {
             let color = if warning { master::WHITE } else { master::GOLD };
             title(canvas, shown, (middle, band.y + TITLE_LINE), color, 2);
         }
@@ -2877,6 +2960,11 @@ impl Game {
             .live
             .as_ref()
             .is_some_and(|live| live.message.text == text && live.message.lines == 1);
+        // A synergy says what it does under its name (alone in a fight,
+        // as an item).
+        if let Some(formed) = synergy::from_banner(text) {
+            return (!one_line).then_some(formed.about());
+        }
         banner_item(text)
             .filter(|_| !one_line)
             .map(|item| item.info().flavour)
@@ -3154,7 +3242,7 @@ fn draw_fracture_mark(
 #[cfg(test)]
 pub mod log {
     use super::{Rect, Rgb, Size};
-    use skyfire_core::Fracture;
+    use skyfire_core::{Fracture, Synergy};
     use std::cell::RefCell;
 
     /// A line of text as drawn.
@@ -3188,6 +3276,8 @@ pub mod log {
         pub tags: Vec<Rect>,
         /// Champion marks drawn: where, and whether dim (may come).
         pub champions: Vec<(Rect, bool)>,
+        /// Synergy sigils drawn: which, and where.
+        pub synergies: Vec<(Synergy, Rect)>,
     }
 
     thread_local! {
