@@ -84,6 +84,28 @@ pub const NEXT_RUNG_Y: i32 = 280;
 /// The help at the panel's foot.
 pub const HELP_Y: i32 = 296;
 
+/// The fracture step (round sixteen, from gate 4): the call over the
+/// cards, two full-width cards, the multiplier line, then BACK.
+/// Each card is 341 x 91 CSS px upright, 260 x 70 sideways, 8 px apart;
+/// BACK 243 x 67 and 186 x 51.
+pub const FRACTURE_CALL_Y: i32 = 84;
+pub const FRACTURE_CARD: (i32, i32, i32, i32) = (8, 96, 224, 60);
+pub const FRACTURE_PITCH: i32 = 68;
+pub const FRACTURE_MUL_Y: i32 = 237;
+pub const BACK_ROW: (i32, i32, i32, i32) = (40, 250, 160, 44);
+
+/// Fracture card `index` (0 or 1).
+pub fn fracture_card(index: usize) -> Rect {
+    let (x, y, w, h) = FRACTURE_CARD;
+    Rect::new(x, y + index.min(1) as i32 * FRACTURE_PITCH, w, h)
+}
+
+/// BACK, under the fracture cards: back to BANK and DIVE.
+pub fn back_row() -> Rect {
+    let (x, y, w, h) = BACK_ROW;
+    Rect::new(x, y, w, h)
+}
+
 /// Boon row `index`.
 pub fn boon_row(index: usize) -> Rect {
     let (x, y, w, h) = BOON_ROW;

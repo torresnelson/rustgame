@@ -24,9 +24,9 @@ use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
-    FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
-    PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    TILE, Tile, ZONE_LEGS,
+    FULL_STOCK_POINTS, Family, Fracture, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
+    POP_STEPS, PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT,
+    RUN_STAGES, TILE, Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -623,10 +623,8 @@ const SUMMARY_PIPS_Y: i32 = 243;
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
 /// A game over page holds at most this many lines (the big ones count).
-#[cfg(test)]
 pub const SUMMARY_LINES: usize = 7;
 /// The longest line on a page: 18 characters at scale 2 fill the box.
-#[cfg(test)]
 pub const SUMMARY_CHARS: usize = 18;
 /// The game over's head after a BANK: the run ended as a clear.
 pub const BANKED_HEAD: &str = "BANKED";
@@ -977,6 +975,10 @@ impl Game {
                 self.draw_danger(canvas, rect);
                 continue;
             }
+            if name == DEPTH_BOX {
+                self.draw_depth_box(canvas, rect);
+                continue;
+            }
             let seeded = self.seeded_run();
             // A seeded run keeps no best: its BEST box shows the code,
             // and upright (no BEST box) the SCORE box says SEEDED.
@@ -985,7 +987,8 @@ impl Game {
                 _ => name,
             };
             draw_box(canvas, rect, Some(title));
-            if name == "SCORE" {
+            let depth_box = layout.stat_boxes.iter().any(|&(n, _)| n == DEPTH_BOX);
+            if name == "SCORE" && !depth_box {
                 self.draw_depth(canvas, rect, title);
             }
             let (x, y) = center(rect);
@@ -1167,6 +1170,50 @@ impl Game {
             log.cuts.push(plate);
         });
         label(canvas, &mul, (x, rect.y - 3), GREEN, Small::Label);
+    }
+
+    /// The DEPTH box (round sixteen): the multiplier every point is
+    /// worth at scale 2, and the fractures held. Short (the upright
+    /// strip), it also leads with the zone and leg (`5-C`), which the
+    /// upright HUD has nowhere else; tall (sideways, beside the ZONE
+    /// box), the multiplier over the fractures.
+    fn draw_depth_box(&self, canvas: &mut Canvas, rect: Rect) {
+        let mul = self.field.multiplier_label();
+        let held = self.fractures_held();
+        if rect.h < 30 {
+            draw_box(canvas, rect, None);
+            let top = rect.y + (rect.h - 14) / 2;
+            let zone = self.sector_label();
+            let left = label(canvas, &zone, (rect.x + 5, top), GOLD, 2);
+            let right = label_right(canvas, &mul, (rect.x + rect.w - 5, top), GREEN, 2);
+            // The fractures between, centred in the room left.
+            let room = Rect::new(
+                left.x + left.w + 4,
+                rect.y,
+                right.x - left.x - left.w - 8,
+                rect.h,
+            );
+            let width = held.len() as i32 * FRACTURE_MARK_PITCH - 4;
+            let x = room.x + (room.w - width).max(0) / 2;
+            let y = rect.y + (rect.h - FRACTURE_MARK) / 2;
+            for (i, &(fracture, rank)) in held.iter().enumerate() {
+                let at = (x + i as i32 * FRACTURE_MARK_PITCH, y);
+                draw_fracture_mark(canvas, fracture, rank, at, true, rect);
+            }
+            return;
+        }
+        draw_box(canvas, rect, Some(DEPTH_BOX));
+        let (x, y) = center(rect);
+        let scale = fit(&mul, rect.w - 8, Small::Overflow);
+        let top = if held.is_empty() { y - 5 } else { y - 10 };
+        centered(canvas, &mul, (x, top + 7), GREEN, scale);
+        let pitch = FRACTURE_MARK + 2;
+        let width = held.len() as i32 * pitch - 2;
+        let left = x - width / 2;
+        for (i, &(fracture, rank)) in held.iter().enumerate() {
+            let at = (left + i as i32 * pitch, rect.y + rect.h - FRACTURE_MARK - 5);
+            draw_fracture_mark(canvas, fracture, rank, at, false, rect);
+        }
     }
 
     /// The ZONE box's leg pips under its value: one a leg, A to D, the
@@ -2349,7 +2396,10 @@ impl Game {
             }
         }
         for (text, color) in &self.summary_page(page) {
-            centered(canvas, text, (middle, y), *color, 2);
+            // A long line (the goal line to FIRST LIGHT) goes small
+            // rather than past the frame.
+            let size = fit(text, rect.w - 8, Small::Overflow);
+            centered(canvas, text, (middle, y), *color, size);
             y += SUMMARY_PITCH;
         }
         if self.heat_offered() {
@@ -2413,7 +2463,11 @@ impl Game {
         if page == 0 {
             lines.extend(self.measure_lines());
             lines.extend(self.depth_lines());
-            lines.push((self.summary_tip(), master::SKY));
+            // The tip when the page has room: a run lost past zone 1
+            // gives it up for the goal line.
+            if lines.len() + self.summary_big().len() < SUMMARY_LINES {
+                lines.push((self.summary_tip(), master::SKY));
+            }
             return lines;
         }
         if self.seeded_run() {
@@ -2468,6 +2522,14 @@ impl Game {
         if field.zone() > 1 {
             lines.push((DIVE_LOST.to_string(), master::SALMON));
         }
+        // How near the next rung was (the goal gradient), short enough
+        // for the box at scale 2.
+        let (legs, rung) = map::legs_to_rung(field.zone(), field.zone_leg());
+        let mut goal = map::legs_line(legs, rung);
+        if goal.len() > SUMMARY_CHARS {
+            goal = format!("{legs} TO {}", rung.label());
+        }
+        lines.push((goal, master::ORCHID));
         lines
     }
 
@@ -2891,6 +2953,118 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     ];
     all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
     all
+}
+
+/// The HUD box that shows the depth multiplier and the fractures held
+/// (round sixteen), where a layout has one.
+pub const DEPTH_BOX: &str = "DEPTH";
+/// A fracture's sigil at scale 1: 12 logical px square (the art
+/// track's `SIGIL_FINE`, 24 fine px). The HUD draws it at scale 1, the
+/// gate's cards at [`CARD_SIGIL_SCALE`].
+pub const FRACTURE_MARK: i32 = 12;
+pub const CARD_SIGIL_SCALE: i32 = 2;
+/// A held fracture's place in the upright DEPTH strip: its sigil and
+/// rank pips, this far from the next.
+pub const FRACTURE_MARK_PITCH: i32 = 20;
+
+/// A fracture's colour, warm (a fracture is a danger the pilot took):
+/// its rank pips, and the stand-in sigil's rim and letter. Each also has
+/// its own letter or sigil, so colour is never the only cue.
+pub fn fracture_color(fracture: Fracture) -> Rgb {
+    match fracture {
+        Fracture::Crowded => master::SALMON,
+        Fracture::HeavySky => master::ORCHID,
+        Fracture::SecondWind => master::GOLD,
+        Fracture::ThinHull => master::SCARLET,
+    }
+}
+
+/// A fracture's letter on its stand-in sigil: C, H, W, T.
+pub fn fracture_letter(fracture: Fracture) -> &'static str {
+    match fracture {
+        Fracture::Crowded => "C",
+        Fracture::HeavySky => "H",
+        Fracture::SecondWind => "W",
+        Fracture::ThinHull => "T",
+    }
+}
+
+/// A rank as the cards say it: I, II, III.
+pub fn roman(rank: u8) -> &'static str {
+    match rank {
+        0 | 1 => "I",
+        2 => "II",
+        _ => "III",
+    }
+}
+
+/// `fracture`'s sigil at `rank` (0: a bare plate, offered not held),
+/// [`FRACTURE_MARK`] x `scale` px square, its logical top left at `at`.
+///
+/// A stand-in for the art track's `sprites::hibit_marks::fracture_sigil`
+/// (branch `skyfire-r16-p1-d`); at merge this body becomes the one line
+/// `hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)`.
+/// Until then: a black tile, a rim and the fracture's letter in its
+/// colour.
+pub(crate) fn draw_fracture_sigil(
+    canvas: &mut Canvas,
+    fracture: Fracture,
+    rank: u8,
+    at: (i32, i32),
+    scale: i32,
+    area: Rect,
+) {
+    let _ = rank;
+    let size = FRACTURE_MARK * scale;
+    let rect = Rect::new(at.0, at.1, size, size);
+    let color = fracture_color(fracture);
+    fill(canvas, rect, area, master::BLACK);
+    canvas.outline(rect, color, scale.min(2));
+    let letter = if scale >= 2 { scale } else { 1 };
+    centered(
+        canvas,
+        fracture_letter(fracture),
+        center(rect),
+        color,
+        letter,
+    );
+}
+
+/// The ranks of `fracture` under its card sigil: a pip a rank up to its
+/// top rank, lit to `rank`.
+pub(crate) fn draw_rank_pips(
+    canvas: &mut Canvas,
+    fracture: Fracture,
+    rank: u8,
+    (x, y): (i32, i32),
+) {
+    for i in 0..fracture.max_rank() {
+        let pip = Rect::new(x + i as i32 * 11, y, 9, 5);
+        let lit = (i < rank).then_some((fracture_color(fracture), master::WHITE));
+        draw_cell(canvas, pip, lit);
+    }
+}
+
+/// A held fracture on the HUD: its sigil at scale 1, and with `pips`
+/// its rank as stacked pips right of it (three at most, lit to the
+/// rank).
+fn draw_fracture_mark(
+    canvas: &mut Canvas,
+    fracture: Fracture,
+    rank: u8,
+    (x, y): (i32, i32),
+    pips: bool,
+    area: Rect,
+) {
+    draw_fracture_sigil(canvas, fracture, rank, (x, y), 1, area);
+    if !pips {
+        return;
+    }
+    let color = fracture_color(fracture);
+    for i in 0..fracture.max_rank() as i32 {
+        let pip = Rect::new(x + FRACTURE_MARK + 1, y + FRACTURE_MARK - 3 - i * 4, 3, 3);
+        draw_cell(canvas, pip, (i < rank as i32).then_some((color, color)));
+    }
 }
 
 /// What a draw said, for the tests: every line of text and the boxes
