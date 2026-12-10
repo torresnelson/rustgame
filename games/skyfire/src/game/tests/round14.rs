@@ -60,14 +60,14 @@ fn a_seeded_run_saves_nothing() {
 
 #[test]
 fn rules_round_9_starts_new_bests_and_keeps_the_round_8_ones_readable() {
-    assert_eq!(RULES, 9);
-    assert_eq!(STORAGE_KEY, "skyfire.best.r9");
-    assert_eq!(hangar::DAILY_KEY, "skyfire.daily.r9");
+    // Rules round 10 (round sixteen) moved the bests on again:
+    // `round16_rules.rs` pins its keys.
+    assert_eq!(hangar::DAILY_KEY, "skyfire.daily.r10");
     let store = [
         ("skyfire.best.r8", "123400"),
         ("skyfire.best.r8.h1", "5600"),
         ("skyfire.best.cadet.r8", "777"),
-        ("skyfire.best.r9", "42"),
+        (STORAGE_KEY, "42"),
         (SEED_KEY, "not a code"),
     ];
     let load = |key: &str| {

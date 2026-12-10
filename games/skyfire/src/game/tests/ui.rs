@@ -46,7 +46,7 @@ fn bannered(banner: &str) -> Game {
 #[test]
 fn a_banner_never_covers_a_bullet() {
     for layout in [portrait(), landscape()] {
-        for text in ["SECTOR 2", "WARNING", "DILATOR", "MEDAL: FAST BOSS"] {
+        for text in ["ZONE 1-B", "WARNING", "DILATOR", "MEDAL: FAST BOSS"] {
             let mut game = bannered(text);
             // Pellets in the band's middle (field y 96 to 140).
             for x in [60.0, 120.0, 180.0] {
@@ -366,8 +366,9 @@ fn a_tap_at_the_titles_centre_starts() {
         let mut game = Game::new(true, 7, 0);
         assert!(game.heat_offered(), "the mode chip shows");
         let cadet = game.cadet;
-        let area = layout.field_rect();
-        press(&mut game, &layout, FINGER, center(area));
+        // The hangar keeps its own canvas places: its centre is the
+        // BRIEFING board (the field sits lower upright since round 16).
+        press(&mut game, &layout, FINGER, center(layout.hangar.board));
         assert_eq!(game.phase, Phase::Playing, "{:?}", layout.size);
         assert_eq!(game.cadet, cadet, "the mode is as it was");
         // The chip sits below the legend, clear of the waiting fighter.
@@ -399,7 +400,7 @@ fn told_to_drag(game: &Game, layout: &Layout) -> bool {
 fn a_still_newcomer_is_told_to_drag() {
     for layout in [portrait(), landscape()] {
         let mut game = Game::new(true, 7, 0);
-        press(&mut game, &layout, FINGER, center(layout.field_rect()));
+        press(&mut game, &layout, FINGER, center(layout.hangar.board));
         game.handle(Event::Release { id: FINGER }, &layout);
         assert_eq!(game.phase, Phase::Playing);
         // Nothing until the first wave is in, then 1.5 s of stillness.

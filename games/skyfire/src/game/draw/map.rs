@@ -5,11 +5,12 @@
 
 use super::*;
 use crate::game::lanes::{
-    self, BOON_CALL_Y, FOOT_Y, GATE_LINE_Y, GATE_NOTE_Y, GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y,
-    RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
+    self, BOON_CALL_Y, FOOT_Y, FRACTURE_CALL_Y, FRACTURE_MUL_Y, GATE_LINE_Y, GATE_NOTE_Y,
+    GATE_TITLE_Y, HELP_Y, LEG_Y, NEXT_RUNG_Y, RUNG_Y, STAKES_Y, TOOK_Y, on_canvas,
 };
+use skyfire_core::Tint;
 use skyfire_core::route::{LANES, MIDDLE, Node, ZONE_LEGS};
-use skyfire_core::zone::{Rung, depth_label};
+use skyfire_core::zone::Rung;
 
 /// How a link between two nodes is drawn: by width as well as colour,
 /// so the plan reads without colour.
@@ -62,6 +63,23 @@ pub fn stop_words(node: Node, danger: u32) -> (String, String) {
 
 /// The map's help line.
 pub const MAP_HELP: &str = "TAP A LIT STOP";
+
+/// What a beacon holds, where a stop's hint is asked for.
+pub const BEACON_HINT: &str = "CHAMPION";
+/// What the beacon pays, in the help's place at the map's foot while a
+/// beacon is a choice (led by the champion mark): +1 pod, boss scrap x2.
+pub const BEACON_REWARD: &str = "+1 POD X2 SCRAP";
+/// Under the beacon leg's title: flying it lights the beacon.
+pub const BEACON_LIT_LINE: &str = "CHAMPION AHEAD";
+
+/// What the map shows of a champion zone boss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Champion {
+    /// A beacon can still be flown: the mark and the word dim.
+    May,
+    /// The beacon is lit, or the cursor is on it: bright.
+    Will,
+}
 /// The gate's words.
 pub const TAKE_ONE: &str = "TAKE ONE";
 pub const RUNG_NOTE: &str = "BANK BONUS X2 HERE";
@@ -72,6 +90,17 @@ pub const STAKES: [&str; 3] = [
 ];
 pub const BANK_WORDS: [&str; 2] = ["BANK", "RUN ENDS"];
 pub const DIVE_WORDS: [&str; 2] = ["DIVE", "DEEPER"];
+/// The DIVE card's foot from gate 4: diving takes a fracture card.
+pub const DIVE_FRACTURE: &str = "FRACTURE";
+/// Over the next zone's boss on the DIVE card.
+pub const DIVE_BOSS: &str = "BOSS";
+/// The DIVE card's champion row (2.6): px between the mark and the
+/// tint's name, and between the name and `BOSS`.
+pub const DIVE_MARK_GAP: i32 = 3;
+pub const DIVE_WORD_GAP: i32 = 4;
+/// The fracture step's call, and its way back.
+pub const FRACTURE_CALL: &str = "A FRACTURE TO DIVE";
+pub const BACK_WORDS: &str = "BACK TO BANK";
 pub const GATE_HELP: &str = "TAP OR FIRE";
 
 impl Game {
@@ -167,6 +196,48 @@ impl Game {
         }
     }
 
+    /// The tint the map's champion marks wear: the lit beacon's, or the
+    /// one this zone's beacon would light.
+    pub fn map_tint(&self) -> Option<Tint> {
+        self.champion_tint().or_else(|| self.field.zone_beacon())
+    }
+
+    /// The lane of the beacon on offer as a choice now, if one is.
+    pub fn beacon_choice(&self) -> Option<usize> {
+        self.field
+            .choices()
+            .into_iter()
+            .find_map(|(lane, node)| (node == Node::Beacon).then_some(lane))
+    }
+
+    /// What the map shows over the zone boss: a champion that will come
+    /// (the beacon lit, or the cursor on a beacon plate), one that may (a
+    /// beacon still ahead), or none.
+    pub fn map_champion(
+        &self,
+        stops: &[[Option<Stop>; LANES]],
+        cursor: Option<usize>,
+    ) -> Option<Champion> {
+        if self.beacon_lit() {
+            return Some(Champion::Will);
+        }
+        let map = &self.field.map;
+        let mut may = false;
+        for (k, row) in stops.iter().enumerate() {
+            for (lane, stop) in row.iter().enumerate() {
+                if map.node(k as u32 + 1, lane) != Some(Node::Beacon) {
+                    continue;
+                }
+                match stop {
+                    Some(Stop::Choice) if cursor == Some(lane) => return Some(Champion::Will),
+                    Some(Stop::Choice | Stop::Ahead) => may = true,
+                    _ => {}
+                }
+            }
+        }
+        may.then_some(Champion::May)
+    }
+
     /// The choice under the keyboard cursor: its lane.
     pub fn cursor_lane(&self) -> Option<usize> {
         let choices = self.field.choices();
@@ -224,7 +295,8 @@ impl Game {
                     continue;
                 };
                 if node == Node::Boss {
-                    self.draw_map_boss(canvas, layout);
+                    let champion = self.map_champion(&stops, cursor);
+                    self.draw_map_boss(canvas, layout, champion);
                     continue;
                 }
                 match stop {
@@ -242,7 +314,7 @@ impl Game {
         // Zone and multiplier either side of leg A.
         let row = fy + LEG_Y[0] - 7;
         label(canvas, &format!("ZONE {zone}"), (fx + 10, row), GOLD, 2);
-        let mul = depth_label(zone);
+        let mul = self.field.multiplier_label();
         label_right(canvas, &mul, (fx + 230, row), GREEN, 2);
         // The cursor's stop in words, and the help.
         let (bright, plain) = if open { (GOLD, WHITE) } else { (DIM, DIM) };
@@ -259,7 +331,20 @@ impl Game {
             };
             label_right(canvas, &right, (fx + 230, y), color, 2);
         }
-        centered(canvas, MAP_HELP, (fx + 120, fy + FOOT_Y[1]), DIM, 2);
+        if self.beacon_choice().is_some() {
+            // The beacon's reward, led by its mark: the risk is the
+            // crowned boss at the top, the pay is here.
+            let (w, h) = pixelfont::text_size(BEACON_REWARD, 2);
+            let (mw, mh) = plate::MARK_SIZE;
+            let left = fx + 120 - (mw + 4 + w) / 2;
+            let y = fy + FOOT_Y[1];
+            let mark = (self.map_tint(), 1, !open);
+            plate::draw_champion_mark(canvas, (left, y - mh / 2), mark, area);
+            let color = if open { GOLD } else { DIM };
+            label(canvas, BEACON_REWARD, (left + mw + 4, y - h / 2), color, 2);
+        } else {
+            centered(canvas, MAP_HELP, (fx + 120, fy + FOOT_Y[1]), DIM, 2);
+        }
     }
 
     /// A choice's plate: its icon at scale 2 over its name; a fight's
@@ -293,6 +378,12 @@ impl Game {
         } else {
             scene::silhouette(canvas, node_icon(node), at, (master::SLATE, 2), area);
         }
+        if node == Node::Beacon {
+            // The champion mark: the same as over the boss it lights.
+            let (dx, dy) = lanes::BEACON_MARK_IN;
+            let mark = (self.map_tint(), 1, !open);
+            plate::draw_champion_mark(canvas, (rect.x + dx, rect.y + dy), mark, area);
+        }
         let color = if open { WHITE } else { DIM };
         centered(
             canvas,
@@ -314,11 +405,29 @@ impl Game {
         }
     }
 
-    /// The zone boss at the map's top: the final's icon, its name under.
-    fn draw_map_boss(&self, canvas: &mut Canvas, layout: &Layout) {
+    /// The zone boss at the map's top: the final's icon, its name under;
+    /// a champion's mark and `CHAMPION` over it.
+    fn draw_map_boss(&self, canvas: &mut Canvas, layout: &Layout, champion: Option<Champion>) {
         let area = layout.field_rect();
         let (x, y) = lanes::node_center(ZONE_LEGS, MIDDLE);
         let (x, y) = (layout.field.0 + x, layout.field.1 + y);
+        if let Some(champion) = champion {
+            let dim = champion == Champion::May;
+            let word = plate::CHAMPION_WORD;
+            let (w, h) = pixelfont::text_size(word, 1);
+            let (mw, mh) = plate::MARK_SIZE;
+            let left = x - (mw + 3 + w) / 2;
+            let row = layout.field.1 + lanes::CHAMPION_ROW_Y;
+            plate::draw_champion_mark(
+                canvas,
+                (left, row - mh / 2),
+                (self.map_tint(), 1, dim),
+                area,
+            );
+            let color = if dim { DIM } else { master::SALMON };
+            let at = (left + mw + 3, row - h / 2);
+            label(canvas, word, at, color, Small::MapNode);
+        }
         let inks = palette::node(Node::Boss);
         scene::art_at(
             canvas,
@@ -356,7 +465,11 @@ impl Game {
                     2
                 };
                 title(canvas, &name, (middle, fy + RUNG_Y), master::ORCHID, size);
-                centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
+                // The note is about BANK, which the fracture step puts
+                // behind BACK: the step's call takes its room.
+                if !self.fracture_step() {
+                    centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
+                }
             }
             None => {
                 let (_, rung) = Rung::next_from(number + 1);
@@ -383,64 +496,198 @@ impl Game {
             centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
             return;
         };
+        if self.fracture_step() {
+            return self.draw_fracture_step(canvas, layout);
+        }
         // Step 2: BANK or DIVE.
         let took = format!("TOOK {}", boon.name());
         centered(canvas, &took, (middle, fy + TOOK_Y), GREEN, 2);
         let armed = self.gate_armed();
-        let zone = self.field.zone() + 1;
-        let cards: [(&str, String, &str, String, Rgb, Rgb); 2] = [
-            (
-                BANK_WORDS[0],
-                format!("+{}", self.field.bank_bonus()),
-                BANK_WORDS[1],
-                "NOW".to_string(),
-                GOLD,
-                WHITE,
-            ),
-            (
-                DIVE_WORDS[0],
-                format!("ZONE {zone}"),
-                DIVE_WORDS[1],
-                depth_label(zone),
-                master::SKY,
-                GREEN,
-            ),
-        ];
-        for (i, (name, value, foot, more, head, more_color)) in cards.into_iter().enumerate() {
+        for (i, lines) in self.choice_lines().into_iter().enumerate() {
             let rect = on_canvas(lanes::choice_card(i), layout);
             draw_box(canvas, rect, None);
             if armed && i == self.gate_cursor && (self.steps / 12) % 4 != 3 {
                 canvas.outline(rect, GOLD, 2);
             }
-            let (head, plain, more_color) = if armed {
-                (head, WHITE, more_color)
-            } else {
-                (DIM, DIM, DIM)
-            };
             let (x, _) = center(rect);
-            centered(canvas, name, (x, rect.y + 18), head, 2);
-            let size = fit(&value, rect.w - 8, Small::Overflow);
-            centered(canvas, &value, (x, rect.y + 46), plain, size);
-            centered(canvas, &more, (x, rect.y + 70), more_color, 2);
-            centered(canvas, foot, (x, rect.y + 98), plain, 2);
+            for (text, y, color, why) in lines {
+                if i == 1
+                    && text == DIVE_BOSS
+                    && let Some(tint) = self.field.next_zone_beacon()
+                {
+                    let at = (x, rect.y + y);
+                    self.draw_dive_champion(canvas, at, tint, armed, layout.field_rect());
+                    continue;
+                }
+                let color = if armed { color } else { DIM };
+                // A small word stays small; a value goes small only
+                // when too wide.
+                let size = match why {
+                    Small::Label => Size::Small(why),
+                    _ => fit(&text, rect.w - 8, why),
+                };
+                centered(canvas, &text, (x, rect.y + y), color, size);
+            }
         }
         for (i, line) in STAKES.iter().enumerate() {
             let color = if i < 2 { master::SALMON } else { WHITE };
             centered(canvas, line, (middle, fy + STAKES_Y[i]), color, 2);
         }
-        if gate.rung.is_none() {
-            let (at, rung) = Rung::next_from(number + 1);
-            let text = format!("BANK X2 AT GATE {at}: {}", rung.label());
-            centered(
-                canvas,
-                &text,
-                (middle, fy + NEXT_RUNG_Y),
-                master::ORCHID,
-                Small::MapNode,
-            );
-        }
+        // How far the next rung is, where banking pays double.
+        let (legs, rung) = legs_to_rung(number + 1, 1);
+        let text = legs_line(legs, rung);
+        let size = fit(&text, lanes::PANEL.2 - 12, Small::MapNode);
+        centered(
+            canvas,
+            &text,
+            (middle, fy + NEXT_RUNG_Y),
+            master::ORCHID,
+            size,
+        );
         centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
     }
+
+    /// The DIVE card's boss row when the next zone offers a beacon
+    /// (2.6): the champion mark, the tint its champion would wear and
+    /// `BOSS`, centred on `at` (canvas px); dim until the cards arm.
+    fn draw_dive_champion(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        tint: Tint,
+        armed: bool,
+        area: Rect,
+    ) {
+        let (mw, mh) = plate::MARK_SIZE;
+        let (tw, th) = pixelfont::text_size(tint.name(), 1);
+        let (bw, _) = pixelfont::text_size(DIVE_BOSS, 1);
+        let left = at.0 - (mw + DIVE_MARK_GAP + tw + DIVE_WORD_GAP + bw) / 2;
+        let top = at.1 - th / 2;
+        plate::draw_champion_mark(canvas, (left, at.1 - mh / 2), (Some(tint), 1, !armed), area);
+        let (name, word) = if armed {
+            (plate::mark_inks(Some(tint)).1, DIM)
+        } else {
+            (DIM, DIM)
+        };
+        let x = left + mw + DIVE_MARK_GAP;
+        label(canvas, tint.name(), (x, top), name, Small::Label);
+        let x = x + tw + DIVE_WORD_GAP;
+        label(canvas, DIVE_BOSS, (x, top), word, Small::Label);
+    }
+
+    /// The lines of the BANK and DIVE cards: text, its centre's row in
+    /// the card, its colour when armed, and why it may go small. DIVE
+    /// names the next zone, the multiplier it brings (with the fracture
+    /// it takes from gate 4) and the next zone's boss (its `BOSS` row
+    /// led by the champion mark and tint when its beacon is offered:
+    /// [`Game::draw_dive_champion`]).
+    pub fn choice_lines(&self) -> [Vec<(String, i32, Rgb, Small)>; 2] {
+        let zone = self.field.zone() + 1;
+        let fractured = !self.fracture_offer().is_empty();
+        let (_, boss) = self.field.next_zone_boss();
+        let foot = if fractured {
+            (DIVE_FRACTURE, master::SALMON)
+        } else {
+            (DIVE_WORDS[1], WHITE)
+        };
+        let o = Small::Overflow;
+        [
+            vec![
+                (BANK_WORDS[0].to_string(), 18, GOLD, o),
+                (format!("+{}", self.field.bank_bonus()), 46, WHITE, o),
+                ("NOW".to_string(), 70, WHITE, o),
+                (BANK_WORDS[1].to_string(), 98, WHITE, o),
+            ],
+            vec![
+                (DIVE_WORDS[0].to_string(), 15, master::SKY, o),
+                (format!("ZONE {zone}"), 35, WHITE, o),
+                (self.field.dive_label(fractured), 55, GREEN, o),
+                (DIVE_BOSS.to_string(), 72, DIM, Small::Label),
+                (boss.to_string(), 87, master::ORCHID, Small::MapNode),
+                (foot.0.to_string(), 105, foot.1, o),
+            ],
+        ]
+    }
+
+    /// The gate's third step (from gate 4, after DIVE): the fracture
+    /// cards, each its sigil and the rank it comes at, its name and what
+    /// it does; the multiplier now and with it; BACK to BANK and DIVE.
+    fn draw_fracture_step(&self, canvas: &mut Canvas, layout: &Layout) {
+        let (fx, fy) = layout.field;
+        let middle = fx + 120;
+        let area = layout.field_rect();
+        let armed = self.gate_armed();
+        let blink = (self.steps / 12) % 4 != 3;
+        let row = self.fracture_row();
+        centered(
+            canvas,
+            FRACTURE_CALL,
+            (middle, fy + FRACTURE_CALL_Y),
+            master::SALMON,
+            2,
+        );
+        let cards = self.fracture_offer();
+        // One size for every card's line, so the cards read alike.
+        let sigil = FRACTURE_MARK * CARD_SIGIL_SCALE;
+        let width = lanes::FRACTURE_CARD.2 - (sigil + 24);
+        let all_fit = cards.iter().all(|&f| {
+            let about = f.about(self.fracture_rank_next(f));
+            pixelfont::text_size(about, 2).0 <= width
+        });
+        let about_size = if all_fit {
+            Size::Scale(2)
+        } else {
+            Size::Small(Small::MapNode)
+        };
+        for (i, &fracture) in cards.iter().enumerate() {
+            let rect = on_canvas(lanes::fracture_card(i), layout);
+            draw_box(canvas, rect, None);
+            if armed && row == i && blink {
+                canvas.outline(rect, GOLD, 2);
+            }
+            let rank = self.fracture_rank_next(fracture);
+            let at = (rect.x + 8, rect.y + 7);
+            // The sigil's own pips show the rank it comes at.
+            draw_fracture_sigil(canvas, fracture, rank, at, CARD_SIGIL_SCALE, area);
+            let (head, plain) = if armed { (GOLD, WHITE) } else { (DIM, DIM) };
+            let left = rect.x + 8 + sigil + 8;
+            label(canvas, fracture.name(), (left, rect.y + 9), head, 2);
+            let right = rect.x + rect.w - 8;
+            label_right(canvas, roman(rank), (right, rect.y + 9), plain, 2);
+            let about = fracture.about(rank);
+            let y = rect.y + if all_fit { 33 } else { 37 };
+            label(canvas, about, (left, y), plain, about_size);
+        }
+        let mul = format!(
+            "SCORE {} -> {}",
+            self.field.multiplier_label(),
+            self.field.dive_label(true)
+        );
+        let size = fit(&mul, lanes::PANEL.2 - 12, Small::MapNode);
+        centered(canvas, &mul, (middle, fy + FRACTURE_MUL_Y), GREEN, size);
+        let back = on_canvas(lanes::back_row(), layout);
+        draw_box(canvas, back, None);
+        if armed && row >= cards.len() && blink {
+            canvas.outline(back, GOLD, 2);
+        }
+        let color = if armed { WHITE } else { DIM };
+        centered(canvas, BACK_WORDS, center(back), color, 2);
+    }
+}
+
+/// Legs still to fly, from leg `leg` (1 is A, not yet cleared) of zone
+/// `zone`, to the gate of the next rung, and that rung: at gate 4 (the
+/// next zone's leg A) 8 to THE SEAM.
+pub fn legs_to_rung(zone: u32, leg: u32) -> (u32, Rung) {
+    let (gate, rung) = Rung::next_from(zone);
+    let legs = (gate - zone.min(gate)) * ZONE_LEGS + (ZONE_LEGS + 1 - leg.clamp(1, ZONE_LEGS));
+    (legs, rung)
+}
+
+/// The goal line: `8 LEGS TO THE SEAM`, `1 LEG TO OUTER DARK`.
+pub fn legs_line(legs: u32, rung: Rung) -> String {
+    let s = if legs == 1 { "" } else { "S" };
+    format!("{legs} LEG{s} TO {}", rung.label())
 }
 
 /// A node that is not a choice: a small frame and its icon at scale 1,

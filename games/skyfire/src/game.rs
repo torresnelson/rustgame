@@ -1,7 +1,7 @@
 //! Skyfire screens with no engine code: ready, playing, paused and over
-//! (a run goes on lap after lap until its last ship).
+//! (a run dives zone after zone until its last ship or a BANK).
 //! The HUD shows the CHAIN and DANGER meters; kills pop their points up,
-//! a fallen boss's tally counts up under SECTOR CLEAR with the pace
+//! a fallen boss's tally counts up under LEG CLEAR with the pace
 //! against the best run, and NEW BEST shows when the score passes it.
 //! Big events freeze the field for a few steps and shake it. The passives the fighter holds show in a CARGO box beside the
 //! field (or in a row at the foot of the field when upright) and in full
@@ -24,9 +24,10 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS, HEIGHT as FIELD_H, Held,
-    Item, Leg, Node, PLAYER_TOP, Pace, SHIP_BOTTOM, SHIP_LEFT, SHIP_RIGHT, SHIP_START, SeedCode,
-    Setup, Sound, Tally, Theme, WIDTH as FIELD_W, run_seed,
+    Assist, Attack, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
+    HEIGHT as FIELD_H, Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT,
+    SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Synergy, Tally, Theme, Tint, WIDTH as FIELD_W,
+    Warden, next_help, run_seed,
 };
 use touch::{Button, button_at};
 
@@ -34,6 +35,7 @@ mod banners;
 mod cues;
 mod draw;
 mod entry;
+mod gate;
 mod hangar;
 mod hub;
 pub(crate) mod lanes;
@@ -43,9 +45,10 @@ mod progress;
 use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
-    ARC_STEPS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS, SONG_STAGE,
-    SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_HOLD_STEPS,
-    TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, stage_song, stage_step, stage_tempo,
+    ARC_STEPS, DEEP_RANKS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS,
+    SONG_STAGE, SONG_TITLE, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_DEEP, TEMPO_FINAL,
+    TEMPO_HOLD_STEPS, TEMPO_LAP_MIN, TEMPO_OVERDRIVE, TEMPO_TITLE, boss_tempo, deep_lift,
+    stage_song, stage_step, stage_tempo,
 };
 use cues::{JINGLE_BEST, JINGLE_CLEAR, JINGLE_OVER, JINGLE_VICTORY, MusicLoop, TempoFollow};
 
@@ -55,6 +58,8 @@ pub use medals::{MEDALS, Medal, RunFacts};
 use progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, HINT_RUNS, SHOP_FROM_RUN};
 pub use progress::{PROGRESS_KEY, Progress, RULES};
 
+#[cfg(test)]
+pub use gate::GATE_ARM_STEPS;
 use hangar::{DAILY_KEY, Daily, Part};
 #[cfg(test)]
 pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, Lamp, Target};
@@ -119,19 +124,36 @@ pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 
 /// Where the best score is saved. Round eight's rules scored lower, so
 /// its bests started afresh under `.r8` keys (round eight, decision 5);
-/// round fourteen's loot, pools and wipe awards start them afresh again
-/// under `.r9` keys (rules round 9). The keys before stay in storage
-/// untouched: the `.r8` bests are read for the LOG ([`Game::r8_best`]).
-pub const STORAGE_KEY: &str = "skyfire.best.r9";
+/// round fourteen's loot, pools and wipe awards started them afresh
+/// under `.r9` keys (rules round 9), and round sixteen's fractures
+/// (compounding pay, heat as fractures) under `.r10` keys (rules round
+/// 10). The keys before stay in storage untouched: the `.r9` bests are
+/// read for the LOG ([`Game::r9_best`]), the `.r8` ones kept.
+pub const STORAGE_KEY: &str = "skyfire.best.r10";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits.r9";
+pub const SPLITS_KEY: &str = "skyfire.splits.r10";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r9";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r10";
+/// Assisted runs' best and best run's splits (decision 6): one table for
+/// every assisted run, whatever its mode; no medals, no ladder lights.
+pub const ASSIST_BEST_KEY: &str = "skyfire.best.assist.r10";
+pub const ASSIST_SPLITS_KEY: &str = "skyfire.splits.assist.r10";
+/// The gate save ([`RunSave`]): the run as it waited at its last gate, or
+/// dived from it, plus its `splits`; empty once the run is over.
+pub const RUN_KEY: &str = "skyfire.run.r10";
+/// The deepest NORMAL zone and leg reached, as `7-3` (written from
+/// [`Progress::depth`] for the records; the progress holds it).
+pub const DEPTH_KEY: &str = "skyfire.depth.r10";
+/// The rules round 9 bests, read only (the LOG shows them as `R9`):
+/// NORMAL's (and the heats', with `.h1` and so on) and CADET's.
+pub const R9_BEST_KEY: &str = "skyfire.best.r9";
+pub const R9_CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
 /// The rules round 8 bests, read only: NORMAL's (and the heats', with
-/// `.h1` and so on) and CADET's.
+/// `.h1` and so on) and CADET's. Kept in storage, no longer shown once
+/// the LOG reads [`Game::r9_best`].
 pub const R8_BEST_KEY: &str = "skyfire.best.r8";
 pub const R8_CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
 /// The seed code typed last in the SETUP bay (eight symbols).
@@ -139,25 +161,28 @@ pub const SEED_KEY: &str = "skyfire.seed";
 /// The title's tagline once for a pilot who flew before round eight:
 /// the guns and the bests are new.
 pub const NEW_RULES_LINE: &str = "NEW RULES";
-/// CADET's record sits after the heats' in [`Game`]'s table.
+/// CADET's record sits after the heats' in [`Game`]'s table, and the
+/// assisted runs' after it.
 const CADET_SLOT: usize = HEAT_LEVELS as usize + 1;
+const ASSIST_SLOT: usize = CADET_SLOT + 1;
 /// Two runs in a row lost in the first sector at the normal pace bring
 /// the TRY CADET tip.
 pub const CADET_TIP_RUNS: u32 = 2;
-/// A new pilot's NORMAL runs come with rookie shields (the first ship,
-/// and each new ship in sector 1, `skyfire_core::LAUNCH_SHIELD_UNTIL`)
-/// until one of them reaches this sector (`Progress::normal`): the
-/// graduation. (Probed, the lapsing pilot, 100 seeds: runs ending in
-/// sector 1 51 -> 7. Round thirteen: the core's own
-/// `ROOKIE_GRADUATE`, as the shields inside a run now end at sector 2.)
-pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::ROOKIE_GRADUATE;
+/// A pilot's NORMAL runs come with help (`Progress::help` ships launched
+/// shielded in zone 1, round sixteen 2.3): a run that reaches this run
+/// leg (zone 1's leg D) tapers it one level, one that ends before it
+/// grows it; the run that takes it to 0 earns the wings.
+#[cfg(test)]
+pub const LAUNCH_SHIELD_SECTOR: u32 = skyfire_core::HELP_TAPER_LEG;
 /// The title's tagline while a new pilot has NORMAL picked: the rookie
-/// shields are on.
+/// shields are on. Round sixteen says `SHIELDED START n` there instead
+/// (`draw::assist`); kept for the tests that check it is gone.
+#[cfg(test)]
 pub const ROOKIE_LINE: &str = "ROOKIE SHIELD ON";
 /// The hangar's line, over any goal, until the first run without rookie
-/// shields starts (`Game::first_bare_launch`), and the tip of the game
-/// over that earns the wings: what changes (round thirteen, decision
-/// 2 C).
+/// shields starts (`Game::first_bare_launch`: the help level has tapered
+/// to 0), and the tip of the game over that earns the wings: what
+/// changes (round thirteen, decision 2 C).
 pub const ROOKIE_OFF_LINE: &str = "ROOKIE SHIELD OFF";
 /// The game over tip of the run that first reaches
 /// `LAUNCH_SHIELD_SECTOR` at NORMAL: the rookie shields are over.
@@ -215,7 +240,7 @@ pub const END_RUN_STEPS: u64 = 120;
 /// `countdown` blip each second, the time on the pods' hint, the pods
 /// blinking.
 pub const COUNTDOWN_STEPS: u32 = 180;
-// Banners ("SECTOR 2", "WARNING") show this many steps.
+// Banners ("ZONE 1-B", "WARNING") show this many steps.
 #[cfg(test)]
 pub use banners::BANNER_STEPS;
 /// The game over screen ignores taps this many steps: half a second (a
@@ -230,13 +255,6 @@ pub const ECHO_STEPS: u64 = 30;
 /// An echo's reach from the first tap, each way in canvas px: 49 CSS px
 /// upright and 37 sideways on a phone, about a finger pad.
 pub const ECHO_REACH: i32 = 32;
-/// After the gate's boon is taken, BANK and DIVE are dim and take
-/// nothing this long (0.75 s): a key mashed or held through the boon
-/// never falls through to BANK, which ends the run (round fifteen).
-pub const GATE_ARM_STEPS: u64 = 45;
-/// The gate's cursor after the boon: DIVE, so Fire mashed past the arm
-/// time flies on rather than ending the run.
-pub const GATE_START: usize = 1;
 /// An item just taken pulses a gold rim round its icon in the item row
 /// (the CARGO box sideways) for this many steps, on and off this many
 /// steps each: 2 flashes a second, under the limit of 3 (round
@@ -327,44 +345,6 @@ pub enum Key {
     Type(char),
 }
 
-/// The sound (in `sounds::sounds`) for something on the field, if it
-/// has one (the victory has its jingle instead).
-pub fn sound_name(sound: Sound) -> Option<&'static str> {
-    Some(match sound {
-        Sound::Shot => "shot",
-        Sound::Ray => "ray",
-        Sound::Hound => "hound",
-        Sound::Clink => "clink",
-        Sound::Hit => "hit",
-        Sound::Explosion => "explosion",
-        Sound::EliteDown => "elitedown",
-        Sound::PowerUp => "powerup",
-        Sound::ShieldHit => "shield",
-        Sound::Bomb => "bomb",
-        Sound::BossWarning => "warning",
-        Sound::BossDown => "bossdown",
-        Sound::PlayerHit => "playerhit",
-        Sound::ExtraLife => "life",
-        Sound::Item => "item",
-        Sound::Active => "active",
-        Sound::Charged => "charged",
-        Sound::Scrap => "scrap",
-        Sound::Route => "route",
-        Sound::Pick => "pick",
-        Sound::Gate => return None,
-        Sound::Boon => "item",
-        Sound::Bank => "life",
-        Sound::Dive => "pick",
-        Sound::ChainUp(2) => "chain2",
-        Sound::ChainUp(3) => "chain3",
-        Sound::ChainUp(_) => "chain4",
-        Sound::ChainBreak => "chainbreak",
-        Sound::ChainDrop(_) => "chaindrop",
-        Sound::DangerUp => "dangerup",
-        Sound::BossEscaped => "escaped",
-    })
-}
-
 /// What is new on lap `lap`, said on banners in turn after its first
 /// sector's: the bosses' second form and each twist from its lap (the
 /// short fuse on each lap it shortens the boss clock).
@@ -429,24 +409,16 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
     }
 }
 
-/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`; and the
-/// words before round fifteen, `SECTOR 3` or `LAP 2 SECTOR 3`.
+/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`.
 pub fn sector_title(text: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if let Some(zone) = text.strip_prefix("ZONE ") {
-        return match zone.split_once('-') {
-            Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
-            None => number(zone),
-        };
-    }
-    let rest = match text.strip_prefix("LAP ") {
-        Some(lap) => match lap.split_once(' ') {
-            Some((l, rest)) if number(l) => rest,
-            _ => return false,
-        },
-        None => text,
+    let Some(zone) = text.strip_prefix("ZONE ") else {
+        return false;
     };
-    rest.strip_prefix("SECTOR ").is_some_and(number)
+    match zone.split_once('-') {
+        Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
+        None => number(zone),
+    }
 }
 
 /// A heat opened: `HEAT 2 OPEN`.
@@ -541,14 +513,14 @@ pub enum Outcome {
 }
 
 /// Splits as text: numbers joined by commas.
-pub fn splits_text(splits: &[u32]) -> String {
-    let parts: Vec<String> = splits.iter().map(u32::to_string).collect();
+pub fn splits_text(splits: &[u64]) -> String {
+    let parts: Vec<String> = splits.iter().map(u64::to_string).collect();
     parts.join(",")
 }
 
 /// Splits from text; anything unreadable gives none.
-pub fn parse_splits(text: &str) -> Vec<u32> {
-    let parts: Result<Vec<u32>, _> = text
+pub fn parse_splits(text: &str) -> Vec<u64> {
+    let parts: Result<Vec<u64>, _> = text
         .split(',')
         .filter(|p| !p.trim().is_empty())
         .map(|p| p.trim().parse())
@@ -638,7 +610,12 @@ fn slot_key(key: &str, slot: usize) -> String {
     match (slot, key) {
         (CADET_SLOT, STORAGE_KEY) => CADET_BEST_KEY.to_string(),
         (CADET_SLOT, R8_BEST_KEY) => R8_CADET_BEST_KEY.to_string(),
+        (CADET_SLOT, R9_BEST_KEY) => R9_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
+        (ASSIST_SLOT, STORAGE_KEY) => ASSIST_BEST_KEY.to_string(),
+        (ASSIST_SLOT, SPLITS_KEY) => ASSIST_SPLITS_KEY.to_string(),
+        // No assisted best before round sixteen: a key never written.
+        (ASSIST_SLOT, key) => format!("{key}.assist"),
         (heat, _) => heat_key(key, heat as u32),
     }
 }
@@ -648,10 +625,10 @@ fn slot_key(key: &str, slot: usize) -> String {
 #[derive(Clone, Debug)]
 struct Kept {
     progress: Progress,
-    records: Vec<(u32, Vec<u32>)>,
+    records: Vec<(u64, Vec<u64>)>,
     daily: Daily,
     /// The best, its splits and the pace to beat, as they were.
-    best: (u32, Vec<u32>, u32, Vec<u32>),
+    best: (u64, Vec<u64>, u64, Vec<u64>),
 }
 
 /// The storage key of `key` at heat `heat`: heat 0 keeps the plain key
@@ -711,7 +688,9 @@ pub fn landscape() -> Layout {
         title_pos: Some((484, 22)),
         stat_boxes: vec![
             ("SCORE", Rect::new(4, 12, 144, 44)),
-            ("BEST", Rect::new(4, 64, 144, 44)),
+            ("BEST", Rect::new(4, 64, 70, 44)),
+            // The zone's depth and multiplier (round sixteen).
+            ("DEPTH", Rect::new(78, 64, 70, 44)),
             ("ZONE", Rect::new(4, 116, 46, 44)),
             ("LIVES", Rect::new(54, 116, 46, 44)),
             ("SCRAP", Rect::new(102, 116, 46, 44)),
@@ -736,12 +715,17 @@ pub fn landscape() -> Layout {
 /// between the frame's lines (3 px each side).
 pub const STRIP_H: i32 = 20;
 
+/// Upright, the zone, its depth and multiplier, and the fractures
+/// (round sixteen): a strip of its own between the meters and the
+/// field (`("DEPTH", PORTRAIT_DEPTH)` in the stat boxes).
+pub const PORTRAIT_DEPTH: Rect = Rect::new(4, 62, 248, STRIP_H);
+
 /// Upright: scores on top, the field, ACTIVE and BOMB side by side under
 /// it.
 pub fn portrait() -> Layout {
     Layout {
-        size: (256, 460),
-        field: (8, 64),
+        size: (256, 504),
+        field: (8, 108),
         title_pos: None,
         stat_boxes: vec![
             // Nine digits at scale 2: the sector is on its banner, the
@@ -752,19 +736,23 @@ pub fn portrait() -> Layout {
             // of scale 2 text inside the frame's two lines.
             ("CHAIN", Rect::new(4, 40, 124, STRIP_H)),
             ("DANGER", Rect::new(128, 40, 124, STRIP_H)),
+            // Round sixteen's zone, multiplier and fractures: a strip
+            // of its own, the canvas 22 px taller for it (at 390 CSS px
+            // wide the width still sets the scale).
+            ("DEPTH", PORTRAIT_DEPTH),
         ],
         buttons: vec![
             // Touch targets keep `SOUND_MIN` (40): from the top edge, so
             // they end with the boxes.
             Button::new("pause", "II", Rect::new(212, 0, 40, 40)),
-            Button::new("active", "ACTIVE", Rect::new(8, 392, 116, 60)),
-            Button::new("bomb", "BOMB", Rect::new(132, 392, 116, 60)),
+            Button::new("active", "ACTIVE", Rect::new(8, 436, 116, 60)),
+            Button::new("bomb", "BOMB", Rect::new(132, 436, 116, 60)),
             sound_button(Rect::new(168, 0, 40, 40)),
         ],
         help: &[],
         help_pos: (0, 0),
         cargo: None,
-        full: full_button((8, 64)),
+        full: full_button((8, 108)),
         hangar: hub::portrait_hangar(),
     }
 }
@@ -861,6 +849,11 @@ pub struct Wreck {
     pub kind: BossKind,
     /// The zone it fell in (its colours).
     pub lap: u32,
+    /// A warden's own hull, the attack it fired last (a warden's one
+    /// part) and a champion's tint, so it burns as it flew.
+    pub warden: Option<Warden>,
+    pub attack: Attack,
+    pub champion: Option<Tint>,
 }
 
 /// Which mark a run's game over judges it against ([`Yardstick`]).
@@ -882,7 +875,7 @@ pub struct Yardstick {
     pub mark: Mark,
     /// The number to beat as the run started (the best, or the bare
     /// best); for `BareSet`, the bare best this run set (its score).
-    pub value: u32,
+    pub value: u64,
     /// The run's score passed `value` (`BareSet`: always).
     pub beaten: bool,
 }
@@ -892,16 +885,16 @@ pub struct Game {
     pub phase: Phase,
     pub field: Field,
     /// The best score, live once this run has passed it.
-    pub best: u32,
+    pub best: u64,
     /// This run has beaten the best it started with.
     pub new_best: bool,
     /// The best score when this run started.
-    pub old_best: u32,
+    pub old_best: u64,
     /// This run's score at the end of each sector (run order), the best
     /// run's (to save), and the one this run races (its pace).
-    pub splits: Vec<u32>,
-    pub best_splits: Vec<u32>,
-    pub rival: Vec<u32>,
+    pub splits: Vec<u64>,
+    pub best_splits: Vec<u64>,
+    pub rival: Vec<u64>,
     /// Steps since the start, for banners and blinking.
     pub steps: u64,
     /// The banner up now and the messages waiting for it.
@@ -964,6 +957,10 @@ pub struct Game {
     pub shatter: Option<Shatter>,
     /// The last wipe award, for its `WIPE` and the pulse on the gear.
     pub wipe: Option<Wipe>,
+    /// The last synergy formed and the step it did, for its banner
+    /// (`Field::take_synergies`; the HUD's sigils read
+    /// `Field::synergies`).
+    pub synergy: Option<(Synergy, u64)>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1013,7 +1010,7 @@ pub struct Game {
     /// shields (`launch_shielded` as it started).
     pub rookie_run: bool,
     /// The bare best (`Progress::bare`) as the run under way started.
-    bare_before: Option<u32>,
+    bare_before: Option<u64>,
     /// The heat picked for the next run, and each heat's best score and
     /// splits, then CADET's (the picked one's mirror `best` and
     /// `best_splits`).
@@ -1021,18 +1018,30 @@ pub struct Game {
     /// CADET is picked for the next run (the enemy world at
     /// `CADET_RATE`, its own best, no medals, no heat opened).
     pub cadet: bool,
+    /// The assist options picked in SETUP for the next run
+    /// ([`Game::set_assist`]).
+    pub assist: Assist,
     /// Runs in a row lost in the first sector at the normal pace.
     short_runs: u32,
-    records: Vec<(u32, Vec<u32>)>,
+    records: Vec<(u64, Vec<u64>)>,
     /// The rules round 8 bests by slot, as `records` (0: none), read
     /// only, for the LOG.
-    r8_bests: Vec<u32>,
+    r8_bests: Vec<u64>,
+    /// The rules round 9 bests by slot, as `records` (0: none), read
+    /// only, for the LOG.
+    r9_bests: Vec<u64>,
     /// The code of the SEEDED run flying or over ([`Game::launch_seeded`]),
     /// and the code typed last (saved under [`SEED_KEY`]).
     pub seeded: Option<SeedCode>,
     pub typed_code: Option<SeedCode>,
     /// What a SEEDED run put aside.
     kept: Option<Box<Kept>>,
+    /// The gate save in hand, with the run's splits: written at each
+    /// gate and on DIVE, gone when the run ends ([`RUN_KEY`]).
+    saved_run: Option<(RunSave, Vec<u64>)>,
+    /// A gate save was found unreadable (another version) and dropped:
+    /// the title may say so once.
+    pub dropped_save: bool,
     /// The mode chip's half last tapped (`true` the left) and the step
     /// it was tapped on, for its flash.
     chip_tap: Option<(bool, u64)>,
@@ -1069,7 +1078,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(web: bool, seed: u64, best: u32) -> Self {
+    pub fn new(web: bool, seed: u64, best: u64) -> Self {
         // Every run's seed has a code: its low bits only.
         let seed = run_seed(seed);
         Self {
@@ -1112,6 +1121,7 @@ impl Game {
             callout: None,
             shatter: None,
             wipe: None,
+            synergy: None,
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -1143,6 +1153,7 @@ impl Game {
             bare_before: None,
             heat: 0,
             cadet: false,
+            assist: Assist::OFF,
             short_runs: 0,
             chip_tap: None,
             nudge: None,
@@ -1150,11 +1161,14 @@ impl Game {
             echo: None,
             item_taken: None,
             owed_lines: Vec::new(),
-            records: vec![(0, Vec::new()); CADET_SLOT + 1],
-            r8_bests: vec![0; CADET_SLOT + 1],
+            records: vec![(0, Vec::new()); ASSIST_SLOT + 1],
+            r8_bests: vec![0; ASSIST_SLOT + 1],
+            r9_bests: vec![0; ASSIST_SLOT + 1],
             seeded: None,
             typed_code: None,
             kept: None,
+            saved_run: None,
+            dropped_save: false,
         }
     }
 
@@ -1188,7 +1202,9 @@ impl Game {
 
     /// The record picked for the next run.
     fn slot(&self) -> usize {
-        if self.cadet {
+        if self.assist != Assist::OFF {
+            ASSIST_SLOT
+        } else if self.cadet {
             CADET_SLOT
         } else {
             self.heat as usize
@@ -1197,7 +1213,9 @@ impl Game {
 
     /// The record of the run under way (or just over).
     fn run_slot(&self) -> usize {
-        if self.cadet_run() {
+        if self.field.assisted() {
+            ASSIST_SLOT
+        } else if self.cadet_run() {
             CADET_SLOT
         } else {
             self.field.heat as usize
@@ -1306,6 +1324,8 @@ impl Game {
         if self.cadet {
             field.set_pace(Pace::Cadet);
         }
+        // DAILY flies as it is for everyone: no assist.
+        field.set_assist(self.assist);
         field
     }
 
@@ -1429,7 +1449,7 @@ impl Game {
         let now = banner_now(&self.field, self.steps, self.banner_sees());
         self.banners.step(&now);
         // Where the boss is before a bomb or an active can down it.
-        let boss = self.field.boss.map(|b| (b.x, b.y, b.kind, b.zone));
+        let boss = self.field.boss;
         let theme = self.field.theme();
         if std::mem::take(&mut self.bomb_queued) {
             self.field.bomb();
@@ -1452,6 +1472,15 @@ impl Game {
             });
             self.sounds.push(WIPE_SOUND);
         }
+        // A synergy formed (the field sounds it): the last one's banner,
+        // asked after the item's own (below).
+        let formed = self.field.take_synergies().last().copied();
+        if let Some(formed) = formed {
+            self.synergy = Some((formed, self.steps));
+        }
+        // One drain feeds the NO-HIT and TIME UP callouts.
+        let ends = self.field.take_phases();
+        self.banners.phase_ended(&ends, self.steps);
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
         }
@@ -1474,14 +1503,17 @@ impl Game {
         // A boss can fall on the step a ship is lost, which the step
         // reports instead: the clear still counts.
         let cleared = self.field.cleared();
-        if let (true, Some((x, y, kind, lap))) = (cleared, boss) {
+        if let (true, Some(boss)) = (cleared, boss) {
             self.wreck = Some(Wreck {
-                x,
-                y,
+                x: boss.x,
+                y: boss.y,
                 step: self.steps,
                 theme,
-                kind,
-                lap,
+                kind: boss.kind,
+                lap: boss.zone,
+                warden: boss.warden,
+                attack: boss.attack,
+                champion: boss.champion,
             });
         }
         if !self.field.ship.in_play() {
@@ -1513,7 +1545,8 @@ impl Game {
         let sounds = sounds
             .into_iter()
             .filter(|&s| !(over && s == Sound::PlayerHit));
-        self.sounds.extend(sounds.filter_map(sound_name));
+        self.sounds
+            .extend(sounds.filter_map(|s| crate::sounds::field_sound(s, &self.field)));
         match event {
             FieldEvent::Nothing => {}
             FieldEvent::ExtraLife => self.show("EXTRA SHIP".to_string()),
@@ -1544,7 +1577,7 @@ impl Game {
                 self.show("WARNING".to_string());
             }
             FieldEvent::StageClear => {
-                self.show("SECTOR CLEAR".to_string());
+                self.show("LEG CLEAR".to_string());
                 self.cleared();
                 self.clear_jingle();
             }
@@ -1561,7 +1594,7 @@ impl Game {
                 if first {
                     self.jingles.push(JINGLE_VICTORY);
                 }
-                if first && !self.cadet_run() && self.seeded.is_none() {
+                if first && self.ladder_run() {
                     self.progress.wins = self.progress.wins.saturating_add(1);
                     // A win at a heat opens the next.
                     let next = (self.heat + 1).min(HEAT_LEVELS);
@@ -1572,6 +1605,7 @@ impl Game {
                 }
                 self.reach();
                 self.pass_best();
+                self.keep_gate_save();
                 self.saving = true;
             }
             FieldEvent::ZoneStart => {
@@ -1586,7 +1620,7 @@ impl Game {
             FieldEvent::ShipLost => {
                 self.show("SHIP DOWN".to_string());
                 if cleared {
-                    self.show("SECTOR CLEAR");
+                    self.show("LEG CLEAR");
                     self.cleared();
                     self.clear_jingle();
                     self.award(FieldEvent::StageClear);
@@ -1601,7 +1635,11 @@ impl Game {
                 return self.finish();
             }
         }
+        if let Some(formed) = formed {
+            self.show(draw::synergy::banner_key(formed));
+        }
         self.release_held();
+        self.keep_flight_save();
         self.award(event);
         self.chain_hint();
         if self.shield_news && self.field.free_shields > 0 {
@@ -1683,8 +1721,8 @@ impl Game {
     /// a jingle each, kept in the progress (and saved).
     fn award(&mut self, event: FieldEvent) {
         // CADET earns none: the medals mean the normal pace; a seeded
-        // run keeps none.
-        if self.cadet_run() || self.seeded.is_some() {
+        // or assisted run keeps none (decision 6).
+        if !self.ladder_run() {
             return;
         }
         let new = medals::earned(&self.field, event) & !self.progress.medals;
@@ -1714,9 +1752,14 @@ impl Game {
     /// The furthest sector reached over all runs moves on with this one.
     fn reach(&mut self) {
         let sector = self.field.run_sector();
+        if self.field.assisted() {
+            // An assisted run lights nothing on the ladder (decision 6).
+            return;
+        }
         self.progress.sector = self.progress.sector.max(sector);
         if !self.cadet_run() {
             self.progress.normal = self.progress.normal.max(sector);
+            self.progress.depth = self.progress.depth.max(sector);
         }
     }
 
@@ -1736,16 +1779,152 @@ impl Game {
         self.progress.runs > 0 && self.progress.rules < RULES
     }
 
-    /// A NORMAL run of a new pilot (whose NORMAL runs have not yet
-    /// reached `LAUNCH_SHIELD_SECTOR`) comes with rookie shields.
+    /// The next NORMAL run comes with help ([`Game::help_level`] above
+    /// 0): its first ships launch shielded in zone 1.
     pub fn launch_shielded(&self) -> bool {
-        !self.cadet && self.progress.normal < LAUNCH_SHIELD_SECTOR
+        self.help_level() > 0
     }
 
-    /// The run under way is the rookie run that first reached
-    /// `LAUNCH_SHIELD_SECTOR`: the rookie shields are over.
+    /// The run under way (or just over) was helped and took the help to
+    /// 0 as it ended: the rookie shields are over (the wings).
     pub fn rookie_days_over(&self) -> bool {
-        self.rookie_run && self.progress.normal >= LAUNCH_SHIELD_SECTOR
+        self.rookie_run && self.phase == Phase::Over && self.progress.help == 0
+    }
+
+    /// The run under way (or just over) counts for the ladder: medals,
+    /// wins, heats, the depth and the nearest medal. Not CADET, SEEDED
+    /// or assisted (decision 6).
+    fn ladder_run(&self) -> bool {
+        !self.cadet_run() && self.seeded.is_none() && !self.field.assisted()
+    }
+
+    /// The saved run the title offers to resume: the zone it flies next,
+    /// and whether resuming costs a ship (it was saved in flight, with
+    /// a ship to spare; with one left it resumes at the gate for free).
+    /// Only on the ready screen.
+    pub fn resume_offer(&self) -> Option<(u32, bool)> {
+        if self.phase != Phase::Ready {
+            return None;
+        }
+        let (save, _) = self.saved_run.as_ref()?;
+        Some((save.gate + 1, save.flight && save.lives > 1))
+    }
+
+    /// Fly the saved run on from its gate (or into the next zone, less
+    /// a ship, if it was saved in flight); `resume` is the pause's. A
+    /// SEEDED run comes back as one (it still keeps nothing); the mode,
+    /// heat and assist are the save's.
+    pub fn resume_run(&mut self) {
+        if self.resume_offer().is_none() {
+            return;
+        }
+        let Some((save, splits)) = self.saved_run.clone() else {
+            return;
+        };
+        let slot = self.slot();
+        self.records[slot] = (self.best, self.best_splits.clone());
+        self.cadet = save.pace == Pace::Cadet;
+        self.heat = save.heat;
+        self.assist = save.assist;
+        self.load_heat();
+        if save.seeded {
+            self.seed_aside(SeedCode::from_seed(save.seed));
+        }
+        self.daily_run = false;
+        self.start(Field::resume(&save), false);
+        self.splits = splits;
+    }
+
+    /// Forget the saved run (`DROP SAVED RUN?`): its key is emptied on
+    /// the next save. Safe to call with none, and twice.
+    pub fn drop_save(&mut self) {
+        if self.saved_run.take().is_some() {
+            self.saving = true;
+        }
+    }
+
+    /// Pick the assist options for the next run (SETUP's rows): an
+    /// assisted run has its own best and pace to beat.
+    pub fn set_assist(&mut self, assist: Assist) {
+        if assist == self.assist {
+            return;
+        }
+        let slot = self.slot();
+        self.records[slot] = (self.best, self.best_splits.clone());
+        self.assist = assist;
+        // Kept as a setting, as the scanlines are.
+        self.progress.assist = assist;
+        self.saving = true;
+        if self.phase == Phase::Over {
+            return;
+        }
+        self.load_heat();
+        self.field = self.new_field();
+    }
+
+    /// The best of the assisted runs (0 for none): the LOG shows it once
+    /// there is one.
+    pub fn assist_best(&self) -> u64 {
+        if self.slot() == ASSIST_SLOT {
+            self.best
+        } else {
+            self.records[ASSIST_SLOT].0
+        }
+    }
+
+    /// The pilot's help level for the next run: ships launched shielded
+    /// in zone 1 (`Progress::help`; none in CADET, which shields every
+    /// ship, nor under THIN HULL, which the core enforces). It moves as
+    /// a run ends; the run's own is `Field::help_ships`.
+    pub fn help_level(&self) -> u32 {
+        if self.cadet { 0 } else { self.progress.help }
+    }
+
+    /// Keep the gate save of the gate just reached (none where the run
+    /// banks itself).
+    fn keep_gate_save(&mut self) {
+        if let Some(save) = self.field.gate_save() {
+            self.saved_run = Some((save, self.splits.clone()));
+        }
+    }
+
+    /// Mark the save in flight once the ship has dived from its gate:
+    /// the boon and the fracture applied.
+    fn keep_flight_save(&mut self) {
+        let flying = self.saved_run.as_ref().is_some_and(|(s, _)| s.flight);
+        if flying || self.phase != Phase::Playing {
+            return;
+        }
+        if let Some(save) = self.field.flight_save() {
+            self.saved_run = Some((save, self.splits.clone()));
+            self.saving = true;
+        }
+    }
+
+    /// The gate save's text, splits added (empty for none).
+    fn run_save_text(&self) -> String {
+        self.saved_run
+            .as_ref()
+            .map_or(String::new(), |(save, splits)| {
+                format!("{}splits={};", save.to_text(), splits_text(splits))
+            })
+    }
+
+    /// Read a gate save written by [`Game::run_save_text`]; an unreadable
+    /// one (another version) is dropped and noted.
+    fn read_run_save(&mut self, text: Option<String>) {
+        let text = text.unwrap_or_default();
+        if text.trim().is_empty() {
+            self.saved_run = None;
+            return;
+        }
+        let splits = text
+            .split(';')
+            .find_map(|part| part.trim().strip_prefix("splits="))
+            .map(parse_splits)
+            .unwrap_or_default();
+        self.saved_run = RunSave::parse(&text).map(|save| (save, splits));
+        self.dropped_save = self.saved_run.is_none();
     }
 
     /// The next launch is the pilot's first without rookie shields
@@ -1845,7 +2024,7 @@ impl Game {
         self.splits.resize(sector - 1, score);
         self.splits.push(score);
         let rival = *self.rival.get(sector - 1)?;
-        Some(i64::from(score) - i64::from(rival))
+        Some(score.cast_signed().saturating_sub(rival.cast_signed()))
     }
 
     /// Keep the best live once the score passes it; the moment it first
@@ -1865,7 +2044,7 @@ impl Game {
         let first = !self.new_best;
         self.new_best = true;
         if first && self.old_best > 0 {
-            // After the banner up now (SECTOR CLEAR, VICTORY).
+            // After the banner up now (LEG CLEAR).
             self.show("NEW BEST".to_string());
             // A clear, a victory or the game over waiting says more.
             if self.jingles.is_empty() {
@@ -1886,6 +2065,7 @@ impl Game {
             let mut saves = vec![
                 (PROGRESS_KEY.to_string(), kept.progress.to_text()),
                 (MUSIC_KEY.to_string(), self.music_level.to_string()),
+                (RUN_KEY.to_string(), self.run_save_text()),
             ];
             saves.extend(code);
             return saves;
@@ -1893,8 +2073,15 @@ impl Game {
         let mut saves = vec![
             (PROGRESS_KEY.to_string(), self.progress.to_text()),
             (MUSIC_KEY.to_string(), self.music_level.to_string()),
+            (RUN_KEY.to_string(), self.run_save_text()),
         ];
         saves.extend(code);
+        if self.progress.depth > 0 {
+            saves.push((
+                DEPTH_KEY.to_string(),
+                progress::depth_text(self.progress.depth),
+            ));
+        }
         if self.daily_run {
             // A DAILY run's score is the day's best only.
             let daily = Daily {
@@ -1947,15 +2134,27 @@ impl Game {
                 .unwrap_or_default();
             *record = (best, splits);
         }
-        for (slot, best) in self.r8_bests.iter_mut().enumerate() {
-            *best = load(&slot_key(R8_BEST_KEY, slot))
-                .and_then(|t| t.trim().parse().ok())
-                .unwrap_or(0);
+        for (key, bests) in [
+            (R8_BEST_KEY, &mut self.r8_bests),
+            (R9_BEST_KEY, &mut self.r9_bests),
+        ] {
+            for (slot, best) in bests.iter_mut().enumerate() {
+                *best = load(&slot_key(key, slot))
+                    .and_then(|t| t.trim().parse().ok())
+                    .unwrap_or(0);
+            }
         }
+        // The records' depth key may be ahead of the progress (a save
+        // written before the progress caught up).
+        let depth = load(DEPTH_KEY).and_then(|t| progress::parse_depth(&t));
+        self.progress.depth = self.progress.depth.max(depth.unwrap_or(0));
         self.typed_code = load(SEED_KEY).and_then(|t| SeedCode::parse(&t).ok());
+        self.read_run_save(load(RUN_KEY));
         (self.best, self.best_splits) = self.records[0].clone();
         self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
+        self.assist = Assist::OFF;
+        self.set_assist(self.progress.assist);
         self.pick_mode(self.progress.cadet, self.progress.pick);
         let today = self.today();
         self.daily = load(DAILY_KEY).map_or(Daily::default().on(today), |text| {
@@ -2100,101 +2299,6 @@ impl Game {
         })
     }
 
-    /// The gate the ship waits at, while its choice is open (not banked).
-    pub fn at_gate(&self) -> Option<&skyfire_core::zone::Gate> {
-        let here = self.phase == Phase::Playing && self.field.leg == Leg::Gate;
-        // A gate that banks itself (CADET, DAILY at FIRST LIGHT) offers
-        // no choice: it is never shown as one.
-        let own = |gate: &&skyfire_core::zone::Gate| self.field.bank_at == Some(gate.number);
-        self.field
-            .gate
-            .as_ref()
-            .filter(|gate| here && self.field.banked.is_none() && !own(gate))
-    }
-
-    /// BANK and DIVE take presses: the boon is taken and
-    /// `GATE_ARM_STEPS` have passed since.
-    pub fn gate_armed(&self) -> bool {
-        self.at_gate().is_some_and(|gate| gate.open())
-            && self
-                .boon_at
-                .is_none_or(|at| self.steps >= at + GATE_ARM_STEPS)
-    }
-
-    /// Take boon `index`: the cursor moves to DIVE, and BANK and DIVE
-    /// arm after `GATE_ARM_STEPS`.
-    fn take_boon(&mut self, index: usize) {
-        if self.field.pick_boon(index) {
-            self.boon_at = Some(self.steps);
-            self.gate_cursor = GATE_START;
-        }
-    }
-
-    /// BANK (0) or DIVE (1), once armed.
-    fn gate_choose(&mut self, index: usize) {
-        if !self.gate_armed() {
-            return;
-        }
-        let done = if index == 0 {
-            self.field.bank()
-        } else {
-            self.field.dive()
-        };
-        if done {
-            self.gate_cursor = 0;
-            self.boon_at = None;
-        }
-    }
-
-    /// A key at the gate: Up and Down walk the boons, Left and Right
-    /// BANK and DIVE, Fire or Start takes. Whether it was the gate's.
-    fn gate_key(&mut self, key: Key) -> bool {
-        let Some(gate) = self.at_gate() else {
-            return false;
-        };
-        let open = gate.open();
-        let boons = gate.boons.len();
-        match key {
-            Key::Up | Key::Down if !open => {
-                let by = if key == Key::Up { boons - 1 } else { 1 };
-                self.gate_cursor = (self.gate_cursor + by) % boons.max(1);
-            }
-            Key::Left if open => self.gate_cursor = 0,
-            Key::Right if open => self.gate_cursor = 1,
-            Key::Fire | Key::Start if !open => self.take_boon(self.gate_cursor),
-            Key::Fire | Key::Start => self.gate_choose(self.gate_cursor),
-            _ => return false,
-        }
-        true
-    }
-
-    /// A tap at the gate: a boon row takes it, BANK or DIVE (once armed)
-    /// chooses. Whether it landed on one of them.
-    fn gate_tap(&mut self, pos: (i32, i32), layout: &Layout) -> bool {
-        let Some(gate) = self.at_gate() else {
-            return false;
-        };
-        if !gate.open() {
-            let hit = (0..gate.boons.len())
-                .find(|&i| full_hit(lanes::on_canvas(lanes::boon_row(i), layout), pos));
-            if let Some(i) = hit {
-                self.gate_cursor = i;
-                self.take_boon(i);
-                return true;
-            }
-            return false;
-        }
-        let hit = (0..2).find(|&i| full_hit(lanes::on_canvas(lanes::choice_card(i), layout), pos));
-        if let Some(i) = hit {
-            if self.gate_armed() {
-                self.gate_cursor = i;
-            }
-            self.gate_choose(i);
-            return true;
-        }
-        false
-    }
-
     /// A fight is on: waves, a warning or a boss.
     fn fighting(&self) -> bool {
         matches!(self.field.leg, Leg::Waves | Leg::Warning(_) | Leg::Boss)
@@ -2337,11 +2441,12 @@ impl Game {
                 1 + u8::from(self.warning_twist.is_some()),
             ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
-            "SECTOR CLEAR" | "ESCAPED" => (Rank::Place, sector, 1),
+            "LEG CLEAR" => (Rank::Place, sector, 1),
+            // Two lines' read time (1.5 s): a boss that got away is news.
+            "ESCAPED" => (Rank::Place, sector, 2),
             // A prompt kind the banner tests keep using (no longer asked:
             // the map has its own help).
             "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
-            "VICTORY" => (Rank::Place, lap, 1),
             _ if sector_title(text) => (Rank::Place, sector, 2),
             "FLY INTO A POD" => (Rank::Prompt, Expiry::DockOrSalvage, 1),
             "PODS COST SCRAP" => (Rank::Prompt, Expiry::Dock, 1),
@@ -2367,6 +2472,11 @@ impl Game {
                 };
                 (Rank::News, held.map_or(Expiry::Never, Expiry::Held), lines)
             }
+            _ if draw::synergy::from_banner(text).is_some() => (
+                Rank::News,
+                Expiry::Never,
+                if self.fighting() { 1 } else { 2 },
+            ),
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS
                 .iter()
@@ -2680,6 +2790,7 @@ impl Game {
         self.callout = None;
         self.shatter = None;
         self.wipe = None;
+        self.synergy = None;
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();
@@ -2703,10 +2814,18 @@ impl Game {
     }
 
     /// The rules round 8 best of the mode picked (CADET's, or the heat's),
-    /// if one was set: the LOG shows it as `R8`.
-    // Read by the ui-expert's LOG (round fourteen's UI branch).
-    pub fn r8_best(&self) -> Option<u32> {
+    /// if one was set (the LOG showed it as `R8` before round sixteen).
+    // The LOG reads `r9_best` from round sixteen; tests still check the
+    // `.r8` keys load.
+    #[cfg(test)]
+    pub fn r8_best(&self) -> Option<u64> {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
+    }
+
+    /// The rules round 9 best of the mode picked (CADET's, or the heat's),
+    /// if one was set: the LOG shows it as `R9` (round sixteen).
+    pub fn r9_best(&self) -> Option<u64> {
+        Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }
 
     /// SEEDED launch (decision 3): fly `code`'s run at the mode picked,
@@ -2714,6 +2833,13 @@ impl Game {
     /// best, ladder or progress), so all it changes comes back as it is
     /// put away. The code is kept as the last typed ([`SEED_KEY`]).
     pub fn launch_seeded(&mut self, code: SeedCode) {
+        self.seed_aside(code);
+        self.begin();
+    }
+
+    /// Put aside what a SEEDED run of `code` must not change, and set it
+    /// up to fly (nothing to beat).
+    fn seed_aside(&mut self, code: SeedCode) {
         if self.phase == Phase::Over {
             self.put_run_away();
         }
@@ -2736,14 +2862,28 @@ impl Game {
         self.old_best = 0;
         self.best_splits.clear();
         self.rival.clear();
-        self.begin();
     }
 
     /// A run starts: counted (and saved), with the docks and heat the
-    /// progress opens.
+    /// progress opens. A DAILY or SEEDED launch drops a saved run; any
+    /// other start with one saved resumes it, so nothing starts twice:
+    /// the hangar's NEW RUN asks `DROP SAVED RUN?` and drops it
+    /// ([`Game::drop_save`]) before it gets here.
     fn begin(&mut self) {
+        if self.daily_run || self.seeded.is_some() {
+            self.drop_save();
+        } else if self.resume_offer().is_some() {
+            return self.resume_run();
+        }
         // Saturating: a save edited by hand may hold any number.
         self.progress.runs = self.progress.runs.saturating_add(1);
+        let field = self.new_field();
+        self.start(field, true);
+    }
+
+    /// Fly `field`: a new run's (`fresh`, given its help), or a resumed
+    /// one's.
+    fn start(&mut self, field: Field, fresh: bool) {
         self.progress.rules = RULES;
         // The heats open are no longer news once a run flies.
         let heats: Vec<Part> = (1..=self.progress.heat).map(Part::Heat).collect();
@@ -2752,12 +2892,13 @@ impl Game {
         self.hub.locked = false;
         self.progress.pick = self.heat;
         self.progress.cadet = self.cadet;
-        self.field = self.new_field();
+        self.field = field;
         self.held = self.field.ship.family;
-        self.rookie_run = self.launch_shielded();
-        if self.rookie_run {
-            self.field.launch_shield();
+        if fresh {
+            self.field.set_help(self.help_level());
         }
+        self.rookie_run = self.field.helped();
+        self.splits.clear();
         self.bare_before = self.progress.bare;
         self.pass_bare();
         self.run_medals = 0;
@@ -2857,6 +2998,15 @@ impl Game {
             self.jingles.push(JINGLE_OVER);
         }
         self.reach();
+        // The run is over: its save goes, and the help grows or tapers
+        // (CADET, SEEDED and assisted runs leave it alone).
+        self.saved_run = None;
+        let normal = self.ladder_run() && !self.daily_run;
+        self.progress.help = next_help(
+            self.progress.help,
+            self.field.run_sector(),
+            normal && !self.cadet_run(),
+        );
         if self.rookie_days_over() {
             // The wings: the medal chime, no new sound (round thirteen,
             // decision 2 C).

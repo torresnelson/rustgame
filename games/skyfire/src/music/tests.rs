@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use super::*;
 use crate::game::{
-    MUSIC_NAMES, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL, TEMPO_LAP_MIN,
+    MUSIC_NAMES, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_DEEP, TEMPO_FINAL, TEMPO_LAP_MIN,
     TEMPO_OVERDRIVE, TEMPO_TITLE,
 };
 use sfx::music::render_mixed;
@@ -224,14 +224,18 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
 #[test]
 fn the_families_cover_every_step_the_cues_ask_for() {
     // The steps the cues can ask each loop for (`game::cues`): the stage
-    // from lap 1's sky moods, each later lap's floor and the arc's lift
-    // one over it (a lost ship's ease only holds the lift off, never
-    // going under the floor), whose top is the overdrive; the boss from
-    // its fight to its final (never under the stage, which stays under
-    // the final); the title at its one label. Each at its frames per
+    // from lap 1's sky moods, each later lap's floor (one higher with
+    // three fracture ranks held) and the arc's lift one over it (a lost
+    // ship's ease only holds the lift off, never going under the floor),
+    // whose top is the deep lift; the boss from its fight to its final
+    // (never under the stage, which reaches the final's tempo only at
+    // the deep lift); the title at its one label. Each at its frames per
     // beat, 16 bars (the title 8).
     let steps = |name| family(name).iter().map(|v| v.step).collect::<Vec<_>>();
-    let floors = &TEMPO_LAP_MIN[1..];
+    let floors: Vec<u8> = TEMPO_LAP_MIN[1..]
+        .iter()
+        .flat_map(|&f| [f, f + 1])
+        .collect();
     let stage: Vec<u8> = STAGE_TEMPOS
         .into_iter()
         .chain(floors.iter().copied())
@@ -239,8 +243,8 @@ fn the_families_cover_every_step_the_cues_ask_for() {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    assert_eq!(stage.last(), Some(&TEMPO_OVERDRIVE));
-    const _: () = assert!(TEMPO_OVERDRIVE < TEMPO_FINAL);
+    assert_eq!(stage.last(), Some(&TEMPO_DEEP));
+    const _: () = assert!(TEMPO_OVERDRIVE < TEMPO_DEEP && TEMPO_DEEP == TEMPO_FINAL);
     assert_eq!(steps("stage"), stage);
     assert_eq!(stage, STAGE_STEPS);
     assert_eq!(steps("boss"), [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]);
@@ -288,13 +292,25 @@ fn every_track_plays_its_family() {
 fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
     // Every song and step the cues can send (laps 1 to 5, every sector
     // and danger; from lap 2 the arc on a live field, before and after
-    // its lift, with and without a lost ship's ease; the boss's steps
-    // over every stage step its sector asked for; the title) is a label
-    // of that song's track, so `Music::set_tempo` plays it, not a
-    // neighbour.
+    // its lift, with and without a lost ship's ease, with no fracture,
+    // two ranks, three and all; the boss's steps over every stage step
+    // its sector asked for; the title) is a label of that song's track,
+    // so `Music::set_tempo` plays it, not a neighbour.
     use crate::game::{
-        ARC_STEPS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_song, stage_step, stage_tempo,
+        ARC_STEPS, DEEP_RANKS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_song, stage_step,
+        stage_tempo,
     };
+    use skyfire_core::{Fracture, Fractures};
+    let held = [0, DEEP_RANKS - 1, DEEP_RANKS, 10].map(|ranks| {
+        let mut fractures = Fractures::default();
+        for &f in Fracture::ALL.iter().cycle().take(40) {
+            if fractures.taken() < ranks {
+                fractures.take(f);
+            }
+        }
+        assert_eq!(fractures.taken(), ranks);
+        fractures
+    });
     let has = |song: &str, tempo: u8| {
         let track = the_tracks().iter().find(|t| t.name == song).unwrap();
         assert!(
@@ -312,11 +328,14 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
             let mut field = skyfire_core::Field::new(1);
             // Lap `lap`'s sector `stage`: run leg (lap - 1) x 8 + stage.
             field.start_stage((lap - 1) * skyfire_core::RUN_STAGES + stage);
-            for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {
-                for ease in [0, 1, 360] {
-                    field.sector_combat = combat;
-                    field.ease = ease;
-                    asked.insert(stage_step(&field));
+            for fractures in held {
+                field.fractures = fractures;
+                for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {
+                    for ease in [0, 1, 360] {
+                        field.sector_combat = combat;
+                        field.ease = ease;
+                        asked.insert(stage_step(&field));
+                    }
                 }
             }
         }
@@ -377,6 +396,7 @@ fn the_loops_use_five_voices_at_most() {
         let range = match (v.family, v.step) {
             ("stage", 0) => 8.0..=16.0,
             ("stage", 4) => 8.0..=38.0,
+            ("stage", 5) => 8.0..=42.0,
             ("stage", _) => 8.0..=34.0,
             ("boss", 5) => 8.0..=42.0,
             ("boss", _) => 8.0..=38.0,
@@ -532,14 +552,18 @@ fn a_kick_clicks_on_a_phone() {
 #[test]
 fn the_loudness_climbs_and_breathes() {
     let stage = family("stage");
-    // Each step at least 0.2 dB over the one before, the overdrive 1.5 to
-    // 4 dB over the cruise.
-    for pair in stage.windows(2) {
+    // Each step to the overdrive at least 0.2 dB over the one before, the
+    // overdrive 1.5 to 4 dB over the cruise; the deep lift as loud as
+    // the overdrive (within 0.5 dB: its tempo carries it).
+    let overdrive = usize::from(TEMPO_OVERDRIVE);
+    for pair in stage[..=overdrive].windows(2) {
         let up = db(rms(&pair[1].samples) / rms(&pair[0].samples));
         assert!(up >= 0.2, "{}: {up:+.2} dB", pair[1].name());
     }
-    let climb = db(rms(&stage[4].samples) / rms(&stage[0].samples));
+    let climb = db(rms(&stage[overdrive].samples) / rms(&stage[0].samples));
     assert!((1.5..=4.0).contains(&climb), "stage climb {climb:+.2} dB");
+    let deep = db(rms(&find("stage", TEMPO_DEEP).samples) / rms(&stage[overdrive].samples));
+    assert!(deep.abs() <= 0.5, "stage deep {deep:+.2} dB");
     // The boss heavier than the stage at its step at the same peak, the
     // final heavier still; the title under the cruise.
     for step in [3, 4] {
@@ -740,15 +764,47 @@ fn effect(name: &str) -> Vec<f32> {
 /// The effects that must stand out of every loop, with the least lead
 /// of their phone band (`phone`) over the loop's, in dB: the shot by 3
 /// (it fires ten times a second and must stay a tick), the gameplay cues
-/// by 6 (round four's T15 and T16).
-const OVER_THE_MUSIC: [(&str, f32); 6] = [
+/// by 6 (round four's T15 and T16), and the long boss's (round sixteen,
+/// phase 2) by 6 too, the tell above all, which must cut through a
+/// boss fight.
+const OVER_THE_MUSIC: [(&str, f32); 10] = [
     ("shot", 3.0),
     ("hit", 6.0),
     ("explosion", 6.0),
     ("playerhit", 6.0),
     ("warning", 6.0),
     ("countdown", 6.0),
+    ("phase", 6.0),
+    ("nohit", 6.0),
+    ("warden", 6.0),
+    ("tell", 6.0),
 ];
+
+#[test]
+fn the_long_boss_s_sounds_never_clip_over_the_boss() {
+    // Round sixteen's phase 2 sounds play in boss fights: each over every
+    // boss loop at full volume (MUSIC 3, no ducking), started on every
+    // beat, stays under full scale; so does a burst of three armour
+    // ticks in one frame (a spread volley all capped) on the hit's
+    // knock.
+    let mut armour = effect("hit");
+    for (a, tick) in armour.iter_mut().zip(effect("armour")) {
+        *a += 3.0 * tick;
+    }
+    let sounds = ["phase", "nohit", "warden", "tell", "armour"].map(effect);
+    for v in family("boss") {
+        let beat = v.bar() / 4;
+        for x in sounds.iter().chain([&armour]) {
+            for start in (0..v.samples.len() - x.len()).step_by(beat) {
+                let top = v.samples[start..]
+                    .iter()
+                    .zip(x)
+                    .fold(0.0f32, |top, (m, s)| top.max((m + s).abs()));
+                assert!(top < 1.0, "{}: peaks {top:.2} at {start}", v.name());
+            }
+        }
+    }
+}
 
 #[test]
 fn the_effects_sit_over_every_loop() {
@@ -793,11 +849,12 @@ fn the_countdown_is_a_short_blip_a_phone_plays() {
 
 #[test]
 fn the_music_fits_in_memory() {
-    // f32 samples of every variant and jingle: planned 5 164 110 (19.7
-    // MiB), under the 24 MiB budget (6 291 456).
+    // f32 samples of every variant and jingle: planned 5 634 510 (21.5
+    // MiB; the deep lift's 470 400 over round sixteen phase 5's 5 164
+    // 110), under the 24 MiB budget (6 291 456).
     let loops: usize = loops().iter().map(|v| v.samples.len()).sum();
     let jingles: usize = jingle_songs().iter().map(Song::len).sum();
-    assert_eq!(loops + jingles, 5_164_110);
+    assert_eq!(loops + jingles, 5_634_510);
     assert!(loops + jingles <= 6_291_456);
     let tracks: usize = the_tracks()
         .iter()
@@ -1123,7 +1180,7 @@ fn write_the_music() {
         (out, ratios)
     };
     type Plan<'a> = Vec<(&'a str, u8, usize)>;
-    let plans: [(&str, Plan); 5] = [
+    let plans: [(&str, Plan); 6] = [
         // Lap 1: a rise every four bars as the sky darkens.
         (
             "stage-climb",
@@ -1143,6 +1200,17 @@ fn write_the_music() {
                 ("stage", 4, 6),
                 ("stage", 3, 3),
                 ("stage", 4, 7),
+            ],
+        ),
+        // Lap 3 holding three fracture ranks: the overdrive, the deep
+        // lift, a lost ship's ease and back.
+        (
+            "stage-deep",
+            vec![
+                ("stage", 4, 8),
+                ("stage", 5, 6),
+                ("stage", 4, 3),
+                ("stage", 5, 7),
             ],
         ),
         // A lost ship on lap 1: one step down and back.
@@ -1177,13 +1245,53 @@ fn write_the_music() {
 fn a_loop_renders_in_slices_bit_for_bit() {
     // The game may render its loops a slice a frame (`sfx::music::
     // MixRender`): any slicing gives the samples of the whole render.
-    for (song, mix) in [stage(4), boss(5)] {
+    for (song, mix) in [stage(4), stage(5), boss(5)] {
         let whole = render_mixed(&song, &mix);
         for slice in [1, 97, 4_096, 10_000, usize::MAX] {
             let mut render = sfx::music::MixRender::new(song.clone(), mix.clone());
             while !render.work(slice) {}
             let stems = render.finish();
             assert!(stems.len() == 1 && stems[0] == whole, "slice {slice}");
+        }
+    }
+}
+
+/// Prints what the stage music does by depth (round sixteen, phases 5
+/// and 6): each zone's leg A as it opens and after the arc's
+/// `ARC_STEPS`, with no fractures, two ranks, `DEEP_RANKS` (three) and
+/// every fracture at its top rank, beside the live danger and the late
+/// level:
+/// `cargo test -p skyfire --release late_music_probe -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn late_music_probe() {
+    use crate::game::{ARC_STEPS, stage_step};
+    use skyfire_core::{Field, Fracture, Fractures, zone_stage};
+    let deep = Fracture::ALL
+        .iter()
+        .fold(Fractures::default(), |f, &x| f.with(x, x.max_rank()));
+    let two = Fractures::default().with(Fracture::Crowded, 2);
+    let three = two.with(Fracture::HeavySky, 1);
+    let bpm = |s: u8| 3600.0 / TEMPO_FRAMES[usize::from(s)] as f32;
+    println!("zone,lap,danger,late,fractures,opens,lifts,bpm_open,bpm_lift");
+    for zone in 1..=10 {
+        for fractures in [Fractures::default(), two, three, deep] {
+            let mut field = Field::new(1);
+            field.start_stage(zone_stage(zone, 1));
+            field.script.clear();
+            field.fractures = fractures;
+            let opens = stage_step(&field);
+            field.sector_combat = ARC_STEPS;
+            let lifts = stage_step(&field);
+            println!(
+                "{zone},{},{},{},{},{opens},{lifts},{:.1},{:.1}",
+                field.lap(),
+                field.difficulty(),
+                field.late_level(),
+                field.fractures.taken(),
+                bpm(opens),
+                bpm(lifts)
+            );
         }
     }
 }

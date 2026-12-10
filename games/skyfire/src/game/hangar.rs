@@ -5,9 +5,10 @@
 //! goal pinned over the launch rail. Everything here reads a
 //! [`Progress`]; nothing changes a run's rules.
 
+use super::lanes::run_leg;
 use super::medals::{self, MEDALS};
 use super::progress::{DERELICT_FROM_RUN, DERELICT_FROM_SECTOR, Progress, SHOP_FROM_RUN};
-use skyfire_core::{HEAT_LEVELS, ROOKIE_GRADUATE, RUN_STAGES};
+use skyfire_core::{HEAT_LEVELS, HELP_TAPER_LEG, RUN_STAGES};
 
 /// A bay on the hangar wall, in reading order (two rows of three).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -164,19 +165,19 @@ fn why(progress: &Progress, part: Part) -> ([&'static str; 2], Option<(u32, u32)
         Part::Station(Station::Medals | Station::Armory | Station::Setup) => {
             (["FLY", "ONCE"], None)
         }
-        Part::Station(Station::Chart) => (["CLEAR", "SECTOR 1"], None),
+        Part::Station(Station::Chart) => (["CLEAR", "ZONE 1-A"], None),
         Part::Station(Station::Log) => (["FLY", "2 RUNS"], toward(progress.runs, LOG_FROM_RUNS)),
         Part::Station(Station::Daily) => (
-            ["SECTOR 4", "AT NORMAL"],
+            ["ZONE 1-D", "AT NORMAL"],
             toward(progress.normal, DAILY_FROM_NORMAL),
         ),
         Part::Shop => (["OPENS", "NEXT RUN"], None),
         Part::Ray | Part::Hound => (
-            ["REACH", "SECTOR 3"],
+            ["REACH", "ZONE 1-C"],
             toward(progress.sector, GUNS_FROM_SECTOR),
         ),
         Part::Derelict => (
-            ["REACH", "SECTOR 5"],
+            ["REACH", "ZONE 2-A"],
             toward(progress.sector, DERELICT_FROM_SECTOR),
         ),
         Part::Heat(heat) => (["WIN AT", heat_before(heat)], None),
@@ -301,6 +302,20 @@ fn you(have: u32, need: u32) -> String {
     format!("YOU {} OF {need}", have.min(need))
 }
 
+/// The wings with `help` levels of help left: `WINGS IN 2 RUNS`,
+/// `EACH TO ZONE 1-D` (a run that falls short adds one back).
+fn wings_goal(help: u32) -> Goal {
+    let leg = run_leg(HELP_TAPER_LEG);
+    if help == 1 {
+        goal("WINGS IN 1 RUN", format!("REACH ZONE {leg}"))
+    } else {
+        goal(
+            format!("WINGS IN {help} RUNS"),
+            format!("EACH TO ZONE {leg}"),
+        )
+    }
+}
+
 /// What a heat not yet open asks: `WIN AT NORMAL`, and how far the
 /// pilot's best run has got on lap 1 for the first.
 fn heat_goal(progress: &Progress, heat: u32) -> Goal {
@@ -313,18 +328,17 @@ fn heat_goal(progress: &Progress, heat: u32) -> Goal {
 }
 
 /// The goals that may be pinned at `mode`, in the design's order from
-/// its rule 3 (rules 1 and 2 are `pinned_goal`'s): the rookie shields'
-/// end, a dock opening next run whatever happens, the medal the last run
+/// its rule 3 (rules 1 and 2 are `pinned_goal`'s): the wings (the help
+/// level tapered to 0), a dock opening next run whatever happens, the medal the last run
 /// came nearest to, the next rungs by sector, and beating `best` (the
 /// mode's best). The last always applies.
-fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
+fn goals(progress: &Progress, mode: Mode, best: u64) -> Vec<Goal> {
     let mut list = Vec::new();
-    if mode == Mode::Heat(0) && progress.normal < ROOKIE_GRADUATE {
-        // A promotion to chase, not a prize (round thirteen, 2 C).
-        list.push(goal(
-            format!("WINGS AT SECTOR {ROOKIE_GRADUATE}"),
-            you(progress.normal, ROOKIE_GRADUATE),
-        ));
+    if mode == Mode::Heat(0) && progress.help > 0 {
+        // A promotion to chase, not a prize (round thirteen, 2 C): each
+        // run to `HELP_TAPER_LEG` takes a level of help off (round
+        // sixteen, 2.3), so the wings are that many such runs away.
+        list.push(wings_goal(progress.help));
     }
     let next = progress.runs.saturating_add(1);
     if next == SHOP_FROM_RUN {
@@ -346,19 +360,19 @@ fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
     }
     if progress.sector < GUNS_FROM_SECTOR {
         list.push(goal(
-            format!("REACH SECTOR {GUNS_FROM_SECTOR}"),
+            format!("REACH ZONE {}", run_leg(GUNS_FROM_SECTOR)),
             you(progress.sector, GUNS_FROM_SECTOR),
         ));
     }
     if progress.normal < DAILY_FROM_NORMAL {
         list.push(goal(
-            format!("NORMAL: SECTOR {DAILY_FROM_NORMAL}"),
+            format!("NORMAL: ZONE {}", run_leg(DAILY_FROM_NORMAL)),
             you(progress.normal, DAILY_FROM_NORMAL),
         ));
     }
     if !earned(progress, Part::Derelict) {
         list.push(goal(
-            format!("REACH SECTOR {DERELICT_FROM_SECTOR}"),
+            format!("REACH ZONE {}", run_leg(DERELICT_FROM_SECTOR)),
             you(progress.sector, DERELICT_FROM_SECTOR),
         ));
     }
@@ -379,7 +393,7 @@ fn goals(progress: &Progress, mode: Mode, best: u32) -> Vec<Goal> {
 /// `best`): none on a first launch (the call to start is the only
 /// text); CADET's clear; a heat not yet open, its condition; else the
 /// first of [`goals`].
-pub fn pinned_goal(progress: &Progress, mode: Mode, best: u32) -> Option<Goal> {
+pub fn pinned_goal(progress: &Progress, mode: Mode, best: u64) -> Option<Goal> {
     if progress.runs == 0 {
         return None;
     }
@@ -395,7 +409,7 @@ pub fn pinned_goal(progress: &Progress, mode: Mode, best: u32) -> Option<Goal> {
 
 /// The next two goals after the pinned one, a line each: what else the
 /// pilot can do (MEDALS' ALSO lines).
-pub fn also_goals(progress: &Progress, mode: Mode, best: u32) -> Vec<String> {
+pub fn also_goals(progress: &Progress, mode: Mode, best: u64) -> Vec<String> {
     let pinned = pinned_goal(progress, mode, best);
     goals(progress, mode, best)
         .into_iter()
@@ -408,7 +422,7 @@ pub fn also_goals(progress: &Progress, mode: Mode, best: u32) -> Vec<String> {
 /// Where DAILY's record is saved: `day,best,tries` (the day number, that
 /// day's best score and how many times it was flown). Another day's
 /// record reads as none: yesterday's best is dropped.
-pub const DAILY_KEY: &str = "skyfire.daily.r9";
+pub const DAILY_KEY: &str = "skyfire.daily.r10";
 /// Mixed with the day number for DAILY's seed, so the day's route is
 /// none of the seeds a clock gives an ordinary run.
 pub const DAILY_SALT: u64 = 0xD417_5EED_0F5C_F1E5;
@@ -448,7 +462,7 @@ pub fn daily_route(day: u64, unlocks: skyfire_core::Unlocks) -> skyfire_core::Ma
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Daily {
     pub day: u64,
-    pub best: u32,
+    pub best: u64,
     pub tries: u32,
 }
 
@@ -467,7 +481,7 @@ impl Daily {
         match numbers[..] {
             [day, best, tries] if day == today => Daily {
                 day,
-                best: u32::try_from(best).unwrap_or(u32::MAX),
+                best,
                 tries: u32::try_from(tries).unwrap_or(u32::MAX),
             },
             _ => fresh,
@@ -537,12 +551,16 @@ mod tests {
 
     /// A pilot who has flown `runs` runs, the furthest to `sector`
     /// (all at NORMAL), with the hangar having shown `seen`.
+    /// A pilot `runs` runs in, its best `sector`, its help as a save of
+    /// that depth loads (none past the old rookie runs).
     fn pilot(runs: u32, sector: u32, seen: u32) -> Progress {
+        let veteran = sector >= super::super::progress::VETERAN_SECTOR;
         Progress {
             runs,
             sector,
             normal: sector,
             seen: Some(seen),
+            help: if veteran { 0 } else { skyfire_core::HELP_START },
             ..Progress::default()
         }
     }
@@ -579,7 +597,7 @@ mod tests {
         assert_eq!(
             light(&one, Part::Station(Station::Chart)),
             Light::Shut {
-                why: ["CLEAR", "SECTOR 1"],
+                why: ["CLEAR", "ZONE 1-A"],
                 mark: None
             }
         );
@@ -600,7 +618,7 @@ mod tests {
         assert_eq!(
             light(&two, Part::Station(Station::Daily)),
             Light::Shut {
-                why: ["SECTOR 4", "AT NORMAL"],
+                why: ["ZONE 1-D", "AT NORMAL"],
                 mark: Some((3, 4))
             }
         );
@@ -703,6 +721,43 @@ mod tests {
     }
 
     #[test]
+    fn shut_parts_name_the_zone_and_leg_their_rules_ask() {
+        // The conditions are written out (`why` lends `&'static str`):
+        // they must say the legs the rules count, as `zone-leg`.
+        let fresh = Progress::default();
+        let words = |part| why(&fresh, part).0[1];
+        let zone = |leg: u32| format!("ZONE {}", run_leg(leg));
+        // CHART opens on reaching leg 2, so on clearing leg 1.
+        assert_eq!(
+            words(Part::Station(Station::Chart)),
+            zone(CHART_FROM_SECTOR - 1)
+        );
+        assert_eq!(
+            why(&fresh, Part::Station(Station::Daily)).0[0],
+            zone(DAILY_FROM_NORMAL)
+        );
+        assert_eq!(words(Part::Ray), zone(GUNS_FROM_SECTOR));
+        assert_eq!(words(Part::Hound), zone(GUNS_FROM_SECTOR));
+        assert_eq!(words(Part::Derelict), zone(DERELICT_FROM_SECTOR));
+        // No shut part or goal says the old sector and lap words.
+        for part in [
+            Part::Station(Station::Chart),
+            Part::Station(Station::Daily),
+            Part::Ray,
+            Part::Derelict,
+        ] {
+            for line in why(&fresh, part).0 {
+                assert!(!line.contains("SECTOR") && !line.contains("LAP"), "{line}");
+            }
+        }
+        for goal in goals(&fresh, Mode::Heat(0), 0) {
+            for line in goal {
+                assert!(!line.contains("SECTOR") && !line.contains("LAP"), "{line}");
+            }
+        }
+    }
+
+    #[test]
     fn the_pinned_goal_takes_the_first_rule_that_applies() {
         let goal =
             |p: &Progress, mode| pinned_goal(p, mode, 5000).map(|[a, b]| format!("{a} / {b}"));
@@ -713,7 +768,7 @@ mod tests {
         );
         assert_eq!(
             goal(&rookie, Mode::Heat(0)).unwrap(),
-            "WINGS AT SECTOR 3 / YOU 1 OF 3"
+            "WINGS IN 3 RUNS / EACH TO ZONE 1-D"
         );
         // Past the rookie shields, the shop opening next run.
         let one = pilot(1, 3, 0);
@@ -741,7 +796,7 @@ mod tests {
         };
         assert_eq!(
             goal(&earned, Mode::Heat(0)).unwrap(),
-            "NORMAL: SECTOR 4 / YOU 3 OF 4"
+            "NORMAL: ZONE 1-D / YOU 3 OF 4"
         );
         // A heat not open yet, on the chip: its condition.
         assert_eq!(
@@ -773,7 +828,7 @@ mod tests {
         };
         assert_eq!(
             also_goals(&chain, Mode::Heat(0), 100),
-            ["NORMAL: SECTOR 4", "REACH SECTOR 5"]
+            ["NORMAL: ZONE 1-D", "REACH ZONE 2-A"]
         );
         let done = Progress {
             heat: 3,

@@ -56,19 +56,19 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     boss.field.start_boss();
     add("boss", boss);
     for text in [
-        "SECTOR 2".to_string(),
+        "ZONE 1-B".to_string(),
         "WARNING".to_string(),
         Item::SeekerChip.info().name.to_string(),
     ] {
         let mut banner = playing();
         // Each while it is true (round ten: a stale banner is dropped).
-        if text == "SECTOR 2" {
+        if text == "ZONE 1-B" {
             banner.field.stage = 2;
         }
         if text == "WARNING" {
             banner.field.leg = Leg::Warning(100);
         }
-        if text != "SECTOR 2" && text != "WARNING" {
+        if text != "ZONE 1-B" && text != "WARNING" {
             banner.field.take_item(Item::SeekerChip);
         }
         banner.show(text.clone());

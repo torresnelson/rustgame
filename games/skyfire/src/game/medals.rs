@@ -1,6 +1,8 @@
 //! Medals: eight feats worth trying, earned by play (never by chance)
 //! and kept in the progress, a bit each. The rules crate reports the
-//! facts (the chain, the tally, the node, the lap); this decides.
+//! facts (the chain, the tally, the node, the zone); this decides.
+//! Only the bit order is stored, so the names can change (round
+//! sixteen: CLEAN SECTOR is CLEAN LEG, SECOND LAP is DEEP RUN).
 
 use skyfire_core::{Event as FieldEvent, Field, Node, RUN_STAGES};
 
@@ -27,7 +29,7 @@ pub const MEDALS: [Medal; 8] = [
         hint: "A CHAIN OF 60",
     },
     Medal {
-        name: "CLEAN SECTOR",
+        name: "CLEAN LEG",
         hint: "NO MISS, NO BOMB",
     },
     Medal {
@@ -44,11 +46,11 @@ pub const MEDALS: [Medal; 8] = [
     },
     Medal {
         name: "VICTORY",
-        hint: "WIN THE FINAL",
+        hint: "CLEAR ZONE 2",
     },
     Medal {
-        name: "SECOND LAP",
-        hint: "A LAP 2 SECTOR",
+        name: "DEEP RUN",
+        hint: "A LEG IN ZONE 3",
     },
 ];
 
@@ -89,15 +91,15 @@ pub struct RunFacts {
     pub best_chain: u32,
     /// Steps of the fastest boss downed, if any.
     pub fastest_boss: Option<u32>,
-    /// The fewest ships lost plus bombs dropped in a cleared sector.
+    /// The fewest ships lost plus bombs dropped in a cleared leg.
     pub cleanest: Option<u32>,
-    /// A hard sector was fought, and the fewest ships lost in one
-    /// cleared.
+    /// A hard leg was fought, and the fewest ships lost in one cleared.
     pub hard_fought: bool,
     pub hard_cleanest: Option<u32>,
     /// A nest was fought.
     pub nest_fought: bool,
-    /// The run's sector (lap 2 sector 1 is 9) and lap.
+    /// The run leg (zone 3 leg A is 9) and the rung span
+    /// ([`Field::lap`]: zones 3 and 4 are 2).
     pub run_sector: u32,
     pub lap: u32,
     /// A kill was QUICK.
@@ -108,7 +110,7 @@ pub struct RunFacts {
 pub type Mark = Option<(u32, u32)>;
 
 /// The target the pilot's number for medal `index` is set against
-/// (the chain's length, the boss's seconds, the final's sector), with
+/// (the chain's length, the boss's seconds, the legs to FIRST LIGHT), with
 /// its unit, where the medal has one.
 pub fn target(index: usize) -> Option<(u32, &'static str)> {
     match index {

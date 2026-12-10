@@ -6,8 +6,9 @@
 //! cards. Everything here is in field pixels (the field is 240 x 320),
 //! so the screens draw the same in both layouts and at any render scale.
 
-use super::Layout;
+use super::{Game, Layout};
 use sandbox_ui::Rect;
+use skyfire_core::Tint;
 use skyfire_core::route::{LANES, ZONE_LEGS};
 
 /// The panel the map and the gate draw in: the field down to the foot's
@@ -77,12 +78,37 @@ pub const BOON_CALL_Y: i32 = 262;
 /// The boon taken, said over BANK and DIVE.
 pub const TOOK_Y: i32 = 84;
 /// BANK and DIVE, left and right, inside the panel's frame, 8 px apart.
-pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 98, 104, 120), (124, 98, 104, 120)];
-/// The stakes in words under the cards, then the next rung.
-pub const STAKES_Y: [i32; 3] = [229, 246, 263];
-pub const NEXT_RUNG_Y: i32 = 280;
-/// The help at the panel's foot.
-pub const HELP_Y: i32 = 296;
+pub const CHOICE_CARDS: [(i32, i32, i32, i32); 2] = [(12, 96, 104, 120), (124, 96, 104, 120)];
+/// The stakes in words under the cards (scale 2, 2 px apart), then the
+/// next rung.
+pub const STAKES_Y: [i32; 3] = [224, 240, 256];
+pub const NEXT_RUNG_Y: i32 = 271;
+/// The help at the panel's foot: its scale-2 line ends 8 px above the
+/// panel's inner frame (round sixteen phase 2: at 296 the frame cut its
+/// foot).
+pub const HELP_Y: i32 = 286;
+
+/// The fracture step (round sixteen, from gate 4): the call over the
+/// cards, two full-width cards, the multiplier line, then BACK.
+/// Each card is 341 x 91 CSS px upright, 260 x 70 sideways, 8 px apart;
+/// BACK 243 x 67 and 186 x 51.
+pub const FRACTURE_CALL_Y: i32 = 84;
+pub const FRACTURE_CARD: (i32, i32, i32, i32) = (8, 96, 224, 60);
+pub const FRACTURE_PITCH: i32 = 68;
+pub const FRACTURE_MUL_Y: i32 = 237;
+pub const BACK_ROW: (i32, i32, i32, i32) = (40, 250, 160, 44);
+
+/// Fracture card `index` (0 or 1).
+pub fn fracture_card(index: usize) -> Rect {
+    let (x, y, w, h) = FRACTURE_CARD;
+    Rect::new(x, y + index.min(1) as i32 * FRACTURE_PITCH, w, h)
+}
+
+/// BACK, under the fracture cards: back to BANK and DIVE.
+pub fn back_row() -> Rect {
+    let (x, y, w, h) = BACK_ROW;
+    Rect::new(x, y, w, h)
+}
 
 /// Boon row `index`.
 pub fn boon_row(index: usize) -> Rect {
@@ -104,4 +130,37 @@ pub fn leg_letter(leg: u32) -> char {
 /// A zone and leg as the HUD and banners say it: `2-B`.
 pub fn zone_leg(zone: u32, leg: u32) -> String {
     format!("{zone}-{}", leg_letter(leg))
+}
+
+/// Run leg `stage` (the records' count, zone 2's leg A is 5) as the
+/// hangar and the LOG say it: `2-A`.
+pub fn run_leg(stage: u32) -> String {
+    zone_leg(skyfire_core::zone_of(stage), skyfire_core::leg_of(stage))
+}
+
+/// The boss challenge beacon (round sixteen phase 4, 2.7), on the map:
+/// the champion mark in a beacon plate's top left corner; over the
+/// zone boss the mark and `CHAMPION` (dim while it only may come,
+/// bright once the beacon is lit or the cursor is on it); and, while a
+/// beacon is a choice, the reward line in the help's place.
+///
+/// The mark's plate's offset from a beacon plate's top left.
+pub const BEACON_MARK_IN: (i32, i32) = (4, 4);
+/// The champion line over the zone boss's icon: its centre row.
+pub const CHAMPION_ROW_Y: i32 = LEG_Y[ZONE_LEGS as usize - 1] - 16 - 7;
+
+impl Game {
+    /// The boss challenge beacon is lit this zone: its boss comes as a
+    /// champion (`Field::beacon_lit`).
+    pub fn beacon_lit(&self) -> bool {
+        self.field.beacon_lit()
+    }
+
+    /// The tint this zone's champion wears: its own once it is up, and
+    /// before it spawns the lit beacon's (`Field::champion_tint`); none
+    /// while the beacon is unlit.
+    pub fn champion_tint(&self) -> Option<Tint> {
+        let crowned = self.field.boss.as_ref().and_then(|b| b.champion);
+        crowned.or_else(|| self.field.champion_tint())
+    }
 }

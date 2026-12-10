@@ -1733,3 +1733,44 @@ pub const SHIELD_ICON: [[&str; 14]; 2] = [
         "......1.......",
     ],
 ];
+
+/// A late lap's free shield pip at the field's foot (3 x 7 field px, 6 x
+/// 14 fine), after the shield icon: lit, a bar of the shield pod's green
+/// with a white glint at its top left (`cast_ramps::POD_SHIELD`); spent,
+/// an empty socket of sky, its rim lit enough to read on the dark foot
+/// (`cast_ramps::SHIELD_EMPTY`).
+#[rustfmt::skip]
+pub const SHIELD_PIP: [[&str; 14]; 2] = [
+    [
+        "222222",
+        "2W6662",
+        "265542",
+        "265442",
+        "265442",
+        "265442",
+        "265442",
+        "265442",
+        "265442",
+        "265442",
+        "265442",
+        "254432",
+        "243332",
+        "222222",
+    ],
+    [
+        "333333",
+        "322223",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "320003",
+        "330003",
+        "333333",
+    ],
+];

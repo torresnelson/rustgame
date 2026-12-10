@@ -6,16 +6,11 @@
 
 use super::*;
 
-/// A field on lap `lap` (heat 1, sector 7) at the top danger, its
-/// surge full: the fastest fliers.
+/// A field on lap `lap` (a base a level up, sector 7) at the top
+/// danger, its surge full: the fastest fliers.
 fn late_lap_at_max(seed: u64, lap: u32) -> Field {
-    let mut field = Field::with(
-        seed,
-        Setup {
-            heat: 1,
-            ..Setup::default()
-        },
-    );
+    let mut field = Field::new(seed);
+    field.lift = 1;
     field.start_stage(zone_stage(lap.max(PLATEAU_ZONE), 3));
     field.sector_combat = SURGE_STEPS as u32;
     assert_eq!(field.difficulty(), DANGER_MAX);

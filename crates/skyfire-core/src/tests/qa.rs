@@ -27,7 +27,7 @@ pub struct Soak {
     pub steps: u32,
     pub laps: u32,
     pub run_sector: u32,
-    pub score: u32,
+    pub score: u64,
     pub best_chain: u32,
     pub escapes: u32,
     pub clears: u32,
@@ -58,7 +58,7 @@ pub struct Soak {
     /// carrier flying) as a lap's ration ran out.
     pub ships_earned: u32,
     pub full_paid: u32,
-    pub max_chain_bonus: u32,
+    pub max_chain_bonus: u64,
     pub falls_on_loss_with_chain: u32,
     pub stale_shields: u32,
 }
@@ -295,7 +295,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
             let Some(tally) = field.tally else {
                 return Some("a clear with no tally".to_string());
             };
-            if field.score - before.score < tally.boss + tally.bonus() {
+            // (NO-HIT of earlier phases scored as they ended.)
+            let owed = tally.boss + tally.bonus() - tally.phase_bonus;
+            if field.score - before.score < owed {
                 return Some(format!("tally {tally:?} not paid"));
             }
             if tally.sector != field.run_sector() {
@@ -400,12 +402,19 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
             GEAR_FREE
         };
         let over = before.power().saturating_sub(free).min(most);
-        let mut hp = boss_hp(field.base());
+        // A warden has its share of the leg's (round sixteen).
+        let mut hp = boss_hp(field.base()) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
         if field.is_final() {
             hp = zone_boss_hp(field.zone());
         }
-        let want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
-        if boss.max_hp != want || boss.max_hp > zone_boss_hp(PLATEAU_ZONE) * 3 / 2 {
+        let mut want = hp * (GEAR_HP_DIV + over) / GEAR_HP_DIV;
+        let mut ceiling = zone_boss_hp(PLATEAU_ZONE) * 3 / 2;
+        // A GILT champion has half again (round sixteen, phase 4).
+        if boss.champion == Some(Tint::Gilt) {
+            want = want * GILT_HP.0 / GILT_HP.1;
+            ceiling = ceiling * GILT_HP.0 / GILT_HP.1;
+        }
+        if boss.max_hp != want || boss.max_hp > ceiling {
             return Some(format!("boss hit points {} want {want}", boss.max_hp));
         }
     }
@@ -420,7 +429,7 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
         ));
     }
     let timeout = field.boss_timeout();
-    if timeout != BOSS_TIMEOUT {
+    if timeout != WARDEN_TIMEOUT {
         return Some(format!("boss clock {timeout}"));
     }
     if field.gear() > GEAR_MAX_BY_ZONE[1] || field.gear() < 0.0 {
@@ -430,14 +439,14 @@ fn round_two(before: &Field, field: &Field) -> Option<String> {
 }
 
 /// The score the `n`th ship (0 first) comes at: `EXTRA_SHIP_FIRST`,
-/// then gaps doubling (60 000, 180 000, 420 000, ...), held at
-/// `u32::MAX` once past it. Restated in `u64`.
-pub fn ship_mark(n: u32) -> u32 {
-    let mut mark = u64::from(EXTRA_SHIP_FIRST);
+/// then gaps doubling (60 000, 180 000, 420 000, ...). Scores are
+/// 64-bit (round sixteen, decision 7).
+pub fn ship_mark(n: u32) -> u64 {
+    let mut mark = EXTRA_SHIP_FIRST;
     for k in 1..=n {
-        mark += u64::from(EXTRA_SHIP_FIRST) << k.min(40);
+        mark += EXTRA_SHIP_FIRST << k.min(40);
     }
-    mark.min(u64::from(u32::MAX)) as u32
+    mark
 }
 
 /// The ids of every enemy on the field or waiting to come in.
@@ -507,7 +516,9 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
     let pod_taken = event == Event::ItemTaken
         || field.taken != before.taken
         || field.pedestals.len() < before.pedestals.len()
-        || field.items.len() > before.items.len();
+        || field.items.len() > before.items.len()
+        // A gate boon (SHIELD REFIT) taken between steps, then a dive.
+        || before.leg == Leg::Gate && field.leg != Leg::Gate;
     if shield_supply(field.zone()).is_some()
         && field.zone() == before.zone()
         && !before.ship.shield
@@ -548,12 +559,12 @@ fn round_three(before: &Field, field: &Field, event: Event) -> Option<String> {
             ..Chain::default()
         };
         if tally.chain_mul != probe.mul()
-            || u64::from(tally.chain_bonus)
+            || tally.chain_bonus
                 != u64::from(tally.chain)
-                    * u64::from(CHAIN_TALLY_POINTS)
+                    * CHAIN_TALLY_POINTS
                     * u64::from(tally.chain_mul)
-                    * u64::from(field.depth_quarters())
-                    / 4
+                    * u64::from(field.multiplier_milli())
+                    / 1000
         {
             return Some(format!("chain tally {tally:?}"));
         }
@@ -640,7 +651,9 @@ pub fn soak_keys(field: &mut Field, style: Style, rng: &mut fastrand::Rng) -> He
         }
         Leg::Gate => {
             field.pick_boon(rng.usize(..3));
-            field.dive();
+            if !field.dive() {
+                field.dive_with(Some(rng.usize(..2)));
+            }
             NOTHING
         }
         Leg::Salvage | Leg::Dock(_) => {
@@ -924,20 +937,15 @@ fn picking_a_route_card_does_not_move_the_danger_before_the_jump() {
 
 #[test]
 fn dying_over_and_over_never_takes_the_danger_below_the_base() {
-    // Lap 2 at heat 1, sector 2: a pilot who loses a ship whenever one
+    // Lap 2 a level up, sector 2: a pilot who loses a ship whenever one
     // can be hit (ships topped up) never sees the danger under the
     // sector's base, and the run's ramp still climbs between losses.
-    let mut field = Field::with(
-        9,
-        Setup {
-            heat: 1,
-            ..Setup::default()
-        },
-    );
+    let mut field = Field::new(9);
+    field.lift = 1;
     field.stage = zone_stage(3, 2);
     field.script.clear();
     let base = field.base();
-    assert_eq!(base, zone_danger(3, 2) + HEAT_STEP);
+    assert_eq!(base, zone_danger(3, 2) + 1);
     let mut losses = 0;
     for _ in 0..7_200 {
         field.clock = 0;
@@ -1068,7 +1076,8 @@ fn short_fuse_kill(seed: u64, kind: BossKind, family: Family) -> Option<u32> {
     let boss = field.boss.as_mut().unwrap();
     boss.kind = kind;
     boss.attack = kind.attacks(zone)[0];
-    assert_eq!(boss.max_hp, boss_hp(DANGER_MAX) * 15 / 10);
+    let warden = boss_hp(DANGER_MAX) * WARDEN_HP_SHARE.0 / WARDEN_HP_SHARE.1;
+    assert_eq!(boss.max_hp, warden * 15 / 10);
     for step in 0..field.boss_timeout() + 400 {
         let Some(boss) = field.boss else {
             return Some(step);
@@ -1104,12 +1113,13 @@ fn every_family_downs_the_short_fuse_boss_with_a_fifth_to_spare() {
                 let Some(steps) = steps else {
                     panic!("{family:?} {kind:?} seed {seed} escaped");
                 };
+                // Round sixteen: a warden, on its own shorter clock.
                 assert!(
-                    steps <= BOSS_TIMEOUT,
-                    "{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}"
+                    steps <= WARDEN_TIMEOUT,
+                    "{family:?} {kind:?} seed {seed}: {steps} of {WARDEN_TIMEOUT}"
                 );
                 if std::env::var("SKYFIRE_QA_TRACE").is_ok() {
-                    println!("{family:?} {kind:?} seed {seed}: {steps} of {BOSS_TIMEOUT}");
+                    println!("{family:?} {kind:?} seed {seed}: {steps} of {WARDEN_TIMEOUT}");
                 }
             }
         }
@@ -1151,7 +1161,7 @@ fn a_kill_on_the_step_the_gauge_runs_out_lands_on_the_lower_tier() {
 fn revenge_contact(lap: u32, gap: f32) -> Option<u32> {
     let mut field = Field::new(7);
     field.leg = Leg::Boss;
-    field.heat = HEAT_LEVELS;
+    field.lift = HEAT_LEVELS;
     field.stage = zone_stage(lap, 2);
     field.sector_combat = SURGE_STEPS as u32;
     field.combat = 1_000_000;
@@ -1249,13 +1259,14 @@ fn a_run_scoring_60_000_in_sector_2_holds_four_ships() {
 #[test]
 fn ships_come_at_doubling_marks_until_the_score_tops_out() {
     // A score raised to each mark in turn earns one ship a step, at
-    // 60 000, 180 000, 420 000 and so on; a full stock pays points; once
-    // the marks pass `u32::MAX` no more ships come, and nothing panics.
+    // 60 000, 180 000, 420 000 and so on; a full stock pays points; the
+    // gaps keep doubling (64-bit scores), so a score just under
+    // `u32::MAX` has had its 16 ships, and nothing panics.
     let mut field = Field::new(5);
     field.script.clear();
     field.ship.invulnerable = u32::MAX;
     let mut n = 0;
-    while field.next_ship_at() < u32::MAX {
+    while field.next_ship_at() < u64::from(u32::MAX) {
         let mark = field.next_ship_at();
         assert_eq!(mark, ship_mark(n));
         let lives = field.lives;
@@ -1270,7 +1281,7 @@ fn ships_come_at_doubling_marks_until_the_score_tops_out() {
     // The 16 ships a score can give, the last at 3 932 100 000.
     assert_eq!(ship_mark(15), 3_932_100_000);
     assert_eq!(n, 16);
-    field.score = u32::MAX - 1;
+    field.score = u64::from(u32::MAX) - 1;
     assert_eq!(field.step(NOTHING), Event::Nothing);
     assert_eq!(field.ships_earned, 16);
 }

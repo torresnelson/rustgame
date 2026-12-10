@@ -10,7 +10,8 @@
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, CRIMSON, DECK, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL, THORN, WHITE,
+    BRONZE, CHROME, CRIMSON, DECK, EMBER, GILT, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL,
+    THORN, TOXIC, WHITE,
 };
 
 /// The calm sky, top to bottom: SKY step 3 down to step 0 (the old
@@ -97,6 +98,10 @@ pub const OUTPOST_INKS: Inks = [DECK_OUTPOST, GLASS, GLASS];
 pub const REFINERY_INKS: Inks = [DECK_REFINERY, GOLD, GOLD];
 pub const FORTRESS_INKS: Inks = [DECK_FORTRESS, CHROME, CHROME];
 
+/// A dock's exit beacon: a plate steel pad, its lamps toxic green (the
+/// old beacon's green, LEAVE's lime beside it).
+pub const EXIT_BEACON: Inks = [PLATE, TOXIC, TOXIC];
+
 /// A route card's icon by its node (`hibit_scene::NODE_*`): fights
 /// warm, docks cool or gold; the body's ramp, then its accent's.
 pub const NODE_PATROL: Inks = [CRIMSON, STEEL, STEEL];
@@ -107,6 +112,9 @@ pub const NODE_SHOP: Inks = [TEAL, GOLD, GOLD];
 pub const NODE_DERELICT: Inks = [SMOKE, BRONZE, BRONZE];
 pub const NODE_REPAIR: Inks = [GLASS, STEEL, STEEL];
 pub const NODE_FINAL: Inks = [PLATE, CRIMSON, CRIMSON];
+/// The challenge beacon (`hibit_marks::BEACON_ICON`): a chrome mast,
+/// gilt light, an ember heart: the champion's tints.
+pub const NODE_BEACON: Inks = [CHROME, GILT, EMBER];
 
 /// The hangar's bay icons: cool glass and steel for "yours", gold (on
 /// a crimson ribbon) for a full rack of medals.

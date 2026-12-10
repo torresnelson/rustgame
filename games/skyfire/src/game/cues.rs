@@ -6,10 +6,11 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::Field;
+use skyfire_core::{Field, Fractures};
 
+use super::draw::plate::CLOCK_LOW;
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
-use crate::music::{DUCK_SECONDS, DUCK_UNDER};
+use crate::music::{DUCK_SECONDS, ducks};
 use crate::palette;
 
 /// The music's loops and jingles, by name (the music module renders
@@ -57,6 +58,19 @@ const _: () = assert!(
 /// then the sector arc's floor on lap 2 (138.5 BPM) and on lap 3 and
 /// later (150).
 pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
+/// The deep lift: 180 BPM, the sector arc's lift on lap
+/// [`OVERDRIVE_LAP`] and later in a run holding [`DEEP_RANKS`]
+/// (round sixteen, phase 6: the music kept changing past zone 5).
+pub const TEMPO_DEEP: u8 = 5;
+/// From this many fracture ranks held ([`Fractures::taken`]), the arc's
+/// floor is one step higher on lap 2 and later ([`deep_lift`]): from
+/// lap 3 a sector opens on the overdrive and lifts to [`TEMPO_DEEP`].
+/// Three: a run dives for a rank at each gate from the fourth, so a
+/// diver holds three from zone 7 (two zones after the overdrive's
+/// lap), and heat 3 from the start; the score is then x3.375.
+pub const DEEP_RANKS: u32 = 3;
+// The deep lift is one over the overdrive, the last floor's lift.
+const _: () = assert!(TEMPO_OVERDRIVE + 1 == TEMPO_DEEP);
 /// The sector arc, lap 2 and later: a sector's waves open on the lap's
 /// floor ([`TEMPO_LAP_MIN`]) and lift one step after this much combat
 /// in the sector (15 s, about half a sector's waves), so each sector
@@ -65,9 +79,9 @@ pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
 /// lift off until the ease ends.
 pub const ARC_STEPS: u32 = 900;
 /// The boss fight: 150 BPM, 163.6 while the danger's mood is the top
-/// one, and 180 (the final arrangement) once the boss rages, the short
-/// fuse's alarm sounds or a final overloads ([`boss_tempo`]); never
-/// slower than the stage step its sector's waves last asked for.
+/// one, and 180 (the final arrangement) once the boss rages or its last
+/// clock runs low ([`boss_tempo`]); never slower than the stage step its
+/// sector's waves last asked for.
 pub const TEMPO_BOSS: u8 = 3;
 pub const TEMPO_BOSS_TOP: u8 = 4;
 pub const TEMPO_FINAL: u8 = 5;
@@ -108,17 +122,25 @@ pub fn stage_tempo(danger: u32, lap: u32) -> u8 {
     }
 }
 
+/// The steps the arc's floor rises for `fractures`: one with
+/// [`DEEP_RANKS`] or more ranks held, else none.
+pub fn deep_lift(fractures: &Fractures) -> u8 {
+    u8::from(fractures.taken() >= DEEP_RANKS)
+}
+
 /// The stage step `field`'s waves want now: on lap 1 the sky's mood
 /// (a lost ship's ease already lowers the live danger); on lap 2 and
-/// later the sector arc, the lap's floor, one step up once the sector
-/// has [`ARC_STEPS`] of combat and no lost ship's ease lasts (the ease
-/// cancels the lift, never going under the floor).
+/// later the sector arc, the lap's floor (a step higher with
+/// [`DEEP_RANKS`] fractures held, [`deep_lift`]), one step up once the
+/// sector has [`ARC_STEPS`] of combat and no lost ship's ease lasts
+/// (the ease cancels the lift, never going under the floor).
 pub fn stage_step(field: &Field) -> u8 {
     let start = stage_tempo(field.difficulty(), field.lap());
     if field.lap() <= 1 {
         return start;
     }
-    start + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
+    let floor = start + deep_lift(&field.fractures);
+    floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
 }
 
 /// The stage song of sector `stage` on lap `lap`: the one stage track,
@@ -129,13 +151,15 @@ pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
 /// the boss rages (the third that makes its volleys harder: one rule,
-/// heard and seen), or once a zone boss overloads (each only ever
-/// becomes true within a fight; round fifteen dropped the short fuse and
-/// its alarm); else [`TEMPO_BOSS_TOP`] at the
-/// sky's top mood and [`TEMPO_BOSS`] under it.
+/// heard and seen), or once the clock before it escapes (its last
+/// phase's, [`Field::boss_steps_left`]) is under the plate's red
+/// [`CLOCK_LOW`] (each only ever becomes true within a fight; round
+/// sixteen's phase clocks replace the overload); else [`TEMPO_BOSS_TOP`]
+/// at the sky's top mood and [`TEMPO_BOSS`] under it.
 pub fn boss_tempo(field: &Field) -> u8 {
     let raging = field.boss.is_some_and(|b| b.raging());
-    if raging || field.overloaded() {
+    let hurry = field.boss_steps_left().is_some_and(|left| left < CLOCK_LOW);
+    if raging || hurry {
         TEMPO_FINAL
     } else if palette::mood(field.difficulty()) == STAGE_TEMPOS.len() - 1 {
         TEMPO_BOSS_TOP
@@ -212,7 +236,7 @@ impl Game {
         for name in self.take_jingles() {
             music.jingle(name);
         }
-        if sounds.iter().any(|name| DUCK_UNDER.contains(name)) {
+        if sounds.iter().any(|name| ducks(name)) {
             music.duck(DUCK_SECONDS);
         }
     }

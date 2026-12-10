@@ -51,9 +51,9 @@ fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     assert!(game.tally.is_some(), "no tally shown");
     assert_eq!(game.splits.len(), 3, "no split for sector 3");
     assert!(game.wreck.is_some(), "no wreck");
-    // SECTOR CLEAR follows SHIP DOWN.
+    // LEG CLEAR follows SHIP DOWN.
     assert_eq!(game.banner(), Some("SHIP DOWN"));
-    assert_eq!(game.waiting().first().copied(), Some("SECTOR CLEAR"));
+    assert_eq!(game.waiting().first().copied(), Some("LEG CLEAR"));
 }
 
 #[test]
@@ -294,6 +294,12 @@ fn big_hud_values_stay_inside_their_boxes() {
                     if let Some(&(_, other)) = other {
                         canvas.fill_rect(other, sandbox_ui::pixel::palette::BLACK);
                     }
+                    // The zone's multiplier and leg show in the DEPTH box
+                    // too (round sixteen).
+                    if let Some(&(_, depth)) = layout.stat_boxes.iter().find(|(n, _)| *n == "DEPTH")
+                    {
+                        canvas.fill_rect(depth, sandbox_ui::pixel::palette::BLACK);
+                    }
                     canvas.fill_rect(layout.field_rect(), sandbox_ui::pixel::palette::BLACK);
                     // The zone's multiplier rides on the SCORE box's title
                     // (round fifteen).
@@ -503,7 +509,7 @@ fn qa_screenshots() {
         medal.field.chain.gauge = 80;
         medal.field.enemies.clear();
         medal.banners.live = None;
-        medal.show("MEDAL: CLEAN SECTOR");
+        medal.show("MEDAL: CLEAN LEG");
         for _ in 0..12 {
             medal.step(NOTHING);
         }
@@ -618,7 +624,8 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
             Leg::Waves => {
                 // Lap 1: the sky's moods. Later: the sector arc, the
                 // lap's floor, one up after 15 s of the sector's
-                // combat unless a lost ship's ease lasts.
+                // combat unless a lost ship's ease lasts; the floor one
+                // higher with three fracture ranks held.
                 let step = match field.lap() {
                     0 | 1 => match d {
                         0..=2 => 0,
@@ -627,7 +634,8 @@ fn expected_cue(game: &Game, asked: Option<(u32, u8)>) -> MusicCue {
                         _ => 3,
                     },
                     lap => {
-                        let floor = if lap == 2 { 2 } else { 3 };
+                        let deep = u8::from(field.fractures.taken() >= 3);
+                        let floor = if lap == 2 { 2 } else { 3 } + deep;
                         floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
                     }
                 };
@@ -1160,7 +1168,9 @@ fn a_run_lost_and_restarted_while_the_music_renders_plays_on() {
     // phone: every rule holds, a loop waits silent only until its first
     // step is rendered and falls back to the steps rendered, and the
     // game over, its jingle and the new run all come while it renders.
-    let heard = music_session_with(1, 12_000, Pilot::Hunter { keep: false }, Some(400e-9));
+    // Seed 3 (round sixteen's wardens moved seed 1's game overs off the
+    // renders).
+    let heard = music_session_with(3, 12_000, Pilot::Hunter { keep: false }, Some(400e-9));
     assert!(heard.runs >= 2, "{heard:?}");
     assert!(heard.jingles.contains(&JINGLE_OVER), "{heard:?}");
     assert!(
@@ -1181,8 +1191,9 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // seed 23 no longer asks for step 3 in lap 1; 15 of seeds 1 to 30
     // do in 20 000 steps, seed 1 among them. Round fourteen's loot
     // streams moved them again: seeds 3, 4, 9 and 11 of 1 to 12 do, so
-    // seed 3.)
-    let heard = music_session(3, 20_000, true);
+    // seed 3. Round sixteen's 30 s leg D, phase 6, puts its sector 6
+    // past 20 000 steps, so the session is 24 000.)
+    let heard = music_session(3, 24_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     // (Round fifteen: zones 1 and 2 climb to base 4, so lap 1 asks for
     // steps 0 to 2; step 3 comes in zone 3.)
@@ -1413,7 +1424,11 @@ fn a_second_form_boss_name_is_never_hidden_by_its_health_bar() {
                 let boss = game.field.boss.as_mut().unwrap();
                 boss.kind = kind;
                 boss.y = BOSS_Y;
-                let name = boss.label();
+                // A leg boss, not a warden (round sixteen): its plate
+                // names its kind.
+                boss.warden = None;
+                let name = game.boss_plate().unwrap().name;
+                assert_eq!(name, game.field.boss.unwrap().label());
                 let area = layout.field_rect();
                 let at = (area.x + 6, area.y + 4);
                 let mut alone = Canvas::new(layout.size.0, layout.size.1);
@@ -1806,8 +1821,9 @@ fn the_music_renders_progressively_in_play() {
     let (_, first) = clocked.first_ready.unwrap();
     let (frames, all) = clocked.all_ready.unwrap();
     assert!(first <= 3.0 && all <= 15.0, "{clocked:?}");
-    // Rendering ends within 600 frames of the session's start.
-    assert!(frames <= 600, "{clocked:?}");
+    // Rendering ends within 640 frames of the session's start (600
+    // before round sixteen phase 6's deep lift, a tenth more to render).
+    assert!(frames <= 640, "{clocked:?}");
     // Lap 3 cues step 3 from its first wave: the loop starts on step 0,
     // climbs through the steps as they are rendered, on bar lines, and
     // plays the cued step within a bar of its render.
@@ -1916,7 +1932,7 @@ pub(super) fn banner_class(text: &str) -> &'static str {
         .any(|i| i.info().name == text);
     match text {
         "WARNING" | "SHIP DOWN" => "alert",
-        "SECTOR CLEAR" | "ESCAPED" | "VICTORY" => "place",
+        "LEG CLEAR" | "ESCAPED" => "place",
         "EXTRA SHIP" | "NEW BEST" => "record",
         _ if text.starts_with("LAP ") => "lap",
         _ if sector_title(text) => "place",

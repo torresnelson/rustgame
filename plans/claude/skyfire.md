@@ -572,6 +572,15 @@ after 15 s of combat, one down while a lost ship eases); rises land on
 the next bar line at the same bar index, falls wait 1.5 s. Stage B is
 gone: one 16-bar stage track serves every lap.
 
+Round sixteen, phase 6 (track C, branch `skyfire-r16-p6-music`): the
+stage music gains step 5 (final, 180 BPM), and fractures lift it. On
+lap 2 and later (a lap is two zones since round fifteen), a run
+holding `DEEP_RANKS` (3) or more fracture ranks opens each sector one
+step higher than its lap floor, so a deep fractured run can reach 180
+BPM in the stage. Open point (a design call, the code left as it is):
+in such a run the boss can start at step 5 already, so its rage lift
+has no step left to climb to.
+
 ### Cues
 
 | Cue | Key | Arrangement |

@@ -71,6 +71,11 @@ pub struct HangarLayout {
     pub fighter: (i32, i32),
     pub deck: Rect,
     pub launch: Rect,
+    /// With a run saved (round sixteen, 2.5): RESUME in LAUNCH's place
+    /// under the thumb, wider for its zone, and NEW RUN above it where
+    /// the fighter idles.
+    pub resume: Rect,
+    pub fresh: Rect,
     /// The call to start, centred here.
     pub call: (i32, i32),
     pub sound: Rect,
@@ -91,35 +96,44 @@ pub struct PanelLayout {
     pub pips_y: i32,
 }
 
-/// Upright, on the 256 x 460 canvas.
+/// Upright, on the 256 x 504 canvas (round sixteen phase 2: the canvas
+/// grew 44 px for the DEPTH strip, and the wall grows with it rather
+/// than leave its foot empty): taller bays, the rail band down to the
+/// canvas's foot, a LAUNCH plate 46 px tall (70 CSS px on a 390 px
+/// phone) and the panels' BACK in the thumb's reach.
 pub fn portrait_hangar() -> HangarLayout {
-    let (w, h) = (76, 66);
+    let (w, h) = (76, 72);
     let bay = |i: i32| Rect::new(8 + (i % 3) * (w + 6), 118 + (i / 3) * (h + 6), w, h);
     HangarLayout {
         portrait: true,
         door: Rect::new(52, 10, 152, 58),
         goal_y: 78,
         bays: [bay(0), bay(1), bay(2), bay(3), bay(4), bay(5)],
-        board: Rect::new(8, 118, 240, 138),
-        chip: Rect::new(62, 272, 132, 32),
-        best_at: (128, 318),
-        band: Rect::new(0, 338, 256, 122),
-        fighter: (128, 362),
-        deck: Rect::new(64, 388, 128, 8),
-        // The plate's ring ends on row 440, the call's outline spans
-        // 443 to 458: two clear rows above it, the canvas's last row
-        // free under it (round twelve, F2).
-        launch: Rect::new(40, 402, 176, 35),
-        call: (128, 451),
+        board: Rect::new(8, 118, 240, 150),
+        chip: Rect::new(62, 284, 132, 32),
+        // Clear of the rail's hazard edge (row 344) under it.
+        best_at: (128, 326),
+        band: Rect::new(0, 344, 256, 160),
+        fighter: (128, 372),
+        deck: Rect::new(64, 398, 128, 8),
+        // The plate's ring ends on row 462, the call's outline spans
+        // 466 to 481: clear rows above it, the canvas's foot well clear
+        // under it (round twelve, F2).
+        launch: Rect::new(40, 414, 176, 46),
+        // 317 x 70 and 195 x 61 CSS px on a 390 px phone, 22 px (33 CSS)
+        // apart.
+        resume: Rect::new(24, 414, 208, 46),
+        fresh: Rect::new(64, 352, 128, 40),
+        call: (128, 474),
         sound: Rect::new(214, 2, 40, 40),
         full: Rect::new(2, 2, 40, 40),
         small: 1,
         panel: PanelLayout {
             head: Rect::new(10, 10, 236, 30),
-            content: Rect::new(12, 50, 232, 342),
-            back: Rect::new(8, 404, 116, 48),
-            action: Rect::new(132, 404, 116, 48),
-            pips_y: 394,
+            content: Rect::new(12, 50, 232, 374),
+            back: Rect::new(8, 446, 116, 48),
+            action: Rect::new(132, 446, 116, 48),
+            pips_y: 436,
         },
     }
 }
@@ -142,6 +156,10 @@ pub fn landscape_hangar() -> HangarLayout {
         fighter: (280, 264),
         deck: Rect::new(232, 290, 96, 8),
         launch: Rect::new(384, 250, 160, 48),
+        // 213 x 56 and 181 x 56 CSS px on an 844 px wide phone, 16 px
+        // (19 CSS) apart; RESUME under the right thumb.
+        resume: Rect::new(368, 250, 184, 48),
+        fresh: Rect::new(196, 250, 156, 48),
         call: (370, 318),
         sound: Rect::new(512, 4, 44, 44),
         full: Rect::new(4, 4, 44, 44),
@@ -163,6 +181,20 @@ pub enum Focus {
     Launch,
     /// A bay, by its place (`Station::ALL`).
     Bay(usize),
+    /// NEW RUN, above RESUME while a run is saved (LAUNCH is RESUME then).
+    Fresh,
+}
+
+/// What would start a new run while one is saved: each asks
+/// `DROP SAVED RUN?` first, SURE? on a second press (round sixteen, 2.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fresh {
+    /// NEW RUN on the rail.
+    Launch,
+    /// DAILY's FLY TODAY.
+    Daily,
+    /// The seed entry's FLY CODE.
+    Code,
 }
 
 /// What lights up: a bay, or a heat's beacon over the door.
@@ -188,7 +220,7 @@ pub enum Target {
     Back,
     /// The action plate at the foot right (ARMORY's page, FLY TODAY).
     Action,
-    /// A row: a LOG mode, a SETUP control.
+    /// A row: a LOG mode, a SETUP control (of the page shown).
     Row(usize),
 }
 
@@ -202,13 +234,23 @@ pub enum Control {
     Full,
     /// The seed entry: a run from a typed code (round fourteen).
     Seed,
+    /// ASSIST's GAME SPEED, one of `ASSIST_SPEEDS` (round sixteen, 2.8).
+    Speed,
+    /// ASSIST's EXTRA SHIELD, on or off.
+    Shield,
 }
+
+/// SETUP's second page, ASSIST (round sixteen, 2.8).
+pub const ASSIST_PAGE: usize = 1;
+/// An ASSIST row's height, both layouts: 67 CSS px upright, 51 sideways.
+pub const ASSIST_ROW_H: i32 = 44;
 
 /// The panel open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Open {
     pub station: Station,
-    /// ARMORY's page (0 the pods, 1 the chain).
+    /// ARMORY's page (0 the pods, 1 the chain); SETUP's (0 its rows,
+    /// 1 ASSIST).
     pub page: usize,
     /// The focus, an index into the panel's targets.
     pub focus: usize,
@@ -243,6 +285,12 @@ pub struct Hub {
     pub locked: bool,
     /// SETUP's seed entry, open over its rows.
     pub entry: Option<Entry>,
+    /// A new run asked while a run is saved, and the step: SURE? for
+    /// `END_RUN_STEPS`, as END RUN.
+    pub drop_armed: Option<(Fresh, u64)>,
+    /// While an input is handled: what was armed before it (any key or
+    /// press disarms; the same start again confirms).
+    confirming: Option<Fresh>,
 }
 
 /// A LOG row: a mode open (its record slot) or the next locked heat.
@@ -250,12 +298,13 @@ pub struct Hub {
 pub struct LogRow {
     pub name: String,
     pub slot: Option<usize>,
-    pub best: u32,
+    pub best: u64,
     /// Sectors its best run cleared.
     pub cleared: usize,
-    /// Its best under round eight's rules, kept apart (0 for none):
-    /// shown marked `R8` (round fourteen, decision 6).
-    pub old: u32,
+    /// Its best under the rules before (round nine's), kept apart (0
+    /// for none): shown marked `R9` (round fourteen, decision 6; round
+    /// sixteen moved it on a round).
+    pub old: u64,
 }
 
 impl Game {
@@ -386,11 +435,27 @@ impl Game {
     /// Input on the hangar, if it is the hangar's: `None` lets the
     /// common keys (sound, music, full screen, quit) act as anywhere.
     pub(super) fn hangar_event(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
+        // Any key or press disarms a DROP SAVED RUN? asked before it;
+        // only the same start, pressed again in time, confirms it.
+        if matches!(event, Event::Key(_) | Event::Press { .. }) {
+            self.hub.confirming = self.drop_asked();
+            self.hub.drop_armed = None;
+            // The dropped-save notice has been seen: once is enough.
+            self.dropped_save = false;
+        }
+        let outcome = self.hangar_input(event, layout);
+        self.hub.confirming = None;
+        outcome
+    }
+
+    /// [`Game::hangar_event`] once a drop asked is taken in hand.
+    fn hangar_input(&mut self, event: Event, layout: &Layout) -> Option<Outcome> {
         if !(matches!(event, Event::Key(_) | Event::Press { .. }) && self.lighting().is_some()) {
             return self.hangar_act(event, layout);
         }
         // Any key or tap skips to the end. A key then acts as usual; a
-        // tap off the rail only skips, so a "tap anywhere" learnt on the
+        // tap on the rail (or a saved run's plates) launches (or resumes);
+        // a tap off the rail only skips, so a "tap anywhere" learnt on the
         // first launch never opens a bay still lighting (round eleven,
         // D1).
         self.hub.skipped = true;
@@ -401,7 +466,17 @@ impl Game {
             // The rail can only mean "launch": a tap there launches at
             // once, as a key does (round twelve, D2 A).
             let wall = &layout.hangar;
-            if full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
+            let saved = self.resume_offer().is_some();
+            if saved {
+                // A run saved: its plates answer the first tap, as they
+                // do once the light-up is over (a reopened tab lights
+                // its news as RESUME waits under the thumb).
+                if full_hit(wall.resume, pos) {
+                    self.resume_saved();
+                } else if full_hit(wall.fresh, pos) {
+                    self.launch();
+                }
+            } else if full_hit(wall.band, pos) && !full_hit(chip_target(wall.chip), pos) {
                 self.launch();
             }
             Some(self.outcome())
@@ -452,7 +527,26 @@ impl Game {
     /// A key on the wall.
     fn wall_key(&mut self, key: Key) -> Option<Outcome> {
         let first = self.first_launch();
+        let saved = self.resume_offer().is_some();
         match (key, self.hub.focus) {
+            // A run saved: LAUNCH is RESUME, NEW RUN sits above it.
+            (Key::Pause, _) | (Key::Fire | Key::Start, Focus::Launch) if saved => {
+                self.resume_saved();
+            }
+            (Key::Fire | Key::Start, Focus::Fresh) => self.launch(),
+            (Key::Up, Focus::Launch) if saved => self.hub.focus = Focus::Fresh,
+            (Key::Up, Focus::Fresh) if !first => {
+                self.hub.focus = Focus::Bay(3 + self.hub.column);
+            }
+            (Key::Down, Focus::Fresh) | (Key::Escape | Key::Back, Focus::Fresh) => {
+                self.hub.focus = Focus::Launch;
+            }
+            (Key::Left, Focus::Fresh) => self.next_heat(-1),
+            (Key::Right, Focus::Fresh) => self.next_heat(1),
+            (Key::Down, Focus::Bay(i)) if i >= 3 && saved => {
+                self.hub.column = i - 3;
+                self.hub.focus = Focus::Fresh;
+            }
             (Key::Pause, _) | (Key::Fire | Key::Start, Focus::Launch) => self.launch(),
             (Key::Fire | Key::Start, Focus::Bay(i)) => self.open_bay(i),
             (Key::Left, Focus::Launch) => self.next_heat(-1),
@@ -500,6 +594,19 @@ impl Game {
             self.chip_tap = Some((left, self.steps));
             return;
         }
+        if self.resume_offer().is_some() {
+            // Only the plates act on the rail: a stray tap there never
+            // starts, nor drops, the run saved.
+            if full_hit(wall.resume, pos) {
+                return self.resume_saved();
+            }
+            if full_hit(wall.fresh, pos) {
+                return self.launch();
+            }
+            if full_hit(wall.band, pos) || self.first_launch() {
+                return self.nudge_launch();
+            }
+        }
         if self.first_launch() {
             // Today's rule: any tap but a near miss on the chip starts.
             if full_hit(self.hangar_moat(layout), pos) {
@@ -534,8 +641,41 @@ impl Game {
         if self.hub.locked {
             return self.nudge_launch();
         }
+        if !self.fresh_start(Fresh::Launch) {
+            return;
+        }
         self.daily_run = false;
         self.begin();
+    }
+
+    /// RESUME: the saved run flies on from its gate.
+    fn resume_saved(&mut self) {
+        self.hub.open = None;
+        self.hub.entry = None;
+        self.resume_run();
+    }
+
+    /// The new run asked while a run is saved, if SURE? still shows.
+    pub fn drop_asked(&self) -> Option<Fresh> {
+        let (fresh, at) = self.hub.drop_armed?;
+        (self.steps < at + END_RUN_STEPS).then_some(fresh)
+    }
+
+    /// Whether `fresh` may start a new run now: always with no run saved;
+    /// with one, a first press asks (`DROP SAVED RUN?`, the `nudge`
+    /// blip) and a second in time drops the save and goes on.
+    fn fresh_start(&mut self, fresh: Fresh) -> bool {
+        if self.resume_offer().is_none() {
+            return true;
+        }
+        if self.hub.confirming == Some(fresh) {
+            self.hub.confirming = None;
+            self.drop_save();
+            return true;
+        }
+        self.hub.drop_armed = Some((fresh, self.steps));
+        self.sounds.push("nudge");
+        false
     }
 
     /// Open bay `index`'s panel; a shut one rattles and nudges.
@@ -608,6 +748,12 @@ impl Game {
         let Some(open) = self.hub.open.as_mut() else {
             return;
         };
+        if open.station == Station::Setup && open.page == ASSIST_PAGE {
+            // ASSIST goes back to SETUP's rows, on its ASSIST plate.
+            self.flip_setup();
+            self.sounds.push("close");
+            return;
+        }
         if let Some(row) = open.splits.take() {
             let targets = self.panel_targets_for(self.hub.open.unwrap(), true);
             let at = targets.iter().position(|&t| t == Target::Row(row));
@@ -622,7 +768,8 @@ impl Game {
     }
 
     /// The LOG's rows: CADET, NORMAL, each heat open, then the next heat
-    /// not yet open (no record, not a target).
+    /// not yet open (no record, not a target), and ASSIST once an
+    /// assisted run has set a best (decision 6).
     pub fn log_rows(&self) -> Vec<LogRow> {
         let row = |name: String, slot: usize| {
             let (best, splits) = &self.records[slot];
@@ -638,9 +785,9 @@ impl Game {
                 best,
                 cleared,
                 old: if slot == self.slot() {
-                    self.r8_best().unwrap_or(0)
+                    self.r9_best().unwrap_or(0)
                 } else {
-                    self.r8_bests.get(slot).copied().unwrap_or(0)
+                    self.r9_bests.get(slot).copied().unwrap_or(0)
                 },
             }
         };
@@ -658,6 +805,9 @@ impl Game {
                 old: 0,
             });
         }
+        if self.assist_best() > 0 {
+            rows.push(row("ASSIST".to_string(), ASSIST_SLOT));
+        }
         rows
     }
 
@@ -669,6 +819,87 @@ impl Game {
         }
         rows.push(Control::Seed);
         rows
+    }
+
+    /// The rows of SETUP's page `page`: its own, or ASSIST's two.
+    pub fn setup_page_rows(&self, page: usize) -> Vec<Control> {
+        if page == ASSIST_PAGE {
+            vec![Control::Speed, Control::Shield]
+        } else {
+            self.setup_rows()
+        }
+    }
+
+    /// The rect of ASSIST row `i`: stacked upright, side by side
+    /// sideways, both `ASSIST_ROW_H` tall.
+    pub fn assist_row_rect(layout: &Layout, i: usize) -> Rect {
+        let content = layout.hangar.panel.content;
+        let i = i as i32;
+        if layout.hangar.portrait {
+            Rect::new(content.x, content.y + i * 52, content.w, ASSIST_ROW_H)
+        } else {
+            let w = content.w / 2 - 4;
+            Rect::new(content.x + i * (w + 8), content.y, w, ASSIST_ROW_H)
+        }
+    }
+
+    /// Turn SETUP's page: to ASSIST on its first row, back on the
+    /// ASSIST plate.
+    fn flip_setup(&mut self) {
+        let Some(open) = self.hub.open.as_mut() else {
+            return;
+        };
+        open.page = if open.page == ASSIST_PAGE {
+            0
+        } else {
+            ASSIST_PAGE
+        };
+        let open = *open;
+        let targets = self.panel_targets_for(open, true);
+        let want = if open.page == ASSIST_PAGE {
+            Target::Row(0)
+        } else {
+            Target::Action
+        };
+        let at = targets.iter().position(|&t| t == want).unwrap_or(0);
+        if let Some(open) = self.hub.open.as_mut() {
+            open.focus = at;
+        }
+    }
+
+    /// GAME SPEED `by` steps along `ASSIST_SPEEDS` (slower each), from
+    /// the speed set now: a tap wraps round, keys stop at the ends.
+    fn step_speed(&mut self, by: i32, wrap: bool) {
+        let speeds = skyfire_core::ASSIST_SPEEDS;
+        let n = speeds.len() as i32;
+        let at = speeds
+            .iter()
+            .position(|&s| s == self.assist.speed)
+            .unwrap_or(0) as i32;
+        let to = if wrap {
+            (at + by).rem_euclid(n)
+        } else {
+            (at + by).clamp(0, n - 1)
+        };
+        if to == at {
+            return;
+        }
+        let assist = Assist {
+            speed: speeds[to as usize],
+            ..self.assist
+        };
+        self.set_assist(assist);
+        self.sounds.push("tick");
+    }
+
+    /// EXTRA SHIELD on or off.
+    fn toggle_extra_shield(&mut self) {
+        let assist = Assist {
+            shield: !self.assist.shield,
+            ..self.assist
+        };
+        self.set_assist(assist);
+        self.sounds.push("tick");
     }
 
     /// The rect of LOG row `i` (open rows and the locked one alike).
@@ -715,6 +946,7 @@ impl Game {
                     Target::Back => panel.back,
                     Target::Action => panel.action,
                     Target::Row(i) if open.station == Station::Log => Self::log_row_rect(layout, i),
+                    Target::Row(i) if open.page == ASSIST_PAGE => Self::assist_row_rect(layout, i),
                     Target::Row(i) => Self::setup_row_rect(layout, i, self.setup_rows().len()),
                 };
                 (target, rect)
@@ -733,12 +965,18 @@ impl Game {
                 .map(|(i, _)| Target::Row(i))
                 .collect(),
             (Station::Setup, _) if self.hub.entry.is_some() => Vec::new(),
-            (Station::Setup, _) => (0..self.setup_rows().len()).map(Target::Row).collect(),
+            (Station::Setup, _) => (0..self.setup_page_rows(open.page).len())
+                .map(Target::Row)
+                .collect(),
             _ => Vec::new(),
         };
         targets.push(Target::Back);
-        let flies = open.station == Station::Setup && self.hub.entry.is_some();
-        if flies || matches!(open.station, Station::Armory | Station::Daily) {
+        // SETUP's action: FLY CODE on the seed entry, else its page turn
+        // (ASSIST >, < SETUP).
+        if matches!(
+            open.station,
+            Station::Armory | Station::Daily | Station::Setup
+        ) {
             targets.push(Target::Action);
         }
         targets
@@ -762,6 +1000,13 @@ impl Game {
             Key::Up => set(self, open.focus.saturating_sub(1)),
             Key::Down => set(self, (open.focus + 1).min(last)),
             Key::Left | Key::Right if open.station == Station::Armory => self.flip_page(),
+            Key::Left | Key::Right
+                if open.station == Station::Setup
+                    && focused == Some(Target::Row(0))
+                    && open.page == ASSIST_PAGE =>
+            {
+                self.step_speed(if key == Key::Right { 1 } else { -1 }, false);
+            }
             Key::Left | Key::Right => {
                 let other = match focused {
                     Some(Target::Back) => Target::Action,
@@ -810,8 +1055,16 @@ impl Game {
         match (target, open.station) {
             (Target::Back, _) => self.close_panel(),
             (Target::Action, Station::Armory) => self.flip_page(),
-            (Target::Action, Station::Daily) => self.fly_daily(),
-            (Target::Action, Station::Setup) => self.fly_code(),
+            (Target::Action, Station::Daily) => {
+                if self.fresh_start(Fresh::Daily) {
+                    self.fly_daily();
+                }
+            }
+            (Target::Action, Station::Setup) if self.hub.entry.is_some() => self.fly_code(),
+            (Target::Action, Station::Setup) => {
+                self.flip_setup();
+                self.sounds.push("open");
+            }
             (Target::Row(i), Station::Log) => {
                 if let Some(open) = self.hub.open.as_mut() {
                     open.splits = Some(i);
@@ -819,7 +1072,9 @@ impl Game {
                 }
                 self.sounds.push("open");
             }
-            (Target::Row(i), Station::Setup) => match self.setup_rows().get(i) {
+            (Target::Row(i), Station::Setup) => match self.setup_page_rows(open.page).get(i) {
+                Some(Control::Speed) => self.step_speed(1, true),
+                Some(Control::Shield) => self.toggle_extra_shield(),
                 Some(Control::Sound) => self.toggle_sound(),
                 Some(Control::Music) => self.step_music(),
                 Some(Control::Scanlines) => self.toggle_scanlines(),
@@ -943,17 +1198,20 @@ impl Game {
     /// saved); one short or refused only lights the status line.
     fn fly_code(&mut self) {
         let step = self.steps;
-        let Some(entry) = self.hub.entry.as_mut() else {
+        let Some(status) = self.hub.entry.as_ref().map(Entry::status) else {
             return;
         };
-        match entry.status() {
+        match status {
+            Status::Ready(_) if !self.fresh_start(Fresh::Code) => {}
             Status::Ready(code) => {
                 self.hub.entry = None;
                 self.hub.open = None;
                 self.launch_seeded(code);
             }
             _ => {
-                entry.nudge = Some((step, false));
+                if let Some(entry) = self.hub.entry.as_mut() {
+                    entry.nudge = Some((step, false));
+                }
                 self.sounds.push("nudge");
             }
         }

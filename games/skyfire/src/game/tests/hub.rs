@@ -17,9 +17,11 @@ pub(super) fn pilot(runs: u32, sector: u32, seen: u32) -> Game {
     game.progress.normal = sector;
     game.progress.seen = Some(seen);
     game.progress.rules = RULES;
-    if sector >= LAUNCH_SHIELD_SECTOR {
-        // A graduate's bare best is its best (see `veteran`).
-        game.progress.bare = Some(u32::MAX);
+    if sector >= progress::VETERAN_SECTOR {
+        // A graduate's bare best is its best (see `veteran`), and it
+        // flies with no help, as its save would load.
+        game.progress.bare = Some(u64::MAX);
+        game.progress.help = 0;
     }
     game.enter_hangar();
     game.hub.skipped = true;
@@ -232,6 +234,8 @@ fn over_from(mut game: Game) -> Game {
     assert_eq!(game.phase, Phase::Playing);
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     game.steps += RESTART_STEPS;
@@ -997,6 +1001,8 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     game.field.score = 5_000;
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     assert!(!game.heat_offered(), "no chip after a DAILY run");
@@ -1042,4 +1048,26 @@ fn daily_flies_the_days_route_and_keeps_its_own_best() {
     assert_eq!(back.daily_today().best, 5_000);
     back.clock_ms += rules::DAY_MS;
     assert_eq!(back.daily_today().best, 0);
+}
+
+#[test]
+fn a_shut_chart_stop_says_its_condition_inside_its_cell() {
+    // Round sixteen's `REACH 2-A` is a letter longer than `REACH S5`:
+    // upright it would run past the DERELICT cell, so it says the place
+    // alone there.
+    for layout in [landscape(), portrait()] {
+        let game = opened(early(), Station::Chart);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| game.draw(&mut canvas, &layout));
+        let at = |text: &str| log.said.iter().find(|l| l.text == text).unwrap().rect;
+        // The cells' stride, from two neighbours' names.
+        let stride = at("HARD").x - at("PATROL").x;
+        let why: Vec<_> = log.said.iter().filter(|l| l.text.contains("2-A")).collect();
+        assert!(!why.is_empty(), "{:?}", log.said);
+        for line in why {
+            // Lines start 6 px into a cell that ends 6 px before the next.
+            let right = line.rect.x - 6 + stride - 6;
+            assert!(line.rect.x + line.rect.w <= right, "{line:?}");
+        }
+    }
 }

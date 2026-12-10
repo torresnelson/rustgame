@@ -10,7 +10,8 @@ use super::*;
 use crate::game::draw::boss::{self, BossLook};
 use crate::palette::{KEYLINE, boss_ramps, cast_ramps};
 use crate::sprites::hibit_bosses::{
-    ACTIVE, BARRELS, BROKEN, COLLAR, CROWN, EMITTER, Part, REST, SHARDS, Socket,
+    ACTIVE, BARRELS, BROKEN, COLLAR, CROWN, EMBER_CREST, EMITTER, GILT_CREST, PICKET, Part,
+    QUICK_CREST, REST, SHARDS, SKIFF, Socket, VISOR,
 };
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
@@ -36,6 +37,15 @@ fn all_inks() -> Vec<(String, Inks)> {
                 format!("{theme:?} zone {zone} wreck"),
                 boss_ramps::wrecked(inks),
             ));
+            // A champion's (round sixteen): its tint's hull ramp.
+            for tint in boss_ramps::TINTS {
+                let tinted = boss_ramps::tinted(inks, Some(tint));
+                all.push((format!("{theme:?} zone {zone} {tint:?}"), tinted));
+                all.push((
+                    format!("{theme:?} zone {zone} {tint:?} wreck"),
+                    boss_ramps::wrecked(tinted),
+                ));
+            }
         }
     }
     all.push(("flash".into(), cast_ramps::FLASHED));
@@ -69,6 +79,20 @@ fn all_art() -> Vec<(String, &'static [&'static str], usize)> {
     }
     for shard in SHARDS {
         all.push(("shard".into(), shard, PART_BUDGET));
+    }
+    // Round sixteen: the wardens' hulls, their visor and cracks, and the
+    // champions' crests (the size of a part's detail, its budget).
+    all.push(("SKIFF".into(), &SKIFF[..], HULL_BUDGET));
+    all.push(("PICKET".into(), &PICKET[..], HULL_BUDGET));
+    for (i, frame) in VISOR.iter().enumerate() {
+        all.push((format!("visor {i}"), &frame[..], PART_BUDGET));
+    }
+    for (name, rows) in [
+        ("ember crest", &EMBER_CREST),
+        ("quick crest", &QUICK_CREST),
+        ("gilt crest", &GILT_CREST),
+    ] {
+        all.push((name.into(), &rows[..], PART_BUDGET));
     }
     all
 }
@@ -157,7 +181,7 @@ fn dressed(kind: BossKind) -> HashMap<u8, usize> {
 
 /// Every tone a boss flies over: each station's plates and glows, the
 /// hi-bit deck's steps 0 to 4 and the sky's 0 to 3.
-fn deck_tones() -> Vec<Rgb> {
+pub(super) fn deck_tones() -> Vec<Rgb> {
     let mut tones: Vec<Rgb> = THEMES
         .iter()
         .flat_map(|&t| {
@@ -425,6 +449,9 @@ fn a_wreck_burns_and_breaks() {
             theme: Theme::Outpost,
             kind,
             lap: 1,
+            warden: None,
+            attack: skyfire_core::Attack::Fan,
+            champion: None,
         });
         let face = boss_ramps::wrecked(boss_ramps::inks(Theme::Outpost, 1))[0][boss_ramps::FACE];
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -455,7 +482,8 @@ fn fx_at(canvas: &Canvas, layout: &Layout, at: (f32, f32)) -> (i32, i32) {
 /// A boss fight at its busiest: the busy field, every bullet the rules
 /// allow, a boss in its second form at a quarter of its health (every
 /// part that can break broken and smoking, its part open) and a wreck
-/// going up beside it.
+/// going up beside it; the boss just hit, the cap biting (armour
+/// sparks flying).
 fn boss_fight(kind: BossKind) -> Game {
     let mut game = playing();
     game.banners.live = None;
@@ -465,6 +493,9 @@ fn boss_fight(kind: BossKind) -> Game {
     let mut boss = Boss::in_zone(5, kind, skyfire_core::SECOND_FORM_ZONE);
     boss.y = skyfire_core::BOSS_Y;
     boss.hp = boss.max_hp / 4;
+    boss.flash = skyfire_core::FLASH_STEPS;
+    boss.struck = Some((4, 10));
+    boss.armoured = 1;
     game.field.boss = Some(boss);
     game.field.bullets = (0..skyfire_core::BULLETS_READABLE)
         .map(|i| Bullet {
@@ -483,6 +514,9 @@ fn boss_fight(kind: BossKind) -> Game {
         theme: Theme::Outpost,
         kind,
         lap: skyfire_core::SECOND_FORM_ZONE,
+        warden: None,
+        attack: skyfire_core::Attack::Fan,
+        champion: None,
     });
     game
 }
@@ -614,6 +648,9 @@ fn boss_frames() {
             theme: Theme::Outpost,
             kind: BossKind::Core,
             lap: 3,
+            warden: None,
+            attack: skyfire_core::Attack::Fan,
+            champion: None,
         });
         for frame in 0..16 {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);

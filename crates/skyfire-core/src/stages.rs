@@ -11,7 +11,10 @@
 //! planned one difficulty up); docks have none.
 
 use crate::Pickup::{self, Bomb, Gun, Shield};
-use crate::{Elite, Family, LEVELS, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WIDTH, difficulty, level};
+use crate::{
+    Elite, Family, LEVELS, PLAYER_TOP, STAGE_STEPS, SWEEP_DIP, WALL_GAP_STEPS, WALL_Y, WIDTH,
+    difficulty, level,
+};
 use fastrand::Rng;
 
 /// A group of enemies that comes in together.
@@ -38,6 +41,13 @@ pub enum Wave {
     /// A pack of hunters one after another down from `x`, each steering
     /// towards the ship.
     Hunters { x: f32, count: u32 },
+    /// STACKERs one after another, the first at `x` and the rest
+    /// `STACK_DX` px either side in turn, each diving to fire its stack
+    /// (round sixteen).
+    Stackers { x: f32, count: u32 },
+    /// A WALLER crossing from the left (or the right) at height `y`,
+    /// dropping walls of bullets with one gap (round sixteen).
+    Waller { left: bool, y: f32 },
 }
 
 /// The most turrets in one wave.
@@ -82,14 +92,45 @@ pub struct Cue {
 /// [`Wave`], with `x` in px within `X_MIN..=X_MAX`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
-    Column { x: f32, count: u32 },
-    Vee { x: f32, arm: u32 },
-    Sweep { left: bool, y: f32, count: u32 },
+    Column {
+        x: f32,
+        count: u32,
+    },
+    Vee {
+        x: f32,
+        arm: u32,
+    },
+    Sweep {
+        left: bool,
+        y: f32,
+        count: u32,
+    },
     Turrets(&'static [f32]),
-    Gunship { x: f32 },
-    Freighter { x: f32 },
-    Layers { left: bool, y: f32, count: u32 },
-    Hunters { x: f32, count: u32 },
+    Gunship {
+        x: f32,
+    },
+    Freighter {
+        x: f32,
+    },
+    Layers {
+        left: bool,
+        y: f32,
+        count: u32,
+    },
+    Hunters {
+        x: f32,
+        count: u32,
+    },
+    /// Stackers; `led`: the last is an armoured elite (the twist).
+    Stackers {
+        x: f32,
+        count: u32,
+        led: bool,
+    },
+    Waller {
+        left: bool,
+        y: f32,
+    },
 }
 
 impl Shape {
@@ -100,9 +141,10 @@ impl Shape {
             | Shape::Vee { x, .. }
             | Shape::Gunship { x }
             | Shape::Freighter { x }
-            | Shape::Hunters { x, .. } => std::slice::from_ref(x),
+            | Shape::Hunters { x, .. }
+            | Shape::Stackers { x, .. } => std::slice::from_ref(x),
             Shape::Turrets(xs) => xs,
-            Shape::Sweep { .. } | Shape::Layers { .. } => &[],
+            Shape::Sweep { .. } | Shape::Layers { .. } | Shape::Waller { .. } => &[],
         }
     }
 }
@@ -227,6 +269,18 @@ const fn layers(left: bool, y: f32, count: u32) -> Shape {
 
 const fn hunters(x: f32, count: u32) -> Shape {
     Shape::Hunters { x, count }
+}
+
+const fn stackers(x: f32, count: u32) -> Shape {
+    Shape::Stackers {
+        x,
+        count,
+        led: false,
+    }
+}
+
+const fn waller(left: bool, y: f32) -> Shape {
+    Shape::Waller { left, y }
 }
 
 const fn block(
@@ -371,6 +425,98 @@ pub const LAP_BLOCKS: [Block; 3] = [
     ),
 ];
 
+/// The zone each of round sixteen's late kinds is taught in, alone, as
+/// leg A's first block ([`LATE_BLOCKS`]' teach blocks).
+pub const STACKER_ZONE: u32 = 4;
+pub const WALLER_ZONE: u32 = 6;
+
+/// Round sixteen's late kinds (2.7), each taught alone, then tested,
+/// then twisted, with the zone each joins the choices from:
+/// - STACKER: alone in zone 4, with columns in zone 5, led by an
+///   armoured elite in zone 7;
+/// - WALLER: alone in zone 6, after a hunter pack in zone 7, two staggered (the
+///   second's walls half a beat after the first's) in zone 8.
+///
+/// The teach blocks also open leg A of their zone ([`teach_block`]).
+pub const LATE_BLOCKS: [(u32, Block); 6] = [
+    (
+        STACKER_ZONE,
+        block("stackers", 160, 2, 0, &[part(0, stackers(120.0, 2))]),
+    ),
+    (
+        5,
+        block(
+            "stacker columns",
+            180,
+            3,
+            0,
+            &[
+                part(0, column(50.0, 4)),
+                part(40, stackers(150.0, 2)),
+                part(90, column(190.0, 4)),
+            ],
+        ),
+    ),
+    (
+        7,
+        block(
+            "stacker lead",
+            200,
+            3,
+            0,
+            &[
+                part(0, vee(120.0, 2)),
+                part(
+                    50,
+                    Shape::Stackers {
+                        x: 120.0,
+                        count: 3,
+                        led: true,
+                    },
+                ),
+            ],
+        ),
+    ),
+    (
+        WALLER_ZONE,
+        block("waller", 300, 3, 0, &[part(0, waller(true, WALL_Y))]),
+    ),
+    (
+        7,
+        block(
+            "waller hunters",
+            400,
+            3,
+            0,
+            &[part(0, hunters(60.0, 3)), part(100, waller(true, WALL_Y))],
+        ),
+    ),
+    (
+        8,
+        block(
+            "waller pair",
+            360,
+            4,
+            0,
+            &[
+                part(0, waller(true, WALL_Y)),
+                part(WALL_GAP_STEPS / 2, waller(false, WALL_Y + 20.0)),
+            ],
+        ),
+    ),
+];
+
+/// The teach block that opens leg A (`leg` 1) of `zone`, if any: the
+/// late kind's first meeting, alone.
+pub fn teach_block(zone: u32, leg: u32) -> Option<&'static Block> {
+    let teach = match zone {
+        STACKER_ZONE => 0,
+        WALLER_ZONE => 3,
+        _ => return None,
+    };
+    (leg == 1).then_some(&LATE_BLOCKS[teach].1)
+}
+
 /// A block placed in a script: from step `at`, mirrored left to right or
 /// not, then shifted `shift` px across.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -417,6 +563,14 @@ impl Placed {
                 x: self.x(x),
                 count,
             },
+            Shape::Stackers { x, count, .. } => Wave::Stackers {
+                x: self.x(x),
+                count,
+            },
+            Shape::Waller { left, y } => Wave::Waller {
+                left: left != self.mirror,
+                y,
+            },
         }
     }
 
@@ -426,7 +580,10 @@ impl Placed {
             at: self.at + p.at,
             wave: self.wave(p.shape),
             drop: None,
-            elite: None,
+            elite: match p.shape {
+                Shape::Stackers { led: true, .. } => Some(Elite::Armoured),
+                _ => None,
+            },
         })
     }
 }
@@ -458,7 +615,7 @@ pub fn plan(stage: u32, rng: &mut Rng) -> Vec<Placed> {
 
 /// [`plan`] for a stage at base danger `d`.
 pub fn plan_at(d: u32, rng: &mut Rng) -> Vec<Placed> {
-    plan_from(d, rng, &BLOCKS, &[], budget(d))
+    plan_from(d, rng, &BLOCKS, &[], budget(d), None)
 }
 
 /// The `LAP_BLOCKS` join the choices from this zone (the second lap's
@@ -475,37 +632,57 @@ pub fn plan_lap(d: u32, rng: &mut Rng, zone: u32) -> Vec<Placed> {
 /// [`plan_lap`] spending `budget` instead of [`budget`]`(d)`, paced over
 /// the same cues (a smaller budget spaces its blocks further apart).
 pub fn plan_budget(d: u32, rng: &mut Rng, zone: u32, budget: u32) -> Vec<Placed> {
-    let extra: &'static [Block] = if zone >= LAP_BLOCKS_ZONE {
-        &LAP_BLOCKS
+    plan_leg(d, rng, zone, 0, budget)
+}
+
+/// [`plan_budget`] for leg `leg` (1 to 4; 0 for none) of `zone`: from
+/// their zones the [`LATE_BLOCKS`] join the choices, and a late kind's
+/// teach block ([`teach_block`]) opens leg A of its zone. Zones before
+/// [`STACKER_ZONE`] plan exactly as before round sixteen.
+pub fn plan_leg(d: u32, rng: &mut Rng, zone: u32, leg: u32, budget: u32) -> Vec<Placed> {
+    let lap = if zone >= LAP_BLOCKS_ZONE {
+        &LAP_BLOCKS[..]
     } else {
         &[]
     };
-    plan_from(d, rng, &BLOCKS, extra, budget)
+    let late = LATE_BLOCKS
+        .iter()
+        .filter(|(from, _)| zone >= *from)
+        .map(|(_, block)| block);
+    let extra: Vec<&'static Block> = lap.iter().chain(late).collect();
+    plan_from(d, rng, &BLOCKS, &extra, budget, teach_block(zone, leg))
 }
 
-/// [`plan_at`] choosing from `blocks` and then `extra`, on `budget`.
+/// [`plan_at`] choosing from `blocks` and then `extra`, on `budget`,
+/// opening with `first` if there is one.
 fn plan_from(
     d: u32,
     rng: &mut Rng,
     blocks: &'static [Block],
-    extra: &'static [Block],
+    extra: &[&'static Block],
     budget: u32,
+    first: Option<&'static Block>,
 ) -> Vec<Placed> {
     let pace = (LAST_CUE - FIRST_CUE) / budget.max(1);
     let mut placed: Vec<Placed> = Vec::new();
     let (mut at, mut spent) = (FIRST_CUE, 0);
     let mut last_guns: Option<u32> = None;
     let mut freighter = false;
+    let mut first = first;
     loop {
         let choices: Vec<&'static Block> = blocks
             .iter()
-            .chain(extra)
+            .chain(extra.iter().copied())
             .filter(|b| b.from <= d && spent + b.cost <= budget && at + b.last() <= LAST_CUE)
             .filter(|b| !b.has_turrets() || last_guns.is_none_or(|t| at >= t + TURRET_SPACING))
             .filter(|b| !(freighter && b.has_freighter()))
             .collect();
-        let Some(&block) = choices.get(rng.usize(..choices.len().max(1))) else {
-            break;
+        let block = match first.take() {
+            Some(block) => block,
+            None => match choices.get(rng.usize(..choices.len().max(1))) {
+                Some(&block) => block,
+                None => break,
+            },
         };
         let mirror = rng.bool();
         let mut shift = rng.i32(-(SHIFT_MAX as i32)..=SHIFT_MAX as i32) as f32;
@@ -576,6 +753,18 @@ pub fn generate_lap(d: u32, rng: &mut Rng, nest: bool, zone: u32) -> Vec<Cue> {
 /// fewer blocks, the same elite rolls and the `DROPS` spread over the
 /// waves there are.
 pub fn generate_budget(d: u32, rng: &mut Rng, nest: bool, zone: u32, budget: u32) -> Vec<Cue> {
+    generate_leg(d, rng, nest, zone, 0, budget)
+}
+
+/// [`generate_budget`] for leg `leg` of `zone` ([`plan_leg`]).
+pub fn generate_leg(
+    d: u32,
+    rng: &mut Rng,
+    nest: bool,
+    zone: u32,
+    leg: u32,
+    budget: u32,
+) -> Vec<Cue> {
     let (chance, most) = if nest {
         (nest_elite_chance(d), NEST_ELITES_MAX)
     } else {
@@ -583,14 +772,17 @@ pub fn generate_budget(d: u32, rng: &mut Rng, nest: bool, zone: u32, budget: u32
     };
     let mut cues = Vec::new();
     let mut elites = 0;
-    for placed in plan_budget(d, rng, zone, budget) {
+    // A teach block comes plain.
+    let mut teach = teach_block(zone, leg).is_some();
+    for placed in plan_leg(d, rng, zone, leg, budget) {
         let start = cues.len();
         cues.extend(placed.cues());
         // One roll per block, so the elites do not shift the blocks.
         let roll = rng.f32();
         let kind = rng.u32(..if d >= GUNNER_FROM { 3 } else { 2 });
+        let plain = std::mem::take(&mut teach);
         let last = cues[start..].iter_mut().max_by_key(|c| c.at);
-        if let Some(cue) = last.filter(|_| roll < chance && elites < most) {
+        if let Some(cue) = last.filter(|_| !plain && roll < chance && elites < most) {
             cue.elite = Some([Elite::Armoured, Elite::Shielded, Elite::Gunner][kind as usize]);
             elites += 1;
         }

@@ -297,10 +297,14 @@ fn each_family_fires_its_own_volley() {
 
 #[test]
 fn the_items_shape_each_familys_shots_within_the_caps() {
-    // NEEDLE ROUNDS: the RAY's pierce adds on top of the items' cap.
+    // NEEDLE ROUNDS: the RAY's pierce adds on top of the items' cap
+    // (and the pair forms SKEWER, round sixteen).
     let (ray, _) = volley(Family::Ray, 1, &[Item::NeedleRounds]);
     let needle = Stats::from_items(&[Item::NeedleRounds]).mods.pierce;
-    assert_eq!(ray[0].mods.pierce, needle + RAY_PIERCE);
+    assert_eq!(
+        ray[0].mods.pierce,
+        needle + RAY_PIERCE + synergy::SKEWER_PIERCE
+    );
     // SEEKER CHIP: a HOUND turns at the chip's rate when it is more,
     // never past `HOMING_MAX`.
     let (hound, _) = volley(Family::Hound, 1, &[Item::SeekerChip]);

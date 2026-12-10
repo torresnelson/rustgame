@@ -10,8 +10,8 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SKY, SMOKE,
-    STEEL, TEAL, THORN, TOXIC,
+    BRONZE, CHROME, COPPER, CRIMSON, EMBER, FIRE, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SKY,
+    SMOKE, STEEL, TEAL, THORN, TOXIC,
 };
 use skyfire_core::{Family, Item, Pickup};
 
@@ -28,9 +28,36 @@ pub const VENOM: Ramp = [
     (247, 247, 198),
 ];
 
+/// Stackers (round sixteen, 2.7): a cool jade, between the sweepers'
+/// toxic green and the gunships' teal, off the pods' gold.
+pub const JADE: Ramp = [
+    (8, 24, 24),
+    (16, 57, 49),
+    (16, 99, 74),
+    (24, 140, 99),
+    (41, 189, 115),
+    (90, 214, 148),
+    (148, 231, 189),
+    (206, 247, 222),
+];
+
+/// Wallers (round sixteen, 2.7): an olive armour plate, duller and
+/// greener than the hunters' venom, its face light enough to stand off
+/// the mid deck steps (its keyline cannot there).
+pub const MOSS: Ramp = [
+    (16, 24, 24),
+    (33, 49, 33),
+    (57, 74, 41),
+    (90, 107, 49),
+    (123, 140, 66),
+    (156, 173, 90),
+    (189, 206, 132),
+    (222, 231, 181),
+];
+
 /// Skyfire's own ramps, by name.
 #[cfg(test)]
-pub const RAMPS: [(&str, Ramp); 1] = [("VENOM", VENOM)];
+pub const RAMPS: [(&str, Ramp); 3] = [("VENOM", VENOM), ("JADE", JADE), ("MOSS", MOSS)];
 
 /// A hit flash: every step of a sprite raised to the light end of the
 /// near-white champion ramp, its shading kept. Not a ramp of its own (it
@@ -65,6 +92,25 @@ pub const FREIGHTER: Inks = [BRONZE, CHROME, NONE];
 
 /// Mine layers: copper, their mine bay ember.
 pub const LAYER: Inks = [COPPER, EMBER, NONE];
+
+/// Stackers: a jade stack of plates, an ember nose (it glows before a
+/// stack of shots).
+pub const STACKER: Inks = [JADE, EMBER, NONE];
+
+/// A STACKER's lead glare (added light at its nose before a stack):
+/// a cross of muzzle fire, orange gold, its core warming to white over
+/// the stacker's jade. FIRE light (the gun about to go off), never the
+/// enemy bullets' ROSE or VIOLET, nor the pinks of the EMBER lens.
+pub const LEAD_ARM: Rgb = FIRE[4];
+pub const LEAD_CORE: Rgb = FIRE[7];
+
+/// An elite's ward while it holds: a ring of added sky-blue light (the
+/// shield's colour) round a dark mixed keyline ring, both on the fine
+/// grid.
+pub const WARD_RIM: Rgb = GLASS[6];
+
+/// Wallers: a moss slab between chrome towers, its ports lit chrome.
+pub const WALLER: Inks = [MOSS, CHROME, NONE];
 
 /// The escort drones: the fighter's steel, a glass eye.
 pub const DRONE: Inks = [STEEL, GLASS, NONE];

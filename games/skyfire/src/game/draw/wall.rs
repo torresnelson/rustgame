@@ -6,17 +6,25 @@
 //! HANGAR and FLY AGAIN plates.
 
 use super::*;
+use crate::game::draw::assist::{
+    self, ASSIST_LINES_SIDEWAYS, ASSIST_LINES_UPRIGHT, ASSIST_NOTE, ASSIST_PLATE, DROP_ASK,
+    NEW_RUN, RECORDS_SIDEWAYS, RECORDS_UPRIGHT, RESUME_CALL, RESUME_COST, SETUP_PLATE, SHIELD_ROW,
+    SPEED_ROW, SURE, draw_assist_tag_scaled,
+};
 use crate::game::entry::{self, Entry, Status};
 use crate::game::hangar::{self as rules, Light, Mode, Part, Station};
 use crate::game::hub::{
-    Control, Focus, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open, RATTLE_STEPS, Target,
+    ASSIST_PAGE, Control, Focus, Fresh, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open,
+    RATTLE_STEPS, Target,
 };
+use crate::game::lanes;
 use crate::palette::scene_ramps;
 use crate::sprites::hibit_scene::{
     CHART_ICON, DAILY_ICON, GOAL_FLAG, LOG_ICON, MEDAL_DISC, MEDAL_ICON, SETUP_ICON, WIN_MARK,
 };
 use sandbox_ui::pixel::banner::hazard;
 use sandbox_ui::pixel::{Drift, Layer, Starfield};
+use skyfire_core::Assist;
 use skyfire_core::SeedCode;
 use touch::Button;
 
@@ -43,11 +51,11 @@ pub const CALL_FIRST: &str = "TAP OR PRESS SPACE";
 pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 /// Upright, a DAILY best past this many points shows in thousands
 /// (`123K`), so it fits a bay at scale 2.
-pub const DAILY_DIGITS_MAX: u32 = 99_999;
+pub const DAILY_DIGITS_MAX: u64 = 99_999;
 /// The seed entry's words (round fourteen): what a code is, the action,
 /// the status lines and the keys sideways.
-/// The LOG's mark on a best from round eight's rules.
-pub const OLD_MARK: &str = "R8";
+/// The LOG's mark on a best from the rules before (rules round 9).
+pub const OLD_MARK: &str = "R9";
 pub const ENTRY_INTRO: &str = "SET A CODE";
 pub const FLY_CODE: &str = "FLY CODE";
 pub const CODE_OK: &str = "CODE OK";
@@ -332,6 +340,13 @@ impl Game {
         let line = |canvas: &mut Canvas, text: &str, top: i32, colour: Rgb| {
             outlined(canvas, text, (cx, top + 7), colour, master::BLACK, 2, area);
         };
+        // A saved run of another version was dropped as the tab opened:
+        // said once, in the goal's place, until the first input.
+        if self.dropped_save {
+            line(canvas, assist::DROPPED_LINES[0], wall.goal_y, GOLD);
+            line(canvas, assist::DROPPED_LINES[1], wall.goal_y + 18, WHITE);
+            return;
+        }
         // A shut bay just tapped: how it opens, big, in the goal's place.
         if let Some((station, why)) = self.caption() {
             let head = format!("TO OPEN {}:", station.sign());
@@ -346,16 +361,17 @@ impl Game {
         }
         let goal = self.pinned_goal();
         let tagline = match &goal {
-            _ if self.new_rules() => Some(NEW_RULES_LINE),
+            _ if self.new_rules() => Some(NEW_RULES_LINE.to_string()),
             // News once, over any goal (round thirteen, 2 C).
-            _ if self.first_bare_launch() => Some(ROOKIE_OFF_LINE),
-            None if self.cadet => Some(CADET_LINE),
-            None if self.launch_shielded() => Some(ROOKIE_LINE),
-            None => Some(TAGLINE),
+            _ if self.first_bare_launch() => Some(ROOKIE_OFF_LINE.to_string()),
+            None if self.cadet => Some(CADET_LINE.to_string()),
+            // Round sixteen, 2.3: the help level where ROOKIE was.
+            None if self.help_level() > 0 => Some(assist::shielded_line(self.help_level())),
+            None => Some(TAGLINE.to_string()),
             Some(_) => None,
         };
         if let Some(text) = tagline {
-            return line(canvas, text, wall.goal_y + 2, master::SKY);
+            return line(canvas, &text, wall.goal_y + 2, master::SKY);
         }
         let Some([first, second]) = goal else { return };
         let width = pixelfont::text_size(&first, 2).0;
@@ -567,8 +583,7 @@ impl Game {
             Station::Log if wall.portrait => progress.runs.to_string(),
             Station::Log => format!("RUNS {}", progress.runs),
             Station::Armory => String::new(),
-            Station::Chart if progress.sector > RUN_STAGES => "LAP 2".to_string(),
-            Station::Chart => format!("S{}", progress.sector),
+            Station::Chart => lanes::run_leg(progress.sector),
             Station::Daily if wall.portrait => match self.daily_today().best {
                 0 => "NONE".to_string(),
                 best if best > DAILY_DIGITS_MAX => format!("{}K", best / 1_000),
@@ -675,18 +690,29 @@ impl Game {
                 (LOCKED_LINE.to_string(), colour)
             }
             _ if self.best > 0 => (format!("BEST {}", self.best), master::SILVER),
+            // No best yet: an assisted next run still shows its tag.
+            _ if self.assist != Assist::OFF => ("BEST 0".to_string(), master::SILVER),
             _ => return,
         };
         let (x, y) = wall.best_at;
-        outlined(
+        // The next run is assisted: its best is the assist best, tagged
+        // at scale 2 left of the words (decision 6), the pair centred.
+        let tagged = self.assist != Assist::OFF && !self.hub.locked;
+        let tag_w = assist::TAG.0 * 2 + 6;
+        let shift = if tagged { tag_w / 2 } else { 0 };
+        let words = outlined(
             canvas,
             &text,
-            (x, y + 7),
+            (x + shift, y + 7),
             colour,
             master::BLACK,
             2,
             whole(layout),
         );
+        if tagged {
+            let at = (words.x - tag_w, words.y + (words.h - assist::TAG.1 * 2) / 2);
+            draw_assist_tag_scaled(canvas, at, 2, whole(layout));
+        }
     }
 
     /// The launch rail: its band (the launch target) with a hazard edge,
@@ -710,6 +736,10 @@ impl Game {
             area,
             master::DUSK,
         );
+        if let Some(saved) = self.resume_offer() {
+            // The plates take the deck's place: no fighter waits on it.
+            return self.draw_saved_rail(canvas, layout, saved);
+        }
         let deck = wall.deck;
         fill(
             canvas,
@@ -766,7 +796,17 @@ impl Game {
             (false, true) => DIM,
             (false, false) => WHITE,
         };
-        centered(canvas, "LAUNCH", center(plate_rect), ink, 3);
+        let (px, py) = center(plate_rect);
+        let ships = self.help_level();
+        if ships > 0 && !self.hub.locked {
+            // The help level on the launch itself (round sixteen, 2.3):
+            // this launch, and the next ships, come shielded.
+            centered(canvas, "LAUNCH", (px, py - 5), ink, 3);
+            let help = assist::shielded_line(ships);
+            centered(canvas, &help, (px, py + 14), master::SKY, Small::Label);
+        } else {
+            centered(canvas, "LAUNCH", (px, py), ink, 3);
+        }
         if self.hub.focus == Focus::Launch {
             focus_ring(canvas, plate_rect);
         }
@@ -782,6 +822,71 @@ impl Game {
         };
         if let Some((text, colour)) = call {
             outlined(canvas, text, wall.call, colour, master::BLACK, 2, area);
+        }
+    }
+
+    /// The saved run's mode, when it is not the one picked on the chip
+    /// ([`assist::resume_mode`]).
+    pub fn resume_mode(&self) -> Option<String> {
+        let (save, _) = self.saved_run.as_ref()?;
+        assist::resume_mode(save, self.cadet, self.heat)
+    }
+
+    /// The rail with a run saved (round sixteen, 2.5): RESUME ZONE n in
+    /// LAUNCH's place, NEW RUN above it where the fighter idles (SURE? in
+    /// red once asked), and under them the cost, the ask or the call.
+    fn draw_saved_rail(&self, canvas: &mut Canvas, layout: &Layout, (zone, costs): (u32, bool)) {
+        let wall = &layout.hangar;
+        let area = whole(layout);
+        let nudged = self.nudged();
+        let asked = self.drop_asked() == Some(Fresh::Launch);
+        // RESUME: the main action, under the thumb.
+        let resume = wall.resume;
+        draw_box(canvas, resume, None);
+        if nudged {
+            canvas.outline(resume, GOLD, 1);
+        }
+        let ink = if nudged { GOLD } else { WHITE };
+        let (px, py) = center(resume);
+        match self.resume_mode() {
+            // Not the mode on the chip: said under the zone, so a tap
+            // never resumes a CADET run the pilot took for NORMAL.
+            Some(mode) => {
+                centered(canvas, &assist::resume_line(zone), (px, py - 8), ink, 2);
+                centered(canvas, &mode, (px, py + 9), master::SKY, 2);
+            }
+            None => {
+                centered(canvas, &assist::resume_line(zone), (px, py), ink, 2);
+            }
+        }
+        if self.hub.focus == Focus::Launch {
+            focus_ring(canvas, resume);
+        }
+        // NEW RUN: drops the save, so it asks first.
+        let fresh = wall.fresh;
+        draw_box(canvas, fresh, None);
+        let (text, ink) = match (asked, self.hub.locked) {
+            (true, _) => (SURE, master::RED),
+            (false, true) => (NEW_RUN, DIM),
+            (false, false) => (NEW_RUN, WHITE),
+        };
+        if asked {
+            canvas.outline(fresh, master::RED, 1);
+        }
+        centered(canvas, text, center(fresh), ink, 2);
+        if self.hub.focus == Focus::Fresh {
+            focus_ring(canvas, fresh);
+        }
+        let line = if asked {
+            Some((DROP_ASK, master::RED))
+        } else if costs {
+            Some((RESUME_COST, GOLD))
+        } else {
+            self.call_color().map(|c| (RESUME_CALL, c))
+        };
+        if let Some((text, colour)) = line {
+            let at = (center(wall.band).0, wall.call.1);
+            outlined(canvas, text, at, colour, master::BLACK, 2, area);
         }
     }
 
@@ -815,24 +920,42 @@ impl Game {
                     "CHAIN >".to_string()
                 }
                 Target::Action if open.station == Station::Armory => "< PODS".to_string(),
-                Target::Action if open.station == Station::Setup => FLY_CODE.to_string(),
+                Target::Action if self.panel_asked(open) => SURE.to_string(),
+                Target::Action if open.station == Station::Setup && self.hub.entry.is_some() => {
+                    FLY_CODE.to_string()
+                }
+                Target::Action if open.station == Station::Setup && open.page == ASSIST_PAGE => {
+                    SETUP_PLATE.to_string()
+                }
+                Target::Action if open.station == Station::Setup => ASSIST_PLATE.to_string(),
                 Target::Action => "FLY TODAY".to_string(),
                 Target::Row(_) => continue,
             };
             draw_box(canvas, rect, None);
             // FLY CODE is dim until the code reads (a tap still answers).
             let ready = matches!(self.entry_status(), None | Some(Status::Ready(_)));
-            let ink = if target == Target::Action && !ready {
-                DIM
-            } else {
-                WHITE
+            let ink = match target {
+                Target::Action if self.panel_asked(open) => master::RED,
+                Target::Action if !ready => DIM,
+                _ => WHITE,
             };
             centered(canvas, &text, center(rect), ink, 2);
             if focused == Some(target) {
                 focus_ring(canvas, rect);
             }
         }
-        if open.station == Station::Armory {
+        if self.panel_asked(open) {
+            // The ask, between BACK and the action plate sideways, over
+            // them upright.
+            let at = if layout.hangar.portrait {
+                (area.w / 2, panel.back.y - 12)
+            } else {
+                (area.w / 2, panel.back.y + panel.back.h / 2)
+            };
+            centered(canvas, DROP_ASK, at, master::RED, 2);
+        }
+        let setup_pages = open.station == Station::Setup && self.hub.entry.is_none();
+        if open.station == Station::Armory || setup_pages {
             let cx = area.w / 2;
             for page in 0..2 {
                 let pip = Rect::new(cx - 10 + page * 10, panel.pips_y, 6, 3);
@@ -840,7 +963,7 @@ impl Game {
                 draw_cell(canvas, pip, lit.then_some((master::WHITE, master::WHITE)));
             }
         }
-        if !layout.hangar.portrait {
+        if !layout.hangar.portrait && !self.panel_asked(open) {
             let y = panel.back.y + panel.back.h / 2;
             centered(canvas, "ESC: BACK", (area.w / 2, y + 8), DIM, 2);
         }
@@ -856,6 +979,7 @@ impl Game {
             Station::Daily => self.draw_daily(canvas, layout, content),
             Station::Setup => match &self.hub.entry {
                 Some(entry) => self.draw_entry(canvas, layout, entry),
+                None if open.page == ASSIST_PAGE => self.draw_assist(canvas, layout, focused),
                 None => self.draw_setup(canvas, layout, focused),
             },
         }
@@ -878,6 +1002,7 @@ impl Game {
             Station::Armory => format!("{} OF 2", open.page + 1),
             Station::Daily => sandbox_ui::clock::iso_date(self.today()),
             Station::Setup if self.hub.entry.is_some() => "CODE".to_string(),
+            Station::Setup if open.page == ASSIST_PAGE => ASSIST_NOTE.to_string(),
             Station::Chart | Station::Setup => String::new(),
         }
     }
@@ -970,7 +1095,7 @@ impl Game {
                 Some(_) => {
                     draw_box(canvas, cell, None);
                     if row.old > 0 {
-                        // The round eight best under the name, marked.
+                        // The rules round 9 best under the name, marked.
                         // Upright small (10.7 CSS px), sideways at scale 2.
                         let (size, old_h, space) = if portrait {
                             (Size::Small(Small::Label), 7, 2)
@@ -992,8 +1117,7 @@ impl Game {
                     };
                     let far = match row.cleared {
                         0 => String::new(),
-                        n if n > RUN_STAGES as usize => "LAP 2".to_string(),
-                        n => format!("S{n}"),
+                        n => lanes::run_leg(n as u32),
                     };
                     label_right(canvas, &format!("{best} {far} >"), (right, ty), WHITE, 2);
                     if focused == Some(Target::Row(i)) {
@@ -1021,10 +1145,7 @@ impl Game {
         let y = Game::log_row_rect(layout, rows).y + 4;
         let runs = format!("RUNS {}  WINS {}", self.progress.runs, self.progress.wins);
         label(canvas, &runs, (content.x + 8, y), WHITE, 2);
-        let far = match self.progress.sector {
-            s if s > RUN_STAGES => format!("FURTHEST: LAP {}", (s - 1) / RUN_STAGES + 1),
-            s => format!("FURTHEST: S{s}"),
-        };
+        let far = format!("FURTHEST: {}", lanes::run_leg(self.progress.sector));
         label(canvas, &far, (content.x + 8, y + 18), WHITE, 2);
     }
 
@@ -1046,12 +1167,12 @@ impl Game {
         };
         label(
             canvas,
-            "POINTS BY SECTOR",
+            "POINTS BY LEG",
             (content.x + 4, content.y),
             DIM,
             small,
         );
-        let gains: Vec<u32> = (0..RUN_STAGES as usize)
+        let gains: Vec<u64> = (0..RUN_STAGES as usize)
             .map(|i| {
                 let before = if i == 0 {
                     0
@@ -1069,8 +1190,7 @@ impl Game {
             let x = content.x + 8 + i as i32 * bw;
             let flown = i < splits.len();
             if flown {
-                let h =
-                    (((base - top) as u64 * u64::from(gain)) / u64::from(top_gain)).max(2) as i32;
+                let h = (((base - top) as u64).saturating_mul(gain) / top_gain).max(2) as i32;
                 let bar = Rect::new(x + 3, base - h, bw - 6, h);
                 canvas.fill_rect(bar, master::BLUE);
                 canvas.fill_rect(Rect::new(bar.x, bar.y, bar.w, 2), master::SKY);
@@ -1093,7 +1213,7 @@ impl Game {
         );
         let end = match splits.len() {
             0 => "NO RUN YET".to_string(),
-            n if n >= RUN_STAGES as usize => "WON THE LAP".to_string(),
+            n if n >= RUN_STAGES as usize => "FIRST LIGHT".to_string(),
             n => format!("CLEARED {n} OF {RUN_STAGES}"),
         };
         centered(
@@ -1209,7 +1329,8 @@ impl Game {
         }
         if self.progress.sector > RUN_STAGES {
             let at = (tx + RUN_STAGES as i32 * cw, ty + 4);
-            label(canvas, "LAP 2", at, GOLD, Small::Status);
+            let far = lanes::run_leg(self.progress.sector);
+            label(canvas, &far, at, GOLD, Small::Status);
         }
         let (cols, cell_h) = if wide { (4, 84) } else { (2, 74) };
         let cell_w = content.w / cols;
@@ -1244,8 +1365,12 @@ impl Game {
                         label(canvas, why[0], (cell.x + 6, hint_y), master::SILVER, 2);
                         label(canvas, why[1], (cell.x + 6, hint_y + 18), master::SILVER, 2);
                     } else {
-                        let short = why[1].replace("SECTOR ", "S");
+                        // One line: `REACH 2-A`, or the place alone
+                        // (`ZONE 2-A`) where that runs past the cell.
+                        let short = why[1].replace("ZONE ", "");
                         let line = format!("{} {short}", why[0]);
+                        let fits = pixelfont::text_size(&line, 2).0 <= cell.w - 12;
+                        let line = if fits { line } else { why[1].to_string() };
                         label(canvas, &line, (cell.x + 6, hint_y), master::SILVER, 2);
                     }
                 }
@@ -1295,6 +1420,8 @@ impl Game {
                     "SCANLINES",
                     if self.scanlines { "ON" } else { "OFF" }.to_string(),
                 ),
+                // ASSIST's rows are on its own page.
+                Control::Speed | Control::Shield => continue,
                 Control::Seed => {
                     // The last code flown, and the way in.
                     label(canvas, "CODE", (cell.x + 10, ty), WHITE, 2);
@@ -1363,6 +1490,70 @@ impl Game {
             if at.1 + 14 <= content.y + content.h {
                 label(canvas, line, at, master::SILVER, 2);
             }
+        }
+    }
+
+    /// Whether `open`'s action plate asks SURE? (a new run with a run
+    /// saved: DAILY's FLY TODAY, the seed entry's FLY CODE).
+    fn panel_asked(&self, open: Open) -> bool {
+        match self.drop_asked() {
+            Some(Fresh::Daily) => open.station == Station::Daily,
+            Some(Fresh::Code) => open.station == Station::Setup && self.hub.entry.is_some(),
+            _ => false,
+        }
+    }
+
+    /// SETUP's ASSIST page: GAME SPEED and EXTRA SHIELD as rows with their
+    /// value, then what each does and, led by the tag, that assisted runs
+    /// keep their own best and win no medals (decision 6).
+    fn draw_assist(&self, canvas: &mut Canvas, layout: &Layout, focused: Option<Target>) {
+        let content = layout.hangar.panel.content;
+        let area = whole(layout);
+        let rows = self.setup_page_rows(ASSIST_PAGE);
+        for (i, control) in rows.iter().enumerate() {
+            let cell = Game::assist_row_rect(layout, i);
+            draw_box(canvas, cell, None);
+            let ty = cell.y + (cell.h - 14) / 2;
+            let (name, value) = match control {
+                Control::Speed => (SPEED_ROW, assist::speed_text(self.assist.speed)),
+                _ => (
+                    SHIELD_ROW,
+                    if self.assist.shield { "ON" } else { "OFF" }.to_string(),
+                ),
+            };
+            label(canvas, name, (cell.x + 10, ty), WHITE, 2);
+            let chip = Rect::new(cell.x + cell.w - 64, cell.y + 6, 56, cell.h - 12);
+            canvas.fill_rect(chip, master::NAVY);
+            canvas.fill_rect(Rect::new(chip.x, chip.y, chip.w, 1), master::SKY);
+            note_box(chip);
+            centered(canvas, &value, center(chip), WHITE, 2);
+            if focused == Some(Target::Row(i)) {
+                focus_ring(canvas, cell);
+            }
+        }
+        let last = Game::assist_row_rect(layout, rows.len() - 1);
+        let mut y = last.y + last.h + 14;
+        let (about, records): (&[&str], &[&str]) = if layout.hangar.portrait {
+            (&ASSIST_LINES_UPRIGHT, &RECORDS_UPRIGHT)
+        } else {
+            (&ASSIST_LINES_SIDEWAYS, &RECORDS_SIDEWAYS)
+        };
+        for line in about {
+            label(canvas, line, (content.x + 4, y), master::SKY, 2);
+            y += 18;
+        }
+        y += 10;
+        // The tag as the HUD shows it (here at scale 2, beside scale-2
+        // words), then what it means.
+        let tag = draw_assist_tag_scaled(canvas, (content.x + 4, y - 1), 2, area);
+        for (i, line) in records.iter().enumerate() {
+            let at = if i == 0 {
+                (tag.x + tag.w + 6, y)
+            } else {
+                (content.x + 4, y)
+            };
+            label(canvas, line, at, WHITE, 2);
+            y += 18;
         }
     }
 

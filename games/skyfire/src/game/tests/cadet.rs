@@ -208,9 +208,19 @@ fn start(game: &mut Game, cadet: bool) {
 fn new_pilot() -> Game {
     let mut game = game_on_ready();
     game.progress.normal = 0;
+    // Round sixteen: a new pilot's help, which a run reaching leg D
+    // tapers one level (`LAUNCH_SHIELD_SECTOR`); one level here, so one
+    // such run earns the wings as before.
+    game.progress.help = 1;
     // No bare best yet (`veteran` gives one).
     game.progress.bare = None;
     game
+}
+
+/// Make the next launch the last helped one (help 1): a run from it
+/// that reaches `LAUNCH_SHIELD_SECTOR` earns the wings.
+fn last_help(game: &mut Game) {
+    game.progress.help = 1;
 }
 
 /// Fly the run on to the start of sector `stage`, then end it.
@@ -229,6 +239,7 @@ fn reach_and_end(game: &mut Game, stage: u32) {
 #[test]
 fn a_new_pilot_launches_shielded() {
     let mut game = new_pilot();
+    game.progress.help = skyfire_core::HELP_START;
     start(&mut game, false);
     assert!(game.field.ship.shield, "the first NORMAL ship");
     // One hit takes it, as any shield; in sector 1 the next ship comes
@@ -289,6 +300,7 @@ pub(super) fn round_seven_shots(shot: &dyn Fn(&Game, &str)) {
     let mut cadet = in_lull_from(seasoned(game_on_ready()), true);
     let mut rookie = seasoned(game_on_ready());
     rookie.progress.normal = 0;
+    rookie.progress.help = skyfire_core::HELP_START;
     let mut normal = in_lull_from(rookie, false);
     for (game, text, screen) in [
         (&mut cadet, CHAIN_WAITS_HINT, "hint-chain-waits"),
@@ -358,6 +370,7 @@ fn cadet_says_the_chain_waits_once_a_run() {
 fn a_rookie_hears_the_chain_never_waits() {
     let mut rookie = seasoned(game_on_ready());
     rookie.progress.normal = 0;
+    rookie.progress.help = skyfire_core::HELP_START;
     let mut game = in_lull_from(rookie, false);
     assert!(game.rookie_run && game.field.in_lull());
     assert_eq!(banners_of(&mut game, CHAIN_NEVER_WAITS_HINT, 400), 1);
@@ -374,6 +387,7 @@ fn a_veteran_gets_no_chain_hint() {
     // Nor a rookie whose chain is out: no chain, no hint.
     let mut rookie = seasoned(game_on_ready());
     rookie.progress.normal = 0;
+    rookie.progress.help = skyfire_core::HELP_START;
     let mut out = in_lull_from(rookie, false);
     out.field.chain.links = 0;
     out.step(NOTHING);
@@ -393,22 +407,25 @@ fn says(game: &Game, layout: &Layout, text: &str) -> bool {
 
 #[test]
 fn the_title_names_the_rookie_shield() {
-    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::ROOKIE_GRADUATE);
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::HELP_TAPER_LEG);
     for text in [ROOKIE_LINE, ROOKIE_DONE_TIP] {
         assert!(text.len() <= draw::SUMMARY_CHARS, "{text}");
         assert!(sandbox_ui::pixel::text::drawable(text), "{text}");
     }
+    // Round sixteen (2.3): the help level, `SHIELDED START n`, says it
+    // where ROOKIE SHIELD ON was.
     for layout in [landscape(), portrait()] {
         let mut game = new_pilot();
-        assert!(says(&game, &layout, ROOKIE_LINE), "NORMAL, new pilot");
+        let help = draw::assist::shielded_line(game.help_level());
+        assert!(says(&game, &layout, &help), "NORMAL, new pilot");
         assert!(!says(&game, &layout, "DEEP SPACE STRIKE"));
         key(&mut game, Key::Left);
         assert!(says(&game, &layout, CADET_LINE), "CADET says its own");
-        assert!(!says(&game, &layout, ROOKIE_LINE));
+        assert!(!says(&game, &layout, &help));
         // A veteran's title keeps the tagline.
         let veteran = game_on_ready();
         assert!(says(&veteran, &layout, "DEEP SPACE STRIKE"));
-        assert!(!says(&veteran, &layout, ROOKIE_LINE));
+        assert!(!says(&veteran, &layout, &help));
     }
 }
 
@@ -422,6 +439,7 @@ fn rookie_days_end_with_a_tip() {
         ROOKIE_DONE_TIP,
         "sector 2: still a rookie"
     );
+    last_help(&mut game);
     start(&mut game, false);
     reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
     assert_eq!(game.summary_tip(), ROOKIE_DONE_TIP);
@@ -445,7 +463,8 @@ fn rookie_days_end_with_a_tip() {
 
 #[test]
 fn rookie_shields_still_end_at_sector_3() {
-    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::ROOKIE_GRADUATE);
+    // Round sixteen: the help tapers from zone 1's leg D.
+    assert_eq!(LAUNCH_SHIELD_SECTOR, skyfire_core::HELP_TAPER_LEG);
     const { assert!(skyfire_core::LAUNCH_SHIELD_UNTIL < LAUNCH_SHIELD_SECTOR) };
     let mut game = new_pilot();
     start(&mut game, false);
@@ -471,9 +490,10 @@ fn rookie_shields_still_end_at_sector_3() {
     // ... but the next run is still a rookie's, its first ship shielded.
     assert_eq!(game.progress.normal, 2);
     assert!(!game.rookie_days_over());
+    last_help(&mut game);
     start(&mut game, false);
     assert!(game.rookie_run && game.field.ship.shield);
-    // A NORMAL run reaching sector 3 graduates, as before.
+    // A NORMAL run reaching leg D on its last help graduates.
     reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
     assert!(game.rookie_days_over());
     start(&mut game, false);
@@ -487,7 +507,7 @@ fn end_now(game: &mut Game) {
 
 /// A pilot whose rookie run just reached sector 3 scoring `best` (a new
 /// best): the graduation's game over.
-fn graduate(best: u32) -> Game {
+fn graduate(best: u64) -> Game {
     let mut game = new_pilot();
     start(&mut game, false);
     game.field.score = best;
@@ -498,7 +518,10 @@ fn graduate(best: u32) -> Game {
 }
 
 /// Fly a run to `score` and end it: the game over's yardstick.
-fn fly(game: &mut Game, cadet: bool, score: u32) -> Yardstick {
+fn fly(game: &mut Game, cadet: bool, score: u64) -> Yardstick {
+    // A graduate flies bare: the help an early end brings back (round
+    // sixteen) is not what these runs are about.
+    game.progress.help = 0;
     start(game, cadet);
     game.field.score = score;
     end_now(game);
@@ -621,6 +644,7 @@ fn the_first_bare_launch_is_flagged_until_it_starts() {
     start(&mut game, false);
     reach_and_end(&mut game, 2);
     assert!(!game.first_bare_launch(), "still a rookie");
+    last_help(&mut game);
     start(&mut game, false);
     reach_and_end(&mut game, LAUNCH_SHIELD_SECTOR);
     // From the graduation's game over to the next NORMAL launch.

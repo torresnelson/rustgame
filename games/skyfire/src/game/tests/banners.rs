@@ -163,7 +163,7 @@ fn a_sector_name_shows_within_a_read() {
     for (text, rank, lines) in [
         ("DILATOR", Rank::News, 2),
         ("PICK NEXT SECTOR", Rank::Prompt, 1),
-        ("MEDAL: CLEAN SECTOR", Rank::Record, 1),
+        ("MEDAL: CLEAN LEG", Rank::Record, 1),
     ] {
         let mut world = World::new();
         world.leg = Leg::Clear(10);
@@ -178,8 +178,8 @@ fn a_sector_name_shows_within_a_read() {
         world.wait(1);
         world.run_sector = 2;
         world.leg = Leg::Waves;
-        world.ask_two("SECTOR 2", Rank::Place, Expiry::RunSector(2));
-        let waited = world.until_up("SECTOR 2", BANNER_STEPS).unwrap();
+        world.ask_two("ZONE 1-B", Rank::Place, Expiry::RunSector(2));
+        let waited = world.until_up("ZONE 1-B", BANNER_STEPS).unwrap();
         assert!(waited < GROW + READ_STEPS_TWO, "{text}: {waited}");
     }
 }
@@ -189,7 +189,7 @@ fn a_prompt_is_dropped_once_its_moment_passes() {
     // PICK NEXT SECTOR behind a sector clear, the pick made.
     let mut world = World::new();
     world.leg = Leg::Route(45);
-    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.ask("LEG CLEAR", Rank::Place, Expiry::RunSector(1));
     world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Route);
     world.wait(10);
     world.leg = Leg::Clear(170);
@@ -206,7 +206,7 @@ fn a_prompt_is_dropped_once_its_moment_passes() {
     // Still on the route: shown as soon as the clear is read.
     let mut world = World::new();
     world.leg = Leg::Route(45);
-    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.ask("LEG CLEAR", Rank::Place, Expiry::RunSector(1));
     world.ask("PICK NEXT SECTOR", Rank::Prompt, Expiry::Route);
     assert_eq!(
         world.until_up("PICK NEXT SECTOR", 3 * BANNER_STEPS),
@@ -218,7 +218,7 @@ fn a_prompt_is_dropped_once_its_moment_passes() {
 fn a_swapped_item_is_not_announced() {
     let mut world = World::new();
     world.leg = Leg::Salvage;
-    world.ask("SECTOR CLEAR", Rank::Place, Expiry::RunSector(1));
+    world.ask("LEG CLEAR", Rank::Place, Expiry::RunSector(1));
     world.active = Some(Item::Dilator);
     world.ask_two("DILATOR", Rank::News, Expiry::Held(Item::Dilator));
     world.wait(5);
@@ -233,7 +233,7 @@ fn a_swapped_item_is_not_announced() {
         }
         world.wait(1);
     }
-    assert_eq!(seen, ["SECTOR CLEAR", "DECOY"]);
+    assert_eq!(seen, ["LEG CLEAR", "DECOY"]);
 }
 
 #[test]
@@ -397,9 +397,8 @@ fn every_banner_text() -> Vec<String> {
     let mut texts: Vec<String> = [
         "WARNING",
         "SHIP DOWN",
-        "SECTOR CLEAR",
+        "LEG CLEAR",
         "ESCAPED",
-        "VICTORY",
         "PICK NEXT SECTOR",
         "FLY INTO A POD",
         "PODS COST SCRAP",
@@ -453,14 +452,21 @@ fn every_message_has_a_rank() {
         assert!(told || twist == SHIELD_NEWS, "{twist} is told nowhere");
     }
     // A text the table does not know has none (`show` asserts it).
-    for text in ["HELLO", "SECTOR", "LAP 2", "LAP X SECTOR 1", "MEDAL: NONE"] {
+    for text in [
+        "HELLO",
+        "SECTOR 3",
+        "LAP 2 SECTOR 3",
+        "ZONE 2-A",
+        "ZONE X",
+        "MEDAL: NONE",
+    ] {
         assert!(game.plan(text).is_none(), "{text}");
     }
     // Survive, act, progress, record.
     let rank = |text: &str| game.plan(text).unwrap().0;
     assert_eq!(rank("WARNING"), Rank::Alert);
     assert_eq!(rank("SHIP DOWN"), Rank::Alert);
-    assert_eq!(rank("LAP 3 SECTOR 8"), Rank::Place);
+    assert_eq!(rank("ZONE 4-D"), Rank::Place);
     assert_eq!(rank("FLY INTO A POD"), Rank::Prompt);
     assert_eq!(rank("DILATOR"), Rank::News);
     assert_eq!(rank("MEDAL: FAST BOSS"), Rank::Record);
@@ -585,8 +591,8 @@ fn medals_at_a_clear_are_tally_rows() {
     game.field.chain.gauge = 60;
     let mut game = cleared_from(game);
     assert!(game.take_sounds().contains(&"medal"), "the jingle stays");
-    // CLEAN SECTOR and FAST BOSS came with the clear: rows, not plates.
-    for name in ["CLEAN SECTOR", "FAST BOSS"] {
+    // CLEAN LEG and FAST BOSS came with the clear: rows, not plates.
+    for name in ["CLEAN LEG", "FAST BOSS"] {
         assert!(game.tally_medals.contains(&name), "{:?}", game.tally_medals);
         let plate = format!("MEDAL: {name}");
         assert!(!game.waiting().contains(&plate.as_str()), "{plate}");
@@ -596,7 +602,7 @@ fn medals_at_a_clear_are_tally_rows() {
         game.step(NOTHING);
     }
     let rows = game.tally_rows();
-    for name in ["CLEAN SECTOR", "FAST BOSS"] {
+    for name in ["CLEAN LEG", "FAST BOSS"] {
         let row = (
             name.to_string(),
             draw::TALLY_MEDAL.to_string(),
@@ -622,8 +628,10 @@ fn medals_at_a_clear_are_tally_rows() {
 fn the_tally_fits_four_medals() {
     let mut game = cleared();
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
-    game.tally_medals = vec!["CLEAN SECTOR", "NEST RAIDER", "SECOND LAP", "HARD WON"];
+    game.tally_medals = vec!["CLEAN LEG", "NEST RAIDER", "DEEP RUN", "HARD WON"];
     let rows = game.tally_rows();
+    // Nine rows: round sixteen took the time bonus off the tally and
+    // added the warden's NO-HIT.
     assert_eq!(rows.len(), 9, "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
@@ -700,8 +708,8 @@ fn news_waits_for_the_jump() {
     world.ask("MEDAL: FAST BOSS", Rank::Record, Expiry::Never);
     assert_eq!(world.up(), None, "nor a record");
     world.clear_then_jump(40, 2);
-    world.ask_two("SECTOR 2", Rank::Place, Expiry::RunSector(2));
-    assert_eq!(world.up(), Some("SECTOR 2"), "the title at once");
+    world.ask_two("ZONE 1-B", Rank::Place, Expiry::RunSector(2));
+    assert_eq!(world.up(), Some("ZONE 1-B"), "the title at once");
     let waited = world.until_up("MISSILE RACK", BANNER_STEPS);
     assert!(waited.is_some(), "the item after it");
 }
@@ -727,7 +735,7 @@ fn news_that_fits_before_the_jump_still_shows() {
 fn a_sector_title_never_waits_behind_late_news() {
     // `qa_banner_timing`, seed 18: two items taken on the route; the
     // second came up 7 steps before the jump and held `LAP 2 SECTOR 4`
-    // 91 steps.
+    // (now `ZONE 3-D`) 91 steps.
     let mut world = World::new();
     world.leg = Leg::Route(0);
     world.ask_two("REACTIVE PLATE", Rank::News, Expiry::Never);
@@ -737,7 +745,7 @@ fn a_sector_title_never_waits_behind_late_news() {
     // REACTIVE PLATE ends with 7 steps of the Clear leg left.
     world.wait(BANNER_STEPS - 8 - 23);
     world.clear_then_jump(30, 12);
-    world.ask_two("LAP 2 SECTOR 4", Rank::Place, Expiry::RunSector(12));
-    let waited = world.until_up("LAP 2 SECTOR 4", 60);
+    world.ask_two("ZONE 3-D", Rank::Place, Expiry::RunSector(12));
+    let waited = world.until_up("ZONE 3-D", 60);
     assert!(waited.is_some_and(|w| w <= 60), "{waited:?}");
 }

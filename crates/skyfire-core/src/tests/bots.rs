@@ -68,16 +68,16 @@ pub struct RunStats {
     /// The lap 1 final fell.
     pub won: bool,
     /// The score when the lap 1 final fell.
-    pub win_score: Option<u32>,
+    pub win_score: Option<u64>,
     /// The lap the run ended in.
     pub laps: u32,
-    pub score: u32,
+    pub score: u64,
     /// Kills and the chain over the whole run, and in lap 1 alone.
     pub all: Kills,
     pub lap1: Kills,
     /// Steps and score at the lap 1 end (its win, or the run's end).
     pub lap1_steps: u32,
-    pub lap1_score: u32,
+    pub lap1_score: u64,
     /// Per run sector (index 0 is sector 1, lap 2 sector 1 is index 8):
     /// hits taken and combat steps.
     pub sector_hits: Vec<(u32, u32)>,
@@ -88,7 +88,7 @@ pub struct RunStats {
     /// Combat steps per run sector flown with the gun at level 0.
     pub sector_lvl0: Vec<u32>,
     /// The score at each fight sector's end: (run sector, score).
-    pub splits: Vec<(u32, u32)>,
+    pub splits: Vec<(u32, u64)>,
     pub extra_lives: u32,
     /// The run sector in which the score gave the first ship.
     pub first_ship: Option<u32>,
@@ -100,7 +100,7 @@ pub struct RunStats {
     pub shown: Vec<(u32, u32, u32, u32)>,
     /// The step each lap started (lap 1 at 0) and the score then.
     pub lap_starts: Vec<u32>,
-    pub lap_scores: Vec<u32>,
+    pub lap_scores: Vec<u64>,
     /// Ships the score gave and ships lost, per lap (index 0 is lap 1).
     pub lap_ships: Vec<(u32, u32)>,
     /// The most steps spent in one salvage.
@@ -122,11 +122,22 @@ pub struct RunStats {
     /// The step FIRST LIGHT (gate 2) was reached.
     pub win_steps: Option<u32>,
     /// The bank bonus, if the run banked.
-    pub banked: Option<u32>,
+    pub banked: Option<u64>,
     /// Each gate reached: (gate, step, score, ships).
-    pub gates: Vec<(u32, u32, u32, u32)>,
+    pub gates: Vec<(u32, u32, u64, u32)>,
     /// Every boss met (round fifteen's `probe_bosses`).
     pub bosses: Vec<BossFight>,
+    /// The fractures held at the run's end, by [`Fracture::ALL`]'s
+    /// order (round sixteen's `probe_wall`).
+    pub fractures: [u8; 4],
+    /// The run met a STACKER, a WALLER.
+    pub met: [bool; 2],
+    /// The synergies the run formed, by [`Synergy::ALL`]'s order, and the
+    /// zone each first formed in (0: never).
+    pub synergies: [u32; 6],
+    /// Route picks that offered the boss challenge beacon, and those
+    /// that took it (round sixteen, phase 4).
+    pub beacons: (u32, u32),
 }
 
 /// One boss met: where, how tough, and how it ended.
@@ -145,6 +156,20 @@ pub struct BossFight {
     pub escaped: bool,
     /// The final of a lap.
     pub last: bool,
+    /// A warden, a zone boss (leg D), a champion.
+    pub warden: bool,
+    pub zone_boss: bool,
+    pub champion: bool,
+    /// A champion's tint.
+    pub tint: Option<Tint>,
+    /// Its phases that ended, those that timed out and those cleared
+    /// with NO-HIT ([`Field::take_phases`]).
+    pub phases: u32,
+    pub timeouts: u32,
+    pub no_hits: u32,
+    /// Damage dealt to it and damage its cap took, in tenths.
+    pub dealt: u32,
+    pub capped: u32,
 }
 
 /// What a run's items and scrap did.
@@ -185,13 +210,14 @@ pub struct Shields {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sources {
     /// Bosses' own points (times the chain) and their tallies' rows.
-    pub bosses: u32,
-    pub boss_time: u32,
-    pub no_miss: u32,
-    pub no_bomb: u32,
-    pub chain: u32,
+    pub bosses: u64,
+    /// NO-HIT phases' pay (round sixteen; the time bonus is gone).
+    pub no_hit: u64,
+    pub no_miss: u64,
+    pub no_bomb: u64,
+    pub chain: u64,
     /// The lap's victory bonus.
-    pub victory: u32,
+    pub victory: u64,
 }
 
 /// Kills and the chain over part of a run.
@@ -201,11 +227,11 @@ pub struct Kills {
     /// Kills that were quick.
     pub quick: u32,
     /// Points from kills, and from kills at x2 or more and x3 or more.
-    pub points: u32,
-    pub points_x2: u32,
-    pub points_x3: u32,
+    pub points: u64,
+    pub points_x2: u64,
+    pub points_x3: u64,
     /// Points from kills at the top tier's multiplier.
-    pub points_x4: u32,
+    pub points_x4: u64,
     pub best_chain: u32,
     /// The chain fell a tier but kept links, or broke to nothing.
     pub drops: u32,
@@ -356,6 +382,38 @@ pub fn value_card(field: &Field) -> usize {
         .unwrap_or(0)
 }
 
+/// How the bots treat the boss challenge beacon on the route
+/// (`SKYFIRE_PROBE_BEACON`): `left` (unset) as any card, `take` always
+/// when offered, `avoid` never while another card is offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeaconPolicy {
+    Left,
+    Take,
+    Avoid,
+}
+
+/// The beacon policy `SKYFIRE_PROBE_BEACON` names.
+pub fn beacon_policy() -> BeaconPolicy {
+    static POLICY: std::sync::OnceLock<BeaconPolicy> = std::sync::OnceLock::new();
+    *POLICY.get_or_init(|| match std::env::var("SKYFIRE_PROBE_BEACON").as_deref() {
+        Ok("take") => BeaconPolicy::Take,
+        Ok("avoid") => BeaconPolicy::Avoid,
+        _ => BeaconPolicy::Left,
+    })
+}
+
+/// The route card to take under `policy`, `card` being the one the
+/// route policy picked.
+pub fn beacon_card(field: &Field, card: usize, policy: BeaconPolicy) -> usize {
+    let nodes: Vec<Node> = field.choices().iter().map(|c| c.1).collect();
+    let beacon = nodes.iter().position(|&n| n == Node::Beacon);
+    match (policy, beacon) {
+        (BeaconPolicy::Take, Some(at)) => at,
+        (BeaconPolicy::Avoid, Some(at)) if at == card && nodes.len() > 1 => usize::from(at == 0),
+        _ => card,
+    }
+}
+
 /// What the bots do at a gate: `SKYFIRE_PROBE_GATE=dive` (unset) always
 /// dives, `rung` banks at a rung with one ship or fewer, `first` banks at
 /// FIRST LIGHT.
@@ -374,6 +432,60 @@ pub fn gate_policy() -> GatePolicy {
         Ok("first") => GatePolicy::BankFirst,
         _ => GatePolicy::Dive,
     })
+}
+
+/// How the bots take fracture cards when they DIVE
+/// (`SKYFIRE_PROBE_FRACTURE`): `first` (unset) the first card, `avoid`
+/// any card but THIN HULL, `alternate` a clean dive and a card in turn
+/// where a clean dive is open, `clean` a clean dive where open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FracturePolicy {
+    First,
+    Avoid,
+    Alternate,
+    Clean,
+}
+
+/// The fracture policy `SKYFIRE_PROBE_FRACTURE` names.
+pub fn fracture_policy() -> FracturePolicy {
+    static POLICY: std::sync::OnceLock<FracturePolicy> = std::sync::OnceLock::new();
+    *POLICY.get_or_init(
+        || match std::env::var("SKYFIRE_PROBE_FRACTURE").as_deref() {
+            Ok("avoid") => FracturePolicy::Avoid,
+            Ok("alternate") => FracturePolicy::Alternate,
+            Ok("clean") => FracturePolicy::Clean,
+            _ => FracturePolicy::First,
+        },
+    )
+}
+
+/// DIVE by `policy`: a card or a clean dive. With no card on offer it is
+/// a plain dive.
+pub fn dive_by(field: &mut Field, policy: FracturePolicy) {
+    // The clean policies measure decision 2's counterfactual: a clean
+    // dive past offered cards, with no fracture and no rise.
+    field.clean_dive = matches!(policy, FracturePolicy::Alternate | FracturePolicy::Clean);
+    let cards = field.fracture_cards();
+    if cards.is_empty() {
+        field.dive();
+        return;
+    }
+    let clean = field.dive_clean_open();
+    let gate = field.gate.as_ref().map_or(0, |g| g.number);
+    let card = match policy {
+        FracturePolicy::First => Some(0),
+        FracturePolicy::Avoid => Some(
+            cards
+                .iter()
+                .position(|&c| c != Fracture::ThinHull)
+                .unwrap_or(0),
+        ),
+        FracturePolicy::Alternate if clean && gate.is_multiple_of(2) => None,
+        FracturePolicy::Alternate => Some(0),
+        FracturePolicy::Clean if clean => None,
+        FracturePolicy::Clean => Some(0),
+    };
+    field.dive_with(card);
 }
 
 /// The bots' boon: a ship, a shield with none on, bombs, else the first.
@@ -411,7 +523,7 @@ pub fn at_gate(field: &mut Field, policy: GatePolicy) {
     if bank {
         field.bank();
     } else {
-        field.dive();
+        dive_by(field, fracture_policy());
     }
 }
 
@@ -426,7 +538,7 @@ fn errand(field: &mut Field) -> Held {
             } else {
                 0
             };
-            field.choose(card);
+            field.choose(beacon_card(field, card, beacon_policy()));
             NOTHING
         }
         Leg::Gate => {
@@ -556,6 +668,10 @@ pub fn bot_run_field(
         }
         let sector = run_sector(&field);
         let fight = fighting(&field);
+        let offer: Vec<Node> = match field.leg {
+            Leg::Route(_) => field.choices().iter().map(|c| c.1).collect(),
+            _ => Vec::new(),
+        };
         let held = if matches!(
             field.leg,
             Leg::Route(_) | Leg::Salvage | Leg::Dock(_) | Leg::Gate
@@ -594,6 +710,11 @@ pub fn bot_run_field(
             };
             Held { fire: true, ..base }
         };
+        if !offer.is_empty() && matches!(field.leg, Leg::Clear(_)) {
+            let offered = offer.contains(&Node::Beacon);
+            stats.beacons.0 += u32::from(offered);
+            stats.beacons.1 += u32::from(offered && field.next_node == Some(Node::Beacon));
+        }
         let hits = field.hits;
         let leg = field.leg;
         let links = field.chain.links;
@@ -617,8 +738,37 @@ pub fn bot_run_field(
                 max_hp: boss.max_hp,
                 power: field.power(),
                 last: field.is_final(),
+                warden: boss.warden.is_some(),
+                zone_boss: field.zone_leg() == ZONE_LEGS,
+                champion: boss.champion.is_some(),
+                tint: boss.champion,
                 ..BossFight::default()
             });
+        }
+        let phases = field.take_phases();
+        if boss_from.is_some()
+            && let Some(fight) = stats.bosses.last_mut()
+        {
+            fight.phases += phases.len() as u32;
+            fight.timeouts += phases.iter().filter(|p| p.timed_out).count() as u32;
+            fight.no_hits += phases.iter().filter(|p| p.no_hit).count() as u32;
+            if let Some(boss) = field.boss {
+                fight.dealt = boss.max_hp - boss.hp;
+                fight.capped = boss.capped;
+            }
+        }
+        for formed in field.take_synergies() {
+            let k = Synergy::ALL.iter().position(|&s| s == formed).unwrap();
+            if stats.synergies[k] == 0 {
+                stats.synergies[k] = field.zone();
+            }
+        }
+        for enemy in &field.enemies {
+            match enemy.kind {
+                Kind::Stacker => stats.met[0] = true,
+                Kind::Waller => stats.met[1] = true,
+                _ => {}
+            }
         }
         if let Some(from) = boss_from {
             let fell = event == Event::StageClear || field.cleared();
@@ -629,6 +779,9 @@ pub fn bot_run_field(
                 fight.steps = step + 1 - from;
                 fight.fell = fell;
                 fight.escaped = escaped;
+                if fell {
+                    fight.dealt = fight.max_hp;
+                }
                 boss_from = None;
             }
         }
@@ -731,7 +884,7 @@ pub fn bot_run_field(
             {
                 let sources = &mut stats.sources;
                 sources.bosses += tally.boss;
-                sources.boss_time += tally.boss_time;
+                sources.no_hit += tally.phase_bonus;
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
                 sources.chain += tally.chain_bonus;
@@ -773,6 +926,7 @@ pub fn bot_run_field(
     stats.economy.wipes = field.wipe_count;
     stats.sector = run_sector(&field);
     stats.score = field.score;
+    stats.fractures = Fracture::ALL.map(|f| field.fractures.rank(f));
     stats
 }
 
@@ -856,7 +1010,7 @@ impl Books {
 }
 
 /// The median of `values` (0 for none).
-pub fn median(values: &mut [u32]) -> u32 {
+pub fn median<T: Copy + Ord + Default>(values: &mut [T]) -> T {
     values.sort_unstable();
-    values.get(values.len() / 2).copied().unwrap_or(0)
+    values.get(values.len() / 2).copied().unwrap_or_default()
 }

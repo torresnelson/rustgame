@@ -1,10 +1,92 @@
-//! The Skyfire sound effects, synthesised at start-up (see the `sfx` crate).
+//! The Skyfire sound effects, synthesised at start-up (see the `sfx` crate),
+//! and the name each field [`Sound`] plays ([`sound_name`], or
+//! [`field_sound`] for the gate's rising stinger).
 
 use sfx::{Note, Wave, render};
+use skyfire_core::{Field, Sound};
 
 const PULSE: Wave = Wave::Square { duty: 0.25 };
 const THIN: Wave = Wave::Square { duty: 0.125 };
 const SQUARE: Wave = Wave::Square { duty: 0.5 };
+
+/// The gate stinger's names, one a rung: gate 1 plays `gate`, each
+/// later gate a semitone higher, up to an octave at gate 13 and after
+/// ([`gate_sound`]; round sixteen's pitch ladder).
+pub const GATE_SOUNDS: [&str; 13] = [
+    "gate", "gate2", "gate3", "gate4", "gate5", "gate6", "gate7", "gate8", "gate9", "gate10",
+    "gate11", "gate12", "gate13",
+];
+
+/// The gate stinger at gate `number` (1 first): a semitone higher each
+/// gate, capped at an octave.
+pub fn gate_sound(number: u32) -> &'static str {
+    let rung = number.saturating_sub(1) as usize;
+    GATE_SOUNDS[rung.min(GATE_SOUNDS.len() - 1)]
+}
+
+/// `notes` rendered with each pulse's DC taken out: a pulse narrower
+/// than half sits mostly on one side of zero (a 25 % pulse averages
+/// half its volume), a thump a phone speaker cannot play that eats
+/// headroom. Its envelope (the same note at duty 1, a steady level) is
+/// scaled by the pulse's mean and taken away, which leaves the same
+/// tone centred on zero (its peak 1.5 times the volume for a 25 %
+/// pulse). Round sixteen's sounds use it, made for a
+/// phone (G17: under 5 % of their energy below 120 Hz).
+fn centred(notes: &[Note]) -> Vec<f32> {
+    let level: Vec<Note> = notes
+        .iter()
+        .map(|n| match n.wave {
+            Wave::Square { duty } => {
+                let mean = 2.0 * duty - 1.0;
+                Note::new(
+                    Wave::Square { duty: 1.0 },
+                    n.hz,
+                    n.seconds,
+                    (n.volume.0 * mean, n.volume.1 * mean),
+                )
+            }
+            _ => Note::rest(n.seconds),
+        })
+        .collect();
+    render(notes)
+        .into_iter()
+        .zip(render(&level))
+        .map(|(x, dc)| x - dc)
+        .collect()
+}
+
+/// Several voices of [`centred`] notes played together, summed.
+fn chord(parts: &[&[Note]]) -> Vec<f32> {
+    let parts: Vec<Vec<f32>> = parts.iter().map(|notes| centred(notes)).collect();
+    let len = parts.iter().map(Vec::len).max().unwrap_or(0);
+    (0..len)
+        .map(|i| parts.iter().filter_map(|p| p.get(i)).sum::<f32>())
+        .collect()
+}
+
+/// A note `semitones` above `hz`.
+fn up(hz: f32, semitones: u32) -> f32 {
+    hz * 2f32.powf(semitones as f32 / 12.0)
+}
+
+/// The gate stinger `semitones` over gate 1's: three rising notes, a
+/// fifth then a fourth (E5 B5 E6 at gate 1), the top one ringing with
+/// a quiet pulse an octave over it, 0.45 s.
+fn gate_stinger(semitones: u32) -> Vec<f32> {
+    let note = Note::new;
+    let [low, mid, top] = [659.3, 987.8, 1318.5].map(|hz| up(hz, semitones));
+    chord(&[
+        &[
+            note(SQUARE, (low, low), 0.08, (0.3, 0.3)),
+            note(SQUARE, (mid, mid), 0.08, (0.3, 0.3)),
+            note(SQUARE, (top, top), 0.29, (0.32, 0.0)),
+        ],
+        &[
+            Note::rest(0.16),
+            note(PULSE, (2.0 * top, 2.0 * top), 0.2, (0.08, 0.0)),
+        ],
+    ])
+}
 
 /// Every sound by name, as samples.
 pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
@@ -142,14 +224,22 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Noise, (300.0, 50.0), 0.27, (0.4, 0.0)),
             ]),
         ),
-        // A siren going up and down three times before a boss.
+        // A two-tone siren before a boss, four times high and low (B5
+        // and F#5, the fifth and the second of the game's E), hollow and
+        // even, made for a phone (round sixteen; 660 and 880 Hz three
+        // times before).
         (
             "warning",
-            tune(
-                SQUARE,
-                &[660.0, 880.0, 660.0, 880.0, 660.0, 880.0],
-                0.11,
-                0.22,
+            centred(
+                &[987.8, 740.0]
+                    .repeat(4)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &hz)| {
+                        let end = if i == 7 { 0.0 } else { 0.27 };
+                        note(SQUARE, (hz, hz), 0.1, (0.27, end))
+                    })
+                    .collect::<Vec<_>>(),
             ),
         ),
         // The boss goes up in a long rumble, then a bright fanfare.
@@ -265,7 +355,226 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "close",
             render(&[note(THIN, (990.0, 660.0), 0.05, (0.14, 0.0))]),
         ),
+        // Round sixteen's key moments, made for a phone speaker: every
+        // note at 500 Hz or over, pulses centred on zero (`centred`),
+        // nothing deep (G17).
+        //
+        // BANK: the run is cashed in. A quick E major run up on a pulse
+        // (E5 G#5 B5), then a bell on E6 with a soft fifth over it that
+        // rings on: a till, apart from the extra ship's triangle climb.
+        (
+            "bank",
+            chord(&[
+                &[
+                    note(PULSE, (659.3, 659.3), 0.07, (0.28, 0.28)),
+                    note(PULSE, (830.6, 830.6), 0.07, (0.28, 0.28)),
+                    note(PULSE, (987.8, 987.8), 0.07, (0.28, 0.28)),
+                    note(Wave::Triangle, (1318.5, 1318.5), 0.39, (0.32, 0.0)),
+                ],
+                &[
+                    Note::rest(0.21),
+                    note(SQUARE, (1975.5, 1975.5), 0.3, (0.12, 0.0)),
+                ],
+            ]),
+        ),
+        // DIVE: down into the next zone. A pulse sweeping from 1 400 to
+        // 500 Hz with a soft hollow square a fifth over it, then a hiss
+        // of high noise as the jump takes, 0.35 s: a plunge, apart from
+        // the card pick's thin blip up.
+        (
+            "dive",
+            chord(&[
+                &[
+                    note(PULSE, (1400.0, 500.0), 0.25, (0.25, 0.22)),
+                    note(Wave::Noise, (9000.0, 5000.0), 0.1, (0.26, 0.0)),
+                ],
+                &[note(SQUARE, (2100.0, 750.0), 0.25, (0.06, 0.0))],
+            ]),
+        ),
+        // A fracture is taken: something breaks. A crack of high noise,
+        // then a hollow fall of a minor second (A5 to G#5), the second
+        // note thinning away, 0.3 s.
+        (
+            "fracture",
+            centred(&[
+                note(Wave::Noise, (9000.0, 5000.0), 0.05, (0.4, 0.3)),
+                note(SQUARE, (880.0, 880.0), 0.1, (0.32, 0.3)),
+                note(PULSE, (830.6, 830.6), 0.15, (0.28, 0.0)),
+            ]),
+        ),
+        // Round sixteen's long boss (phase 2), made the same way.
+        //
+        // PHASE: a boss line is crossed and its fire stops. A hollow
+        // slide up an octave (E5 to E6), then E6 held a breath with a
+        // soft pulse a fifth over it, 0.2 s: a door kicked in, rising
+        // where the escape's siren falls.
+        (
+            "phase",
+            chord(&[
+                &[
+                    note(SQUARE, (659.3, 1318.5), 0.06, (0.3, 0.3)),
+                    note(SQUARE, (1318.5, 1318.5), 0.14, (0.3, 0.0)),
+                ],
+                &[
+                    Note::rest(0.06),
+                    note(PULSE, (1975.5, 1975.5), 0.12, (0.08, 0.0)),
+                ],
+            ]),
+        ),
+        // NO-HIT: a phase cleared clean. A bright E major arpeggio of
+        // four quick hollow notes up two octaves' top (E6 G#6 B6 E7),
+        // the last ringing, 0.3 s: higher and rounder than the item
+        // pickup's pulse run, and in the game's E.
+        (
+            "nohit",
+            centred(&[
+                note(SQUARE, (1318.5, 1318.5), 0.055, (0.27, 0.27)),
+                note(SQUARE, (1661.2, 1661.2), 0.055, (0.27, 0.27)),
+                note(SQUARE, (1975.5, 1975.5), 0.055, (0.27, 0.27)),
+                note(SQUARE, (2637.0, 2637.0), 0.135, (0.27, 0.0)),
+            ]),
+        ),
+        // ARMOUR: the damage cap took part of a hit. It can come on
+        // every volley (ten a second), so it is the game's quietest
+        // effect on purpose (peak 0.12, about -23 dBFS RMS, under
+        // G17's -16): a hollow tick of 0.03 s, sliding down a tone
+        // from D#5 and gone well before the next volley, so held fire
+        // patters and never drones. Lower and duller than the plate's
+        // clink (3 200 Hz) and with no noise, unlike the hit's knock.
+        (
+            "armour",
+            centred(&[note(SQUARE, (622.3, 554.4), 0.03, (0.14, 0.0))]),
+        ),
+        // WARDEN: a small boss is coming. Half the boss siren: the same
+        // two tones (B5 and F#5), twice, 0.4 s, so a pilot who knows
+        // the siren hears "a smaller one".
+        (
+            "warden",
+            centred(
+                &[987.8, 740.0]
+                    .repeat(2)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &hz)| {
+                        let end = if i == 3 { 0.0 } else { 0.27 };
+                        note(SQUARE, (hz, hz), 0.1, (0.27, end))
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        // TELL: a bay or the core opens. Two hollow chirps up a
+        // tritone (B flat 5 to E6, the boss loop's key against the
+        // game's), each sliding up a semitone as it sounds, with a
+        // quiet pulse an octave over the second, 0.15 s: sharp, square
+        // and above the gun ticks' fall, so it cuts through the fire.
+        (
+            "tell",
+            chord(&[
+                &[
+                    note(SQUARE, (932.3, 987.8), 0.06, (0.3, 0.3)),
+                    note(SQUARE, (1318.5, 1396.9), 0.09, (0.3, 0.0)),
+                ],
+                &[
+                    Note::rest(0.06),
+                    note(PULSE, (2637.0, 2793.8), 0.09, (0.07, 0.0)),
+                ],
+            ]),
+        ),
+        // Round sixteen's late variety (phase 5), made the same way.
+        //
+        // SYNERGY: two held pieces lock together. Two hollow chimes a
+        // fifth apart (A5, then E6 0.1 s later), each struck with a
+        // short slide up from a semitone under and a thin glint two
+        // octaves over, the first ringing on under the second so they
+        // end as one open fifth, 0.35 s: two equal strikes that meet,
+        // apart from the item's slow climb, the pick's blip, BANK's run
+        // and NO-HIT's four-note arpeggio.
+        (
+            "synergy",
+            chord(&[
+                &[
+                    note(SQUARE, (830.6, 880.0), 0.02, (0.2, 0.2)),
+                    note(SQUARE, (880.0, 880.0), 0.1, (0.2, 0.18)),
+                    note(SQUARE, (880.0, 880.0), 0.23, (0.18, 0.0)),
+                ],
+                &[
+                    Note::rest(0.1),
+                    note(SQUARE, (1244.5, 1318.5), 0.02, (0.2, 0.2)),
+                    note(SQUARE, (1318.5, 1318.5), 0.08, (0.2, 0.18)),
+                    note(SQUARE, (1318.5, 1318.5), 0.15, (0.18, 0.0)),
+                ],
+                &[
+                    note(THIN, (3520.0, 3520.0), 0.03, (0.03, 0.0)),
+                    Note::rest(0.07),
+                    note(THIN, (5274.0, 5274.0), 0.03, (0.03, 0.0)),
+                ],
+            ]),
+        ),
     ]
+    .into_iter()
+    .chain(
+        (0u32..)
+            .zip(GATE_SOUNDS)
+            .map(|(semitones, name)| (name, gate_stinger(semitones))),
+    )
+    .collect()
+}
+
+/// The sound (in [`sounds`]) for something on the field, if it
+/// has one (the victory has its jingle instead).
+pub fn sound_name(sound: Sound) -> Option<&'static str> {
+    Some(match sound {
+        Sound::Shot => "shot",
+        Sound::Ray => "ray",
+        Sound::Hound => "hound",
+        Sound::Clink => "clink",
+        Sound::Hit => "hit",
+        Sound::Explosion => "explosion",
+        Sound::EliteDown => "elitedown",
+        Sound::PowerUp => "powerup",
+        Sound::ShieldHit => "shield",
+        Sound::Bomb => "bomb",
+        Sound::BossWarning => "warning",
+        Sound::BossDown => "bossdown",
+        Sound::PlayerHit => "playerhit",
+        Sound::ExtraLife => "life",
+        Sound::Item => "item",
+        Sound::Active => "active",
+        Sound::Charged => "charged",
+        Sound::Scrap => "scrap",
+        Sound::Route => "route",
+        Sound::Pick => "pick",
+        // Gate 1's stinger; the field's gate picks its rung
+        // ([`field_sound`]).
+        Sound::Gate => "gate",
+        Sound::Boon => "item",
+        Sound::Bank => "bank",
+        Sound::Dive => "dive",
+        Sound::Fracture => "fracture",
+        Sound::PhaseBreak => "phase",
+        Sound::NoHit => "nohit",
+        Sound::Armour => "armour",
+        Sound::WardenWarning => "warden",
+        Sound::Tell => "tell",
+        Sound::Synergy => "synergy",
+        Sound::ChainUp(2) => "chain2",
+        Sound::ChainUp(3) => "chain3",
+        Sound::ChainUp(_) => "chain4",
+        Sound::ChainBreak => "chainbreak",
+        Sound::ChainDrop(_) => "chaindrop",
+        Sound::DangerUp => "dangerup",
+        Sound::BossEscaped => "escaped",
+    })
+}
+
+/// The sound for `sound` on `field`: [`sound_name`], but the gate's
+/// stinger a semitone higher each gate ([`gate_sound`] of the gate
+/// `field` is at).
+pub fn field_sound(sound: Sound, field: &Field) -> Option<&'static str> {
+    match (sound, &field.gate) {
+        (Sound::Gate, Some(gate)) => Some(gate_sound(gate.number)),
+        _ => sound_name(sound),
+    }
 }
 
 #[cfg(test)]

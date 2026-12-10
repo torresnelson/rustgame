@@ -8,12 +8,12 @@
 use super::*;
 use crate::palette;
 use crate::palette::{boss_ramps, cast_ramps, scene_ramps};
+use crate::sprites::POD;
 use crate::sprites::hibit_cast;
 use crate::sprites::hibit_scene::{
     NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
     NODE_TREASURE, SHARD,
 };
-use crate::sprites::{BEACON, POD};
 use sandbox_ui::Canvas;
 use sandbox_ui::canvas::Level;
 use sandbox_ui::pixel::fine::{Art as RampArt, RampSprite};
@@ -24,9 +24,9 @@ use sandbox_ui::widgets::{self, BOX_BLUE, DIM, GOLD, GREEN, WHITE, center, draw_
 use skyfire_core::items::PEDESTAL_Y;
 use skyfire_core::{
     BOMB_STEPS, Boss, CHAIN_MAX_MUL, CHAIN_STEPS, DANGER_MAX, DOCK_STEPS, EXIT, Enemy,
-    FULL_STOCK_POINTS, Family, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node, POP_STEPS,
-    PULSE_RADIUS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES,
-    TILE, Tile, ZONE_LEGS,
+    FULL_STOCK_POINTS, Family, Fracture, ITEM_POINTS, ITEM_SIZE, Item, Kind, Leg, MAX_LEVEL, Node,
+    POP_STEPS, PULSE_STEPS, Pedestal, Pickup, QUICK_LINE, QUICK_MUL, ROUTE_WAIT, RUN_STAGES, TILE,
+    Tile, ZONE_LEGS,
 };
 use std::f32::consts::TAU;
 
@@ -35,13 +35,19 @@ use std::f32::consts::TAU;
 /// touch targets and text sizes stay in logical pixels).
 pub const RENDER_SCALE: i32 = 2;
 
+pub(crate) mod assist;
 pub(crate) mod boss;
+pub(crate) mod cast;
 pub(crate) mod deck;
 pub(crate) mod fx;
 pub(crate) mod map;
+pub(crate) mod plate;
 pub(crate) mod scene;
+pub(crate) mod synergy;
 pub(crate) mod wall;
 
+#[cfg(test)]
+pub use cast::enemy_cast;
 #[cfg(test)]
 pub use deck::tile_art;
 pub(crate) use fx::draw_shot;
@@ -81,6 +87,9 @@ pub enum Small {
     /// the gate's stakes: read before a pick, with no time limit; the
     /// cursor's stop is big at the map's foot.
     MapNode,
+    /// The ASSIST tag's word and speed: a record mark at a box's edge,
+    /// the lowest rank of the HUD (round sixteen, 2.8).
+    Assist,
 }
 
 /// How big a line of text is drawn: a scale, or scale 1 for a [`Small`]
@@ -353,6 +362,59 @@ pub(crate) fn inside_walls(
     (x.clamp(left, right.max(left)), y)
 }
 
+/// The rect `text` covers at `size` centred on `at`, as `outlined`
+/// draws it (its 1 px outline is outside the rect).
+pub(crate) fn word_rect(text: &str, size: impl Into<Size>, at: (i32, i32)) -> Rect {
+    let (w, h) = pixelfont::text_size(text, size.into().scale());
+    Rect::new(at.0 - w / 2, at.1 - h / 2, w, h)
+}
+
+/// The smallest rect holding `a` and `b`.
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    let right = (a.x + a.w).max(b.x + b.w);
+    let bottom = (a.y + a.h).max(b.y + b.h);
+    Rect::new(x, y, right - x, bottom - y)
+}
+
+/// Outlined words stand at least this far apart (their 1 px outlines
+/// never touch).
+pub const POP_GAP: i32 = 2;
+
+/// How far to move the pop-up `rect` up or down (canvas px) so it is
+/// [`POP_GAP`] clear of every rect `taken`, staying on `area`: up past
+/// what it meets (away from the ship), else down; where neither fits,
+/// it stays.
+pub(crate) fn clear_of(rect: Rect, taken: &[Rect], area: Rect) -> i32 {
+    let meets = |dy: i32| {
+        let r = Rect::new(rect.x, rect.y + dy, rect.w, rect.h);
+        taken.iter().copied().find(|t| {
+            r.x < t.x + t.w + POP_GAP
+                && t.x < r.x + r.w + POP_GAP
+                && r.y < t.y + t.h + POP_GAP
+                && t.y < r.y + r.h + POP_GAP
+        })
+    };
+    let fits = |dy: i32| rect.y + dy >= area.y && rect.y + rect.h + dy <= area.y + area.h;
+    for up in [true, false] {
+        let mut dy = 0;
+        for _ in 0..=taken.len() {
+            let Some(t) = meets(dy) else {
+                if fits(dy) {
+                    return dy;
+                }
+                break;
+            };
+            dy = if up {
+                t.y - POP_GAP - rect.h - rect.y
+            } else {
+                t.y + t.h + POP_GAP - rect.y
+            };
+        }
+    }
+    0
+}
+
 /// The logo's sheen sweeps across it once every this many steps (4 s)...
 pub const SHEEN_EVERY: u64 = 240;
 /// ...taking this many (two thirds of a second), this wide in fine
@@ -447,6 +509,24 @@ const BUILD_ROWS_UPRIGHT: usize = 2;
 const BUILD_PITCH: i32 = 26;
 const BUILD_LINE: i32 = 16;
 
+/// The pause list's shared synergy row holds this many cells (two lines
+/// of two): every synergy a ship can hold at once (one gun's and the
+/// three item pairs).
+pub(crate) const SYNERGY_CELLS: usize = 4;
+/// A cell's line in that row is this tall: a 12 px sigil and a gap.
+pub(crate) const SYNERGY_LINE: i32 = 13;
+
+/// The `i`th cell of the pause list's shared synergy row in the list
+/// box `rect`: its sigil's rect and where its scale 1 name starts (the
+/// newest top left, then across, then down).
+pub(crate) fn synergy_cell(rect: Rect, i: usize) -> (Rect, (i32, i32)) {
+    let column = (rect.w - 20) / 2;
+    let x = rect.x + 10 + (i % 2) as i32 * column;
+    let y = rect.y + 10 + (i / 2) as i32 * SYNERGY_LINE;
+    let mark = synergy::SYNERGY_MARK;
+    (Rect::new(x, y, mark, mark), (x + mark + 3, y + 3))
+}
+
 /// How many items the pause screen lists on `layout`.
 pub(crate) fn build_rows(layout: &Layout) -> usize {
     if layout.cargo.is_some() {
@@ -471,7 +551,7 @@ const SECOND_LINE: i32 = 32;
 
 /// A tally row's size inside `width`: big when its name and value fit
 /// with a space between them, or 8 px for a medal row (its gold name
-/// and white MEDAL also part by colour: CLEAN SECTOR fits just so).
+/// and white MEDAL also part by colour).
 pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
     let gap = if value == TALLY_MEDAL { 8 } else { 12 };
     let wide = |text: &str| pixelfont::text_size(text, 2).0;
@@ -620,10 +700,8 @@ const SUMMARY_PIPS_Y: i32 = 243;
 /// run, then the medals and the next ship.
 pub const SUMMARY_PAGE_STEPS: u64 = 240;
 /// A game over page holds at most this many lines (the big ones count).
-#[cfg(test)]
 pub const SUMMARY_LINES: usize = 7;
 /// The longest line on a page: 18 characters at scale 2 fill the box.
-#[cfg(test)]
 pub const SUMMARY_CHARS: usize = 18;
 /// The game over's head after a BANK: the run ended as a clear.
 pub const BANKED_HEAD: &str = "BANKED";
@@ -647,7 +725,7 @@ pub fn tier_color(mul: u32, steps: u64) -> Rgb {
 
 /// A kill's points pop up when worth at least this (or when chained or
 /// quick), rising this many px.
-const POINTS_SHOWN: u32 = 200;
+const POINTS_SHOWN: u64 = 200;
 const POINTS_RISE: u32 = 8;
 
 /// An item's letter and its colour.
@@ -787,6 +865,7 @@ pub fn node_icon(node: Node) -> &'static [&'static str] {
         Node::Shop => &NODE_SHOP,
         Node::Derelict => &NODE_DERELICT,
         Node::Repair => &NODE_REPAIR,
+        Node::Beacon => crate::sprites::hibit_marks::beacon_rows(),
         Node::Boss => &NODE_FINAL,
     }
 }
@@ -801,6 +880,7 @@ pub fn node_hint(node: Node) -> &'static str {
         Node::Shop => "BUY",
         Node::Derelict => "CURSED",
         Node::Repair => "FIX UP",
+        Node::Beacon => map::BEACON_HINT,
         Node::Boss => "THE BOSS",
     }
 }
@@ -846,19 +926,6 @@ type Frames = [RampSprite<'static>; 2];
 /// Two `const` frames of ramp art as sprites.
 fn frames<const H: usize>(art: &'static [[&'static str; H]; 2]) -> Frames {
     [RampSprite::new(&art[0]), RampSprite::new(&art[1])]
-}
-
-/// An enemy's hi-bit frames and inks (before a hit flash or a mark).
-pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
-    match kind {
-        Kind::Dart => (frames(&hibit_cast::DART), cast_ramps::DART),
-        Kind::Sweeper => (frames(&hibit_cast::SWEEPER), cast_ramps::SWEEPER),
-        Kind::Hunter => (frames(&hibit_cast::HUNTER), cast_ramps::HUNTER),
-        Kind::Gunship => (frames(&hibit_cast::GUNSHIP), cast_ramps::GUNSHIP),
-        Kind::Turret => (frames(&hibit_cast::TURRET), cast_ramps::TURRET),
-        Kind::Freighter => (frames(&hibit_cast::FREIGHTER), cast_ramps::FREIGHTER),
-        Kind::Layer => (frames(&hibit_cast::LAYER), cast_ramps::LAYER),
-    }
 }
 
 /// The silhouette of `art` (drawn at `at`, fine) in `color`, grown by
@@ -984,6 +1051,10 @@ impl Game {
                 self.draw_danger(canvas, rect);
                 continue;
             }
+            if name == DEPTH_BOX {
+                self.draw_depth_box(canvas, rect);
+                continue;
+            }
             let seeded = self.seeded_run();
             // A seeded run keeps no best: its BEST box shows the code,
             // and upright (no BEST box) the SCORE box says SEEDED.
@@ -992,8 +1063,12 @@ impl Game {
                 _ => name,
             };
             draw_box(canvas, rect, Some(title));
-            if name == "SCORE" {
+            let depth_box = layout.stat_boxes.iter().any(|&(n, _)| n == DEPTH_BOX);
+            if name == "SCORE" && !depth_box {
                 self.draw_depth(canvas, rect, title);
+            }
+            if name == "SCORE" {
+                self.draw_assist_mark(canvas, rect, true, whole);
             }
             let (x, y) = center(rect);
             let value = match name {
@@ -1002,6 +1077,7 @@ impl Game {
                 "BEST" => self.best.to_string(),
                 "ZONE" => {
                     self.draw_legs(canvas, rect);
+                    self.draw_zone_champion(canvas, rect, title, whole);
                     let value = self.sector_label();
                     let scale = fit(&value, rect.w - 8, Small::Overflow);
                     centered(canvas, &value, (x, y - 1), WHITE, scale);
@@ -1079,7 +1155,8 @@ impl Game {
         }
     }
 
-    /// The CARGO box: every item held, in the order taken.
+    /// The CARGO box: every item held, in the order taken, then the
+    /// synergies they make, a sigil each, on the row after.
     fn draw_cargo(&self, canvas: &mut Canvas, rect: Rect) {
         draw_box(canvas, rect, Some("CARGO"));
         if self.field.items.is_empty() {
@@ -1098,6 +1175,15 @@ impl Game {
             if self.item_pulse(item) {
                 pulse_rim(canvas, at, rect);
             }
+        }
+        let rows = self.field.items.len().div_ceil(columns) as i32;
+        for (i, &formed) in self.held_synergies().iter().enumerate() {
+            let (column, row) = ((i % columns) as i32, rows + (i / columns) as i32);
+            let at = (
+                rect.x + 8 + column * ICON_PITCH,
+                rect.y + 12 + row * ICON_PITCH,
+            );
+            synergy::draw_sigil(canvas, formed, at, 1, rect);
         }
     }
 
@@ -1156,14 +1242,14 @@ impl Game {
         }
     }
 
-    /// The depth multiplier beside the SCORE box's title, green, from
-    /// zone 2 (`SCORE X1.25`): every point is worth that much more.
+    /// The multiplier beside the SCORE box's title, green, once it is
+    /// above x1 (`SCORE X1.25`): every point is worth that much more.
+    /// Only a layout with no DEPTH box shows it.
     fn draw_depth(&self, canvas: &mut Canvas, rect: Rect, title: &str) {
-        let zone = self.field.zone();
-        if zone < 2 {
+        if self.field.multiplier_milli() <= 1000 {
             return;
         }
-        let mul = skyfire_core::zone::depth_label(zone);
+        let mul = self.field.multiplier_label();
         let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 6;
         let (w, h) = pixelfont::text_size(&mul, 1);
         let plate = Rect::new(x - 2, rect.y - 3, w + 4, h);
@@ -1174,6 +1260,70 @@ impl Game {
             log.cuts.push(plate);
         });
         label(canvas, &mul, (x, rect.y - 3), GREEN, Small::Label);
+    }
+
+    /// The DEPTH box (round sixteen): the multiplier every point is
+    /// worth at scale 2, and the fractures held. Short (the upright
+    /// strip), it also leads with the zone and leg (`5-C`), which the
+    /// upright HUD has nowhere else; tall (sideways, beside the ZONE
+    /// box), the multiplier over the fractures.
+    fn draw_depth_box(&self, canvas: &mut Canvas, rect: Rect) {
+        let mul = self.field.multiplier_label();
+        let held = self.fractures_held();
+        if rect.h < 30 {
+            draw_box(canvas, rect, None);
+            let top = rect.y + (rect.h - 14) / 2;
+            let zone = self.sector_label();
+            let mut left = label(canvas, &zone, (rect.x + 5, top), GOLD, 2);
+            if let Some(tint) = self.champion_tint() {
+                // The zone's boss comes as a champion: its mark by the
+                // zone, as on the map.
+                let (_, mh) = plate::MARK_SIZE;
+                let at = (left.x + left.w + 4, rect.y + (rect.h - mh) / 2);
+                let mark = plate::draw_champion_mark(canvas, at, (Some(tint), 1, false), rect);
+                left.w = mark.x + mark.w - left.x;
+            }
+            let right = label_right(canvas, &mul, (rect.x + rect.w - 5, top), GREEN, 2);
+            // The fractures between, centred in the room left.
+            let room = Rect::new(
+                left.x + left.w + 4,
+                rect.y,
+                right.x - left.x - left.w - 8,
+                rect.h,
+            );
+            let width = held.len() as i32 * FRACTURE_MARK_PITCH - 4;
+            let x = room.x + (room.w - width).max(0) / 2;
+            let y = rect.y + (rect.h - FRACTURE_MARK) / 2;
+            for (i, &(fracture, rank)) in held.iter().enumerate() {
+                let at = (x + i as i32 * FRACTURE_MARK_PITCH, y);
+                draw_fracture_mark(canvas, fracture, rank, at, rect);
+            }
+            return;
+        }
+        draw_box(canvas, rect, Some(DEPTH_BOX));
+        let (x, _) = center(rect);
+        let scale = fit(&mul, rect.w - 8, Small::Overflow);
+        let (_, mul_h) = pixelfont::text_size(&mul, scale.scale());
+        // The room between the title's foot and the inner frame, the
+        // gaps spread evenly round the multiplier and the sigils (round
+        // sixteen phase 2: they were stacked 1 px apart, 2 px off the
+        // frame).
+        let (top, foot) = depth_room(rect);
+        let marks = if held.is_empty() { 0 } else { FRACTURE_MARK };
+        let parts = mul_h + marks;
+        let gaps = if held.is_empty() { 2 } else { 3 };
+        let gap = (foot - top - parts) / gaps;
+        let spare = (foot - top - parts) - gap * gaps;
+        let mul_top = top + gap + spare / 2;
+        centered(canvas, &mul, (x, mul_top + mul_h / 2), GREEN, scale);
+        let pitch = FRACTURE_MARK + 2;
+        let width = held.len() as i32 * pitch - 2;
+        let left = x - width / 2;
+        let marks_top = mul_top + mul_h + gap;
+        for (i, &(fracture, rank)) in held.iter().enumerate() {
+            let at = (left + i as i32 * pitch, marks_top);
+            draw_fracture_mark(canvas, fracture, rank, at, rect);
+        }
     }
 
     /// The ZONE box's leg pips under its value: one a leg, A to D, the
@@ -1192,6 +1342,22 @@ impl Game {
             };
             draw_cell(canvas, cell, lit);
         }
+    }
+
+    /// The ZONE box's champion mark while the beacon is lit: cut into
+    /// its top edge after the title, as a record mark sits on SCORE's
+    /// (the box is too narrow for it beside the pips).
+    fn draw_zone_champion(&self, canvas: &mut Canvas, rect: Rect, title: &str, area: Rect) {
+        let Some(tint) = self.champion_tint() else {
+            return;
+        };
+        let (mw, mh) = plate::MARK_SIZE;
+        let x = rect.x + 7 + pixelfont::text_size(title, 1).0 + 3;
+        let x = x.min(rect.x + rect.w - 3 - mw);
+        let at = (x, rect.y - mh / 2);
+        let _mark = plate::draw_champion_mark(canvas, at, (Some(tint), 1, false), area);
+        #[cfg(test)]
+        log::with(|log| log.cuts.push(_mark));
     }
 
     /// The DANGER box: the level shown, flashing white then scarlet as it
@@ -1238,9 +1404,26 @@ impl Game {
 
     /// The points a kill scored, rising over the blast: white, gold at x2
     /// or more, with QUICK over a quick kill. Small ordinary kills show
-    /// none.
+    /// none. No two pop-ups, and no pop-up and the callout over the
+    /// ship, ever overlap: each is moved clear of those placed before it
+    /// ([`clear_of`]), the callout first, where it stands.
     fn draw_points(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
+        let mut taken: Vec<Rect> = self.callout_rect(layout).into_iter().collect();
+        let mut pop = |canvas: &mut Canvas, lines: &[(&str, (i32, i32), Rgb)]| {
+            let rects = lines
+                .iter()
+                .map(|&(text, at, _)| word_rect(text, Small::Points, at));
+            let Some(block) = rects.reduce(union) else {
+                return;
+            };
+            let dy = clear_of(block, &taken, area);
+            for &(text, (x, y), color) in lines {
+                let at = (x, y + dy);
+                outlined(canvas, text, at, color, master::BLACK, Small::Points, area);
+            }
+            taken.push(Rect::new(block.x, block.y + dy, block.w, block.h));
+        };
         if let Some((x, y, step)) = self.bonus
             && self.steps.saturating_sub(step) < BONUS_STEPS
         {
@@ -1249,64 +1432,38 @@ impl Game {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * age / BONUS_STEPS as u32) as i32;
             let text = format!("+{ITEM_POINTS}");
-            let at = (x, y - 12 - rise);
-            outlined(canvas, &text, at, GOLD, master::BLACK, Small::Points, area);
+            pop(canvas, &[(&text, (x, y - 12 - rise), GOLD)]);
         }
-        for pop in &self.field.pops {
-            if pop.full {
+        for p in &self.field.pops {
+            if p.full {
                 // A ship earned with the stock full pays points instead.
-                let (x, y) = layout.to_canvas((pop.x, pop.y));
-                let age = (2 * POP_STEPS).saturating_sub(pop.steps);
+                let (x, y) = layout.to_canvas((p.x, p.y));
+                let age = (2 * POP_STEPS).saturating_sub(p.steps);
                 let y = y - 16 - (POINTS_RISE * age / POP_STEPS) as i32;
-                outlined(
-                    canvas,
-                    "FULL",
-                    (x, y - 9),
-                    master::SKY,
-                    master::BLACK,
-                    Small::Points,
-                    area,
-                );
                 let text = format!("+{FULL_STOCK_POINTS}");
-                outlined(
+                pop(
                     canvas,
-                    &text,
-                    (x, y),
-                    GOLD,
-                    master::BLACK,
-                    Small::Points,
-                    area,
+                    &[("FULL", (x, y - 9), master::SKY), (&text, (x, y), GOLD)],
                 );
                 continue;
             }
-            let shown = pop.points >= POINTS_SHOWN || pop.mul >= 2 || pop.quick;
-            if pop.points == 0 || !shown {
+            let shown = p.points >= POINTS_SHOWN || p.mul >= 2 || p.quick;
+            if p.points == 0 || !shown {
                 continue;
             }
-            let (x, y) = layout.to_canvas((pop.x, pop.y));
-            let age = POP_STEPS - pop.steps.min(POP_STEPS);
+            let (x, y) = layout.to_canvas((p.x, p.y));
+            let age = POP_STEPS - p.steps.min(POP_STEPS);
             let y = y - 12 - (POINTS_RISE * age / POP_STEPS) as i32;
-            let color = if pop.mul >= 2 { GOLD } else { WHITE };
-            let text = pop.points.to_string();
-            outlined(
-                canvas,
-                &text,
-                (x, y),
-                color,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
-            if pop.quick {
-                outlined(
+            let color = if p.mul >= 2 { GOLD } else { WHITE };
+            let text = p.points.to_string();
+            if p.quick {
+                let quick = inside_walls("QUICK", Small::Points, (x, y - 9), area);
+                pop(
                     canvas,
-                    "QUICK",
-                    inside_walls("QUICK", Small::Points, (x, y - 9), area),
-                    master::LIME,
-                    master::BLACK,
-                    Small::Points,
-                    area,
+                    &[("QUICK", quick, master::LIME), (&text, (x, y), color)],
                 );
+            } else {
+                pop(canvas, &[(&text, (x, y), color)]);
             }
         }
         // A wipe: WIPE rises off the formation's last kill.
@@ -1314,30 +1471,14 @@ impl Game {
             let (x, y) = layout.to_canvas((wipe.x, wipe.y));
             let rise = (POINTS_RISE as u64 * age / WIPE_POP_STEPS) as i32;
             let at = inside_walls(WIPE_WORD, Small::Points, (x, y - 20 - rise), area);
-            outlined(
-                canvas,
-                WIPE_WORD,
-                at,
-                master::SKY,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
+            pop(canvas, &[(WIPE_WORD, at, master::SKY)]);
         }
         // QUICK held where its points rose to, after they go.
         for &(x, y, _) in &self.quick_echoes {
             let (x, y) = layout.to_canvas((x, y));
             let rise = (POINTS_RISE * (POP_STEPS - 1) / POP_STEPS) as i32;
             let at = inside_walls("QUICK", Small::Points, (x, y - 12 - rise - 9), area);
-            outlined(
-                canvas,
-                "QUICK",
-                at,
-                master::LIME,
-                master::BLACK,
-                Small::Points,
-                area,
-            );
+            pop(canvas, &[("QUICK", at, master::LIME)]);
         }
     }
 
@@ -1497,6 +1638,7 @@ impl Game {
             self.draw_pedestal(canvas, layout, pod);
         }
         self.draw_exit(canvas, layout);
+        self.draw_wall_marks(canvas, layout);
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1527,6 +1669,8 @@ impl Game {
         // always reads.
         self.draw_sparks(canvas, layout);
         self.draw_points(canvas, layout);
+        let band = self.live_banner_band(area);
+        plate::draw_pops(canvas, layout, &self.banners.phase_pops, self.steps, band);
         self.draw_callout(canvas, layout);
         // Enemy bullets last of all (rule B1).
         for bullet in &field.bullets {
@@ -1597,108 +1741,6 @@ impl Game {
         banner::hazard(canvas, edge, master::BROWN, 0, area);
     }
 
-    fn draw_enemy(&self, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {
-        let area = layout.field_rect();
-        let rect = enemy.rect();
-        let at = layout.to_canvas((rect.x, rect.y));
-        let plated = self.field.is_plated(enemy);
-        // A plated hit throws sparks instead of the flash.
-        let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
-        // Each enemy keeps its own beat.
-        let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
-        let (frames, inks) = enemy_cast(enemy.kind);
-        let inks = match enemy.carries {
-            _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
-            Some(_) => cast_ramps::marked(inks),
-            None => inks,
-        };
-        // Placed on whole field pixels, like its hit box.
-        let k = canvas.scale();
-        let fine = (at.0 * k, at.1 * k);
-        let art = frames[frame];
-        if enemy.elite.is_some() {
-            // An elite stands out with a light rim outside its keyline.
-            grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
-        }
-        art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
-        if plated {
-            plate_rim(canvas, &art, fine, area);
-        }
-        // The barrel's ramp steps: dark root, lit middle, light tip.
-        let ramp = inks[0];
-        let barrel = [ramp[2], ramp[4], ramp[5], ramp[7]];
-        self.draw_enemy_marks(canvas, layout, enemy, frame, barrel);
-    }
-
-    /// What goes over an enemy's body: its hot core if a kill fires back,
-    /// an elite's pip and ward, a turret's barrel (in `barrel`'s colours,
-    /// root to tip).
-    fn draw_enemy_marks(
-        &self,
-        canvas: &mut Canvas,
-        layout: &Layout,
-        enemy: &Enemy,
-        frame: usize,
-        barrel: [Rgb; 4],
-    ) {
-        let area = layout.field_rect();
-        let rect = enemy.rect();
-        let at = layout.to_canvas((rect.x, rect.y));
-        if fires_back(self.field.zone(), enemy) {
-            // The hot core means "a kill from here fires back": it pulses
-            // gold and scarlet on its beat, and goes a steady silver
-            // inside the point-blank zone. Keyed in BLACK, inside its
-            // sprite (silhouette and hit box unchanged).
-            let (x, y) = layout.to_canvas((enemy.x, enemy.y));
-            let half = SPITE_CORE / 2;
-            let key = Rect::new(x - half - 1, y - half - 1, SPITE_CORE + 2, SPITE_CORE + 2);
-            fill(canvas, key, area, master::BLACK);
-            let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
-            let color = if core_hot(&self.field, enemy) {
-                [master::GOLD, master::SCARLET][frame]
-            } else {
-                master::SILVER
-            };
-            fill(canvas, core, area, color);
-        }
-        if let Some(elite) = enemy.elite {
-            // Its pip at the top right, and a ring while its ward holds.
-            let pip = (at.0 + rect.w as i32 - 3, at.1 - 2);
-            let (rows, inks) = palette::elite(elite);
-            scene::art_at(canvas, rows, pip, (&inks, 1, true), area);
-            if enemy.ward > 0 && (self.steps / 6) % 4 != 3 {
-                let radius = (rect.w.max(rect.h) / 2.0) as i32 + 3;
-                let centre = layout.to_canvas((enemy.x, enemy.y));
-                ring(canvas, centre, radius, 1, palette::SHIELD[1], area);
-            }
-        }
-        if enemy.kind == Kind::Turret {
-            // The barrel points where the guns aim (the ship or a decoy).
-            let ship = self.field.aim_point();
-            let (dx, dy) = (ship.0 - enemy.x, ship.1 - enemy.y);
-            let length = dx.hypot(dy).max(1.0);
-            // Rasterised at its angle on the fine grid: a keyed run of
-            // fine dots every half pixel, dark root to lit tip.
-            let k = canvas.scale();
-            let (ox, oy) = layout.to_canvas((0.0, 0.0));
-            let dots: Vec<((i32, i32), Rgb)> = (8..=20)
-                .map(|half| {
-                    let reach = half as f32 / 2.0;
-                    let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
-                    let fine = canvas.to_fine((ox as f32 + point.0, oy as f32 + point.1));
-                    (fine, barrel[((half - 8) / 4).min(3) as usize])
-                })
-                .collect();
-            for (size, keyed) in [(k + 2, true), (k, false)] {
-                for &((x, y), color) in &dots {
-                    let dot = Rect::new(x - size / 2, y - size / 2, size, size);
-                    let color = if keyed { palette::KEYLINE } else { color };
-                    sandbox_ui::pixel::fine::fill(canvas, dot, area, color);
-                }
-            }
-        }
-    }
-
     /// Each plated hit's sparks: `SPARK_COUNT` 2 x 2 sparks flying out
     /// from the hit over `SPARK_STEPS`, white, then grey.
     fn draw_sparks(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -1747,7 +1789,8 @@ impl Game {
 
     /// A fallen boss going up: its burnt hull sinking under a chain of
     /// blasts, then two big ones, its plates flung out
-    /// (`boss::draw_wreck`).
+    /// (`boss::draw_fallen`): a warden in its own hull, a champion in
+    /// its tint.
     fn draw_wreck(&self, canvas: &mut Canvas, layout: &Layout) {
         let Some(wreck) = self.wreck else {
             return;
@@ -1758,9 +1801,9 @@ impl Game {
         }
         let area = layout.field_rect();
         let inks = boss_ramps::inks(wreck.theme, wreck.lap);
-        let second = wreck.lap >= skyfire_core::SECOND_FORM_ZONE;
+        let look = boss::BossLook::fallen(&wreck, inks);
         let centre = fx::fine_at(canvas, layout, (wreck.x, wreck.y));
-        boss::draw_wreck(canvas, wreck.kind, inks, second, centre, age, area);
+        boss::draw_fallen(canvas, &look, centre, age, area);
         let (cx, cy) = layout.to_canvas((wreck.x, wreck.y));
         for (i, &(dx, dy, start, big)) in WRECK_BLASTS.iter().enumerate() {
             if age >= start {
@@ -1801,7 +1844,7 @@ impl Game {
         }
         if let Some((x, y, steps)) = field.pulse {
             let grown = (PULSE_STEPS + 1 - steps) as f32 / PULSE_STEPS as f32;
-            let radius = (PULSE_RADIUS * grown).round() as i32;
+            let radius = (field.pulse_radius() * grown).round() as i32;
             let at = layout.to_canvas((x, y));
             ring(canvas, at, radius, 2, palette::PULSE[1], area);
             ring(canvas, at, radius - 2, 1, palette::PULSE[2], area);
@@ -1819,8 +1862,10 @@ impl Game {
     }
 
     /// An item pod: the cradle lit in its quality's colour, the item's
-    /// icon bobbing in it, and a hint once the pods have come to rest;
-    /// in the last seconds of a salvage or dock the pods blink.
+    /// icon bobbing in it (with a synergy's sigil over it when taking it
+    /// would form one), and a hint once the pods have come to rest,
+    /// with the synergy card under it; in the last seconds of a salvage
+    /// or dock the pods blink.
     fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
@@ -1831,6 +1876,8 @@ impl Game {
             Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
             let bob = ((self.steps / 16) % 2) as i32;
             draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
+            // Taking it would form a synergy: it wears the sigil.
+            self.draw_pod_sigil(canvas, pod, (x, y), area);
         }
         if pod.price > 0 {
             let color = if field.scrap >= pod.price {
@@ -1844,6 +1891,7 @@ impl Game {
         if pod != &field.pedestals[0] {
             return;
         }
+        self.draw_synergy_card(canvas, area);
         if let Some(text) = self.pod_hint()
             && (ending || (self.steps / 20) % 3 != 2)
         {
@@ -1914,10 +1962,18 @@ impl Game {
     /// sinking, for `CALLOUT_STEPS`; a gun swap's family name, in its
     /// colour, rising for `SWAP_STEPS` (over a tier's).
     fn draw_callout(&self, canvas: &mut Canvas, layout: &Layout) {
-        if self.phase != Phase::Playing && self.phase != Phase::Paused {
-            return;
+        if let Some((text, at, color, scale)) = self.callout_words(layout) {
+            let area = layout.field_rect();
+            outlined(canvas, &text, at, color, master::BLACK, scale, area);
         }
-        let area = layout.field_rect();
+    }
+
+    /// The callout over the ship now, if any: its words, centre, colour
+    /// and scale.
+    fn callout_words(&self, layout: &Layout) -> Option<(String, (i32, i32), Rgb, i32)> {
+        if self.phase != Phase::Playing && self.phase != Phase::Paused {
+            return None;
+        }
         let (x, y) = layout.to_canvas(self.field.ship.pos());
         let y = y - CALLOUT_ABOVE;
         if let Some((family, step)) = self.swap
@@ -1926,15 +1982,12 @@ impl Game {
             let age = self.steps - step;
             let y = y - CALLOUT_RISE * age as i32 / SWAP_STEPS as i32;
             let color = palette::gun_text(family);
-            outlined(canvas, family.name(), (x, y), color, master::BLACK, 2, area);
-            return;
+            return Some((family.name().to_string(), (x, y), color, 2));
         }
-        let Some(callout) = self.callout else {
-            return;
-        };
+        let callout = self.callout?;
         let age = self.steps.saturating_sub(callout.step);
         if age >= CALLOUT_STEPS {
-            return;
+            return None;
         }
         let (color, y) = if callout.up {
             (GOLD, y - CALLOUT_RISE * age as i32 / CALLOUT_STEPS as i32)
@@ -1944,8 +1997,14 @@ impl Game {
                 y + CALLOUT_SINK * age as i32 / CALLOUT_STEPS as i32,
             )
         };
-        let text = format!("X{}", callout.mul);
-        outlined(canvas, &text, (x, y), color, master::BLACK, 3, area);
+        Some((format!("X{}", callout.mul), (x, y), color, 3))
+    }
+
+    /// Where the callout over the ship stands now (canvas px), if one
+    /// shows: the pop-ups keep clear of it.
+    pub(crate) fn callout_rect(&self, layout: &Layout) -> Option<Rect> {
+        let (text, at, _, scale) = self.callout_words(layout)?;
+        Some(word_rect(&text, Size::Scale(scale), at))
     }
 
     /// The QUICK line: dashed across the field in a fight (dim below it,
@@ -2032,18 +2091,24 @@ impl Game {
 
     /// A bar along the top of the field: `name`, then `part` of `whole`
     /// in lit cells of `colors` (main, top edge).
-    fn draw_bar(
+    fn draw_bar(canvas: &mut Canvas, area: Rect, name: &str, part: (u32, u32), colors: (Rgb, Rgb)) {
+        // The bar starts at x 56, or after a longer name (CARRIER II).
+        let (name_w, _) = pixelfont::text_size(name, 1);
+        let left = (6 + name_w + 3).max(56);
+        Self::draw_bar_span(canvas, area, name, part, colors, (left, area.w - 8));
+    }
+
+    /// [`Game::draw_bar`] with the bar from field x `left` to `right`.
+    pub(crate) fn draw_bar_span(
         canvas: &mut Canvas,
         area: Rect,
         name: &str,
         (part, whole): (u32, u32),
         colors: (Rgb, Rgb),
+        (left, right): (i32, i32),
     ) {
         label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
-        // The bar starts at x 56, or after a longer name (CARRIER II).
-        let (name_w, _) = pixelfont::text_size(name, 1);
-        let left = (6 + name_w + 3).max(56);
-        let bar = Rect::new(area.x + left, area.y + 3, area.w - 8 - left, 9);
+        let bar = Rect::new(area.x + left, area.y + 3, right - left, 9);
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
         let cells = (bar.w - 3) / 4;
@@ -2063,14 +2128,8 @@ impl Game {
         // Paused, the pause box (and the code on its top edge) has the
         // field's top: no boss or dock bar behind it.
         let bars = self.phase != Phase::Paused;
-        if let Some(boss) = self.field.boss.as_ref().filter(|_| bars) {
-            let name = if self.field.is_final() {
-                "ZONE BOSS"
-            } else {
-                boss.label()
-            };
-            let health = (boss.hp, boss.max_hp);
-            Self::draw_bar(canvas, area, name, health, (master::RED, master::SALMON));
+        if let Some(plate) = self.boss_plate().filter(|_| bars) {
+            plate::draw_plate(canvas, area, &plate, self.steps);
         }
         if let Leg::Dock(left) = self.field.leg
             && bars
@@ -2123,13 +2182,23 @@ impl Game {
                 WHITE,
                 Small::Status,
             );
-            let items = &self.field.items;
-            let latest = &items[items.len().saturating_sub(STRIP_ITEMS)..];
-            for (i, &item) in latest.iter().enumerate() {
-                let at = (
+            // The synergies held lead the row (a few at most), the
+            // latest items fill the rest of its slots.
+            let formed = self.held_synergies();
+            let formed = &formed[..formed.len().min(synergy::STRIP_SYNERGIES)];
+            let slot = |i: usize| {
+                (
                     area.x + 92 + shift + i as i32 * (ICON_PITCH - 3),
                     item_strip_y(area),
-                );
+                )
+            };
+            for (i, &s) in formed.iter().enumerate() {
+                synergy::draw_sigil(canvas, s, slot(i), 1, area);
+            }
+            let items = &self.field.items;
+            let latest = &items[items.len().saturating_sub(STRIP_ITEMS - formed.len())..];
+            for (i, &item) in latest.iter().enumerate() {
+                let at = slot(formed.len() + i);
                 draw_icon(canvas, item, at, area);
                 if self.item_pulse(item) {
                     pulse_rim(canvas, at, area);
@@ -2157,10 +2226,20 @@ impl Game {
     fn draw_ration(&self, canvas: &mut Canvas, area: Rect, supply: u32) -> i32 {
         let left = self.field.free_shields_left().unwrap_or(0);
         let bottom = area.y + area.h - 10;
+        let k = canvas.scale();
         for i in 0..supply {
-            let lit = (i < left).then_some((palette::SHIELD[1], palette::SHIELD[2]));
+            // Hi-bit: the shield icon's green bar, or its empty socket.
+            let lit = i < left;
+            let (frame, inks) = if lit {
+                (0, cast_ramps::POD_SHIELD)
+            } else {
+                (1, cast_ramps::SHIELD_EMPTY)
+            };
             let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
-            draw_cell(canvas, pip, lit);
+            let art = RampSprite::new(&hibit_cast::SHIELD_PIP[frame]);
+            art.draw(canvas, (pip.x * k, pip.y * k), &inks, Look::PLAIN, area);
+            #[cfg(test)]
+            log::with(|log| log.cells.push((pip, lit)));
         }
         supply as i32 * RATION_PITCH
     }
@@ -2194,6 +2273,19 @@ impl Game {
             let more = live.more.as_deref();
             self.draw_banner(canvas, area, text, more, live.age(self.steps));
         }
+    }
+
+    /// The band of the banner up now in play (canvas px), if one is
+    /// drawn: as [`Game::draw_live_banner`] places it, at full height.
+    fn live_banner_band(&self, area: Rect) -> Option<Rect> {
+        let pick = matches!(self.field.leg, Leg::Route(_) | Leg::Gate);
+        if self.phase != Phase::Playing || pick {
+            return None;
+        }
+        let live = self.banners.shown(self.steps)?;
+        let second = self.second_line(&live.message.text, live.more.as_deref());
+        let height = if second.is_some() { 44 } else { 26 };
+        Some(Rect::new(area.x, area.y + BANNER_Y, area.w, height))
     }
 
     /// A newcomer's still ship: `TOUCH AND DRAG` / `TO FLY` above it,
@@ -2233,6 +2325,7 @@ impl Game {
         let rect = Self::pause_rect(area);
         draw_box(canvas, rect, None);
         lintel(canvas, rect, &self.code_lintel(), self.code_color());
+        self.draw_assist_mark(canvas, rect, false, area);
         let paused = if self.cadet_run() {
             "CADET PAUSED"
         } else {
@@ -2241,7 +2334,7 @@ impl Game {
         centered(canvas, paused, (middle, rect.y + 18), GOLD, 2);
         // The zone, the leg and the multiplier: off the upright HUD, so
         // said here.
-        let depth = skyfire_core::zone::depth_label(self.field.zone());
+        let depth = self.field.multiplier_label();
         let zone = format!("ZONE {} {depth}", self.sector_label());
         centered(canvas, &zone, (middle, rect.y + 38), WHITE, 2);
         let next = self.next_ship_line();
@@ -2312,13 +2405,20 @@ impl Game {
         let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
             return Vec::new();
         };
-        let part = |value: u32| (value as u64 * age.min(TALLY_STEPS) / TALLY_STEPS) as u32;
+        let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
-        for (name, value) in [
-            ("BOSS TIME", tally.boss_time),
-            ("NO MISS", tally.no_miss),
-            ("NO BOMB", tally.no_bomb),
-        ] {
+        // NO-HIT phases (round sixteen) replace the time bonus: a zone
+        // boss has three, a warden one.
+        if tally.phases_clean > 0 {
+            let of = if tally.sector.is_multiple_of(ZONE_LEGS) {
+                3
+            } else {
+                1
+            };
+            let name = format!("{} {}/{of}", plate::NO_HIT_WORD, tally.phases_clean);
+            lines.push((name, part(tally.phase_bonus).to_string(), GOLD));
+        }
+        for (name, value) in [("NO MISS", tally.no_miss), ("NO BOMB", tally.no_bomb)] {
             if value > 0 {
                 lines.push((name.to_string(), part(value).to_string(), GOLD));
             }
@@ -2349,7 +2449,7 @@ impl Game {
         Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
     }
 
-    /// The sector tally under the SECTOR CLEAR banner ([`Game::tally_rows`]).
+    /// The leg tally under the LEG CLEAR banner ([`Game::tally_rows`]).
     fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
         let lines = self.tally_rows();
         if lines.is_empty() {
@@ -2402,6 +2502,30 @@ impl Game {
         }
     }
 
+    /// The assist the run under way flies with, if any: the field's own
+    /// (a resumed run's is its save's, whatever SETUP picks next).
+    pub(crate) fn run_assist(&self) -> Option<Assist> {
+        self.field.assisted().then(|| self.field.assist())
+    }
+
+    /// An assisted run's badge cut into an edge of the box at `rect`,
+    /// at its right: the top edge (the HUD's SCORE box) or the foot (the
+    /// pause and game over boxes, whose top carries the code).
+    fn draw_assist_mark(&self, canvas: &mut Canvas, rect: Rect, top: bool, area: Rect) {
+        let Some(assist) = self.run_assist() else {
+            return;
+        };
+        // The HUD's box edge has room for the tag and speed only.
+        let word = !top;
+        let (w, h) = assist::badge_size(assist, word);
+        let y = if top {
+            (rect.y - 5).max(0)
+        } else {
+            rect.y + rect.h - h / 2 - 1
+        };
+        assist::draw_assist_badge(canvas, assist, word, (rect.x + rect.w - w - 6, y), area);
+    }
+
     /// The game over screen's big lines (scale 3): GAME OVER and the
     /// score, gold once it beat the best.
     pub(crate) fn summary_big(&self) -> [(String, Rgb); 2] {
@@ -2449,6 +2573,7 @@ impl Game {
         let rect = self.summary_rect(area);
         draw_box(canvas, rect, None);
         lintel(canvas, rect, &self.code_lintel(), self.code_color());
+        self.draw_assist_mark(canvas, rect, false, area);
         let page = self.summary_page_shown();
         let mut y = rect.y + 20;
         if page == 0 {
@@ -2458,7 +2583,10 @@ impl Game {
             }
         }
         for (text, color) in &self.summary_page(page) {
-            centered(canvas, text, (middle, y), *color, 2);
+            // A long line (the goal line to FIRST LIGHT) goes small
+            // rather than past the frame.
+            let size = fit(text, rect.w - 8, Small::Overflow);
+            centered(canvas, text, (middle, y), *color, size);
             y += SUMMARY_PITCH;
         }
         if self.heat_offered() {
@@ -2522,7 +2650,11 @@ impl Game {
         if page == 0 {
             lines.extend(self.measure_lines());
             lines.extend(self.depth_lines());
-            lines.push((self.summary_tip(), master::SKY));
+            // The tip when the page has room: a run lost past zone 1
+            // gives it up for the goal line.
+            if lines.len() + self.summary_big().len() < SUMMARY_LINES {
+                lines.push((self.summary_tip(), master::SKY));
+            }
             return lines;
         }
         if self.seeded_run() {
@@ -2577,6 +2709,14 @@ impl Game {
         if field.zone() > 1 {
             lines.push((DIVE_LOST.to_string(), master::SALMON));
         }
+        // How near the next rung was (the goal gradient), short enough
+        // for the box at scale 2.
+        let (legs, rung) = map::legs_to_rung(field.zone(), field.zone_leg());
+        let mut goal = map::legs_line(legs, rung);
+        if goal.len() > SUMMARY_CHARS {
+            goal = format!("{legs} TO {}", rung.label());
+        }
+        lines.push((goal, master::ORCHID));
         lines
     }
 
@@ -2589,7 +2729,12 @@ impl Game {
             if game.new_best {
                 ("NEW BEST!".to_string(), GREEN)
             } else {
-                let mode = if game.cadet_run() { "CADET " } else { "" };
+                // An assisted run's best is the assist best (decision 6).
+                let mode = match (game.run_assist().is_some(), game.cadet_run()) {
+                    (true, _) => "ASSIST ",
+                    (false, true) => "CADET ",
+                    (false, false) => "",
+                };
                 (format!("{mode}BEST {}", game.best), DIM)
             }
         };
@@ -2701,8 +2846,12 @@ impl Game {
         }
     }
 
-    /// The pause screen's list of the items held, newest first, icon and
-    /// name.
+    /// The pause screen's list: the synergies held first, newest first,
+    /// then the items held, newest first, icon and name. While they fit
+    /// in all but one row, each synergy has a row (sigil, gold name and
+    /// what it does); more than that (two upright, three sideways) share
+    /// one row as a grid of sigils and names ([`synergy_cell`]), so every
+    /// synergy held reads and the newest item keeps its row.
     fn draw_build(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let items = &self.field.items;
@@ -2710,10 +2859,32 @@ impl Game {
             return;
         }
         let rows = build_rows(layout);
-        let rect = Self::build_rect(area, items.len().min(rows));
-        draw_box(canvas, rect, Some(&self.cargo_title(rows)));
-        for (i, &item) in items.iter().rev().take(rows).enumerate() {
-            let y = rect.y + 10 + i as i32 * BUILD_PITCH;
+        let formed: Vec<_> = self.held_synergies().into_iter().rev().collect();
+        let compact = formed.len() > rows - 1;
+        let synergy_rows = if compact { 1 } else { formed.len() };
+        let item_rows = rows - synergy_rows;
+        let shown = synergy_rows + items.len().min(item_rows);
+        let rect = Self::build_rect(area, shown);
+        draw_box(canvas, rect, Some(&self.cargo_title(item_rows)));
+        let row_y = |i: usize| rect.y + 10 + i as i32 * BUILD_PITCH;
+        if compact {
+            for (i, &s) in formed.iter().take(SYNERGY_CELLS).enumerate() {
+                let (sigil, name) = synergy_cell(rect, i);
+                synergy::draw_sigil(canvas, s, (sigil.x, sigil.y), 1, area);
+                label(canvas, s.name(), name, GOLD, Small::ItemLine);
+            }
+        } else {
+            for (i, &s) in formed.iter().enumerate() {
+                let y = row_y(i);
+                synergy::draw_sigil(canvas, s, (rect.x + 10, y + 1), 1, area);
+                let size = fit(s.name(), rect.w - 34, Small::Overflow);
+                label(canvas, s.name(), (rect.x + 28, y), GOLD, size);
+                let line = (rect.x + 28, y + BUILD_LINE);
+                label(canvas, s.about(), line, master::SILVER, Small::ItemLine);
+            }
+        }
+        for (i, &item) in items.iter().rev().take(item_rows).enumerate() {
+            let y = row_y(synergy_rows + i);
             draw_icon(canvas, item, (rect.x + 10, y + 1), area);
             let info = item.info();
             let size = fit(info.name, rect.w - 34, Small::Overflow);
@@ -2737,14 +2908,23 @@ impl Game {
     ) {
         let warning = text == "WARNING";
         let item = banner_item(text);
+        let formed = synergy::from_banner(text);
         let second = self.second_line(text, more);
         let height = if second.is_some() { 44 } else { 26 };
-        let (band, open) = banner::opening(area, y, height, age, banners::GROW);
+        // A warden's warning: WARDEN on a plate narrower than a boss's.
+        let shown = self.banner_text(text);
+        let area_band = if warning && shown != text && second.is_none() {
+            let w = plate::WARDEN_BAND_W;
+            Rect::new(area.x + (area.w - w) / 2, area.y, w, area.h)
+        } else {
+            area
+        };
+        let (band, open) = banner::opening(area_band, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
         let plate = if warning {
             &cast_ramps::PLATE_WARNING
-        } else if item.is_some() {
+        } else if item.is_some() || formed.is_some() {
             &cast_ramps::PLATE_ITEM
         } else {
             &cast_ramps::PLATE_PLAIN
@@ -2754,9 +2934,12 @@ impl Game {
             return;
         }
         // WARNING blinks; a twist under it stays steady to be read.
-        if !(warning && (self.steps / 10) % 2 == 1) {
+        if let Some(formed) = formed {
+            // A synergy: its name between two sigils.
+            self.draw_synergy_title(canvas, formed, (middle, band.y + TITLE_LINE), area);
+        } else if !(warning && (self.steps / 10) % 2 == 1) {
             let color = if warning { master::WHITE } else { master::GOLD };
-            title(canvas, text, (middle, band.y + TITLE_LINE), color, 2);
+            title(canvas, shown, (middle, band.y + TITLE_LINE), color, 2);
         }
         if let Some(second) = second {
             centered(canvas, second, (middle, band.y + SECOND_LINE), WHITE, 2);
@@ -2768,9 +2951,37 @@ impl Game {
     /// records `more`.
     pub(crate) fn second_line<'a>(&self, text: &str, more: Option<&'a str>) -> Option<&'a str> {
         if text == "WARNING" {
+            // A champion's warning names it and its tint, known from the
+            // lit beacon before it spawns; a lap's twist, rarer, keeps
+            // the line.
+            if self.warning_twist.is_none()
+                && self.field.is_final()
+                && !self.warden_coming()
+                && let Some(tint) = self.champion_tint()
+            {
+                return Some(plate::champion_line(tint));
+            }
             return self.warning_twist;
         }
+        if text == "ESCAPED" {
+            // Decision 4: a zone boss that gets away leaves nothing.
+            return Some(if self.field.is_final() {
+                plate::ESCAPED_ZONE_BOSS
+            } else {
+                plate::ESCAPED_WARDEN
+            });
+        }
         if text == self.sector_name() {
+            // A helped launch says how many ships start shielded (round
+            // sixteen, 2.3), under the first title of zone 1.
+            if self.field.zone() == 1
+                && self.field.zone_leg() == 1
+                && self.field.helped()
+                && let Some(&line) = assist::SHIELDED_LINES.get(self.field.help_ships() as usize)
+                && !line.is_empty()
+            {
+                return Some(line);
+            }
             // A lap's first title tells the twist that meets its waves.
             if self.field.zone_leg() == 1
                 && let Some(twist) = lap_twist(self.field.zone(), &WAVE_TWISTS)
@@ -2779,6 +2990,7 @@ impl Game {
             }
             return Some(match self.field.node {
                 Node::Normal => self.field.theme().name(),
+                Node::Beacon => map::BEACON_LIT_LINE,
                 node => node.name(),
             });
         }
@@ -2789,6 +3001,11 @@ impl Game {
             .live
             .as_ref()
             .is_some_and(|live| live.message.text == text && live.message.lines == 1);
+        // A synergy says what it does under its name (alone in a fight,
+        // as an item).
+        if let Some(formed) = synergy::from_banner(text) {
+            return (!one_line).then_some(formed.about());
+        }
         banner_item(text)
             .filter(|_| !one_line)
             .map(|item| item.info().flavour)
@@ -2805,7 +3022,7 @@ impl Game {
         };
         let second = self.second_line(text, more);
         [
-            line(text, TITLE_LINE),
+            line(self.banner_text(text), TITLE_LINE),
             second.map_or(Rect::new(0, 0, 0, 0), |s| line(s, SECOND_LINE)),
         ]
     }
@@ -2821,7 +3038,11 @@ impl Game {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
-        Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
+        let k = canvas.scale();
+        let art = RampSprite::new(&crate::sprites::hibit_scene::EXIT_BEACON[frame]);
+        let inks = scene_ramps::EXIT_BEACON;
+        let at = ((x - 8) * k, (y - 8) * k);
+        art.draw_keyed(canvas, at, &inks, Look::PLAIN, palette::KEYLINE, area);
         // Over the beacon while the ship is below it; under it would
         // sit on the foot's status line, so beside it then, on the side
         // away from the ship.
@@ -2874,7 +3095,7 @@ fn legend_line(canvas: &mut Canvas, text: &str, (x, y): (i32, i32), area: Rect) 
 
 /// A game over margin line, `BEATEN BY 12300` or `MISSED BY 86350`; in
 /// thousands (`MISSED BY 864197K`) when the points would not fit the box.
-fn by(words: &str, points: u32) -> String {
+fn by(words: &str, points: u64) -> String {
     match points {
         0..100_000_000 => format!("{words} BY {points}"),
         _ => format!("{words} BY {}K", points / 1_000),
@@ -2960,9 +3181,10 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
     }
 }
 
-/// Every kind of enemy, for tests.
+/// Every kind of enemy, for tests: the first seven, then round
+/// sixteen's late kinds.
 #[cfg(test)]
-pub const KINDS: [Kind; 7] = [
+pub const KINDS: [Kind; 9] = [
     Kind::Dart,
     Kind::Sweeper,
     Kind::Gunship,
@@ -2970,6 +3192,8 @@ pub const KINDS: [Kind; 7] = [
     Kind::Freighter,
     Kind::Layer,
     Kind::Hunter,
+    Kind::Stacker,
+    Kind::Waller,
 ];
 
 /// Every route node, in the hangar CHART's order.
@@ -2988,7 +3212,7 @@ pub const NODES: [Node; 8] = [
 #[cfg(test)]
 pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     use crate::sprites::*;
-    let mut all: Vec<(&'static str, Vec<&'static [&'static str]>)> = vec![
+    vec![
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST
@@ -2997,9 +3221,66 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
                 .collect(),
         ),
         ("POD", vec![&POD[..]]),
-    ];
-    all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
-    all
+    ]
+}
+
+/// The HUD box that shows the depth multiplier and the fractures held
+/// (round sixteen), where a layout has one.
+pub const DEPTH_BOX: &str = "DEPTH";
+/// A fracture's sigil at scale 1: 12 logical px square (the art
+/// track's `SIGIL_FINE`, 24 fine px). The HUD draws it at scale 1, the
+/// gate's cards at [`CARD_SIGIL_SCALE`].
+pub const FRACTURE_MARK: i32 = crate::sprites::hibit_marks::SIGIL_FINE.0 / RENDER_SCALE;
+pub const CARD_SIGIL_SCALE: i32 = 2;
+/// A held fracture's place in the upright DEPTH strip: its sigil (rank
+/// pips and all), this far from the next.
+pub const FRACTURE_MARK_PITCH: i32 = 20;
+
+/// A rank as the cards say it: I, II, III.
+pub fn roman(rank: u8) -> &'static str {
+    match rank {
+        0 | 1 => "I",
+        2 => "II",
+        _ => "III",
+    }
+}
+
+/// `fracture`'s sigil at `rank` (0: a bare plate, offered not held),
+/// [`FRACTURE_MARK`] x `scale` px square with its rank pips, its logical
+/// top left at `at`.
+pub(crate) fn draw_fracture_sigil(
+    canvas: &mut Canvas,
+    fracture: Fracture,
+    rank: u8,
+    at: (i32, i32),
+    scale: i32,
+    area: Rect,
+) {
+    crate::sprites::hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)
+}
+
+/// The rows free inside a titled box `rect`: from under its title (cut
+/// into the top edge) to its inner frame line, exclusive.
+pub(crate) fn depth_room(rect: Rect) -> (i32, i32) {
+    let (_, title_h) = pixelfont::text_size(DEPTH_BOX, 1);
+    (rect.y - 3 + title_h, rect.y + rect.h - 3)
+}
+
+/// A held fracture on the HUD: its sigil at scale 1, the rank in its
+/// pips.
+fn draw_fracture_mark(
+    canvas: &mut Canvas,
+    fracture: Fracture,
+    rank: u8,
+    at: (i32, i32),
+    area: Rect,
+) {
+    draw_fracture_sigil(canvas, fracture, rank, at, 1, area);
+    #[cfg(test)]
+    log::with(|log| {
+        let rect = Rect::new(at.0, at.1, FRACTURE_MARK, FRACTURE_MARK);
+        log.marks.push((fracture, rank, rect));
+    });
 }
 
 /// What a draw said, for the tests: every line of text and the boxes
@@ -3007,6 +3288,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
 #[cfg(test)]
 pub mod log {
     use super::{Rect, Rgb, Size};
+    use skyfire_core::{Fracture, Synergy};
     use std::cell::RefCell;
 
     /// A line of text as drawn.
@@ -3034,6 +3316,16 @@ pub mod log {
         /// Black plates cut into a frame (a lintel): the frame's lines
         /// stop under them.
         pub cuts: Vec<Rect>,
+        /// Held fractures' sigils on the HUD: which, its rank, where.
+        pub marks: Vec<(Fracture, u8, Rect)>,
+        /// ASSIST tags drawn.
+        pub tags: Vec<Rect>,
+        /// Champion marks drawn: where, and whether dim (may come).
+        pub champions: Vec<(Rect, bool)>,
+        /// Synergy sigils drawn: which, and where.
+        pub synergies: Vec<(Synergy, Rect)>,
+        /// WALLER gap marks drawn: each bracket's bar, and its ink.
+        pub wall_marks: Vec<(Rect, Rgb)>,
     }
 
     thread_local! {

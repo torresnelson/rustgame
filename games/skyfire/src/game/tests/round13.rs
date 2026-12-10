@@ -36,7 +36,7 @@ fn the_probe_counts_a_banner_only_while_its_words_show() {
     use crate::game::banners::{GROW, READ_STEPS, READ_STEPS_TWO};
     // A plate that opens as the boss falls (the leg already past the
     // fight) is no fight banner.
-    let mut game = fresh_banner("SECTOR CLEAR");
+    let mut game = fresh_banner("LEG CLEAR");
     game.field.leg = Leg::Salvage;
     assert!(watched(&mut game, 30).is_none());
     // Its opening is not counted: the words are not up yet.
@@ -58,7 +58,7 @@ fn the_probe_counts_a_banner_only_while_its_words_show() {
     // Each is filed by what it tells.
     assert_eq!(super::qa::banner_class("DILATOR"), "item");
     assert_eq!(super::qa::banner_class("EXTRA SHIP"), "record");
-    assert_eq!(super::qa::banner_class("SECTOR CLEAR"), "place");
+    assert_eq!(super::qa::banner_class("LEG CLEAR"), "place");
 }
 
 #[test]
@@ -88,6 +88,8 @@ fn over_from(mut game: Game) -> Game {
     key(&mut game, Key::Start);
     game.field.leg = Leg::Boss;
     game.field.lives = 1;
+    // (A help shield, round sixteen, would take the shot.)
+    game.field.ship.shield = false;
     shoot_ship(&mut game);
     assert_eq!(game.phase, Phase::Over);
     game.steps += RESTART_STEPS;
@@ -215,8 +217,15 @@ fn a_tap_after_the_echo_or_elsewhere_acts() {
             let twice = tapped_twice(make(), &layout, pos, ECHO_STEPS);
             let at = format!("{name}, {:?}", layout.size);
             match name {
-                "fly again" | "fly today" => {
-                    assert_eq!(twice.field.bombs, START_BOMBS - 1, "{at}")
+                "fly again" => assert_eq!(twice.field.bombs, START_BOMBS - 1, "{at}"),
+                // Upright, DAILY's action no longer sits over BOMB since
+                // round sixteen's DEPTH strip moved the buttons down: the
+                // second tap bombs only where it lands on BOMB.
+                "fly today" => {
+                    let bomb = layout.buttons.iter().find(|b| b.action == "bomb");
+                    let on_bomb = bomb.is_some_and(|b| full_hit(b.rect, pos));
+                    let bombs = START_BOMBS - u32::from(on_bomb);
+                    assert_eq!(twice.field.bombs, bombs, "{at}")
                 }
                 "pause" => assert_eq!(twice.phase, Phase::Playing, "{at}"),
                 "end run" => assert_eq!(twice.phase, Phase::Over, "{at}"),
@@ -525,12 +534,15 @@ fn rookie() -> Game {
     game.progress.runs = 1;
     game.progress.normal = 1;
     game.progress.rules = RULES;
+    // Round sixteen: its last level of help, so one run reaching leg D
+    // (`LAUNCH_SHIELD_SECTOR`) earns the wings.
+    game.progress.help = 1;
     game
 }
 
 /// Fly the run under way on to sector `stage` with `score`, then end it
 /// (END RUN), its game over taking taps.
-pub(super) fn end_at(game: &mut Game, stage: u32, score: u32) {
+pub(super) fn end_at(game: &mut Game, stage: u32, score: u64) {
     game.field.score = score;
     while game.field.stage < stage {
         game.field.leg = Leg::Clear(1);
@@ -589,8 +601,20 @@ fn the_graduation_is_a_promotion() {
     // Its goal names what it earns.
     let game = rookie();
     let goal = game.pinned_goal().unwrap();
-    assert_eq!(goal[0], format!("WINGS AT SECTOR {LAUNCH_SHIELD_SECTOR}"));
-    assert_eq!(goal[1], format!("YOU 1 OF {LAUNCH_SHIELD_SECTOR}"));
+    // It follows the help level: a run to zone 1-D per level left.
+    assert_eq!(skyfire_core::HELP_TAPER_LEG, 4, "zone 1-D");
+    assert_eq!(goal[0], "WINGS IN 1 RUN");
+    assert_eq!(goal[1], "REACH ZONE 1-D");
+    let mut fresh = rookie();
+    fresh.progress.help = skyfire_core::HELP_MAX;
+    let goal = fresh.pinned_goal().unwrap();
+    assert_eq!(goal[0], format!("WINGS IN {} RUNS", skyfire_core::HELP_MAX));
+    assert_eq!(goal[1], "EACH TO ZONE 1-D");
+    // A pilot weaned off help has no wings left to chase, whatever
+    // sector it has reached.
+    let mut weaned = rookie();
+    weaned.progress.help = 0;
+    assert!(!weaned.pinned_goal().unwrap()[0].starts_with("WINGS"));
     // The run that earns it: a green headline in place of the best
     // pair, the tip says what changes, the medal chime.
     let mut game = rookie();
@@ -618,7 +642,7 @@ fn the_graduation_is_a_promotion() {
 
 /// A veteran with NORMAL best 5000 and bare best `bare`, flying a run to
 /// `score`: its game over.
-fn bare_over(bare: Option<u32>, score: u32) -> Game {
+fn bare_over(bare: Option<u64>, score: u64) -> Game {
     let mut game = veteran(Game::new(false, 1, 5_000));
     game.progress.bare = bare;
     key(&mut game, Key::Start);
