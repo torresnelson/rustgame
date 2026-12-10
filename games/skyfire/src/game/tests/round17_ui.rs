@@ -998,3 +998,91 @@ fn a_zone_four_surge_warns_runs_and_pays_through_the_game() {
     assert!(pop.end.pot > 0, "the guns filled the pot");
     assert_eq!(count("surgeend"), 1, "{sounds:?}");
 }
+
+/// When [`flown_surge`] stops: 20 steps into the warning (25 left),
+/// 400 into the window, or 20 after it closes.
+#[derive(Clone, Copy, PartialEq)]
+enum At {
+    Warning,
+    Live,
+    End,
+}
+
+/// Zone 4 leg A's surge flown through `Game::step` with the guns on,
+/// a ship lost `lose_at` steps into the window if asked, stopped `at`.
+fn flown_surge(lose_at: Option<u32>, at: At) -> Game {
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    let mut game = zone_four_leg_a(20);
+    let mut open = 0;
+    for _ in 0..3_000 {
+        // Out of reach again (a new ship comes with its own guard).
+        game.field.ship.invulnerable = u32::MAX;
+        game.step(fire);
+        game.take_sounds();
+        let surge = game.field.surge();
+        if at == At::Warning && surge.is_some_and(|s| s.warn == 25) {
+            return game;
+        }
+        if surge.is_some_and(|s| s.warn == 0) {
+            open += 1;
+            if Some(open) == lose_at {
+                // A spare ship, so the run goes on after the loss.
+                game.field.lives += 1;
+                game.field.ship.invulnerable = 0;
+                shoot_ship(&mut game);
+            }
+            if at == At::Live && open == 400 {
+                return game;
+            }
+        }
+        if open > 0 && surge.is_none() {
+            for _ in 0..20 {
+                game.step(fire);
+            }
+            return game;
+        }
+    }
+    panic!("the surge never ended: {:?}", game.field.surge());
+}
+
+#[test]
+fn a_ship_lost_in_a_flown_surge_loses_its_pot() {
+    let end = flown_surge(Some(100), At::End);
+    let pop = end.banners.surge_pops.last().expect("a pop");
+    assert!(pop.end.lost && pop.end.pot == 0, "{pop:?}");
+    let log = drawn(&end, &portrait());
+    assert!(said(&log, draw::surge::POT_LOST).is_some());
+}
+
+/// Round seventeen phase 2's screens from real play (a surge flown
+/// through `Game::step`, a zone boss's real escape), both layouts,
+/// written only when `RUSTGAME_SHOTS` names a folder.
+#[test]
+fn round17_p2_play_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r17p2-play") else {
+        return;
+    };
+    let warn = flown_surge(None, At::Warning);
+    let live = flown_surge(None, At::Live);
+    let paid = flown_surge(None, At::End);
+    let lost = flown_surge(Some(100), At::End);
+    let gate = escaping_zone_boss(4, 7);
+    let cards = gate_three_cards();
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        for (game, screen) in [
+            (&warn, "surge-warning"),
+            (&live, "surge-live"),
+            (&paid, "surge-paid"),
+            (&lost, "surge-lost"),
+            (&gate, "gate4-escaped"),
+            (&cards, "gate3-fracture"),
+        ] {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        }
+    }
+}
