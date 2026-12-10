@@ -619,21 +619,21 @@ fn a_phase_line_holds_the_damage_and_breaks_the_fight() {
     assert_eq!(boss.phase_attack(), kind.attacks(3)[1]);
     assert_eq!(boss.attack, kind.attacks(3)[1]);
     assert!(field.bullets.is_empty(), "the break clears the bullets");
-    let bonus = field.deep(PHASE_BONUS[0]);
+    // Round seventeen: a zone boss's phase pays no NO-HIT of its own.
     assert_eq!(
         field.take_phases(),
         [PhaseEnd {
             phase: 1,
             timed_out: false,
             no_hit: true,
-            bonus,
+            bonus: 0,
             x: boss.x,
             y: boss.y,
         }]
     );
-    assert_eq!(field.score, score + bonus);
+    assert_eq!(field.score, score);
     let sounds = field.take_sounds();
-    assert!(sounds.contains(&Sound::PhaseBreak) && sounds.contains(&Sound::NoHit));
+    assert!(sounds.contains(&Sound::PhaseBreak) && !sounds.contains(&Sound::NoHit));
     // It holds fire through the break, its clock waiting.
     for _ in 0..PHASE_BREAK_STEPS {
         assert_eq!(field.boss.unwrap().phase_left(), None);
@@ -685,7 +685,7 @@ fn a_phase_out_of_time_sheds_to_its_line_with_no_bonus() {
 }
 
 #[test]
-fn a_zone_boss_out_of_time_in_its_last_phase_escapes_with_nothing() {
+fn a_zone_boss_out_of_time_in_its_last_phase_escapes_with_no_pod() {
     let mut field = boss_fight(3, ZONE_LEGS);
     let boss = field.boss.as_mut().unwrap();
     boss.hp = boss.max_hp / 4;
@@ -695,8 +695,11 @@ fn a_zone_boss_out_of_time_in_its_last_phase_escapes_with_nothing() {
     let score = field.score;
     assert!(until_gone(&mut field) && field.boss.is_none());
     assert!(field.take_phases()[0].timed_out);
-    assert_eq!(field.score, score, "no kill points");
-    assert!(field.tally.is_none() && !field.cleared());
+    // Round seventeen: it pays the 7 tenths the pilot destroyed.
+    let share = field.deep(boss_points(field.base()) * 7 / 10);
+    assert_eq!(field.score, score + share, "its share of the points");
+    assert_eq!(field.tally.unwrap().escaped, Some(7));
+    assert!(!field.cleared());
     assert!(field.pedestals.is_empty(), "no pod");
     assert_eq!(field.leg, Leg::Gate, "the leg still ends");
 }
@@ -711,26 +714,28 @@ fn a_warden_out_of_time_escapes_with_one_pod() {
 }
 
 #[test]
-fn a_clean_zone_boss_pays_no_hit_three_times_and_no_time_bonus() {
+fn a_clean_zone_boss_pays_no_hit_once_and_its_time_bonus() {
     let mut field = boss_fight(6, ZONE_LEGS);
     field.boss.as_mut().unwrap().armor_steps = 0;
-    let max = field.boss.unwrap().max_hp;
+    let (max, par) = (field.boss.unwrap().max_hp, field.boss.unwrap().par_steps());
     let score = field.score;
-    let mut paid = 0;
-    for phase in 0..PHASES {
+    for _ in 0..PHASES {
         while field.boss.is_some_and(|b| b.breaking > 0) {
             field.step(NOTHING);
         }
         strike(&mut field, max);
-        paid += field.deep(PHASE_BONUS[usize::from(phase)]);
     }
     assert!(field.boss.is_none() && field.cleared());
     let tally = field.tally.unwrap();
-    assert_eq!((tally.phases_clean, tally.phase_bonus), (PHASES, paid));
-    // The time bonus is gone: the bonus is the four rows and no more.
+    // Round seventeen: one NO-HIT for the whole fight, and the time
+    // under par (two phase breaks long) pays.
+    assert_eq!(tally.no_hit, field.deep(NO_HIT_POINTS));
+    let fight = tally.steps;
+    assert_eq!(fight, 2 * PHASE_BREAK_STEPS);
+    assert_eq!(tally.time_bonus, field.deep(time_bonus_for(par, fight)));
     assert_eq!(
         tally.bonus(),
-        tally.no_miss + tally.no_bomb + tally.chain_bonus + tally.phase_bonus
+        tally.no_miss + tally.no_bomb + tally.chain_bonus + tally.no_hit + tally.time_bonus
     );
     assert_eq!(field.score, score + tally.boss + tally.bonus());
     // Three pods, the first of quality 2 or more.
@@ -751,7 +756,7 @@ fn a_warden_pays_its_no_hit_once() {
     let ends = field.take_phases();
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0].bonus, field.deep(WARDEN_NO_HIT));
-    assert_eq!(field.tally.unwrap().phase_bonus, ends[0].bonus);
+    assert_eq!(field.tally.unwrap().no_hit, ends[0].bonus);
 }
 
 #[test]
@@ -1518,12 +1523,10 @@ fn a_champion_pays_a_pod_more_and_twice_the_scrap_and_no_hit() {
         let mut field = champion_fight(6, tint);
         field.boss_offer = None;
         down_clean(&mut field);
-        let paid: u64 = PHASE_BONUS
-            .iter()
-            .map(|&bonus| field.deep(bonus * u64::from(CHAMPION_PAY)))
-            .sum();
+        // Round seventeen: the whole fight's NO-HIT, twice over.
+        let paid = field.deep(NO_HIT_POINTS * u64::from(CHAMPION_PAY));
         let tally = field.tally.unwrap();
-        assert_eq!((tally.phases_clean, tally.phase_bonus), (PHASES, paid));
+        assert_eq!(tally.no_hit, paid, "{tint:?}");
         assert_eq!(scrap(&field), BOSS_SCRAP * CHAMPION_PAY, "{tint:?}");
         // Four pods inside the field, the first two of quality 2 or more.
         let pods: Vec<Item> = field.pedestals.iter().map(|p| p.item).collect();

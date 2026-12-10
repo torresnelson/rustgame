@@ -2480,7 +2480,7 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // The five rows (round sixteen took the time bonus off and added the
     // warden's NO-HIT, cleared here with no hit), and the medals this
     // clear won (round ten).
-    assert_eq!(rows[0].0, "NO-HIT 1/1", "{rows:?}");
+    assert_eq!(rows[0].0, "NO-HIT", "{rows:?}");
     assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();

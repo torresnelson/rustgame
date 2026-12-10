@@ -6537,7 +6537,8 @@ fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
     assert_eq!(fired, 0, "it fires nothing on its way");
     assert_eq!(field.score, score, "no points");
     assert!(field.drops.is_empty(), "no scrap");
-    assert_eq!(field.tally, None);
+    // Untouched, it paid its share of nothing (round seventeen, 2.2).
+    assert_eq!(field.tally.map(|t| (t.escaped, t.boss)), Some((Some(0), 0)));
     assert_eq!(field.leg, Leg::Salvage);
     assert_eq!(field.pedestals.len(), 1, "one pod, even on a hard node");
 }

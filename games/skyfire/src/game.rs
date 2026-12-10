@@ -1592,7 +1592,11 @@ impl Game {
             }
             FieldEvent::BossEscaped => {
                 self.show("ESCAPED".to_string());
-                self.split();
+                // Its tally holds the share it paid (`Tally::escaped`);
+                // no medals and no fastest boss for an escape.
+                let pace = self.split();
+                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+                self.tally_medals.clear();
             }
             FieldEvent::GateOpen => {
                 // FIRST LIGHT is kept at once: the best, the splits, a
