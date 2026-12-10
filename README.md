@@ -186,166 +186,128 @@ https://torresnelson.github.io/rustgame/
   every fourth is a bonus stage of enemies flying past. Three ships, more
   at 10 000 and every 30 000 points, with 8-bit sound. Three-colour
   sprites with beating wings over a falling starfield.
-- **Skyfire**: a vertical scrolling shooter in deep space. Fly a small
-  fighter over a parallax starfield and the metal stations that scroll
-  by below (an outpost, a refinery, a fortress), and shoot down drones
-  in lines and V shapes, sweeping discs, hovering gunships, hull guns,
-  mine layers and hunter drones; some waves are led by an armoured,
-  shielded or extra-gun elite. Gold enemies drop a lettered gun pod, a
-  shield or a bomb, each with a big white letter in a black keyline on
-  a body of its own: F gold, R blue and H silver diamonds, an S sky and
-  a B bronze round pod. You hold one of three guns, at level 0 or 1: the
-  FAN (F, gold: one shot, then three narrow ones), the RAY (R, blue:
-  long bolts that pierce and pass plating, two at level 1) or the HOUND
-  (H, silver: darts that home on small targets, heavies and the boss
-  only when nothing small is near, for 150 px when fired from the
-  QUICK line or above, 132 px from below it, then fly straight, two at
-  level 1). A pod
-  of another gun swaps to it and keeps the level, one of yours raises
-  the level (500 points once full), and a lost ship keeps its gun but
-  loses a level (in CADET it keeps the level too); the first pod is always the FAN, and from sector 3
-  each sector offers all three. From sector 3 the heavies (gunships,
-  hull guns, mine layers, freighters) are plated: a silver rim along
-  their underside, and every hit but a RAY bolt's does half a hit less,
-  with a clink and sparks. Each sector ends
-  with a boss (a core, a carrier or a lancer) that leaves item pods: a
-  passive changes your gun for the run (damage, rate, piercing,
-  shattering or seeking shots, wing guns, drones, and they combine), an
-  active charges with kills and fires a pulse, a time dilator, a lance,
-  a decoy or missiles (or fly into the LEAVE beacon to take none; left
-  alone, the pods drift off 10 s after they settle, counting down the
-  last three). Kills drop scrap; a freighter carries more. Then
-  pick the next sector from two route cards (a patrol, a hard fight, a
-  nest of elites, or a dock: treasure, a shop, a cursed derelict, a
-  repair yard); the first pick is always a patrol or a hard fight, the
-  shop opens from your second run, the derelict from sector 5. Kills
-  build a CHAIN whose gauge drains whenever the sector fights (twice as
-  fast while your ship hangs below the QUICK line), so you fly up to
-  meet each wave: 8, 20 and 40 links score x2, x3 and x5
-  (shown big in the tier's colour, called out over the ship, and as a
-  thin gauge along the field's foot), an empty gauge, a shield hit or a
-  bomb drops one tier, a lost ship breaks it. A kill within 3/4 s of an enemy arriving scores triple
-  (QUICK) when it leads its group and your ship flies above the dashed
-  QUICK line across the field (it lights up, and your flame turns gold;
-  below it the gauge burns red), whatever the gun. The DANGER meter
-  (0 to 10, and past it from lap 2: one level more a lap, in magenta,
-  up to 16 on lap 7) rises with each sector, with time in combat and with your
-  gear (from sector 3, each item past a full gun adds 3/4 of a level,
-  at most 2 on lap 1 and 3 after; in sectors 1 and 2 a full gun and
-  two items are free; bosses of a strong ship are tougher, less so
-  under the short fuse), eases for a moment after a
-  lost ship and by one level through lap 1's first fight from sector
-  3 on at NORMAL (sector 3, or sector 4 after a dock), and a boss nearly down rages one level harder; the sky
-  warms with it, from deep blue through violet and wine to ember. A
-  boss pays a SECTOR CLEAR tally (fast kill, NO MISS, NO BOMB, the chain
-  held times its multiplier, your pace against
-  your best run, and a row for each medal the clear won), or escapes
-  after 50 s. The eighth sector is the final,
-  whose fall wins the lap; the run flies on, lap 2 opening as hot as
-  lap 1's final and climbing to the top, and from lap 2 every boss returns in its second form (CORE II,
-  CARRIER II, LANCER II: new colours, new hardware that opens before a
-  third attack, told on the lap's first WARNING) among new mixed
-  squadrons, and REVENGE FIRE (told on the lap's first title; shot-down
-  fliers fire back unless you
-  kill them up close; a lit core in a flier means a kill from where you
-  are fires back, and the core goes out as you close in, where a kill
-  is free: lap 1 teaches it from sector 4 with a few spite fliers, and
-  from lap 2 every flier carries one); lap 3 adds an ELITE TIDE (on
-  its first title), lap 4 a SHORT FUSE on the boss clock (on its first
-  WARNING), and from lap 3 each lap brings bigger
-  waves, more elites and faster revenge fire, and SHIELDS SCARCE (told
-  with the lap's first free shield): free
-  shields (drops, the deflector rim) are rationed, 3 on lap 3, 2 on lap
-  4, then 1, shown as pips beside the shield, so a winning run ends. Winning opens HEAT 1 to 3, each a level harder
-  with its own best; CADET, offered from the first run, is a training
-  lap: the enemy world (fliers, bullets, guns, bosses, the wave clock)
-  at three quarters speed while your ship keeps full speed, half as
-  many enemy waves, every ship you fly shielded (the first hit breaks
-  the shield, not the ship) and bosses at half their hit points;
-  between waves, flying at or above the QUICK line holds the chain (its
-  gauge drains five times slower and shows mint, and the game says
-  CHAIN WAITS UP HIGH the first time); clearing the lap's final ends
-  the run with CADET CLEAR, and a clear losing at most two ships turns
-  the mode chip to NORMAL (otherwise the tip says NEXT: 2 LOSS MAX).
-  CADET flies the three guns too, with no plating and two more items
-  free of danger. CADET has its own best and earns no medals or heats.
-  Round eight's guns score lower, so its bests are kept apart from the
-  older ones (the hangar says NEW RULES once). Until one of
-  your NORMAL runs reaches sector 3, you fly rookie runs: the hangar
-  says ROOKIE SHIELD ON, and your first ship and every ship lost in
-  sector 1 come shielded; the chain's gauge never waits at NORMAL (the
-  game says so once a rookie run). The run that first reaches sector 3
-  ends with your promotion, and the next launch is the first without
-  the rookie shield; from then on a NORMAL run is judged against your
-  bare best (your best run without rookie shields) until that catches
-  up with your NORMAL best. A broken shield shatters with a jolt, and SHIELD GONE shows
-  at the field's foot, under the play, while a glass rim pulses round
-  the ship (it never blinks out). Banners
-  (a sector, a warning, an item, a medal, a hint) lie on a framed plate
-  under the play, so bullets, enemies and your ship cross them. The
-  most urgent comes first: WARNING and SHIP DOWN cut in at once (a
-  banner they cut before you read it comes back in full), a sector
-  names itself as it starts, a banner gives way only once read, and a
-  message whose moment has passed (a pick made, a dock left, an item
-  swapped away) is dropped, never shown late; while an enemy crosses a
-  banner's words its clock waits, up to a second. Between runs
-  the fighter waits in a carrier's HANGAR, on a launch rail under the
-  launch door (plans: `plans/claude/skyfire-hangar.md`,
+- **Skyfire**: an endless vertical scrolling shooter in deep space. Fly
+  a small fighter down into the deep sky, zone by zone, with no last
+  zone, over a parallax starfield and the metal stations that scroll
+  by below (an outpost, a refinery, a fortress). Shoot down drones in
+  lines and V shapes, sweeping discs, hovering gunships, hull guns,
+  mine layers and hunter drones; from zone 4 STACKERs dive, glow at
+  the nose and fire one aimed stack of three bullets on a line, and
+  from zone 6 WALLERs cross high and drop whole rows of bullets with
+  one gap, marked ahead by brackets. Some waves are led by an
+  armoured, shielded or extra-gun elite. Gold enemies drop a lettered
+  gun pod, a shield or a bomb, each with a big white letter in a black
+  keyline: F gold, R blue and H silver diamonds, an S sky and a B
+  bronze round pod. You hold one of three guns, at level 0 or 1: the
+  FAN (one shot, then three narrow ones), the RAY (long bolts that
+  pierce and pass plating) or the HOUND (darts that home on small
+  targets, then the heavies and the boss). A pod of another gun swaps
+  to it and keeps the level, one of yours raises it (500 points once
+  full), and a lost ship loses a level; from zone 1's leg C the
+  heavies are plated (a silver rim; every hit but a RAY bolt's does
+  less, with a clink).
+  **Zones and legs.** A zone is four legs, about three minutes: leg A
+  is a fight, legs B and C are picked on the zone's lane map (2 or 3
+  lanes that never cross: a PATROL, a HARD fight, a NEST of elites, or
+  a dock with no enemies: TREASURE, a SHOP that sells for scrap, a
+  cursed DERELICT, a REPAIR yard), and leg D is 30 s of waves and the
+  zone boss, shown at the top of the map. A fight leg ends with a
+  WARDEN (a SKIFF or a PICKET: a small hull with one gun and one
+  attack, about 8 s to shoot down, gone in 25 s with one pod and no
+  points). The DANGER meter (0 to 10) rises with the zone and the leg
+  and with time in combat, and stops rising at 10 from zone 6; past
+  that the sky does not get tougher numbers but new rules (revenge
+  fire from zone 3, the elite tide from 5, bigger waves and rationed
+  shields from 7, sweepers that regroup from 8).
+  **Zone bosses** (a core, a carrier or a lancer; from zone 3 in its
+  second form, CORE II, CARRIER II, LANCER II, with new hardware)
+  fight in three PHASES of one attack each (FAN, STREAM, RING, SWEEP or
+  DARTS, named on a plate as each phase breaks): crossing a third of
+  its hull clears every bullet and gives a breath, and a phase not
+  broken in 15 s sheds to the next with nothing paid (the last one's
+  clock running out, the boss escapes with no pod and no points). An armoured hull caps the damage it takes (grey sparks
+  and a ring show it), so a boss stands about 20 to 30 s whatever the
+  gun, and only the part you hit flashes. A phase broken with no hit
+  on the ship (a shield hit counts) and no bomb pays NO-HIT: 2 000,
+  3 000 and 5 000, a warden 1 000, times the multiplier. A boss leaves
+  three item pods: a passive changes your gun for the run (damage,
+  rate, piercing, shattering or seeking shots, wing guns, drones), an
+  active charges with kills and fires a pulse, a time dilator, a
+  lance, a decoy or missiles. Six pairs form a named SYNERGY that
+  changes a rule (SKEWER, PACK, HALO, FORK STORM, WILDFIRE, BACKLASH),
+  told on the pod's card before you take it, with a banner, a chime
+  and a sigil on the HUD. From zone 3 a leg C lane may hold the
+  BEACON: fly it and the zone boss comes as a CHAMPION in one tint
+  shown a zone ahead (EMBER fires harder, QUICK fires faster, GILT
+  stands half as long again), for a fourth pod, twice the scrap and
+  twice the NO-HIT.
+  **Gates.** After each zone boss the ship reaches a GATE: the run is
+  saved, you take one of three boons (SHIELD REFIT, +2 BOMBS, RE-STOCK
+  for the next shop, and +1 SHIP at a rung), then BANK or DIVE. BANK
+  ends the run as a clear and pays a bonus (30 000 x the gate x your
+  ships + 1, doubled at a rung, times the multiplier); DIVE goes on.
+  Every point is worth a quarter more each zone dived (X1.25, X1.5,
+  ...), shown beside the zone (Z5-C) on the HUD. Every second gate is a
+  rung where banking pays double: FIRST LIGHT (gate 2, the old win),
+  OUTER DARK (4), THE SEAM (6), then STORM 1, 2, ...; the gate and the
+  game over say how many gates lie to the next.
+  **Fractures.** From gate 4 to DIVE is to take one of two FRACTURE
+  cards, a rule that lasts the run: CROWDED (more enemies in every
+  wave), HEAVY SKY (a slower ship, a bomb more), SECOND WIND (elites
+  fire a ring as they fall) and THIN HULL (no shields at all), the
+  first three to rank III. Each rank multiplies the score by 1.5 on
+  top of the depth, so the deep score is bought with the wall that
+  ends the run; BANK is the way out. Their sigils sit on the HUD with
+  pips for the ranks. The DIVE card names the next zone's boss and
+  shows the multiplier with the card.
+  Kills build a CHAIN whose gauge drains whenever a leg fights (twice
+  as fast while your ship hangs below the QUICK line): 8, 20 and 40
+  links score x2, x3 and x5; an empty gauge, a shield hit or a bomb
+  drops one tier, a lost ship breaks it. A kill within 3/4 s of an
+  enemy arriving scores triple (QUICK) when it leads its group and
+  your ship flies above the dashed QUICK line. Kills drop scrap for
+  the shops. Three ships, four at most; the score gives more at
+  doubling gaps (60 000, 180 000, 420 000, ...).
+  **Help, assist and records.** A new pilot's first ships in zone 1
+  come shielded (SHIELDED START 3): each NORMAL run that ends before
+  zone 1's leg D adds one back (up to 3), each that reaches it takes
+  one away, so the help tapers over runs instead of stopping at once.
+  CADET, offered from the first run, is a training run: the enemy
+  world at three quarters speed, half the waves, every ship shielded,
+  bosses at half strength and shorter fights, and it banks itself at
+  FIRST LIGHT. SETUP's ASSIST rows slow the enemy world (GAME SPEED
+  90, 80 or 70 %; your ship keeps full speed) and give an EXTRA SHIELD
+  each zone; an assisted run wears an ASSIST tag and keeps its own
+  best. Winning FIRST LIGHT opens HEAT 1 to 3: each starts the run
+  with that many fractures at rank I. Each mode keeps its best and its
+  splits, and the deepest zone reached. Close the tab or the app at
+  any time: the hangar offers RESUME ZONE n from the last gate (a run
+  saved after DIVE costs a ship to resume), and a new run asks DROP
+  SAVED RUN? first. DAILY flies one seeded run a day, and a seed code
+  flies any run again (SEEDED, which records nothing).
+  Between runs the fighter waits in a carrier's HANGAR on a launch rail
+  (plans: `plans/claude/skyfire-hangar.md`,
   `plans/claude/ui/skyfire-hangar.md`): above the rail the goal pinned
-  for you (the medal your last run came nearest to with your number,
-  the next sector to reach, a heat to win, or your best to beat), the
-  mode chip with that mode's best, and six bays that light up as you
-  earn them, each with a sign and what it holds or, while shut, how to
-  open it: MEDALS (all eight, the pinned one and the next goals), LOG
-  (each mode's best and its best run sector by sector), ARMORY (the
-  pods and the chain), CHART (the furthest sector and the route's
-  nodes), SETUP (sound, music, full screen, the keys) and DAILY (one
-  seeded route a day, its own best, from a NORMAL run reaching sector
-  4). A bay that lights after a run switches on with a flicker and a
-  chime the next time you are back, and wears NEW until you open it;
-  a new heat lights a beacon over the door. On your very first launch
-  a BRIEFING board stands where the bays will be and any tap but the
-  chip's starts the run; after that the rail (and LAUNCH) starts and
-  says so under LAUNCH (TAP LAUNCH OR SPACE), a tap on a bay opens it,
-  a tap on a shut bay says big in the goal's place how it opens, a tap
-  during a bay's light-up only skips it, and a stray tap lights LAUNCH
-  gold. As a run starts the rail falls away under the ship. The chip
-  also shows the next heat not yet open, dim, with what wins it (and
-  LAUNCH goes dim, its flame out).
-  In your first runs a ship no
-  finger or key has flown 1.5 s into the first wave hears TOUCH AND
-  DRAG TO FLY. Upright the SCORE box holds nine digits at full size;
-  the sector shows on its banner, the route, the tally, the pause box
-  and the game over. Every threat, pickup and your ship carry a black
-  keyline over the calm station decks, as do the RAY's bolts and the
-  HOUND's darts; a meter's empty cells and pips are hollow, so its
-  size shows, and everything the game tells
-  you to decide or to learn a result is in the big letters. Eight medals (chains, a clean sector, a fast boss,
-  a hard sector, a nest, the victory, lap 2) show in the hangar's
-  MEDALS bay; the
-  game over screen turns two pages every 4 s: your score against your
-  best, how far you got and a tip, then the medals earned, the one you
-  came nearest to with your number, the next ship and your best chain. Three ships, four at most;
-  the score gives more at doubling gaps (60 000, 180 000, 420 000,
-  900 000...; one earned with four in hand pays 20 000), and the pause
-  box and game over say when the next comes,
-  with sound and "Acid Drive", chip techno made in code (kick and bass,
-  a resonant acid line, stabs and the game's motif with an echo, noise
-  drums; 16-bar stage loops at 120 to 150 BPM with the danger on lap 1,
-  then each later sector opening on its lap's floor and lifting a step
-  after 15 s, up to 163.6 from lap 3, switching on bar lines, the filter
-  opening as the tempo climbs, a lost ship holding the lift off; a
-  heavier boss theme in B flat up to 180 BPM in its final stretch; a
-  calm title and jingles; the loops render a slice a frame after
-  start-up; muted with the sound, with its own level (3, 2, 1, OFF);
-  plans: `plans/claude/music-engine.md`,
-  `plans/claude/skyfire-music-v3.md`); all art drawn in code, in 15-bit
-  ramps at twice the field's density, hand shaded, over a smooth sky
-  (plans: `plans/claude/ui/skyfire-hibit-look.md`,
-  `plans/claude/skyfire-look.md`, `plans/claude/skyfire-addictive.md`,
-  `plans/claude/skyfire-round2.md`, `plans/claude/skyfire-round3.md`,
-  `plans/claude/skyfire-round4.md`, `plans/claude/skyfire-round5.md`,
-  `plans/claude/skyfire-round8.md`, `plans/claude/skyfire-round9.md`).
+  for you, the mode chip with that mode's best, and six bays that light
+  up as you earn them: MEDALS, LOG (each mode's best and its splits),
+  ARMORY (the pods, the chain, the synergies), CHART (the deepest zone
+  and the map's nodes), SETUP (sound, music, full screen, assist, the
+  keys) and DAILY. Banners (a zone, a warning, a phase, an item, a
+  medal) lie on a framed plate under the play, the most urgent first.
+  Every threat, pickup and your ship carry a black keyline, enemy
+  bullets are round with a white core, and everything you must decide
+  on is in big letters. Sound and "Acid Drive", chip techno made in
+  code (stage loops whose tempo and filter climb with the danger, a
+  heavier boss theme, a calm title and jingles; its own level, 3, 2, 1,
+  OFF), with its own sound for a gate, BANK, DIVE, a fracture, a phase
+  break, NO-HIT and the boss's tells, each pitched to carry on a phone
+  speaker. All art is drawn in code in a hi-bit style: 15-bit colour
+  ramps at twice the field's density, hand-shaded ships, bosses built
+  from hulls and parts that crack as they break, additive glows and a
+  smooth sky that warms with the danger (plans:
+  `plans/claude/ui/skyfire-hibit-look.md`,
+  `plans/claude/skyfire-endless-design.md`,
+  `plans/claude/skyfire-round16.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other
@@ -641,12 +603,15 @@ Dive also keep S as a second mute key.
   distance from it, so the finger never covers it,
   and fires while the finger is down; BOMB drops a bomb and ACTIVE fires
   the active (upright they sit under the field, sideways right of it). A
-  left click and drag works the same. On the route screen left and right
-  (arrows, A, D) pick a card and fire or enter takes it; a tap on a card
-  takes it. At a dock fly into a pod to take it (a shop's pods cost
+  left click and drag works the same. On the lane map left and right
+  (arrows, A, D) pick a node and fire or enter takes it; a tap on a
+  node takes it. At the gate up and down pick a boon and fire takes it,
+  then left and right pick BANK or DIVE (from gate 4 DIVE opens the two
+  fracture cards and BACK); taps work the same. At a dock fly into a pod to take it (a shop's pods cost
   scrap), or into the exit beacon to leave (a boss's pods have one too).
   In the hangar LAUNCH has the focus, so space, J, enter or P flies at
-  once; up and down (arrows, W, S) move the focus to the bays and back,
+  once (with a run saved it reads RESUME and resumes it; NEW RUN asks
+  DROP SAVED RUN? and starts on a second press); up and down (arrows, W, S) move the focus to the bays and back,
   left and right move along a row, fire or enter opens a bay, esc or
   backspace closes it; on LAUNCH left and right pick CADET, NORMAL or a
   heat once open (also on the game over screen); on the mode chip a tap
@@ -746,13 +711,17 @@ The game logic crates do not depend on bevy and carry most of the tests.
 
 The games aim for the look of an 8-bit home console cartridge. The shared
 toolkit is `sandbox_ui::pixel` (`crates/sandbox-ui/src/pixel`): one master
-palette of NES-like colours, sprites written as rows of palette letters
+palette of 8-bit console colours, sprites written as rows of palette letters
 (three colours plus clear) with frames, flips and hit flashes, clipped
 painting with ordered dithering and gradients, a parallax starfield,
 chunky explosions, banners and graded title logos. The style guide every
 restyle follows is the `rustgame-pixel-art` project skill
-(`.claude/skills/rustgame-pixel-art/SKILL.md`); Skyfire is its worked
-example; Pinball, Bricks, Pong and Snake follow it (plan:
+(`.claude/skills/rustgame-pixel-art/SKILL.md`). Skyfire alone has moved
+on to a hi-bit, 1990s look: a canvas at render scale 2 (twice the art
+density over the same field), 15-bit colour ramps (`pixel::ramp`),
+hand-shaded ramp sprites with keylines (`pixel::fine`), pre-rotated
+turrets and parts (`pixel::rotate`), additive glows and translucent
+smoke (plan: `plans/claude/ui/skyfire-hibit-look.md`). Pinball, Bricks, Pong and Snake follow it (plan:
 `plans/claude/restyle-arcade1.md`), and so does Game of Life
 (`plans/claude/restyle-life.md`). To look at a game's screens without
 a display, render them to PNG (the game needs a `screenshots` test;

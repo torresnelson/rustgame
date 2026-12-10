@@ -572,7 +572,7 @@ const GAMES: [Game; 31] = [
         crate_name: "skyfire",
         title: "Skyfire",
         blurb: "Fly a fighter over space stations; blast the waves and bosses.",
-        about: "A roguelike vertical shooter in deep space. Fight through eight sectors of enemy waves, elites and bosses; every boss leaves item pods that change your gun for the rest of the run, and the items combine. Between sectors pick your route: patrols, hard fights, elite nests, shops, derelicts and repair yards.",
+        about: "An endless roguelike vertical shooter in deep space. Dive zone by zone through enemy waves, wardens and three-phase bosses whose pods change your gun for the run. At each gate BANK the score or DIVE deeper; from gate 4 every dive takes a fracture that multiplies the score and hardens the sky.",
         keys: "Arrows or WASD fly, space or J fires, B or K bombs, L or E fires the active item.",
         genre: Genre::Arcade,
         players: &[Play::Solo],

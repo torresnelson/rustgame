@@ -1,59 +1,51 @@
-//! Skyfire: fly a small fighter through deep space over the space
-//! stations that scroll by beneath it (an outpost, a refinery, a
-//! fortress) and shoot down the enemy waves: arrowhead drones in lines
-//! and V shapes, spinning discs crossing from the sides, armoured
-//! gunships that hover and fire, gun emplacements built into the
-//! station hulls, mine layers whose mines ride down with the station,
-//! and hunter drones that steer at the fighter. Some waves are led by an
-//! elite (armoured, shielded or with an extra gun; outlined, with a pip).
-//! Gold enemies drop items: a
-//! gun pod (the FAN, the RAY or the HOUND, whose darts seek small
-//! fliers for 150 px from the QUICK line, 132 px from below it; two
-//! levels, one lost with each ship
-//! at NORMAL), a shield
-//! that takes one hit, and bombs that clear the bullets and hurt
-//! everything on screen. Each sector ends with a boss: a station core
-//! (fans and streams), a carrier (rings and launched darts) or a lancer
-//! (sweeping lines and streams), the core first and never the same kind
-//! twice in a row. It leaves two item pods: fly into one to keep its item
-//! for the run (see `skyfire_core::items`), or to hold it as the one
-//! active, which kills charge and a full charge fires (a pulse that wipes
-//! bullets, a time dilator, a lance beam, a decoy, a fan of missiles).
-//! Shot-down enemies sometimes drop scrap, counted apart from the score;
-//! a cargo freighter in some sectors drops scrap and an item pod. Then the
-//! route: pick the next sector from two cards (a fight, a harder one, a
-//! nest of elites, or a dock with no enemies: treasure, a shop that sells
-//! for scrap, a derelict with cursed items, a repair yard), and a
-//! hyperspace jump there (the shop opens from the second run, the
-//! derelict once a run reaches sector 5). Kills build a chain whose
-//! multiplier (x2, x3, then x5) a hit or a bomb breaks, quick kills
-//! (the ship above the dashed QUICK line) score triple, and a DANGER
-//! level rises with each sector and with time in combat (a level lower
-//! through lap 1's first fight from sector 3 on at NORMAL). A fallen boss pays a tally (a time bonus, no miss, no bomb, the
-//! pace against the best run); a boss not beaten in 50 s escapes. A lap
-//! is eight sectors; the eighth is the final against the boss kind the
-//! route shows, and its fall starts a harder second lap: the run ends on
-//! the last ship. Winning opens HEAT levels, each starting every sector
-//! a danger level higher, with its own best. CADET, offered from the
-//! first run, is a training lap: a slower enemy world, half the waves,
-//! every ship shielded, bosses at half strength, the chain held between
-//! waves while the ship flies high, and the run ends at the lap's final
-//! with CADET CLEAR (NORMAL is offered next after a lap with at most
-//! two ships lost; its lost ships keep their gun level). A new pilot's
-//! NORMAL runs are rookie runs until one reaches sector 3: the first
-//! ship and the ships lost in sector 1 come shielded (the rookie
-//! shield). After that promotion a NORMAL run is judged against the
-//! bare best (the best run without rookie shields) while that is under
-//! the NORMAL best. The mode chip on the title and game
-//! over screens picks CADET, NORMAL or a heat: left and right, or a tap
-//! on its left half (back) or right half (on); a tap just beside it
-//! changes the mode, and one a little further only lights the call to
-//! start and plays a soft nudge, rather than starting a run. Eight medals for feats (long
-//! chains, a clean sector, a fast boss, a hard sector, a nest, the
-//! victory, the second lap) show as pips on the title screen.
-//! Three ships, a spare at 60 000 points and then at gaps that double
-//! each time, four at most. The art
-//! (`sprites`, `palette`, `backdrop`) is all drawn in code.
+//! Skyfire: an endless vertical shooter. Fly a small fighter down into
+//! the deep sky, zone by zone with no last zone, over the space stations
+//! that scroll by beneath it (an outpost, a refinery, a fortress), and
+//! shoot down the enemy waves: arrowhead drones in lines and V shapes,
+//! spinning discs crossing from the sides, armoured gunships that hover
+//! and fire, gun emplacements built into the station hulls, mine layers,
+//! hunter drones that steer at the fighter, and from zone 4 STACKERs
+//! (one aimed stack of three bullets) and from zone 6 WALLERs (a row of
+//! bullets with one marked gap). Some waves are led by an elite
+//! (armoured, shielded or with an extra gun; outlined, with a pip). Gold
+//! enemies drop items: a gun pod (the FAN, the RAY or the HOUND; two
+//! levels, one lost with each ship at NORMAL), a shield that takes one
+//! hit, and bombs that clear the bullets and hurt everything on screen.
+//!
+//! A zone is four legs: a fight, two legs picked on the zone's lane map
+//! (a patrol, a hard fight, a nest of elites, the champion BEACON, or a
+//! dock with no enemies: treasure, a shop that sells for scrap, a
+//! derelict with cursed items, a repair yard), and a short fight before
+//! the zone boss. A fight leg ends with a warden (a small hull with one
+//! attack). The zone boss (a station core, a carrier or a lancer, in its
+//! second form from zone 3) fights in three timed phases of one attack
+//! each behind an armour cap, pays NO-HIT for a phase broken without a
+//! hit or a bomb, and leaves three item pods: fly into one to keep its
+//! item for the run (see `skyfire_core::items`; six pairs form named
+//! synergies), or to hold it as the one active. Then the GATE: the run
+//! is saved, the pilot takes a boon and chooses BANK (end the run with a
+//! bonus) or DIVE (every point is worth a quarter more each zone); from
+//! gate 4 a dive takes one of two FRACTURE cards (CROWDED, HEAVY SKY,
+//! SECOND WIND, THIN HULL), each rank multiplying the score by 1.5.
+//! Every second gate is a rung (FIRST LIGHT, OUTER DARK, THE SEAM,
+//! STORM n) where banking pays double. Kills build a chain whose
+//! multiplier (x2, x3, then x5) a hit or a bomb breaks, quick kills (the
+//! ship above the dashed QUICK line) score triple, and a DANGER level
+//! rises with the zone and with time in combat, up to 10 from zone 6.
+//! A new pilot's first ships in zone 1 come shielded, a help that
+//! tapers a ship a run. HEAT levels start the run with fractures, each
+//! with its own best. CADET, offered from the first run, is a training
+//! run that banks itself at FIRST LIGHT: a slower enemy world, half the
+//! waves, every ship shielded, bosses at half strength. ASSIST (in
+//! SETUP) slows the enemy world to 90, 80 or 70 % and gives an extra
+//! shield a zone, with its own best. The mode chip on the title and
+//! game over screens picks CADET, NORMAL or a heat: left and right, or
+//! a tap on its left half (back) or right half (on); a tap just beside
+//! it changes the mode, and one a little further only lights the call
+//! to start and plays a soft nudge, rather than starting a run. Eight
+//! medals for feats show in the hangar. Three ships, a spare at 60 000
+//! points and then at gaps that double each time, four at most. The art
+//! (`sprites`, `palette`, `backdrop`) is all drawn in code, hi-bit.
 //!
 //! Arrows or WASD move, space or J fires (hold it for auto-fire), B or K
 //! drops a bomb, L or E fires the charged active; enter (or space)
@@ -63,10 +55,13 @@
 //! in the pause ends the run (a game over, its best kept), esc quits on the
 //! desktop (keeping a new best) and pauses in the browser, f turns full
 //! screen on and off where the page offers it (so does the FULL button on
-//! the ready and pause screens). On the route
-//! screen left and right (arrows, A, D) pick a card and fire or enter
-//! takes it; a tap on a card takes it. At a dock, fly into a pod to take
-//! it, or into the exit beacon to leave. On a touch
+//! the ready and pause screens). On the lane map left and right
+//! (arrows, A, D) pick a node and fire or enter takes it; a tap on a
+//! node takes it. At the gate up and down pick a boon and fire takes
+//! it, then left and right pick BANK or DIVE (and, from gate 4, a
+//! fracture card or BACK); taps work the same. At a dock, fly into a pod
+//! to take it, or into the exit beacon to leave. The hangar offers
+//! RESUME while a run is saved. On a touch
 //! screen drag anywhere to fly: the ship follows the finger's motion and
 //! keeps its distance from it, so the finger never covers it, and fires
 //! while the finger is down; the BOMB button drops a bomb, the ACTIVE
@@ -79,8 +74,8 @@
 //! The game runs at 60 steps per second whatever the screen's frame rate.
 //! A game in play pauses when the page is hidden or the window loses
 //! focus, and nothing moves while the page is hidden.
-//! The best score, the best run's splits and the progress (runs, wins,
-//! the furthest sector) are kept in the browser's local storage, or in
+//! The best score, the best run's splits, the progress (runs, wins,
+//! the deepest zone, the help level) and the saved run are kept in the browser's local storage, or in
 //! the user's data folder on desktop. Sound effects are made in code
 //! (`sounds`), and so is the music (`music`: "Acid Drive", chip techno
 //! loops for the title, the stage and the boss whose tempo and filter

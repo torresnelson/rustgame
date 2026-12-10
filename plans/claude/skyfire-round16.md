@@ -44,32 +44,41 @@ Each goal is a number a probe or a real test checks.
 - The probes go in `crates/skyfire-core/src/tests/round16.rs` (section
   6).
 
-| # | Goal | Metric | Today | Candidate | Target | Check |
-|---|---|---|---|---|---|---|
-| G1 | Long runs end | greedy runs past zone 10 / past zone 14 / at the hour cap | 63 / 58 / 49 | 21 / 3 / 0 | at most 30 / 10 / 0 | `probe_wall` |
-| G2 | Dodging THIN HULL delays the end, does not avoid it | the avoiding bot (`SKYFIRE_PROBE_FRACTURE=avoid`): past zone 14 | 58 | 21 | at most 40 | `probe_wall` |
-| G3 | No new early wall | greedy runs reaching zone 2 / zone 4 | 94 / 67 | 110 / 72 | at least 85 / 60 | `probe_wall` |
-| G4 | Danger rises with depth | greedy ships lost a minute: zones 9-12 over zones 4-6 | 0.17 / 0.11 = 1.6 | 0.94 / 0.30 = 3.1 | at least 2.5 | `probe_wall` |
-| G5 | Zone bosses last long enough to read | zone boss time to kill, median, zones 1-10, safe, greedy and aiming | greedy 10.2 s zone 1, 6.4 s zone 6 | 20.1 to 26.5 s; p90 at most 48 s | median 20 to 40 s; p90 at most 50 s | `probe_bosses` |
-| G6 | Wardens stay short | warden time to kill, median, zones 1-10 | (leg bosses 6-10 s) | 7.2 to 9.5 s | 7 to 14 s | `probe_bosses` |
-| G7 | Phases are fought, not skipped by the clock | zone boss phases that time out, all bots | (no phases) | 1.1 % | under 5 % | `probe_bosses` |
-| G8 | NO-HIT is a prize, not a given | zone boss phases with no hit and no bomb, all bots | (no phases) | 85 % | set after human check 1 (bots dodge too well to judge it) | `probe_bosses` |
-| G9 | A zone is a phone session | zone length median, greedy / safe | 2.50-2.68 / 2.74-3.51 min | 2.80-2.86 / 2.99-3.38 min | 3.0 to 4.0 min | `probe_wall` |
-| G10 | Risk pays | greedy mean score, fracture every gate over DIVE CLEAN every gate | - | 31.6 M / 4.9 M = 6.4 | at least 1.5 | `probe_wall` |
-| G11 | BANK stays a real choice | greedy, banked mean score (rung rule) over the diving mean | 1.10 (round 15) | 0.71 (safe 1.84, aiming 3.9) | 0.7 to 1.3, on medians from phase 1 | `probe_wall`, `SKYFIRE_PROBE_GATE=rung` |
-| G12 | Run 2 is not worse than run 1 | learning pilot (0.6 to 0.3): runs 2, 3, 4 median score over run 1's | 67, 68, 59 % | 93, 105, 95 % | each at least 90 % | `probe_careers` |
-| G13 | Help tapers | learning pilots still helped at run 8 | 0 (help stops by run 5) | 146 of 200 | under 160 | `probe_careers` |
-| G14 | Fewer, bigger bosses | full bosses a zone (wardens apart) | 3.3 | 1 | exactly 1 | `probe_bosses` |
-| G15 | Late runs meet something new | greedy runs reaching zone 6 that met a STACKER and a WALLER | 0 | (phase 5) | at least 95 % | `probe_wall` |
-| G16 | No whole-hull flash | held fire on a zone 6 boss: frames with over 25 % of hull pixels in flash inks; flash onsets a part a second | hull white for the whole fight | (phase 2) | 0; at most 3 | real test (game) |
-| G17 | Key moments are heard on a phone | `gate`, `bank`, `dive`, `fracture`, `warning`: energy above 500 Hz / below 120 Hz; RMS | DIVE borrows `pick`: 75 % below 120 Hz, -17.3 dB | (phase 1) | at least 60 % / at most 5 %; at least -16 dBFS | real test (`sounds.rs`) |
-| G18 | A run survives a closed tab | save, reload, continue gives the same next zone (map, pods, bosses) as not reloading | no save | (phase 3) | always | real test (core) |
+Final state after phase 6 (section 6.7). "Baseline" is master before
+the round (section 6.1, or the critique where 6.1 has no row); "final"
+is the phase 6 branch at `SKYFIRE_PROBE_SEEDS=200` unless it says
+1 000.
+
+| # | Goal | Metric | Baseline | Final | Target | Met | Check |
+|---|---|---|---|---|---|---|---|
+| G1 | Long runs end | greedy runs past zone 10 / past zone 14 / at the hour cap | 63 / 58 / 49 | 19 / 3 / 0 (1 000 seeds: 88 / 7 / 1) | at most 30 / 10 / 0 | yes | `probe_wall` |
+| G2 | Dodging THIN HULL delays the end, does not avoid it | the avoiding bot (`SKYFIRE_PROBE_FRACTURE=avoid`): past zone 14 | 58 | 13 (past zone 10: 51; cap 0) | at most 40 | yes | `probe_wall` |
+| G3 | No new early wall | greedy runs reaching zone 2 / zone 4 | 94 / 67 | 97 / 70 | at least 85 / 60 | yes | `probe_wall` |
+| G4 | Danger rises with depth | greedy ships lost a minute: zones 9-12 over zones 4-6 | 0.14 / 0.09 = 1.5 | 0.65 / 0.24 = 2.7 | at least 2.5 | yes | `probe_wall` |
+| G5 | Zone bosses last long enough to read | plain zone boss time to kill, median, zones 1-10, safe, greedy and aiming; p90 | greedy 9.2 s zone 1, 7.5 s zone 6 | greedy 21.0-23.9 s, aiming 20.9-23.9 s, safe 24.1-27.5 s; p90 at most 37.1 s (GILT champions: median 36.5-36.7 s, p90 44.7 s) | median 20 to 40 s; p90 at most 50 s | yes | `probe_bosses_r16` |
+| G6 | Wardens stay short | warden time to kill, median, zones 1-10 | (leg bosses 5-13 s) | greedy 7.2-10.2 s, aiming 7.3-10.2 s, safe 8.0-12.3 s | 7 to 14 s | yes | `probe_bosses_r16` |
+| G7 | Phases are fought, not skipped by the clock | zone boss phases that time out, all bots | (no phases) | 78 of 5 592 (1.4 %): safe 4.2 %, greedy, aiming and lapsing 0 | under 5 % | yes | `probe_bosses_r16` |
+| G8 | NO-HIT is a prize, not a given | zone boss phases with no hit and no bomb, all bots | (no phases) | 86 to 88 % (lapsing 67 %) | set after human check 1 | bot-blind | `probe_bosses_r16` |
+| G9 | A zone is a phone session | zone length median, zones 1-10, greedy / safe | 2.48-2.69 / 2.67-3.51 min | 2.94-3.04 / 3.04-3.46 min (aiming 2.96-3.04) | 3.0 to 4.0 min | near: greedy zones 1-3 at 3.00-3.04, zones 4-10 2 to 4 s short | `probe_wall` |
+| G10 | Risk pays | greedy mean score, fracture every gate over DIVE CLEAN every gate | - | 28 201 990 / 4 461 361 = 6.3 | at least 1.5 | yes | `probe_wall` |
+| G11 | BANK stays a real choice | greedy, banked median score (rung rule) over the median of runs that dived on from FIRST LIGHT | 0.32 (6.1, medians) | 0.96 (21 banked); 1 000 seeds 0.73 (107 banked); paired with the same seed's DIVE run 0.85 | 0.7 to 1.3, on medians | yes (greedy) | `probe_wall`, `SKYFIRE_PROBE_GATE=rung`, `SKYFIRE_PROBE_CSV` |
+| G12 | Run 2 is not worse than run 1 | learning pilot (0.6 to 0.3): runs 2, 3, 4 median score over run 1's | 67, 68, 59 % | 103, 121, 109 % | each at least 90 % | yes | `probe_careers_r16` |
+| G13 | Help tapers | learning pilots still helped at run 8 | 0 (help stops by run 5) | 156 of 200 | under 160 | yes | `probe_careers_r16` |
+| G14 | Fewer, bigger bosses | full bosses a zone entered (wardens apart) | 3.0 | 0.78 to 0.81, none outside leg D | exactly 1 a zone flown | yes | `probe_bosses_r16` |
+| G15 | Late runs meet something new | greedy runs reaching zone 6 that met a STACKER and a WALLER | 0 | 64 of 64 (safe 63 of 63, aiming 73 of 73) | at least 95 % | yes | `probe_wall` |
+| G16 | No whole-hull flash | held fire on a zone 6 boss: frames with over 25 % of hull pixels in flash inks; flash onsets a part a second | hull white for the whole fight | 0; at most 3 (`PART_FLASH_GAP` 20) | 0; at most 3 | yes | real test (game, phase 2) |
+| G17 | Key moments are heard on a phone | `gate`, `bank`, `dive`, `fracture`, `warning`: energy above 500 Hz / below 120 Hz; RMS | DIVE borrows `pick`: 75 % below 120 Hz, -17.3 dB | each at least 60 % / at most 5 %, at least -16 dBFS | at least 60 % / at most 5 %; at least -16 dBFS | yes (by test; human check 5 for the ear) | real test (`sounds.rs`, phase 1) |
+| G18 | A run survives a closed tab | save, reload, continue gives the same next zone (map, pods, bosses) as not reloading | no save | `a_resumed_gate_flies_the_same_next_zone` | always | yes | real test (core, phase 3) |
+
+- **Escapes** (decision 4): zone bosses escaping, 28 of 2 022 (1.4 %);
+  safe 4.3 %, greedy, aiming and lapsing 0. Target under 5 %: met.
 
 - **G11 is heavy-tailed.** Means over 20 to 43 banked runs swing
   with one huge run, so from phase 1 the probe also prints medians,
   and G11 is judged on them.
-- **Near misses kept as targets.** Greedy zones run 10 s short of G9
-  (phase 6 tunes `BOSS_LEG_STEPS`).
+- **Near misses kept as targets.** Greedy zones ran 10 s short of G9;
+  phase 6 lengthened leg D (`BOSS_LEG_STEPS` 1 200 -> 1 800) and left
+  them 0 to 4 s short (6.7).
 - **Bot-blind goal.** G8 cannot be judged with bots: they dodge boss
   patterns far better than people.
 - **Cut.** The research's "hits a minute rising" metric is replaced by
@@ -183,7 +192,7 @@ asked):
 | `HEAVY_SPEED_MIN` | - | 1.75 px a step | 0.7 of `SHIP_SPEED` |
 | `WIND_RING` | - | 6, +2 a rank | probed 6 and 10: both mild |
 | `HEAT_STEP` | 1 | 0 | heat is fractures now |
-| `BANK_POINTS` | 5 000 | 5 000 | G11 checks it |
+| `BANK_POINTS` | 5 000 | 30 000 (phase 6) | G11: at 5 000 banking beat diving on in 7 of 107 paired greedy runs; at 30 000 in 47 (6.7) |
 | bank bonus multiplier | none | the current depth and fracture multiplier (`Field::deep`) | **changed**: with compounding, the flat bonus (mean 161 538) was under 1 % of a banked score (mean 18.7 M) |
 
 **Score size.** Compounding reaches x1.5^10 (about x58) at ten
@@ -242,7 +251,7 @@ Only leg D has the full zone boss.
 | Constant | Old | New | Why |
 |---|---|---|---|
 | `ARMOR_WINDOW` | - (design 180) | 180 steps | design 2.7 |
-| `ARMOR_MIN_STEPS` | - (design 720, 12 s) | 1 800 (30 s); `ARMOR_MIN_EARLY` 1 440 (24 s) in zones 1 and 2 | **changed**: measured DPS is three times the design's guess; 24 s gave 16-20 s fights (the floor adds), 30 s gives 21-27 s; 20 s early gave greedy 17.6 s in zone 1 |
+| `ARMOR_MIN_STEPS` | - (design 720, 12 s) | 1 800 (30 s); `ARMOR_MIN_EARLY` 1 440 (24 s) in zones 1 and 2, **changed** to 1 560 (26 s) in phase 6 (6.7) | **changed**: measured DPS is three times the design's guess; 24 s gave 16-20 s fights (the floor adds), 30 s gives 21-27 s; 20 s early gave greedy 17.6 s in zone 1 |
 | `ARMOR_FLOOR` | - | 10 % | design 2.7 |
 | `PHASES` | - | 3 (zone boss), 1 (warden) | the art's damage thirds |
 | `PHASE_STEPS` | - | 900 (15 s) | at 30 s a phase takes at least 10 s; timeouts measured 1.1 % |
@@ -1210,6 +1219,98 @@ chance, not intent):
 - No tuning was needed past the changes above: every constant is the
   plan's where 2.7 gives one.
 
+### 6.7 Phase 6, the lead (finish)
+
+Measured on `skyfire-r16-p6-lead` at `SKYFIRE_PROBE_SEEDS=200`, on top
+of phases 1 to 5 (beacon policy `left`). The phase 5 merge reproduced
+6.6 exactly before any change (greedy reach 200, 101, 73, 69; G9 greedy
+2.78-2.86; G11 greedy medians 0.18 on 21 banked runs).
+
+**Tuned** (each within the plan's ranges, or the goal that owns it):
+
+| Constant | Before | After | Why |
+|---|---|---|---|
+| `BOSS_LEG_STEPS` | 1 200 (20 s) | 1 800 (30 s) | G9: greedy zones 2.78-2.86 -> 2.94-3.04 min |
+| `ARMOR_MIN_EARLY` | 1 440 (24 s) | 1 560 (26 s) | G5: greedy zone 1 and 2 bosses 19.9 / 19.6 s -> 21.1 / 21.0 s |
+| `BANK_POINTS` | 5 000 | 30 000 | G11: greedy medians 0.37 -> 0.73 (1 000 seeds) |
+
+**Leg D, measured** (greedy unless named; `ARMOR_MIN_EARLY` 1 620 in
+the middle rows, 1 500 in the first):
+
+| `BOSS_LEG_STEPS` | G9 zone medians, zones 1-10 | Reach zone 2 / 4 (G3) | Past 10 / 14 / cap |
+|---|---|---|---|
+| 1 200 (phase 5) | 2.78-2.85 | 101 / 69 | 19 / 1 / 0 |
+| 1 500 | 2.86-2.98 | 92 / 55 | 15 / 1 / 0 |
+| **1 800** | 2.95-3.04 | 95 / 64 | 16 / 2 / 0 |
+| 1 950 | 2.99-3.10 | 94 / 59 | 14 / 1 / 0 |
+| 2 100 | 3.03-3.11 | 90 / 58 | 12 / 0 / 0 |
+| 2 400 | 3.10-3.18 | 91 / 56 | 16 / 1 / 1 |
+
+- **G9 against G3.** Every second of leg D is more waves at the zone's
+  top leg danger, so a longer leg D both lengthens the zone and thins
+  early reach. Only 2 100 and up put every greedy zone at 3.0 min, and
+  each of those drops zone 4 reach under G3's 60. 1 800 keeps G3 and
+  leaves greedy zones 4 to 10 two to four seconds short (2.94-2.99);
+  safe flies 3.04-3.46. (`DOCK_STEPS` 1 500 changed nothing: the bots
+  leave a dock at once.)
+- **Why G9 should be judged by a person.** The bots spend no time at a
+  gate, on the lane map or browsing a dock; a person spends seconds at
+  each, about four a zone. Human check 6.
+- **The early cap.** At 1 500 greedy zone 2 still read 19.8 s; at 1 620
+  safe's zone 1 escapes rose to 9.6 % (16 of 166). 1 560 gives greedy
+  21.1 / 21.0 s, aiming 20.9 / 21.6 s, safe 26.1 / 24.1 s, and safe
+  zone bosses escape 28 of 650 (4.3 %), under decision 4's 5 %.
+
+**G11 re-measured.** At 200 seeds a few banked runs decide the median,
+so `probe_wall` gained `SKYFIRE_PROBE_CSV` (one line a run) and G11 was
+measured at 1 000 seeds, the rung policy against the DIVE policy on the
+same seeds. A run is the same under both policies until it banks, and
+the bots never read `BANK_POINTS`, so one pair of runs gives G11 for
+any bonus (scaled from the run's own bonus):
+
+| `BANK_POINTS` | Greedy medians, banked / dived on (G11) | Paired: banked over the same seed's DIVE run, median | Banking beat diving on |
+|---|---|---|---|
+| 5 000 | 4 541 909 / 12 439 500 = 0.37 | 0.43 | 7 of 107 |
+| 15 000 | 0.51 | 0.61 | 29 of 107 |
+| **30 000** | 9 097 709 / 12 439 500 = 0.73 | 0.85 | 47 of 107 |
+
+- At 200 seeds and 30 000: greedy 0.96 on medians (21 banked, 47 dived
+  on); means 5.49, as one deep bank at a big multiplier pulls them.
+- **Other pilots** (1 000 seeds, 30 000): aiming medians 2.35, paired
+  1.03; safe 0.36, paired 1.50 (it banks at FIRST LIGHT, gate 2, and
+  beats its own dive there 103 times in 171). The unpaired median moves
+  with the gates each bot banks at; the paired figure is the choice
+  itself, and it says BANK is right for a weak run and a coin toss for a
+  strong one, which is the design's intent.
+- **What it costs.** BANK at FIRST LIGHT with 2 ships pays 360 000 (was
+  60 000) times the multiplier; CADET and DAILY bank there by
+  themselves, so their bests rise with it (both keep their own).
+
+**Nothing met regresses:**
+
+| Goal | Phase 5 | Phase 6 | Met |
+|---|---|---|---|
+| G1 | 19 / 1 / 0 | 19 / 3 / 0 (1 000 seeds: 88 / 7 / 1) | yes |
+| G2 | 16 | 13 | yes |
+| G3 | 101 / 69 | 97 / 70 | yes |
+| G4 | 2.9 | 2.7 (aiming 2.6, safe 2.0) | yes |
+| G6 | 7.3-12.2 s | 7.2-12.3 s | yes |
+| G7 | 1.0 % zones 3-10 | 1.4 % all zones, all bots | yes |
+| G10 | - | 28 201 990 / 4 461 361 = 6.3 | yes |
+| G12 | 103 / 121 / 109 % | 103 / 121 / 109 % (to the pilot, as phase 5: the learning pilot's median runs end before zone 1's leg D, and the help moves on reaching it, not finishing it) | yes |
+| G13 | 156 | 156 | yes |
+| G14 | 0.79-0.82 | 0.78-0.81 | yes |
+| G15 | 65 of 65 | 64 of 64 | yes |
+| Escapes | 2.5 % safe | 4.3 % safe, 0 the others | yes |
+
+- **Score size.** Largest greedy 1 181 223 485, aiming 1 695 490 840;
+  the rung policy's largest 2 405 419 156 (a deep bank). Scores are
+  64-bit since phase 3.
+- **Lapsing** reaches zone 2 in 8 runs of 200 (phase 5: 9).
+- **Music** (track C, `skyfire-r16-p6-music`): stage step 5 (180 BPM);
+  from lap 2 a run with `DEEP_RANKS` 3 or more fracture ranks opens each
+  sector a step higher (`plans/claude/skyfire.md`, Music).
+
 ## 7. Risks
 
 - **Bots are not people.**
@@ -1240,18 +1341,48 @@ chance, not intent):
 
 ## 8. Human checks
 
-1. **Read a boss.** On a phone, a zone 3 boss with held fire: does
-   each phase read? Do the flashing parts tire the eyes? Do the cracks
-   and bays show? Is NO-HIT hard enough (G8)?
+Collected in phase 6 from the plan, every phase's report (6.2 to 6.6),
+the risks (7) and the round 16 critique's own list, deduplicated and
+ranked by what each could change. Bots cannot answer any of them: they
+dodge too well, never learn, and have no eyes or ears.
+
+1. **Read a boss.** On a phone, a zone 3 boss with held fire, in
+   daylight: does each phase read, and its plate (`PHASE 2: STREAM`)?
+   Do the flashing parts tire the eyes? Do the cracks and bays show,
+   and can they name the kind and see it open before its third
+   attack? Is 20 to 30 s the right length, or a sponge (G5)? Is NO-HIT
+   hard enough to be a prize (G8, which waits on this check)?
 2. **Feel the danger.** A skilled player dives from gate 4 for 15
-   minutes: when did they last feel in danger? Did CROWDED or HEAVY
-   SKY feel like a cost?
+   minutes: when did they last feel in danger? Did CROWDED, HEAVY SKY
+   or SECOND WIND feel like a cost (the bots barely notice them)? Does
+   THIN HULL play as a choice or as a cliff (the graded fallback of 7
+   waits on this)?
 3. **Come back.** A fresh save, five NORMAL runs on a phone: is run 3
-   better than run 1?
-4. **Hear it.** On a phone speaker, eyes closed: can they tell gate,
-   BANK, DIVE and a fracture apart?
-5. **Resume.** Close the tab in zone 5 and reopen it: is RESUME clear,
-   and does the ship cost feel fair?
+   better than run 1? Did they notice the shielded start fading
+   (G12, G13)?
+4. **BANK or DIVE.** At FIRST LIGHT and at OUTER DARK with one ship
+   left: does BANK feel worth taking, or is DIVE always right (G11,
+   which the bots cannot judge: they bank by rule, not by greed)?
+5. **Hear it.** On a phone speaker, eyes closed: can they tell gate,
+   BANK, DIVE, a fracture, a phase break and NO-HIT apart, over the
+   music as phase 6's sound and music tracks leave it (G17)?
+6. **A zone as a session.** Is a zone of about three minutes a good
+   phone session, and does leg D's longer run of waves before the boss
+   (phase 6, G9) feel like build-up, not a wait?
+7. **Resume.** Close the tab in zone 5 and reopen it: is RESUME clear,
+   does the ship cost feel fair, and does `DROP SAVED RUN?` ever feel
+   like a trap?
+8. **Champions.** One EMBER, one QUICK and one GILT boss: do EMBER and
+   QUICK feel harder than a plain boss (bots kill them in the plain
+   time), and is GILT's half-again length worth its pod?
+9. **The late kinds.** In daylight at phone size: does a STACKER's
+   nose glow warn in time, and do the WALLER's gap brackets read
+   before the wall falls?
+10. **Synergies.** Does a player see `SYNERGY: SKEWER` on the pod card
+    and choose for it, and feel the rule change once it forms (bots
+    form them only by chance)?
+11. **Assist.** Does GAME SPEED 70 % feel fair and still fun, and is
+    the EXTRA SHIELD noticed when it comes?
 
 ## 9. Decisions
 
