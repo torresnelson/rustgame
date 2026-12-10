@@ -88,6 +88,13 @@ fn gate_stinger(semitones: u32) -> Vec<f32> {
     ])
 }
 
+/// Seconds `nohitlost` waits before its notes: the head of the hit
+/// that put the lamp out is past by then (the `playerhit` crash: its
+/// noise and the head of its whine; the shield's clang is over), so
+/// the lamp is heard going out. A bomb is louder for longer: losing
+/// NO-HIT to a bomb is the pilot's own doing.
+pub const NO_HIT_LOST_DELAY: f32 = 0.2;
+
 /// Every sound by name, as samples.
 pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
     let note = Note::new;
@@ -510,6 +517,39 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 ],
             ]),
         ),
+        // Round seventeen's boss sounds (phase 1), for a phone too.
+        //
+        // NO-HIT LOST: the plate's lamp goes out at the first hit or
+        // bomb of a zone boss fight. Two quiet hollow notes falling a
+        // fourth (E6 to B5), each sagging a little as it sounds, the
+        // second dying away, 0.12 s at 0.15: a lamp going out, not an
+        // alarm, NO-HIT's top note turned down. It waits
+        // `NO_HIT_LOST_DELAY` so it lands after the crash or clang of
+        // the hit that put it out instead of under it.
+        (
+            "nohitlost",
+            centred(&[
+                Note::rest(NO_HIT_LOST_DELAY),
+                note(SQUARE, (1318.5, 1244.5), 0.05, (0.15, 0.15)),
+                note(SQUARE, (987.8, 880.0), 0.07, (0.15, 0.0)),
+            ]),
+        ),
+        // TIME BONUS: the tally counts the time a fast kill saved
+        // (once, `cues::tally_sound`). A quick triangle
+        // run up the G major scale from D6 to D7, six steps and the
+        // top ringing, 0.3 s: the clock running up, over the clear
+        // jingle's G major (its held D6 an octave under the top), and
+        // apart from the medal's and the extra ship's slower arpeggios.
+        (
+            "timebonus",
+            render(
+                &[1174.7, 1318.5, 1480.0, 1568.0, 1760.0, 1975.5]
+                    .iter()
+                    .map(|&hz| note(Wave::Triangle, (hz, hz), 0.035, (0.3, 0.3)))
+                    .chain([note(Wave::Triangle, (2349.3, 2349.3), 0.09, (0.3, 0.0))])
+                    .collect::<Vec<_>>(),
+            ),
+        ),
     ]
     .into_iter()
     .chain(
@@ -564,9 +604,11 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::ChainDrop(_) => "chaindrop",
         Sound::DangerUp => "dangerup",
         Sound::BossEscaped => "escaped",
-        // Round seventeen's (phase 0): no sound yet; the core does not
-        // push them until their rules land.
-        Sound::NoHitLost | Sound::TimeBonus | Sound::Surge | Sound::SurgeEnd => return None,
+        Sound::NoHitLost => "nohitlost",
+        Sound::TimeBonus => "timebonus",
+        // Round seventeen's SURGE (phase 2): no sound yet; the core
+        // does not push them until its rules land.
+        Sound::Surge | Sound::SurgeEnd => return None,
     })
 }
 
