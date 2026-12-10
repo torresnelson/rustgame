@@ -3607,11 +3607,26 @@ fn late_laps_climb_within_each_sector() {
     // Lap 2 opens each sector on 138.5 BPM and lifts to 150 after
     // `ARC_STEPS` of combat; lap 3 and later open on 150 and lift to
     // the overdrive, whatever the danger (top from lap 2's middle on).
+    // With `DEEP_RANKS` (3) fracture ranks held every floor is one step
+    // higher: lap 3 and later open on the overdrive and lift to 180 BPM
+    // (round sixteen, phase 6); two ranks change nothing.
     assert_eq!(OVERDRIVE_LAP, 3);
-    for (lap, floor) in [(2, 2), (3, 3), (4, 3), (7, 3)] {
+    assert_eq!(DEEP_RANKS, 3);
+    let two = skyfire_core::Fractures::default().with(skyfire_core::Fracture::Crowded, 2);
+    let three = two.with(skyfire_core::Fracture::ThinHull, 1);
+    let cases = [(2, 2), (3, 3), (4, 3), (7, 3)]
+        .into_iter()
+        .flat_map(|(lap, floor)| {
+            [(two, floor), (three, floor + 1)]
+                .map(|(held, deep)| (lap, held, deep))
+                .into_iter()
+                .chain([(lap, skyfire_core::Fractures::default(), floor)])
+        });
+    for (lap, held, floor) in cases {
         for stage in [1, 2, 5] {
             let mut game = in_lap_waves(lap, stage);
-            let at = format!("lap {lap} sector {stage}");
+            game.field.fractures = held;
+            let at = format!("lap {lap} sector {stage} ranks {}", held.taken());
             assert_eq!(game.music().song, Some(SONG_STAGE), "{at}");
             assert_eq!(game.music().tempo, floor, "{at} opens");
             while game.field.sector_combat < ARC_STEPS {
@@ -3642,9 +3657,16 @@ fn late_laps_climb_within_each_sector() {
             assert_ne!(stage_tempo(d, lap), TEMPO_OVERDRIVE, "lap {lap} {d}");
         }
     }
-    // Lap 1 has no arc: the sky's mood alone (DANGER 0 to 1 here).
+    // 180 BPM comes from a deep run's lift on lap 3 and later only.
+    for lap in 1..=7 {
+        let deep = TEMPO_LAP_MIN[(lap as usize - 1).min(2)] + deep_lift(&three) + 1;
+        assert_eq!(deep == TEMPO_DEEP, lap >= OVERDRIVE_LAP, "{lap}");
+    }
+    // Lap 1 has no arc: the sky's mood alone (DANGER 0 to 1 here), even
+    // with three ranks held.
     let mut game = in_waves(1, 0);
     game.field.sector_combat = 2 * ARC_STEPS;
+    game.field.fractures = three;
     assert_eq!(game.music().tempo, STAGE_TEMPOS[0]);
     game.step(NOTHING);
     assert_eq!(game.music().tempo, STAGE_TEMPOS[0]);

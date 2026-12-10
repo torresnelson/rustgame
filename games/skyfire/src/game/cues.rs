@@ -6,7 +6,7 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::Field;
+use skyfire_core::{Field, Fractures};
 
 use super::draw::plate::CLOCK_LOW;
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
@@ -58,6 +58,19 @@ const _: () = assert!(
 /// then the sector arc's floor on lap 2 (138.5 BPM) and on lap 3 and
 /// later (150).
 pub const TEMPO_LAP_MIN: [u8; 3] = [0, 2, 3];
+/// The deep lift: 180 BPM, the sector arc's lift on lap
+/// [`OVERDRIVE_LAP`] and later in a run holding [`DEEP_RANKS`]
+/// (round sixteen, phase 6: the music kept changing past zone 5).
+pub const TEMPO_DEEP: u8 = 5;
+/// From this many fracture ranks held ([`Fractures::taken`]), the arc's
+/// floor is one step higher on lap 2 and later ([`deep_lift`]): from
+/// lap 3 a sector opens on the overdrive and lifts to [`TEMPO_DEEP`].
+/// Three: a run dives for a rank at each gate from the fourth, so a
+/// diver holds three from zone 7 (two zones after the overdrive's
+/// lap), and heat 3 from the start; the score is then x3.375.
+pub const DEEP_RANKS: u32 = 3;
+// The deep lift is one over the overdrive, the last floor's lift.
+const _: () = assert!(TEMPO_OVERDRIVE + 1 == TEMPO_DEEP);
 /// The sector arc, lap 2 and later: a sector's waves open on the lap's
 /// floor ([`TEMPO_LAP_MIN`]) and lift one step after this much combat
 /// in the sector (15 s, about half a sector's waves), so each sector
@@ -109,17 +122,25 @@ pub fn stage_tempo(danger: u32, lap: u32) -> u8 {
     }
 }
 
+/// The steps the arc's floor rises for `fractures`: one with
+/// [`DEEP_RANKS`] or more ranks held, else none.
+pub fn deep_lift(fractures: &Fractures) -> u8 {
+    u8::from(fractures.taken() >= DEEP_RANKS)
+}
+
 /// The stage step `field`'s waves want now: on lap 1 the sky's mood
 /// (a lost ship's ease already lowers the live danger); on lap 2 and
-/// later the sector arc, the lap's floor, one step up once the sector
-/// has [`ARC_STEPS`] of combat and no lost ship's ease lasts (the ease
-/// cancels the lift, never going under the floor).
+/// later the sector arc, the lap's floor (a step higher with
+/// [`DEEP_RANKS`] fractures held, [`deep_lift`]), one step up once the
+/// sector has [`ARC_STEPS`] of combat and no lost ship's ease lasts
+/// (the ease cancels the lift, never going under the floor).
 pub fn stage_step(field: &Field) -> u8 {
     let start = stage_tempo(field.difficulty(), field.lap());
     if field.lap() <= 1 {
         return start;
     }
-    start + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
+    let floor = start + deep_lift(&field.fractures);
+    floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
 }
 
 /// The stage song of sector `stage` on lap `lap`: the one stage track,
