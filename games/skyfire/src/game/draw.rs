@@ -43,6 +43,7 @@ pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod plate;
 pub(crate) mod scene;
+pub(crate) mod surge;
 pub(crate) mod synergy;
 pub(crate) mod text15;
 pub(crate) mod wall;
@@ -1640,6 +1641,7 @@ impl Game {
         }
         self.draw_exit(canvas, layout);
         self.draw_wall_marks(canvas, layout);
+        self.draw_surge_band(canvas, layout, field.surge());
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -2142,6 +2144,7 @@ impl Game {
             let name = self.field.node.name();
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
+        self.draw_surge(canvas, layout, self.field.surge());
         let bottom = area.y + area.h - 10;
         // The gun held: its pod (steady), and a pip a level, lit once up.
         let half = ITEM_SIZE as i32 / 2;
@@ -2409,6 +2412,12 @@ impl Game {
         let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
             return Vec::new();
         };
+        // A zone boss's escape goes straight to the gate, whose panel
+        // says it (`Game::gate_escape`): no box over its cards (round
+        // seventeen phase 2).
+        if self.field.leg == Leg::Gate {
+            return Vec::new();
+        }
         let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
         // Round seventeen (2.1, 2.2): an escape's share first, as it is
@@ -2915,6 +2924,9 @@ impl Game {
         age: u64,
     ) {
         let warning = text == "WARNING";
+        // The SURGE warning (round seventeen, 2.4) wears WARNING's plate
+        // and blink: both are a fight's alerts.
+        let alert = warning || text == banners::SURGE_WORD;
         let item = banner_item(text);
         let formed = synergy::from_banner(text);
         let second = self.second_line(text, more);
@@ -2930,7 +2942,7 @@ impl Game {
         let (band, open) = banner::opening(area_band, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
-        let plate = if warning {
+        let plate = if alert {
             &cast_ramps::PLATE_WARNING
         } else if item.is_some() || formed.is_some() {
             &cast_ramps::PLATE_ITEM
@@ -2945,8 +2957,8 @@ impl Game {
         if let Some(formed) = formed {
             // A synergy: its name between two sigils.
             self.draw_synergy_title(canvas, formed, (middle, band.y + TITLE_LINE), area);
-        } else if !(warning && (self.steps / 10) % 2 == 1) {
-            let color = if warning { master::WHITE } else { master::GOLD };
+        } else if !(alert && (self.steps / 10) % 2 == 1) {
+            let color = if alert { master::WHITE } else { master::GOLD };
             title(canvas, shown, (middle, band.y + TITLE_LINE), color, 2);
         }
         if let Some(second) = second {
@@ -3340,6 +3352,8 @@ pub mod log {
         pub synergies: Vec<(Synergy, Rect)>,
         /// WALLER gap marks drawn: each bracket's bar, and its ink.
         pub wall_marks: Vec<(Rect, Rgb)>,
+        /// SURGE warning bands drawn (logical px).
+        pub surge_bands: Vec<Rect>,
     }
 
     thread_local! {

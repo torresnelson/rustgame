@@ -13,7 +13,7 @@
 //! The rules see the game only through [`Now`], so they are tested
 //! without a `Game`.
 
-use skyfire_core::{Family, Item, Leg, PhaseEnd};
+use skyfire_core::{Family, Item, Leg, PhaseEnd, SurgeEnd};
 
 /// A banner shows this many steps (2 s), plus any time its words were
 /// crossed.
@@ -218,8 +218,26 @@ pub struct Banners {
     /// popped at the boss for [`PHASE_POP_STEPS`] (round sixteen): not
     /// banners, so they never wait or cut one.
     pub phase_pops: Vec<PhasePop>,
+    /// SURGE windows that closed (`Field::take_surge_ends`), their pot
+    /// popped where the surge's strip stood for [`SURGE_POP_STEPS`]
+    /// (round seventeen phase 2): not banners either.
+    pub surge_pops: Vec<SurgePop>,
     #[cfg(test)]
     pub log: Vec<Said>,
+}
+
+/// The SURGE warning's banner (round seventeen, 2.4), on the WARNING
+/// plate: a fight's alert.
+pub const SURGE_WORD: &str = "SURGE";
+
+/// A surge's pot pop shows this many steps (1.5 s), rising.
+pub const SURGE_POP_STEPS: u64 = 90;
+
+/// A surge's pot pop: the window that closed and the step it did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurgePop {
+    pub end: SurgeEnd,
+    pub step: u64,
 }
 
 /// A phase callout shows this many steps (1.5 s), rising.
@@ -248,6 +266,19 @@ impl Banners {
             .extend(said.map(|&end| PhasePop { end, step }));
     }
 
+    /// The surges that closed this step (`Field::take_surge_ends`): each
+    /// pops its pot, paid or lost; pops older than [`SURGE_POP_STEPS`]
+    /// go.
+    // Called from `Game::step` once the integrator adds that line (track
+    // A owns `game.rs`); drop this allow then.
+    #[allow(dead_code)]
+    pub fn surge_ended(&mut self, ends: &[SurgeEnd], step: u64) {
+        self.surge_pops
+            .retain(|pop| step < pop.step + SURGE_POP_STEPS);
+        self.surge_pops
+            .extend(ends.iter().map(|&end| SurgePop { end, step }));
+    }
+
     /// The live banner, while it shows at `step`.
     pub fn shown(&self, step: u64) -> Option<&Live> {
         self.live.as_ref().filter(|live| step < live.until())
@@ -264,6 +295,7 @@ impl Banners {
         self.live = None;
         self.waiting.clear();
         self.phase_pops.clear();
+        self.surge_pops.clear();
     }
 
     /// Ask for `message`: it shows now if it may, else it waits.

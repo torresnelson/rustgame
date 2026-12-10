@@ -80,7 +80,7 @@ pub const PHASE_POP_TOP: i32 = PLATE_FOOT + 10;
 pub const PHASE_POP_BELOW: i32 = 34;
 /// The ESCAPED banner's second line, by the share of the boss destroyed
 /// in tenths (round seventeen, 2.2: an escape pays that share): `70%
-/// PAID`, or `7/10 PAID` while the font has no `%`.
+/// PAID`.
 pub fn escaped_line(tenths: u8) -> &'static str {
     const PERCENT: [&str; 11] = [
         "0% PAID",
@@ -95,42 +95,23 @@ pub fn escaped_line(tenths: u8) -> &'static str {
         "90% PAID",
         "100% PAID",
     ];
-    const TENTHS: [&str; 11] = [
-        "0/10 PAID",
-        "1/10 PAID",
-        "2/10 PAID",
-        "3/10 PAID",
-        "4/10 PAID",
-        "5/10 PAID",
-        "6/10 PAID",
-        "7/10 PAID",
-        "8/10 PAID",
-        "9/10 PAID",
-        "ALL PAID",
-    ];
-    let i = usize::from(tenths.min(10));
-    if percent_drawable() {
-        PERCENT[i]
-    } else {
-        TENTHS[i]
-    }
+    PERCENT[usize::from(tenths.min(10))]
 }
 
-/// A share in tenths as the tally says it: `70%` (or `7/10` while the
-/// font has no `%`).
+/// A share in tenths as the tally says it: `70%`.
 pub fn share_text(tenths: u8) -> String {
-    let tenths = tenths.min(10);
-    if percent_drawable() {
-        format!("{}%", u32::from(tenths) * 10)
-    } else {
-        format!("{tenths}/10")
-    }
+    format!("{}%", u32::from(tenths.min(10)) * 10)
 }
 
-/// Whether the font draws `%` (it has since round seventeen phase 1's
-/// merge; a font without it would say tenths).
-fn percent_drawable() -> bool {
-    sandbox_ui::pixel::text::drawable("%")
+/// A zone boss's escape as the gate panel says it (round seventeen
+/// phase 2: the escape goes straight to the gate, where neither the
+/// ESCAPED banner nor the tally box reads): `ESCAPED 70%`, then the pay
+/// `+3500` in gold.
+pub fn gate_escape_words(tenths: u8, points: u64) -> (String, String) {
+    (
+        format!("ESCAPED {}", share_text(tenths)),
+        format!("+{points}"),
+    )
 }
 
 /// The word before the armour time.
@@ -307,7 +288,7 @@ pub fn clock_width() -> i32 {
 }
 
 /// Text from its top left, outlined in black on `area`, noted.
-fn outlined_left(
+pub(crate) fn outlined_left(
     canvas: &mut Canvas,
     text: &str,
     (x, y): (i32, i32),
