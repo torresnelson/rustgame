@@ -1365,8 +1365,12 @@ impl Game {
                         label(canvas, why[0], (cell.x + 6, hint_y), master::SILVER, 2);
                         label(canvas, why[1], (cell.x + 6, hint_y + 18), master::SILVER, 2);
                     } else {
+                        // One line: `REACH 2-A`, or the place alone
+                        // (`ZONE 2-A`) where that runs past the cell.
                         let short = why[1].replace("ZONE ", "");
                         let line = format!("{} {short}", why[0]);
+                        let fits = pixelfont::text_size(&line, 2).0 <= cell.w - 12;
+                        let line = if fits { line } else { why[1].to_string() };
                         label(canvas, &line, (cell.x + 6, hint_y), master::SILVER, 2);
                     }
                 }
