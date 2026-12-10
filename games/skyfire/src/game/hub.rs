@@ -785,9 +785,9 @@ impl Game {
                 best,
                 cleared,
                 old: if slot == self.slot() {
-                    self.r9_best().unwrap_or(0)
+                    self.r10_best().unwrap_or(0)
                 } else {
-                    self.r9_bests.get(slot).copied().unwrap_or(0)
+                    self.r10_bests.get(slot).copied().unwrap_or(0)
                 },
             }
         };

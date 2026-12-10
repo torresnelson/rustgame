@@ -54,8 +54,8 @@ pub const CALL_LATER: &str = "TAP LAUNCH OR SPACE";
 pub const DAILY_DIGITS_MAX: u64 = 99_999;
 /// The seed entry's words (round fourteen): what a code is, the action,
 /// the status lines and the keys sideways.
-/// The LOG's mark on a best from the rules before (rules round 9).
-pub const OLD_MARK: &str = "R9";
+/// The LOG's mark on a best from the rules before (rules round 10).
+pub const OLD_MARK: &str = "R10";
 pub const ENTRY_INTRO: &str = "SET A CODE";
 pub const FLY_CODE: &str = "FLY CODE";
 pub const CODE_OK: &str = "CODE OK";

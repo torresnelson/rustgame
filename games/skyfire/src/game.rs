@@ -130,8 +130,8 @@ pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 /// 10), and round seventeen's (one NO-HIT a fight, the time bonus,
 /// escapes' share, surges, fractures from gate 3) under `.r11` keys
 /// (rules round 11). The keys before stay in storage untouched: the
-/// `.r10` and `.r9` bests are read for the LOG ([`Game::r10_best`],
-/// [`Game::r9_best`]), the `.r8` ones kept.
+/// `.r10` bests are read for the LOG ([`Game::r10_best`]), the `.r9`
+/// and `.r8` ones kept.
 pub const STORAGE_KEY: &str = "skyfire.best.r11";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
@@ -161,13 +161,13 @@ pub const R10_BEST_KEY: &str = "skyfire.best.r10";
 pub const R10_CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
 pub const R10_ASSIST_BEST_KEY: &str = "skyfire.best.assist.r10";
 /// The rules round 9 bests, read only (the LOG showed them as `R9` in
-/// round sixteen):
+/// round sixteen; kept since round seventeen):
 /// NORMAL's (and the heats', with `.h1` and so on) and CADET's.
 pub const R9_BEST_KEY: &str = "skyfire.best.r9";
 pub const R9_CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
 /// The rules round 8 bests, read only: NORMAL's (and the heats', with
-/// `.h1` and so on) and CADET's. Kept in storage, no longer shown once
-/// the LOG reads [`Game::r9_best`].
+/// `.h1` and so on) and CADET's. Kept in storage, no longer shown since
+/// the LOG read the `.r9` bests (round sixteen).
 pub const R8_BEST_KEY: &str = "skyfire.best.r8";
 pub const R8_CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
 /// The seed code typed last in the SETUP bay (eight symbols).
@@ -2901,13 +2901,15 @@ impl Game {
     /// The rules round 10 best of the mode picked (CADET's, the heat's
     /// or the assisted runs'), if one was set: the LOG shows it as `R10`
     /// (round seventeen).
-    #[allow(dead_code, reason = "a round 17 seam the LOG reads (track B)")]
     pub fn r10_best(&self) -> Option<u64> {
         Some(self.r10_bests[self.slot()]).filter(|&best| best > 0)
     }
 
     /// The rules round 9 best of the mode picked (CADET's, or the heat's),
     /// if one was set: the LOG showed it as `R9` (round sixteen).
+    // The LOG reads `r10_best` from round seventeen; tests still check
+    // the `.r9` keys load.
+    #[cfg(test)]
     pub fn r9_best(&self) -> Option<u64> {
         Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }
