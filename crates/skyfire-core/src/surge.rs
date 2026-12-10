@@ -5,8 +5,8 @@
 //! bullets, and each kill adds [`SURGE_POINTS`] to a pot paid when the
 //! window closes, lost with a ship. It starts [`SURGE_START`] into the
 //! leg's combat, after a warning of [`SURGE_WARN`] steps; which legs of
-//! a zone have one is [`surge_legs`] (teach, test, twist), and whether
-//! its elites shed rings [`surge_rings`].
+//! a zone have one is [`surge_legs`] (every fight leg from
+//! [`SURGE_ZONE`]), and whether its elites shed rings [`surge_rings`].
 //!
 //! A surge belongs to its leg: it closes (and pays) when the leg's waves
 //! end, so it never reaches a boss, a gate or a save.
@@ -53,21 +53,20 @@ pub struct SurgeEnd {
 }
 
 /// Which of zone `zone`'s fight legs (A, B, C) bring a surge: none
-/// before [`SURGE_ZONE`]; there leg B alone (teach), the next zone legs
-/// A and C (test), every fight leg from the one after (twist).
+/// before [`SURGE_ZONE`], every one from it. Phase 2 probed this
+/// against a teach, test, twist schedule (zone 4 leg B alone without
+/// rings, zone 5 legs A and C): that one left the middle calmer than
+/// zone 3 (aiming 0.31 ships lost a minute in zones 4-6 against 0.33)
+/// and BANK at 0.24 of DIVE, where every leg holds 0.33 and 1.07 (plan
+/// 6.3, phase 2).
 pub fn surge_legs(zone: u32) -> [bool; 3] {
-    match zone {
-        z if z < SURGE_ZONE => [false; 3],
-        z if z == SURGE_ZONE => [false, true, false],
-        z if z == SURGE_ZONE + 1 => [true, false, true],
-        _ => [true; 3],
-    }
+    [zone >= SURGE_ZONE; 3]
 }
 
-/// Whether zone `zone`'s surges shed rings: not in the zone that
-/// teaches them.
+/// Whether zone `zone`'s surges shed rings: all of them, from
+/// [`SURGE_ZONE`].
 pub fn surge_rings(zone: u32) -> bool {
-    zone > SURGE_ZONE
+    zone >= SURGE_ZONE
 }
 
 /// The surge of the leg in play: the one under way, whether this leg

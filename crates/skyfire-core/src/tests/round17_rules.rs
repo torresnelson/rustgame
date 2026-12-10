@@ -140,13 +140,13 @@ fn an_escaped_boss_reports_its_end() {
 }
 
 #[test]
-fn surges_teach_test_then_twist() {
+fn surges_come_on_every_fight_leg_from_zone_four() {
+    // Phase 2 kept every leg over teach, test, twist (G9, G18).
+    assert_eq!(SURGE_ZONE, 4);
     for zone in 1..SURGE_ZONE {
         assert_eq!(surge_legs(zone), [false; 3], "zone {zone}");
     }
-    assert_eq!(surge_legs(SURGE_ZONE), [false, true, false]);
-    assert_eq!(surge_legs(SURGE_ZONE + 1), [true, false, true]);
-    for zone in SURGE_ZONE + 2..=20 {
+    for zone in SURGE_ZONE..=20 {
         assert_eq!(surge_legs(zone), [true; 3], "zone {zone}");
     }
 }
@@ -516,9 +516,9 @@ fn surging(zone: u32, leg: u32) -> Field {
 }
 
 #[test]
-fn rings_wait_for_the_zone_after_the_surges_first() {
-    assert!(!surge_rings(SURGE_ZONE));
-    assert!((SURGE_ZONE + 1..30).all(surge_rings));
+fn every_surge_sheds_rings() {
+    assert!((1..SURGE_ZONE).all(|z| !surge_rings(z)));
+    assert!((SURGE_ZONE..30).all(surge_rings));
 }
 
 #[test]
@@ -593,7 +593,7 @@ fn a_surge_wave_flies_more_fliers() {
 }
 
 #[test]
-fn an_elite_shed_a_ring_in_a_surge_from_the_test_zone() {
+fn an_elite_sheds_a_ring_in_a_surge() {
     let ring = |field: &mut Field| {
         field.bullets.clear();
         field.second_wind((120.0, 60.0));
@@ -601,8 +601,13 @@ fn an_elite_shed_a_ring_in_a_surge_from_the_test_zone() {
     };
     assert_eq!(ring(&mut fight_leg(6, 1, 0)), 0, "no ring out of a surge");
     assert_eq!(ring(&mut surging(6, 1)), SURGE_RING as usize);
-    assert_eq!(ring(&mut surging(SURGE_ZONE + 1, 1)), SURGE_RING as usize);
-    assert_eq!(ring(&mut surging(SURGE_ZONE, 2)), 0, "zone 4 teaches");
+    assert_eq!(ring(&mut surging(SURGE_ZONE, 2)), SURGE_RING as usize);
+    // Not within `SAFE_FIRE_DISTANCE` of the ship.
+    let mut near = surging(6, 1);
+    let ship = near.ship.pos();
+    near.bullets.clear();
+    near.second_wind(ship);
+    assert!(near.bullets.is_empty());
     // SECOND WIND's larger ring wins.
     let mut wind = surging(6, 1);
     for _ in 0..3 {
