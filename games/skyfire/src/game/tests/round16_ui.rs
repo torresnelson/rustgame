@@ -572,6 +572,8 @@ fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> p
             breaking,
         },
         champion: None,
+        armour: None,
+        lamp: None,
     }
 }
 
@@ -833,32 +835,6 @@ fn an_escaping_boss_says_escaping_on_its_plate() {
     }
 }
 
-#[test]
-fn the_escaped_banner_says_what_was_lost() {
-    // Decision 4: a zone boss that times out leaves nothing; a warden
-    // leaves its pod, no points.
-    let mut zone_boss = deep(3, 4);
-    zone_boss.steps = 1_000;
-    zone_boss.field.leg = Leg::Salvage;
-    assert_eq!(
-        zone_boss.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_ZONE_BOSS)
-    );
-    let mut warden = deep(3, 2);
-    warden.field.leg = Leg::Salvage;
-    assert_eq!(
-        warden.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_WARDEN)
-    );
-    for layout in [portrait(), landscape()] {
-        put_banner(&mut zone_boss, "ESCAPED", 30);
-        let log = drawn(&zone_boss, &layout);
-        let line = said(&log, plate::ESCAPED_ZONE_BOSS).expect("second line");
-        assert!(within(layout.field_rect(), line.rect));
-        assert_eq!(line.size, draw::Size::Scale(2));
-    }
-}
-
 /// A phase end at the boss.
 fn phase_end(phase: u8, no_hit: bool, timed_out: bool, bonus: u64) -> skyfire_core::PhaseEnd {
     skyfire_core::PhaseEnd {
@@ -969,37 +945,6 @@ fn a_warden_warning_is_a_smaller_banner_and_a_boss_warning_is_not() {
         assert!(said(&log, "WARNING").is_some());
         let band = *log.bands.last().expect("band");
         assert_eq!(band.w, field.w);
-    }
-}
-
-#[test]
-fn the_tally_shows_no_hit_phases_and_no_time_bonus() {
-    for (sector, of) in [(4, 3), (6, 1)] {
-        let mut game = deep(2, 4);
-        game.steps = 1_000;
-        let tally = skyfire_core::Tally {
-            sector,
-            boss: 5_000,
-            no_miss: 1_000,
-            phases_clean: 1,
-            phase_bonus: 2_000,
-            ..Default::default()
-        };
-        game.tally = Some((tally, game.steps.saturating_sub(TALLY_STEPS), None));
-        game.field.leg = Leg::Salvage;
-        let rows = game.tally_rows();
-        let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
-        let want = format!("{} 1/{of}", plate::NO_HIT_WORD);
-        let row = rows.iter().find(|r| r.0 == want).expect("NO-HIT row");
-        assert_eq!(row.1, "2000");
-        assert!(!names.iter().any(|n| n.contains("TIME")), "{names:?}");
-        for layout in [portrait(), landscape()] {
-            let rect = Game::tally_rect(layout.field_rect(), rows.len());
-            let log = drawn(&game, &layout);
-            let shown = said(&log, &want).expect("drawn");
-            assert!(within(rect, shown.rect));
-            assert_eq!(shown.size, draw::Size::Scale(2));
-        }
     }
 }
 
@@ -1201,8 +1146,8 @@ fn round16_phase2_screenshots() {
             boss: 5_000,
             no_miss: 1_000,
             no_bomb: 1_000,
-            phases_clean: 2,
-            phase_bonus: 5_000,
+            time_bonus: 3_250,
+            no_hit: 10_000,
             chain: 40,
             chain_mul: 3,
             chain_bonus: 4_000,

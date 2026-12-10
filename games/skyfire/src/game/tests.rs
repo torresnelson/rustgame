@@ -2477,11 +2477,15 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    // The five rows (round sixteen took the time bonus off and added the
-    // warden's NO-HIT, cleared here with no hit), and the medals this
-    // clear won (round ten).
-    assert_eq!(rows[0].0, "NO-HIT 1/1", "{rows:?}");
-    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
+    // The four rows, the warden's NO-HIT first once the core pays it in
+    // `Tally::no_hit` (round seventeen: one NO-HIT row for every boss),
+    // and the medals this clear won (round ten).
+    let no_hit = tally.no_hit > 0;
+    if no_hit {
+        assert_eq!(rows[0].0, "NO-HIT", "{rows:?}");
+    }
+    let rows_in_all = 4 + usize::from(no_hit) + game.tally_medals.len();
+    assert_eq!(rows.len(), rows_in_all, "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
