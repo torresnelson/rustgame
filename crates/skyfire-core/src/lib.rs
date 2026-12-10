@@ -55,6 +55,7 @@ pub mod save;
 pub mod seed;
 pub mod stages;
 pub mod station;
+pub mod surge;
 pub mod synergy;
 pub mod zone;
 
@@ -71,6 +72,12 @@ pub use save::{RUN_SAVE_VERSION, RunSave};
 pub use seed::{CodeError, SeedCode, run_seed};
 pub use stages::{Cue, Guns, Wave, generate, generate_at, generate_for, plan_rng};
 pub use station::{Station, Theme, Tile};
+// `surge::SURGE_STEPS` stays in its module: the crate root's
+// `SURGE_STEPS` is the in-sector danger ramp's.
+pub use surge::{
+    SURGE_EXTRA, SURGE_POINTS, SURGE_RING, SURGE_START, SURGE_WARN, SURGE_ZONE, Surge, SurgeEnd,
+    surge_legs,
+};
 pub use synergy::{Half, Synergy};
 pub use zone::{
     BOSS_LEG_STEPS, Boon, FIRST_LIGHT, Gate, PLATEAU_ZONE, Rung, bank_bonus, depth_label,
@@ -499,6 +506,17 @@ pub const ARMOR_FLOOR: (u32, u32) = (1, 10);
 /// CADET zone boss lasts about 18 s (15.6 s in zones 1 and 2), not 30 s,
 /// and still breaks through its three phases.
 pub const CADET_ARMOR: (u32, u32) = (3, 5);
+/// Round seventeen (`plans/claude/skyfire-round17.md`, 2.1): the build
+/// rank ([`Field::build_rank`]) counts each synergy this many times on
+/// top of the power.
+pub const RANK_SYNERGY: u32 = 2;
+/// A zone boss's cap yields to the build ([`armour_steps_for`]): every
+/// rank past `ARMOR_RANK_FREE` takes `ARMOR_RANK_STEP` steps (0.67 s)
+/// off its least fight time, down to `ARMOR_FLOOR_STEPS` (12 s).
+/// (Phase 0: named, not yet applied; the cap is still round sixteen's.)
+pub const ARMOR_RANK_FREE: u32 = 6;
+pub const ARMOR_RANK_STEP: u32 = 40;
+pub const ARMOR_FLOOR_STEPS: u32 = 720;
 /// At most one `Sound::Armour` this many steps (6 a second).
 pub const ARMOUR_SOUND_GAP: u32 = 10;
 /// A zone boss's phases, at its hit point thirds; each fires one attack
@@ -518,6 +536,13 @@ pub const PHASE_BREAK_STEPS: u32 = 45;
 pub const PHASE_BONUS: [u64; PHASES as usize] = [2_000, 3_000, 5_000];
 /// A warden's single phase cleared with NO-HIT pays this.
 pub const WARDEN_NO_HIT: u64 = 1_000;
+/// Round seventeen (2.1): a zone boss downed with no hit and no bomb
+/// from its arrival pays this, times the depth multiplier (twice for a
+/// champion), and each second under its par ([`Boss::par_steps`])
+/// pays `BOSS_TIME_POINTS`. (Phase 0: named, not yet paid; the phases
+/// still pay [`PHASE_BONUS`].)
+pub const NO_HIT_POINTS: u64 = 10_000;
+pub const BOSS_TIME_POINTS: u64 = 250;
 /// A warden (fight legs A to C; round sixteen, 2.2) has this share
 /// (numerator, denominator) of [`boss_hp`], its own cap of
 /// `WARDEN_ARMOR_STEPS` (10 s), and escapes after `WARDEN_TIMEOUT`
@@ -986,6 +1011,17 @@ pub fn stream_gap(d: u32) -> u32 {
 
 pub fn boss_points(d: u32) -> u64 {
     BOSS_POINTS + BOSS_POINTS_STEP * u64::from(d.min(DANGER_MAX))
+}
+
+/// A zone boss's cap steps for a build of rank `rank`, from the zone's
+/// `base` ([`ARMOR_MIN_STEPS`] or [`ARMOR_MIN_EARLY`]):
+/// [`ARMOR_RANK_STEP`] fewer for each rank past [`ARMOR_RANK_FREE`],
+/// never under [`ARMOR_FLOOR_STEPS`]. (CADET scales the result, floor
+/// and all, by [`CADET_ARMOR`].)
+pub fn armour_steps_for(base: u32, rank: u32) -> u32 {
+    let over = rank.saturating_sub(ARMOR_RANK_FREE);
+    base.saturating_sub(ARMOR_RANK_STEP.saturating_mul(over))
+        .max(ARMOR_FLOOR_STEPS)
 }
 
 /// Bullets in a boss's ring.
@@ -1816,6 +1852,31 @@ pub struct PhaseEnd {
     pub y: f32,
 }
 
+/// A boss fight that ended, drained by [`Field::take_boss_ends`]: for
+/// the tally and the pops (round seventeen, 2.1 and 2.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BossEnd {
+    /// It fell, or it got away on its clock.
+    pub fell: bool,
+    pub escaped: bool,
+    /// Steps from its arrival to its end.
+    pub steps: u32,
+    /// What its time under par and its whole-fight NO-HIT paid (phase
+    /// 0: always 0).
+    pub time_bonus: u64,
+    pub no_hit_bonus: u64,
+    /// The share of it the pilot destroyed, in tenths: 10 for a fall
+    /// (phase 0: 0 for an escape).
+    pub share_tenths: u8,
+    /// Its own points and scrap paid (an escape's share of them; phase
+    /// 0: 0).
+    pub points: u64,
+    pub scrap: u32,
+    /// Where it ended.
+    pub x: f32,
+    pub y: f32,
+}
+
 /// The kinds of boss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BossKind {
@@ -1931,6 +1992,14 @@ pub struct Boss {
     budget: u64,
     /// Steps since the last `Sound::Armour`.
     armour_sound: u32,
+    /// Hit points removed by phases that ran out their clocks (not by
+    /// the pilot): left out of an escape's share.
+    pub shed: u32,
+    /// No hit on the ship (shield hits count) and no bomb since it
+    /// reached its height ([`Boss::no_hit_lit`]).
+    lit: bool,
+    /// Its par for the time bonus, in steps ([`Boss::par_steps`]).
+    par: u32,
 }
 
 /// As derived, except that the round sixteen fields show only once they
@@ -2024,6 +2093,9 @@ impl Boss {
             armor_steps: 0,
             budget: 0,
             armour_sound: ARMOUR_SOUND_GAP,
+            shed: 0,
+            lit: true,
+            par: 0,
         }
     }
 
@@ -2038,6 +2110,7 @@ impl Boss {
         } else {
             ARMOR_MIN_STEPS
         };
+        boss.par = boss.armor_steps;
         boss.budget = boss.budget_max();
         boss
     }
@@ -2224,6 +2297,25 @@ impl Boss {
         self.clean
     }
 
+    /// Its cap's least fight time in steps, for the plate's `ARMOUR`
+    /// (0 for a boss with no cap).
+    pub fn armour_steps(&self) -> u32 {
+        self.armor_steps
+    }
+
+    /// A zone boss's par for the time bonus, in steps: its zone's cap
+    /// before the build ([`ARMOR_MIN_STEPS`], [`ARMOR_MIN_EARLY`];
+    /// GILT's [`GILT_HP`] of it); 0 for a warden or a plain boss.
+    pub fn par_steps(&self) -> u32 {
+        self.par
+    }
+
+    /// The NO-HIT lamp: no hit on the ship (shield hits count) and no
+    /// bomb since it reached its height.
+    pub fn no_hit_lit(&self) -> bool {
+        self.lit
+    }
+
     /// Where its bullets come from.
     fn muzzle(&self) -> (f32, f32) {
         (self.x, self.y + self.size().1 / 2.0)
@@ -2237,6 +2329,7 @@ impl Boss {
         if tint == Tint::Gilt {
             let gilt = |n: u32| n * GILT_HP.0 / GILT_HP.1;
             self.armor_steps = gilt(self.armor_steps);
+            self.par = gilt(self.par);
             self.phase_limit = gilt(self.phase_limit);
             self.set_hp(gilt(self.max_hp).max(1));
         }
@@ -2374,6 +2467,15 @@ pub enum Sound {
     Tell,
     /// Two held pieces formed a synergy.
     Synergy,
+    /// The NO-HIT lamp went out: the first hit or bomb of a zone boss
+    /// fight (round seventeen).
+    NoHitLost,
+    /// The tally counts the time bonus (once).
+    TimeBonus,
+    /// A SURGE is coming ([`surge`]).
+    Surge,
+    /// A SURGE ended and paid its pot.
+    SurgeEnd,
 }
 
 /// What a sector's fallen boss paid on top of its own points, credited at
@@ -2397,6 +2499,11 @@ pub struct Tally {
     /// Phases cleared with NO-HIT, and what they paid.
     pub phases_clean: u8,
     pub phase_bonus: u64,
+    /// Round seventeen: the time bonus and the whole-fight NO-HIT paid
+    /// (phase 0: always 0), and an escape's share in tenths.
+    pub time_bonus: u64,
+    pub no_hit: u64,
+    pub escaped: Option<u8>,
 }
 
 impl Tally {
@@ -2407,6 +2514,8 @@ impl Tally {
             self.no_bomb,
             self.chain_bonus,
             self.phase_bonus,
+            self.time_bonus,
+            self.no_hit,
         ]
         .into_iter()
         .fold(0, u64::saturating_add)
@@ -2668,6 +2777,9 @@ pub struct Field {
     /// Boss phases ended and not yet taken by the game
     /// ([`Field::take_phases`]).
     phase_ends: Vec<PhaseEnd>,
+    /// Boss fights ended and not yet taken by the game
+    /// ([`Field::take_boss_ends`]).
+    boss_ends: Vec<BossEnd>,
     /// The last wall gap fixed this leg (WALLER), for the next one's
     /// shift.
     wall_gap: Option<f32>,
@@ -2851,6 +2963,7 @@ impl Field {
             next_wave: 0,
             wipes: Vec::new(),
             phase_ends: Vec::new(),
+            boss_ends: Vec::new(),
             wall_gap: None,
             formed: Vec::new(),
             pulse_wide: false,
@@ -3160,6 +3273,14 @@ impl Field {
             .filter(|i| i.info().slot == Slot::Passive)
             .count() as u32;
         self.ship.level + passives + u32::from(self.active.is_some())
+    }
+
+    /// The build rank a zone boss's cap yields to (round seventeen,
+    /// 2.1): the [`Field::power`] plus [`RANK_SYNERGY`] a synergy held.
+    /// (Phase 0: reported, not yet applied to the cap.)
+    pub fn build_rank(&self) -> u32 {
+        let synergies = self.synergies().len() as u32;
+        self.power() + RANK_SYNERGY * synergies
     }
 
     /// The power that costs no danger: `GEAR_FREE` at full pace
@@ -4707,6 +4828,7 @@ impl Field {
                 // At its height: the phase's count starts clean, and the
                 // core (or a posed attack's part) opens.
                 boss.spoiled = false;
+                boss.lit = true;
                 if boss.kind == BossKind::Core || boss.posed(boss.attack) {
                     self.sound(Sound::Tell, from);
                 }
@@ -4818,6 +4940,15 @@ impl Field {
     /// none, and its leg still ends, at the gate (decision 4).
     fn escaped(&mut self, _from: usize) -> Event {
         let zone_boss = self.boss.is_some_and(|b| b.phase_count > 1);
+        if let Some(boss) = self.boss {
+            self.boss_ends.push(BossEnd {
+                escaped: true,
+                steps: boss.sway,
+                x: boss.x,
+                y: boss.y,
+                ..BossEnd::default()
+            });
+        }
         self.boss = None;
         self.tally = None;
         if !zone_boss && self.offer_pods(1, true) {
@@ -4847,7 +4978,9 @@ impl Field {
             boss.leaving = true;
             self.sound(Sound::BossEscaped, from);
         } else {
-            boss.hp = boss.hp.min(boss.phase_line());
+            let line = boss.phase_line();
+            boss.shed = boss.shed.saturating_add(boss.hp.saturating_sub(line));
+            boss.hp = boss.hp.min(line);
             self.next_phase(from);
         }
     }
@@ -4948,6 +5081,7 @@ impl Field {
         // No NO-HIT for a phase a bomb helped.
         if let Some(boss) = &mut self.boss {
             boss.spoiled = true;
+            boss.lit = false;
         }
         let mut i = 0;
         while i < self.enemies.len() {
@@ -5186,6 +5320,12 @@ impl Field {
     /// The boss phases ended since the last call, for the game to show.
     pub fn take_phases(&mut self) -> Vec<PhaseEnd> {
         std::mem::take(&mut self.phase_ends)
+    }
+
+    /// The boss fights ended (fallen or escaped) since the last call,
+    /// for the game's tally and pops.
+    pub fn take_boss_ends(&mut self) -> Vec<BossEnd> {
+        std::mem::take(&mut self.boss_ends)
     }
 
     /// The synergies formed since the last call, for the game's banner.
@@ -5676,7 +5816,18 @@ impl Field {
             self.charge = full;
             self.sound(Sound::Charged, from);
         }
-        self.drop_scrap((boss.x, boss.y), BOSS_SCRAP * boss.pay());
+        let scrap = BOSS_SCRAP * boss.pay();
+        self.drop_scrap((boss.x, boss.y), scrap);
+        self.boss_ends.push(BossEnd {
+            fell: true,
+            steps: boss.sway,
+            share_tenths: 10,
+            points,
+            scrap,
+            x: boss.x,
+            y: boss.y,
+            ..BossEnd::default()
+        });
         // A pool run short is topped up with refits: a boss always leaves
         // pods (round fourteen; the gun pod it left before is gone). The
         // zone boss's salvage leads to the gate.
@@ -5716,6 +5867,9 @@ impl Field {
             steps: boss.sway,
             phases_clean: boss.clean,
             phase_bonus: boss.paid,
+            time_bonus: 0,
+            no_hit: 0,
+            escaped: None,
         }
     }
 
@@ -6097,6 +6251,7 @@ impl Field {
         // No NO-HIT for this phase (a shield hit counts too).
         if let Some(boss) = &mut self.boss {
             boss.spoiled = true;
+            boss.lit = false;
         }
         if self.ship.shield {
             self.drop_tier(from);

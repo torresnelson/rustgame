@@ -564,6 +564,9 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::ChainDrop(_) => "chaindrop",
         Sound::DangerUp => "dangerup",
         Sound::BossEscaped => "escaped",
+        // Round seventeen's (phase 0): no sound yet; the core does not
+        // push them until their rules land.
+        Sound::NoHitLost | Sound::TimeBonus | Sound::Surge | Sound::SurgeEnd => return None,
     })
 }
 
