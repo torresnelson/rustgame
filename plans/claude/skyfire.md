@@ -628,6 +628,11 @@ melody was written for Skyfire.
   held: peak 6 340 110 samples (24.2 MiB of `f32`; Acid Drive, the
   boss, the title and the jingles 4 646 670, plus Crosswind), under the
   25 MiB budget (G14). All four at once would be 9 444 750 (36 MiB).
+  That is the steady state (`Music::held`). With the render in flight
+  (`Music::in_flight`: Crosswind's echo voice working in two buffers
+  of its first step's length while every step's stems are held) the
+  peak is 7 563 150 (28.9 MiB), over the budget; the open fix is to
+  hold Acid Drive only in zones 1 and 2.
 - **The boss's step** (decision 3, G12): the boss opens one step under
   its rage, so after a 180 BPM stage it opens on 163.6 and rage or the
   low clock lifts it to 180; the floor of the stage step it follows

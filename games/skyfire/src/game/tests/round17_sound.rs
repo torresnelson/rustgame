@@ -488,15 +488,57 @@ fn frame(game: &mut Game, music: &mut Music) {
     music.advance(1.0 / 60.0);
 }
 
-/// The music's peak memory over `frames` frames of `game` on its leg.
-fn hold(game: &mut Game, music: &mut Music, frames: usize) -> usize {
-    (0..frames)
-        .map(|_| {
-            frame(game, music);
-            music.held()
-        })
-        .max()
-        .unwrap_or(0)
+/// Every variant that renders after start-up, as (song, step, samples
+/// with its stems).
+fn variant_sizes() -> &'static [(&'static str, u8, usize)] {
+    use crate::music::{
+        boss_tempos, crosswind_tempos, far_signal_tempos, ion_storm_tempos, stage_tempos,
+    };
+    static SIZES: std::sync::OnceLock<Vec<(&'static str, u8, usize)>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(|| {
+        let songs = [
+            ("stage", stage_tempos()),
+            ("boss", boss_tempos()),
+            ("crosswind", crosswind_tempos()),
+            ("ionstorm", ion_storm_tempos()),
+            ("farsignal", far_signal_tempos()),
+        ];
+        (songs.into_iter())
+            .flat_map(|(name, tempos)| {
+                (tempos.into_iter())
+                    .map(move |(step, song, _)| (name, step, song.len() * song.stems()))
+            })
+            .collect()
+    })
+}
+
+/// The music's peak memory over `frames` frames of `game` on its leg:
+/// held in its steady state (`Music::held`), and with what is in flight
+/// too, as a browser holds it: the render's working buffers and, in the
+/// frame a variant is finished, its copy in an `AudioBuffer` before the
+/// one here is freed (the browser takes the finished ones each frame).
+fn hold(game: &mut Game, music: &mut Music, frames: usize) -> (usize, usize) {
+    let (mut steady, mut flight) = (0, 0);
+    let ready = |music: &Music| -> Vec<bool> {
+        let steps = variant_sizes().iter();
+        steps
+            .map(|&(name, step, _)| music.ready(name, step))
+            .collect()
+    };
+    for _ in 0..frames {
+        game.cue_music(music, &[]);
+        let before = ready(music);
+        music.render(200_000);
+        let copied = (variant_sizes().iter().zip(before).zip(ready(music)))
+            .filter(|&((_, was), is)| is && !was)
+            .map(|((&(_, _, samples), _), _)| samples)
+            .max()
+            .unwrap_or(0);
+        flight = flight.max(music.held() + music.in_flight() + copied);
+        music.advance(1.0 / 60.0);
+        steady = steady.max(music.held());
+    }
+    (steady, flight.max(steady))
 }
 
 /// Puts `game` in zone `zone` on `leg` (Waves, the boss or the gate
@@ -513,26 +555,27 @@ fn the_music_fits_a_phone_through_a_deep_run() {
     // diving runs to zone 12 (the second starting while the first's
     // last song is still held): each zone's waves, its boss, its gate.
     // The next band's song renders at the gate before it and the one
-    // behind is released, so at most one deep song is held: the peak
-    // is the plan's 6 340 110 (24.2 MiB), under 25 MiB.
+    // behind is released, so at most one deep song is held: the steady
+    // peak (`Music::held`) is the plan's 6 340 110 (24.2 MiB), under 25
+    // MiB. The peak with the renders in flight is measured too.
     use crate::game::cues::{DEEP_BANDS, DEEP_SONGS};
     const BUDGET: usize = 25 << 20;
     let mut music = Music::new(crate::music::tracks());
     let mut game = Game::new(false, 1, 0);
-    let mut peak = 0;
+    let mut peak = (0, 0);
     for run in 0..2 {
         for zone in 1..=12 {
             at(&mut game, zone, Leg::Waves);
-            peak = peak.max(hold(&mut game, &mut music, 240));
+            track(&mut peak, hold(&mut game, &mut music, 240));
             assert_eq!(
                 music.playing().map(|(song, _)| song),
                 Some(stage_song(zone)),
                 "run {run} zone {zone}"
             );
             at(&mut game, zone, Leg::Boss);
-            peak = peak.max(hold(&mut game, &mut music, 120));
+            track(&mut peak, hold(&mut game, &mut music, 120));
             at(&mut game, zone, Leg::Gate);
-            peak = peak.max(hold(&mut game, &mut music, 240));
+            track(&mut peak, hold(&mut game, &mut music, 240));
             // At the gate: the next zone's song is ready, and one deep
             // song at most is held (the last run's waits for a gate that
             // prepares another).
@@ -542,15 +585,26 @@ fn the_music_fits_a_phone_through_a_deep_run() {
             assert!(held.count() <= 1, "run {run} gate {zone}");
         }
         game.phase = Phase::Over;
-        peak = peak.max(hold(&mut game, &mut music, 60));
+        track(&mut peak, hold(&mut game, &mut music, 60));
     }
     assert_eq!(DEEP_BANDS.len(), DEEP_SONGS.len());
-    assert_eq!(peak, 6_340_110, "{peak} samples");
-    assert!(
-        4 * peak <= BUDGET,
-        "{:.1} MiB",
-        (4 * peak) as f32 / (1 << 20) as f32
-    );
+    let (steady, flight) = peak;
+    let mib = |samples: usize| (4 * samples) as f32 / (1 << 20) as f32;
+    assert_eq!(steady, 6_340_110, "{steady} samples");
+    assert!(4 * steady <= BUDGET, "{:.1} MiB", mib(steady));
+    // In flight it is more: while Crosswind's first step renders (all
+    // its stems already held), its echo voice works in two buffers of
+    // its length, 2 x 611 520. That is 7 563 150 (28.9 MiB), OVER the
+    // budget, and still open (the proposed fix: hold Acid Drive only in
+    // zones 1 and 2, as the deep songs are held). Pinned so a change to
+    // it is seen.
+    assert_eq!(flight, 7_563_150, "{:.2} MiB", mib(flight));
+}
+
+/// Keeps the highest of each of `(steady, in flight)`.
+fn track(peak: &mut (usize, usize), (steady, flight): (usize, usize)) {
+    peak.0 = peak.0.max(steady);
+    peak.1 = peak.1.max(flight);
 }
 
 #[test]
