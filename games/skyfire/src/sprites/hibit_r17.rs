@@ -238,17 +238,15 @@ pub const BAND: [[&str; 20]; SURGE_BAND_FRAMES] = [
 /// A tile of the SURGE warning's hazard band at the top edge, standing
 /// still (24 x 20 fine; inks `mark_ramps::SURGE_BAND`). Tile it across
 /// the field from its left edge: twenty tiles span 240 logical px.
-// Track B wires the band into the surge warning in round seventeen's
-// phase 2 (`game/draw`); drop this allow once it draws.
-#[allow(dead_code)]
+// The game draws the marching `surge_band_at`; the tests read this
+// still frame.
+#[cfg(test)]
 pub fn surge_band() -> RampSprite<'static> {
     RampSprite::new(&BAND[0])
 }
 
 /// The band's tile `steps` into its march (frames of
 /// [`SURGE_BAND_HOLD`] steps, looping).
-// As `surge_band`: drop once track B draws the warning.
-#[allow(dead_code)]
 pub fn surge_band_at(steps: u64) -> RampSprite<'static> {
     let frame = (steps / SURGE_BAND_HOLD) as usize % SURGE_BAND_FRAMES;
     RampSprite::new(&BAND[frame])

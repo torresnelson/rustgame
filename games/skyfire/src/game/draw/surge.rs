@@ -2,7 +2,7 @@
 //! its live state and its pot.
 //!
 //! - **Warning** ([`Surge::warn`] above 0): the hazard band
-//!   ([`hibit_r17::surge_band`]) lies along the field's top edge, under
+//!   ([`hibit_r17::surge_band_at`]) lies along the field's top edge, under
 //!   all that flies, with the `SURGE` banner on WARNING's plate.
 //! - **Live**: a strip in the boss plate's row one, read the same way:
 //!   `SURGE`, a bar of the window's time draining, and the pot on the
@@ -15,8 +15,8 @@
 
 use super::*;
 use crate::game::banners::{SURGE_POP_STEPS, SurgePop};
+use crate::palette::mark_ramps::SURGE_BAND;
 use crate::sprites::hibit_r17;
-use sandbox_ui::pixel::ramp;
 use skyfire_core::Surge;
 use skyfire_core::surge::SURGE_STEPS;
 
@@ -38,9 +38,6 @@ pub const POT_GAP: i32 = 6;
 /// rises over its life.
 pub const POP_BELOW: i32 = 26;
 pub const POP_RISE: i32 = 10;
-/// The band's inks until track D's `palette::mark_ramps::SURGE_BAND`
-/// (BRONZE, the WARNING plate's) merges.
-pub const BAND_INKS: Inks = [ramp::BRONZE, ramp::BRONZE, ramp::BRONZE];
 
 /// The pot as the strip says it: `+1500`.
 pub fn pot_text(pot: u64) -> String {
@@ -88,18 +85,17 @@ pub fn draw_strip(canvas: &mut Canvas, area: Rect, surge: Surge, top: i32) {
 }
 
 /// The warning's hazard band along the field's top edge: its tile side
-/// by side from the field's left, opaque, clipped to the field. (Track
-/// D's `surge_band_at(step)` marches its chevrons; until it merges the
-/// still frame stands.)
-pub fn draw_band(canvas: &mut Canvas, area: Rect, top: i32, _step: u64) {
-    let art = hibit_r17::surge_band();
+/// by side from the field's left, opaque, clipped to the field, its
+/// chevrons marching down with `step`.
+pub fn draw_band(canvas: &mut Canvas, area: Rect, top: i32, step: u64) {
+    let art = hibit_r17::surge_band_at(step);
     let (tw, _th) = art.size();
     let k = canvas.scale();
     let tw = tw.max(1);
     let (x0, y0) = (area.x * k, (area.y + top) * k);
     let mut x = x0;
     while x < (area.x + area.w) * k {
-        art.draw(canvas, (x, y0), &BAND_INKS, Look::PLAIN, area);
+        art.draw(canvas, (x, y0), &SURGE_BAND, Look::PLAIN, area);
         x += tw;
     }
     #[cfg(test)]

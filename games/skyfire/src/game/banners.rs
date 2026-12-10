@@ -269,9 +269,6 @@ impl Banners {
     /// The surges that closed this step (`Field::take_surge_ends`): each
     /// pops its pot, paid or lost; pops older than [`SURGE_POP_STEPS`]
     /// go.
-    // Called from `Game::step` once the integrator adds that line (track
-    // A owns `game.rs`); drop this allow then.
-    #[allow(dead_code)]
     pub fn surge_ended(&mut self, ends: &[SurgeEnd], step: u64) {
         self.surge_pops
             .retain(|pop| step < pop.step + SURGE_POP_STEPS);

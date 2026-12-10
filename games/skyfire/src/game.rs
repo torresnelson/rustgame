@@ -1510,8 +1510,9 @@ impl Game {
         // One drain feeds the NO-HIT and TIME UP callouts.
         let ends = self.field.take_phases();
         self.banners.phase_ended(&ends, self.steps);
-        // SURGE HOOK (round 17, track B at merge): the surges ended,
-        // `self.field.take_surge_ends()`, go to the banners here.
+        // The surges that ended this step pop their pots.
+        let surges = self.field.take_surge_ends();
+        self.banners.surge_ended(&surges, self.steps);
         let steps = self.steps;
         let fights = self.field.take_boss_ends();
         self.boss_ends
@@ -1576,8 +1577,10 @@ impl Game {
         }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
-        // SURGE HOOK (round 17, track B at merge): `Sound::Surge` in
-        // `sounds` is the surge's warning; its banner shows here.
+        // A surge's warning sound brings its banner.
+        if sounds.contains(&Sound::Surge) {
+            self.show(banners::SURGE_WORD);
+        }
         self.juice(&sounds);
         self.gun_news(gear, &sounds);
         // The game over jingle stands in for the last ship's crash.
@@ -2542,6 +2545,12 @@ impl Game {
                 Rank::News,
                 Expiry::Never,
                 if self.fighting() { 1 } else { 2 },
+            ),
+            // The surge's warning and its first seconds (round 17, 2.4).
+            banners::SURGE_WORD => (
+                Rank::Alert,
+                Expiry::Steps(u64::from(skyfire_core::SURGE_WARN) + 30),
+                1,
             ),
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS

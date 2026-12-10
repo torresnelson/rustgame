@@ -123,9 +123,6 @@ pub const ARMOUR_PIP: Inks = [PLATE, PLATE, PLATE];
 /// seventeen): the WARNING plate's BRONZE alone, its steps 0 to 4, so
 /// the band says "warning" in the game's own words and never outshines
 /// a bullet.
-// Track B draws the band in round seventeen's phase 2; drop this allow
-// once it does.
-#[allow(dead_code)]
 pub const SURGE_BAND: Inks = [BRONZE, BRONZE, BRONZE];
 
 /// The band's steps: its strip's dark, the chevron's body and the lit

@@ -609,6 +609,10 @@ fn an_escape_that_sets_a_new_best_loses_neither() {
     let shown = seen.iter().any(|t| t == "NEW BEST");
     let waits = game.waiting().contains(&"NEW BEST");
     assert!(shown || waits, "{seen:?} {:?}", game.waiting());
+    // The gate panel said the escape: the next zone's leg A does not
+    // say it again as a banner.
+    assert!(!seen.iter().any(|t| t == "ESCAPED"), "{seen:?}");
+    assert!(!game.waiting().contains(&"ESCAPED"), "{:?}", game.waiting());
     let said: Vec<_> = game
         .banners
         .log
@@ -816,19 +820,13 @@ fn the_pot_pops_paid_or_lost_in_words() {
     assert!(log.said.is_empty() && log.surge_bands.is_empty());
 }
 
-/// At gate 3's fracture step after an escape, armed. Before track A's
-/// `FRACTURE_GATE` 3 lands, gate 4's step with gate 3's rung (the title's
-/// number is all that differs on the panel; the cards come by number).
+/// At gate 3's fracture step after an escape, armed: the first gate
+/// whose DIVE takes a card (`FRACTURE_GATE`).
 fn gate_three_cards() -> Game {
+    assert_eq!(skyfire_core::FRACTURE_GATE, 3);
     let mut game = escaping_zone_boss(3, 6);
     assert_eq!(game.at_gate().unwrap().number, 3);
     boon_then_dive(&mut game);
-    if !game.fracture_step() {
-        game = escaping_zone_boss(4, 6);
-        boon_then_dive(&mut game);
-        let gate = game.field.gate.as_mut().unwrap();
-        gate.rung = skyfire_core::zone::Rung::at(3);
-    }
     assert!(game.fracture_step());
     game.steps += GATE_ARM_STEPS;
     game
@@ -924,4 +922,79 @@ fn round17_p2_screenshots() {
             shot(&game, screen, None);
         }
     }
+}
+
+/// A run started from the title and put on zone 4's leg A (the first
+/// zone with surges), a plain fight, its waves under way `before` combat
+/// steps short of the surge's warning; the ship out of reach.
+fn zone_four_leg_a(before: u32) -> Game {
+    use skyfire_core::surge::{SURGE_START, SURGE_WARN, SURGE_ZONE};
+    let mut game = game();
+    key(&mut game, Key::Start);
+    assert_eq!(game.phase, Phase::Playing);
+    game.field.set_zone(SURGE_ZONE);
+    game.field.node = Node::Normal;
+    game.field.next_node = Some(Node::Normal);
+    game.field
+        .start_stage(skyfire_core::zone_stage(SURGE_ZONE, 1));
+    assert_eq!(game.field.leg, Leg::Waves);
+    assert!(game.field.surges_here());
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.sector_combat = SURGE_START - SURGE_WARN - before;
+    game.banners.live = None;
+    game.take_sounds();
+    game
+}
+
+#[test]
+fn a_zone_four_surge_warns_runs_and_pays_through_the_game() {
+    let mut game = zone_four_leg_a(20);
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    let mut sounds: Vec<&str> = Vec::new();
+    let mut shown = 0;
+    let mut last: Option<String> = None;
+    let mut band = false;
+    let mut pop = None;
+    for _ in 0..3_000 {
+        game.step(fire);
+        sounds.extend(game.take_sounds());
+        let banner = game.banner().map(str::to_string);
+        if banner.as_deref() == Some(crate::game::banners::SURGE_WORD) && banner != last {
+            shown += 1;
+        }
+        last = banner;
+        let surge = game.field.surge();
+        if surge.is_some_and(|s| s.warn > 0) && !band {
+            // The warning's band, under the SURGE banner, in both layouts.
+            for layout in [portrait(), landscape()] {
+                let log = drawn(&game, &layout);
+                assert_eq!(log.surge_bands.len(), 1, "{layout:?}");
+            }
+            band = true;
+        }
+        if band && surge.is_none() {
+            // The pot pops in words on the next draw.
+            let end = *game.banners.surge_pops.last().expect("a pot pop");
+            let (words, _) = draw::surge::pop_words(&end);
+            for layout in [portrait(), landscape()] {
+                assert!(said(&drawn(&game, &layout), &words).is_some(), "{words}");
+            }
+            pop = Some(end);
+            for _ in 0..5 {
+                game.step(fire);
+                sounds.extend(game.take_sounds());
+            }
+            break;
+        }
+    }
+    let pop = pop.expect("the surge warned and ended");
+    assert_eq!(shown, 1, "SURGE shows once");
+    let count = |name: &str| sounds.iter().filter(|&&s| s == name).count();
+    assert_eq!(count("surge"), 1, "{sounds:?}");
+    assert!(!pop.end.lost);
+    assert!(pop.end.pot > 0, "the guns filled the pot");
+    assert_eq!(count("surgeend"), 1, "{sounds:?}");
 }
