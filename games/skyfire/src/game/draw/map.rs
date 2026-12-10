@@ -90,7 +90,8 @@ pub const STAKES: [&str; 3] = [
 ];
 pub const BANK_WORDS: [&str; 2] = ["BANK", "RUN ENDS"];
 pub const DIVE_WORDS: [&str; 2] = ["DIVE", "DEEPER"];
-/// The DIVE card's foot from gate 4: diving takes a fracture card.
+/// The DIVE card's foot from `FRACTURE_GATE` (gate 3): diving takes a
+/// fracture card.
 pub const DIVE_FRACTURE: &str = "FRACTURE";
 /// Over the next zone's boss on the DIVE card.
 pub const DIVE_BOSS: &str = "BOSS";
@@ -602,7 +603,7 @@ impl Game {
     /// The lines of the BANK and DIVE cards: text, its centre's row in
     /// the card, its colour when armed, and why it may go small. DIVE
     /// names the next zone, the multiplier it brings (with the fracture
-    /// it takes from gate 4) and the next zone's boss (its `BOSS` row
+    /// it takes from gate 3) and the next zone's boss (its `BOSS` row
     /// led by the champion mark and tint when its beacon is offered:
     /// [`Game::draw_dive_champion`]).
     pub fn choice_lines(&self) -> [Vec<(String, i32, Rgb, Small)>; 2] {
@@ -633,7 +634,7 @@ impl Game {
         ]
     }
 
-    /// The gate's third step (from gate 4, after DIVE): the fracture
+    /// The gate's third step (from gate 3, after DIVE): the fracture
     /// cards, each its sigil and the rank it comes at, its name and what
     /// it does; the multiplier now and with it; BACK to BANK and DIVE.
     fn draw_fracture_step(&self, canvas: &mut Canvas, layout: &Layout) {

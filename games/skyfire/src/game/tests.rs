@@ -147,7 +147,7 @@ fn won() -> Game {
 fn pass(game: &mut Game) -> Outcome {
     if game.field.leg == Leg::Gate && game.field.banked.is_none() && game.field.bank_at.is_none() {
         game.field.pick_boon(0);
-        // From gate 4 a DIVE takes a fracture card (round sixteen).
+        // From gate 3 a DIVE takes a fracture card (round seventeen).
         if !game.field.dive() {
             game.field.dive_with(Some(0));
         }

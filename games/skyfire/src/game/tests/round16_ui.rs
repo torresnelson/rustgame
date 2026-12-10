@@ -323,7 +323,7 @@ fn the_dive_card_names_the_next_zone_and_its_boss() {
     for layout in [portrait(), landscape()] {
         for number in 1..=12 {
             let game = armed_gate(number);
-            // From gate 4 a dive takes a card: the card shows the
+            // From gate 3 a dive takes a card: the card shows the
             // multiplier with it, and the foot says so.
             let fractured = number >= skyfire_core::FRACTURE_GATE;
             let (_, boss) = game.field.next_zone_boss();
