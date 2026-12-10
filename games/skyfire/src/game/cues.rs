@@ -6,7 +6,7 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::{Field, Fractures};
+use skyfire_core::{Field, Fractures, Sound, Tally};
 
 use super::draw::plate::CLOCK_LOW;
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
@@ -96,6 +96,26 @@ pub const TEMPO_HOLD_STEPS: u64 = 90;
 /// The game over jingle plays this many steps (3 s) before the title
 /// comes back.
 pub const OVER_JINGLE_STEPS: u64 = 180;
+
+/// The tally's age, in steps, at which it plays `timebonus` (1 s): the
+/// boss's fall (`bossdown`, 0.72 s) is over, and the clear jingle is on
+/// its held D6, an octave under the run's top. The count runs over
+/// `TALLY_STEPS` (2.5 s), so the run lands as the numbers climb.
+pub const TIME_BONUS_AGE: u64 = 60;
+// The run plays while the tally is still counting.
+const _: () = assert!(TIME_BONUS_AGE < super::TALLY_STEPS);
+
+/// The tally's own cue at `age` steps since it came (round seventeen):
+/// the time bonus's run, once, at [`TIME_BONUS_AGE`], when `tally`
+/// paid one. None otherwise (the count's ticks are the game's).
+// Unused until the step plays [`Game::tally_cue`] (a hook asked of
+// track A, round seventeen phase 1); drop the allow then.
+#[allow(dead_code)]
+pub fn tally_sound(tally: &Tally, age: u64) -> Option<&'static str> {
+    (tally.time_bonus > 0 && age == TIME_BONUS_AGE)
+        .then(|| crate::sounds::sound_name(Sound::TimeBonus))
+        .flatten()
+}
 
 /// What the music should do now ([`Game::music`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +269,16 @@ impl Game {
     /// stage song.
     pub fn music_prepare(&self) -> Option<&'static str> {
         None
+    }
+
+    /// The tally's cue this step ([`tally_sound`] of the tally showing
+    /// and its age), for the step to play with the count's ticks.
+    // Unused until the step calls it (a hook asked of track A); drop
+    // the allow then.
+    #[allow(dead_code)]
+    pub fn tally_cue(&self) -> Option<&'static str> {
+        let (tally, _, _) = self.tally.as_ref()?;
+        tally_sound(tally, self.tally_age()?)
     }
 
     /// The jingles due since the last call, oldest first.
