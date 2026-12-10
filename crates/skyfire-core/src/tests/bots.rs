@@ -138,6 +138,11 @@ pub struct RunStats {
     /// Route picks that offered the boss challenge beacon, and those
     /// that took it (round sixteen, phase 4).
     pub beacons: (u32, u32),
+    /// Every SURGE that ended, with its zone and leg (round
+    /// seventeen).
+    pub surges: Vec<(u32, u32, SurgeEnd)>,
+    /// Steps a surge was up outside its leg's waves (none, by rule).
+    pub stray_surge_steps: u32,
 }
 
 /// One boss met: where, how tough, and how it ended.
@@ -742,6 +747,16 @@ pub fn bot_run_field(
         let shield = field.ship.shield;
         let scrap = field.scrap;
         let event = field.step(held);
+        if field.surge().is_some() && field.leg != Leg::Waves {
+            stats.stray_surge_steps += 1;
+        }
+        let (zone, zone_leg) = (field.zone(), field.zone_leg());
+        stats.surges.extend(
+            field
+                .take_surge_ends()
+                .into_iter()
+                .map(|end| (zone, zone_leg, end)),
+        );
         if run_sector(&field) != sector {
             stats.sector_starts.push(step + 1);
         }

@@ -37,17 +37,14 @@ fn stored(saves: &[(String, String)], key: &str) -> Option<String> {
 
 #[test]
 fn rules_round_10_starts_new_bests_and_keeps_round_9s_readable() {
-    assert_eq!(RULES, 10);
-    assert_eq!(STORAGE_KEY, "skyfire.best.r10");
-    assert_eq!(SPLITS_KEY, "skyfire.splits.r10");
-    assert_eq!(CADET_BEST_KEY, "skyfire.best.cadet.r10");
-    assert_eq!(CADET_SPLITS_KEY, "skyfire.splits.cadet.r10");
+    // Round seventeen moved the bests on to `.r11` (`round17_rules.rs`
+    // pins its keys); the round 9 bests stay readable.
     let store = [
         ("skyfire.best.r9", "64000"),
         ("skyfire.best.r9.h2", "5600"),
         ("skyfire.best.cadet.r9", "777"),
-        ("skyfire.best.r10", "42"),
-        ("skyfire.best.r10.h2", "43"),
+        ("skyfire.best.r11", "42"),
+        ("skyfire.best.r11.h2", "43"),
     ];
     let load = |key: &str| {
         store
@@ -74,7 +71,7 @@ fn rules_round_10_starts_new_bests_and_keeps_round_9s_readable() {
     let saves = game.saves();
     let old = |k: &str| k.starts_with("skyfire.best.") || k.starts_with("skyfire.splits.");
     assert!(
-        saves.iter().all(|(k, _)| !old(k) || k.contains(".r10")),
+        saves.iter().all(|(k, _)| !old(k) || k.contains(".r11")),
         "{saves:?}"
     );
 }
@@ -308,7 +305,7 @@ fn a_gate_saves_the_run_and_the_title_resumes_it() {
     let mut game = gate_kept(3);
     let text = stored(&game.saves(), RUN_KEY).unwrap();
     assert!(
-        text.starts_with("v=1;") && text.contains("gate=3;"),
+        text.starts_with("v=2;") && text.contains("gate=3;"),
         "{text}"
     );
     assert!(text.contains("splits="), "{text}");

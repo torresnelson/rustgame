@@ -17,15 +17,17 @@
 //! dock with no enemies: treasure, a shop that sells for scrap, a
 //! derelict with cursed items, a repair yard), and a short fight before
 //! the zone boss. A fight leg ends with a warden (a small hull with one
-//! attack). The zone boss (a station core, a carrier or a lancer, in its
+//! attack). From zone 4 fight legs bring a SURGE: after a siren, 15 s of
+//! bigger waves (from zone 5 elites shed a ring of bullets) whose kills
+//! fill a pot paid as the surge ends, lost with a ship. The zone boss (a station core, a carrier or a lancer, in its
 //! second form from zone 3) fights in three timed phases of one attack
-//! each behind an armour cap, pays NO-HIT for a phase broken without a
-//! hit or a bomb, and leaves three item pods: fly into one to keep its
+//! each behind an armour cap that a stronger build shortens, pays
+//! NO-HIT for a whole fight without a hit or a bomb, and leaves three item pods: fly into one to keep its
 //! item for the run (see `skyfire_core::items`; six pairs form named
 //! synergies), or to hold it as the one active. Then the GATE: the run
 //! is saved, the pilot takes a boon and chooses BANK (end the run with a
 //! bonus) or DIVE (every point is worth a quarter more each zone); from
-//! gate 4 a dive takes one of two FRACTURE cards (CROWDED, HEAVY SKY,
+//! gate 3 a dive takes one of two FRACTURE cards (CROWDED, HEAVY SKY,
 //! SECOND WIND, THIN HULL), each rank multiplying the score by 1.5.
 //! Every second gate is a rung (FIRST LIGHT, OUTER DARK, THE SEAM,
 //! STORM n) where banking pays double. Kills build a chain whose
@@ -58,7 +60,7 @@
 //! the ready and pause screens). On the lane map left and right
 //! (arrows, A, D) pick a node and fire or enter takes it; a tap on a
 //! node takes it. At the gate up and down pick a boon and fire takes
-//! it, then left and right pick BANK or DIVE (and, from gate 4, a
+//! it, then left and right pick BANK or DIVE (and, from gate 3, a
 //! fracture card or BACK); taps work the same. At a dock, fly into a pod
 //! to take it, or into the exit beacon to leave. The hangar offers
 //! RESUME while a run is saved. On a touch

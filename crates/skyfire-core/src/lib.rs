@@ -28,7 +28,7 @@
 //! no enemies: treasure, a shop, a derelict, repairs), and leg D is a
 //! short fight and the zone boss. After it the ship reaches a gate: a
 //! boon, then BANK (the run ends as a clear with a bonus) or DIVE (the
-//! next zone, every point worth a quarter more). From gate 4 a DIVE
+//! next zone, every point worth a quarter more). From gate 3 a DIVE
 //! takes a fracture ([`fracture`]): a run-wide rule that makes the run
 //! harder and multiplies every point by 1.5 more.
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
@@ -76,7 +76,7 @@ pub use station::{Station, Theme, Tile};
 // `SURGE_STEPS` is the in-sector danger ramp's.
 pub use surge::{
     SURGE_EXTRA, SURGE_POINTS, SURGE_RING, SURGE_START, SURGE_WARN, SURGE_ZONE, Surge, SurgeEnd,
-    surge_legs,
+    surge_legs, surge_rings,
 };
 pub use synergy::{Half, Synergy};
 pub use zone::{
@@ -2804,6 +2804,8 @@ pub struct Field {
     /// Boss fights ended and not yet taken by the game
     /// ([`Field::take_boss_ends`]).
     boss_ends: Vec<BossEnd>,
+    /// The leg's SURGE and the ends not yet taken ([`surge`]).
+    surge_run: surge::SurgeRun,
     /// The last wall gap fixed this leg (WALLER), for the next one's
     /// shift.
     wall_gap: Option<f32>,
@@ -2988,6 +2990,7 @@ impl Field {
             wipes: Vec::new(),
             phase_ends: Vec::new(),
             boss_ends: Vec::new(),
+            surge_run: surge::SurgeRun::default(),
             wall_gap: None,
             formed: Vec::new(),
             pulse_wide: false,
@@ -3578,7 +3581,9 @@ impl Field {
         self.scroll += SCROLL_SPEED;
         let world = self.world_step();
         self.tick(world);
+        let combat = self.sector_combat;
         self.ramp_danger(from, world);
+        let ticked = self.sector_combat != combat;
         self.drain_chain(from);
         let beat = if self.full_world() {
             rate == 1.0 || self.dilate.is_multiple_of(2)
@@ -3592,6 +3597,7 @@ impl Field {
         };
         let mut event = std::mem::replace(&mut self.queued, Event::Nothing);
         event = event.max(self.advance_stage(from));
+        self.run_surge(ticked, from);
         self.cooldown = self.cooldown.saturating_sub(1);
         if held.fire {
             self.fire(from);
@@ -4076,6 +4082,7 @@ impl Field {
         }
         self.script = self.plan_script();
         self.wall_gap = None;
+        self.reset_surge(from);
         self.sector_combat = 0;
         self.engaged = false;
         self.sector_elites = 0;
@@ -4252,7 +4259,8 @@ impl Field {
         };
         let d = self.difficulty();
         let speed = enemy_speed(d);
-        let extra = extra_enemies(d) + late_extra(self.zone()) + self.crowded_extra();
+        let extra =
+            extra_enemies(d) + late_extra(self.zone()) + self.crowded_extra() + self.surge_extra();
         let mut group: Vec<(u32, Enemy)> = Vec::new();
         match wave {
             Wave::Column { x, count } => {
@@ -5522,6 +5530,7 @@ impl Field {
         });
         let at = (enemy.x, enemy.y);
         self.revenge(&enemy);
+        self.surge_kill(&enemy);
         if enemy.elite.is_some() {
             self.second_wind(at);
         }
@@ -5595,12 +5604,13 @@ impl Field {
     }
 
     /// SECOND WIND: a shot-down elite at `at` fires a ring
-    /// ([`Field::wind_ring`] bullets) at [`fracture::WIND_SPEED`] of the
-    /// leg's bullet speed, where a gun may fire (never within
-    /// `SAFE_FIRE_DISTANCE` of the ship, nor in a bomb) and only while
-    /// the ring keeps the field under `BULLETS_READABLE`.
+    /// ([`Field::wind_ring`] bullets, or a SURGE's ring when larger) at
+    /// [`fracture::WIND_SPEED`] of the leg's bullet speed, where a gun
+    /// may fire (never within `SAFE_FIRE_DISTANCE` of the ship, nor in a
+    /// bomb) and only while the ring keeps the field under
+    /// `BULLETS_READABLE`.
     fn second_wind(&mut self, at: (f32, f32)) {
-        let count = self.wind_ring();
+        let count = self.wind_ring().max(self.surge_ring());
         if count == 0
             || !self.may_fire(at)
             || self.bullets.len() + count as usize > BULLETS_READABLE
@@ -6376,6 +6386,7 @@ impl Field {
             ..Pop::default()
         });
         self.bullets.clear();
+        self.surge_ship_lost();
         self.sound(Sound::PlayerHit, from);
         if self.lives == 0 {
             Event::GameOver

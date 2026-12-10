@@ -140,13 +140,13 @@ fn an_escaped_boss_reports_its_end() {
 }
 
 #[test]
-fn surges_teach_test_then_twist() {
+fn surges_come_on_every_fight_leg_from_zone_four() {
+    // Phase 2 kept every leg over teach, test, twist (G9, G18).
+    assert_eq!(SURGE_ZONE, 4);
     for zone in 1..SURGE_ZONE {
         assert_eq!(surge_legs(zone), [false; 3], "zone {zone}");
     }
-    assert_eq!(surge_legs(SURGE_ZONE), [false, true, false]);
-    assert_eq!(surge_legs(SURGE_ZONE + 1), [true, false, true]);
-    for zone in SURGE_ZONE + 2..=20 {
+    for zone in SURGE_ZONE..=20 {
         assert_eq!(surge_legs(zone), [true; 3], "zone {zone}");
     }
 }
@@ -484,4 +484,317 @@ fn an_escaped_warden_pays_its_share_and_keeps_its_one_pod() {
     assert_eq!(field.score, score + end.points);
     assert_eq!(field.pedestals.len(), 1, "its one pod");
     assert_eq!(field.leg, Leg::Salvage);
+}
+
+// Phase 2: the busier middle.
+
+/// Leg `leg` (1 to 3) of zone `zone` of seed 7, a plain fight, its
+/// waves started and `combat` steps of combat flown; the ship out of
+/// reach and the sounds taken.
+fn fight_leg(zone: u32, leg: u32, combat: u32) -> Field {
+    let mut field = Field::new(7);
+    field.set_zone(zone);
+    field.node = Node::Normal;
+    field.next_node = Some(Node::Normal);
+    field.start_stage(zone_stage(zone, leg));
+    assert_eq!(field.leg, Leg::Waves);
+    field.ship.invulnerable = u32::MAX;
+    field.sector_combat = combat;
+    field.take_sounds();
+    field
+}
+
+/// [`fight_leg`] with its surge's window just open (zone 5 on: with
+/// rings).
+fn surging(zone: u32, leg: u32) -> Field {
+    let mut field = fight_leg(zone, leg, SURGE_START - SURGE_WARN);
+    field.step(NOTHING);
+    field.surge_run.now.as_mut().expect("a surge").warn = 0;
+    field.sector_combat = SURGE_START;
+    field.take_sounds();
+    field
+}
+
+#[test]
+fn every_surge_sheds_rings() {
+    assert!((1..SURGE_ZONE).all(|z| !surge_rings(z)));
+    assert!((SURGE_ZONE..30).all(surge_rings));
+}
+
+#[test]
+fn a_surge_comes_on_the_legs_its_zone_names_and_no_other() {
+    for zone in 1..=8 {
+        for leg in 1..ZONE_LEGS {
+            let mut field = fight_leg(zone, leg, SURGE_START - SURGE_WARN - 1);
+            assert!(field.surge().is_none());
+            field.step(NOTHING);
+            let due = surge_legs(zone)[leg as usize - 1];
+            assert_eq!(field.surge().is_some(), due, "zone {zone} leg {leg}");
+            let siren = field.take_sounds().contains(&Sound::Surge);
+            assert_eq!(siren, due, "zone {zone} leg {leg}");
+        }
+    }
+    // Never on leg D, nor on a dock.
+    let mut boss_leg = fight_leg(8, 1, 0);
+    boss_leg.stage = zone_stage(8, ZONE_LEGS);
+    boss_leg.node = Node::Boss;
+    assert!(!boss_leg.surges_here());
+    let mut dock = fight_leg(8, 2, 0);
+    dock.node = Node::Shop;
+    assert!(!dock.surges_here());
+}
+
+#[test]
+fn the_surge_warns_then_runs_its_window_on_combat_steps() {
+    let mut field = fight_leg(6, 1, SURGE_START - SURGE_WARN - 1);
+    field.step(NOTHING);
+    assert_eq!(field.sector_combat, SURGE_START - SURGE_WARN);
+    let surge = field.surge().unwrap();
+    assert_eq!((surge.warn, surge.left), (SURGE_WARN, surge::SURGE_STEPS));
+    while field.sector_combat < SURGE_START {
+        assert!(field.surge().unwrap().warn > 0);
+        assert_eq!(field.surge_extra(), 0, "no extra fliers in the warning");
+        field.step(NOTHING);
+    }
+    assert_eq!(field.surge().unwrap().warn, 0, "open at SURGE_START");
+    assert_eq!(field.surge_extra(), SURGE_EXTRA);
+    // A ship away stops combat, and the surge's clock with it.
+    let left = field.surge().unwrap().left;
+    field.ship.respawn = 30;
+    field.step(NOTHING);
+    assert_eq!(field.surge().unwrap().left, left);
+    field.ship.respawn = 0;
+    while field.sector_combat < SURGE_START + surge::SURGE_STEPS - 1 {
+        assert_eq!(field.leg, Leg::Waves);
+        field.step(NOTHING);
+    }
+    assert!(field.surge().is_some());
+    field.step(NOTHING);
+    assert!(field.surge().is_none(), "closed after SURGE_STEPS");
+    assert_eq!(field.take_surge_ends().len(), 1);
+    // One a leg: it does not come again.
+    for _ in 0..120 {
+        field.step(NOTHING);
+    }
+    assert!(field.surge().is_none());
+}
+
+#[test]
+fn a_surge_wave_flies_more_fliers() {
+    let count = |field: &mut Field| {
+        field.enemies.clear();
+        field.pending.clear();
+        field.spawn(Wave::Column { x: 120.0, count: 3 }, None);
+        field.enemies.len() + field.pending.len()
+    };
+    let plain = count(&mut fight_leg(6, 1, 0));
+    let surged = count(&mut surging(6, 1));
+    assert_eq!(surged, plain + SURGE_EXTRA as usize);
+}
+
+#[test]
+fn an_elite_sheds_a_ring_in_a_surge() {
+    let ring = |field: &mut Field| {
+        field.bullets.clear();
+        field.second_wind((120.0, 60.0));
+        field.bullets.len()
+    };
+    assert_eq!(ring(&mut fight_leg(6, 1, 0)), 0, "no ring out of a surge");
+    assert_eq!(ring(&mut surging(6, 1)), SURGE_RING as usize);
+    assert_eq!(ring(&mut surging(SURGE_ZONE, 2)), SURGE_RING as usize);
+    // Not within `SAFE_FIRE_DISTANCE` of the ship.
+    let mut near = surging(6, 1);
+    let ship = near.ship.pos();
+    near.bullets.clear();
+    near.second_wind(ship);
+    assert!(near.bullets.is_empty());
+    // SECOND WIND's larger ring wins.
+    let mut wind = surging(6, 1);
+    for _ in 0..3 {
+        wind.take_fracture(Fracture::SecondWind);
+    }
+    assert!(wind.wind_ring() > SURGE_RING);
+    let wide = wind.wind_ring() as usize;
+    assert_eq!(ring(&mut wind), wide);
+}
+
+/// A dart at the top of the field, as a kill would hand it over.
+fn dart() -> Enemy {
+    Enemy::new(Kind::Dart, (120.0, 40.0), Path::Line { vx: 0.0, vy: 1.0 })
+}
+
+#[test]
+fn the_pot_is_paid_at_once_as_the_window_closes() {
+    let mut field = surging(6, 1);
+    for _ in 0..5 {
+        field.surge_kill(&dart());
+    }
+    let pot = field.deep(SURGE_POINTS) * 5;
+    assert_eq!(field.surge().unwrap().pot, pot);
+    assert_eq!(field.surge().unwrap().kills, 5);
+    // A minion adds nothing.
+    let mut minion = dart();
+    minion.minion = true;
+    field.surge_kill(&minion);
+    assert_eq!(field.surge().unwrap().kills, 5);
+    field.surge_run.now.as_mut().unwrap().left = 1;
+    let score = field.score;
+    field.enemies.clear();
+    field.step(NOTHING);
+    assert!(field.surge().is_none());
+    assert_eq!(field.take_surge_ends(), [SurgeEnd { pot, lost: false }]);
+    assert!(field.score >= score + pot);
+    let sounds = field.take_sounds();
+    assert_eq!(sounds.iter().filter(|&&s| s == Sound::SurgeEnd).count(), 1);
+    assert!(field.take_surge_ends().is_empty(), "drained once");
+}
+
+#[test]
+fn a_real_kill_in_the_window_fills_the_pot() {
+    let mut field = surging(6, 1);
+    field.enemies.clear();
+    field.pending.clear();
+    field.enemies.push(dart());
+    let from = field.sounds.len();
+    assert!(field.damage(0, 1_000, from));
+    assert_eq!(field.surge().unwrap().kills, 1);
+    assert_eq!(field.surge().unwrap().pot, field.deep(SURGE_POINTS));
+}
+
+#[test]
+fn a_ship_lost_in_the_window_loses_the_pot() {
+    let mut field = surging(6, 1);
+    for _ in 0..4 {
+        field.surge_kill(&dart());
+    }
+    field.ship.invulnerable = 0;
+    field.ship.shield = false;
+    let from = field.sounds.len();
+    assert_eq!(field.hit_ship(from), Event::ShipLost);
+    assert_eq!(field.surge().unwrap().pot, 0);
+    // Kills after it fill nothing.
+    field.surge_kill(&dart());
+    assert_eq!(field.surge().unwrap().pot, 0);
+    field.take_sounds();
+    // The next ship in at once, so the step is a combat step.
+    field.ship.respawn = 0;
+    field.ship.invulnerable = u32::MAX;
+    let score = field.score;
+    field.surge_run.now.as_mut().unwrap().left = 1;
+    field.enemies.clear();
+    field.step(NOTHING);
+    assert_eq!(field.take_surge_ends(), [SurgeEnd { pot: 0, lost: true }]);
+    assert!(!field.take_sounds().contains(&Sound::SurgeEnd));
+    assert_eq!(field.score, score);
+    // A shield's hit costs no ship: the pot stays.
+    let mut shielded = surging(6, 1);
+    shielded.surge_kill(&dart());
+    shielded.ship.invulnerable = 0;
+    shielded.ship.shield = true;
+    let from = shielded.sounds.len();
+    shielded.hit_ship(from);
+    assert_eq!(shielded.surge().unwrap().pot, shielded.deep(SURGE_POINTS));
+}
+
+#[test]
+fn the_surge_closes_and_pays_when_its_leg_waves_end() {
+    let mut field = surging(6, 2);
+    field.surge_kill(&dart());
+    let pot = field.surge().unwrap().pot;
+    // The waves run out: the warning starts, and the surge closes with
+    // it, before any boss.
+    field.enemies.clear();
+    field.pending.clear();
+    field.next_cue = field.script.len();
+    field.clock = field.stage_steps();
+    field.wave_steps = field.stage_steps();
+    let mut steps = 0;
+    while field.leg == Leg::Waves {
+        field.step(NOTHING);
+        steps += 1;
+        assert!(steps < 10, "the warning comes");
+    }
+    assert!(matches!(field.leg, Leg::Warning(_)));
+    assert!(field.surge().is_none());
+    assert_eq!(field.take_surge_ends(), [SurgeEnd { pot, lost: false }]);
+}
+
+#[test]
+fn a_surge_never_spans_a_gate() {
+    // An invulnerable pilot flies zones 5 and 6 (leg A always fights,
+    // with a surge) from their start to the gate: every surge stays in
+    // its leg's waves, on a leg its zone names.
+    for zone in [SURGE_ZONE + 1, SURGE_ZONE + 2] {
+        let mut field = Field::new(3);
+        field.set_zone(zone);
+        field.start_stage(zone_stage(zone, 1));
+        field.ship.invulnerable = u32::MAX;
+        let fire = Held {
+            fire: true,
+            ..NOTHING
+        };
+        let mut ends = 0;
+        let mut steps = 0;
+        while field.leg != Leg::Gate {
+            if matches!(field.leg, Leg::Route(_)) {
+                field.choose(0);
+            }
+            let leg = field.zone_leg();
+            field.step(fire);
+            assert!(
+                field.surge().is_none() || field.leg == Leg::Waves,
+                "zone {zone}: a surge in {:?}",
+                field.leg
+            );
+            let ended = field.take_surge_ends().len();
+            assert!(ended == 0 || surge_legs(zone)[leg as usize - 1]);
+            ends += ended;
+            steps += 1;
+            assert!(steps < 12 * 3600, "zone {zone} reaches its gate");
+        }
+        assert!(field.surge().is_none());
+        assert!(ends > 0, "zone {zone} had a surge");
+    }
+    // A gate is never in a surge: it opens only in a leg's waves.
+    let mut field = fight_leg(6, 1, 5_000);
+    field.leg = Leg::Gate;
+    field.step(NOTHING);
+    assert!(field.surge().is_none());
+}
+
+#[test]
+fn fractures_are_offered_from_gate_three() {
+    assert_eq!(FRACTURE_GATE, 3);
+    let none = Fractures::default();
+    for seed in 0..20 {
+        assert!(Fracture::offer(seed, 2, &none).is_empty(), "FIRST LIGHT");
+        assert_eq!(Fracture::offer(seed, 3, &none).len(), 2, "seed {seed}");
+    }
+    // At gate 3 a dive takes a card: zone 4 is the first fractured.
+    let mut field = Field::new(23);
+    field.start_stage(zone_stage(3, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    field.leave_stage();
+    assert_eq!(field.leg, Leg::Gate);
+    assert!(field.pick_boon(0));
+    assert_eq!(field.fracture_cards().len(), 2);
+    assert!(!field.dive_clean_open());
+    assert!(field.dive_with(Some(0)));
+    assert_eq!(field.fractures.taken(), 1);
+}
+
+#[test]
+fn a_run_save_of_version_one_is_dropped() {
+    assert_eq!(RUN_SAVE_VERSION, 2);
+    let mut field = Field::new(23);
+    field.start_stage(zone_stage(3, ZONE_LEGS));
+    field.enemies.clear();
+    field.pending.clear();
+    field.leave_stage();
+    let text = field.gate_save().expect("a gate save").to_text();
+    assert!(text.starts_with("v=2;"), "{text}");
+    assert!(RunSave::parse(&text).is_some());
+    let old = text.replacen("v=2;", "v=1;", 1);
+    assert_eq!(RunSave::parse(&old), None);
 }
