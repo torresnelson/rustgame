@@ -39,8 +39,10 @@ pub fn zone_boss_hp(zone: u32) -> u32 {
     (ZONE_BOSS_HP + ZONE_BOSS_HP_STEP * zones) * HP_UNIT
 }
 
-/// Leg D's waves take this many steps (20 s) before the zone boss.
-pub const BOSS_LEG_STEPS: u32 = 1200;
+/// Leg D's waves take this many steps (30 s) before the zone boss.
+/// (Round sixteen, phase 6: 1 200 -> 1 800, so a zone lasts about three
+/// minutes (G9); 2 100 and 2 400 made zone 1 a wall for G3.)
+pub const BOSS_LEG_STEPS: u32 = 1800;
 
 /// Every point scored is worth a quarter more each zone: x1.0 in zone 1,
 /// x1.25 in zone 2, with no cap ([`depth_quarters`]).
@@ -63,13 +65,16 @@ pub fn depth_label(zone: u32) -> String {
 }
 
 /// The bank bonus: this much times the gate's number times (ships + 1),
-/// doubled at a rung ([`bank_bonus`]).
-pub const BANK_POINTS: u64 = 5_000;
+/// doubled at a rung ([`bank_bonus`]), times the multiplier. Round
+/// sixteen, phase 6: 5 000 -> 30 000, so banking at a rung with one ship
+/// left is worth about what diving on is (G11; at 5 000 the bonus was
+/// a tenth of a banked score).
+pub const BANK_POINTS: u64 = 30_000;
 pub const RUNG_BANK_MUL: u32 = 2;
 
 /// What banking at gate `gate` with `ships` ships in stock pays:
 /// `BANK_POINTS x gate x (ships + 1)`, doubled at a rung. FIRST LIGHT
-/// with 2 ships: 5 000 x 2 x 3 x 2 = 60 000.
+/// with 2 ships: 30 000 x 2 x 3 x 2 = 360 000.
 pub fn bank_bonus(gate: u32, ships: u32) -> u64 {
     let mul = if Rung::at(gate).is_some() {
         RUNG_BANK_MUL

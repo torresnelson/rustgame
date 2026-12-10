@@ -14,8 +14,11 @@
 //! (`lapsing`, `safe`, `greedy` or `aiming`; all unset),
 //! `SKYFIRE_PROBE_GATE` (`dive`, `rung`, `first`: [`bots::gate_policy`])
 //! `SKYFIRE_PROBE_FRACTURE` (`first`, `avoid`, `alternate`, `clean`:
-//! [`bots::fracture_policy`]) and `SKYFIRE_PROBE_BEACON` (`left`,
-//! `take`, `avoid`: [`bots::beacon_policy`]).
+//! [`bots::fracture_policy`]), `SKYFIRE_PROBE_BEACON` (`left`,
+//! `take`, `avoid`: [`bots::beacon_policy`]) and `SKYFIRE_PROBE_CSV`
+//! (a file `probe_wall` writes one line a run to: pilot, seed, score,
+//! bank bonus or 0, last gate reached, reached FIRST LIGHT, legs flown;
+//! phase 6 pairs two gate policies seed by seed for G11).
 
 use super::*;
 use bots::{BossFight, Bot, RunStats, median};
@@ -162,6 +165,22 @@ fn at_cap(run: &RunStats) -> bool {
 fn probe_wall() {
     let pilots = pilots();
     let all = probe_runs(&pilots);
+    if let Some(path) = env("SKYFIRE_PROBE_CSV") {
+        let mut csv = String::from("pilot,seed,score,bonus,gate,won,legs\n");
+        for ((name, _, _), runs) in pilots.iter().zip(&all) {
+            for (seed, run) in (1..).zip(runs) {
+                csv += &format!(
+                    "{name},{seed},{},{},{},{},{}\n",
+                    run.score,
+                    run.banked.unwrap_or(0),
+                    run.gates.last().map_or(0, |g| g.0),
+                    u8::from(run.won),
+                    run.sector
+                );
+            }
+        }
+        std::fs::write(path, csv).unwrap();
+    }
     for ((name, _, _), runs) in pilots.iter().zip(&all) {
         let n = runs.len();
         // G9: zone lengths.

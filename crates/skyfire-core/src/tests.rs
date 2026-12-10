@@ -937,8 +937,9 @@ fn lap_one_scripts_are_unchanged_on_200_seeds() {
 
 /// [`lap_one_scripts_hash`] before round two's lap blocks (round eight:
 /// re-recorded for the `Pickup::Gun` name, gun letters left out; round
-/// fifteen for the zones' bases and leg D's short waves).
-const LAP_ONE_SCRIPTS: u64 = 15_819_638_741_440_613_448;
+/// fifteen for the zones' bases and leg D's short waves; round sixteen,
+/// phase 6, for leg D's 30 s of waves).
+const LAP_ONE_SCRIPTS: u64 = 4_998_682_816_724_212_921;
 
 /// The hash of fights played by keys alone (no drag, no salvage), each
 /// set up by `setup` first: seeds 1 to 12, a random way held 15 steps,
@@ -6751,10 +6752,10 @@ fn points_grow_a_quarter_each_zone() {
 
 #[test]
 fn bank_ends_the_run_with_the_bonus_doubled_at_a_rung() {
-    assert_eq!(bank_bonus(1, 2), 15_000);
-    assert_eq!(bank_bonus(FIRST_LIGHT, 2), 60_000, "the design's example");
-    assert_eq!(bank_bonus(3, 0), 15_000);
-    assert_eq!(bank_bonus(4, 1), 80_000);
+    assert_eq!(bank_bonus(1, 2), 90_000);
+    assert_eq!(bank_bonus(FIRST_LIGHT, 2), 360_000, "the design's example");
+    assert_eq!(bank_bonus(3, 0), 90_000);
+    assert_eq!(bank_bonus(4, 1), 480_000);
     for (zone, lives) in [(1, 3), (FIRST_LIGHT, 2), (3, 1)] {
         let mut field = at_gate(Pace::Full, zone);
         field.lives = lives;

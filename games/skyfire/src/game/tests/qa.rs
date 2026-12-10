@@ -1189,8 +1189,9 @@ fn the_tempo_climbs_through_lap_one_and_changes_rarely() {
     // seed 23 no longer asks for step 3 in lap 1; 15 of seeds 1 to 30
     // do in 20 000 steps, seed 1 among them. Round fourteen's loot
     // streams moved them again: seeds 3, 4, 9 and 11 of 1 to 12 do, so
-    // seed 3.)
-    let heard = music_session(3, 20_000, true);
+    // seed 3. Round sixteen's 30 s leg D, phase 6, puts its sector 6
+    // past 20 000 steps, so the session is 24 000.)
+    let heard = music_session(3, 24_000, true);
     assert!(heard.furthest >= 6, "{heard:?}");
     // (Round fifteen: zones 1 and 2 climb to base 4, so lap 1 asks for
     // steps 0 to 2; step 3 comes in zone 3.)

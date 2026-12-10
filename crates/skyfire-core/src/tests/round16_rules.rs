@@ -1024,9 +1024,9 @@ fn a_cadet_boss_fight_is_three_fifths_as_long() {
             "zone {zone} leg {leg}"
         );
     }
-    // 30 s -> 18 s, the early 24 s -> 14.4 s, a warden's 10 s -> 6 s.
+    // 30 s -> 18 s, the early 26 s -> 15.6 s, a warden's 10 s -> 6 s.
     assert_eq!(ARMOR_MIN_STEPS * CADET_ARMOR.0 / CADET_ARMOR.1, 1_080);
-    assert_eq!(ARMOR_MIN_EARLY * CADET_ARMOR.0 / CADET_ARMOR.1, 864);
+    assert_eq!(ARMOR_MIN_EARLY * CADET_ARMOR.0 / CADET_ARMOR.1, 936);
     assert_eq!(WARDEN_ARMOR_STEPS * CADET_ARMOR.0 / CADET_ARMOR.1, 360);
     // Under the same strong fire (a two-hundredth of its hit points a
     // step) a CADET zone boss falls well before a NORMAL one, still

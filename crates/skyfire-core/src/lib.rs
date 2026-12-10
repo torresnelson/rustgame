@@ -486,15 +486,17 @@ pub const FINAL_OVERLOAD: u32 = 3_600;
 /// worth, and starts full. A hit spends the budget first; the rest of
 /// it deals `ARMOR_FLOOR` (numerator, denominator) of itself, never
 /// under 1. So no gun downs a zone boss much under `ARMOR_MIN_STEPS` (30 s),
-/// `ARMOR_MIN_EARLY` (24 s) up to zone `ARMOR_EARLY_UNTIL`.
+/// `ARMOR_MIN_EARLY` (26 s) up to zone `ARMOR_EARLY_UNTIL`. (Round
+/// sixteen, phase 6: the early 24 s -> 26 s, as zone 1 and 2 bosses fell
+/// just under G5's 20 s.)
 pub const ARMOR_WINDOW: u32 = 180;
 pub const ARMOR_MIN_STEPS: u32 = 1_800;
-pub const ARMOR_MIN_EARLY: u32 = 1_440;
+pub const ARMOR_MIN_EARLY: u32 = 1_560;
 pub const ARMOR_EARLY_UNTIL: u32 = 2;
 pub const ARMOR_FLOOR: (u32, u32) = (1, 10);
 /// A CADET boss's cap holds this share (numerator, denominator) of the
 /// NORMAL one's steps, a warden's too (round sixteen, decision 8): a
-/// CADET zone boss lasts about 18 s (14.4 s in zones 1 and 2), not 30 s,
+/// CADET zone boss lasts about 18 s (15.6 s in zones 1 and 2), not 30 s,
 /// and still breaks through its three phases.
 pub const CADET_ARMOR: (u32, u32) = (3, 5);
 /// At most one `Sound::Armour` this many steps (6 a second).
