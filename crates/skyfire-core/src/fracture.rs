@@ -3,8 +3,9 @@
 //! score multiplier.
 //!
 //! From gate [`FRACTURE_GATE`] (the one before OUTER DARK since round
-//! seventeen) on, DIVE means taking one of the gate's [`FRACTURE_CARDS`] cards (decision 2: no clean dive; BANK
-//! is the way out). Each rank taken multiplies every point by
+//! seventeen) on, DIVE means taking one of the gate's
+//! [`FRACTURE_CARDS`] cards (decision 2: no clean dive; BANK is the way
+//! out). Each rank taken multiplies every point by
 //! [`FRACTURE_MUL`], compounding, on top of the depth's quarter a zone
 //! (decision 3). Once every fracture is at its top rank, DIVE needs no
 //! card and still raises the depth. Heat `n` starts a run with `n`

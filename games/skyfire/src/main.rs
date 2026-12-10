@@ -18,11 +18,14 @@
 //! derelict with cursed items, a repair yard), and a short fight before
 //! the zone boss. A fight leg ends with a warden (a small hull with one
 //! attack). From zone 4 fight legs bring a SURGE: after a siren, 15 s of
-//! bigger waves (from zone 5 elites shed a ring of bullets) whose kills
-//! fill a pot paid as the surge ends, lost with a ship. The zone boss (a station core, a carrier or a lancer, in its
-//! second form from zone 3) fights in three timed phases of one attack
-//! each behind an armour cap that a stronger build shortens, pays
-//! NO-HIT for a whole fight without a hit or a bomb, and leaves three item pods: fly into one to keep its
+//! bigger waves whose elites shed a ring of bullets and whose kills fill
+//! a pot paid as the surge ends, lost with a ship. The zone boss (a
+//! station core, a carrier or a lancer, in its second form from zone 3)
+//! fights in three timed phases of one attack each behind an armour cap
+//! that a stronger build shortens (ARMOUR on its plate), pays a time
+//! bonus for a fall under that time and NO-HIT for a whole fight without
+//! a hit or a bomb (its lamp on the plate), pays the share destroyed if
+//! it escapes, and leaves three item pods: fly into one to keep its
 //! item for the run (see `skyfire_core::items`; six pairs form named
 //! synergies), or to hold it as the one active. Then the GATE: the run
 //! is saved, the pilot takes a boon and chooses BANK (end the run with a
@@ -33,7 +36,8 @@
 //! STORM n) where banking pays double. Kills build a chain whose
 //! multiplier (x2, x3, then x5) a hit or a bomb breaks, quick kills (the
 //! ship above the dashed QUICK line) score triple, and a DANGER level
-//! rises with the zone and with time in combat, up to 10 from zone 6.
+//! rises with the zone and with time in combat, up to 10 from zone 6,
+//! then a level for each new rule of the deep, up to 16.
 //! A new pilot's first ships in zone 1 come shielded, a help that
 //! tapers a ship a run. HEAT levels start the run with fractures, each
 //! with its own best. CADET, offered from the first run, is a training
@@ -77,12 +81,14 @@
 //! A game in play pauses when the page is hidden or the window loses
 //! focus, and nothing moves while the page is hidden.
 //! The best score, the best run's splits, the progress (runs, wins,
-//! the deepest zone, the help level) and the saved run are kept in the browser's local storage, or in
-//! the user's data folder on desktop. Sound effects are made in code
-//! (`sounds`), and so is the music (`music`: "Acid Drive", chip techno
-//! loops for the title, the stage and the boss whose tempo and filter
-//! rise with the danger, and jingles), muted with the sound; its level
-//! is kept too.
+//! the deepest zone, the help level) and the saved run are kept in the
+//! browser's local storage, or in the user's data folder on desktop.
+//! Sound effects are made in code (`sounds`), and so is the music
+//! (`music`: "Acid Drive" in zones 1 and 2, then "Crosswind", "Ion
+//! Storm" from zone 5 and "Far Signal" from zone 9, each rendered at the
+//! gate before its zones; stage and boss loops whose tempo and filter
+//! rise with the danger, the boss's climbing when it rages; a title
+//! loop and jingles), muted with the sound; its level is kept too.
 
 mod backdrop;
 mod game;

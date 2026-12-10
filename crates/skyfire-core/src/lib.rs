@@ -17,9 +17,14 @@
 //! ([`BossKind`]: a core, a carrier, a lancer), each with two attacks
 //! (three in its second form, from zone 3);
 //! the first is always the core, then [`boss_kind`] picks by the seed.
-//! A fallen boss leaves two item pods: the fighter takes one, and that
-//! item ([`items`]) changes its gun for the rest of the run, or becomes
-//! its one active, which kills charge and a full charge fires. Shot-down
+//! A fallen zone boss leaves [`ZONE_BOSS_PODS`] item pods: the fighter
+//! takes one, and that item ([`items`]) changes its gun for the rest of
+//! the run, or becomes its one active, which kills charge and a full
+//! charge fires. A zone boss's armour caps its damage for a least fight
+//! time that falls with the build ([`armour_steps_for`]), down to
+//! [`ARMOR_FLOOR_STEPS`]; a fall under it pays a time bonus, a fall
+//! with no hit and no bomb pays [`NO_HIT_POINTS`], and an escape pays
+//! the share the pilot destroyed ([`escape_share`]). Shot-down
 //! enemies sometimes drop scrap, a count apart from the score; a cargo
 //! freighter that crosses some stages drops scrap and an item pod.
 //! A run is endless, zone after zone ([`zone`]) of [`ZONE_LEGS`] legs:
@@ -30,7 +35,8 @@
 //! boon, then BANK (the run ends as a clear with a bonus) or DIVE (the
 //! next zone, every point worth a quarter more). From gate 3 a DIVE
 //! takes a fracture ([`fracture`]): a run-wide rule that makes the run
-//! harder and multiplies every point by 1.5 more.
+//! harder and multiplies every point by 1.5 more. From zone 4 every
+//! fight leg brings a SURGE ([`surge`]).
 //! Kills build a chain ([`Chain`]) whose gauge drains while the sector
 //! fights (twice as fast with the ship low; in CADET's lulls, with the
 //! ship high, five times slower); an empty gauge, a shield
@@ -547,7 +553,8 @@ pub const BOSS_TIME_POINTS: u64 = 250;
 /// A warden (fight legs A to C; round sixteen, 2.2) has this share
 /// (numerator, denominator) of [`boss_hp`], its own cap of
 /// `WARDEN_ARMOR_STEPS` (10 s), and escapes after `WARDEN_TIMEOUT`
-/// steps (25 s) with one pod and no points. (Phase 4: 3/5 -> 1/2, as
+/// steps (25 s) with one pod and the share of its points the pilot
+/// destroyed ([`escape_share`], round seventeen). (Phase 4: 3/5 -> 1/2, as
 /// wardens took their own, narrower hulls: the bots' shots missed the
 /// swaying SKIFF and PICKET more, and zone 1 grew harder.)
 pub const WARDEN_HP_SHARE: (u32, u32) = (1, 2);

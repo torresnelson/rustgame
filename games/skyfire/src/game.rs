@@ -301,13 +301,19 @@ pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
 pub const SHAKE_SHIELD: (u32, u32) = (1, 6);
-/// The sector tally counts up over this many steps, ticking every
-/// `TALLY_TICK`, and shows until the count is done and the salvage's
-/// pods have come to rest (so they are never left resting under the
-/// box), at most `TALLY_SHOW` (round seventeen, phase 3).
-pub const TALLY_STEPS: u64 = 150;
+/// The sector tally counts up over this many steps (1.75 s), ticking
+/// every `TALLY_TICK`, then holds its full count at least `TALLY_HOLD`
+/// steps (0.75 s), and shows on until the salvage's pods have come to
+/// rest (so they are never left resting under the box), at most
+/// `TALLY_SHOW` (round seventeen, phases 3 and 4). A zone boss's pods
+/// rest at age 156, so the count plus its hold (150) ends first and the
+/// box goes as they land.
+pub const TALLY_STEPS: u64 = 105;
 pub const TALLY_TICK: u64 = 4;
+pub const TALLY_HOLD: u64 = 45;
 pub const TALLY_SHOW: u64 = 220;
+// The count and its hold end inside the box's longest stay.
+const _: () = assert!(TALLY_STEPS + TALLY_HOLD < TALLY_SHOW);
 /// A change of the chain's tier calls out over the ship for this many
 /// steps: a gold `X3` rising `CALLOUT_RISE` px, or a red `X2` sinking
 /// `CALLOUT_SINK` px.
@@ -2240,8 +2246,9 @@ impl Game {
     }
 
     /// Steps since the last tally came, while it shows: until its count
-    /// is done (the full count shows at `TALLY_STEPS`) and the salvage's
-    /// pods have come to rest, at most `TALLY_SHOW`. Not once the route,
+    /// is done and held (the full count shows from `TALLY_STEPS`, for at
+    /// least `TALLY_HOLD`) and the salvage's pods have come to rest, at
+    /// most `TALLY_SHOW`. Not once the route,
     /// the gate or the next sector is up: a zone boss's escape goes
     /// straight to the gate, whose panel shows the share itself.
     pub fn tally_age(&self) -> Option<u64> {
@@ -2252,7 +2259,7 @@ impl Game {
             Leg::Route(_) | Leg::Waves | Leg::Dock(_) | Leg::Gate
         );
         let falling = self.field.leg == Leg::Salvage && self.field.salvage_left().is_none();
-        let wanted = age <= TALLY_STEPS || falling;
+        let wanted = age <= TALLY_STEPS + TALLY_HOLD || falling;
         (shown && wanted && age < TALLY_SHOW).then_some(age)
     }
 

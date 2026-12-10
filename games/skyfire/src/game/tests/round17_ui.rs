@@ -1428,9 +1428,10 @@ fn surge_shows_in_its_warning_when_a_ship_was_just_lost() {
 
 #[test]
 fn the_tally_ends_once_counted_and_its_pods_rest() {
-    // A real zone boss fall in both layouts (phase 3's rule): the box
-    // stays while its rows count up or the pods still fall, then goes,
-    // so the pods are never left resting under it.
+    // A real zone boss fall in both layouts (phase 3's rule, phase 4's
+    // hold): the box stays while its rows count up and hold or the pods
+    // still fall, then goes, so the pods are never left resting under
+    // it and the full count is up at least 0.75 s.
     for layout in [portrait(), landscape()] {
         let mut game = felled(3);
         let (tally, start, _) = game.tally.expect("a fall's tally");
@@ -1451,7 +1452,7 @@ fn the_tally_ends_once_counted_and_its_pods_rest() {
                 None if gone.is_none() => gone = Some(age),
                 None => {}
             }
-            if resting && age > TALLY_STEPS {
+            if resting && age > TALLY_STEPS + TALLY_HOLD {
                 // Counted and at rest: no box, and every pod draws,
                 // clear of the plate.
                 assert_eq!(game.tally_age(), None, "box at {age}");
@@ -1469,8 +1470,16 @@ fn the_tally_ends_once_counted_and_its_pods_rest() {
         }
         let rested = rested.expect("the pods came to rest");
         let gone = gone.expect("the tally went");
-        // It goes on the first step both hold, never later.
-        assert_eq!(gone, rested.max(TALLY_STEPS + 1), "rested at {rested}");
+        // It goes on the first step both hold, never later: here as the
+        // pods land, with the full count up 0.75 s or more by then.
+        let held = TALLY_STEPS + TALLY_HOLD + 1;
+        assert_eq!(gone, rested.max(held), "rested at {rested}");
+        assert_eq!(gone, rested, "the count and its hold end first");
+        assert!(
+            gone - TALLY_STEPS >= 45,
+            "full count up {}",
+            gone - TALLY_STEPS
+        );
         // The last rows it showed were fully counted.
         let value = |name: &str| {
             let row = last_rows.iter().find(|(n, _, _)| n.starts_with(name));

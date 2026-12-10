@@ -110,7 +110,7 @@ pub const OVER_JINGLE_STEPS: u64 = 180;
 /// The tally's age, in steps, at which it plays `timebonus` (1 s): the
 /// boss's fall (`bossdown`, 0.72 s) is over, and the clear jingle is on
 /// its held D6, an octave under the run's top. The count runs over
-/// `TALLY_STEPS` (2.5 s), so the run lands as the numbers climb.
+/// `TALLY_STEPS` (1.75 s), so the run lands as the numbers climb.
 pub const TIME_BONUS_AGE: u64 = 60;
 // The run plays while the tally is still counting.
 const _: () = assert!(TIME_BONUS_AGE < super::TALLY_STEPS);

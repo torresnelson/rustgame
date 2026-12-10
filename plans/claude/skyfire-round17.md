@@ -840,6 +840,71 @@ Left for phase 4: the champion crown (`draw/plate.rs` `MARK`) is still
 8-bit art in logical px; whether the tally's 0.1 s of full count reads
 (human check 7); G5 still waits on human check 1.
 
+#### Phase 4 (lead, `skyfire-r17-p4-lead`, 200 seeds)
+
+Every probe ran at `SKYFIRE_PROBE_SEEDS=200`, G10 and G18 included:
+the user's standing rule is 200 seeds always, so the 1 000 of 6.2 was
+not run. No rules number moved, and none needed tuning: every rules
+figure matches phase 3 to the digit (`probe_boss_build` greedy, `mid3`,
+`mid4`, beacon `left` and `take` with greedy and aiming, and safe and
+lapsing for G7; `probe_wall` dive and rung; `probe_careers_r16`;
+`print_the_mix`).
+
+**The tally's count time.** Phase 3 left the full count on screen for
+6 steps (0.1 s), since the count ran 150 steps and the pods rest at
+156. Now the count runs `TALLY_STEPS` 150 -> 105 (1.75 s, ticks every
+4 steps as before) and holds its full numbers at least `TALLY_HOLD`
+45 steps (0.75 s, new); the box goes on the first step that the hold
+is over and the pods rest, at most `TALLY_SHOW` (220, unchanged). A
+real fall's pods rest at age 156 in every zone 1 to 12 (measured), so
+the box still goes as they land, at 156, and the full count shows 51
+steps (0.85 s). `timebonus` still plays once, at age 60, inside the
+count. `the_tally_ends_once_counted_and_its_pods_rest` now asserts the
+box goes as the pods rest (not after) and that the full count is up at
+least 45 steps.
+
+**Final goals.**
+
+| # | Goal | Target | Final (200 seeds) | Verdict |
+|---|---|---|---|---|
+| G1 | The build shortens the boss | zones 6-10 at most 15 s; zones 3-5 at least 3 s under zones 1-2 | greedy 20.0 / 16.9 / 12.3 s | met |
+| G2 | The floor keeps it readable | p10 at least 10 s; CADET at least 6 s | lowest p10 11.5 s (greedy zones 11 on); CADET 7.2 s by test | met |
+| G3 | The build is felt inside a zone | p90 over p10, greedy zones 3-5, at least 1.5 | 21.1 / 13.0 = 1.62 | met |
+| G4 | The cap stops swallowing the gun | at most 50 % | greedy zones 3-10 47.1 % | met |
+| G5 | NO-HIT is a feat | `Mid3` at most 65 %, greedy at most 85 % | fight prize 62.3 / 80.8 % (`Mid4` 45.7 %) | met by bots; human check 1 decides |
+| G6 | A faster kill pays | zones 6-10 over 1-2 at least 2 | 93 193 / 2 140 = 43.5 (depth and fractures included) | met |
+| G7 | An escape pays its share | exact by test; safe zone 1-2 escapes under 10 % | by test; safe zone 1-2 escapes 24 of 262 ended (9.2 %), mean share 0.85 (0.83 all zones) | met |
+| G8 | Champions carry risk | EMBER and QUICK at least 1.5x time and hits | greedy 1.73x / 1.78x time, 2.2x / 2.4x hits; aiming 1.85x / 1.88x, 3.2x / 2.9x | met |
+| G9 | The middle is no calmer than zone 3 | aiming zones 4-6 at least zone 3's | aiming 0.33 (zone 3 0.33); greedy 0.39 (0.34) | met |
+| G10 | Deep runs still end, no new early wall | at most 30 / 10 / 0; reach at least 85 / 60 | greedy 13 / 0 / 0; reach 96 / 65 | met (200 seeds, not 1 000) |
+| G11 | Depth still climbs | at least 1.5 | greedy 2.0, aiming 2.0 | met |
+| G12 | Deep runs hear new music | 3 songs by zone 9; a rage step always | by test (`round17_sound.rs`) | met |
+| G13 | The shot is heard over the boss | at least 0 dB full; phone at least +3 dB | `boss@3/4/5` +1.5 / +1.4 / +0.3 dB; phone +4.8 / +4.5 / +4.1 | met |
+| G14 | The music fits a phone | at most 25 MiB | peak 23.1 MiB in flight, steady 17.7 MiB (phase 3, by test) | met |
+| G15 | Darts read under deuteranopia | at least 80 % | 90 / 89 % (frames 0 / 1) | met |
+| G16 | Phone text | at least 14 CSS px | 16.0 upright; 12.2 sideways (the canvas is height-bound) | met upright; sideways explained, human check 7 |
+| G17 | Screen defects gone | 0 | 0, by test and README | met |
+| G18 | BANK is not broken (watch) | 0.7 to 1.3 | greedy, rung, median 1.07 | met (200 seeds, not 1 000) |
+| G19 | A zone stays a session (watch) | at least 2.75 min | greedy zones 4-10 2.77 to 2.90 min | met |
+
+- **Careers** (round 16's G12, G13): level pilots runs 2/3/4 103 / 121
+  / 109 % of run 1, 156 still helped at run 8; rookies 72 / 61 / 51 %.
+  Unmoved.
+- **Docs.** The README's Skyfire paragraph is trimmed (the danger
+  range, the surge, the boss's armour, time and NO-HIT, the champion's
+  cap and the songs each said in fewer words; the test of its danger
+  range holds). `skyfire-core`'s module doc names the zone boss's pods
+  (3, was "two"), the build-scaled armour, the time bonus, NO-HIT, the
+  escape share and the surge; the warden's escape now says it pays its
+  share (was "no points"). The game's module doc had surges shedding
+  rings "from zone 5" (it is from zone 4) and named only Acid Drive.
+- **The champion crown** is the gfx-agent's (`skyfire-r17-p4-d`),
+  merged by the lead.
+- **Checks** on `skyfire-r17-p4-lead`: `checks.sh` all 6 steps pass,
+  2 911 tests passed, 0 failed. Screenshots of every round 17 screen in
+  both layouts, with a montage per layout, are in the session scratch
+  folder (`skyfire-r17-p4-lead/shots/`).
+
 ## 7. Risks
 
 - **Bots are not people.**
@@ -882,37 +947,58 @@ Left for phase 4: the champion crown (`draw/plate.rs` `MARK`) is still
 
 ## 8. Human checks
 
-Ranked by what each could change. Bots cannot answer any of them.
+Ranked by what each could change (phase 4: at most eight, with the
+checks the tracks raised folded in). Bots cannot answer any of them.
 
-1. **A strong build at a zone 5 or later boss, on a phone.**
+1. **A strong build at a zone 5 or later boss, on a phone.** Sets G5
+   and whether the whole-leg NO-HIT fallback is needed (decision 1).
    - Does it fall clearly faster than the zone 1 boss did, and is a
      12 s fight still readable (three phases, their plates)?
-   - Does the NO-HIT lamp feel like a feat worth keeping, and its loss
-     like a sting, not a punishment?
-
-   This sets G5's band, and whether the whole-leg fallback is needed
-   (decision 1).
-2. **One EMBER and one QUICK champion in the same run as plain bosses.**
-   Do they feel clearly harder and longer, and is the pod worth it?
-   The x4/3 fallback of 2.3 waits on this.
-3. **Zones 4 to 6 on a phone, with surges.**
-   - Does the middle feel busier, and is the SURGE warning read in time?
+   - The NO-HIT lamp: is it read at a glance as "the prize is still
+     alive", and does its going out (with `nohitlost`) sting without
+     feeling like a punishment? Bots keep it on 62 % (`Mid3`) to 81 %
+     (greedy) of fights: is it a feat for a person?
+   - The armour pip and `ARMOUR 14S`: does the plate say "your build
+     shortens this", and does the number feel earned as the run grows?
+2. **Zones 4 to 6 on a phone, with surges.**
+   - Does the middle feel busier, and is the SURGE warning read in
+     time: the hazard band at the top and its march, the banner, the
+     siren?
+   - SURGE right after a ship is lost: the warning now cuts SHIP DOWN.
+     Is that read as one event after another, or as a flicker?
    - Does the pot pull the player forward, or do they hide until it
      ends?
-4. **A phone speaker, past zone 7 in a fractured run.**
-   - Does the music change between zones 5 and 9?
-   - Is the boss's rage heard as a climb?
-   - Are the player's own shots heard under the boss theme?
+3. **A phone speaker, past zone 9 in a fractured run.** With the
+   listening guide (`scratchpad/skyfire-r17-p3-c/listening-guide.md`,
+   WAVs in `skyfire-r17-p2-c/wavs/`).
+   - Do Crosswind (zone 3), Ion Storm (5) and Far Signal (9) each feel
+     further from home, and does any line recall a tune you know?
+   - The lighter boss bass (110 Hz high-pass, kick on E2): does the
+     boss still sound heavy, is the rage heard as a climb, and are the
+     player's own shots heard over it?
+4. **One EMBER and one QUICK champion in the same run as plain
+   bosses.** Do they feel clearly harder and longer, and is the pod
+   worth it? The x4/3 fallback of 2.3 waits on this.
 5. **A fresh save, five cautious NORMAL runs.** When a zone 1 or 2 boss
-   escapes, does `ESCAPED 70%` with its pay read as fair, and as a
-   reason to come back stronger?
-6. **A deuteranope player, or a CVD filter on a real phone.** Do the
-   darts read on the sky and stand apart from the sweepers?
-7. **Text at arm's length.** The champion tag, the beacon's two pay
-   lines and the map's stop names, on a phone in daylight.
-8. **A skilled player at FIRST LIGHT and at gate 3** (not picked; a
-   watch on G18). Now that the cards start at gate 3, do they bank, and
-   why?
+   escapes, an escape pays about 75 to 85 % of a kill's points on
+   average (the share destroyed).
+   - Does `ESCAPED 70%` with its pay read as fair, and as a reason to
+     come back stronger, or does it make escapes feel nearly free?
+   - At the gate, is the escape line on the panel read before BANK or
+     DIVE?
+6. **The tally after a zone boss falls.** The count now runs 1.75 s
+   and holds its full numbers at least 0.75 s (0.85 s in a zone 3
+   fall) before the box goes as the pods land. Are TIME and NO-HIT read
+   before it goes, and does the box leave in time to see the pods?
+7. **Text at arm's length, on a phone in daylight.** The champion tag,
+   the beacon's two pay lines and the plate's armour time (1.5x, 16 CSS
+   px upright, 12.2 sideways), and the map's stop names left at scale
+   1: are they read, or must they grow too?
+8. **A deuteranope player, or a CVD filter on a real phone.** Do the
+   reshaded darts read on the sky and stand apart from the sweepers?
+
+Dropped from the ranked list (still a watch, not picked): a skilled
+player banking at FIRST LIGHT and gate 3 (G18 met by the bots at 1.07).
 
 ## 9. Decisions
 
