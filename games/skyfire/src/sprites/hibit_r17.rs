@@ -26,22 +26,26 @@
 //! carries them off a lit deck. Keyed at one fine px, the lamp covers 22
 //! x 22 fine and the pip 12 x 16.
 //!
-//! The surge band is still a placeholder (phase 2).
-
-// `surge_band` waits for round seventeen's phase 2 to wire it into the
-// surge warning; drop this then.
-#![allow(dead_code)]
+//! **The surge band** (phase 2) is a tile 12 x 10 art px (24 x 20
+//! fine), in [`SURGE_BAND`](crate::palette::mark_ramps::SURGE_BAND):
+//! the WARNING plate's bronze, a dark strip between a lit top rail and a
+//! shaded foot, with one bold chevron pointing down, so a row of them
+//! says "something comes down from the top" in shape, not colour. The
+//! chevron is lit from the top left: its rising right arm catches the
+//! light on its upper edge, its lower edges shade and a one fine px
+//! shadow falls under the right arm. Twenty tiles span the field's 240
+//! logical px exactly, in both layouts.
+//!
+//! It has [`SURGE_BAND_FRAMES`] frames: the chevron drops one fine px a
+//! frame, then starts again at the top, a march down. Every frame lights
+//! as many pixels as the next (the band's light never pulses), and at
+//! [`SURGE_BAND_HOLD`] steps a frame a pixel changes at most 2.5 times
+//! a second, under the 3 a second flash limit. Its lightest step is the
+//! top rail's BRONZE 4, darker than a pellet's body, so the band never
+//! outshines a bullet (rule B1's hierarchy), and it is never ROSE or
+//! VIOLET (B4), and never round (B3).
 
 use sandbox_ui::pixel::fine::RampSprite;
-
-/// A placeholder: a square of the first ramp's middle step.
-#[rustfmt::skip]
-const PLACEHOLDER: [&str; 4] = [
-    "4444",
-    "4444",
-    "4444",
-    "4444",
-];
 
 /// The NO-HIT lamp, lit: digits the PLATE bezel (6 lit, 4 mid, 2
 /// shade), `d`/`f` the GOLD lens and its rays, `W` the glint.
@@ -128,7 +132,124 @@ pub fn armour_pips() -> RampSprite<'static> {
     RampSprite::new(&PIP)
 }
 
-/// A tile of the SURGE warning's hazard band at the top edge.
+/// How many frames the surge band's march has.
+pub const SURGE_BAND_FRAMES: usize = 4;
+/// Steps each frame of the band's march holds: a cycle of 24 steps, so
+/// a pixel changes at most 2.5 times a second.
+pub const SURGE_BAND_HOLD: u64 = 6;
+
+/// The surge band's tile, frame by frame: BRONZE digits, 4 the lit top
+/// rail and the chevron's lit upper right edge, 3 its body, 2 its lower
+/// edges, the rail under the lit one and the foot's upper row, 1 the
+/// chevron's shadow and the foot's lower row, 0 the strip's dark. The
+/// chevron drops one fine px a frame.
+#[rustfmt::skip]
+pub const BAND: [[&str; 20]; SURGE_BAND_FRAMES] = [
+    [
+            "444444444444444444444444",
+            "222222222222222222222222",
+            "000030000000000000040000",
+            "000033000000000000430000",
+            "000033300000000004330000",
+            "000033330000000043330000",
+            "000033333000000433330000",
+            "000023333300004333320000",
+            "000002333330043333210000",
+            "000000233333433332100000",
+            "000000023333333321000000",
+            "000000002333333210000000",
+            "000000000233332100000000",
+            "000000000023321000000000",
+            "000000000002210000000000",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "222222222222222222222222",
+            "111111111111111111111111",
+    ],
+    [
+            "444444444444444444444444",
+            "222222222222222222222222",
+            "000000000000000000000000",
+            "000030000000000000040000",
+            "000033000000000000430000",
+            "000033300000000004330000",
+            "000033330000000043330000",
+            "000033333000000433330000",
+            "000023333300004333320000",
+            "000002333330043333210000",
+            "000000233333433332100000",
+            "000000023333333321000000",
+            "000000002333333210000000",
+            "000000000233332100000000",
+            "000000000023321000000000",
+            "000000000002210000000000",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "222222222222222222222222",
+            "111111111111111111111111",
+    ],
+    [
+            "444444444444444444444444",
+            "222222222222222222222222",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "000030000000000000040000",
+            "000033000000000000430000",
+            "000033300000000004330000",
+            "000033330000000043330000",
+            "000033333000000433330000",
+            "000023333300004333320000",
+            "000002333330043333210000",
+            "000000233333433332100000",
+            "000000023333333321000000",
+            "000000002333333210000000",
+            "000000000233332100000000",
+            "000000000023321000000000",
+            "000000000002210000000000",
+            "000000000000000000000000",
+            "222222222222222222222222",
+            "111111111111111111111111",
+    ],
+    [
+            "444444444444444444444444",
+            "222222222222222222222222",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "000000000000000000000000",
+            "000030000000000000040000",
+            "000033000000000000430000",
+            "000033300000000004330000",
+            "000033330000000043330000",
+            "000033333000000433330000",
+            "000023333300004333320000",
+            "000002333330043333210000",
+            "000000233333433332100000",
+            "000000023333333321000000",
+            "000000002333333210000000",
+            "000000000233332100000000",
+            "000000000023321000000000",
+            "000000000002210000000000",
+            "222222222222222222222222",
+            "111111111111111111111111",
+    ],
+];
+
+/// A tile of the SURGE warning's hazard band at the top edge, standing
+/// still (24 x 20 fine; inks `mark_ramps::SURGE_BAND`). Tile it across
+/// the field from its left edge: twenty tiles span 240 logical px.
+// Track B wires the band into the surge warning in round seventeen's
+// phase 2 (`game/draw`); drop this allow once it draws.
+#[allow(dead_code)]
 pub fn surge_band() -> RampSprite<'static> {
-    RampSprite::new(&PLACEHOLDER)
+    RampSprite::new(&BAND[0])
+}
+
+/// The band's tile `steps` into its march (frames of
+/// [`SURGE_BAND_HOLD`] steps, looping).
+// As `surge_band`: drop once track B draws the warning.
+#[allow(dead_code)]
+pub fn surge_band_at(steps: u64) -> RampSprite<'static> {
+    let frame = (steps / SURGE_BAND_HOLD) as usize % SURGE_BAND_FRAMES;
+    RampSprite::new(&BAND[frame])
 }
