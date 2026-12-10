@@ -32,7 +32,9 @@ use super::{Glide, Music, TEMPO_FADE_SECONDS, volume_samples};
 
 /// A variant's stems and its samples per bar, shared with the audio
 /// thread without copying. A variant still rendering ([`Track::later`])
-/// is filled once, when it is done; sources made before see it then.
+/// is filled once, when it is done; sources made before see it then. A
+/// variant released ([`Music::release`]) gets a new, empty tune, filled
+/// again if it is rendered again.
 ///
 /// [`Track::later`]: super::Track::later
 #[derive(Clone, Debug)]
@@ -403,6 +405,25 @@ pub fn play(
                     .collect()
             })
             .collect();
+    }
+    // Variants released ([`Music::release`]): a new list of tunes for
+    // their track, each released one empty and waiting for a render
+    // again. A source still holding the old list keeps it until it is
+    // gone (the state releases only a track no player plays), then the
+    // samples are freed.
+    for (track, variant) in music.take_released() {
+        if let Some(tunes) = tracks.get_mut(track) {
+            let fresh: Vec<Tune> = (tunes.iter().enumerate())
+                .map(|(v, tune)| {
+                    if v == variant {
+                        Tune::pending(tune.count, tune.bar)
+                    } else {
+                        tune.clone()
+                    }
+                })
+                .collect();
+            *tunes = fresh.into();
+        }
     }
     // Variants rendered since: every source of their track sees them.
     for (track, variant, stems) in music.take_finished() {

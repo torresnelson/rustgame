@@ -2273,3 +2273,205 @@ fn the_music_never_gets_stuck_while_it_renders() {
         assert!(music.tracks[0].ready.iter().all(|&r| r), "seed {seed}");
     }
 }
+
+/// `desk_songs` as a deferred track ("deep"), beside a loop rendered at
+/// once ("title").
+fn deferred() -> Music {
+    Music::new(vec![
+        Track::new("title", &song(6, 32, 1), vec![1], true),
+        Track::deferred("deep", desk_songs(), vec![0b11], true),
+    ])
+}
+
+/// Samples of the deferred track's two variants, with their stems.
+fn deep_samples() -> usize {
+    desk_songs()
+        .iter()
+        .map(|(_, s, _)| s.len() * s.stems())
+        .sum()
+}
+
+#[test]
+fn a_deferred_track_waits_for_prepare() {
+    let mut music = deferred();
+    let title = song(6, 32, 1).len();
+    assert_eq!(music.pending(), 0, "nothing queued");
+    assert!(!music.ready("deep", 0) && !music.ready("deep", 3));
+    assert_eq!(music.held(), title, "only the title is held");
+    // The platform gets no samples for it.
+    let samples = music.take_samples();
+    assert!(samples[1].iter().all(Vec::is_empty));
+    // A loop that wants it waits silent.
+    music.want(Some("deep"), 1);
+    assert_eq!(music.playing(), None);
+    music.prepare("deep");
+    let work = music.pending();
+    assert!(work > 0);
+    assert_eq!(music.held(), title + deep_samples(), "its buffers held");
+    // Asked again (every frame): nothing more queued.
+    music.prepare("deep");
+    assert_eq!(music.pending(), work);
+    assert!(music.render(usize::MAX));
+    assert!(music.ready("deep", 0) && music.ready("deep", 3));
+    assert_eq!(music.playing(), Some(("deep", 1)), "the loop starts");
+    assert_eq!(music.held(), title + deep_samples());
+    // Rendered, it is asked again: nothing to do.
+    music.prepare("deep");
+    assert_eq!(music.pending(), 0);
+}
+
+#[test]
+fn a_deferred_track_renders_what_mixed_renders() {
+    let mixed = Track::mixed("deep", &desk_songs(), vec![0b11], true);
+    let deferred = Track::deferred("deep", desk_songs(), vec![0b11], true);
+    assert_ne!(deferred, mixed, "nothing rendered yet");
+    assert_eq!(deferred.render_now(), mixed);
+    let mut music = Music::new(vec![Track::deferred(
+        "deep",
+        desk_songs(),
+        vec![0b11],
+        true,
+    )]);
+    music.prepare("deep");
+    while !music.render(5_000) {}
+    let samples = platform_samples(&mut music);
+    for (v, variant) in mixed.variants.iter().enumerate() {
+        assert_eq!(bits(&samples[0][v]), bits(&variant.stems), "variant {v}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "differ in bars")]
+fn deferred_checks_its_shape_at_once() {
+    let (slow, slow_mix) = desk_song(8, 32);
+    let (long, long_mix) = desk_song(6, 48);
+    let songs = vec![(0, slow, slow_mix), (1, long, long_mix)];
+    Track::deferred("deep", songs, vec![1], true);
+}
+
+#[test]
+#[should_panic(expected = "the voice gains sum to")]
+fn deferred_checks_its_songs_at_once() {
+    let (mut loud, mix) = desk_song(8, 32);
+    loud.voices[0].gain = 0.9;
+    Track::deferred("deep", vec![(0, loud, mix)], vec![1], true);
+}
+
+#[test]
+fn release_frees_a_deferred_track_and_prepare_brings_it_back() {
+    let mut music = deferred();
+    let title = song(6, 32, 1).len();
+    let _ = music.take_samples();
+    music.prepare("deep");
+    music.render(usize::MAX);
+    let _ = music.take_finished();
+    music.release("deep");
+    assert!(!music.ready("deep", 0) && !music.ready("deep", 3));
+    assert_eq!(music.held(), title);
+    assert_eq!(music.take_released(), [(1, 0), (1, 1)]);
+    assert!(music.take_released().is_empty(), "once");
+    // Released again: nothing more to drop.
+    music.release("deep");
+    assert!(music.take_released().is_empty());
+    // Prepared again, it renders again, the same samples.
+    music.prepare("deep");
+    assert!(music.pending() > 0);
+    music.render(usize::MAX);
+    assert!(music.ready("deep", 3));
+    let again = music.take_finished();
+    assert_eq!(again.len(), 2);
+    let mixed = Track::mixed("deep", &desk_songs(), vec![0b11], true);
+    for (track, variant, stems) in again {
+        assert_eq!(track, 1);
+        assert_eq!(bits(&stems), bits(&mixed.variants[variant].stems));
+    }
+}
+
+#[test]
+fn release_stops_a_render_and_drops_what_the_platform_has_not_taken() {
+    let mut music = deferred();
+    music.prepare("deep");
+    // The first variant rendered, the second half done.
+    render_next(&mut music);
+    music.render(music.pending() / 2);
+    assert!(music.ready("deep", 0) && !music.ready("deep", 3));
+    music.release("deep");
+    assert_eq!(music.pending(), 0, "the render stops");
+    assert!(music.take_finished().is_empty(), "nothing handed over");
+    assert_eq!(music.take_released(), [(1, 0)]);
+    assert_eq!(music.held(), song(6, 32, 1).len());
+}
+
+#[test]
+fn release_waits_for_the_last_player_and_prepare_cancels_it() {
+    let mut music = deferred();
+    music.prepare("deep");
+    music.render(usize::MAX);
+    music.want(Some("deep"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.5);
+    // Released while it plays: it plays on, held.
+    music.release("deep");
+    assert!(music.ready("deep", 0));
+    assert!(music.take_released().is_empty());
+    run(&mut music, 0.5);
+    assert_eq!(music.playing(), Some(("deep", 1)));
+    // Prepared again before it went: the release is off.
+    music.prepare("deep");
+    music.want(None, 1);
+    run(&mut music, 2.0);
+    assert!(music.players().is_empty());
+    assert!(music.ready("deep", 3) && music.take_released().is_empty());
+    // Released as it fades out: freed once it is silent.
+    music.want(Some("deep"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.5);
+    music.want(Some("title"), 1);
+    music.release("deep");
+    assert!(music.ready("deep", 0), "still fading");
+    run(&mut music, 1.0);
+    assert!(!music.ready("deep", 0) && !music.ready("deep", 3));
+    assert_eq!(music.take_released(), [(1, 0), (1, 1)]);
+    assert_eq!(music.playing(), Some(("title", 1)));
+}
+
+#[test]
+fn prepare_and_release_leave_other_tracks_alone() {
+    // A track rendered at start-up or by `Track::later` is always
+    // there: neither call touches it.
+    let mut music = later_pulse();
+    let work = music.pending();
+    music.prepare("pulse");
+    assert_eq!(music.pending(), work);
+    music.release("pulse");
+    music.release("clear");
+    assert_eq!(music.pending(), work);
+    assert!(music.ready("clear", 0));
+    assert!(music.take_released().is_empty());
+    music.render(usize::MAX);
+    music.release("pulse");
+    assert!(music.ready("pulse", 5));
+}
+
+#[test]
+fn a_prepared_song_renders_before_the_start_up_renders_left() {
+    // The game asks for a deferred song because it is next: it goes
+    // ahead of the `Track::later` variants still waiting, after the one
+    // in progress, its own variants in order.
+    let mut music = Music::new(vec![
+        Track::later("acid", desk_songs(), vec![0b11], true),
+        Track::deferred("deep", desk_songs(), vec![0b11], true),
+    ]);
+    music.render(100);
+    assert!(!music.ready("acid", 0), "the first render in progress");
+    music.prepare("deep");
+    let order: Vec<(usize, usize)> = (music.jobs.iter())
+        .map(|(track, later)| (*track, later.variant))
+        .collect();
+    assert_eq!(order, [(0, 0), (1, 0), (1, 1), (0, 1)]);
+    render_next(&mut music);
+    assert!(music.ready("acid", 0) && !music.ready("deep", 0));
+    render_next(&mut music);
+    render_next(&mut music);
+    assert!(music.ready("deep", 3) && !music.ready("acid", 3));
+}

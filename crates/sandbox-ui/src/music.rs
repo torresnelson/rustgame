@@ -28,6 +28,11 @@
 //! a loop with no variant rendered waits silent and starts at its first
 //! sample once one is.
 //!
+//! A track may also wait for the game ([`Track::deferred`]): nothing of
+//! it renders until [`Music::prepare`] queues it, and [`Music::release`]
+//! frees its samples again on both platforms, so a game can hold only
+//! the songs near the player ([`Music::held`] counts what is held).
+//!
 //! [`Music`] is pure state that the tests drive: the players sounding,
 //! where each is in its track, at which tempo, and how loud each stem is.
 //! Each frame the platform advances it by the time its audio clock moved
@@ -171,6 +176,10 @@ pub struct Track {
     pub looping: bool,
     /// The variants still to render, in render order.
     later: Vec<Later>,
+    /// The songs of a [`Track::deferred`] track, by variant: rendered
+    /// only once [`Music::prepare`] asks, and again after
+    /// [`Music::release`].
+    recipes: Vec<(usize, Song, Mix)>,
 }
 
 impl Track {
@@ -182,6 +191,7 @@ impl Track {
             levels,
             looping,
             later: Vec::new(),
+            recipes: Vec::new(),
         }
     }
 
@@ -236,6 +246,7 @@ impl Track {
             levels,
             looping,
             later: Vec::new(),
+            recipes: Vec::new(),
         };
         track.check();
         track
@@ -280,22 +291,66 @@ impl Track {
         track
     }
 
-    /// Renders now every variant still waiting: a [`Track::later`] track
-    /// becomes the one [`Track::mixed`] gives, bit for bit. For tests and
-    /// tools that need the samples without a [`Music`].
+    /// [`Track::later`], but nothing renders until the game asks for it
+    /// with [`Music::prepare`], and [`Music::release`] frees the samples
+    /// again (the song is rendered anew if prepared after that): for a
+    /// game whose songs do not all fit in memory at once. Until then the
+    /// track holds only its songs, a few kilobytes, and a loop that wants
+    /// it waits silent, as for a [`Track::later`] variant.
+    ///
+    /// # Panics
+    ///
+    /// As [`Track::later`].
+    pub fn deferred(
+        name: &'static str,
+        songs: Vec<(u8, Song, Mix)>,
+        levels: Vec<u8>,
+        looping: bool,
+    ) -> Self {
+        let mut track = Self {
+            name,
+            levels,
+            looping,
+            ..Self::default()
+        };
+        for (variant, (tempo, song, mix)) in songs.into_iter().enumerate() {
+            track.variants.push(Variant {
+                tempo,
+                stems: vec![Vec::new(); song.stems()],
+                bar: song.bar(),
+            });
+            // `MixRender::new` checks the song and its desk now, not at
+            // the gate (its buffer is freed at once).
+            drop(MixRender::new(song.clone(), mix.clone()));
+            track.recipes.push((variant, song, mix));
+        }
+        track.check();
+        track
+    }
+
+    /// Renders now every variant still waiting: a [`Track::later`] or
+    /// [`Track::deferred`] track becomes the one [`Track::mixed`] gives,
+    /// bit for bit. For tests and tools that need the samples without a
+    /// [`Music`].
     pub fn render_now(mut self) -> Self {
         for later in std::mem::take(&mut self.later) {
             self.variants[later.variant].stems = later.render.finish();
+        }
+        for (variant, song, mix) in std::mem::take(&mut self.recipes) {
+            self.variants[variant].stems = sfx::music::render_mix(&song, &mix);
         }
         self
     }
 
     /// Samples in variant `variant`, rendered or not.
     fn len_of(&self, variant: usize) -> usize {
-        self.later
-            .iter()
-            .find(|later| later.variant == variant)
-            .map_or_else(|| self.variants[variant].len(), |later| later.len)
+        let later = self.later.iter().find(|later| later.variant == variant);
+        let recipe = self.recipes.iter().find(|(v, ..)| *v == variant);
+        match (later, recipe) {
+            (Some(later), _) => later.len,
+            (None, Some((_, song, _))) => song.len(),
+            (None, None) => self.variants[variant].len(),
+        }
     }
 
     /// Asserts what [`Track::tempos`] promises.
@@ -763,6 +818,15 @@ pub struct Music {
     /// Variants rendered since the platform last took them: (track,
     /// variant, stems).
     finished: Vec<(usize, usize, Vec<Vec<f32>>)>,
+    /// The songs of each [`Track::deferred`] track (empty for the
+    /// others), for [`Music::prepare`].
+    recipes: Vec<Vec<(usize, Song, Mix)>>,
+    /// Variants released since the platform last took them: (track,
+    /// variant), for it to drop their samples.
+    released: Vec<(usize, usize)>,
+    /// Tracks [`Music::release`] asked to free while a player of theirs
+    /// still sounded: freed once it is gone.
+    releasing: Vec<usize>,
     players: Vec<Player>,
     /// The loop asked for: (track, level).
     wanted: Option<(usize, u8)>,
@@ -784,12 +848,19 @@ impl Music {
         let mut shapes = Vec::with_capacity(tracks.len());
         let mut samples = Vec::with_capacity(tracks.len());
         let mut jobs = VecDeque::new();
-        for (index, track) in tracks.into_iter().enumerate() {
+        let mut recipes = Vec::with_capacity(tracks.len());
+        for (index, mut track) in tracks.into_iter().enumerate() {
             let lens: Vec<usize> = (0..track.variants.len()).map(|v| track.len_of(v)).collect();
             let mut ready = vec![true; track.variants.len().max(1)];
             for later in &track.later {
                 ready[later.variant] = false;
             }
+            for (variant, ..) in &track.recipes {
+                ready[*variant] = false;
+            }
+            recipes.push(std::mem::take(&mut track.recipes));
+            // A variant still to render has no samples to hand over.
+            let pending: Vec<bool> = ready.iter().map(|ready| !ready).collect();
             let stems = track.variants.first().map_or(0, |v| v.stems.len());
             debug_assert!(
                 track.variants.iter().all(|v| {
@@ -829,11 +900,10 @@ impl Music {
                 ready,
                 looping: track.looping,
             });
-            let pending = |v: usize| track.later.iter().any(|later| later.variant == v);
             samples.push(
                 (track.variants.into_iter().enumerate())
                     .map(|(v, variant)| {
-                        if pending(v) {
+                        if pending[v] {
                             Vec::new()
                         } else {
                             variant.stems
@@ -850,6 +920,9 @@ impl Music {
             samples,
             jobs,
             finished: Vec::new(),
+            recipes,
+            released: Vec::new(),
+            releasing: Vec::new(),
             players: Vec::new(),
             wanted: None,
             tempo: 0,
@@ -1084,15 +1157,114 @@ impl Music {
         track.is_some_and(|t| t.ready[t.pick(tempo)])
     }
 
-    /// Renders `song`'s variants ahead of the zones that play it, a
-    /// slice a frame like the rest (for a game whose songs do not all
-    /// fit in memory at once). Not built yet: every song is rendered
-    /// at start-up or by [`Track::later`], so this does nothing.
-    pub fn prepare(&mut self, _song: &str) {}
+    /// Renders the [`Track::deferred`] song `song` ahead of the time it
+    /// plays: its variants not rendered or rendering yet join the render
+    /// queue, in order, a slice a frame like [`Track::later`]'s
+    /// ([`Music::render`]). They go ahead of the start-up renders still
+    /// waiting (after the one in progress), as the game asks for the song
+    /// because it is next (a game resumed deep in a run needs it before
+    /// the songs of its first zones). Cancels a release still waiting for
+    /// the song to fall silent. Call it as often as wanted: only a song
+    /// that is not all there does anything. A song rendered at start-up
+    /// or by [`Track::later`] is always there, so it does nothing.
+    pub fn prepare(&mut self, song: &str) {
+        let Some(track) = self.find(song) else { return };
+        self.releasing.retain(|&t| t != track);
+        let mut at = usize::from(!self.jobs.is_empty());
+        if let Some(last) = self.jobs.iter().rposition(|(t, _)| *t == track) {
+            at = at.max(last + 1);
+        }
+        for (variant, song, mix) in &self.recipes[track] {
+            let queued = self
+                .jobs
+                .iter()
+                .any(|(t, later)| *t == track && later.variant == *variant);
+            if self.tracks[track].ready[*variant] || queued {
+                continue;
+            }
+            let job = Later {
+                variant: *variant,
+                len: song.len(),
+                render: MixRender::new(song.clone(), mix.clone()),
+            };
+            self.jobs.insert(at, (track, job));
+            at += 1;
+        }
+    }
 
-    /// Drops `song`'s rendered samples once no zone ahead plays it (see
-    /// [`Music::prepare`]). Not built yet: this does nothing.
-    pub fn release(&mut self, _song: &str) {}
+    /// Frees the samples of the [`Track::deferred`] song `song`: its
+    /// render stops, and the platform drops its buffers
+    /// (`Music::take_released`) at once, or once the last player of
+    /// the song has gone (a loop fading out keeps it until it is
+    /// silent). [`Music::prepare`] renders it again. A song rendered at
+    /// start-up or by [`Track::later`] is kept: it does nothing.
+    pub fn release(&mut self, song: &str) {
+        let Some(track) = self.find(song) else { return };
+        if self.recipes[track].is_empty() {
+            return;
+        }
+        self.jobs.retain(|(t, _)| *t != track);
+        self.finished.retain(|(t, ..)| *t != track);
+        if self.players.iter().any(|p| p.track == track) {
+            if !self.releasing.contains(&track) {
+                self.releasing.push(track);
+            }
+        } else {
+            self.free(track);
+        }
+    }
+
+    /// Marks every rendered variant of `track` as gone, for the platform
+    /// to drop.
+    fn free(&mut self, track: usize) {
+        for variant in 0..self.tracks[track].ready.len() {
+            if std::mem::take(&mut self.tracks[track].ready[variant]) {
+                if let Some(stems) = self.samples.get_mut(track).and_then(|t| t.get_mut(variant)) {
+                    // Not handed to the platform yet.
+                    *stems = Vec::new();
+                }
+                self.released.push((track, variant));
+            }
+        }
+    }
+
+    /// Frees the tracks whose release waited for their last player.
+    fn free_released(&mut self) {
+        let waiting = std::mem::take(&mut self.releasing);
+        for track in waiting {
+            if self.players.iter().any(|p| p.track == track) {
+                self.releasing.push(track);
+            } else {
+                self.free(track);
+            }
+        }
+    }
+
+    /// The variants released since the last call, as (track, variant),
+    /// for the platform to drop their samples (then forgotten here).
+    pub(crate) fn take_released(&mut self) -> Vec<(usize, usize)> {
+        std::mem::take(&mut self.released)
+    }
+
+    /// Samples the music holds now, on the platform or here: every
+    /// variant rendered and not released, and the buffers of every
+    /// render queued (each holds its stems from the start). A measure
+    /// of the music's memory, in `f32`s (the desktop shares one copy
+    /// with its sources; the browser copies each into an `AudioBuffer`
+    /// and frees it here).
+    pub fn held(&self) -> usize {
+        let rendered: usize = (self.tracks.iter())
+            .flat_map(|t| {
+                (t.variants.iter().zip(&t.ready))
+                    .filter(|(_, ready)| **ready)
+                    .map(|(span, _)| span.len * t.stems)
+            })
+            .sum();
+        let rendering: usize = (self.jobs.iter())
+            .map(|(track, later)| later.len * self.tracks[*track].stems)
+            .sum();
+        rendered + rendering
+    }
 
     /// Samples of render work left, 0 once every variant is rendered.
     pub fn pending(&self) -> usize {
@@ -1189,6 +1361,7 @@ impl Music {
             Role::Jingle => p.position < tracks[p.track].variants[p.variant].len as f64,
             Role::Loop => true,
         });
+        self.free_released();
         self.duck = (self.duck - seconds).max(0.0);
         // What the platform sounds until the next advance.
         let sounding: Vec<bool> = self.players.iter().map(|p| self.running(p)).collect();
