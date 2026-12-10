@@ -36,8 +36,11 @@ Skyfire round sixteen: the wall, the long boss, the way back
 - Sound: `gate`, `bank`, `dive`, `fracture`, `warning`, `phase`,
   `nohit`, `armour`, `warden`, `tell` and `synergy`, each pitched for a
   phone speaker (G17 by test); the music's stage step 5 (180 BPM), and
-  from lap 2 a run holding `DEEP_RANKS` 3 or more fracture ranks opens
-  each sector a step higher (`plans/claude/skyfire.md`, Music)
+  from zone 3 a run holding `DEEP_RANKS` 3 or more fracture ranks opens
+  each leg a step higher (`plans/claude/skyfire.md`, Music)
+- Phase 6 art: the STACKER's lead glare, the pause list's synergy grid,
+  the ward ring, exit beacon, shield pips and danger haze drawn on the
+  fine grid as ramp art (`draw::KINDS`, `tests/round16_p6.rs`)
 - Phase 6 tuning: `BOSS_LEG_STEPS` 1 200 -> 1 800 (G9), `ARMOR_MIN_EARLY`
   1 440 -> 1 560 (G5), `BANK_POINTS` 5 000 -> 30 000 (G11, measured on
   1 000 paired seeds through `probe_wall`'s new `SKYFIRE_PROBE_CSV`)
@@ -46,6 +49,12 @@ Skyfire round sixteen: the wall, the long boss, the way back
   phases and NO-HIT, gates, BANK and DIVE, rungs, fractures, champions
   and the beacon, synergies, help, assist, save and resume, the hi-bit
   look; the sector, lap and NES-palette wording is gone from them
+- The game's own words follow: the medals CLEAN LEG and DEEP RUN (were
+  CLEAN SECTOR and SECOND LAP; the stored bits unchanged), VICTORY's
+  hint `CLEAR ZONE 2`, the `LEG CLEAR` banner, the hangar's conditions
+  and goals as `ZONE 1-D`, CHART and LOG as `1-C` (`lanes::run_leg`),
+  `POINTS BY LEG`; the old `SECTOR` and `LAP` banner titles and the
+  never-shown `VICTORY` banner row are gone
 
 ## Deferred
 
@@ -60,9 +69,9 @@ Skyfire round sixteen: the wall, the long boss, the way back
 - Music, open point (a design call, the code left as it is): in a deep
   fractured run the stage can already open at 180 BPM, so the boss
   starts at step 5 and its rage lift has no step left to climb to
-- Stale words left in game strings owned by other tracks: the medals
-  CLEAN SECTOR and SECOND LAP (`A LAP 2 SECTOR`), and the hangar's
-  `REACH SECTOR 4` wings goal (`game/hangar.rs`, `game/medals.rs`)
+- Test and probe names still say sector and lap where they count run
+  legs and rung spans (`Field::lap`, `RunStats::sector`, the banner
+  probe's `lap` class); the records' keys keep them on purpose
 - The graded THIN HULL fallback (section 7), unmeasured, waits on
   human check 2
 - Human checks 1 to 11 (plan section 8): read a boss, feel the danger,
@@ -72,18 +81,24 @@ Skyfire round sixteen: the wall, the long boss, the way back
 
 ## Stats
 
-- 40 commits and 13 merges on master's ea5ed33 before phase 6, and 2
-  in phase 6 (`skyfire-r16-p6-lead`)
+- 40 commits and 13 merges on master's ea5ed33 before phase 6; phase 6
+  adds 4 track commits (lead 2, music 1, art 1), 2 merges and 3 glue
+  commits (`skyfire-r16-p6-merge`, this summary the last)
 - Probes at 200 seeds: greedy past zone 10 / 14 / cap 19 / 3 / 0;
   reach zone 2 / 4 97 / 70; ships lost a minute zones 9-12 over 4-6
   2.7; zone bosses 21.0 to 27.5 s, wardens 7.2 to 12.3 s; risk pays 6.3
   to 1; learning pilot runs 2 to 4 at 103, 121, 109 % of run 1
-- `checks.sh` on `skyfire-r16-p6-lead`: all 6 steps pass (fmt, clippy,
-  test, docs, clippy-wasm32, build-wasm32), 2 775 tests passed, 0
+- The same probes on the merged phase 6 (`skyfire-round16`) match the
+  lead's to the digit: greedy 19 / 3 / 0, reach 97 / 70; greedy zone
+  bosses 21.0 to 23.9 s, escapes 28 of 2 022 (1.4 %); careers 103,
+  121, 109 %, 156 still helped at run 8
+- `checks.sh` on the merged phase 6: all 6 steps pass (fmt, clippy,
+  test, docs, clippy-wasm32, build-wasm32), 2 786 tests passed, 0
   failed
 - Two phase 6 tests moved with leg D on purpose:
   `LAP_ONE_SCRIPTS` re-recorded, and the tempo QA session flies 24 000
-  steps (its seed reached sector 6 at 20 000 before)
+  steps (its seed reached run leg 6, zone 2-B, by 20 000 before); the
+  music and art tracks' tests needed no re-pin after the merge
 
 (this patch was generated in some part by
 [`claude-code`][claude-code-gh])
