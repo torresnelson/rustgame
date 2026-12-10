@@ -1,7 +1,7 @@
 //! Skyfire screens with no engine code: ready, playing, paused and over
-//! (a run goes on lap after lap until its last ship).
+//! (a run dives zone after zone until its last ship or a BANK).
 //! The HUD shows the CHAIN and DANGER meters; kills pop their points up,
-//! a fallen boss's tally counts up under SECTOR CLEAR with the pace
+//! a fallen boss's tally counts up under LEG CLEAR with the pace
 //! against the best run, and NEW BEST shows when the score passes it.
 //! Big events freeze the field for a few steps and shake it. The passives the fighter holds show in a CARGO box beside the
 //! field (or in a row at the foot of the field when upright) and in full
@@ -240,7 +240,7 @@ pub const END_RUN_STEPS: u64 = 120;
 /// `countdown` blip each second, the time on the pods' hint, the pods
 /// blinking.
 pub const COUNTDOWN_STEPS: u32 = 180;
-// Banners ("SECTOR 2", "WARNING") show this many steps.
+// Banners ("ZONE 1-B", "WARNING") show this many steps.
 #[cfg(test)]
 pub use banners::BANNER_STEPS;
 /// The game over screen ignores taps this many steps: half a second (a
@@ -409,24 +409,16 @@ fn banner_now(field: &Field, step: u64, (crossed, tally): (bool, bool)) -> Now<'
     }
 }
 
-/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`; and the
-/// words before round fifteen, `SECTOR 3` or `LAP 2 SECTOR 3`.
+/// A leg's banner title: `ZONE 2` (its leg A) or `ZONE 2-B`.
 pub fn sector_title(text: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if let Some(zone) = text.strip_prefix("ZONE ") {
-        return match zone.split_once('-') {
-            Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
-            None => number(zone),
-        };
-    }
-    let rest = match text.strip_prefix("LAP ") {
-        Some(lap) => match lap.split_once(' ') {
-            Some((l, rest)) if number(l) => rest,
-            _ => return false,
-        },
-        None => text,
+    let Some(zone) = text.strip_prefix("ZONE ") else {
+        return false;
     };
-    rest.strip_prefix("SECTOR ").is_some_and(number)
+    match zone.split_once('-') {
+        Some((z, leg)) => number(z) && matches!(leg, "B" | "C" | "D"),
+        None => number(zone),
+    }
 }
 
 /// A heat opened: `HEAT 2 OPEN`.
@@ -1585,7 +1577,7 @@ impl Game {
                 self.show("WARNING".to_string());
             }
             FieldEvent::StageClear => {
-                self.show("SECTOR CLEAR".to_string());
+                self.show("LEG CLEAR".to_string());
                 self.cleared();
                 self.clear_jingle();
             }
@@ -1628,7 +1620,7 @@ impl Game {
             FieldEvent::ShipLost => {
                 self.show("SHIP DOWN".to_string());
                 if cleared {
-                    self.show("SECTOR CLEAR");
+                    self.show("LEG CLEAR");
                     self.cleared();
                     self.clear_jingle();
                     self.award(FieldEvent::StageClear);
@@ -2052,7 +2044,7 @@ impl Game {
         let first = !self.new_best;
         self.new_best = true;
         if first && self.old_best > 0 {
-            // After the banner up now (SECTOR CLEAR, VICTORY).
+            // After the banner up now (LEG CLEAR).
             self.show("NEW BEST".to_string());
             // A clear, a victory or the game over waiting says more.
             if self.jingles.is_empty() {
@@ -2449,13 +2441,12 @@ impl Game {
                 1 + u8::from(self.warning_twist.is_some()),
             ),
             "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
-            "SECTOR CLEAR" => (Rank::Place, sector, 1),
+            "LEG CLEAR" => (Rank::Place, sector, 1),
             // Two lines' read time (1.5 s): a boss that got away is news.
             "ESCAPED" => (Rank::Place, sector, 2),
             // A prompt kind the banner tests keep using (no longer asked:
             // the map has its own help).
             "PICK NEXT SECTOR" => (Rank::Prompt, Expiry::Route, 1),
-            "VICTORY" => (Rank::Place, lap, 1),
             _ if sector_title(text) => (Rank::Place, sector, 2),
             "FLY INTO A POD" => (Rank::Prompt, Expiry::DockOrSalvage, 1),
             "PODS COST SCRAP" => (Rank::Prompt, Expiry::Dock, 1),

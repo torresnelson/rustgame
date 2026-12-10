@@ -51,9 +51,9 @@ fn a_boss_falling_on_the_step_a_ship_is_lost_still_shows_its_tally() {
     assert!(game.tally.is_some(), "no tally shown");
     assert_eq!(game.splits.len(), 3, "no split for sector 3");
     assert!(game.wreck.is_some(), "no wreck");
-    // SECTOR CLEAR follows SHIP DOWN.
+    // LEG CLEAR follows SHIP DOWN.
     assert_eq!(game.banner(), Some("SHIP DOWN"));
-    assert_eq!(game.waiting().first().copied(), Some("SECTOR CLEAR"));
+    assert_eq!(game.waiting().first().copied(), Some("LEG CLEAR"));
 }
 
 #[test]
@@ -509,7 +509,7 @@ fn qa_screenshots() {
         medal.field.chain.gauge = 80;
         medal.field.enemies.clear();
         medal.banners.live = None;
-        medal.show("MEDAL: CLEAN SECTOR");
+        medal.show("MEDAL: CLEAN LEG");
         for _ in 0..12 {
             medal.step(NOTHING);
         }
@@ -1932,7 +1932,7 @@ pub(super) fn banner_class(text: &str) -> &'static str {
         .any(|i| i.info().name == text);
     match text {
         "WARNING" | "SHIP DOWN" => "alert",
-        "SECTOR CLEAR" | "ESCAPED" | "VICTORY" => "place",
+        "LEG CLEAR" | "ESCAPED" => "place",
         "EXTRA SHIP" | "NEW BEST" => "record",
         _ if text.starts_with("LAP ") => "lap",
         _ if sector_title(text) => "place",

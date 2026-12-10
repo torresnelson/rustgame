@@ -36,7 +36,7 @@ fn the_probe_counts_a_banner_only_while_its_words_show() {
     use crate::game::banners::{GROW, READ_STEPS, READ_STEPS_TWO};
     // A plate that opens as the boss falls (the leg already past the
     // fight) is no fight banner.
-    let mut game = fresh_banner("SECTOR CLEAR");
+    let mut game = fresh_banner("LEG CLEAR");
     game.field.leg = Leg::Salvage;
     assert!(watched(&mut game, 30).is_none());
     // Its opening is not counted: the words are not up yet.
@@ -58,7 +58,7 @@ fn the_probe_counts_a_banner_only_while_its_words_show() {
     // Each is filed by what it tells.
     assert_eq!(super::qa::banner_class("DILATOR"), "item");
     assert_eq!(super::qa::banner_class("EXTRA SHIP"), "record");
-    assert_eq!(super::qa::banner_class("SECTOR CLEAR"), "place");
+    assert_eq!(super::qa::banner_class("LEG CLEAR"), "place");
 }
 
 #[test]
@@ -601,15 +601,15 @@ fn the_graduation_is_a_promotion() {
     // Its goal names what it earns.
     let game = rookie();
     let goal = game.pinned_goal().unwrap();
-    // It follows the help level: a run to sector 4 per level left.
-    let leg = skyfire_core::HELP_TAPER_LEG;
+    // It follows the help level: a run to zone 1-D per level left.
+    assert_eq!(skyfire_core::HELP_TAPER_LEG, 4, "zone 1-D");
     assert_eq!(goal[0], "WINGS IN 1 RUN");
-    assert_eq!(goal[1], format!("REACH SECTOR {leg}"));
+    assert_eq!(goal[1], "REACH ZONE 1-D");
     let mut fresh = rookie();
     fresh.progress.help = skyfire_core::HELP_MAX;
     let goal = fresh.pinned_goal().unwrap();
     assert_eq!(goal[0], format!("WINGS IN {} RUNS", skyfire_core::HELP_MAX));
-    assert_eq!(goal[1], format!("EACH TO SECTOR {leg}"));
+    assert_eq!(goal[1], "EACH TO ZONE 1-D");
     // A pilot weaned off help has no wings left to chase, whatever
     // sector it has reached.
     let mut weaned = rookie();

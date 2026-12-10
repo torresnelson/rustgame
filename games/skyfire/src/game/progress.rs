@@ -36,9 +36,9 @@ pub const HINT_RUNS: u32 = 2;
 pub struct Progress {
     /// Runs started, this one included.
     pub runs: u32,
-    /// Runs won (the lap 1 final down).
+    /// Runs won (FIRST LIGHT reached).
     pub wins: u32,
-    /// The furthest run sector reached (lap 2 sector 1 is 9).
+    /// The furthest run leg reached (zone 3 leg A is 9).
     pub sector: u32,
     /// The highest heat open (a win at a heat opens the next).
     pub heat: u32,

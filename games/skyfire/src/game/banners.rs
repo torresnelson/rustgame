@@ -64,9 +64,9 @@ pub enum Expiry {
     DockOrSalvage,
     /// While a dock is open.
     Dock,
-    /// While the run is in this sector (run order: lap 2 sector 1 is 9).
+    /// While the run is on this run leg (zone 3 leg A is 9).
     RunSector(u32),
-    /// While the run is on this lap.
+    /// While the run is in this zone.
     Lap(u32),
     /// While this item is held (a passive kept, or the active).
     Held(Item),

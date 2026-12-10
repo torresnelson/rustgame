@@ -17,6 +17,7 @@ use crate::game::hub::{
     ASSIST_PAGE, Control, Focus, Fresh, HangarLayout, LOCKED_LINE, Lamp, NEW_PERIOD, Open,
     RATTLE_STEPS, Target,
 };
+use crate::game::lanes;
 use crate::palette::scene_ramps;
 use crate::sprites::hibit_scene::{
     CHART_ICON, DAILY_ICON, GOAL_FLAG, LOG_ICON, MEDAL_DISC, MEDAL_ICON, SETUP_ICON, WIN_MARK,
@@ -582,8 +583,7 @@ impl Game {
             Station::Log if wall.portrait => progress.runs.to_string(),
             Station::Log => format!("RUNS {}", progress.runs),
             Station::Armory => String::new(),
-            Station::Chart if progress.sector > RUN_STAGES => "LAP 2".to_string(),
-            Station::Chart => format!("S{}", progress.sector),
+            Station::Chart => lanes::run_leg(progress.sector),
             Station::Daily if wall.portrait => match self.daily_today().best {
                 0 => "NONE".to_string(),
                 best if best > DAILY_DIGITS_MAX => format!("{}K", best / 1_000),
@@ -1117,8 +1117,7 @@ impl Game {
                     };
                     let far = match row.cleared {
                         0 => String::new(),
-                        n if n > RUN_STAGES as usize => "LAP 2".to_string(),
-                        n => format!("S{n}"),
+                        n => lanes::run_leg(n as u32),
                     };
                     label_right(canvas, &format!("{best} {far} >"), (right, ty), WHITE, 2);
                     if focused == Some(Target::Row(i)) {
@@ -1146,10 +1145,7 @@ impl Game {
         let y = Game::log_row_rect(layout, rows).y + 4;
         let runs = format!("RUNS {}  WINS {}", self.progress.runs, self.progress.wins);
         label(canvas, &runs, (content.x + 8, y), WHITE, 2);
-        let far = match self.progress.sector {
-            s if s > RUN_STAGES => format!("FURTHEST: LAP {}", (s - 1) / RUN_STAGES + 1),
-            s => format!("FURTHEST: S{s}"),
-        };
+        let far = format!("FURTHEST: {}", lanes::run_leg(self.progress.sector));
         label(canvas, &far, (content.x + 8, y + 18), WHITE, 2);
     }
 
@@ -1171,7 +1167,7 @@ impl Game {
         };
         label(
             canvas,
-            "POINTS BY SECTOR",
+            "POINTS BY LEG",
             (content.x + 4, content.y),
             DIM,
             small,
@@ -1217,7 +1213,7 @@ impl Game {
         );
         let end = match splits.len() {
             0 => "NO RUN YET".to_string(),
-            n if n >= RUN_STAGES as usize => "WON THE LAP".to_string(),
+            n if n >= RUN_STAGES as usize => "FIRST LIGHT".to_string(),
             n => format!("CLEARED {n} OF {RUN_STAGES}"),
         };
         centered(
@@ -1333,7 +1329,8 @@ impl Game {
         }
         if self.progress.sector > RUN_STAGES {
             let at = (tx + RUN_STAGES as i32 * cw, ty + 4);
-            label(canvas, "LAP 2", at, GOLD, Small::Status);
+            let far = lanes::run_leg(self.progress.sector);
+            label(canvas, &far, at, GOLD, Small::Status);
         }
         let (cols, cell_h) = if wide { (4, 84) } else { (2, 74) };
         let cell_w = content.w / cols;
@@ -1368,7 +1365,7 @@ impl Game {
                         label(canvas, why[0], (cell.x + 6, hint_y), master::SILVER, 2);
                         label(canvas, why[1], (cell.x + 6, hint_y + 18), master::SILVER, 2);
                     } else {
-                        let short = why[1].replace("SECTOR ", "S");
+                        let short = why[1].replace("ZONE ", "");
                         let line = format!("{} {short}", why[0]);
                         label(canvas, &line, (cell.x + 6, hint_y), master::SILVER, 2);
                     }

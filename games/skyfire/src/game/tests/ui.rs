@@ -46,7 +46,7 @@ fn bannered(banner: &str) -> Game {
 #[test]
 fn a_banner_never_covers_a_bullet() {
     for layout in [portrait(), landscape()] {
-        for text in ["SECTOR 2", "WARNING", "DILATOR", "MEDAL: FAST BOSS"] {
+        for text in ["ZONE 1-B", "WARNING", "DILATOR", "MEDAL: FAST BOSS"] {
             let mut game = bannered(text);
             // Pellets in the band's middle (field y 96 to 140).
             for x in [60.0, 120.0, 180.0] {

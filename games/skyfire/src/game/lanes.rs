@@ -132,6 +132,12 @@ pub fn zone_leg(zone: u32, leg: u32) -> String {
     format!("{zone}-{}", leg_letter(leg))
 }
 
+/// Run leg `stage` (the records' count, zone 2's leg A is 5) as the
+/// hangar and the LOG say it: `2-A`.
+pub fn run_leg(stage: u32) -> String {
+    zone_leg(skyfire_core::zone_of(stage), skyfire_core::leg_of(stage))
+}
+
 /// The boss challenge beacon (round sixteen phase 4, 2.7), on the map:
 /// the champion mark in a beacon plate's top left corner; over the
 /// zone boss the mark and `CHAMPION` (dim while it only may come,

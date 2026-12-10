@@ -551,7 +551,7 @@ const SECOND_LINE: i32 = 32;
 
 /// A tally row's size inside `width`: big when its name and value fit
 /// with a space between them, or 8 px for a medal row (its gold name
-/// and white MEDAL also part by colour: CLEAN SECTOR fits just so).
+/// and white MEDAL also part by colour).
 pub(crate) fn tally_row_size(name: &str, value: &str, width: i32) -> Size {
     let gap = if value == TALLY_MEDAL { 8 } else { 12 };
     let wide = |text: &str| pixelfont::text_size(text, 2).0;
@@ -2449,7 +2449,7 @@ impl Game {
         Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
     }
 
-    /// The sector tally under the SECTOR CLEAR banner ([`Game::tally_rows`]).
+    /// The leg tally under the LEG CLEAR banner ([`Game::tally_rows`]).
     fn draw_tally(&self, canvas: &mut Canvas, area: Rect) {
         let lines = self.tally_rows();
         if lines.is_empty() {

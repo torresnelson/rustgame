@@ -436,7 +436,7 @@ fn the_boss_is_announced_and_its_fall_clears_the_stage() {
             break;
         }
     }
-    assert_eq!(game.banner(), Some("SECTOR CLEAR"));
+    assert_eq!(game.banner(), Some("LEG CLEAR"));
     assert!(game.take_sounds().contains(&"bossdown"));
     // Then two pods; flying into one takes its item, with its banner.
     assert_eq!(game.field.leg, Leg::Salvage);
@@ -1715,7 +1715,7 @@ fn screenshots() {
             tallied.step(NOTHING);
         }
         shot(&tallied, "tally-done");
-        // A first clear's medals (CHAIN 25, CLEAN SECTOR, FAST BOSS),
+        // A first clear's medals (CHAIN 25, CLEAN LEG, FAST BOSS),
         // with the tally half counted, then once it has counted.
         let mut medalled = cleared();
         for _ in 0..TALLY_STEPS / 2 {
@@ -2729,8 +2729,8 @@ fn the_game_over_screen_names_the_sector_reached_and_best_chain() {
     for line in ["LOST IN ZONE 2-A", "NO BANK BONUS", "BEST CHAIN 27"] {
         assert!(lines.contains(&line.to_string()), "{lines:?}");
     }
-    // Five sectors of eight is nearer VICTORY than 27 links are CHAIN 60.
-    assert!(lines.contains(&"WIN THE FINAL".to_string()));
+    // Five legs of eight is nearer VICTORY than 27 links are CHAIN 60.
+    assert!(lines.contains(&"CLEAR ZONE 2".to_string()));
     assert!(lines.contains(&"YOU: 5 OF 8".to_string()));
     for layout in [landscape(), portrait()] {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -3056,8 +3056,8 @@ fn chain_medals_come_at_25_and_60_links() {
 fn a_clean_fast_sector_earns_clean_sector_and_fast_boss() {
     let game = cleared();
     assert_eq!(
-        game.progress.medals & (medal("CLEAN SECTOR") | medal("FAST BOSS")),
-        medal("CLEAN SECTOR") | medal("FAST BOSS")
+        game.progress.medals & (medal("CLEAN LEG") | medal("FAST BOSS")),
+        medal("CLEAN LEG") | medal("FAST BOSS")
     );
     assert_eq!(game.progress.medals & medal("HARD WON"), 0, "a patrol");
     // A bomb dropped, a slow boss: neither.
@@ -3079,7 +3079,7 @@ fn a_clean_fast_sector_earns_clean_sector_and_fast_boss() {
             ..NOTHING
         });
     }
-    let won = medal("CLEAN SECTOR") | medal("FAST BOSS");
+    let won = medal("CLEAN LEG") | medal("FAST BOSS");
     assert_eq!(game.progress.medals & won, 0);
 }
 
@@ -3099,16 +3099,16 @@ fn hard_won_and_nest_raider_need_their_nodes() {
 }
 
 #[test]
-fn victory_and_second_lap_medals() {
+fn victory_and_deep_run_medals() {
     assert_ne!(won().progress.medals & medal("VICTORY"), 0);
     let mut second = playing();
     second.field.set_zone(3);
     let game = cleared_from(second);
-    assert_ne!(game.progress.medals & medal("SECOND LAP"), 0);
+    assert_ne!(game.progress.medals & medal("DEEP RUN"), 0);
     assert_eq!(game.progress.medals & medal("VICTORY"), 0);
-    let mut lap1 = playing();
-    lap1.field.set_zone(1);
-    assert_eq!(cleared_from(lap1).progress.medals & medal("SECOND LAP"), 0);
+    let mut zone1 = playing();
+    zone1.field.set_zone(1);
+    assert_eq!(cleared_from(zone1).progress.medals & medal("DEEP RUN"), 0);
 }
 
 #[test]
@@ -4805,7 +4805,7 @@ fn the_summary_lists_every_medal_the_run_earned() {
 
 #[test]
 fn the_nearest_medal_is_the_closest_not_the_first() {
-    // A chain of 55 and no clear: CHAIN 60, not CLEAN SECTOR (first in
+    // A chain of 55 and no clear: CHAIN 60, not CLEAN LEG (first in
     // the list) nor VICTORY (one sector of eight).
     let facts = RunFacts {
         best_chain: 55,
