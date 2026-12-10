@@ -10,8 +10,10 @@
 //!   the attack that comes next. Escaping, row two says `ESCAPING`.
 //! - **A warden's plate is smaller**: `WARDEN` and a short bar, one
 //!   row, no phases.
-//! - **Callouts.** A phase cleared with no hit pops `NO-HIT` and its
-//!   bonus at the boss; a phase whose clock ran out pops `TIME UP`.
+//! - **Callouts.** A phase that paid a NO-HIT bonus (a warden's: from
+//!   round seventeen a zone boss's NO-HIT is one prize for the fight,
+//!   told by the lamp and the tally) pops `NO-HIT` and its bonus at the
+//!   boss; a phase whose clock ran out pops `TIME UP`.
 //!
 //! - **A champion** (round sixteen phase 4, the boss challenge beacon):
 //!   row one says `CHAMPION` in the zone boss's place, and row two ends,
@@ -19,12 +21,22 @@
 //!   `GILT`) in the tint's colour: the word and the mark's shape carry
 //!   it, never the colour alone.
 //!
+//! - **Armour and the NO-HIT lamp** (round seventeen, 2.1). A zone
+//!   boss's row one says its armour in the name's place, an armour pip
+//!   and `ARMOUR 14S` (small: a fact of the fight, read at its start,
+//!   so never as big as the clock it could be taken for); the lamp
+//!   stands between the bar and the clock, lit until the first hit or
+//!   bomb. The row two words (`PHASE 2/3`, the champion's tint) already
+//!   say which boss it is.
+//!
 //! Every word here is outlined (it sits on the starfield) and stays
 //! above [`PLATE_FOOT`], so it never covers the boss (whose hull tops
 //! out lower) or the ship's path.
 
 use super::*;
 pub use crate::game::banners::PhasePop;
+use crate::sprites::hibit_r17::{armour_pips, no_hit_lamp};
+use sandbox_ui::pixel::ramp::{CHROME, GOLD as GOLD_RAMP, Inks, PLATE, STEEL};
 use skyfire_core::{PhaseEnd, Tint};
 
 /// The clock's right edge, this far in from the field's right edge.
@@ -65,10 +77,104 @@ pub const PHASE_POP_TOP: i32 = PLATE_FOOT + 10;
 /// under its hull (the tallest hull reaches 20 px down), not over its
 /// busy plates, and far above the ship.
 pub const PHASE_POP_BELOW: i32 = 34;
-/// The second line under an ESCAPED banner: a zone boss leaves nothing
-/// (decision 4), a warden only its pod.
-pub const ESCAPED_ZONE_BOSS: &str = "NO REWARD";
-pub const ESCAPED_WARDEN: &str = "NO POINTS";
+/// The ESCAPED banner's second line, by the share of the boss destroyed
+/// in tenths (round seventeen, 2.2: an escape pays that share): `70%
+/// PAID`, or `7/10 PAID` while the font has no `%`.
+pub fn escaped_line(tenths: u8) -> &'static str {
+    const PERCENT: [&str; 11] = [
+        "0% PAID",
+        "10% PAID",
+        "20% PAID",
+        "30% PAID",
+        "40% PAID",
+        "50% PAID",
+        "60% PAID",
+        "70% PAID",
+        "80% PAID",
+        "90% PAID",
+        "100% PAID",
+    ];
+    const TENTHS: [&str; 11] = [
+        "0/10 PAID",
+        "1/10 PAID",
+        "2/10 PAID",
+        "3/10 PAID",
+        "4/10 PAID",
+        "5/10 PAID",
+        "6/10 PAID",
+        "7/10 PAID",
+        "8/10 PAID",
+        "9/10 PAID",
+        "ALL PAID",
+    ];
+    let i = usize::from(tenths.min(10));
+    if percent_drawable() {
+        PERCENT[i]
+    } else {
+        TENTHS[i]
+    }
+}
+
+/// A share in tenths as the tally says it: `70%` (or `7/10` while the
+/// font has no `%`).
+pub fn share_text(tenths: u8) -> String {
+    let tenths = tenths.min(10);
+    if percent_drawable() {
+        format!("{}%", u32::from(tenths) * 10)
+    } else {
+        format!("{tenths}/10")
+    }
+}
+
+/// Whether the font draws `%` (the lead adds it at round seventeen
+/// phase 1's merge; until then the shares say tenths).
+fn percent_drawable() -> bool {
+    sandbox_ui::pixel::text::drawable("%")
+}
+
+/// The word before the armour time.
+pub const ARMOUR_WORD: &str = "ARMOUR";
+
+/// A zone boss's armour as row one says it: `ARMOUR 14S`, its cap's
+/// least fight time in whole seconds, rounded up.
+pub fn armour_text(steps: u32) -> String {
+    format!("{ARMOUR_WORD} {}S", steps.div_ceil(60))
+}
+
+/// The lamp's inks and the pip's (track D's ramps land as
+/// `palette::mark_ramps::NO_HIT_LAMP` and `ARMOUR_PIP`).
+const LAMP_INKS: Inks = [GOLD_RAMP, CHROME, STEEL];
+const PIP_INKS: Inks = [PLATE, STEEL, CHROME];
+
+/// Art's size in logical px at the render scale (rounded up).
+fn logical(art: &RampSprite<'_>) -> (i32, i32) {
+    let (w, h) = art.size();
+    let k = RENDER_SCALE;
+    ((w + k - 1) / k, (h + k - 1) / k)
+}
+
+/// The gap between the lamp and the clock, and the bar and the lamp.
+pub const LAMP_GAP: i32 = 4;
+/// Row one's middle (field y): the bar's, the lamp's and the pip's.
+const ROW_ONE_MID: i32 = 7;
+
+/// Where the NO-HIT lamp stands on a zone boss's plate (field px from
+/// the field's top left): just left of the clock's slot, centred on the
+/// bar's row. The slot is kept while the clock is off (the boss coming
+/// down, a phase break), so the lamp never moves.
+pub fn lamp_rect(width: i32) -> Rect {
+    let (w, h) = logical(&no_hit_lamp(true));
+    let right = width - CLOCK_RIGHT - clock_width() - LAMP_GAP;
+    Rect::new(right - w, (ROW_ONE_MID - h / 2).max(0), w, h)
+}
+
+/// Where row one's armour stands (field px): the pip, then the words.
+pub fn armour_span(steps: u32) -> (Rect, Rect) {
+    let (pw, ph) = logical(&armour_pips());
+    let pip = Rect::new(6, (ROW_ONE_MID - ph / 2).max(0), pw, ph);
+    let (w, h) = pixelfont::text_size(&armour_text(steps), 1);
+    (pip, Rect::new(pip.x + pw + 2, 4, w, h))
+}
 
 /// A champion zone boss's name on its plate, in the zone boss's place.
 pub const CHAMPION_WORD: &str = "CHAMPION";
@@ -173,6 +279,11 @@ pub struct Plate {
     pub row: Row,
     /// A champion's tint: its mark and name end row two.
     pub champion: Option<Tint>,
+    /// A zone boss's armour, its cap's least fight time in steps: row
+    /// one says it (`ARMOUR 14S`) in the name's place.
+    pub armour: Option<u32>,
+    /// A zone boss's NO-HIT lamp: lit, or out.
+    pub lamp: Option<bool>,
 }
 
 /// `steps` as a clock, `M:SS`, rounded up (a phase with 1 step left
@@ -225,10 +336,18 @@ fn outlined_left(
 /// left): after the name, to the clock (or the field's edge); a
 /// warden's [`WARDEN_BAR_W`] long.
 pub fn bar_span(plate: &Plate, width: i32) -> (i32, i32) {
-    let (name_w, _) = pixelfont::text_size(plate.name, 1);
-    let left = (6 + name_w + 3).max(56);
+    let name_right = match plate.armour {
+        Some(steps) => {
+            let (_, words) = armour_span(steps);
+            words.x + words.w
+        }
+        None => 6 + pixelfont::text_size(plate.name, 1).0,
+    };
+    let left = (name_right + 3).max(56);
     let right = if plate.warden {
         left + WARDEN_BAR_W
+    } else if plate.lamp.is_some() {
+        lamp_rect(width).x - LAMP_GAP
     } else if plate.clock.is_some() {
         width - CLOCK_RIGHT - clock_width() - 6
     } else {
@@ -240,14 +359,26 @@ pub fn bar_span(plate: &Plate, width: i32) -> (i32, i32) {
 /// Draw `plate` on the field `area` at `step`.
 pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
     let span = bar_span(plate, area.w);
+    // A zone boss's row one names its armour, not the boss.
+    let name = if plate.armour.is_some() {
+        ""
+    } else {
+        plate.name
+    };
     Game::draw_bar_span(
         canvas,
         area,
-        plate.name,
+        name,
         plate.hp,
         (master::RED, master::SALMON),
         span,
     );
+    if let Some(steps) = plate.armour {
+        draw_armour(canvas, area, steps);
+    }
+    if let Some(lit) = plate.lamp {
+        draw_lamp(canvas, area, lit);
+    }
     if let Some(steps) = plate.clock
         && let Some(color) = clock_color(steps, step)
     {
@@ -301,6 +432,42 @@ pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
     }
 }
 
+/// Art drawn with its top left at field px `rect`'s, on a black plate
+/// 1 px round (it sits on the starfield), with its keyline.
+fn plated(canvas: &mut Canvas, area: Rect, art: &RampSprite<'_>, inks: &Inks, rect: Rect) -> Rect {
+    let at = Rect::new(area.x + rect.x, area.y + rect.y, rect.w, rect.h);
+    let back = Rect::new(at.x - 1, at.y - 1, at.w + 2, at.h + 2);
+    fill(canvas, back, area, master::BLACK);
+    let k = canvas.scale();
+    art.draw_keyed(
+        canvas,
+        (at.x * k, at.y * k),
+        inks,
+        Look::PLAIN,
+        crate::palette::KEYLINE,
+        area,
+    );
+    at
+}
+
+/// Row one's armour: the pip and `ARMOUR 14S`.
+fn draw_armour(canvas: &mut Canvas, area: Rect, steps: u32) {
+    let (pip, words) = armour_span(steps);
+    let _drawn = plated(canvas, area, &armour_pips(), &PIP_INKS, pip);
+    #[cfg(test)]
+    log::with(|log| log.pips.push(_drawn));
+    let at = (area.x + words.x, area.y + words.y);
+    outlined_left(canvas, &armour_text(steps), at, WHITE, Small::Label, area);
+}
+
+/// The NO-HIT lamp, lit or out.
+fn draw_lamp(canvas: &mut Canvas, area: Rect, lit: bool) {
+    let rect = lamp_rect(area.w);
+    let _drawn = plated(canvas, area, &no_hit_lamp(lit), &LAMP_INKS, rect);
+    #[cfg(test)]
+    log::with(|log| log.lamps.push((_drawn, lit)));
+}
+
 /// Where a champion's mark and tint name stand on row two (field px
 /// from the field's top left): the mark's plate, then the name, flush
 /// with the clock's right edge.
@@ -336,10 +503,11 @@ pub fn pop_at(end: &PhaseEnd, age: u64, layout: &Layout) -> (i32, i32) {
     (x, (y + PHASE_POP_BELOW - rise).max(area.y + PHASE_POP_TOP))
 }
 
-/// A phase callout's word and colour: `NO-HIT` gold, `TIME UP` salmon;
-/// none for a phase that ended plainly.
+/// A phase callout's word and colour: `NO-HIT` gold (a phase that paid
+/// for it: a warden's), `TIME UP` salmon; none for a phase that ended
+/// plainly.
 pub fn pop_word(end: &PhaseEnd) -> Option<(&'static str, Rgb)> {
-    if end.no_hit {
+    if end.no_hit && end.bonus > 0 {
         Some((NO_HIT_WORD, GOLD))
     } else if end.timed_out {
         Some((TIME_UP_WORD, master::SALMON))
@@ -409,6 +577,9 @@ impl Game {
         } else {
             self.field.boss_steps_left()
         };
+        // Round seventeen: a zone boss's armour and lamp.
+        let armour = (zone_boss && boss.armour_steps() > 0).then(|| boss.armour_steps());
+        let lamp = zone_boss.then(|| boss.no_hit_lit());
         let row = if boss.leaving {
             Row::Escaping
         } else if warden || boss.phases() < 2 {
@@ -428,6 +599,8 @@ impl Game {
             warden,
             row,
             champion,
+            armour,
+            lamp,
         })
     }
 

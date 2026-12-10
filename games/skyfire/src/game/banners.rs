@@ -214,7 +214,7 @@ pub struct Banners {
     pub waiting: Vec<Message>,
     /// Interrupted banners that came back (for the probes).
     pub resumed: u32,
-    /// Boss phases that ended with something to say (NO-HIT, TIME UP),
+    /// Boss phases that ended with something to say (a paid NO-HIT, TIME UP),
     /// popped at the boss for [`PHASE_POP_STEPS`] (round sixteen): not
     /// banners, so they never wait or cut one.
     pub phase_pops: Vec<PhasePop>,
@@ -234,12 +234,16 @@ pub struct PhasePop {
 
 impl Banners {
     /// The boss phases that ended this step (`Field::take_phases`):
-    /// those cleared with no hit or timed out pop at the boss; callouts
+    /// those whose NO-HIT paid (a warden's; round seventeen pays a zone
+    /// boss's once, for the fight) or that timed out pop at the boss;
+    /// callouts
     /// older than [`PHASE_POP_STEPS`] go.
     pub fn phase_ended(&mut self, ends: &[PhaseEnd], step: u64) {
         self.phase_pops
             .retain(|pop| step < pop.step + PHASE_POP_STEPS);
-        let said = ends.iter().filter(|end| end.no_hit || end.timed_out);
+        let said = ends
+            .iter()
+            .filter(|end| (end.no_hit && end.bonus > 0) || end.timed_out);
         self.phase_pops
             .extend(said.map(|&end| PhasePop { end, step }));
     }

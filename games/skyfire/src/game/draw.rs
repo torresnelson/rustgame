@@ -2108,7 +2108,10 @@ impl Game {
         colors: (Rgb, Rgb),
         (left, right): (i32, i32),
     ) {
-        label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
+        // (An empty name: the caller draws its own words there.)
+        if !name.is_empty() {
+            label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
+        }
         let bar = Rect::new(area.x + left, area.y + 3, right - left, 9);
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
@@ -2408,8 +2411,17 @@ impl Game {
         };
         let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
-        // NO-HIT: one row, a zone boss's whole fight or a warden's
-        // phase (round seventeen; track B owns the tally's rows).
+        // Round seventeen (2.1, 2.2): an escape's share first, as it is
+        // what the leg paid; then the time under par (and how long the
+        // fight took) and the whole fight's NO-HIT.
+        if let Some(share) = tally.escaped {
+            let name = format!("ESCAPED {}", plate::share_text(share));
+            lines.push((name, part(tally.boss).to_string(), GOLD));
+        }
+        if tally.time_bonus > 0 {
+            let name = format!("TIME {}S", tally.steps.div_ceil(60));
+            lines.push((name, part(tally.time_bonus).to_string(), GOLD));
+        }
         if tally.no_hit > 0 {
             let name = plate::NO_HIT_WORD.to_string();
             lines.push((name, part(tally.no_hit).to_string(), GOLD));
@@ -2960,12 +2972,14 @@ impl Game {
             return self.warning_twist;
         }
         if text == "ESCAPED" {
-            // Decision 4: a zone boss that gets away leaves nothing.
-            return Some(if self.field.is_final() {
-                plate::ESCAPED_ZONE_BOSS
-            } else {
-                plate::ESCAPED_WARDEN
-            });
+            // Round seventeen, 2.2: an escape pays the share destroyed.
+            let share = self
+                .boss_ends
+                .iter()
+                .rev()
+                .find(|(end, _)| end.escaped)
+                .map_or(0, |(end, _)| end.share_tenths);
+            return Some(plate::escaped_line(share));
         }
         if text == self.sector_name() {
             // A helped launch says how many ships start shielded (round
@@ -3318,6 +3332,10 @@ pub mod log {
         pub tags: Vec<Rect>,
         /// Champion marks drawn: where, and whether dim (may come).
         pub champions: Vec<(Rect, bool)>,
+        /// NO-HIT lamps drawn on the boss plate: where, and whether lit.
+        pub lamps: Vec<(Rect, bool)>,
+        /// Armour pips drawn on the boss plate.
+        pub pips: Vec<Rect>,
         /// Synergy sigils drawn: which, and where.
         pub synergies: Vec<(Synergy, Rect)>,
         /// WALLER gap marks drawn: each bracket's bar, and its ink.

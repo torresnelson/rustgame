@@ -572,6 +572,8 @@ fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> p
             breaking,
         },
         champion: None,
+        armour: None,
+        lamp: None,
     }
 }
 
@@ -769,6 +771,7 @@ fn a_zone_boss_phase_pays_no_no_hit_callout() {
         let mut game = boss_fight(3, 4);
         into_phase(&mut game, 2);
         assert!(game.banners.phase_pops.iter().all(|p| p.end.bonus == 0));
+        assert!(game.banners.phase_pops.is_empty());
         let log = drawn(&game, &layout);
         assert!(said(&log, "+0").is_none());
     }
@@ -858,32 +861,6 @@ fn an_escaping_boss_says_escaping_on_its_plate() {
         assert_eq!(word.color, master::SCARLET);
         assert_eq!(word.size, draw::Size::Scale(2));
         assert!(within(plate_band(&layout), word.rect));
-    }
-}
-
-#[test]
-fn the_escaped_banner_says_what_was_lost() {
-    // Decision 4: a zone boss that times out leaves nothing; a warden
-    // leaves its pod, no points.
-    let mut zone_boss = deep(3, 4);
-    zone_boss.steps = 1_000;
-    zone_boss.field.leg = Leg::Salvage;
-    assert_eq!(
-        zone_boss.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_ZONE_BOSS)
-    );
-    let mut warden = deep(3, 2);
-    warden.field.leg = Leg::Salvage;
-    assert_eq!(
-        warden.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_WARDEN)
-    );
-    for layout in [portrait(), landscape()] {
-        put_banner(&mut zone_boss, "ESCAPED", 30);
-        let log = drawn(&zone_boss, &layout);
-        let line = said(&log, plate::ESCAPED_ZONE_BOSS).expect("second line");
-        assert!(within(layout.field_rect(), line.rect));
-        assert_eq!(line.size, draw::Size::Scale(2));
     }
 }
 
@@ -1198,7 +1175,7 @@ fn round16_phase2_screenshots() {
             boss: 5_000,
             no_miss: 1_000,
             no_bomb: 1_000,
-            time_bonus: 3_000,
+            time_bonus: 3_250,
             no_hit: 10_000,
             chain: 40,
             chain_mul: 3,
