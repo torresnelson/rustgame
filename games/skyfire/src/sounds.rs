@@ -540,6 +540,39 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         // top ringing, 0.3 s: the clock running up, over the clear
         // jingle's G major (its held D6 an octave under the top), and
         // apart from the medal's and the extra ship's slower arpeggios.
+        // SURGE (round seventeen): the warning before the surge. A
+        // two-tone siren that climbs: five quick pairs a minor third
+        // apart on a pulse, each pair a whole tone over the last (C#6
+        // and E6 up to A6 and C7), each note bending up a semitone,
+        // 0.5 s. The boss's `warning` holds its two tones on a hollow
+        // square at half the pace: this one rises, quicker and thinner.
+        (
+            "surge",
+            centred(
+                &[1108.7, 1244.5, 1396.9, 1568.0, 1760.0]
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, &low)| {
+                        let high = up(low, 3);
+                        let end = if i == 4 { 0.0 } else { 0.26 };
+                        [
+                            note(PULSE, (low, up(low, 1)), 0.05, (0.26, 0.26)),
+                            note(PULSE, (high, up(high, 1)), 0.05, (0.26, end)),
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+        // The surge's pot paid: `bank`'s run up, E5 G#5 B5, the last
+        // ringing out, 0.25 s: the same till, without its bell.
+        (
+            "surgeend",
+            centred(&[
+                note(PULSE, (659.3, 659.3), 0.07, (0.28, 0.28)),
+                note(PULSE, (830.6, 830.6), 0.07, (0.28, 0.28)),
+                note(PULSE, (987.8, 987.8), 0.11, (0.28, 0.0)),
+            ]),
+        ),
         (
             "timebonus",
             render(
@@ -606,9 +639,8 @@ pub fn sound_name(sound: Sound) -> Option<&'static str> {
         Sound::BossEscaped => "escaped",
         Sound::NoHitLost => "nohitlost",
         Sound::TimeBonus => "timebonus",
-        // Round seventeen's SURGE (phase 2): no sound yet; the core
-        // does not push them until its rules land.
-        Sound::Surge | Sound::SurgeEnd => return None,
+        Sound::Surge => "surge",
+        Sound::SurgeEnd => "surgeend",
     })
 }
 

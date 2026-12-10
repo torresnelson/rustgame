@@ -6,6 +6,9 @@ use crate::game::{
     MUSIC_NAMES, STAGE_TEMPOS, TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_DEEP, TEMPO_FINAL, TEMPO_LAP_MIN,
     TEMPO_OVERDRIVE, TEMPO_TITLE,
 };
+use deep::{
+    CROSSWIND_STEPS, FAR_KICK, FAR_SIGNAL_STEPS, ION_STORM_STEPS, crosswind, far_signal, ion_storm,
+};
 use sfx::music::render_mixed;
 use sfx::{band_rms, db, loudness_range, peak, rms};
 
@@ -57,13 +60,28 @@ impl Loop {
     }
 }
 
-/// Every loop's variants: the stage and the boss by step, and the title
-/// (step 0).
+/// The stage songs by their track names: "Acid Drive" and the deep
+/// songs, zones 1 and 2 to zone 9 on.
+const STAGES: [&str; 4] = ["stage", "crosswind", "ionstorm", "farsignal"];
+
+/// The deep songs' families.
+const DEEP: [&str; 3] = ["crosswind", "ionstorm", "farsignal"];
+
+/// Whether `family` is a stage song.
+fn is_stage(family: &str) -> bool {
+    STAGES.contains(&family)
+}
+
+/// Every loop's variants: the stage songs and the boss by step, and the
+/// title (step 0).
 fn loops() -> &'static [Loop] {
     static ALL: OnceLock<Vec<Loop>> = OnceLock::new();
     ALL.get_or_init(|| {
         let families = [
             ("stage", stage_tempos()),
+            ("crosswind", crosswind_tempos()),
+            ("ionstorm", ion_storm_tempos()),
+            ("farsignal", far_signal_tempos()),
             ("boss", boss_tempos()),
             ("title", {
                 let (song, mix) = title();
@@ -211,7 +229,17 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
         .filter(|t| t.looping)
         .map(|t| t.name)
         .collect();
-    assert_eq!(loops, ["title", "stage", "boss"]);
+    assert_eq!(
+        loops,
+        [
+            "title",
+            "stage",
+            "boss",
+            "crosswind",
+            "ionstorm",
+            "farsignal"
+        ]
+    );
     let effects = crate::sounds::sounds();
     for name in DUCK_UNDER {
         assert!(
@@ -223,33 +251,32 @@ fn every_song_and_jingle_the_game_asks_for_exists() {
 
 #[test]
 fn the_families_cover_every_step_the_cues_ask_for() {
-    // The steps the cues can ask each loop for (`game::cues`): the stage
-    // from lap 1's sky moods, each later lap's floor (one higher with
-    // three fracture ranks held) and the arc's lift one over it (a lost
-    // ship's ease only holds the lift off, never going under the floor),
-    // whose top is the deep lift; the boss from its fight to its final
-    // (never under the stage, which reaches the final's tempo only at
-    // the deep lift); the title at its one label. Each at its frames per
-    // beat, 16 bars (the title 8).
-    let steps = |name| family(name).iter().map(|v| v.step).collect::<Vec<_>>();
-    let floors: Vec<u8> = TEMPO_LAP_MIN[1..]
-        .iter()
-        .flat_map(|&f| [f, f + 1])
-        .collect();
-    let stage: Vec<u8> = STAGE_TEMPOS
-        .into_iter()
-        .chain(floors.iter().copied())
-        .chain(floors.iter().map(|f| f + 1))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    assert_eq!(stage.last(), Some(&TEMPO_DEEP));
+    // The steps the cues can ask each loop for (`game::cues`): "Acid
+    // Drive" from lap 1's sky moods (zones 1 and 2); "Crosswind" from lap
+    // 2's floor (zones 3 and 4) and the deep songs from lap 3's (zone 5
+    // on), each floor one higher with three fracture ranks held, and the
+    // arc's lift one over it (a lost ship's ease only holds the lift off,
+    // never going under the floor), whose top is the deep lift; the boss
+    // from its fight to its final; the title at its one label. Each at
+    // its frames per beat, 16 bars (the title 8).
+    let arc = |floor: u8| [floor, floor + 1, floor + 2].to_vec();
+    assert_eq!(family_steps("stage"), STAGE_TEMPOS);
+    assert_eq!(family_steps("stage"), STAGE_STEPS);
+    assert_eq!(family_steps("crosswind"), arc(TEMPO_LAP_MIN[1]));
+    assert_eq!(family_steps("crosswind"), CROSSWIND_STEPS);
+    for name in ["ionstorm", "farsignal"] {
+        assert_eq!(family_steps(name), arc(TEMPO_LAP_MIN[2]), "{name}");
+        assert_eq!(family_steps(name).last(), Some(&TEMPO_DEEP), "{name}");
+    }
+    assert_eq!(family_steps("ionstorm"), ION_STORM_STEPS);
+    assert_eq!(family_steps("farsignal"), FAR_SIGNAL_STEPS);
     const _: () = assert!(TEMPO_OVERDRIVE < TEMPO_DEEP && TEMPO_DEEP == TEMPO_FINAL);
-    assert_eq!(steps("stage"), stage);
-    assert_eq!(stage, STAGE_STEPS);
-    assert_eq!(steps("boss"), [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]);
-    assert_eq!(steps("boss"), BOSS_STEPS);
-    assert_eq!(steps("title"), [TEMPO_TITLE]);
+    assert_eq!(
+        family_steps("boss"),
+        [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL]
+    );
+    assert_eq!(family_steps("boss"), BOSS_STEPS);
+    assert_eq!(family_steps("title"), [TEMPO_TITLE]);
     for v in loops() {
         let (frames, bars) = if v.family == "title" {
             (TITLE_FRAMES, TITLE_BARS)
@@ -267,12 +294,17 @@ fn the_families_cover_every_step_the_cues_ask_for() {
     );
 }
 
+/// The steps a family is rendered at.
+fn family_steps(name: &str) -> Vec<u8> {
+    family(name).iter().map(|v| v.step).collect()
+}
+
 #[test]
 fn every_track_plays_its_family() {
     // Each loop's track holds its family's variants: the same labels,
     // bars and samples (the stems of the song through its desk), one
     // stem each.
-    for name in ["stage", "boss", "title"] {
+    for name in STAGES.into_iter().chain(["boss", "title"]) {
         let track = the_tracks().iter().find(|t| t.name == name).unwrap();
         let family = family(name);
         let labels: Vec<u8> = track.variants.iter().map(|v| v.tempo).collect();
@@ -290,15 +322,15 @@ fn every_track_plays_its_family() {
 
 #[test]
 fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
-    // Every song and step the cues can send (laps 1 to 5, every sector
-    // and danger; from lap 2 the arc on a live field, before and after
-    // its lift, with and without a lost ship's ease, with no fracture,
-    // two ranks, three and all; the boss's steps over every stage step
-    // its sector asked for; the title) is a label of that song's track,
-    // so `Music::set_tempo` plays it, not a neighbour.
+    // Every song and step the cues can send (laps 1 to 5, every leg and
+    // danger; from lap 2 the arc on a live field, before and after its
+    // lift, with and without a lost ship's ease, with no fracture, two
+    // ranks, three and all; the boss's steps over every stage step its
+    // sector asked for, under the final; the title) is a label of that
+    // song's track, so `Music::set_tempo` plays it, not a neighbour; and
+    // every label of a stage song is asked for.
     use crate::game::{
-        ARC_STEPS, DEEP_RANKS, SONG_BOSS, SONG_STAGE, SONG_TITLE, stage_song, stage_step,
-        stage_tempo,
+        ARC_STEPS, DEEP_RANKS, SONG_BOSS, SONG_TITLE, stage_song, stage_step, stage_tempo,
     };
     use skyfire_core::{Fracture, Fractures};
     let held = [0, DEEP_RANKS - 1, DEEP_RANKS, 10].map(|ranks| {
@@ -318,35 +350,41 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
             "{song} has no tempo {tempo}"
         );
     };
-    let mut asked = BTreeSet::new();
+    let mut asked: BTreeSet<(&str, u8)> = BTreeSet::new();
     for lap in 1..=5u32 {
-        for stage in 1..=8 {
-            for danger in 0..=skyfire_core::DANGER_MAX {
-                asked.insert(stage_tempo(danger, lap));
-            }
+        for stage in 1..=skyfire_core::RUN_STAGES {
             let mut field = skyfire_core::Field::new(1);
-            // Lap `lap`'s sector `stage`: run leg (lap - 1) x 8 + stage.
+            // Lap `lap`'s leg `stage`: run leg (lap - 1) x 8 + stage.
             field.start_stage((lap - 1) * skyfire_core::RUN_STAGES + stage);
-            assert_eq!(stage_song(field.zone()), SONG_STAGE);
+            let song = stage_song(field.zone());
+            for danger in 0..=skyfire_core::DANGER_MAX {
+                asked.insert((song, stage_tempo(danger, lap)));
+            }
             for fractures in held {
                 field.fractures = fractures;
                 for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {
                     for ease in [0, 1, 360] {
                         field.sector_combat = combat;
                         field.ease = ease;
-                        asked.insert(stage_step(&field));
+                        asked.insert((song, stage_step(&field)));
                     }
                 }
             }
         }
     }
-    for &step in &asked {
-        has(SONG_STAGE, step);
+    for &(song, step) in &asked {
+        has(song, step);
     }
-    assert_eq!(asked.into_iter().collect::<Vec<_>>(), STAGE_STEPS);
+    for name in STAGES {
+        let labels: Vec<u8> = (asked.iter())
+            .filter(|(song, _)| *song == name)
+            .map(|&(_, step)| step)
+            .collect();
+        assert_eq!(labels, family_steps(name), "{name}");
+    }
     for boss in [TEMPO_BOSS, TEMPO_BOSS_TOP, TEMPO_FINAL] {
-        for stage in STAGE_STEPS {
-            has(SONG_BOSS, boss.max(stage));
+        for stage in 0..=TEMPO_DEEP {
+            has(SONG_BOSS, boss.max(stage.min(TEMPO_FINAL - 1)));
         }
     }
     has(SONG_TITLE, TEMPO_TITLE);
@@ -382,6 +420,24 @@ fn the_title_plays_at_once_and_the_loops_render_in_play_order() {
     assert_eq!(music.pending(), 0);
     assert_eq!(order.first(), Some(&("stage", 0)));
     assert_eq!(order.last(), Some(&("boss", TEMPO_FINAL)));
+    // The deep songs wait for the game: nothing of them renders until
+    // one is prepared, and then only it, its steps in order.
+    for name in DEEP {
+        assert!(!music.ready(name, TEMPO_DEEP), "{name} at start-up");
+    }
+    music.prepare("ionstorm");
+    assert!(music.pending() > 0);
+    let mut order = Vec::new();
+    while !music.render(100_000) {
+        for step in ION_STORM_STEPS {
+            if music.ready("ionstorm", step) && !order.contains(&step) {
+                order.push(step);
+            }
+        }
+    }
+    assert!(music.ready("ionstorm", TEMPO_DEEP));
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(!music.ready("crosswind", 4) && !music.ready("farsignal", 5));
 }
 
 #[test]
@@ -395,9 +451,9 @@ fn the_loops_use_five_voices_at_most() {
         let rate = notes_per_second(v);
         let range = match (v.family, v.step) {
             ("stage", 0) => 8.0..=16.0,
-            ("stage", 4) => 8.0..=38.0,
-            ("stage", 5) => 8.0..=42.0,
             ("stage", _) => 8.0..=34.0,
+            (_, 5) if is_stage(v.family) => 8.0..=42.0,
+            (_, _) if is_stage(v.family) => 8.0..=38.0,
             ("boss", 5) => 8.0..=42.0,
             ("boss", _) => 8.0..=38.0,
             _ => 3.0..=10.0,
@@ -408,10 +464,11 @@ fn the_loops_use_five_voices_at_most() {
             v.name()
         );
     }
-    let stage = family("stage");
-    for pair in stage.windows(2) {
-        let (low, high) = (notes_per_second(pair[0]), notes_per_second(pair[1]));
-        assert!(high > low, "{}: {high:.1} after {low:.1}", pair[1].name());
+    for name in STAGES {
+        for pair in family(name).windows(2) {
+            let (low, high) = (notes_per_second(pair[0]), notes_per_second(pair[1]));
+            assert!(high > low, "{}: {high:.1} after {low:.1}", pair[1].name());
+        }
     }
     for song in jingle_songs() {
         assert!(song.voices.len() <= 4);
@@ -422,17 +479,32 @@ fn the_loops_use_five_voices_at_most() {
 const MOTIF_CLASSES: [u8; 6] = [4, 11, 9, 11, 2, 4];
 /// The motif inverted from B flat: Bb Eb F Eb C Bb.
 const INVERTED_CLASSES: [u8; 6] = [10, 3, 5, 3, 0, 10];
+/// The deep songs' motifs: Crosswind's D C D F E C, Ion Storm's A E D
+/// C B G sharp, Far Signal's A G sharp E D C sharp A.
+const CROSSWIND_CLASSES: [u8; 6] = [2, 0, 2, 5, 4, 0];
+const ION_STORM_CLASSES: [u8; 6] = [9, 4, 2, 0, 11, 8];
+const FAR_SIGNAL_CLASSES: [u8; 6] = [9, 8, 4, 2, 1, 9];
+
+/// Each deep song's scale, as pitch classes: G dorian, A harmonic
+/// minor, D lydian with Far Signal's borrowed C major (C and G).
+const DEEP_SCALES: [(&str, &[u8]); 3] = [
+    ("crosswind", &[7, 9, 10, 0, 2, 4, 5]),
+    ("ionstorm", &[9, 11, 0, 2, 4, 5, 8]),
+    ("farsignal", &[2, 4, 6, 8, 9, 11, 1, 0, 7]),
+];
 
 #[test]
 fn the_motif_is_in_every_loop() {
     // In order on the hook voice: the motif in the stage and the title,
-    // inverted in the boss.
+    // inverted in the boss, each deep song's own in it.
     for v in loops() {
         let classes: Vec<u8> = struck(&v.song.voices[2]).iter().map(|n| n % 12).collect();
-        let motif = if v.family == "boss" {
-            INVERTED_CLASSES
-        } else {
-            MOTIF_CLASSES
+        let motif = match v.family {
+            "boss" => INVERTED_CLASSES,
+            "crosswind" => CROSSWIND_CLASSES,
+            "ionstorm" => ION_STORM_CLASSES,
+            "farsignal" => FAR_SIGNAL_CLASSES,
+            _ => MOTIF_CLASSES,
         };
         assert!(
             classes.windows(6).any(|w| w == motif),
@@ -454,6 +526,23 @@ fn the_motif_is_in_every_loop() {
             notes.len()
         );
     }
+    // A deep song's acid line, hook and bass keep to its scale, and
+    // none plays Acid Drive's motif.
+    for (name, scale) in DEEP_SCALES {
+        for v in family(name) {
+            for voice in &v.song.voices[..3] {
+                for note in struck(voice) {
+                    assert!(scale.contains(&(note % 12)), "{}: {note}", v.name());
+                }
+            }
+            let classes: Vec<u8> = struck(&v.song.voices[2]).iter().map(|n| n % 12).collect();
+            assert!(
+                !classes.windows(6).any(|w| w == MOTIF_CLASSES),
+                "{}",
+                v.name()
+            );
+        }
+    }
 }
 
 #[test]
@@ -461,10 +550,12 @@ fn the_bass_never_seesaws() {
     // The kick and bass play only E, B and D (and B flat in the boss):
     // no E-F alternation, no film-cue drift.
     for v in loops() {
-        let allowed: &[u8] = if v.family == "boss" {
-            &[4, 11, 2, 10]
-        } else {
-            &[4, 11, 2]
+        let allowed: &[u8] = match v.family {
+            "boss" => &[4, 11, 2, 10],
+            "crosswind" => &[7, 2, 5, 0],
+            "ionstorm" => &[9, 4, 5, 8, 0, 11],
+            "farsignal" => &[2, 9, 4, 11, 0, 7],
+            _ => &[4, 11, 2],
         };
         for note in struck(&v.song.voices[0]) {
             assert!(allowed.contains(&(note % 12)), "{}: {note}", v.name());
@@ -474,15 +565,20 @@ fn the_bass_never_seesaws() {
 
 #[test]
 fn the_bass_is_deep() {
-    // The share under 120 Hz: the stage at least -4 dB, the boss half a
-    // dB deeper than the stage at its step (the final as deep as the
-    // fight), the title at least -10.
+    // The share under 120 Hz: "Acid Drive" at least -4 dB, the deep
+    // songs -4.5 (their basses sit higher, on G, A and D), the boss
+    // -3.5 at every step (the final as deep as the fight), the title at
+    // least -10. Round seventeen (G13) cut the boss's bass under 110 Hz,
+    // which a phone does not play and which held the boss loops over
+    // the shot: before, it was half a dB deeper than the stage at its
+    // step (-1.6 dB against -3.1).
     for v in loops() {
         let share = sub_share(&v.samples);
         let floor = match (v.family, v.step) {
             ("stage", _) => -4.0,
-            ("boss", 5) => sub_share(&find("boss", 3).samples),
-            ("boss", step) => sub_share(&find("stage", step).samples) + 0.5,
+            ("boss", 5) => sub_share(&find("boss", 3).samples) - 0.1,
+            ("boss", _) => -3.5,
+            (family, _) if is_stage(family) => -4.5,
             _ => -10.0,
         };
         assert!(
@@ -502,7 +598,7 @@ fn the_music_reaches_a_phone_speaker() {
         let (least, least_share) = match (v.family, v.step) {
             ("stage", 0) => (-28.0, -9.0),
             ("stage", 1) => (-27.5, -9.0),
-            ("stage", _) => (-27.0, -9.0),
+            (family, _) if is_stage(family) => (-27.0, -9.0),
             ("boss", 5) => (-26.5, -10.0),
             ("boss", _) => (-27.0, -10.0),
             _ => (-28.0, -6.0),
@@ -528,7 +624,7 @@ fn the_music_reaches_a_phone_speaker() {
 fn a_kick_clicks_on_a_phone() {
     // The first 30 ms of a kick in the phone band within 8 dB of the
     // kick's RMS: the click a phone speaker plays.
-    for kick in [KICK, BOSS_KICK] {
+    for kick in [KICK, BOSS_KICK, FAR_KICK] {
         let song = Song {
             groove: vec![6],
             rows_per_beat: 4,
@@ -552,35 +648,55 @@ fn a_kick_clicks_on_a_phone() {
 #[test]
 fn the_loudness_climbs_and_breathes() {
     let stage = family("stage");
-    // Each step to the overdrive at least 0.2 dB over the one before, the
-    // overdrive 1.5 to 4 dB over the cruise; the deep lift as loud as
-    // the overdrive (within 0.5 dB: its tempo carries it).
-    let overdrive = usize::from(TEMPO_OVERDRIVE);
-    for pair in stage[..=overdrive].windows(2) {
+    // "Acid Drive": each step at least 0.2 dB over the one before, the
+    // burn 1.5 to 4 dB over the cruise. Each deep song: no step quieter
+    // than the one before, and the deep lift as loud as the overdrive
+    // (within 0.5 dB: its tempo carries it).
+    for pair in stage.windows(2) {
         let up = db(rms(&pair[1].samples) / rms(&pair[0].samples));
         assert!(up >= 0.2, "{}: {up:+.2} dB", pair[1].name());
     }
-    let climb = db(rms(&stage[overdrive].samples) / rms(&stage[0].samples));
+    let burn = stage.last().unwrap();
+    let climb = db(rms(&burn.samples) / rms(&stage[0].samples));
     assert!((1.5..=4.0).contains(&climb), "stage climb {climb:+.2} dB");
-    let deep = db(rms(&find("stage", TEMPO_DEEP).samples) / rms(&stage[overdrive].samples));
-    assert!(deep.abs() <= 0.5, "stage deep {deep:+.2} dB");
-    // The boss heavier than the stage at its step at the same peak, the
-    // final heavier still; the title under the cruise.
-    for step in [3, 4] {
-        let heavier = db(rms(&find("boss", step).samples) / rms(&find("stage", step).samples));
-        assert!(
-            heavier >= 1.5,
-            "boss@{step}: {heavier:+.2} dB over the stage"
-        );
+    for name in DEEP {
+        for pair in family(name).windows(2) {
+            let up = db(rms(&pair[1].samples) / rms(&pair[0].samples));
+            assert!(up >= 0.0, "{}: {up:+.2} dB", pair[1].name());
+        }
+    }
+    for name in ["ionstorm", "farsignal"] {
+        let (top, under) = (find(name, TEMPO_DEEP), find(name, TEMPO_OVERDRIVE));
+        let deep = db(rms(&top.samples) / rms(&under.samples));
+        assert!(deep.abs() <= 0.5, "{name} deep {deep:+.2} dB");
+    }
+    // The boss level with every stage song at its step (within 1.5 dB at
+    // full band), the final over the fight; the title under the cruise.
+    // Before round seventeen the boss was 1.5 dB or more over the stage,
+    // most of it under 120 Hz: G13 took that sub, so the shot is heard
+    // over the boss, and its weight is the held bass a phone hears.
+    for boss in family("boss") {
+        for v in loops()
+            .iter()
+            .filter(|v| is_stage(v.family) && v.step == boss.step)
+        {
+            let level = db(rms(&boss.samples) / rms(&v.samples));
+            assert!(
+                level.abs() <= 1.5,
+                "{}: {level:+.2} dB over {}",
+                boss.name(),
+                v.name()
+            );
+        }
     }
     let last = db(rms(&find("boss", 5).samples) / rms(&find("boss", 3).samples));
     assert!(last >= 0.5, "boss@5: {last:+.2} dB over boss@3");
     assert!(rms(&find("title", 0).samples) < rms(&stage[0].samples));
-    // Dynamics: room to breathe in the stage, a steadier boss.
+    // Dynamics: room to breathe in the stage songs, a steadier boss.
     for v in loops() {
         let range = loudness_range(&v.samples);
         let wanted = match (v.family, v.step) {
-            ("stage", _) => 6.0..=12.0,
+            (family, _) if is_stage(family) => 6.0..=12.0,
             ("boss", 5) => 1.0..=6.0,
             ("boss", _) => 2.0..=8.0,
             _ => 5.0..=10.0,
@@ -588,7 +704,7 @@ fn the_loudness_climbs_and_breathes() {
         assert!(wanted.contains(&range), "{}: range {range:.1} dB", v.name());
     }
     // The breakdown (bars 13 and 14) at least 6 dB under the grooves.
-    for v in &stage {
+    for v in loops().iter().filter(|v| is_stage(v.family)) {
         let grooves = [0..4, 4..8, 8..12].map(|bars| bars_rms(v, bars));
         let mean = grooves.iter().sum::<f32>() / 3.0;
         let under = db(mean / bars_rms(v, 12..14));
@@ -680,7 +796,7 @@ fn switching_steps_on_bar_lines_adds_no_step() {
     // the music stays under its peak. Not only neighbours (QA music v3):
     // a raging boss goes from 3 to 5, and a loop playing a step it fell
     // back to while the music renders climbs to the step cued at once.
-    for name in ["stage", "boss"] {
+    for name in STAGES.into_iter().chain(["boss"]) {
         let family = family(name);
         for &from in &family {
             for &to in family.iter().filter(|to| to.step != from.step) {
@@ -810,15 +926,23 @@ fn the_long_boss_s_sounds_never_clip_over_the_boss() {
 fn the_effects_sit_over_every_loop() {
     // Every loop at its full volume (MUSIC 3), before any ducking: the
     // hit's full-band RMS at least 1 dB over the loop's (T14, the boss
-    // final the closest), and each effect's phone band (over 300 Hz) over
+    // final the closest), the shot's at least level with it (round
+    // seventeen's G13: the boss loops were up to 2.3 dB over it, most of
+    // that under 120 Hz), and each effect's phone band (over 300 Hz) over
     // the loop's by its lead (T15, T16). Each effect is measured over its
     // own length, the loop over the whole loop, as the critique did.
     let hit = db(rms(&effect("hit")));
+    let shot = db(rms(&effect("shot")));
     for v in loops() {
         let full = db(rms(&v.samples));
         assert!(
             hit - full >= 1.0,
             "{}: hit {hit:.1} dBFS against the loop's {full:.1}",
+            v.name()
+        );
+        assert!(
+            shot - full >= 0.0,
+            "{}: shot {shot:.1} dBFS against the loop's {full:.1}",
             v.name()
         );
         let band = phone(&v.samples);
@@ -849,20 +973,35 @@ fn the_countdown_is_a_short_blip_a_phone_plays() {
 
 #[test]
 fn the_music_fits_in_memory() {
-    // f32 samples of every variant and jingle: planned 5 634 510 (21.5
-    // MiB; the deep lift's 470 400 over round sixteen phase 5's 5 164
-    // 110), under the 24 MiB budget (6 291 456).
-    let loops: usize = loops().iter().map(|v| v.samples.len()).sum();
+    // f32 samples held at once (round seventeen, G14): the title, "Acid
+    // Drive" at its four steps, the boss and the jingles always (4 646
+    // 670), and one deep song at a time, the largest Crosswind (1 693
+    // 440, the plan's table), 6 340 110 in all (24.2 MiB), under the 25
+    // MiB budget (6 553 600). All four songs at once would be 9 444 750.
+    let size = |name: &str| -> usize { family(name).iter().map(|v| v.samples.len()).sum() };
     let jingles: usize = jingle_songs().iter().map(Song::len).sum();
-    assert_eq!(loops + jingles, 5_634_510);
-    assert!(loops + jingles <= 6_291_456);
-    let tracks: usize = the_tracks()
+    let always = size("title") + size("stage") + size("boss") + jingles;
+    assert_eq!(always, 4_646_670);
+    assert_eq!(size("stage"), 2_540_160);
+    let deep = DEEP.map(size);
+    assert_eq!(deep, [1_693_440, 1_552_320, 1_552_320]);
+    let peak = always + deep.iter().max().unwrap();
+    assert_eq!(peak, 6_340_110);
+    assert!(peak <= 25 << 18, "{peak}");
+    assert_eq!(always + deep.iter().sum::<usize>(), 9_444_750);
+    let rendered: usize = the_tracks()
         .iter()
         .flat_map(|t| &t.variants)
         .flat_map(|v| &v.stems)
         .map(Vec::len)
         .sum();
-    assert_eq!(tracks, loops + jingles);
+    assert_eq!(rendered, always + deep.iter().sum::<usize>());
+    // The engine counts the same: at start-up the deep songs hold
+    // nothing; prepared, one adds its samples.
+    let mut music = sandbox_ui::audio::Music::new(tracks());
+    assert_eq!(music.held(), always);
+    music.prepare("crosswind");
+    assert_eq!(music.held(), peak);
 }
 
 #[test]
@@ -959,7 +1098,7 @@ fn print_the_mix() {
         let quiet = (0..v.bars())
             .filter(|&bar| k[bar * v.bar()].abs() < 1e-6)
             .count();
-        let breakdown = if v.family == "stage" {
+        let breakdown = if is_stage(v.family) {
             let mean = [0..4, 4..8, 8..12]
                 .map(|bars| bars_rms(v, bars))
                 .iter()
@@ -992,7 +1131,7 @@ fn print_the_mix() {
         );
     }
     // Switch steps: the worst ratio over every pair, direction and bar.
-    for name in ["stage", "boss"] {
+    for name in STAGES.into_iter().chain(["boss"]) {
         let family = family(name);
         let mut worst = (0.0f32, String::new());
         let mut top = 0.0f32;
@@ -1034,9 +1173,10 @@ fn print_the_mix() {
         db(band_rms(&x[..(0.03 * rate()) as usize], 300.0) / body)
     };
     println!(
-        "kick click: stage {:.1} dB, boss {:.1} dB",
+        "kick click: stage {:.1} dB, boss {:.1} dB, Far Signal {:.1} dB",
         kick(KICK),
-        kick(BOSS_KICK)
+        kick(BOSS_KICK),
+        kick(FAR_KICK)
     );
     // Each effect over each loop: the full band, then the phone band.
     let effects: Vec<(&str, Vec<f32>)> = OVER_THE_MUSIC
@@ -1088,6 +1228,9 @@ fn write_the_music() {
     let rest: usize = stage_tempos()
         .into_iter()
         .chain(boss_tempos())
+        .chain(crosswind_tempos())
+        .chain(ion_storm_tempos())
+        .chain(far_signal_tempos())
         .map(|(_, song, mix)| sfx::music::render_mix(&song, &mix)[0].len())
         .sum();
     let all_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -1180,7 +1323,7 @@ fn write_the_music() {
         (out, ratios)
     };
     type Plan<'a> = Vec<(&'a str, u8, usize)>;
-    let plans: [(&str, Plan); 6] = [
+    let plans: [(&str, Plan); 7] = [
         // Lap 1: a rise every four bars as the sky darkens.
         (
             "stage-climb",
@@ -1191,26 +1334,38 @@ fn write_the_music() {
                 ("stage", 3, 8),
             ],
         ),
-        // Lap 3: the floor, the arc's lift after 15 s, a lost ship's
-        // ease and back.
+        // Zones 3 and 4 (lap 2): Crosswind's floor, the arc's lift after
+        // 15 s, a lost ship's ease and back.
         (
-            "stage-arc",
+            "crosswind-arc",
             vec![
-                ("stage", 3, 8),
-                ("stage", 4, 6),
-                ("stage", 3, 3),
-                ("stage", 4, 7),
+                ("crosswind", 2, 8),
+                ("crosswind", 3, 6),
+                ("crosswind", 2, 3),
+                ("crosswind", 3, 7),
             ],
         ),
-        // Lap 3 holding three fracture ranks: the overdrive, the deep
-        // lift, a lost ship's ease and back.
+        // Zones 5 to 8 holding three fracture ranks: the overdrive, the
+        // deep lift, a lost ship's ease and back.
         (
-            "stage-deep",
+            "ionstorm-deep",
             vec![
-                ("stage", 4, 8),
-                ("stage", 5, 6),
-                ("stage", 4, 3),
-                ("stage", 5, 7),
+                ("ionstorm", 4, 8),
+                ("ionstorm", 5, 6),
+                ("ionstorm", 4, 3),
+                ("ionstorm", 5, 7),
+            ],
+        ),
+        // Zone 9 on: Far Signal's floor and lift, then the boss after a
+        // deep stage, opening a step under its rage and climbing.
+        (
+            "farsignal-boss",
+            vec![
+                ("farsignal", 3, 8),
+                ("farsignal", 4, 8),
+                ("farsignal", 5, 8),
+                ("boss", 4, 8),
+                ("boss", 5, 8),
             ],
         ),
         // A lost ship on lap 1: one step down and back.
@@ -1245,7 +1400,7 @@ fn write_the_music() {
 fn a_loop_renders_in_slices_bit_for_bit() {
     // The game may render its loops a slice a frame (`sfx::music::
     // MixRender`): any slicing gives the samples of the whole render.
-    for (song, mix) in [stage(4), stage(5), boss(5)] {
+    for (song, mix) in [stage(3), crosswind(4), ion_storm(5), far_signal(5), boss(5)] {
         let whole = render_mixed(&song, &mix);
         for slice in [1, 97, 4_096, 10_000, usize::MAX] {
             let mut render = sfx::music::MixRender::new(song.clone(), mix.clone());

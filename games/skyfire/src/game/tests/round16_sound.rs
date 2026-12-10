@@ -54,6 +54,8 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Synergy,
         Sound::NoHitLost,
         Sound::TimeBonus,
+        Sound::Surge,
+        Sound::SurgeEnd,
     ];
     let played = table.map(|sound| sound_name(sound).unwrap());
     // Each key moment has its own sound, none borrowed (round sixteen:
