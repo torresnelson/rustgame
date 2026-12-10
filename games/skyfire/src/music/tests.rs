@@ -321,13 +321,13 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
     let mut asked = BTreeSet::new();
     for lap in 1..=5u32 {
         for stage in 1..=8 {
-            assert_eq!(stage_song(lap, stage), SONG_STAGE);
             for danger in 0..=skyfire_core::DANGER_MAX {
                 asked.insert(stage_tempo(danger, lap));
             }
             let mut field = skyfire_core::Field::new(1);
             // Lap `lap`'s sector `stage`: run leg (lap - 1) x 8 + stage.
             field.start_stage((lap - 1) * skyfire_core::RUN_STAGES + stage);
+            assert_eq!(stage_song(field.zone()), SONG_STAGE);
             for fractures in held {
                 field.fractures = fractures;
                 for combat in [0, ARC_STEPS - 1, ARC_STEPS, 3 * ARC_STEPS] {

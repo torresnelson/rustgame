@@ -143,9 +143,9 @@ pub fn stage_step(field: &Field) -> u8 {
     floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
 }
 
-/// The stage song of sector `stage` on lap `lap`: the one stage track,
-/// every lap and sector.
-pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
+/// The stage song of zone `zone`: the one stage track, every zone.
+/// (Round seventeen, 2.5: a song for each band of zones.)
+pub fn stage_song(_zone: u32) -> &'static str {
     SONG_STAGE
 }
 
@@ -233,12 +233,22 @@ impl Game {
         music.set_paused(cue.paused);
         music.set_tempo(cue.tempo);
         music.want(cue.song, 1);
+        if let Some(song) = self.music_prepare() {
+            music.prepare(song);
+        }
         for name in self.take_jingles() {
             music.jingle(name);
         }
         if sounds.iter().any(|name| ducks(name)) {
             music.duck(DUCK_SECONDS);
         }
+    }
+
+    /// The song to render ahead at this gate, for the zones past it
+    /// (round seventeen, 2.5): none yet, as every zone plays the one
+    /// stage song.
+    pub fn music_prepare(&self) -> Option<&'static str> {
+        None
     }
 
     /// The jingles due since the last call, oldest first.
@@ -293,10 +303,7 @@ impl Game {
             Phase::Over if self.steps < self.over_step + OVER_JINGLE_STEPS => (None, TEMPO_TITLE),
             Phase::Over => (Some(SONG_TITLE), TEMPO_TITLE),
             Phase::Playing | Phase::Paused => match field.leg {
-                Leg::Waves => (
-                    Some(stage_song(field.lap(), field.stage)),
-                    stage_step(field),
-                ),
+                Leg::Waves => (Some(stage_song(field.zone())), stage_step(field)),
                 Leg::Boss => (Some(SONG_BOSS), boss_tempo(field).max(self.stage_floor())),
                 Leg::Dock(_) => (Some(SONG_TITLE), TEMPO_TITLE),
                 Leg::Warning(_) | Leg::Salvage | Leg::Route(_) | Leg::Clear(_) | Leg::Gate => {

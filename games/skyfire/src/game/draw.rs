@@ -44,6 +44,7 @@ pub(crate) mod map;
 pub(crate) mod plate;
 pub(crate) mod scene;
 pub(crate) mod synergy;
+pub(crate) mod text15;
 pub(crate) mod wall;
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Assist, Attack, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
+    Assist, Attack, Award, BossEnd, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
     HEIGHT as FIELD_H, Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT,
     SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Synergy, Tally, Theme, Tint, WIDTH as FIELD_W,
     Warden, next_help, run_seed,
@@ -961,6 +961,10 @@ pub struct Game {
     /// (`Field::take_synergies`; the HUD's sigils read
     /// `Field::synergies`).
     pub synergy: Option<(Synergy, u64)>,
+    /// The boss fights ended on this run screen (`Field::take_boss_ends`,
+    /// drained every step) and the step each ended, oldest first: for
+    /// the tally and the pops (round seventeen).
+    pub boss_ends: Vec<(BossEnd, u64)>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1122,6 +1126,7 @@ impl Game {
             shatter: None,
             wipe: None,
             synergy: None,
+            boss_ends: Vec::new(),
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -1481,6 +1486,10 @@ impl Game {
         // One drain feeds the NO-HIT and TIME UP callouts.
         let ends = self.field.take_phases();
         self.banners.phase_ended(&ends, self.steps);
+        let steps = self.steps;
+        let fights = self.field.take_boss_ends();
+        self.boss_ends
+            .extend(fights.into_iter().map(|end| (end, steps)));
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
         }
@@ -2791,6 +2800,7 @@ impl Game {
         self.shatter = None;
         self.wipe = None;
         self.synergy = None;
+        self.boss_ends.clear();
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();

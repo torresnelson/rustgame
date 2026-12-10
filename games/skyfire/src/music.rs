@@ -43,6 +43,7 @@ use sfx::music::{
     Echo, Filter, Instrument, Mix, Pass, Pump, Row, Song, Vibrato, Voice, VoiceMix, parse,
 };
 
+mod deep;
 mod jingles;
 
 pub use jingles::{best, clear, over, victory};

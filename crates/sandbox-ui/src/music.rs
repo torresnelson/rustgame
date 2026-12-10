@@ -1084,6 +1084,16 @@ impl Music {
         track.is_some_and(|t| t.ready[t.pick(tempo)])
     }
 
+    /// Renders `song`'s variants ahead of the zones that play it, a
+    /// slice a frame like the rest (for a game whose songs do not all
+    /// fit in memory at once). Not built yet: every song is rendered
+    /// at start-up or by [`Track::later`], so this does nothing.
+    pub fn prepare(&mut self, _song: &str) {}
+
+    /// Drops `song`'s rendered samples once no zone ahead plays it (see
+    /// [`Music::prepare`]). Not built yet: this does nothing.
+    pub fn release(&mut self, _song: &str) {}
+
     /// Samples of render work left, 0 once every variant is rendered.
     pub fn pending(&self) -> usize {
         self.jobs.iter().map(|(_, later)| later.render.left()).sum()

@@ -3190,6 +3190,10 @@ mod round16_p6;
 mod round16_rules;
 mod round16_sound;
 mod round16_ui;
+mod round17_art;
+mod round17_rules;
+mod round17_sound;
+mod round17_ui;
 mod round7;
 mod round8;
 mod scene;
@@ -3787,14 +3791,8 @@ fn in_boss_fight(lap: u32, stage: u32) -> Game {
 
 #[test]
 fn every_lap_plays_the_one_stage_track() {
-    for lap in 1..=7 {
-        for stage in 1..=RUN_STAGES {
-            assert_eq!(
-                stage_song(lap, stage),
-                SONG_STAGE,
-                "lap {lap} sector {stage}"
-            );
-        }
+    for zone in 1..=30 {
+        assert_eq!(stage_song(zone), SONG_STAGE, "zone {zone}");
     }
     for (lap, stage) in [(1, 1), (2, 1), (2, 4), (3, 3), (3, 4), (5, 2)] {
         let game = in_lap_waves(lap, stage);
