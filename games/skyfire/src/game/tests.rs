@@ -3638,7 +3638,8 @@ fn late_laps_climb_within_each_sector() {
             let mut game = in_lap_waves(lap, stage);
             game.field.fractures = held;
             let at = format!("lap {lap} sector {stage} ranks {}", held.taken());
-            assert_eq!(game.music().song, Some(SONG_STAGE), "{at}");
+            let song = stage_song(game.field.zone());
+            assert_eq!(game.music().song, Some(song), "{at}");
             assert_eq!(game.music().tempo, floor, "{at} opens");
             while game.field.sector_combat < ARC_STEPS {
                 assert_eq!(game.music().tempo, floor, "{at}");
@@ -3798,14 +3799,23 @@ fn in_boss_fight(lap: u32, stage: u32) -> Game {
 }
 
 #[test]
-fn every_lap_plays_the_one_stage_track() {
+fn every_zone_plays_its_band_s_stage_song() {
+    // Round seventeen: "Acid Drive" in zones 1 and 2, then a song for
+    // each band of zones (was: one stage track every zone).
     for zone in 1..=30 {
-        assert_eq!(stage_song(zone), SONG_STAGE, "zone {zone}");
+        let song = match zone {
+            1 | 2 => SONG_STAGE,
+            3 | 4 => "crosswind",
+            5..=8 => "ionstorm",
+            _ => "farsignal",
+        };
+        assert_eq!(stage_song(zone), song, "zone {zone}");
     }
     for (lap, stage) in [(1, 1), (2, 1), (2, 4), (3, 3), (3, 4), (5, 2)] {
         let game = in_lap_waves(lap, stage);
         let cue = game.music();
-        assert_eq!(cue.song, Some(SONG_STAGE), "lap {lap} sector {stage}");
+        let song = stage_song(game.field.zone());
+        assert_eq!(cue.song, Some(song), "lap {lap} sector {stage}");
         assert!(cue.tempo >= TEMPO_LAP_MIN[(lap as usize - 1).min(2)]);
     }
 }

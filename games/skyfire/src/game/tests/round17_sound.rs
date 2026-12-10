@@ -318,3 +318,267 @@ fn round17_sound_probe() {
         );
     }
 }
+
+// ---------------------------------------------------------------------
+// Phase 2: the SURGE's sounds, the stage songs by zone, the boss's step
+// and the music's memory.
+
+/// The SURGE's effects (phase 2).
+const SURGE: [&str; 2] = ["surge", "surgeend"];
+
+#[test]
+fn the_surge_sounds_have_their_names_and_carry_on_a_phone() {
+    assert_eq!(sound_name(Sound::Surge), Some("surge"));
+    assert_eq!(sound_name(Sound::SurgeEnd), Some("surgeend"));
+    // Round sixteen's G17, as for every new effect: at least 60 % of
+    // the energy above 500 Hz, at most 5 % below 120 Hz.
+    for name in SURGE {
+        let x = get(name);
+        let above = share_above(&x, 500.0);
+        let deep = 1.0 - share_above(&x, 120.0);
+        assert!(above >= 0.6, "{name}: {:.0} % above 500 Hz", 100.0 * above);
+        assert!(deep <= 0.05, "{name}: {:.1} % below 120 Hz", 100.0 * deep);
+        assert!(x[x.len() - 1].abs() < 1e-3, "{name} ends at rest");
+        assert!(peak(&x) <= 0.45, "{name}: peak {:.3}", peak(&x));
+    }
+}
+
+#[test]
+fn the_surge_siren_rises_and_is_not_the_boss_s() {
+    // A rising two-tone siren of 0.5 s: its pitch climbs, where the
+    // boss's `warning` holds its two tones, and it is shorter and
+    // brighter; on a phone it stands 6 dB over every stage loop the
+    // surge can come in (zone 4 on) and every boss loop.
+    let x = get("surge");
+    assert!(
+        (seconds(&x) - 0.5).abs() < 0.01,
+        "lasts {:.3} s",
+        seconds(&x)
+    );
+    assert!(glide(&x) > 1.2, "rises: {:.2}", glide(&x));
+    let warning = get("warning");
+    assert!((0.9..1.1).contains(&glide(&warning)), "the warning holds");
+    assert!(seconds(&x) < seconds(&warning) - 0.2);
+    assert!(crossings_per_second(&x) > 1.2 * crossings_per_second(&warning));
+    // It ducks the music, as the boss's warning does; the pot's paying
+    // does not (it comes mid-fight and is short).
+    assert!(crate::music::ducks("surge"));
+    assert!(!crate::music::ducks("surgeend"));
+    let own = db(band_rms(&x, 300.0));
+    let loops = crate::music::crosswind_tempos()
+        .into_iter()
+        .chain(crate::music::ion_storm_tempos())
+        .chain(crate::music::far_signal_tempos())
+        .chain(crate::music::boss_tempos());
+    for (step, song, mix) in loops {
+        let band = db(band_rms(&sfx::music::render_mixed(&song, &mix), 300.0));
+        assert!(
+            own - band >= 6.0,
+            "surge {:+.1} dB at step {step}",
+            own - band
+        );
+    }
+}
+
+#[test]
+fn the_surge_pot_plays_the_bank_s_first_three_notes() {
+    // `bank`'s run, E5 G#5 B5, without its bell: the same first two
+    // notes sample for sample, the third rung on B5, 0.25 s in all.
+    let x = get("surgeend");
+    assert!(
+        (seconds(&x) - 0.25).abs() < 0.01,
+        "lasts {:.3} s",
+        seconds(&x)
+    );
+    let bank = get("bank");
+    let two = (0.14 * SAMPLE_RATE as f32) as usize;
+    let same = x[..two].iter().zip(&bank[..two]);
+    assert!(same.clone().all(|(a, b)| (a - b).abs() < 1e-5));
+    let third = &x[two + 50..(0.21 * SAMPLE_RATE as f32) as usize];
+    let hz = crossings_per_second(third) / 2.0;
+    assert!((hz - 987.8).abs() < 40.0, "the third note at {hz:.0} Hz");
+    assert!(seconds(&x) < seconds(&bank));
+}
+
+#[test]
+fn a_diving_run_hears_three_new_songs_by_zone_9() {
+    // G12: "Acid Drive" in zones 1 and 2, then a song for each band of
+    // zones, each a track of its own; a dive to zone 9 hears four.
+    use crate::game::cues::{DEEP_SONGS, SONG_CROSSWIND, SONG_FAR_SIGNAL, SONG_ION_STORM};
+    let songs: Vec<&str> = (1..=9).map(stage_song).collect();
+    let mut heard = songs.clone();
+    heard.dedup();
+    assert_eq!(
+        heard,
+        [SONG_STAGE, SONG_CROSSWIND, SONG_ION_STORM, SONG_FAR_SIGNAL]
+    );
+    assert!(heard.len() > 3, "three new songs after Acid Drive");
+    for zone in 9..=40 {
+        assert_eq!(stage_song(zone), SONG_FAR_SIGNAL, "zone {zone}");
+    }
+    let names: Vec<&str> = crate::music::tracks().iter().map(|t| t.name).collect();
+    for song in DEEP_SONGS {
+        assert!(names.contains(&song), "no track {song}");
+    }
+    // A sector's waves play their zone's song.
+    for (lap, stage) in [(1, 1), (2, 1), (2, 5), (3, 1), (4, 8), (5, 1), (6, 3)] {
+        let game = in_lap_waves(lap, stage);
+        let zone = game.field.zone();
+        assert_eq!(game.music().song, Some(stage_song(zone)), "zone {zone}");
+    }
+}
+
+#[test]
+fn the_boss_opens_a_step_under_its_rage_after_a_deep_stage() {
+    // G12, decision 3: after a 180 BPM stage the calm boss opens on
+    // 163.6 (one step under the final); rage or a low clock lifts it to
+    // 180. Before round seventeen it opened on 180 and had nothing left
+    // to climb.
+    for lap in 3..=5 {
+        let mut game = in_boss_fight(lap, 3);
+        game.stage_asked = Some((game.field.run_sector(), TEMPO_DEEP));
+        assert!(!game.field.boss.unwrap().raging());
+        assert_eq!(game.music().tempo, TEMPO_FINAL - 1, "lap {lap} calm");
+        let boss = game.field.boss.as_mut().unwrap();
+        boss.hp = boss.max_hp / 3 - 1;
+        assert!(boss.raging());
+        assert_eq!(game.music().tempo, TEMPO_FINAL, "lap {lap} raging");
+    }
+    // The clock running low lifts it too.
+    let mut game = in_boss_fight(3, 3);
+    game.stage_asked = Some((game.field.run_sector(), TEMPO_DEEP));
+    while game
+        .field
+        .boss_steps_left()
+        .is_some_and(|s| s >= draw::plate::CLOCK_LOW)
+    {
+        game.stage_asked = Some((game.field.run_sector(), TEMPO_DEEP));
+        assert_eq!(game.music().tempo, TEMPO_FINAL - 1);
+        game.step(NOTHING);
+    }
+    assert!(!game.field.boss.unwrap().raging());
+    assert_eq!(game.music().tempo, TEMPO_FINAL);
+}
+
+#[test]
+fn the_boss_always_has_a_step_to_climb() {
+    // Every stage step its waves can ask for, at every boss mood: the
+    // raging boss is at least one step over the calm one, and the calm
+    // one is never under the stage but for the final step.
+    for lap in 1..=5 {
+        for floor in 0..=TEMPO_DEEP {
+            let mut game = in_boss_fight(lap, 3);
+            game.stage_asked = Some((game.field.run_sector(), floor));
+            let calm = game.music().tempo;
+            assert!(calm >= floor.min(TEMPO_FINAL - 1), "lap {lap} {floor}");
+            let boss = game.field.boss.as_mut().unwrap();
+            boss.hp = boss.max_hp / 3 - 1;
+            let raging = game.music().tempo;
+            assert!(raging > calm, "lap {lap} floor {floor}: {calm} -> {raging}");
+            assert_eq!(raging, TEMPO_FINAL);
+        }
+    }
+}
+
+/// `music` after one frame of `game`: its cues, a slice of render and
+/// the frame's time.
+fn frame(game: &mut Game, music: &mut Music) {
+    game.cue_music(music, &[]);
+    music.render(200_000);
+    music.advance(1.0 / 60.0);
+}
+
+/// The music's peak memory over `frames` frames of `game` on its leg.
+fn hold(game: &mut Game, music: &mut Music, frames: usize) -> usize {
+    (0..frames)
+        .map(|_| {
+            frame(game, music);
+            music.held()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Puts `game` in zone `zone` on `leg` (Waves, the boss or the gate
+/// after it), playing.
+fn at(game: &mut Game, zone: u32, leg: Leg) {
+    game.phase = Phase::Playing;
+    game.field.set_zone(zone);
+    game.field.leg = leg;
+}
+
+#[test]
+fn the_music_fits_a_phone_through_a_deep_run() {
+    // G14: f32 samples held at once, music and jingles, through two
+    // diving runs to zone 12 (the second starting while the first's
+    // last song is still held): each zone's waves, its boss, its gate.
+    // The next band's song renders at the gate before it and the one
+    // behind is released, so at most one deep song is held: the peak
+    // is the plan's 6 340 110 (24.2 MiB), under 25 MiB.
+    use crate::game::cues::{DEEP_BANDS, DEEP_SONGS};
+    const BUDGET: usize = 25 << 20;
+    let mut music = Music::new(crate::music::tracks());
+    let mut game = Game::new(false, 1, 0);
+    let mut peak = 0;
+    for run in 0..2 {
+        for zone in 1..=12 {
+            at(&mut game, zone, Leg::Waves);
+            peak = peak.max(hold(&mut game, &mut music, 240));
+            assert_eq!(
+                music.playing().map(|(song, _)| song),
+                Some(stage_song(zone)),
+                "run {run} zone {zone}"
+            );
+            at(&mut game, zone, Leg::Boss);
+            peak = peak.max(hold(&mut game, &mut music, 120));
+            at(&mut game, zone, Leg::Gate);
+            peak = peak.max(hold(&mut game, &mut music, 240));
+            // At the gate: the next zone's song is ready, and one deep
+            // song at most is held (the last run's waits for a gate that
+            // prepares another).
+            let next = stage_song(zone + 1);
+            assert!(music.ready(next, TEMPO_DEEP), "gate {zone}: {next}");
+            let held = DEEP_SONGS.into_iter().filter(|&s| music.ready(s, 3));
+            assert!(held.count() <= 1, "run {run} gate {zone}");
+        }
+        game.phase = Phase::Over;
+        peak = peak.max(hold(&mut game, &mut music, 60));
+    }
+    assert_eq!(DEEP_BANDS.len(), DEEP_SONGS.len());
+    assert_eq!(peak, 6_340_110, "{peak} samples");
+    assert!(
+        4 * peak <= BUDGET,
+        "{:.1} MiB",
+        (4 * peak) as f32 / (1 << 20) as f32
+    );
+}
+
+#[test]
+fn a_run_resumed_at_a_gate_prepares_the_zone_past_it() {
+    // A run saved at gate 6 and resumed: the gate prepares zone 7's
+    // song (Ion Storm), and zone 9's waves wait for theirs only if no
+    // gate came before (they prepare it themselves).
+    let mut music = Music::new(crate::music::tracks());
+    // The start-up renders are done.
+    while !music.render(usize::MAX) {}
+    let mut game = Game::new(false, 1, 0);
+    at(&mut game, 6, Leg::Gate);
+    assert_eq!(game.music_prepare(), Some("ionstorm"));
+    hold(&mut game, &mut music, 120);
+    assert!(music.ready("ionstorm", TEMPO_DEEP));
+    at(&mut game, 9, Leg::Waves);
+    assert_eq!(game.music_prepare(), Some("farsignal"));
+    let mut frames = 0;
+    while music.playing().is_none() {
+        frame(&mut game, &mut music);
+        frames += 1;
+        assert!(frames < 600, "Far Signal never came");
+    }
+    assert_eq!(music.playing(), Some(("farsignal", 1)));
+    assert!(!music.ready("ionstorm", 3), "released");
+    // On the title and after the game over nothing is prepared.
+    game.phase = Phase::Ready;
+    assert_eq!(game.music_prepare(), None);
+    game.phase = Phase::Over;
+    assert_eq!(game.music_prepare(), None);
+}
