@@ -24,23 +24,23 @@ use skyfire_core::zone::Rung;
 use skyfire_core::{Fracture, Fractures};
 
 /// What `game` draws on `layout`.
-fn drawn(game: &Game, layout: &Layout) -> draw::log::Log {
+pub(super) fn drawn(game: &Game, layout: &Layout) -> draw::log::Log {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     draw::log::record(|| game.draw(&mut canvas, layout))
 }
 
-fn said<'a>(log: &'a draw::log::Log, text: &str) -> Option<&'a draw::log::Said> {
+pub(super) fn said<'a>(log: &'a draw::log::Log, text: &str) -> Option<&'a draw::log::Said> {
     log.said.iter().find(|l| l.text == text)
 }
 
-fn within(outer: Rect, inner: Rect) -> bool {
+pub(super) fn within(outer: Rect, inner: Rect) -> bool {
     inner.x >= outer.x
         && inner.y >= outer.y
         && inner.x + inner.w <= outer.x + outer.w
         && inner.y + inner.h <= outer.y + outer.h
 }
 
-fn overlap(a: Rect, b: Rect) -> bool {
+pub(super) fn overlap(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
@@ -115,7 +115,7 @@ fn dealt(cards: &[Fracture], held: &[(Fracture, u8)]) -> Game {
 }
 
 /// In play in zone `zone`, leg `leg` (1 is A).
-fn deep(zone: u32, leg: u32) -> Game {
+pub(super) fn deep(zone: u32, leg: u32) -> Game {
     let mut game = playing();
     game.field.stage = (zone - 1) * ZONE_LEGS + leg;
     game.field.score = 1_234_567;
@@ -2604,7 +2604,7 @@ fn halves(synergy: Synergy) -> (Family, Vec<Item>, Item) {
 
 /// A salvage in zone 5 with `offers` resting at `PEDESTAL_Y` 50 px
 /// apart, the gun `gun` and `held` items, the ship low.
-fn salvage(gun: Family, held: &[Item], offers: &[Item]) -> Game {
+pub(super) fn salvage(gun: Family, held: &[Item], offers: &[Item]) -> Game {
     let mut game = deep(5, 2);
     game.banners.live = None;
     game.field.leg = Leg::Salvage;
@@ -3259,7 +3259,7 @@ fn taking_a_pod_that_forms_a_synergy_banners_the_item_then_the_synergy() {
 /// A real zone 6 field: a waller flown onto the field, then two
 /// stackers, stepped until both show and one glows (its stack to come)
 /// while the waller's marks are up; no banner.
-fn late_field() -> Game {
+pub(super) fn late_field() -> Game {
     use skyfire_core::{Enemy, WALL_LEAD, WALL_Y};
     let mut game = deep(6, 1);
     game.banners.live = None;

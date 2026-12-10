@@ -49,7 +49,9 @@ fn cast() -> Vec<Cast> {
     for kind in KINDS {
         let (frames, inks) = draw::enemy_cast(kind);
         let class = match kind {
-            Kind::Gunship | Kind::Freighter | Kind::Turret | Kind::Layer => Class::Big,
+            Kind::Gunship | Kind::Freighter | Kind::Turret | Kind::Layer | Kind::Waller => {
+                Class::Big
+            }
             _ => Class::Small,
         };
         all.push(Cast {

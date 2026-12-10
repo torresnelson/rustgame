@@ -10,8 +10,8 @@
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{
-    BRONZE, CHROME, COPPER, CRIMSON, EMBER, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SKY, SMOKE,
-    STEEL, TEAL, THORN, TOXIC,
+    BRONZE, CHROME, COPPER, CRIMSON, EMBER, FIRE, GLASS, GOLD, Inks, PLATE, QUICK, Ramp, SKY,
+    SMOKE, STEEL, TEAL, THORN, TOXIC,
 };
 use skyfire_core::{Family, Item, Pickup};
 
@@ -96,6 +96,18 @@ pub const LAYER: Inks = [COPPER, EMBER, NONE];
 /// Stackers: a jade stack of plates, an ember nose (it glows before a
 /// stack of shots).
 pub const STACKER: Inks = [JADE, EMBER, NONE];
+
+/// A STACKER's lead glare (added light at its nose before a stack):
+/// a cross of muzzle fire, orange gold, its core warming to white over
+/// the stacker's jade. FIRE light (the gun about to go off), never the
+/// enemy bullets' ROSE or VIOLET, nor the pinks of the EMBER lens.
+pub const LEAD_ARM: Rgb = FIRE[4];
+pub const LEAD_CORE: Rgb = FIRE[7];
+
+/// An elite's ward while it holds: a ring of added sky-blue light (the
+/// shield's colour) round a dark mixed keyline ring, both on the fine
+/// grid.
+pub const WARD_RIM: Rgb = GLASS[6];
 
 /// Wallers: a moss slab between chrome towers, its ports lit chrome.
 pub const WALLER: Inks = [MOSS, CHROME, NONE];

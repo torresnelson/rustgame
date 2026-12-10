@@ -1689,17 +1689,7 @@ use crate::sprites::hibit_marks::synergy_sigil;
 use skyfire_core::Synergy;
 
 /// Every kind of enemy, the late ones last.
-const ALL_KINDS: [Kind; 9] = [
-    Kind::Dart,
-    Kind::Sweeper,
-    Kind::Hunter,
-    Kind::Gunship,
-    Kind::Turret,
-    Kind::Freighter,
-    Kind::Layer,
-    Kind::Stacker,
-    Kind::Waller,
-];
+const ALL_KINDS: [Kind; 9] = draw::KINDS;
 const LATE: [Kind; 2] = [Kind::Stacker, Kind::Waller];
 
 /// The late kinds' frames, with the inks they are drawn in: idle, a
@@ -1844,7 +1834,10 @@ fn the_stacker_lead_reads_by_its_lens() {
         let cells = lens(art);
         assert_eq!(cells.len(), 8 * 4, "frame {i}");
         assert!(
-            cells.iter().all(|&(_, _, s)| (b'a'..=b'h').contains(&s)),
+            // (White hot at the lead's end: ember up to white.)
+            cells
+                .iter()
+                .all(|&(_, _, s)| (b'a'..=b'h').contains(&s) || s == b'W'),
             "frame {i}: the lens is all ember"
         );
     }

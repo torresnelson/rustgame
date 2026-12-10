@@ -1,6 +1,6 @@
 //! The cast on the field: which hi-bit art and inks each kind of enemy
 //! wears ([`enemy_cast`]) and how an enemy is drawn over the field (its
-//! beat, a STACKER's glowing lead, hit flash, carrier mark, elite rim,
+//! beat, a STACKER's glowing lead and its glare, hit flash, carrier mark, elite rim,
 //! plate rim, hot core, pip, ward and turret barrel); a WALLER's gap
 //! marks.
 
@@ -27,6 +27,64 @@ pub fn enemy_cast(kind: Kind) -> (Frames, Inks) {
 /// place, in the same inks, while `Enemy::stack_lead`.
 pub fn stacker_lead() -> Frames {
     frames(&hibit_late::STACKER_LEAD)
+}
+
+/// A glowing stacker's stage with `left` steps of its lead to go: 0 for
+/// its first third, 1 its second, 2 its last. Its lead frame and glare
+/// follow the stage, never the beat, so the tell only ever grows (three
+/// steps up in `STACK_LEAD` steps, no blink).
+pub fn lead_stage(left: u32) -> usize {
+    match left * 3 {
+        l if l > 2 * skyfire_core::STACK_LEAD => 0,
+        l if l > skyfire_core::STACK_LEAD => 1,
+        _ => 2,
+    }
+}
+
+/// A stage's lead frame (`STACKER_LEAD`): hot orange, then white hot.
+pub fn lead_frame(stage: usize) -> usize {
+    usize::from(stage > 0)
+}
+
+/// The lead glare's centre in the stacker's art (fine px from its top
+/// left): the middle of its nose lens.
+pub const GLARE_AT: (i32, i32) = (16, 30);
+/// Each arm of the glare's cross reaches this far from its centre (fine
+/// px), by stage: it grows as the stack nears.
+pub const GLARE_ARM: [i32; 3] = [13, 17, 21];
+/// The cross's arms are this thick (fine px: 3 field px, rule 7), its
+/// square core this wide.
+pub const GLARE_THICK: i32 = 6;
+pub const GLARE_CORE: i32 = 10;
+/// The core's light by stage: it warms to white.
+pub const GLARE_CORE_LEVEL: [Level; 3] = [Level::Half, Level::ThreeQuarters, Level::Full];
+
+/// The glare at a leading stacker's nose, its art's top left at `at`
+/// (fine): a square-armed cross of added muzzle fire (never round,
+/// rule B3) and a square core that warms to white, by `stage`.
+pub fn draw_glare(canvas: &mut Canvas, at: (i32, i32), stage: usize, area: Rect) {
+    let (cx, cy) = (at.0 + GLARE_AT.0, at.1 + GLARE_AT.1);
+    let (arm, t, c) = (GLARE_ARM[stage], GLARE_THICK, GLARE_CORE);
+    let across = Rect::new(cx - arm, cy - t / 2, 2 * arm, t);
+    let down = Rect::new(cx - t / 2, cy - arm, t, 2 * arm);
+    for bar in [across, down] {
+        sandbox_ui::pixel::add(canvas, bar, Level::Full, cast_ramps::LEAD_ARM, area);
+    }
+    let core = Rect::new(cx - c / 2, cy - c / 2, c, c);
+    let level = GLARE_CORE_LEVEL[stage];
+    sandbox_ui::pixel::add(canvas, core, level, cast_ramps::LEAD_CORE, area);
+}
+
+/// An elite's ward round `centre` (fine), `r` fine px out: a dark ring
+/// mixed half over what is under it (its keyline, so it reads on a lit
+/// deck), then a bright ring of added light inside it, two fine px
+/// each, on the fine grid like the ship's shield.
+pub fn draw_ward(canvas: &mut Canvas, centre: (i32, i32), r: i32, area: Rect) {
+    use sandbox_ui::pixel::Blend;
+    let dark = Blend::Mix(Level::Half);
+    fx::ring(canvas, centre, r + 2, 2, dark, palette::KEYLINE, area);
+    let light = Blend::Add(Level::ThreeQuarters);
+    fx::ring(canvas, centre, r, 2, light, cast_ramps::WARD_RIM, area);
 }
 
 /// A WALLER's gap marks (`Field::wall_marks`): a bracket each side of
@@ -109,13 +167,12 @@ impl Game {
         let plated = self.field.is_plated(enemy);
         // A plated hit throws sparks instead of the flash.
         let sparked = plated && self.sparks.iter().any(|s| near(rect, (s.x, s.y)));
-        // Each enemy keeps its own beat.
-        let frame = ((self.steps + enemy.x as u64) / 8 % 2) as usize;
+        // Each enemy keeps its own beat; a leading stacker its stage.
+        let lead = enemy.stack_left().map(lead_stage);
         let (frames, inks) = enemy_cast(enemy.kind);
-        let frames = if enemy.stack_lead() {
-            stacker_lead()
-        } else {
-            frames
+        let (frames, frame) = match lead {
+            Some(stage) => (stacker_lead(), lead_frame(stage)),
+            None => (frames, ((self.steps + enemy.x as u64) / 8 % 2) as usize),
         };
         let inks = match enemy.carries {
             _ if enemy.flash > 0 && !sparked => cast_ramps::FLASHED,
@@ -131,6 +188,9 @@ impl Game {
             grown(canvas, &art, fine, cast_ramps::ELITE_RIM, 2 * k, area);
         }
         art.draw_keyed(canvas, fine, &inks, Look::PLAIN, palette::KEYLINE, area);
+        if let Some(stage) = lead {
+            draw_glare(canvas, fine, stage, area);
+        }
         if plated {
             plate_rim(canvas, &art, fine, area);
         }
@@ -178,8 +238,8 @@ impl Game {
             scene::art_at(canvas, rows, pip, (&inks, 1, true), area);
             if enemy.ward > 0 && (self.steps / 6) % 4 != 3 {
                 let radius = (rect.w.max(rect.h) / 2.0) as i32 + 3;
-                let centre = layout.to_canvas((enemy.x, enemy.y));
-                ring(canvas, centre, radius, 1, palette::SHIELD[1], area);
+                let centre = fx::fine_at(canvas, layout, (enemy.x, enemy.y));
+                draw_ward(canvas, centre, radius * canvas.scale(), area);
             }
         }
         if enemy.kind == Kind::Turret {

@@ -780,13 +780,11 @@ fn every_sprite_has_three_colours_and_clear() {
         FIRE.cool,
         palette::LOGO.rows[..3].try_into().unwrap(),
         palette::LOGO.rows[4..].try_into().unwrap(),
-        palette::SHIELD,
         palette::pod(1),
         palette::pod(2),
         palette::pod(3),
         palette::LANCE,
         palette::PULSE,
-        palette::BEACON,
     ];
     let themes = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
     let themed = themes.iter().map(|&t| palette::planet(t));
@@ -3188,6 +3186,7 @@ mod round14;
 mod round14_ui;
 mod round15_ui;
 mod round16_art;
+mod round16_p6;
 mod round16_rules;
 mod round16_sound;
 mod round16_ui;
@@ -4515,20 +4514,29 @@ use sandbox_ui::widgets::{DIM, GOLD};
 /// The field's foot in `layout`: the colour at the middle of each place
 /// a late lap's free shield pip can go ('L' lit, 'E' empty, '.' other).
 fn ration_pips(game: &Game, layout: &Layout) -> String {
+    use crate::palette::cast_ramps::{POD_SHIELD, SHIELD_EMPTY};
     use draw::{RATION_PITCH, RATION_X};
-    use sandbox_ui::pixel::palette::DUSK;
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, layout);
     let area = layout.field_rect();
-    let y = area.y + area.h - 10 + 3;
+    let k = RENDER_SCALE;
+    // Across a pip's middle row (fine): its lit bar's rim, glint side
+    // and face, or its spent socket's rim, lip and floor (three colours,
+    // so never the sky's one a row).
+    let y = (area.y + area.h - 10) * k + 6;
+    let (lit, spent) = (POD_SHIELD[0], SHIELD_EMPTY[0]);
     (0..skyfire_core::SHIELD_SUPPLY as i32)
-        .map(
-            |i| match canvas.get(area.x + RATION_X + i * RATION_PITCH + 1, y) {
-                Some(c) if c == palette::SHIELD[1] => 'L',
-                Some(c) if c == DUSK => 'E',
-                _ => '.',
-            },
-        )
+        .map(|i| {
+            let x = (area.x + RATION_X + i * RATION_PITCH) * k;
+            let row: Vec<_> = (0..3).filter_map(|dx| canvas.get_fine(x + dx, y)).collect();
+            if row == [lit[2], lit[6], lit[5]] {
+                'L'
+            } else if row == [spent[3], spent[2], spent[0]] {
+                'E'
+            } else {
+                '.'
+            }
+        })
         .collect()
 }
 
@@ -5129,13 +5137,15 @@ fn a_salvage_shows_the_leave_beacon() {
             "{:?}",
             layout.size
         );
-        // Where the beacon blinks.
+        // Where the beacon blinks: its hi-bit pad and lamps.
         let (x, y) = layout.to_canvas(skyfire_core::EXIT);
-        let near: Vec<Rgb> = (x - 8..x + 8)
-            .flat_map(|cx| (y - 8..y + 8).map(move |cy| (cx, cy)))
-            .filter_map(|(cx, cy)| canvas.get(cx, cy))
+        let k = RENDER_SCALE;
+        let near: Vec<Rgb> = ((x - 8) * k..(x + 8) * k)
+            .flat_map(|cx| ((y - 8) * k..(y + 8) * k).map(move |cy| (cx, cy)))
+            .filter_map(|(cx, cy)| canvas.get_fine(cx, cy))
             .collect();
-        assert!(near.iter().any(|c| palette::BEACON.contains(c)));
+        let [pad, lamps, _] = crate::palette::scene_ramps::EXIT_BEACON;
+        assert!(near.contains(&pad[6]) && near.contains(&lamps[5]));
     }
 }
 

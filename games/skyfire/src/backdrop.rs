@@ -338,8 +338,26 @@ fn draw_planet(canvas: &mut Canvas, area: Rect, (travel, title): (f32, bool), pa
     }
 }
 
+/// A 4 x 4 ordered (Bayer) pattern: a fine pixel is lit at a cover of
+/// `n` sixteenths when its rank is under `n`. The levels nest, so a
+/// band's dots are a subset of the denser band's beside it.
+const BAYER4: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+/// The haze's cover (sixteenths) in each of its three bands, from the
+/// field's edge in, by its sky's level: it thins out toward the middle
+/// in halves, so the edge fades instead of stopping at a line.
+pub fn haze_cover(level: Dither) -> [u8; 3] {
+    match level {
+        Dither::Quarter => [4, 2, 1],
+        Dither::Half => [8, 4, 2],
+        Dither::ThreeQuarters => [12, 6, 3],
+    }
+}
+
 /// The sky's haze on the field's left and right `HAZE_W` px (none when
-/// calm); `blend` lays it on half the pixels only.
+/// calm): an ordered dither on the fine grid (hi-bit dots, half a field
+/// px), anchored to the field, densest at the edge and thinning in three
+/// bands (`haze_cover`); `blend` lays the quarter level only.
 fn haze(canvas: &mut Canvas, area: Rect, sky: Sky, blend: bool) {
     let Some((color, mut level)) = sky.haze else {
         return;
@@ -347,14 +365,24 @@ fn haze(canvas: &mut Canvas, area: Rect, sky: Sky, blend: bool) {
     if blend {
         level = Dither::Quarter;
     }
-    for x in [area.x, area.x + area.w - HAZE_W] {
-        dither(
-            canvas,
-            Rect::new(x, area.y, HAZE_W, area.h),
-            level,
-            color,
-            area,
-        );
+    let cover = haze_cover(level);
+    let k = canvas.scale();
+    let field = fine::fine_area(canvas, area);
+    let width = HAZE_W * k;
+    let band = width / cover.len() as i32;
+    for y in 0..field.h {
+        let rank = BAYER4[(y % 4) as usize];
+        for from_edge in 0..width {
+            let n = cover[(from_edge / band).min(2) as usize];
+            // Each side's pattern mirrors the other's, edge to middle.
+            if rank[(from_edge % 4) as usize] >= n {
+                continue;
+            }
+            for x in [from_edge, field.w - 1 - from_edge] {
+                let dot = Rect::new(field.x + x, field.y + y, 1, 1);
+                fine::fill(canvas, dot, area, color);
+            }
+        }
     }
 }
 
