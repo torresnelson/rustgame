@@ -72,7 +72,9 @@ pub const FLASHED: Inks = [FLASH, FLASH, FLASH];
 /// An unused third ramp (a sprite of two ramps names one anyway).
 const NONE: Ramp = CHROME;
 
-/// Darts: crimson blades, a chrome canopy.
+/// Darts: crimson blades, a chrome canopy. The art keeps its blades on
+/// steps 3 to 5 and step 1 for the shadow rim (steps 1 and 2 fall under
+/// 3:1 on the sky under deuteranopia).
 pub const DART: Inks = [CRIMSON, CHROME, NONE];
 
 /// Sweepers: a toxic disc, a chrome dome.
