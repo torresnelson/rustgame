@@ -16,19 +16,27 @@
 //! Phase 3: the CRIMSON dart reads 3:1 off the sky as a deuteranope
 //! sees it (G15), keeps its light from the top left, and stays darker
 //! than the sweeper.
+//!
+//! Phase 4: the champion crown keeps a mark's budget and fills the
+//! mark's plate, its three points are 3 art px, it stands out on its
+//! plate and on what the plate sits on, and the three tints' crowns tell
+//! apart by value in normal sight and as each dichromat sees them.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
+use crate::game::draw::plate;
 use crate::palette::{KEYLINE, mark_ramps};
 use crate::sprites::hibit_field::PELLET;
 use crate::sprites::hibit_r17::{
-    BAND, SURGE_BAND_FRAMES, SURGE_BAND_HOLD, armour_pips, no_hit_lamp, surge_band, surge_band_at,
+    BAND, SURGE_BAND_FRAMES, SURGE_BAND_HOLD, armour_pips, champion_crown, no_hit_lamp, surge_band,
+    surge_band_at,
 };
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Look;
 use sandbox_ui::pixel::fine::{Art, RampSprite, ink};
 use sandbox_ui::pixel::palette::contrast;
 use sandbox_ui::pixel::ramp::{self, Inks};
+use skyfire_core::Tint;
 
 /// A HUD mark's budget (the trait sigil's, look spec section 4): at
 /// most 6 colours.
@@ -722,4 +730,368 @@ fn dart_sheets() {
         game.draw(&mut canvas, &layout);
         shots.save(&format!("darts-hull-{name}"), &canvas);
     }
+}
+
+// Phase 4: the champion crown (`plate::MARK`).
+
+/// Every screen the champion crown stands on, in both layouts, written
+/// only when `RUSTGAME_SHOTS` names a folder (`skyfire-crown-*`): the
+/// boss plate of each tint's champion, the map with a beacon offered
+/// (the tag dim) and under the cursor (the tag lit, the beacon plate's
+/// corner and the pay line), a real beacon's tint, the DIVE card's boss
+/// row and the HUD's zone box with the beacon lit.
+#[test]
+fn crown_screens() {
+    use super::round16_ui::{armed_gate, beacon_map, deep, lit, real_beacon_map};
+    use super::round17_ui::boss_fight;
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-crown") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        for tint in [Tint::Ember, Tint::Quick, Tint::Gilt] {
+            let mut champion = boss_fight(5, 4);
+            champion.field.boss.as_mut().unwrap().crown(tint);
+            shot(&champion, &format!("plate-{}", tint.name().to_lowercase()));
+        }
+        let (mut map, _) = beacon_map(0);
+        map.steps = 0;
+        shot(&map, "map-offered");
+        let (mut on, _) = beacon_map(1);
+        on.steps = 0;
+        shot(&on, "map-cursor");
+        let (mut real, lane) = real_beacon_map(4);
+        real.steps = 0;
+        let choices = real.field.choices();
+        real.route_cursor = choices.iter().position(|&(l, _)| l == lane).unwrap();
+        shot(&real, "map-real");
+        let mut dive = (2..=12)
+            .map(armed_gate)
+            .find(|g| g.field.next_zone_beacon().is_some())
+            .expect("a gate before a beacon");
+        key(&mut dive, Key::Right);
+        dive.steps = (dive.steps / 48 + 1) * 48;
+        shot(&dive, "dive");
+        let mut hud = lit(deep(4, 3));
+        hud.banners.live = None;
+        shot(&hud, "hud");
+    }
+}
+
+/// The three champion tints.
+const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
+
+/// The crown's inks for every tint it is drawn in (a known one, or the
+/// boss hull's PLATE before the tint is known).
+fn crown_inks() -> [(&'static str, Inks); 4] {
+    [
+        ("EMBER", mark_ramps::crown_inks(Some(Tint::Ember))),
+        ("QUICK", mark_ramps::crown_inks(Some(Tint::Quick))),
+        ("GILT", mark_ramps::crown_inks(Some(Tint::Gilt))),
+        ("unknown", mark_ramps::crown_inks(None)),
+    ]
+}
+
+/// The colour a crown wears most (its body).
+fn crown_body(inks: &Inks) -> Rgb {
+    let art = champion_crown();
+    let (_, h) = art.size();
+    let symbols: Vec<u8> = (0..h as usize).flat_map(|r| art.row(r).to_vec()).collect();
+    let count = |s: u8| symbols.iter().filter(|&&x| x == s).count();
+    let most = *art.symbols().iter().max_by_key(|&&s| count(s)).unwrap();
+    ink(most, inks).unwrap()
+}
+
+/// The crown's first full row (the band's top, under the points).
+fn crown_band() -> i32 {
+    let art = champion_crown();
+    let (w, h) = art.size();
+    (0..h)
+        .find(|&y| (0..w).all(|x| opaque(&art, x, y)))
+        .expect("a band")
+}
+
+#[test]
+fn the_crown_keeps_its_budget_and_fills_the_marks_plate() {
+    let art = champion_crown();
+    assert_eq!(art.check(), Ok(()));
+    let (w, h) = art.size();
+    assert_eq!((w % RENDER_SCALE, h % RENDER_SCALE), (0, 0));
+    // Keyed one fine px round, it is the mark's plate exactly, the same
+    // footprint at the plate's row two, the map's tag and beacon plate,
+    // the pay line, the DIVE card and the HUD's zone box.
+    let (mw, mh) = plate::MARK_SIZE;
+    assert_eq!((w + 2, h + 2), (mw * RENDER_SCALE, mh * RENDER_SCALE));
+    // One art for every tint: a ramp swap, each within a mark's budget,
+    // 15-bit, off the bullets' hues (B4).
+    for (name, inks) in crown_inks() {
+        let used = colours(&art, &inks);
+        assert!(used.len() <= MARK_BUDGET, "{name}: {} colours", used.len());
+        for color in used {
+            assert!(ramp::is_15_bit(color), "{name}: {color:?}");
+            assert!(
+                !ramp::ROSE[4..].contains(&color) && !ramp::VIOLET[4..].contains(&color),
+                "{name}: {color:?} is a bullet's"
+            );
+        }
+    }
+    for tint in TINTS {
+        let inks = mark_ramps::crown_inks(Some(tint));
+        // Each tint's name is written in a step its crown wears.
+        let (dark, name) = mark_ramps::crown(tint);
+        let used = colours(&art, &inks);
+        assert!(used.contains(&name) && used.contains(&dark), "{tint:?}");
+        // Its body is the step the tints stand apart on.
+        assert_eq!(crown_body(&inks), inks[0][mark_ramps::CROWN_BODY]);
+    }
+}
+
+/// The crown's points: each one's columns at the band's top (the first
+/// full row), split at the middle of the notches over it, and its tip's
+/// row (fine px).
+fn crown_points() -> Vec<(std::ops::Range<i32>, i32)> {
+    let art = champion_crown();
+    let (w, _) = art.size();
+    let band = crown_band();
+    // The notches: clear runs inside the row over the band.
+    let over = band - 1;
+    let mut cuts = vec![0];
+    let mut x = 0;
+    while x < w {
+        if opaque(&art, x, over) {
+            x += 1;
+            continue;
+        }
+        let start = x;
+        while x < w && !opaque(&art, x, over) {
+            x += 1;
+        }
+        if start > 0 && x < w {
+            cuts.push((start + x) / 2);
+        }
+    }
+    cuts.push(w);
+    cuts.windows(2)
+        .map(|c| {
+            let tip = (0..band)
+                .find(|&y| (c[0]..c[1]).any(|x| opaque(&art, x, y)))
+                .expect("a tip");
+            (c[0]..c[1], tip)
+        })
+        .collect()
+}
+
+#[test]
+fn the_crowns_three_points_are_3_art_px() {
+    // Rule 7: the round sixteen mark's points were one logical px; each
+    // of the crown's three is at least 3 art px across at its foot and
+    // 3 tall, and the middle one stands tallest.
+    let band = crown_band();
+    let points = crown_points();
+    assert_eq!(points.len(), 3, "{points:?}");
+    for (cols, tip) in &points {
+        let (across, tall) = (cols.len() as i32, band - tip);
+        assert!(
+            across >= 3 * RENDER_SCALE && tall >= 3 * RENDER_SCALE,
+            "{points:?}"
+        );
+    }
+    assert!(points[1].1 < points[0].1 && points[1].1 < points[2].1);
+    // Lit from the top left: each point's tip starts in a lit step (the
+    // face's or brighter), and the band's rim runs lit across its top.
+    let art = champion_crown();
+    let (w, _) = art.size();
+    let step = |x: i32, y: i32| usize::from(art.row(y as usize)[x as usize] - b'0');
+    for (cols, tip) in points {
+        let x = cols.clone().find(|&x| opaque(&art, x, tip)).unwrap();
+        assert!(step(x, tip) >= mark_ramps::CROWN_FACE, "tip at {x}");
+    }
+    assert!((0..w - 1).all(|x| step(x, band + 1) >= mark_ramps::CROWN_LIT));
+}
+
+#[test]
+fn the_crown_stands_out_on_its_plate_the_hud_and_the_map() {
+    // The crown sits on its black plate (the keyline), which sits on the
+    // boss plate's row (the field's sky or deck), the map's and the
+    // DIVE card's black panels and the HUD's boxes. Its lit face and rim
+    // stand 3:1 off the black in every sight, so its silhouette's lit
+    // top and left edges read; the plate's black, or the crown's rim,
+    // stands 3:1 off every tone round the plate.
+    let mut misses = Vec::new();
+    let mut tones = plate_tones();
+    tones.extend([
+        sandbox_ui::pixel::palette::BLACK,
+        sandbox_ui::widgets::BOX_BLUE,
+    ]);
+    for (name, inks) in crown_inks() {
+        let face = inks[0][mark_ramps::CROWN_FACE];
+        let rim = inks[0][mark_ramps::CROWN_LIT];
+        let mut check = |what: String, read: f32| {
+            if read < GRAPHICS {
+                misses.push(format!("{name} {what}: {read:.2}"));
+            }
+        };
+        for color in [face, rim] {
+            check(format!("{color:?} on the plate"), contrast(color, KEYLINE));
+            for (sight, matrix) in DICHROMATS {
+                let read = seen_contrast(color, KEYLINE, &matrix);
+                check(format!("{color:?} on the plate, {sight}"), read);
+            }
+        }
+        for &tone in &tones {
+            check(
+                format!("on {tone:?}"),
+                contrast(KEYLINE, tone).max(contrast(rim, tone)),
+            );
+            for (sight, matrix) in DICHROMATS {
+                let read =
+                    seen_contrast(KEYLINE, tone, &matrix).max(seen_contrast(rim, tone, &matrix));
+                check(format!("on {tone:?}, {sight}"), read);
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
+#[test]
+fn the_three_tints_crowns_tell_apart_in_every_sight() {
+    // Hue tells the tints apart in normal sight; the body's value does
+    // it in any: EMBER darkest, then QUICK, then GILT, at least 1.4:1
+    // apart and 36 apart in colour (CIE76, the pods' 28 and more; 39.7
+    // at worst, EMBER and GILT to a deuteranope) as each dichromat sees
+    // them, as in normal sight. The tint's name, written beside the
+    // crown on the boss plate and the DIVE card, says it in words too.
+    use super::ui::seen_apart;
+    const NORMAL: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let sights = std::iter::once(("normal", NORMAL)).chain(DICHROMATS);
+    let bodies = TINTS.map(|t| crown_body(&mark_ramps::crown_inks(Some(t))));
+    for (sight, matrix) in sights {
+        let lums = bodies.map(|b| seen_lum(b, &matrix));
+        assert!(lums[0] < lums[1] && lums[1] < lums[2], "{sight}: {lums:?}");
+        for i in 0..3 {
+            for j in i + 1..3 {
+                let (a, b) = (bodies[i], bodies[j]);
+                let read = seen_contrast(a, b, &matrix);
+                let apart = seen_apart(a, b, &matrix);
+                let pair = format!("{:?} and {:?}, {sight}", TINTS[i], TINTS[j]);
+                assert!(read >= 1.4, "{pair}: {read:.2}");
+                assert!(apart >= 36.0, "{pair}: {apart:.1}");
+            }
+        }
+    }
+}
+
+/// A copy of `canvas` with each colour as `see` maps it.
+fn seen_as(canvas: &Canvas, see: impl Fn(Rgb) -> Rgb) -> Canvas {
+    let (w, h) = canvas.size();
+    let k = canvas.scale();
+    let mut out = Canvas::with_scale(w, h, k);
+    for y in 0..h * k {
+        for x in 0..w * k {
+            let c = canvas.get_fine(x, y).unwrap();
+            out.fill_fine(Rect::new(x, y, 1, 1), see(c));
+        }
+    }
+    out
+}
+
+/// `color` as a dichromat (`matrix`) sees it, back in sRGB.
+fn simulated((r, g, b): Rgb, matrix: &[[f32; 3]; 3]) -> Rgb {
+    let lin = |c: u8| {
+        let c = f32::from(c) / 255.0;
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let srgb = |v: f32| {
+        let v = v.clamp(0.0, 1.0);
+        let v = if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (v * 255.0).round() as u8
+    };
+    let v = [lin(r), lin(g), lin(b)];
+    let m = |i: usize| srgb((0..3).map(|j| matrix[i][j] * v[j]).sum());
+    (m(0), m(1), m(2))
+}
+
+/// The champion crown's preview sheets, written only when
+/// `RUSTGAME_SHOTS` names a folder: `skyfire-crown-sheet` has a row for
+/// each tone the mark meets (every sky mood's top, each station deck's
+/// dark and light steps, the black panels and the HUD box's blue), with
+/// the crown at 1x in EMBER, QUICK, GILT, unknown and dim; then each at
+/// 4x on its plate. `skyfire-crown-sheet-grey` and
+/// `skyfire-crown-sheet-deuteranopia` are the same sheet in greyscale
+/// and as a deuteranope sees it.
+#[test]
+fn crown_sheets() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let k = RENDER_SCALE;
+    let (mw, mh) = plate::MARK_SIZE;
+    let looks: [(Option<Tint>, bool); 5] = [
+        (Some(Tint::Ember), false),
+        (Some(Tint::Quick), false),
+        (Some(Tint::Gilt), false),
+        (None, false),
+        (None, true),
+    ];
+    let mut grounds: Vec<Rgb> = crate::palette::SKIES.iter().map(|s| s.rows[0]).collect();
+    for t in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        let hull = crate::palette::tiles(t).hull;
+        grounds.extend([hull[1], hull[hull.len() - 1]]);
+    }
+    grounds.extend([
+        sandbox_ui::pixel::palette::BLACK,
+        sandbox_ui::widgets::BOX_BLUE,
+    ]);
+    let (cell, big) = (16, 4);
+    let pitch = mw * big + 4;
+    let w = 8 + looks.len() as i32 * pitch;
+    let h = 8 + grounds.len() as i32 * cell + mh * big + 8;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    canvas.fill_rect(area, sandbox_ui::pixel::palette::BLACK);
+    for (row, &ground) in grounds.iter().enumerate() {
+        let top = 4 + row as i32 * cell;
+        canvas.fill_rect(Rect::new(4, top, w - 8, cell - 2), ground);
+        for (i, &(tint, dim)) in looks.iter().enumerate() {
+            let x = 8 + i as i32 * pitch;
+            plate::draw_champion_mark(&mut canvas, (x, top + 3), (tint, 1, dim), area);
+        }
+    }
+    // 4x: each look drawn at 1x, each fine px blown up to 4 x 4.
+    let y0 = (8 + grounds.len() as i32 * cell) * k;
+    for (i, &(tint, dim)) in looks.iter().enumerate() {
+        let tile_area = Rect::new(0, 0, mw, mh);
+        let mut tile = Canvas::with_scale(mw, mh, k);
+        plate::draw_champion_mark(&mut tile, (0, 0), (tint, 1, dim), tile_area);
+        let x0 = (8 + i as i32 * pitch) * k;
+        for yy in 0..mh * k {
+            for xx in 0..mw * k {
+                let c = tile.get_fine(xx, yy).unwrap();
+                let px = Rect::new(x0 + xx * big, y0 + yy * big, big, big);
+                canvas.fill_fine(px, c);
+            }
+        }
+    }
+    shots.save("crown-sheet", &canvas);
+    let grey = seen_as(&canvas, |(r, g, b)| {
+        let l = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+        let l = l.round() as u8;
+        (l, l, l)
+    });
+    shots.save("crown-sheet-grey", &grey);
+    let matrix = DICHROMATS[0].1;
+    let deut = seen_as(&canvas, |c| simulated(c, &matrix));
+    shots.save("crown-sheet-deuteranopia", &deut);
 }

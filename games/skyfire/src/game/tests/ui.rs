@@ -140,7 +140,7 @@ fn pod_letters_are_five_by_seven() {
 
 /// CIE76 distance between `a` and `b` as seen through `matrix` (one of
 /// Machado 2009's at severity 1, in linear RGB).
-fn seen_apart(a: sandbox_ui::Rgb, b: sandbox_ui::Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
+pub(super) fn seen_apart(a: sandbox_ui::Rgb, b: sandbox_ui::Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
     fn lin(c: u8) -> f32 {
         let c = c as f32 / 255.0;
         if c <= 0.04045 {

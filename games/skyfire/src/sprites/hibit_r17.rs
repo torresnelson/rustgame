@@ -1,6 +1,6 @@
 //! Hi-bit art for round seventeen (`plans/claude/skyfire-round17.md`,
-//! 5.2): the boss plate's NO-HIT lamp and armour pip, and the SURGE
-//! warning's hazard band.
+//! 5.2): the boss plate's NO-HIT lamp and armour pip, the SURGE
+//! warning's hazard band and the champion crown.
 //!
 //! **The NO-HIT lamp** (phase 1) is 10 x 10 art px (20 x 20 fine), in
 //! [`NO_HIT_LAMP`](crate::palette::mark_ramps::NO_HIT_LAMP): a diamond
@@ -44,6 +44,22 @@
 //! top rail's BRONZE 4, darker than a pellet's body, so the band never
 //! outshines a bullet (rule B1's hierarchy), and it is never ROSE or
 //! VIOLET (B4), and never round (B3).
+//!
+//! **The champion crown** (phase 4) is 11 x 7 art px (22 x 14 fine), in
+//! [`crown_inks`](crate::palette::mark_ramps::crown_inks): the tint's
+//! own ramp, one art for all three tints (a ramp swap, as the champion
+//! hulls are). Three points on a band, the middle one tallest, each at
+//! least 3 art px across at its foot and 3 tall, so the crown's shape
+//! reads at 1x on a phone where the old 8-bit mark's one-px points did
+//! not. Lit from the top left, the lamp's and pip's light: each point's
+//! left face takes step 5 (its outer or upper-left edge 6), its right
+//! face the body's step 3 and its right edge 2; the band a lit rim (6)
+//! over the body (3) with three studs under the points, a shaded foot
+//! (2) and its dark (1). The body at step 3 is where the tints stand
+//! furthest apart by value (EMBER darkest, then QUICK, then GILT) in any
+//! sight, so they never need hue to tell apart. It draws keyed (one fine
+//! px) on the mark's black plate: keyed, it covers 24 x 16 fine, the
+//! plate's 12 x 8 logical px.
 
 use sandbox_ui::pixel::fine::RampSprite;
 
@@ -250,4 +266,30 @@ pub fn surge_band() -> RampSprite<'static> {
 pub fn surge_band_at(steps: u64) -> RampSprite<'static> {
     let frame = (steps / SURGE_BAND_HOLD) as usize % SURGE_BAND_FRAMES;
     RampSprite::new(&BAND[frame])
+}
+
+/// The champion crown: the tint's ramp (digits), 6 the lit edges and
+/// rim, 5 the points' lit faces, 3 the body, 2 the shaded edges and the
+/// band's foot, 1 its dark; three studs (6 over 2 and 1) in the band.
+#[rustfmt::skip]
+pub const CROWN: [&str; 14] = [
+    "..........63..........",
+    "65........63........52",
+    "65.......6532.......52",
+    "653......6532......532",
+    "653.....655332.....532",
+    "6553....655332....5332",
+    "6553...65553332...5332",
+    "65553..65553332..53332",
+    "6555536555533332533332",
+    "6666666666666666666665",
+    "5362333333623333336232",
+    "5321333333213333332132",
+    "2222222222222222222221",
+    "1111111111111111111111",
+];
+
+/// The champion crown (22 x 14 fine; inks `mark_ramps::crown_inks`).
+pub fn champion_crown() -> RampSprite<'static> {
+    RampSprite::new(&CROWN)
 }

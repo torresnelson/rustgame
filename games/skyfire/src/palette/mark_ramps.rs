@@ -19,8 +19,10 @@
 //! The SURGE warning's band is the WARNING plate's [`BRONZE`]: hazard
 //! bronze on its own dark, kept at or under step 4.
 //!
-//! A champion's crown mark ([`crown`]) takes a saturated step of its
-//! tint, so the crown carries the tint's colour, not white.
+//! A champion's crown mark (`sprites::hibit_r17::CROWN`, round
+//! seventeen) is drawn in its tint's own ramp ([`crown_inks`]); its
+//! name is written in a saturated step of the tint ([`crown`]), one the
+//! crown wears, so the word carries the crown's colour, not white.
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::ramp::{BRONZE, EMBER, GILT, GOLD, Inks, PLATE, QUICK, Ramp, STEEL};
@@ -134,10 +136,11 @@ pub const BAND_CHEVRON: usize = 3;
 #[cfg(test)]
 pub const BAND_LIT: usize = 4;
 
-/// A champion's crown mark, its dark band and light points (the HUD's,
-/// the plate's and the map's), for a known tint: saturated steps of the
-/// tint's own ramp, never its near-white top, so QUICK's crown reads a
-/// cold blue, GILT's gold and EMBER's red. Its shape still carries it.
+/// A champion's crown, for a known tint: a dark step and the light step
+/// its name is written in (the plate's and the DIVE card's), saturated
+/// steps of the tint's own ramp that the crown art wears ([`crown_inks`]:
+/// EMBER's lit faces, QUICK's and GILT's body), never its near-white
+/// top, so QUICK's reads a cold blue, GILT's gold and EMBER's red.
 pub fn crown(tint: Tint) -> (Rgb, Rgb) {
     match tint {
         Tint::Ember => (EMBER[3], EMBER[5]),
@@ -145,3 +148,25 @@ pub fn crown(tint: Tint) -> (Rgb, Rgb) {
         Tint::Gilt => (GILT[2], GILT[3]),
     }
 }
+
+/// The champion crown's inks (`sprites::hibit_r17::CROWN`): the tint's
+/// own ramp for every symbol, or the boss hull's PLATE before a tint is
+/// known. The art is one for all tints; only the ramp changes.
+pub fn crown_inks(tint: Option<Tint>) -> Inks {
+    let ramp = match tint {
+        Some(Tint::Ember) => EMBER,
+        Some(Tint::Quick) => QUICK,
+        Some(Tint::Gilt) => GILT,
+        None => PLATE,
+    };
+    [ramp, ramp, ramp]
+}
+
+/// The crown's steps: the body (most of it), the points' lit faces and
+/// the lit edges and rim.
+#[cfg(test)]
+pub const CROWN_BODY: usize = 3;
+#[cfg(test)]
+pub const CROWN_FACE: usize = 5;
+#[cfg(test)]
+pub const CROWN_LIT: usize = 6;

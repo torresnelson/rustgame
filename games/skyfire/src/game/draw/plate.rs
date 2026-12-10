@@ -38,7 +38,7 @@
 use super::*;
 pub use crate::game::banners::PhasePop;
 use crate::palette::mark_ramps;
-use crate::sprites::hibit_r17::{armour_pips, no_hit_lamp};
+use crate::sprites::hibit_r17::{CROWN, armour_pips, champion_crown, no_hit_lamp};
 use sandbox_ui::pixel::ramp::Inks;
 use skyfire_core::{PhaseEnd, Tint};
 
@@ -192,24 +192,20 @@ pub fn mark_inks(tint: Option<Tint>) -> (Rgb, Rgb) {
     )
 }
 
-/// The champion mark: a three-pointed crown, one char a logical px
-/// (`b` the light points, `a` the band), on a black plate 1 px round.
-#[rustfmt::skip]
-pub const MARK: [&str; 6] = [
-    "b...b...b",
-    "b..bbb..b",
-    "bb.bbb.bb",
-    "bbbbbbbbb",
-    "aaaaaaaaa",
-    "bbbbbbbbb",
-];
-
-/// The mark's footprint with its plate (logical px).
-pub const MARK_SIZE: (i32, i32) = (MARK[0].len() as i32 + 2, MARK.len() as i32 + 2);
+/// The champion mark's footprint with its black plate (logical px): the
+/// hi-bit crown (`sprites::hibit_r17::CROWN`, 22 x 14 fine) keyed one
+/// fine px round, 24 x 16 fine.
+pub const MARK_SIZE: (i32, i32) = (
+    (CROWN[0].len() as i32 + 2) / RENDER_SCALE,
+    (CROWN.len() as i32 + 2) / RENDER_SCALE,
+);
 
 /// Draw the champion mark with its plate's top left at `at` (logical),
-/// at `scale` (1 or 2); the rect it covers. `dim` draws it in the
-/// map's cut-off grey (a champion that may come, not one that will).
+/// at `scale` (1 or 2); the rect it covers. The crown wears its tint's
+/// ramp (`mark_ramps::crown_inks`), keyed on its black plate; `dim`
+/// draws a slate rim (as the map rims a closed plate's icon) round a
+/// dusk crown, the old dim mark's colours: a champion that may come,
+/// not one that will.
 pub(crate) fn draw_champion_mark(
     canvas: &mut Canvas,
     at: (i32, i32),
@@ -218,26 +214,16 @@ pub(crate) fn draw_champion_mark(
 ) -> Rect {
     let rect = Rect::new(at.0, at.1, MARK_SIZE.0 * scale, MARK_SIZE.1 * scale);
     fill(canvas, rect, area, master::BLACK);
-    let (band, point) = if dim {
-        (master::DUSK, master::SLATE)
+    let k = canvas.scale();
+    let art = champion_crown();
+    let look = Look::scaled(scale);
+    let fine = (at.0 * k + scale, at.1 * k + scale);
+    if dim {
+        art.keyline(canvas, fine, master::SLATE, look, area);
+        art.draw(canvas, fine, &[[master::DUSK; 8]; 3], look, area);
     } else {
-        mark_inks(tint)
-    };
-    for (y, row) in MARK.iter().enumerate() {
-        for (x, c) in row.bytes().enumerate() {
-            let color = match c {
-                b'a' => band,
-                b'b' => point,
-                _ => continue,
-            };
-            let px = Rect::new(
-                at.0 + (1 + x as i32) * scale,
-                at.1 + (1 + y as i32) * scale,
-                scale,
-                scale,
-            );
-            fill(canvas, px, area, color);
-        }
+        let inks = mark_ramps::crown_inks(tint);
+        art.draw_keyed(canvas, fine, &inks, look, crate::palette::KEYLINE, area);
     }
     #[cfg(test)]
     log::with(|log| log.champions.push((rect, dim)));
