@@ -62,7 +62,6 @@ pub fn shot(family: Option<Family>) -> Palette {
         Some(Family::Fan) | None => BOLT,
     }
 }
-pub const SHIELD: Palette = [BLUE, SKY, WHITE];
 
 pub const PULSE: Palette = [BLUE, SKY, ICE];
 /// The lance's icon and its beam.
@@ -83,9 +82,6 @@ pub fn node(node: Node) -> sandbox_ui::pixel::Inks {
         Node::Boss => scene_ramps::NODE_FINAL,
     }
 }
-
-/// A dock's exit beacon: a green landing ring.
-pub const BEACON: Palette = [FOREST, GREEN, LIME];
 
 /// An item pod by its item's quality (1 to 3): grey hull, its lights
 /// blue, gold or red.

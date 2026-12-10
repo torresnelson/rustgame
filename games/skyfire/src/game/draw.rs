@@ -8,12 +8,12 @@
 use super::*;
 use crate::palette;
 use crate::palette::{boss_ramps, cast_ramps, scene_ramps};
+use crate::sprites::POD;
 use crate::sprites::hibit_cast;
 use crate::sprites::hibit_scene::{
     NODE_DERELICT, NODE_FINAL, NODE_HARD, NODE_NEST, NODE_PATROL, NODE_REPAIR, NODE_SHOP,
     NODE_TREASURE, SHARD,
 };
-use crate::sprites::{BEACON, POD};
 use sandbox_ui::Canvas;
 use sandbox_ui::canvas::Level;
 use sandbox_ui::pixel::fine::{Art as RampArt, RampSprite};
@@ -508,6 +508,24 @@ const BUILD_ROWS_UPRIGHT: usize = 2;
 /// A row: the name at scale 2, what it does at scale 1 under it.
 const BUILD_PITCH: i32 = 26;
 const BUILD_LINE: i32 = 16;
+
+/// The pause list's shared synergy row holds this many cells (two lines
+/// of two): every synergy a ship can hold at once (one gun's and the
+/// three item pairs).
+pub(crate) const SYNERGY_CELLS: usize = 4;
+/// A cell's line in that row is this tall: a 12 px sigil and a gap.
+pub(crate) const SYNERGY_LINE: i32 = 13;
+
+/// The `i`th cell of the pause list's shared synergy row in the list
+/// box `rect`: its sigil's rect and where its scale 1 name starts (the
+/// newest top left, then across, then down).
+pub(crate) fn synergy_cell(rect: Rect, i: usize) -> (Rect, (i32, i32)) {
+    let column = (rect.w - 20) / 2;
+    let x = rect.x + 10 + (i % 2) as i32 * column;
+    let y = rect.y + 10 + (i / 2) as i32 * SYNERGY_LINE;
+    let mark = synergy::SYNERGY_MARK;
+    (Rect::new(x, y, mark, mark), (x + mark + 3, y + 3))
+}
 
 /// How many items the pause screen lists on `layout`.
 pub(crate) fn build_rows(layout: &Layout) -> usize {
@@ -2208,10 +2226,20 @@ impl Game {
     fn draw_ration(&self, canvas: &mut Canvas, area: Rect, supply: u32) -> i32 {
         let left = self.field.free_shields_left().unwrap_or(0);
         let bottom = area.y + area.h - 10;
+        let k = canvas.scale();
         for i in 0..supply {
-            let lit = (i < left).then_some((palette::SHIELD[1], palette::SHIELD[2]));
+            // Hi-bit: the shield icon's green bar, or its empty socket.
+            let lit = i < left;
+            let (frame, inks) = if lit {
+                (0, cast_ramps::POD_SHIELD)
+            } else {
+                (1, cast_ramps::SHIELD_EMPTY)
+            };
             let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
-            draw_cell(canvas, pip, lit);
+            let art = RampSprite::new(&hibit_cast::SHIELD_PIP[frame]);
+            art.draw(canvas, (pip.x * k, pip.y * k), &inks, Look::PLAIN, area);
+            #[cfg(test)]
+            log::with(|log| log.cells.push((pip, lit)));
         }
         supply as i32 * RATION_PITCH
     }
@@ -2818,9 +2846,12 @@ impl Game {
         }
     }
 
-    /// The pause screen's list: the synergies held first (all but one
-    /// row at most, newest first), sigil, gold name and what it does,
-    /// then the items held, newest first, icon and name.
+    /// The pause screen's list: the synergies held first, newest first,
+    /// then the items held, newest first, icon and name. While they fit
+    /// in all but one row, each synergy has a row (sigil, gold name and
+    /// what it does); more than that (two upright, three sideways) share
+    /// one row as a grid of sigils and names ([`synergy_cell`]), so every
+    /// synergy held reads and the newest item keeps its row.
     fn draw_build(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         let items = &self.field.items;
@@ -2828,23 +2859,32 @@ impl Game {
             return;
         }
         let rows = build_rows(layout);
-        let formed = self.held_synergies();
-        let formed: Vec<_> = formed.into_iter().rev().take(rows - 1).collect();
-        let item_rows = rows - formed.len();
-        let shown = formed.len() + items.len().min(item_rows);
+        let formed: Vec<_> = self.held_synergies().into_iter().rev().collect();
+        let compact = formed.len() > rows - 1;
+        let synergy_rows = if compact { 1 } else { formed.len() };
+        let item_rows = rows - synergy_rows;
+        let shown = synergy_rows + items.len().min(item_rows);
         let rect = Self::build_rect(area, shown);
         draw_box(canvas, rect, Some(&self.cargo_title(item_rows)));
         let row_y = |i: usize| rect.y + 10 + i as i32 * BUILD_PITCH;
-        for (i, &s) in formed.iter().enumerate() {
-            let y = row_y(i);
-            synergy::draw_sigil(canvas, s, (rect.x + 10, y + 1), 1, area);
-            let size = fit(s.name(), rect.w - 34, Small::Overflow);
-            label(canvas, s.name(), (rect.x + 28, y), GOLD, size);
-            let line = (rect.x + 28, y + BUILD_LINE);
-            label(canvas, s.about(), line, master::SILVER, Small::ItemLine);
+        if compact {
+            for (i, &s) in formed.iter().take(SYNERGY_CELLS).enumerate() {
+                let (sigil, name) = synergy_cell(rect, i);
+                synergy::draw_sigil(canvas, s, (sigil.x, sigil.y), 1, area);
+                label(canvas, s.name(), name, GOLD, Small::ItemLine);
+            }
+        } else {
+            for (i, &s) in formed.iter().enumerate() {
+                let y = row_y(i);
+                synergy::draw_sigil(canvas, s, (rect.x + 10, y + 1), 1, area);
+                let size = fit(s.name(), rect.w - 34, Small::Overflow);
+                label(canvas, s.name(), (rect.x + 28, y), GOLD, size);
+                let line = (rect.x + 28, y + BUILD_LINE);
+                label(canvas, s.about(), line, master::SILVER, Small::ItemLine);
+            }
         }
         for (i, &item) in items.iter().rev().take(item_rows).enumerate() {
-            let y = row_y(formed.len() + i);
+            let y = row_y(synergy_rows + i);
             draw_icon(canvas, item, (rect.x + 10, y + 1), area);
             let info = item.info();
             let size = fit(info.name, rect.w - 34, Small::Overflow);
@@ -2998,7 +3038,11 @@ impl Game {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
-        Sprite::new(&BEACON[frame]).draw(canvas, (x - 8, y - 8), &palette::BEACON, area);
+        let k = canvas.scale();
+        let art = RampSprite::new(&crate::sprites::hibit_scene::EXIT_BEACON[frame]);
+        let inks = scene_ramps::EXIT_BEACON;
+        let at = ((x - 8) * k, (y - 8) * k);
+        art.draw_keyed(canvas, at, &inks, Look::PLAIN, palette::KEYLINE, area);
         // Over the beacon while the ship is below it; under it would
         // sit on the foot's status line, so beside it then, on the side
         // away from the ship.
@@ -3137,9 +3181,10 @@ fn draw_chain_legend(canvas: &mut Canvas, area: Rect, (x, mut y): (i32, i32)) {
     }
 }
 
-/// Every kind of enemy, for tests.
+/// Every kind of enemy, for tests: the first seven, then round
+/// sixteen's late kinds.
 #[cfg(test)]
-pub const KINDS: [Kind; 7] = [
+pub const KINDS: [Kind; 9] = [
     Kind::Dart,
     Kind::Sweeper,
     Kind::Gunship,
@@ -3147,6 +3192,8 @@ pub const KINDS: [Kind; 7] = [
     Kind::Freighter,
     Kind::Layer,
     Kind::Hunter,
+    Kind::Stacker,
+    Kind::Waller,
 ];
 
 /// Every route node, in the hangar CHART's order.
@@ -3165,7 +3212,7 @@ pub const NODES: [Node; 8] = [
 #[cfg(test)]
 pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
     use crate::sprites::*;
-    let mut all: Vec<(&'static str, Vec<&'static [&'static str]>)> = vec![
+    vec![
         (
             "BLAST",
             sandbox_ui::pixel::blast::BLAST
@@ -3174,9 +3221,7 @@ pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
                 .collect(),
         ),
         ("POD", vec![&POD[..]]),
-    ];
-    all.push(("BEACON", BEACON.iter().map(|f| &f[..]).collect()));
-    all
+    ]
 }
 
 /// The HUD box that shows the depth multiplier and the fractures held

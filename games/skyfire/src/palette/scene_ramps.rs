@@ -11,7 +11,7 @@ use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Inks;
 use sandbox_ui::pixel::ramp::{
     BRONZE, CHROME, CRIMSON, DECK, EMBER, GILT, GLASS, GOLD, PLATE, Ramp, SKY, SMOKE, STEEL, TEAL,
-    THORN, WHITE,
+    THORN, TOXIC, WHITE,
 };
 
 /// The calm sky, top to bottom: SKY step 3 down to step 0 (the old
@@ -97,6 +97,10 @@ pub const RAMPS: [(&str, Ramp); 3] = [
 pub const OUTPOST_INKS: Inks = [DECK_OUTPOST, GLASS, GLASS];
 pub const REFINERY_INKS: Inks = [DECK_REFINERY, GOLD, GOLD];
 pub const FORTRESS_INKS: Inks = [DECK_FORTRESS, CHROME, CHROME];
+
+/// A dock's exit beacon: a plate steel pad, its lamps toxic green (the
+/// old beacon's green, LEAVE's lime beside it).
+pub const EXIT_BEACON: Inks = [PLATE, TOXIC, TOXIC];
 
 /// A route card's icon by its node (`hibit_scene::NODE_*`): fights
 /// warm, docks cool or gold; the body's ramp, then its accent's.
