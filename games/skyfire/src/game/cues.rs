@@ -176,6 +176,10 @@ pub fn stage_step(field: &Field) -> u8 {
 /// so at most one is held.
 pub const DEEP_SONGS: [&str; 3] = [SONG_CROSSWIND, SONG_ION_STORM, SONG_FAR_SIGNAL];
 
+/// Every stage song: "Acid Drive" and the [`DEEP_SONGS`]. One at most
+/// is held at a time ([`Game::music_prepare`]).
+pub const STAGE_SONGS: [&str; 4] = [SONG_STAGE, SONG_CROSSWIND, SONG_ION_STORM, SONG_FAR_SIGNAL];
+
 /// The first zone of each band of [`DEEP_SONGS`]: zones 3 and 4, 5 to
 /// 8, and 9 on.
 pub const DEEP_BANDS: [u32; 3] = [3, 5, 9];
@@ -275,13 +279,16 @@ impl Game {
         music.set_tempo(cue.tempo);
         music.want(cue.song, 1);
         if let Some(song) = self.music_prepare() {
-            // One deep song held at a time: the one behind goes first.
-            if DEEP_SONGS.contains(&song) {
-                for other in DEEP_SONGS.into_iter().filter(|&other| other != song) {
-                    music.release(other);
-                }
+            // One stage song held at a time: the others go first (one
+            // still fading out goes once silent), and only then does
+            // this one render, so the two never take memory together.
+            let others = STAGE_SONGS.into_iter().filter(|&other| other != song);
+            for other in others.clone() {
+                music.release(other);
             }
-            music.prepare(song);
+            if !others.into_iter().any(|other| music.holds(other)) {
+                music.prepare(song);
+            }
         }
         for name in self.take_jingles() {
             music.jingle(name);
@@ -291,15 +298,16 @@ impl Game {
         }
     }
 
-    /// The stage song to have rendered now (round seventeen, 2.5): at a
-    /// gate, the song of the zone past it, so it renders while the pilot
-    /// picks a boon (the one behind is released, [`Game::cue_music`]);
-    /// in a run, the song of its zone (a run resumed past the gate it was
-    /// saved at). None on the title and after the game over: the song
-    /// last held waits for the next run's gates.
+    /// The stage song to have rendered now (round seventeen, 2.5 and
+    /// phase 3): at a gate, the song of the zone past it, so it renders
+    /// while the pilot picks a boon; in a run, the song of its zone (a
+    /// run resumed past the gate it was saved at); on the title and
+    /// after the game over, "Acid Drive" for the next run. The others
+    /// are released first ([`Game::cue_music`]), so one stage song at
+    /// most is held: the music's peak, renders in flight, fits 25 MiB.
     pub fn music_prepare(&self) -> Option<&'static str> {
         if !matches!(self.phase, Phase::Playing | Phase::Paused) {
-            return None;
+            return Some(SONG_STAGE);
         }
         let zone = self.field.zone() + u32::from(self.field.leg == Leg::Gate);
         Some(stage_song(zone))

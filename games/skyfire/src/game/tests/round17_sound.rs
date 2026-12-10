@@ -5,7 +5,7 @@
 //! bonus.
 
 use super::*;
-use crate::game::cues::{TIME_BONUS_AGE, tally_sound};
+use crate::game::cues::{SONG_CROSSWIND, SONG_ION_STORM, STAGE_SONGS, TIME_BONUS_AGE, tally_sound};
 use crate::sounds::NO_HIT_LOST_DELAY;
 use sfx::{SAMPLE_RATE, band_rms, crossings_per_second, db, peak, rms};
 
@@ -404,7 +404,7 @@ fn the_surge_pot_plays_the_bank_s_first_three_notes() {
 fn a_diving_run_hears_three_new_songs_by_zone_9() {
     // G12: "Acid Drive" in zones 1 and 2, then a song for each band of
     // zones, each a track of its own; a dive to zone 9 hears four.
-    use crate::game::cues::{DEEP_SONGS, SONG_CROSSWIND, SONG_FAR_SIGNAL, SONG_ION_STORM};
+    use crate::game::cues::{DEEP_SONGS, SONG_FAR_SIGNAL};
     let songs: Vec<&str> = (1..=9).map(stage_song).collect();
     let mut heard = songs.clone();
     heard.dedup();
@@ -488,15 +488,57 @@ fn frame(game: &mut Game, music: &mut Music) {
     music.advance(1.0 / 60.0);
 }
 
-/// The music's peak memory over `frames` frames of `game` on its leg.
-fn hold(game: &mut Game, music: &mut Music, frames: usize) -> usize {
-    (0..frames)
-        .map(|_| {
-            frame(game, music);
-            music.held()
-        })
-        .max()
-        .unwrap_or(0)
+/// Every variant that renders after start-up, as (song, step, samples
+/// with its stems).
+fn variant_sizes() -> &'static [(&'static str, u8, usize)] {
+    use crate::music::{
+        boss_tempos, crosswind_tempos, far_signal_tempos, ion_storm_tempos, stage_tempos,
+    };
+    static SIZES: std::sync::OnceLock<Vec<(&'static str, u8, usize)>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(|| {
+        let songs = [
+            ("stage", stage_tempos()),
+            ("boss", boss_tempos()),
+            ("crosswind", crosswind_tempos()),
+            ("ionstorm", ion_storm_tempos()),
+            ("farsignal", far_signal_tempos()),
+        ];
+        (songs.into_iter())
+            .flat_map(|(name, tempos)| {
+                (tempos.into_iter())
+                    .map(move |(step, song, _)| (name, step, song.len() * song.stems()))
+            })
+            .collect()
+    })
+}
+
+/// The music's peak memory over `frames` frames of `game` on its leg:
+/// held in its steady state (`Music::held`), and with what is in flight
+/// too, as a browser holds it: the render's working buffers and, in the
+/// frame a variant is finished, its copy in an `AudioBuffer` before the
+/// one here is freed (the browser takes the finished ones each frame).
+fn hold(game: &mut Game, music: &mut Music, frames: usize) -> (usize, usize) {
+    let (mut steady, mut flight) = (0, 0);
+    let ready = |music: &Music| -> Vec<bool> {
+        let steps = variant_sizes().iter();
+        steps
+            .map(|&(name, step, _)| music.ready(name, step))
+            .collect()
+    };
+    for _ in 0..frames {
+        game.cue_music(music, &[]);
+        let before = ready(music);
+        music.render(200_000);
+        let copied = (variant_sizes().iter().zip(before).zip(ready(music)))
+            .filter(|&((_, was), is)| is && !was)
+            .map(|((&(_, _, samples), _), _)| samples)
+            .max()
+            .unwrap_or(0);
+        flight = flight.max(music.held() + music.in_flight() + copied);
+        music.advance(1.0 / 60.0);
+        steady = steady.max(music.held());
+    }
+    (steady, flight.max(steady))
 }
 
 /// Puts `game` in zone `zone` on `leg` (Waves, the boss or the gate
@@ -509,62 +551,140 @@ fn at(game: &mut Game, zone: u32, leg: Leg) {
 
 #[test]
 fn the_music_fits_a_phone_through_a_deep_run() {
-    // G14: f32 samples held at once, music and jingles, through two
-    // diving runs to zone 12 (the second starting while the first's
-    // last song is still held): each zone's waves, its boss, its gate.
-    // The next band's song renders at the gate before it and the one
-    // behind is released, so at most one deep song is held: the peak
-    // is the plan's 6 340 110 (24.2 MiB), under 25 MiB.
-    use crate::game::cues::{DEEP_BANDS, DEEP_SONGS};
+    // G14: f32 samples held at once, music and jingles, renders in flight
+    // included, through the title, two diving runs to zone 12 and back
+    // to the title: each zone's waves, its boss, its gate, then the game
+    // over. One stage song at most is held (Acid Drive in zones 1 and 2
+    // and on the title, each deep song from the gate before its band),
+    // and the next renders only once the one behind is freed. The boss,
+    // the title and the jingles stay (2 106 510).
     const BUDGET: usize = 25 << 20;
     let mut music = Music::new(crate::music::tracks());
     let mut game = Game::new(false, 1, 0);
-    let mut peak = 0;
+    let mut peak = (0, 0);
+    // The title: Acid Drive renders ahead of the boss.
+    track(&mut peak, hold(&mut game, &mut music, 240));
+    assert!(music.ready(SONG_STAGE, 0), "Acid Drive on the title");
     for run in 0..2 {
         for zone in 1..=12 {
             at(&mut game, zone, Leg::Waves);
-            peak = peak.max(hold(&mut game, &mut music, 240));
+            track(&mut peak, hold(&mut game, &mut music, 240));
             assert_eq!(
                 music.playing().map(|(song, _)| song),
                 Some(stage_song(zone)),
                 "run {run} zone {zone}"
             );
             at(&mut game, zone, Leg::Boss);
-            peak = peak.max(hold(&mut game, &mut music, 120));
+            track(&mut peak, hold(&mut game, &mut music, 120));
             at(&mut game, zone, Leg::Gate);
-            peak = peak.max(hold(&mut game, &mut music, 240));
-            // At the gate: the next zone's song is ready, and one deep
-            // song at most is held (the last run's waits for a gate that
-            // prepares another).
+            track(&mut peak, hold(&mut game, &mut music, 240));
+            // At the gate: the next zone's song is ready, and it is the
+            // only stage song held.
             let next = stage_song(zone + 1);
             assert!(music.ready(next, TEMPO_DEEP), "gate {zone}: {next}");
-            let held = DEEP_SONGS.into_iter().filter(|&s| music.ready(s, 3));
-            assert!(held.count() <= 1, "run {run} gate {zone}");
+            let held: Vec<&str> = (STAGE_SONGS.into_iter())
+                .filter(|&s| music.holds(s))
+                .collect();
+            assert_eq!(held, [next], "run {run} gate {zone}");
         }
+        // Lost in zone 12's waves: the game over, then the title, where
+        // the deep song goes and Acid Drive comes back.
+        at(&mut game, 12, Leg::Waves);
+        track(&mut peak, hold(&mut game, &mut music, 60));
         game.phase = Phase::Over;
-        peak = peak.max(hold(&mut game, &mut music, 60));
+        track(&mut peak, hold(&mut game, &mut music, 120));
+        game.phase = Phase::Ready;
+        track(&mut peak, hold(&mut game, &mut music, 240));
+        let held: Vec<&str> = (STAGE_SONGS.into_iter())
+            .filter(|&s| music.holds(s))
+            .collect();
+        assert_eq!(held, [SONG_STAGE], "run {run}: back on the title");
+        assert!(music.ready(SONG_STAGE, TEMPO_DEEP));
     }
-    assert_eq!(DEEP_BANDS.len(), DEEP_SONGS.len());
-    assert_eq!(peak, 6_340_110, "{peak} samples");
-    assert!(
-        4 * peak <= BUDGET,
-        "{:.1} MiB",
-        (4 * peak) as f32 / (1 << 20) as f32
+    let (steady, flight) = peak;
+    let mib = |samples: usize| (4 * samples) as f32 / (1 << 20) as f32;
+    eprintln!(
+        "steady {steady} ({:.2} MiB), in flight {flight} ({:.2} MiB)",
+        mib(steady),
+        mib(flight)
     );
+    // Steady: the boss, the title and the jingles with Acid Drive,
+    // 2 106 510 + 2 540 160.
+    assert_eq!(steady, 4_646_670, "{steady} samples");
+    // In flight: Acid Drive's slowest step rendering, all its steps'
+    // stems held and its echo voice working in two buffers of that
+    // step's length, 2 x 705 600 (on the title, as at start-up).
+    assert_eq!(flight, 6_057_870, "{:.2} MiB", mib(flight));
+    assert!(4 * flight <= BUDGET, "{:.2} MiB", mib(flight));
+}
+
+/// Keeps the highest of each of `(steady, in flight)`.
+fn track(peak: &mut (usize, usize), (steady, flight): (usize, usize)) {
+    peak.0 = peak.0.max(steady);
+    peak.1 = peak.1.max(flight);
+}
+
+/// Samples of render work a frame on a slow phone: the music plugin's
+/// first pace, 25 million samples a second for its 4 ms a frame.
+const SLOW_PHONE_SLICE: usize = 100_000;
+
+#[test]
+fn a_run_started_before_acid_drive_is_ready_waits_and_comes_in() {
+    // The pilot starts at once, on the first frame of the title: Acid
+    // Drive is not rendered yet. The loop waits silent, never playing
+    // what is not there, and comes in at its first sample (a bar line)
+    // once its first step is, at a slow phone's pace.
+    let mut music = Music::new(crate::music::tracks());
+    let mut game = Game::new(false, 1, 0);
+    game.cue_music(&mut music, &[]);
+    music.render(SLOW_PHONE_SLICE);
+    music.advance(1.0 / 60.0);
+    at(&mut game, 1, Leg::Waves);
+    let mut frames = 0;
+    loop {
+        game.cue_music(&mut music, &[]);
+        music.render(SLOW_PHONE_SLICE);
+        music.advance(1.0 / 60.0);
+        frames += 1;
+        if music.playing().is_some() {
+            break;
+        }
+        assert!(!music.ready(SONG_STAGE, 0), "frame {frames}");
+        assert!(frames < 600, "Acid Drive never came");
+    }
+    eprintln!("Acid Drive came in after {frames} frames");
+    assert_eq!(music.playing(), Some((SONG_STAGE, 1)));
+    assert_eq!(music.position(), Some(0.0), "at its first sample");
+    // It goes on from there, and the rest renders behind it.
+    for _ in 0..1_200 {
+        frame(&mut game, &mut music);
+    }
+    assert_eq!(music.playing(), Some((SONG_STAGE, 1)));
+    assert!(music.position().is_some_and(|p| p > 0.0));
 }
 
 #[test]
 fn a_run_resumed_at_a_gate_prepares_the_zone_past_it() {
-    // A run saved at gate 6 and resumed: the gate prepares zone 7's
-    // song (Ion Storm), and zone 9's waves wait for theirs only if no
-    // gate came before (they prepare it themselves).
+    // A run saved at gate 2 and resumed from the title: the gate frees
+    // Acid Drive and prepares Crosswind. One saved at gate 6: Ion Storm
+    // (Acid Drive released at once, half rendered or not); and zone 9's
+    // waves wait for theirs only if no gate came before (they prepare it
+    // themselves).
+    for (gate, next) in [(2, SONG_CROSSWIND), (6, SONG_ION_STORM)] {
+        let mut music = Music::new(crate::music::tracks());
+        let mut game = Game::new(false, 1, 0);
+        hold(&mut game, &mut music, 20);
+        assert!(music.holds(SONG_STAGE), "the title's Acid Drive");
+        at(&mut game, gate, Leg::Gate);
+        assert_eq!(game.music_prepare(), Some(next));
+        hold(&mut game, &mut music, 240);
+        assert!(music.ready(next, TEMPO_DEEP), "gate {gate}");
+        assert!(!music.holds(SONG_STAGE), "gate {gate}: released");
+    }
     let mut music = Music::new(crate::music::tracks());
-    // The start-up renders are done.
-    while !music.render(usize::MAX) {}
     let mut game = Game::new(false, 1, 0);
     at(&mut game, 6, Leg::Gate);
-    assert_eq!(game.music_prepare(), Some("ionstorm"));
-    hold(&mut game, &mut music, 120);
+    hold(&mut game, &mut music, 240);
     assert!(music.ready("ionstorm", TEMPO_DEEP));
     at(&mut game, 9, Leg::Waves);
     assert_eq!(game.music_prepare(), Some("farsignal"));
@@ -575,10 +695,10 @@ fn a_run_resumed_at_a_gate_prepares_the_zone_past_it() {
         assert!(frames < 600, "Far Signal never came");
     }
     assert_eq!(music.playing(), Some(("farsignal", 1)));
-    assert!(!music.ready("ionstorm", 3), "released");
-    // On the title and after the game over nothing is prepared.
+    assert!(!music.holds("ionstorm"), "released");
+    // On the title and after the game over, Acid Drive for the next run.
     game.phase = Phase::Ready;
-    assert_eq!(game.music_prepare(), None);
+    assert_eq!(game.music_prepare(), Some(SONG_STAGE));
     game.phase = Phase::Over;
-    assert_eq!(game.music_prepare(), None);
+    assert_eq!(game.music_prepare(), Some(SONG_STAGE));
 }

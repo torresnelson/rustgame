@@ -2475,3 +2475,123 @@ fn a_prepared_song_renders_before_the_start_up_renders_left() {
     render_next(&mut music);
     assert!(music.ready("deep", 3) && !music.ready("acid", 3));
 }
+
+#[test]
+fn a_release_cancelled_before_the_hand_over_keeps_the_samples() {
+    // The frontend review's probe (db81e32): before the browser's first
+    // tap nothing takes the variants rendered. Released while its loop
+    // plays, then prepared again (the release cancelled), the song must
+    // still reach the platform, not be marked ready with no samples.
+    let mut music = deferred();
+    let _ = music.take_samples();
+    music.want(Some("deep"), 1);
+    music.prepare("deep");
+    music.render(usize::MAX);
+    assert_eq!(music.playing(), Some(("deep", 1)));
+    music.release("deep");
+    music.prepare("deep");
+    let finished = music.take_finished();
+    let variants: Vec<(usize, usize)> = finished.iter().map(|(t, v, _)| (*t, *v)).collect();
+    assert_eq!(variants, [(1, 0), (1, 1)], "both variants handed over");
+    let mixed = Track::mixed("deep", &desk_songs(), vec![0b11], true);
+    for (_, variant, stems) in finished {
+        assert_eq!(bits(&stems), bits(&mixed.variants[variant].stems));
+    }
+    assert!(music.take_released().is_empty());
+    // Released for good before the hand-over, what was not handed over
+    // goes with it once the loop has gone.
+    let mut music = deferred();
+    let _ = music.take_samples();
+    music.want(Some("deep"), 1);
+    music.prepare("deep");
+    music.render(usize::MAX);
+    music.release("deep");
+    music.want(None, 1);
+    run(&mut music, 1.0);
+    assert!(
+        music.take_finished().is_empty(),
+        "nothing left to hand over"
+    );
+    assert_eq!(music.take_released(), [(1, 0), (1, 1)]);
+    assert!(!music.ready("deep", 0) && !music.ready("deep", 3));
+}
+
+#[test]
+fn a_song_prepared_before_any_render_goes_first() {
+    // Nothing of the start-up renders has started: the prepared song
+    // goes ahead of them all (a game that prepares its first song on the
+    // title screen hears it first).
+    let mut music = Music::new(vec![
+        Track::later("acid", desk_songs(), vec![0b11], true),
+        Track::deferred("deep", desk_songs(), vec![0b11], true),
+    ]);
+    music.prepare("deep");
+    let order: Vec<(usize, usize)> = (music.jobs.iter())
+        .map(|(track, later)| (*track, later.variant))
+        .collect();
+    assert_eq!(order, [(1, 0), (1, 1), (0, 0), (0, 1)]);
+}
+
+#[test]
+fn holds_tells_whether_a_song_takes_memory() {
+    let mut music = deferred();
+    assert!(music.holds("title") && !music.holds("deep"));
+    music.prepare("deep");
+    assert!(music.holds("deep"), "queued");
+    music.render(usize::MAX);
+    music.want(Some("deep"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.5);
+    music.want(None, 1);
+    music.release("deep");
+    assert!(music.holds("deep"), "fading out");
+    run(&mut music, 1.0);
+    assert!(!music.holds("deep"), "freed");
+    assert!(!music.holds("nothing"));
+}
+
+#[test]
+fn in_flight_counts_the_render_buffers_held_counts_not() {
+    // `held` is the steady state; a render on the desk works in buffers
+    // of its own on top, up to two lengths of its variant, then none.
+    let mut music = deferred();
+    assert_eq!(music.in_flight(), 0);
+    music.prepare("deep");
+    let held = music.held();
+    let longest = desk_songs().iter().map(|(_, s, _)| s.len()).max();
+    let mut most = 0;
+    while !music.render(2_000) {
+        assert_eq!(music.held(), held, "held does not move");
+        most = most.max(music.in_flight());
+    }
+    assert!(
+        most > 0 && most <= 2 * longest.unwrap_or(0) + 1_000,
+        "{most}"
+    );
+    assert_eq!(music.in_flight(), 0);
+}
+
+#[test]
+fn a_release_waits_while_the_audio_clock_stands_still() {
+    // Documented in `Music::release`: a song released as its loop fades
+    // is freed once the fade is over on the audio clock. A clock that
+    // stands still (an iOS context interrupted while the page shows)
+    // holds it, as the browser's nodes hold its buffers then; once the
+    // clock moves, it goes.
+    let mut music = deferred();
+    music.prepare("deep");
+    music.render(usize::MAX);
+    music.want(Some("deep"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.5);
+    music.want(Some("title"), 1);
+    music.release("deep");
+    for _ in 0..600 {
+        music.advance(0.0);
+    }
+    assert!(music.ready("deep", 0), "held while the clock stands");
+    assert!(music.take_released().is_empty());
+    run(&mut music, 1.0);
+    assert!(!music.ready("deep", 0));
+    assert_eq!(music.take_released(), [(1, 0), (1, 1)]);
+}

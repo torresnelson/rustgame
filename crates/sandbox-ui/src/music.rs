@@ -159,6 +159,26 @@ struct Later {
     variant: usize,
     len: usize,
     render: MixRender,
+    /// The work it had when made: less left means it has started.
+    work: usize,
+}
+
+impl Later {
+    fn new(variant: usize, song: Song, mix: Mix) -> Self {
+        let len = song.len();
+        let render = MixRender::new(song, mix);
+        Self {
+            variant,
+            len,
+            work: render.left(),
+            render,
+        }
+    }
+
+    /// Some of its work is done.
+    fn started(&self) -> bool {
+        self.render.left() < self.work
+    }
 }
 
 /// A rendered song at one tempo or several.
@@ -262,7 +282,7 @@ impl Track {
     /// # Panics
     ///
     /// As [`Track::mixed`]; a song or desk `render_mix` refuses panics
-    /// here (`sfx::music::MixRender::new` checks it before any work).
+    /// here (`sfx::music::check` checks it before any work).
     pub fn later(
         name: &'static str,
         songs: Vec<(u8, Song, Mix)>,
@@ -281,11 +301,7 @@ impl Track {
                 stems: vec![Vec::new(); song.stems()],
                 bar: song.bar(),
             });
-            track.later.push(Later {
-                variant,
-                len: song.len(),
-                render: MixRender::new(song, mix),
-            });
+            track.later.push(Later::new(variant, song, mix));
         }
         track.check();
         track
@@ -319,9 +335,8 @@ impl Track {
                 stems: vec![Vec::new(); song.stems()],
                 bar: song.bar(),
             });
-            // `MixRender::new` checks the song and its desk now, not at
-            // the gate (its buffer is freed at once).
-            drop(MixRender::new(song.clone(), mix.clone()));
+            // The song and its desk are checked now, not at the gate.
+            sfx::music::check(&song, &mix);
             track.recipes.push((variant, song, mix));
         }
         track.check();
@@ -1150,6 +1165,17 @@ impl Music {
         self.jobs.is_empty()
     }
 
+    /// Some variant of `song` is rendered or rendering (queued by
+    /// [`Music::prepare`] or at start-up), or waits for its last player
+    /// to be freed: the song takes memory. An unknown song does not.
+    pub fn holds(&self, song: &str) -> bool {
+        let Some(track) = self.tracks.iter().position(|t| t.name == song) else {
+            return false;
+        };
+        self.tracks[track].ready.iter().any(|&ready| ready)
+            || self.jobs.iter().any(|(t, _)| *t == track)
+    }
+
     /// The variant of `song` that `tempo` asks for (the highest label at
     /// most `tempo`, else the lowest) is rendered; an unknown song is not.
     pub fn ready(&self, song: &str, tempo: u8) -> bool {
@@ -1161,7 +1187,7 @@ impl Music {
     /// plays: its variants not rendered or rendering yet join the render
     /// queue, in order, a slice a frame like [`Track::later`]'s
     /// ([`Music::render`]). They go ahead of the start-up renders still
-    /// waiting (after the one in progress), as the game asks for the song
+    /// waiting (after the one in progress, if it has started), as the game asks for the song
     /// because it is next (a game resumed deep in a run needs it before
     /// the songs of its first zones). Cancels a release still waiting for
     /// the song to fall silent. Call it as often as wanted: only a song
@@ -1170,7 +1196,8 @@ impl Music {
     pub fn prepare(&mut self, song: &str) {
         let Some(track) = self.find(song) else { return };
         self.releasing.retain(|&t| t != track);
-        let mut at = usize::from(!self.jobs.is_empty());
+        let started = self.jobs.front().is_some_and(|(_, later)| later.started());
+        let mut at = usize::from(started);
         if let Some(last) = self.jobs.iter().rposition(|(t, _)| *t == track) {
             at = at.max(last + 1);
         }
@@ -1182,11 +1209,7 @@ impl Music {
             if self.tracks[track].ready[*variant] || queued {
                 continue;
             }
-            let job = Later {
-                variant: *variant,
-                len: song.len(),
-                render: MixRender::new(song.clone(), mix.clone()),
-            };
+            let job = Later::new(*variant, song.clone(), mix.clone());
             self.jobs.insert(at, (track, job));
             at += 1;
         }
@@ -1198,13 +1221,24 @@ impl Music {
     /// the song has gone (a loop fading out keeps it until it is
     /// silent). [`Music::prepare`] renders it again. A song rendered at
     /// start-up or by [`Track::later`] is kept: it does nothing.
+    ///
+    /// A fade is timed on the audio clock, so while that clock stands
+    /// still (a browser context suspended or interrupted while the page
+    /// shows, as iOS does for a call) a song released as it fades out
+    /// stays held until the clock moves again. That is on purpose: its
+    /// nodes keep their buffers alive until they stop, and they stop
+    /// only on that clock, so freeing the state's copy sooner would free
+    /// nothing. Before the browser's first tap or key no clock runs at
+    /// all, and such a release waits for it (a game that releases only
+    /// in play, as Skyfire does, never meets this).
     pub fn release(&mut self, song: &str) {
         let Some(track) = self.find(song) else { return };
         if self.recipes[track].is_empty() {
             return;
         }
         self.jobs.retain(|(t, _)| *t != track);
-        self.finished.retain(|(t, ..)| *t != track);
+        // A variant rendered and not handed over yet stays with the song
+        // until it is freed: a release cancelled by `prepare` keeps it.
         if self.players.iter().any(|p| p.track == track) {
             if !self.releasing.contains(&track) {
                 self.releasing.push(track);
@@ -1215,8 +1249,9 @@ impl Music {
     }
 
     /// Marks every rendered variant of `track` as gone, for the platform
-    /// to drop.
+    /// to drop, and drops the ones not handed to it yet.
     fn free(&mut self, track: usize) {
+        self.finished.retain(|(t, ..)| *t != track);
         for variant in 0..self.tracks[track].ready.len() {
             if std::mem::take(&mut self.tracks[track].ready[variant]) {
                 if let Some(stems) = self.samples.get_mut(track).and_then(|t| t.get_mut(variant)) {
@@ -1246,12 +1281,18 @@ impl Music {
         std::mem::take(&mut self.released)
     }
 
-    /// Samples the music holds now, on the platform or here: every
-    /// variant rendered and not released, and the buffers of every
-    /// render queued (each holds its stems from the start). A measure
+    /// Samples the music holds in its steady state, on the platform or
+    /// here: every variant rendered and not released, and the stems of
+    /// every render queued (each holds them from the start). A measure
     /// of the music's memory, in `f32`s (the desktop shares one copy
     /// with its sources; the browser copies each into an `AudioBuffer`
     /// and frees it here).
+    ///
+    /// It leaves out what is only in flight: the render's working
+    /// buffers ([`Music::in_flight`]), and in the browser the frame a
+    /// finished variant is copied into its `AudioBuffer`, when that
+    /// variant is held twice until its copy here is freed. A budget
+    /// must add both to the highest `held`.
     pub fn held(&self) -> usize {
         let rendered: usize = (self.tracks.iter())
             .flat_map(|t| {
@@ -1264,6 +1305,16 @@ impl Music {
             .map(|(track, later)| later.len * self.tracks[*track].stems)
             .sum();
         rendered + rendering
+    }
+
+    /// Samples of working buffers the render in progress holds on top
+    /// of [`Music::held`] (`sfx::music::MixRender::scratch`): up to two
+    /// lengths of the variant rendering while it renders a voice's echo,
+    /// none between renders.
+    pub fn in_flight(&self) -> usize {
+        (self.jobs.iter())
+            .map(|(_, later)| later.render.scratch())
+            .sum()
     }
 
     /// Samples of render work left, 0 once every variant is rendered.

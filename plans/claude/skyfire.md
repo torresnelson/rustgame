@@ -618,16 +618,31 @@ melody was written for Skyfire.
 | "Ion Storm" (`ionstorm`) | 5 to 8 | 3 to 5 (150 to 180) | 25.6 to 21.3 s | A harmonic minor over Am Am F E, the leading tone G sharp in the acid; urgent | A E D C B G sharp A | 1 552 320 |
 | "Far Signal" (`farsignal`) | 9 on | 3 to 5 (150 to 180) | 25.6 to 21.3 s | D lydian with a borrowed C major (D D E C), the kick landing an octave higher (D2), a thin 12.5 percent lead with a slow wide vibrato and a long echo, solar wind on the drop; open and strange, far from home | A G sharp E D C sharp A | 1 552 320 |
 
-- **Render and release at the gate.** The deep songs are
-  `Track::deferred`: nothing renders at start-up. At each gate
-  `Game::music_prepare` names the song of the zone past it, and
-  `Game::cue_music` releases the other deep songs, then calls
-  `Music::prepare`, which queues the song's steps ahead of any
-  start-up render still waiting. In a run the zone's own song is
-  prepared (a run resumed at a saved gate). At most one deep song is
-  held: peak 6 340 110 samples (24.2 MiB of `f32`; Acid Drive, the
-  boss, the title and the jingles 4 646 670, plus Crosswind), under the
-  25 MiB budget (G14). All four at once would be 9 444 750 (36 MiB).
+- **Render and release at the gate.** Every stage song, Acid Drive
+  included (round seventeen, phase 3), is `Track::deferred`: nothing
+  of it renders at start-up. `Game::music_prepare` names the one to
+  hold: Acid Drive on the title and after the game over, the zone's
+  song in a run (a run resumed at a saved gate), and at each gate the
+  song of the zone past it. `Game::cue_music` releases the other stage
+  songs and calls `Music::prepare` only once none of them is held (one
+  fading out goes once silent), so two never take memory together.
+  The prepared song's steps queue ahead of any start-up render not yet
+  begun (the boss). A run started before Acid Drive is ready waits
+  silent and comes in at its first sample: 83 frames (1.4 s) after the
+  first title frame at a slow phone's first pace (100 000 samples of
+  work a frame), as before.
+- **Memory** (G14, 25 MiB of `f32`, 6 553 600 samples). The title,
+  the boss and the jingles always: 2 106 510. Steady peak
+  (`Music::held`): plus Acid Drive, 4 646 670 (17.7 MiB). True peak,
+  renders in flight (`Music::in_flight`: the echo voice of the step
+  rendering works in two buffers of its length, while every step's
+  stems are already held): 6 057 870 (23.1 MiB), Acid Drive's slowest
+  step rendering, on the title (in the deep zones at most 5 022 990,
+  by the sum: 2 106 510 + 1 693 440 + 2 x 611 520).
+  Measured over the title, two diving runs to zone 12, the game over
+  and the title again. Before (Acid Drive always held) it was 6 340 110
+  steady and 7 563 150 (28.9 MiB) in flight. All four songs at once
+  would be 9 444 750 (36 MiB).
 - **The boss's step** (decision 3, G12): the boss opens one step under
   its rage, so after a 180 BPM stage it opens on 163.6 and rage or the
   low clock lifts it to 180; the floor of the stage step it follows

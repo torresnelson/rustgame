@@ -1088,6 +1088,42 @@ fn a_bad_song_is_refused_before_any_work() {
     let _ = MixRender::new(song, mix);
 }
 
+#[test]
+fn scratch_counts_the_working_buffers_and_ends_at_none() {
+    // A voice on the desk works in its own buffer and its echo's: at
+    // most two song lengths at once, none before or after.
+    let (song, mix) = desk_song();
+    let n = song.len();
+    let mut render = MixRender::new(song, mix);
+    assert_eq!(render.scratch(), 0);
+    let mut most = 0;
+    while !render.done() {
+        render.work(1_000);
+        assert!(render.scratch() <= 2 * n + n / 100, "{}", render.scratch());
+        most = most.max(render.scratch());
+    }
+    assert!(most >= 2 * n, "the echo's {most} of {n}");
+    assert_eq!(render.scratch(), 0);
+}
+
+#[test]
+#[should_panic(expected = "the voice gains sum to")]
+fn check_refuses_a_bad_song_as_the_render_does() {
+    let (mut song, mix) = desk_song();
+    check(&song, &mix);
+    song.voices[1].gain = 0.9;
+    check(&song, &mix);
+}
+
+#[test]
+#[should_panic(expected = "an echo of")]
+fn check_refuses_a_bad_desk_as_the_render_does() {
+    let (song, mut mix) = desk_song();
+    let echo = mix.voices.iter_mut().find_map(|v| v.echo.as_mut());
+    echo.expect("the desk song has an echo").beats = 0.0;
+    check(&song, &mix);
+}
+
 /// Prints ns a sample of the render with each feature of the desk added
 /// in turn, native: `cargo test -p sfx --release render_cost -- --ignored
 /// --nocapture`.
