@@ -12,6 +12,10 @@
 //! field in both layouts, stays under the bullets' light and off their
 //! hues, lets a bullet read on every step of it, points down by shape
 //! and value, and marches without pulsing or flashing.
+//!
+//! Phase 3: the CRIMSON dart reads 3:1 off the sky as a deuteranope
+//! sees it (G15), keeps its light from the top left, and stays darker
+//! than the sweeper.
 
 use super::hibit_field::{DICHROMATS, seen_lum};
 use super::*;
@@ -500,5 +504,222 @@ fn surge_band_sheets() {
             art.draw(&mut canvas, at, &inks, Look::PLAIN, field);
         }
         shots.save(&format!("surge-{name}"), &canvas);
+    }
+}
+
+// Phase 3: the CRIMSON dart (2.6, G15).
+
+/// G15: the share of a dart's CRIMSON pixels that must stand 3:1 off
+/// every sky step (SKY 0 to 3) as a deuteranope sees them, in percent
+/// (round 16: 154 of 236, 65 %).
+const DART_READS: usize = 80;
+
+/// The CRIMSON steps (the first ramp, `0`-`7`) of one frame of a cast
+/// sprite, with their column.
+fn first_ramp_steps(frame: &[&str]) -> Vec<(usize, usize)> {
+    frame
+        .iter()
+        .flat_map(|row| row.bytes().enumerate())
+        .filter(|(_, b)| b.is_ascii_digit())
+        .map(|(x, b)| (x, usize::from(b - b'0')))
+        .collect()
+}
+
+/// The deuteranopia matrix.
+fn deuteranopia() -> [[f32; 3]; 3] {
+    DICHROMATS
+        .iter()
+        .find(|(name, _)| *name == "deuteranopia")
+        .expect("the deuteranopia matrix")
+        .1
+}
+
+#[test]
+fn the_dart_reads_on_the_sky_as_a_deuteranope_sees_it() {
+    // G15, measured on the real art and inks: in each frame at least
+    // 80 % of the dart's CRIMSON pixels stand 3:1 off every sky step
+    // under the deuteranopia matrix.
+    let matrix = deuteranopia();
+    let crimson = crate::palette::cast_ramps::DART[0];
+    let reads = |step: usize| {
+        ramp::SKY[..4]
+            .iter()
+            .all(|&sky| seen_contrast(crimson[step], sky, &matrix) >= GRAPHICS)
+    };
+    for (i, frame) in crate::sprites::hibit_cast::DART.iter().enumerate() {
+        let steps = first_ramp_steps(frame);
+        let read = steps.iter().filter(|&&(_, s)| reads(s)).count();
+        println!("dart frame {i}: {read} of {} read", steps.len());
+        assert!(
+            read * 100 >= DART_READS * steps.len(),
+            "frame {i}: {read} of {} CRIMSON pixels at 3:1",
+            steps.len()
+        );
+    }
+}
+
+#[test]
+fn the_dart_is_lit_from_the_top_left() {
+    // The lift keeps the light: no blade on step 2, step 1 only as the
+    // shadow rim down the right side (and the tail's slot under the
+    // canopy, one column left of the middle), and the left blade lighter
+    // on average than the right one.
+    for (i, frame) in crate::sprites::hibit_cast::DART.iter().enumerate() {
+        let steps = first_ramp_steps(frame);
+        let half = frame[0].len() / 2;
+        assert!(steps.iter().all(|&(_, s)| s != 2), "frame {i}: step 2");
+        assert!(
+            steps.iter().all(|&(x, s)| s != 1 || x + 1 >= half),
+            "frame {i}: step 1 on the lit side"
+        );
+        let mean = |left: bool| {
+            let side: Vec<usize> = steps
+                .iter()
+                .filter(|&&(x, _)| (x < half) == left)
+                .map(|&(_, s)| s)
+                .collect();
+            side.iter().sum::<usize>() as f32 / side.len() as f32
+        };
+        let (left, right) = (mean(true), mean(false));
+        println!("dart frame {i}: left {left:.2}, right {right:.2}");
+        assert!(
+            left >= right + 0.5,
+            "frame {i}: left {left:.2}, right {right:.2}"
+        );
+    }
+}
+
+#[test]
+fn the_dart_stays_darker_than_the_sweeper() {
+    // The lift keeps the dart apart from the sweeper by value as well as
+    // by shape: the sweeper's body stays at least 1.4:1 lighter on
+    // average, in normal sight and as each dichromat sees them.
+    use crate::palette::cast_ramps;
+    use crate::sprites::hibit_cast::{DART, SWEEPER};
+    let normal = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let body = |frame: &[&str], inks: &Inks, matrix: &[[f32; 3]; 3]| {
+        let steps = first_ramp_steps(frame);
+        steps
+            .iter()
+            .map(|&(_, s)| seen_lum(inks[0][s], matrix))
+            .sum::<f32>()
+            / steps.len() as f32
+    };
+    for (name, matrix) in std::iter::once(("normal", normal)).chain(DICHROMATS) {
+        for i in 0..2 {
+            let dart = body(&DART[i], &cast_ramps::DART, &matrix);
+            let sweeper = body(&SWEEPER[i], &cast_ramps::SWEEPER, &matrix);
+            let apart = (sweeper + 0.05) / (dart + 0.05);
+            println!("{name} frame {i}: sweeper over dart {apart:.2}");
+            assert!(apart >= 1.4, "{name} frame {i}: {apart:.2}");
+        }
+    }
+}
+
+/// The dart's preview sheets, written only when `RUSTGAME_SHOTS` names
+/// a folder:
+/// - `skyfire-dart-sheet`: on every sky mood's gradient and on each
+///   station deck's dark and light hull step, the dart's two frames, a
+///   sweeper and a keyed pellet at 1x, then the two frames and the
+///   sweeper at 4x on SKY 2 (greyscale and deuteranopia views are made
+///   from it outside the test);
+/// - `skyfire-darts-sky-<layout>` and `skyfire-darts-hull-<layout>`: a
+///   game in play with darts over the sky and over a station.
+#[test]
+fn dart_sheets() {
+    use crate::palette::cast_ramps;
+    use crate::sprites::hibit_cast::{DART, SWEEPER};
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
+        return;
+    };
+    let k = RENDER_SCALE;
+    let grounds: Vec<Vec<Rgb>> = crate::palette::SKIES
+        .iter()
+        .map(|sky| sky.rows.to_vec())
+        .chain(
+            [Theme::Outpost, Theme::Refinery, Theme::Fortress]
+                .into_iter()
+                .flat_map(|t| {
+                    let hull = crate::palette::tiles(t).hull;
+                    [vec![hull[1]; 2], vec![hull[hull.len() - 1]; 2]]
+                }),
+        )
+        .collect();
+    let cell = 20;
+    let big = 4;
+    let (aw, ah) = RampSprite::new(&DART[0]).size();
+    // A 4x tile: the art and a margin of 1 logical px all round.
+    let big_w = (aw / k + 2) * big + 4;
+    let w = (3 * big_w).max(110) + 8;
+    let h = grounds.len() as i32 * cell + (ah / k + 2) * big + 12;
+    let mut canvas = Canvas::with_scale(w, h, k);
+    let area = Rect::new(0, 0, w, h);
+    canvas.fill_rect(area, sandbox_ui::pixel::palette::BLACK);
+    let pellet = RampSprite::new(&PELLET[0]);
+    let pellet_inks = crate::palette::field_ramps::PELLET_INKS;
+    let cast: [(&[&str], Inks); 3] = [
+        (&DART[0], cast_ramps::DART),
+        (&DART[1], cast_ramps::DART),
+        (&SWEEPER[0], cast_ramps::SWEEPER),
+    ];
+    for (row, ground) in grounds.iter().enumerate() {
+        let top = 4 + row as i32 * cell;
+        let strip = Rect::new(4, top, w - 8, cell - 2);
+        crate::backdrop::smooth_rows(&mut canvas, strip, ground, area);
+        for (i, (rows, inks)) in cast.iter().enumerate() {
+            let art = RampSprite::new(rows);
+            let at = ((8 + i as i32 * 20) * k, (top + 3) * k);
+            art.draw_keyed(&mut canvas, at, inks, Look::PLAIN, KEYLINE, area);
+        }
+        let at = pellet.centred_at((76 * k, (top + 9) * k), Look::PLAIN);
+        pellet.draw_keyed(&mut canvas, at, &pellet_inks, Look::PLAIN, KEYLINE, area);
+    }
+    let y0 = 8 + grounds.len() as i32 * cell;
+    for (i, (rows, inks)) in cast.iter().enumerate() {
+        let art = RampSprite::new(rows);
+        let (sw, sh) = art.size();
+        let tile_area = Rect::new(0, 0, sw / k + 2, sh / k + 2);
+        let mut tile = Canvas::with_scale(tile_area.w, tile_area.h, k);
+        tile.fill_rect(tile_area, ramp::SKY[2]);
+        art.draw_keyed(&mut tile, (k, k), inks, Look::PLAIN, KEYLINE, tile_area);
+        let x0 = (4 + i as i32 * big_w) * k;
+        for yy in 0..tile_area.h * k {
+            for xx in 0..tile_area.w * k {
+                let c = tile.get_fine(xx, yy).unwrap();
+                canvas.fill_fine(Rect::new(x0 + xx * big, y0 * k + yy * big, big, big), c);
+            }
+        }
+    }
+    shots.save("dart-sheet", &canvas);
+
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let mut game = playing();
+        game.field.script.clear();
+        game.field.leg = Leg::Waves;
+        game.field.ship.invulnerable = u32::MAX;
+        game.field.spawn(Wave::Vee { x: 120.0, arm: 3 }, None);
+        game.field.spawn(Wave::Column { x: 60.0, count: 3 }, None);
+        game.field.spawn(
+            Wave::Sweep {
+                left: true,
+                y: 90.0,
+                count: 3,
+            },
+            None,
+        );
+        for _ in 0..80 {
+            game.step(NOTHING);
+        }
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        shots.save(&format!("darts-sky-{name}"), &canvas);
+
+        let mut game = over_hull(1);
+        for _ in 0..70 {
+            game.step(NOTHING);
+        }
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        shots.save(&format!("darts-hull-{name}"), &canvas);
     }
 }
