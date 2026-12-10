@@ -88,8 +88,9 @@ pub const NEXT_RUNG_Y: i32 = 271;
 /// foot).
 pub const HELP_Y: i32 = 286;
 
-/// The fracture step (round sixteen, from gate 4): the call over the
-/// cards, two full-width cards, the multiplier line, then BACK.
+/// The fracture step (from `FRACTURE_GATE`, gate 3 since round
+/// seventeen): the call over the cards, two full-width cards, the
+/// multiplier line, then BACK.
 /// Each card is 341 x 91 CSS px upright, 260 x 70 sideways, 8 px apart;
 /// BACK 243 x 67 and 186 x 51.
 pub const FRACTURE_CALL_Y: i32 = 84;

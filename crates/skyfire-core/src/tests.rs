@@ -6537,7 +6537,8 @@ fn a_boss_escapes_after_the_timeout_with_one_pod_and_no_points() {
     assert_eq!(fired, 0, "it fires nothing on its way");
     assert_eq!(field.score, score, "no points");
     assert!(field.drops.is_empty(), "no scrap");
-    assert_eq!(field.tally, None);
+    // Untouched, it paid its share of nothing (round seventeen, 2.2).
+    assert_eq!(field.tally.map(|t| (t.escaped, t.boss)), Some((Some(0), 0)));
     assert_eq!(field.leg, Leg::Salvage);
     assert_eq!(field.pedestals.len(), 1, "one pod, even on a hard node");
 }
@@ -6873,6 +6874,7 @@ fn heat_starts_fractures_not_higher_bases() {
 // Bots and balance probes.
 
 mod bots;
+mod probe_kit;
 mod qa;
 mod round10;
 mod round13;
@@ -6880,6 +6882,8 @@ mod round14;
 mod round15;
 mod round16;
 mod round16_rules;
+mod round17;
+mod round17_rules;
 mod round8;
 mod round9;
 

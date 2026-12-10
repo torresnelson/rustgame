@@ -16,11 +16,16 @@
 //! own: a lit rim round a dark well, the glyph embossed in light steps.
 //! No FAULT, GOLD or STEEL, and never ROSE or VIOLET.
 //!
-//! A champion's crown mark ([`crown`]) takes a saturated step of its
-//! tint, so the crown carries the tint's colour, not white.
+//! The SURGE warning's band is the WARNING plate's [`BRONZE`]: hazard
+//! bronze on its own dark, kept at or under step 4.
+//!
+//! A champion's crown mark (`sprites::hibit_r17::CROWN`, round
+//! seventeen) is drawn in its tint's own ramp ([`crown_inks`]); its
+//! name is written in a saturated step of the tint ([`crown`]), one the
+//! crown wears, so the word carries the crown's colour, not white.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{EMBER, GILT, Inks, PLATE, QUICK, Ramp, STEEL};
+use sandbox_ui::pixel::ramp::{BRONZE, EMBER, GILT, GOLD, Inks, PLATE, QUICK, Ramp, STEEL};
 use skyfire_core::Tint;
 
 /// A fracture's glow: dark rust to a white-hot salmon, warm as it
@@ -101,10 +106,41 @@ pub const GLYPH: usize = 5;
 #[cfg(test)]
 pub const GLYPH_TOP: usize = 7;
 
-/// A champion's crown mark, its dark band and light points (the HUD's,
-/// the plate's and the map's), for a known tint: saturated steps of the
-/// tint's own ramp, never its near-white top, so QUICK's crown reads a
-/// cold blue, GILT's gold and EMBER's red. Its shape still carries it.
+/// The boss plate's NO-HIT lamp (`sprites::hibit_r17`, round
+/// seventeen): a boss-hull PLATE bezel (digits) round a GOLD lens
+/// (`a`-`h`), the NO-HIT word's gold. Out, the lens is dark PLATE glass.
+pub const NO_HIT_LAMP: Inks = [PLATE, GOLD, GOLD];
+
+/// The lamp's steps: the lit lens's body and the dead lens's body.
+#[cfg(test)]
+pub const LENS_LIT: usize = 5;
+#[cfg(test)]
+pub const LENS_OUT: usize = 1;
+
+/// The boss plate's armour pip (`sprites::hibit_r17`, round
+/// seventeen): stacked lames of boss-hull PLATE alone.
+pub const ARMOUR_PIP: Inks = [PLATE, PLATE, PLATE];
+
+/// The SURGE warning's hazard band (`sprites::hibit_r17`, round
+/// seventeen): the WARNING plate's BRONZE alone, its steps 0 to 4, so
+/// the band says "warning" in the game's own words and never outshines
+/// a bullet.
+pub const SURGE_BAND: Inks = [BRONZE, BRONZE, BRONZE];
+
+/// The band's steps: its strip's dark, the chevron's body and the lit
+/// top rail (its lightest).
+#[cfg(test)]
+pub const BAND_DARK: usize = 0;
+#[cfg(test)]
+pub const BAND_CHEVRON: usize = 3;
+#[cfg(test)]
+pub const BAND_LIT: usize = 4;
+
+/// A champion's crown, for a known tint: a dark step and the light step
+/// its name is written in (the plate's and the DIVE card's), saturated
+/// steps of the tint's own ramp that the crown art wears ([`crown_inks`]:
+/// EMBER's lit faces, QUICK's and GILT's body), never its near-white
+/// top, so QUICK's reads a cold blue, GILT's gold and EMBER's red.
 pub fn crown(tint: Tint) -> (Rgb, Rgb) {
     match tint {
         Tint::Ember => (EMBER[3], EMBER[5]),
@@ -112,3 +148,25 @@ pub fn crown(tint: Tint) -> (Rgb, Rgb) {
         Tint::Gilt => (GILT[2], GILT[3]),
     }
 }
+
+/// The champion crown's inks (`sprites::hibit_r17::CROWN`): the tint's
+/// own ramp for every symbol, or the boss hull's PLATE before a tint is
+/// known. The art is one for all tints; only the ramp changes.
+pub fn crown_inks(tint: Option<Tint>) -> Inks {
+    let ramp = match tint {
+        Some(Tint::Ember) => EMBER,
+        Some(Tint::Quick) => QUICK,
+        Some(Tint::Gilt) => GILT,
+        None => PLATE,
+    };
+    [ramp, ramp, ramp]
+}
+
+/// The crown's steps: the body (most of it), the points' lit faces and
+/// the lit edges and rim.
+#[cfg(test)]
+pub const CROWN_BODY: usize = 3;
+#[cfg(test)]
+pub const CROWN_FACE: usize = 5;
+#[cfg(test)]
+pub const CROWN_LIT: usize = 6;

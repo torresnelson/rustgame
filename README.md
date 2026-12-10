@@ -213,23 +213,32 @@ https://torresnelson.github.io/rustgame/
   cursed DERELICT, a REPAIR yard), and leg D is 30 s of waves and the
   zone boss, shown at the top of the map. A fight leg ends with a
   WARDEN (a SKIFF or a PICKET: a small hull with one gun and one
-  attack, about 8 s to shoot down, gone in 25 s with one pod and no
-  points). The DANGER meter (0 to 10) rises with the zone and the leg
-  and with time in combat, and stops rising at 10 from zone 6; past
-  that the sky does not get tougher numbers but new rules (revenge
-  fire from zone 3, the elite tide from 5, bigger waves and rationed
-  shields from 7, sweepers that regroup from 8).
+  attack, about 8 s to shoot down, gone in 25 s with one pod and the
+  share of its points and scrap you shot off). The DANGER meter reads
+  0 to 10 as the zone, the leg and time in combat raise it (green to 3,
+  gold to 6, scarlet to 10), and the table stops at 10 from zone 6;
+  past that the sky brings new rules instead (revenge fire from zone 3, the elite
+  tide from 5, bigger waves and rationed shields from 7, regrouping
+  sweepers from 8), and the meter adds a level as each comes, at zones
+  3, 5, 7, 9, 11 and 13, up to 16 in magenta. From zone 4 every fight
+  leg brings a SURGE, warned by a hazard band, a banner and a siren:
+  for 15 s waves fly three more fliers, elites shed rings of bullets
+  as they fall, and kills fill a pot paid at its end, lost with a ship.
   **Zone bosses** (a core, a carrier or a lancer; from zone 3 in its
   second form, CORE II, CARRIER II, LANCER II, with new hardware)
   fight in three PHASES of one attack each (FAN, STREAM, RING, SWEEP or
   DARTS, named on a plate as each phase breaks): crossing a third of
   its hull clears every bullet and gives a breath, and a phase not
   broken in 15 s sheds to the next with nothing paid (the last one's
-  clock running out, the boss escapes with no pod and no points). An armoured hull caps the damage it takes (grey sparks
-  and a ring show it), so a boss stands about 20 to 30 s whatever the
-  gun, and only the part you hit flashes. A phase broken with no hit
-  on the ship (a shield hit counts) and no bomb pays NO-HIT: 2 000,
-  3 000 and 5 000, a warden 1 000, times the multiplier. A boss leaves
+  clock running out, the boss escapes with no pod but pays the share
+  of it you destroyed, ESCAPED 70%). An armoured hull caps the damage it takes
+  (grey sparks and a ring show it), but the armour yields to your
+  build: every gun level, item and active past the sixth (a synergy
+  counts twice) takes 2/3 s off its least fight time, from 30 s (26 s
+  in zones 1 and 2) down to 12 s, shown on its plate (ARMOUR 14S). A
+  zone boss downed under that time pays TIME, and one downed with no
+  hit on the ship and no bomb pays NO-HIT, 10 000 times the
+  multiplier, while a lamp on the plate holds lit. A boss leaves
   three item pods: a passive changes your gun for the run (damage,
   rate, piercing, shattering or seeking shots, wing guns, drones), an
   active charges with kills and fires a pulse, a time dilator, a
@@ -240,7 +249,8 @@ https://torresnelson.github.io/rustgame/
   BEACON: fly it and the zone boss comes as a CHAMPION in one tint
   shown a zone ahead (EMBER fires harder, QUICK fires faster, GILT
   stands half as long again), for a fourth pod, twice the scrap and
-  twice the NO-HIT.
+  twice the NO-HIT; a champion's armour keeps its full 30 s whatever
+  the build.
   **Gates.** After each zone boss the ship reaches a GATE: the run is
   saved, you take one of three boons (SHIELD REFIT, +2 BOMBS, RE-STOCK
   for the next shop, and +1 SHIP at a rung), then BANK or DIVE. BANK
@@ -251,7 +261,7 @@ https://torresnelson.github.io/rustgame/
   rung where banking pays double: FIRST LIGHT (gate 2, the old win),
   OUTER DARK (4), THE SEAM (6), then STORM 1, 2, ...; the gate and the
   game over say how many gates lie to the next.
-  **Fractures.** From gate 4 to DIVE is to take one of two FRACTURE
+  **Fractures.** From gate 3 to DIVE is to take one of two FRACTURE
   cards, a rule that lasts the run: CROWDED (more enemies in every
   wave), HEAVY SKY (a slower ship, a bomb more), SECOND WIND (elites
   fire a ring as they fall) and THIN HULL (no shields at all), the
@@ -296,18 +306,20 @@ https://torresnelson.github.io/rustgame/
   medal) lie on a framed plate under the play, the most urgent first.
   Every threat, pickup and your ship carry a black keyline, enemy
   bullets are round with a white core, and everything you must decide
-  on is in big letters. Sound and "Acid Drive", chip techno made in
-  code (stage loops whose tempo and filter climb with the danger, a
-  heavier boss theme, a calm title and jingles; its own level, 3, 2, 1,
-  OFF), with its own sound for a gate, BANK, DIVE, a fracture, a phase
-  break, NO-HIT and the boss's tells, each pitched to carry on a phone
-  speaker. All art is drawn in code in a hi-bit style: 15-bit colour
+  on is in big letters. Sound and chip music made in code: "Acid
+  Drive" in zones 1 and 2, then "Crosswind" (3 and 4), "Ion Storm" (5
+  to 8) and "Far Signal" (from 9), stage loops whose tempo climbs with
+  the danger, a boss theme that climbs when the boss rages, a calm
+  title and jingles (its own level, 3, 2, 1, OFF), and a sound for
+  every event, pitched to carry on a phone speaker. All art is drawn
+  in code in a hi-bit style: 15-bit colour
   ramps at twice the field's density, hand-shaded ships, bosses built
   from hulls and parts that crack as they break, additive glows and a
   smooth sky that warms with the danger (plans:
   `plans/claude/ui/skyfire-hibit-look.md`,
   `plans/claude/skyfire-endless-design.md`,
-  `plans/claude/skyfire-round16.md`).
+  `plans/claude/skyfire-round16.md`,
+  `plans/claude/skyfire-round17.md`).
 - **Trails**: a light-trail duel on a walled 40x30 grid. Two light bikes
   never stop and leave solid trails of light; turn a quarter turn to box
   the other rider in, because whoever hits a wall, a trail or the other
@@ -606,7 +618,7 @@ Dive also keep S as a second mute key.
   left click and drag works the same. On the lane map left and right
   (arrows, A, D) pick a node and fire or enter takes it; a tap on a
   node takes it. At the gate up and down pick a boon and fire takes it,
-  then left and right pick BANK or DIVE (from gate 4 DIVE opens the two
+  then left and right pick BANK or DIVE (from gate 3 DIVE opens the two
   fracture cards and BACK); taps work the same. At a dock fly into a pod to take it (a shop's pods cost
   scrap), or into the exit beacon to leave (a boss's pods have one too).
   In the hangar LAUNCH has the focus, so space, J, enter or P flies at

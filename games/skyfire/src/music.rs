@@ -43,8 +43,10 @@ use sfx::music::{
     Echo, Filter, Instrument, Mix, Pass, Pump, Row, Song, Vibrato, Voice, VoiceMix, parse,
 };
 
+mod deep;
 mod jingles;
 
+pub use deep::{crosswind_tempos, far_signal_tempos, ion_storm_tempos};
 pub use jingles::{best, clear, over, victory};
 
 /// The loudest the music gets in any variant, before ducking (the tests
@@ -55,10 +57,11 @@ pub const PEAK: f32 = 0.35;
 /// and round sixteen's key moments (the boss siren, BANK, DIVE and a
 /// fracture; the gate's stingers too, [`ducks`]), and its long boss's
 /// (a phase break, NO-HIT, the warden's siren and a boss's tell), and
-/// its late variety's synergy stinger. The armour tick does not: it
-/// comes on every capped volley, and ducking for it would hold the boss
-/// music down for the whole fight.
-pub const DUCK_UNDER: [&str; 13] = [
+/// its late variety's synergy stinger, and round seventeen's SURGE
+/// siren. The armour tick does not: it comes on every capped volley,
+/// and ducking for it would hold the boss music down for the whole
+/// fight.
+pub const DUCK_UNDER: [&str; 14] = [
     "playerhit",
     "bossdown",
     "bomb",
@@ -72,6 +75,7 @@ pub const DUCK_UNDER: [&str; 13] = [
     "warden",
     "tell",
     "synergy",
+    "surge",
 ];
 
 /// Whether effect `name` ducks the music: one of [`DUCK_UNDER`] or a
@@ -89,10 +93,11 @@ pub const DUCK_SECONDS: f32 = 0.4;
 pub const TEMPO_FRAMES: [u32; 6] = [30, 28, 26, 24, 22, 20];
 /// The title's frames per beat: 120 BPM.
 pub const TITLE_FRAMES: u32 = 30;
-/// The steps the stage is rendered at, from the calmest to the
-/// overdrive and the deep lift (180 BPM, a run holding three fracture
-/// ranks, round sixteen phase 6).
-pub const STAGE_STEPS: [u8; 6] = [0, 1, 2, 3, 4, 5];
+/// The steps "Acid Drive" is rendered at: zones 1 and 2 (lap 1), the
+/// sky's four moods. The overdrive and the deep lift (steps 4 and 5)
+/// come from zone 3 on, where the deep songs play (`deep`); `stage`
+/// still writes them, for the tests and tools.
+pub const STAGE_STEPS: [u8; 4] = [0, 1, 2, 3];
 /// The boss's steps: the fight (150 BPM), the fight at the sky's top mood
 /// (163.6) and the final (180).
 pub const BOSS_STEPS: [u8; 3] = [3, 4, 5];
@@ -113,7 +118,10 @@ const SEED: u16 = 0xAC1D;
 /// second crash and the desk carry it, not the loudness.
 const STAGE_LEVEL: [f32; 6] = [0.5415, 0.5755, 0.5769, 0.582, 0.5785, 0.5785];
 /// The boss's levels by step (3, 4, 5).
-const BOSS_LEVEL: [f32; 3] = [0.5317, 0.5194, 0.5393];
+/// Round seventeen raised them 0.2 to 0.4 dB after the bass's
+/// high-pass (G13), which took that much of the phone band with the
+/// sub: the boss is as loud on a phone as before.
+const BOSS_LEVEL: [f32; 3] = [0.5503, 0.5313, 0.5646];
 /// The title's level.
 const TITLE_LEVEL: f32 = 0.7674;
 /// The music bus trim in dB, on every loop (title, stage and boss) over
@@ -221,8 +229,11 @@ const fn kick(envelope: &'static [f32], fall: f32, floor: i8, soft: f32) -> Inst
 const KICK: Instrument = kick(&KICK_ENV, 6.0, -36, 5.0);
 /// The title's far kick.
 const KICK_LIGHT: Instrument = kick(&KICK_LIGHT_ENV, 5.0, -36, 4.0);
-/// Struck on B flat 3 and falling onto E1: the tritone in the kick.
-const BOSS_KICK: Instrument = kick(&BOSS_KICK_ENV, 5.0, -30, 6.0);
+/// Struck on B flat 3 and falling onto E2: the tritone in the kick.
+/// Round seventeen (G13) raised its floor from E1: a phone plays
+/// neither, and the 41 Hz body held the boss loops over the shot at
+/// full band.
+const BOSS_KICK: Instrument = kick(&BOSS_KICK_ENV, 5.0, -18, 6.0);
 
 /// A bass note: a 25 percent pulse through a low-pass at `soft` times its
 /// pitch (its harmonics are the saturation a phone hears).
@@ -241,13 +252,27 @@ const PEDAL: Instrument = bass(&PEDAL_ENV, 8.0);
 /// The boss's bass, held.
 /// On a 50 percent square: odd harmonics only, so more of its energy
 /// is deep, and a held square carries the most energy for its peak.
+/// Through a high-pass at [`BOSS_BASS_CUT`] (round seventeen, G13): its
+/// fundamentals (E1 41 Hz, B flat 1 58 Hz) held the boss loops over the
+/// shot at full band, and a phone plays none of them; the harmonics it
+/// hears, from the third up, pass.
 const BOSS_BASS: Instrument = Instrument {
     wave: SQ50,
+    filter: Some(BOSS_BASS_HIGH),
     ..bass(&BOSS_BASS_ENV, 18.0)
 };
 const BOSS_BASS_ACC: Instrument = Instrument {
     wave: SQ50,
+    filter: Some(BOSS_BASS_HIGH),
     ..bass(&BOSS_BASS_ACC_ENV, 20.0)
+};
+/// The boss bass's high-pass, in Hz.
+static BOSS_BASS_CUT: [f32; 1] = [110.0];
+const BOSS_BASS_HIGH: Filter = Filter {
+    pass: Pass::High,
+    cutoff: &BOSS_BASS_CUT,
+    track: 0.0,
+    resonance: 0.0,
 };
 /// The boss's break: a loud pedal, and the same gliding (a tie, 24
 /// frames) to its next note.
@@ -1127,15 +1152,22 @@ pub fn boss_tempos() -> Vec<(u8, Song, Mix)> {
 /// and the jingles at one tempo.
 ///
 /// The title and the jingles render now, at start-up (the title plays at
-/// once); the stage and the boss render later, a slice a frame from
-/// `sandbox_ui`'s music plugin, in this order (stage step 0 first, as
-/// the first waves want it; the boss long before the first boss).
+/// once); the boss renders later, a slice a frame from `sandbox_ui`'s
+/// music plugin, long before the first boss. The stage songs, "Acid
+/// Drive" and the deep songs (`deep`), render only when the game
+/// prepares them: Acid Drive on the title screen (ahead of the boss),
+/// each deep song at the gate before its zones, and each is released
+/// once the game is past it (`Game::music_prepare`), so at most one is
+/// held.
 pub fn tracks() -> Vec<Track> {
     let (title, title_mix) = title();
     vec![
         Track::mixed("title", &[(0, title, title_mix)], vec![0b1], true),
-        Track::later("stage", stage_tempos(), vec![0b1], true),
+        Track::deferred("stage", stage_tempos(), vec![0b1], true),
         Track::later("boss", boss_tempos(), vec![0b1], true),
+        Track::deferred("crosswind", crosswind_tempos(), vec![0b1], true),
+        Track::deferred("ionstorm", ion_storm_tempos(), vec![0b1], true),
+        Track::deferred("farsignal", far_signal_tempos(), vec![0b1], true),
         Track::new("clear", &clear(), vec![0b1], false),
         Track::new("over", &over(), vec![0b1], false),
         Track::new("best", &best(), vec![0b1], false),

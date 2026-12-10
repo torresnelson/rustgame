@@ -8,7 +8,8 @@ pub const GLYPH_WIDTH: i32 = 5;
 pub const GLYPH_HEIGHT: i32 = 7;
 pub const SPACING: i32 = 1;
 
-/// Glyph table, copied verbatim from the Python font.
+/// Glyph table, copied verbatim from the Python font (plus `%`, added
+/// for Skyfire's escape shares).
 const RAW: &[(char, &str)] = &[
     ('A', ".###. #...# #...# ##### #...# #...# #...#"),
     ('B', "####. #...# #...# ####. #...# #...# ####."),
@@ -55,6 +56,7 @@ const RAW: &[(char, &str)] = &[
     ('-', "..... ..... ..... ##### ..... ..... ....."),
     ('+', "..... ..#.. ..#.. ##### ..#.. ..#.. ....."),
     ('/', "....# ....# ...#. ..#.. .#... #.... #...."),
+    ('%', "##..# ##..# ...#. ..#.. .#... #..## #..##"),
     ('>', ".#... ..#.. ...#. ....# ...#. ..#.. .#..."),
     ('<', "...#. ..#.. .#... #.... .#... ..#.. ...#."),
     ('(', "...#. ..#.. .#... .#... .#... ..#.. ...#."),
@@ -179,6 +181,31 @@ mod tests {
         let wanted = ('A'..='Z').chain('0'..='9').chain(" .:!?-/>[]".chars());
         for char in wanted {
             assert!(set.contains(&char), "{char}");
+        }
+    }
+
+    #[test]
+    fn percent_is_the_slash_between_two_dots() {
+        // At 1x a `%` reads as one: the `/` glyph's stroke, a 2 x 2 dot
+        // above its left and one below its right, each clear of it.
+        let slash: HashSet<(i32, i32)> = glyph_pixels('/').into_iter().collect();
+        let dots = [
+            (0, 0),
+            (1, 0),
+            (0, 1),
+            (1, 1),
+            (3, 5),
+            (4, 5),
+            (3, 6),
+            (4, 6),
+        ];
+        let mut wanted = slash.clone();
+        wanted.extend(dots);
+        let percent: HashSet<(i32, i32)> = glyph_pixels('%').into_iter().collect();
+        assert_eq!(percent, wanted);
+        for (x, y) in dots {
+            let touching = (-1..=1).any(|dx| (-1..=1).any(|dy| slash.contains(&(x + dx, y + dy))));
+            assert!(!touching, "the dot at {x},{y} touches the stroke");
         }
     }
 

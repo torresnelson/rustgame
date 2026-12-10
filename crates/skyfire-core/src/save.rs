@@ -25,8 +25,10 @@ use crate::{
     Setup, ZONE_LEGS, zone_stage,
 };
 
-/// The save format's version: a save of another one is dropped.
-pub const RUN_SAVE_VERSION: u32 = 1;
+/// The save format's version: a save of another one is dropped. Round
+/// seventeen's rules (rules round 11: fractures from gate 3) made it 2
+/// with no new field, so a round sixteen save cannot resume under them.
+pub const RUN_SAVE_VERSION: u32 = 2;
 /// The most heat a save may hold (a bad line is dropped past it).
 pub const SAVE_HEAT_MAX: u32 = 8;
 

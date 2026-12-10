@@ -805,6 +805,82 @@ pub fn render_mix(song: &Song, mix: &Mix) -> Vec<Vec<f32>> {
     render.finish()
 }
 
+/// Checks `song` and `mix` as [`render_mix`] does, without rendering or
+/// allocating anything: for a game that keeps the song to render later
+/// and wants a bad one to fail at start-up.
+///
+/// # Panics
+///
+/// As [`render_mix`].
+pub fn check(song: &Song, mix: &Mix) {
+    checked_work(song, mix);
+}
+
+/// [`check`], and the samples of work a [`MixRender`] of `song` through
+/// `mix` does.
+fn checked_work(song: &Song, mix: &Mix) -> usize {
+    let fits = !song.groove.is_empty()
+        && song.groove.iter().all(|&f| f > 0)
+        && song.rows_per_bar().is_multiple_of(song.groove.len());
+    assert!(fits, "the groove {:?} does not fit a bar", song.groove);
+    let dry = VoiceMix::default();
+    let desk = |v: usize| mix.voices.get(v).unwrap_or(&dry);
+    let total: f32 = song
+        .voices
+        .iter()
+        .enumerate()
+        .map(|(v, voice)| voice.gain.abs() * desk(v).echo.map_or(1.0, |e| e.headroom()))
+        .sum();
+    assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
+    if let Some(pump) = mix.pump {
+        assert!(
+            pump.voice < song.voices.len(),
+            "no pump voice {}",
+            pump.voice
+        );
+    }
+    let n = song.len();
+    let mut left = 0;
+    for (v, voice) in song.voices.iter().enumerate() {
+        assert!(
+            voice.rows.len() <= song.rows,
+            "a voice has {} rows, the song {}",
+            voice.rows.len(),
+            song.rows
+        );
+        left += song.row_start(voice.rows.len());
+        let desk = desk(v);
+        if *desk == dry {
+            continue;
+        }
+        for &(_, m) in &desk.sweep {
+            assert!(m > 0.0, "a sweep multiplier of {m}");
+        }
+        assert!(
+            desk.sweep.windows(2).all(|w| w[0].0 < w[1].0),
+            "a sweep out of row order"
+        );
+        if let Some(e) = desk.echo {
+            assert!(
+                (0.0..0.95).contains(&e.feedback.abs()),
+                "echo feedback {}",
+                e.feedback
+            );
+            let delay = echo_delay(song, e);
+            assert!(
+                delay > 0 && delay < n,
+                "an echo of {delay} samples in a song of {n}"
+            );
+            left += echo_laps(n, delay, e) * n + n;
+        }
+        if mix.pump.is_some() && desk.pump > 0.0 {
+            left += n;
+        }
+        left += n;
+    }
+    left
+}
+
 /// What a [`MixRender`] does next for its voice.
 #[derive(Clone, Debug, PartialEq)]
 enum Stage {
@@ -863,65 +939,8 @@ impl MixRender {
     ///
     /// As [`render_mix`].
     pub fn new(song: Song, mix: Mix) -> Self {
-        let fits = !song.groove.is_empty()
-            && song.groove.iter().all(|&f| f > 0)
-            && song.rows_per_bar().is_multiple_of(song.groove.len());
-        assert!(fits, "the groove {:?} does not fit a bar", song.groove);
-        let dry = VoiceMix::default();
-        let desk = |v: usize| mix.voices.get(v).unwrap_or(&dry);
-        let total: f32 = song
-            .voices
-            .iter()
-            .enumerate()
-            .map(|(v, voice)| voice.gain.abs() * desk(v).echo.map_or(1.0, |e| e.headroom()))
-            .sum();
-        assert!(total <= 1.0 + 1e-6, "the voice gains sum to {total}");
-        if let Some(pump) = mix.pump {
-            assert!(
-                pump.voice < song.voices.len(),
-                "no pump voice {}",
-                pump.voice
-            );
-        }
+        let left = checked_work(&song, &mix);
         let n = song.len();
-        let mut left = 0;
-        for (v, voice) in song.voices.iter().enumerate() {
-            assert!(
-                voice.rows.len() <= song.rows,
-                "a voice has {} rows, the song {}",
-                voice.rows.len(),
-                song.rows
-            );
-            left += song.row_start(voice.rows.len());
-            let desk = desk(v);
-            if *desk == dry {
-                continue;
-            }
-            for &(_, m) in &desk.sweep {
-                assert!(m > 0.0, "a sweep multiplier of {m}");
-            }
-            assert!(
-                desk.sweep.windows(2).all(|w| w[0].0 < w[1].0),
-                "a sweep out of row order"
-            );
-            if let Some(e) = desk.echo {
-                assert!(
-                    (0.0..0.95).contains(&e.feedback.abs()),
-                    "echo feedback {}",
-                    e.feedback
-                );
-                let delay = echo_delay(&song, e);
-                assert!(
-                    delay > 0 && delay < n,
-                    "an echo of {delay} samples in a song of {n}"
-                );
-                left += echo_laps(n, delay, e) * n + n;
-            }
-            if mix.pump.is_some() && desk.pump > 0.0 {
-                left += n;
-            }
-            left += n;
-        }
         Self {
             stems: vec![vec![0.0f32; n]; song.stems()],
             song,
@@ -954,6 +973,18 @@ impl MixRender {
     /// Work left, in samples: for progress and budgeting.
     pub fn left(&self) -> usize {
         self.left
+    }
+
+    /// Samples of working buffers it holds now on top of its stems: a
+    /// voice on the desk's own buffer, its echo's and its pump's gains
+    /// (at most about two song lengths, none between voices).
+    pub fn scratch(&self) -> usize {
+        let pass = match &self.pass {
+            Stage::Echo { wet, .. } | Stage::Wet { wet, .. } => wet.len(),
+            Stage::Pump { gains, .. } => gains.len(),
+            _ => 0,
+        };
+        self.own.len() + pass
     }
 
     /// The stems, exactly as [`render_mix`] gives them (the work left, if

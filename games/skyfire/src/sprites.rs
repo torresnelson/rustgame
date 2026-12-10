@@ -8,7 +8,8 @@
 //! as ramp art: [`hibit_field`] (ship, shots, bullets),
 //! [`hibit_cast`] (enemies, pods, icons), [`hibit_bosses`] (hulls,
 //! parts, damage), [`hibit_late`] (round sixteen's late kinds and
-//! wardens) and [`hibit_marks`] (its HUD and card marks).
+//! wardens), [`hibit_marks`] (its HUD and card marks) and [`hibit_r17`]
+//! (round seventeen's plate lamp, armour pips and surge band).
 
 pub mod hibit_bosses;
 
@@ -17,6 +18,7 @@ pub mod hibit_cast;
 pub mod hibit_field;
 pub mod hibit_late;
 pub mod hibit_marks;
+pub mod hibit_r17;
 pub mod hibit_scene;
 
 /// An item pod left by a fallen boss: an open cradle the item floats in,

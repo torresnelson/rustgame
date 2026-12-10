@@ -147,7 +147,7 @@ fn won() -> Game {
 fn pass(game: &mut Game) -> Outcome {
     if game.field.leg == Leg::Gate && game.field.banked.is_none() && game.field.bank_at.is_none() {
         game.field.pick_boon(0);
-        // From gate 4 a DIVE takes a fracture card (round sixteen).
+        // From gate 3 a DIVE takes a fracture card (round seventeen).
         if !game.field.dive() {
             game.field.dive_with(Some(0));
         }
@@ -162,6 +162,11 @@ fn dive_on(game: &mut Game) {
     game.steps += GATE_ARM_STEPS;
     key(game, Key::Right);
     key(game, Key::Fire);
+    // From `FRACTURE_GATE` DIVE opens the cards: take the first.
+    if game.fracture_step() {
+        game.steps += GATE_ARM_STEPS;
+        key(game, Key::Fire);
+    }
     assert!(
         matches!(game.field.leg, Leg::Clear(_)),
         "{:?}",
@@ -2464,9 +2469,15 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
         tally.chain_bonus,
         u64::from(links) * skyfire_core::CHAIN_TALLY_POINTS * 3
     );
+    // To the count's last step: the tally goes once it is counted and
+    // the pods rest (round seventeen phase 3).
     for _ in 0..TALLY_STEPS + HITSTOP_MAX as u64 {
+        if game.tally_age() == Some(TALLY_STEPS) {
+            break;
+        }
         game.step(NOTHING);
     }
+    assert_eq!(game.tally_age(), Some(TALLY_STEPS));
     let rows = game.tally_rows();
     let row = (
         format!("CHAIN {links} X3"),
@@ -2477,11 +2488,14 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
     // Every row (a pace too) fits its box, and the box the field.
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     let rows = game.tally_rows();
-    // The five rows (round sixteen took the time bonus off and added the
-    // warden's NO-HIT, cleared here with no hit), and the medals this
-    // clear won (round ten).
-    assert_eq!(rows[0].0, "NO-HIT 1/1", "{rows:?}");
-    assert_eq!(rows.len(), 5 + game.tally_medals.len(), "{rows:?}");
+    // The four rows, the warden's NO-HIT first (round seventeen pays it
+    // in `Tally::no_hit`, one NO-HIT row for every boss; this warden
+    // fell with no hit), and the medals this clear won (round ten).
+    let no_hit = tally.no_hit > 0;
+    assert!(no_hit, "{tally:?}");
+    assert_eq!(rows[0].0, "NO-HIT", "{rows:?}");
+    let rows_in_all = 4 + usize::from(no_hit) + game.tally_medals.len();
+    assert_eq!(rows.len(), rows_in_all, "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
@@ -3020,13 +3034,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.r10.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r11.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r10.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r11.h2");
 }
 
 // Medals.
@@ -3190,6 +3204,10 @@ mod round16_p6;
 mod round16_rules;
 mod round16_sound;
 mod round16_ui;
+mod round17_art;
+mod round17_rules;
+mod round17_sound;
+mod round17_ui;
 mod round7;
 mod round8;
 mod scene;
@@ -3626,7 +3644,8 @@ fn late_laps_climb_within_each_sector() {
             let mut game = in_lap_waves(lap, stage);
             game.field.fractures = held;
             let at = format!("lap {lap} sector {stage} ranks {}", held.taken());
-            assert_eq!(game.music().song, Some(SONG_STAGE), "{at}");
+            let song = stage_song(game.field.zone());
+            assert_eq!(game.music().song, Some(song), "{at}");
             assert_eq!(game.music().tempo, floor, "{at} opens");
             while game.field.sector_combat < ARC_STEPS {
                 assert_eq!(game.music().tempo, floor, "{at}");
@@ -3786,20 +3805,23 @@ fn in_boss_fight(lap: u32, stage: u32) -> Game {
 }
 
 #[test]
-fn every_lap_plays_the_one_stage_track() {
-    for lap in 1..=7 {
-        for stage in 1..=RUN_STAGES {
-            assert_eq!(
-                stage_song(lap, stage),
-                SONG_STAGE,
-                "lap {lap} sector {stage}"
-            );
-        }
+fn every_zone_plays_its_band_s_stage_song() {
+    // Round seventeen: "Acid Drive" in zones 1 and 2, then a song for
+    // each band of zones (was: one stage track every zone).
+    for zone in 1..=30 {
+        let song = match zone {
+            1 | 2 => SONG_STAGE,
+            3 | 4 => "crosswind",
+            5..=8 => "ionstorm",
+            _ => "farsignal",
+        };
+        assert_eq!(stage_song(zone), song, "zone {zone}");
     }
     for (lap, stage) in [(1, 1), (2, 1), (2, 4), (3, 3), (3, 4), (5, 2)] {
         let game = in_lap_waves(lap, stage);
         let cue = game.music();
-        assert_eq!(cue.song, Some(SONG_STAGE), "lap {lap} sector {stage}");
+        let song = stage_song(game.field.zone());
+        assert_eq!(cue.song, Some(song), "lap {lap} sector {stage}");
         assert!(cue.tempo >= TEMPO_LAP_MIN[(lap as usize - 1).min(2)]);
     }
 }

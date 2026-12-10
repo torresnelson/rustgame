@@ -295,8 +295,9 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
             let Some(tally) = field.tally else {
                 return Some("a clear with no tally".to_string());
             };
-            // (NO-HIT of earlier phases scored as they ended.)
-            let owed = tally.boss + tally.bonus() - tally.phase_bonus;
+            // (Round seventeen: no phase pays before the fall but a
+            // warden's, which is its fall.)
+            let owed = tally.boss + tally.bonus();
             if field.score - before.score < owed {
                 return Some(format!("tally {tally:?} not paid"));
             }
@@ -314,8 +315,12 @@ pub fn broken(before: &Field, field: &Field, event: Event) -> Option<String> {
                 return Some(format!("gate open at {:?}", field.leg));
             }
         }
-        Event::BossEscaped if field.tally.is_some() => {
-            return Some("an escape left a tally".to_string());
+        Event::BossEscaped
+            if field
+                .tally
+                .is_none_or(|t| t.escaped.is_none() || t.bonus() > 0) =>
+        {
+            return Some("an escape with no share tally, or one with bonuses".to_string());
         }
         _ => {}
     }

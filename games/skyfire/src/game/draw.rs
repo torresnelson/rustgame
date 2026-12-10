@@ -43,7 +43,9 @@ pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod plate;
 pub(crate) mod scene;
+pub(crate) mod surge;
 pub(crate) mod synergy;
+pub(crate) mod text15;
 pub(crate) mod wall;
 
 #[cfg(test)]
@@ -98,6 +100,9 @@ pub enum Small {
 pub enum Size {
     Scale(i32),
     Small(Small),
+    /// 1.5x on the fine grid (`text15`, round seventeen 2.6): the
+    /// in-play words a choice rests on where scale 2 cannot fit.
+    Mid,
 }
 
 impl From<i32> for Size {
@@ -116,7 +121,8 @@ impl Size {
     pub fn scale(self) -> i32 {
         match self {
             Size::Scale(scale) => scale,
-            Size::Small(_) => 1,
+            // 1.5x rounds down: lay it out with `text15::size`.
+            Size::Small(_) | Size::Mid => 1,
         }
     }
 }
@@ -648,6 +654,29 @@ pub const SPITE_CORE: i32 = 4;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// The tally box stands this far under a banner's plate.
+pub const TALLY_UNDER: i32 = 4;
+
+/// Whether `a` and `b` share a pixel.
+fn overlaps_rect(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// The parts of the field `area` above and below `board` (all of it
+/// with no board): pods drawn in each pass behind the board.
+fn clear_of_board(area: Rect, board: Option<Rect>) -> Vec<Rect> {
+    let Some(b) = board else {
+        return vec![area];
+    };
+    let bottom = area.y + area.h;
+    [
+        Rect::new(area.x, area.y, area.w, b.y - area.y),
+        Rect::new(area.x, b.y + b.h, area.w, bottom - (b.y + b.h)),
+    ]
+    .into_iter()
+    .filter(|r| r.h > 0)
+    .collect()
+}
 /// A medal won at a clear is a row of the tally (decision 2 A): its
 /// name in gold, this in white; at most `TALLY_MEDALS` rows (the box
 /// then ends at field y 298, above the upright field's item row).
@@ -658,7 +687,7 @@ const DANGER_CELLS: i32 = 5;
 
 /// The colour of danger level `d` (as shown, late levels included):
 /// green, gold from 4, scarlet from 7, magenta past the table's 10.
-fn danger_color(d: u32) -> Rgb {
+pub(crate) fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
@@ -1022,6 +1051,18 @@ fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, ar
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
+        self.draw_staged(canvas, layout, self.field.surge());
+    }
+
+    /// [`Game::draw`] with `surge` as the surge now: the field's own in
+    /// play, one set by hand for a staged screenshot (the field keeps
+    /// its surge private), so each layer draws once.
+    pub(crate) fn draw_staged(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        surge: Option<skyfire_core::Surge>,
+    ) {
         canvas.set_scale(RENDER_SCALE);
         canvas.fill(master::BLACK);
         if self.phase == Phase::Ready {
@@ -1128,7 +1169,7 @@ impl Game {
                 self.draw_button(canvas, button);
             }
         }
-        self.draw_field(canvas, layout);
+        self.draw_field(canvas, layout, surge);
         self.draw_over_plates(canvas, layout);
         self.draw_message(canvas, layout);
         if self.full_shown() {
@@ -1575,7 +1616,7 @@ impl Game {
         }
     }
 
-    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
+    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout, surge: Option<skyfire_core::Surge>) {
         let area = layout.field_rect();
         let frame = Rect::new(area.x - 4, area.y - 4, area.w + 8, area.h + 8);
         draw_box(canvas, frame, None);
@@ -1634,11 +1675,15 @@ impl Game {
             let at = layout.to_canvas((drop.x, drop.y));
             self.draw_item(canvas, area, drop.item, at);
         }
+        // Pods pass behind the banner's plate and the tally box (round
+        // seventeen, 2.7): they come out from under them.
+        let board = self.board(still.field_rect());
         for pod in &field.pedestals {
-            self.draw_pedestal(canvas, layout, pod);
+            self.draw_pedestal(canvas, layout, pod, board);
         }
         self.draw_exit(canvas, layout);
         self.draw_wall_marks(canvas, layout);
+        self.draw_surge_band(canvas, layout, surge);
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1699,7 +1744,7 @@ impl Game {
                 canvas.outline(edge, color, 1);
             }
         }
-        self.draw_status(canvas, still);
+        self.draw_status(canvas, still, surge);
     }
 
     /// Where the shake puts the field now: a steady jolt for each step,
@@ -1866,20 +1911,32 @@ impl Game {
     /// would form one), and a hint once the pods have come to rest,
     /// with the synergy card under it; in the last seconds of a salvage
     /// or dock the pods blink.
-    fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
+    fn draw_pedestal(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        pod: &Pedestal,
+        board: Option<Rect>,
+    ) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
         let field = &self.field;
         let ending = self.countdown().is_some_and(|left| left <= COUNTDOWN_STEPS);
         if !ending || (self.steps / 6).is_multiple_of(2) {
             let colors = palette::pod(pod.item.info().quality);
-            Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
             let bob = ((self.steps / 16) % 2) as i32;
-            draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
-            // Taking it would form a synergy: it wears the sigil.
-            self.draw_pod_sigil(canvas, pod, (x, y), area);
+            for part in clear_of_board(area, board) {
+                Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, part);
+                draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), part);
+                // Taking it would form a synergy: it wears the sigil.
+                self.draw_pod_sigil(canvas, pod, (x, y), part);
+            }
         }
-        if pod.price > 0 {
+        // Words under a board wait for it to go.
+        let hidden = |text: &str, at: (i32, i32)| {
+            board.is_some_and(|b| overlaps_rect(word_rect(text, 2, at), b))
+        };
+        if pod.price > 0 && !hidden(&pod.price.to_string(), (x, y + 16)) {
             let color = if field.scrap >= pod.price {
                 GOLD
             } else {
@@ -1892,11 +1949,12 @@ impl Game {
             return;
         }
         self.draw_synergy_card(canvas, area);
+        let middle = area.x + area.w / 2;
+        let below = area.y + PEDESTAL_Y as i32 + 20;
         if let Some(text) = self.pod_hint()
             && (ending || (self.steps / 20) % 3 != 2)
+            && !hidden(&text, (middle, below))
         {
-            let middle = area.x + area.w / 2;
-            let below = area.y + PEDESTAL_Y as i32 + 20;
             outlined(canvas, &text, (middle, below), GOLD, master::BLACK, 2, area);
         }
     }
@@ -2107,7 +2165,10 @@ impl Game {
         colors: (Rgb, Rgb),
         (left, right): (i32, i32),
     ) {
-        label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
+        // (An empty name: the caller draws its own words there.)
+        if !name.is_empty() {
+            label(canvas, name, (area.x + 6, area.y + 4), WHITE, Small::Label);
+        }
         let bar = Rect::new(area.x + left, area.y + 3, right - left, 9);
         canvas.fill_rect(bar, master::BLACK);
         canvas.outline(bar, master::SILVER, 1);
@@ -2123,7 +2184,12 @@ impl Game {
 
     /// The boss's health bar (or a dock's time left) on top; the gun held
     /// and its level, the shield and the rest at the bottom.
-    fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
+    fn draw_status(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        surge: Option<skyfire_core::Surge>,
+    ) {
         let area = layout.field_rect();
         // Paused, the pause box (and the code on its top edge) has the
         // field's top: no boss or dock bar behind it.
@@ -2138,6 +2204,7 @@ impl Game {
             let name = self.field.node.name();
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
+        self.draw_surge(canvas, layout, surge);
         let bottom = area.y + area.h - 10;
         // The gun held: its pod (steady), and a pip a level, lit once up.
         let half = ITEM_SIZE as i32 / 2;
@@ -2405,18 +2472,28 @@ impl Game {
         let (Some((tally, _, pace)), Some(age)) = (self.tally, self.tally_age()) else {
             return Vec::new();
         };
+        // A zone boss's escape goes straight to the gate, whose panel
+        // says it (`Game::gate_escape`): no box over its cards (round
+        // seventeen phase 2).
+        if self.field.leg == Leg::Gate {
+            return Vec::new();
+        }
         let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
-        // NO-HIT phases (round sixteen) replace the time bonus: a zone
-        // boss has three, a warden one.
-        if tally.phases_clean > 0 {
-            let of = if tally.sector.is_multiple_of(ZONE_LEGS) {
-                3
-            } else {
-                1
-            };
-            let name = format!("{} {}/{of}", plate::NO_HIT_WORD, tally.phases_clean);
-            lines.push((name, part(tally.phase_bonus).to_string(), GOLD));
+        // Round seventeen (2.1, 2.2): an escape's share first, as it is
+        // what the leg paid; then the time under par (and how long the
+        // fight took) and the whole fight's NO-HIT.
+        if let Some(share) = tally.escaped {
+            let name = format!("ESCAPED {}", plate::share_text(share));
+            lines.push((name, part(tally.boss).to_string(), GOLD));
+        }
+        if tally.time_bonus > 0 {
+            let name = format!("TIME {}S", tally.steps.div_ceil(60));
+            lines.push((name, part(tally.time_bonus).to_string(), GOLD));
+        }
+        if tally.no_hit > 0 {
+            let name = plate::NO_HIT_WORD.to_string();
+            lines.push((name, part(tally.no_hit).to_string(), GOLD));
         }
         for (name, value) in [("NO MISS", tally.no_miss), ("NO BOMB", tally.no_bomb)] {
             if value > 0 {
@@ -2444,9 +2521,39 @@ impl Game {
     }
 
     /// The tally box for `rows` rows on the field `area`.
+    #[cfg(test)]
     pub(crate) fn tally_rect(area: Rect, rows: usize) -> Rect {
+        Self::tally_rect_under(area, rows, None)
+    }
+
+    /// The tally box for `rows` rows on the field `area`, under the
+    /// banner's `band` if one is up (round seventeen, 2.7: a plate of
+    /// two lines reaches below `TALLY_Y`, and the box would cut its
+    /// second line).
+    pub(crate) fn tally_rect_under(area: Rect, rows: usize, band: Option<Rect>) -> Rect {
         let height = 10 + rows as i32 * TALLY_PITCH;
-        Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
+        let top = band.map_or(area.y + TALLY_Y, |b| {
+            (area.y + TALLY_Y).max(b.y + b.h + TALLY_UNDER)
+        });
+        Rect::new(area.x + 8, top, area.w - 16, height)
+    }
+
+    /// The tally box as drawn now on the field `area`, if one is up.
+    pub(crate) fn tally_box(&self, area: Rect) -> Option<Rect> {
+        let rows = self.tally_rows().len();
+        let up = rows > 0 && self.phase == Phase::Playing;
+        up.then(|| Self::tally_rect_under(area, rows, self.live_banner_band(area)))
+    }
+
+    /// What covers the field's middle after a leg (canvas px): the
+    /// banner's plate and the tally box under it, as one rect across the
+    /// field. Pods pass behind it.
+    pub(crate) fn board(&self, area: Rect) -> Option<Rect> {
+        let band = self.live_banner_band(area);
+        match (band, self.tally_box(area)) {
+            (Some(a), Some(b)) => Some(union(a, b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// The leg tally under the LEG CLEAR banner ([`Game::tally_rows`]).
@@ -2455,7 +2562,7 @@ impl Game {
         if lines.is_empty() {
             return;
         }
-        let rect = Self::tally_rect(area, lines.len());
+        let rect = Self::tally_rect_under(area, lines.len(), self.live_banner_band(area));
         draw_box(canvas, rect, None);
         for (i, (name, value, color)) in lines.iter().enumerate() {
             let y = rect.y + 7 + i as i32 * TALLY_PITCH;
@@ -2907,6 +3014,9 @@ impl Game {
         age: u64,
     ) {
         let warning = text == "WARNING";
+        // The SURGE warning (round seventeen, 2.4) wears WARNING's plate
+        // and blink: both are a fight's alerts.
+        let alert = warning || text == banners::SURGE_WORD;
         let item = banner_item(text);
         let formed = synergy::from_banner(text);
         let second = self.second_line(text, more);
@@ -2922,7 +3032,7 @@ impl Game {
         let (band, open) = banner::opening(area_band, y, height, age, banners::GROW);
         band_said(band);
         let middle = area.x + area.w / 2;
-        let plate = if warning {
+        let plate = if alert {
             &cast_ramps::PLATE_WARNING
         } else if item.is_some() || formed.is_some() {
             &cast_ramps::PLATE_ITEM
@@ -2937,8 +3047,8 @@ impl Game {
         if let Some(formed) = formed {
             // A synergy: its name between two sigils.
             self.draw_synergy_title(canvas, formed, (middle, band.y + TITLE_LINE), area);
-        } else if !(warning && (self.steps / 10) % 2 == 1) {
-            let color = if warning { master::WHITE } else { master::GOLD };
+        } else if !(alert && (self.steps / 10) % 2 == 1) {
+            let color = if alert { master::WHITE } else { master::GOLD };
             title(canvas, shown, (middle, band.y + TITLE_LINE), color, 2);
         }
         if let Some(second) = second {
@@ -2964,12 +3074,14 @@ impl Game {
             return self.warning_twist;
         }
         if text == "ESCAPED" {
-            // Decision 4: a zone boss that gets away leaves nothing.
-            return Some(if self.field.is_final() {
-                plate::ESCAPED_ZONE_BOSS
-            } else {
-                plate::ESCAPED_WARDEN
-            });
+            // Round seventeen, 2.2: an escape pays the share destroyed.
+            let share = self
+                .boss_ends
+                .iter()
+                .rev()
+                .find(|(end, _)| end.escaped)
+                .map_or(0, |(end, _)| end.share_tenths);
+            return Some(plate::escaped_line(share));
         }
         if text == self.sector_name() {
             // A helped launch says how many ships start shielded (round
@@ -3322,10 +3434,18 @@ pub mod log {
         pub tags: Vec<Rect>,
         /// Champion marks drawn: where, and whether dim (may come).
         pub champions: Vec<(Rect, bool)>,
+        /// NO-HIT lamps drawn on the boss plate: where, and whether lit.
+        pub lamps: Vec<(Rect, bool)>,
+        /// Armour pips drawn on the boss plate.
+        pub pips: Vec<Rect>,
+        /// The map's link rows drawn (each clipped to where it shows).
+        pub links: Vec<Rect>,
         /// Synergy sigils drawn: which, and where.
         pub synergies: Vec<(Synergy, Rect)>,
         /// WALLER gap marks drawn: each bracket's bar, and its ink.
         pub wall_marks: Vec<(Rect, Rgb)>,
+        /// SURGE warning bands drawn (logical px).
+        pub surge_bands: Vec<Rect>,
     }
 
     thread_local! {

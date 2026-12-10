@@ -599,6 +599,66 @@ octave in a quicker rhythm, since B flat 5 (932 Hz) would break the hook's
 fight's break keep the acid and the hats going (a two-voice break made
 the loop's loudness range 12.6 dB against the target 2 to 8).
 
+### Deep-run songs (round seventeen)
+
+Round seventeen, phase 2 (track C, `plans/claude/skyfire-round17.md`
+2.5, decision 3): a stage song for each band of zones
+(`cues::stage_song`), so a diving run hears four by zone 9. Each keeps
+the house style (the same five voices, desk and 16-bar form: groove A
+from the drop, the hook and motif in bars 5 to 8, groove B, a two-bar
+breakdown, a two-bar build) and has its own key, mode, motif, bass line
+and kit; the further the zone, the further from Acid Drive's E
+phrygian. The song data is `games/skyfire/src/music/deep.rs`; every
+melody was written for Skyfire.
+
+| Song (track) | Zones | Steps (BPM) | Loop | Key and mood | Motif | Samples |
+|---|---|---|---|---|---|---|
+| "Acid Drive" (`stage`) | 1, 2 | 0 to 3 (120 to 150) | 32.0 to 25.6 s | E phrygian; home | E B A B D E | 2 540 160 |
+| "Crosswind" (`crosswind`) | 3, 4 | 2 to 4 (138.5 to 163.6) | 27.7 to 23.5 s | G dorian, stabs swinging G minor to A minor (the dorian sixth); adventurous, leaving home | D C D F E C D | 1 693 440 |
+| "Ion Storm" (`ionstorm`) | 5 to 8 | 3 to 5 (150 to 180) | 25.6 to 21.3 s | A harmonic minor over Am Am F E, the leading tone G sharp in the acid; urgent | A E D C B G sharp A | 1 552 320 |
+| "Far Signal" (`farsignal`) | 9 on | 3 to 5 (150 to 180) | 25.6 to 21.3 s | D lydian with a borrowed C major (D D E C), the kick landing an octave higher (D2), a thin 12.5 percent lead with a slow wide vibrato and a long echo, solar wind on the drop; open and strange, far from home | A G sharp E D C sharp A | 1 552 320 |
+
+- **Render and release at the gate.** Every stage song, Acid Drive
+  included (round seventeen, phase 3), is `Track::deferred`: nothing
+  of it renders at start-up. `Game::music_prepare` names the one to
+  hold: Acid Drive on the title and after the game over, the zone's
+  song in a run (a run resumed at a saved gate), and at each gate the
+  song of the zone past it. `Game::cue_music` releases the other stage
+  songs and calls `Music::prepare` only once none of them is held (one
+  fading out goes once silent), so two never take memory together.
+  The prepared song's steps queue ahead of any start-up render not yet
+  begun (the boss). A run started before Acid Drive is ready waits
+  silent and comes in at its first sample: 83 frames (1.4 s) after the
+  first title frame at a slow phone's first pace (100 000 samples of
+  work a frame), as before.
+- **Memory** (G14, 25 MiB of `f32`, 6 553 600 samples). The title,
+  the boss and the jingles always: 2 106 510. Steady peak
+  (`Music::held`): plus Acid Drive, 4 646 670 (17.7 MiB). True peak,
+  renders in flight (`Music::in_flight`: the echo voice of the step
+  rendering works in two buffers of its length, while every step's
+  stems are already held): 6 057 870 (23.1 MiB), Acid Drive's slowest
+  step rendering, on the title (in the deep zones at most 5 022 990,
+  by the sum: 2 106 510 + 1 693 440 + 2 x 611 520).
+  Measured over the title, two diving runs to zone 12, the game over
+  and the title again. Before (Acid Drive always held) it was 6 340 110
+  steady and 7 563 150 (28.9 MiB) in flight. All four songs at once
+  would be 9 444 750 (36 MiB).
+- **The boss's step** (decision 3, G12): the boss opens one step under
+  its rage, so after a 180 BPM stage it opens on 163.6 and rage or the
+  low clock lifts it to 180; the floor of the stage step it follows
+  stops at 163.6.
+- **The shot over the boss** (G13): the boss's held bass goes through
+  a 110 Hz high-pass (its fundamentals, E1 and B flat 1, are below
+  what a phone plays) and its kick falls onto E2, not E1; the boss
+  levels rise 0.2 to 0.4 dB so its phone band is where it was. The
+  shot's full-band RMS is now 1.5 / 1.4 / 0.3 dB over boss@3 / 4 / 5
+  (was -0.9 / -1.0 / -2.3), and the phone band is unchanged (+4.8 /
+  +4.5 / +4.1).
+- **Sounds:** `surge` (the SURGE warning: five pairs a minor third
+  apart rising a whole tone each, C#6 and E6 to A6 and C7, on a 25
+  percent pulse, 0.5 s; ducks the music) and `surgeend` (the pot paid:
+  `bank`'s E5 G#5 B5 run without its bell, 0.25 s).
+
 ### Mix
 
 Measured by `print_the_mix` at the game's level (each variant as

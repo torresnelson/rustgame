@@ -28,7 +28,9 @@
 //! A variant still rendering has no buffers; the state never plays it,
 //! and once [`Music::render`] finishes it, its stems become buffers in
 //! that frame (before anything is scheduled) and its Rust samples are
-//! freed.
+//! freed. A variant released ([`Music::release`]) drops its buffers in
+//! the frame it is released, before rendered ones are taken (a song
+//! released and prepared again gets new ones once it is rendered).
 use std::cell::RefCell;
 
 use bevy::prelude::*;
@@ -421,6 +423,18 @@ pub fn play(music: Option<ResMut<Music>>) {
             }
         }
         let Some(state) = state else { return };
+        // Variants released ([`Music::release`]) drop their buffers: the
+        // state releases only a track no player plays, so no node holds
+        // them, and the browser frees them.
+        for (track, variant) in music.take_released() {
+            if let Some(stems) = state
+                .buffers
+                .get_mut(track)
+                .and_then(|t| t.get_mut(variant))
+            {
+                *stems = Vec::new();
+            }
+        }
         // Variants rendered since ([`Music::render`]) become buffers, and
         // their Rust samples are freed.
         for (track, variant, stems) in music.take_finished() {

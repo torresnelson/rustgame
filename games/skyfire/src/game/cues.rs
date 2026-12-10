@@ -6,7 +6,7 @@
 
 use sandbox_ui::audio::Music;
 
-use skyfire_core::{Field, Fractures};
+use skyfire_core::{Field, Fractures, Sound, Tally};
 
 use super::draw::plate::CLOCK_LOW;
 use super::{Game, Leg, MUSIC_LEVELS, MUSIC_VOLUMES, Phase};
@@ -15,10 +15,15 @@ use crate::palette;
 
 /// The music's loops and jingles, by name (the music module renders
 /// each): the title (ready screen, docks, game over after its jingle),
-/// the stage (every sector's waves, at the tempo steps of
-/// [`stage_step`]) and the boss (boss and final fights) ...
+/// the stage songs (a sector's waves, at the tempo steps of
+/// [`stage_step`]: "Acid Drive" in zones 1 and 2, then a song for each
+/// band of zones, [`stage_song`]) and the boss (boss and final fights)
+/// ...
 pub const SONG_TITLE: &str = "title";
 pub const SONG_STAGE: &str = "stage";
+pub const SONG_CROSSWIND: &str = "crosswind";
+pub const SONG_ION_STORM: &str = "ionstorm";
+pub const SONG_FAR_SIGNAL: &str = "farsignal";
 pub const SONG_BOSS: &str = "boss";
 /// ... and the jingles: a boss falls, the last ship is lost, the score
 /// passes the best, a final falls.
@@ -29,9 +34,12 @@ pub const JINGLE_VICTORY: &str = "victory";
 /// Every song and jingle the game asks for (the music's tests check
 /// that each is there).
 #[cfg(test)]
-pub const MUSIC_NAMES: [&str; 7] = [
+pub const MUSIC_NAMES: [&str; 10] = [
     SONG_TITLE,
     SONG_STAGE,
+    SONG_CROSSWIND,
+    SONG_ION_STORM,
+    SONG_FAR_SIGNAL,
     SONG_BOSS,
     JINGLE_CLEAR,
     JINGLE_OVER,
@@ -81,7 +89,9 @@ pub const ARC_STEPS: u32 = 900;
 /// The boss fight: 150 BPM, 163.6 while the danger's mood is the top
 /// one, and 180 (the final arrangement) once the boss rages or its last
 /// clock runs low ([`boss_tempo`]); never slower than the stage step its
-/// sector's waves last asked for.
+/// sector's waves last asked for, up to one step under the final, so a
+/// fight after a 180 BPM stage opens on 163.6 and its rage still climbs
+/// (round seventeen, decision 3).
 pub const TEMPO_BOSS: u8 = 3;
 pub const TEMPO_BOSS_TOP: u8 = 4;
 pub const TEMPO_FINAL: u8 = 5;
@@ -96,6 +106,23 @@ pub const TEMPO_HOLD_STEPS: u64 = 90;
 /// The game over jingle plays this many steps (3 s) before the title
 /// comes back.
 pub const OVER_JINGLE_STEPS: u64 = 180;
+
+/// The tally's age, in steps, at which it plays `timebonus` (1 s): the
+/// boss's fall (`bossdown`, 0.72 s) is over, and the clear jingle is on
+/// its held D6, an octave under the run's top. The count runs over
+/// `TALLY_STEPS` (1.75 s), so the run lands as the numbers climb.
+pub const TIME_BONUS_AGE: u64 = 60;
+// The run plays while the tally is still counting.
+const _: () = assert!(TIME_BONUS_AGE < super::TALLY_STEPS);
+
+/// The tally's own cue at `age` steps since it came (round seventeen):
+/// the time bonus's run, once, at [`TIME_BONUS_AGE`], when `tally`
+/// paid one. None otherwise (the count's ticks are the game's).
+pub fn tally_sound(tally: &Tally, age: u64) -> Option<&'static str> {
+    (tally.time_bonus > 0 && age == TIME_BONUS_AGE)
+        .then(|| crate::sounds::sound_name(Sound::TimeBonus))
+        .flatten()
+}
 
 /// What the music should do now ([`Game::music`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,10 +170,28 @@ pub fn stage_step(field: &Field) -> u8 {
     floor + u8::from(field.sector_combat >= ARC_STEPS && field.ease == 0)
 }
 
-/// The stage song of sector `stage` on lap `lap`: the one stage track,
-/// every lap and sector.
-pub fn stage_song(_lap: u32, _stage: u32) -> &'static str {
-    SONG_STAGE
+/// The deep songs, one for each band of zones past the first two
+/// ([`stage_song`]): each is rendered at the gate before its zones and
+/// released at the gate before the next band's ([`Game::cue_music`]),
+/// so at most one is held.
+pub const DEEP_SONGS: [&str; 3] = [SONG_CROSSWIND, SONG_ION_STORM, SONG_FAR_SIGNAL];
+
+/// Every stage song: "Acid Drive" and the [`DEEP_SONGS`]. One at most
+/// is held at a time ([`Game::music_prepare`]).
+pub const STAGE_SONGS: [&str; 4] = [SONG_STAGE, SONG_CROSSWIND, SONG_ION_STORM, SONG_FAR_SIGNAL];
+
+/// The first zone of each band of [`DEEP_SONGS`]: zones 3 and 4, 5 to
+/// 8, and 9 on.
+pub const DEEP_BANDS: [u32; 3] = [3, 5, 9];
+
+/// The stage song of zone `zone` (round seventeen, 2.5): "Acid Drive"
+/// in zones 1 and 2, "Crosswind" in 3 and 4, "Ion Storm" in 5 to 8 and
+/// "Far Signal" from 9, each further from home.
+pub fn stage_song(zone: u32) -> &'static str {
+    match DEEP_BANDS.iter().rposition(|&first| zone >= first) {
+        Some(band) => DEEP_SONGS[band],
+        None => SONG_STAGE,
+    }
 }
 
 /// The boss theme's tempo step in `field`'s fight: [`TEMPO_FINAL`] once
@@ -233,12 +278,46 @@ impl Game {
         music.set_paused(cue.paused);
         music.set_tempo(cue.tempo);
         music.want(cue.song, 1);
+        if let Some(song) = self.music_prepare() {
+            // One stage song held at a time: the others go first (one
+            // still fading out goes once silent), and only then does
+            // this one render, so the two never take memory together.
+            let others = STAGE_SONGS.into_iter().filter(|&other| other != song);
+            for other in others.clone() {
+                music.release(other);
+            }
+            if !others.into_iter().any(|other| music.holds(other)) {
+                music.prepare(song);
+            }
+        }
         for name in self.take_jingles() {
             music.jingle(name);
         }
         if sounds.iter().any(|name| ducks(name)) {
             music.duck(DUCK_SECONDS);
         }
+    }
+
+    /// The stage song to have rendered now (round seventeen, 2.5 and
+    /// phase 3): at a gate, the song of the zone past it, so it renders
+    /// while the pilot picks a boon; in a run, the song of its zone (a
+    /// run resumed past the gate it was saved at); on the title and
+    /// after the game over, "Acid Drive" for the next run. The others
+    /// are released first ([`Game::cue_music`]), so one stage song at
+    /// most is held: the music's peak, renders in flight, fits 25 MiB.
+    pub fn music_prepare(&self) -> Option<&'static str> {
+        if !matches!(self.phase, Phase::Playing | Phase::Paused) {
+            return Some(SONG_STAGE);
+        }
+        let zone = self.field.zone() + u32::from(self.field.leg == Leg::Gate);
+        Some(stage_song(zone))
+    }
+
+    /// The tally's cue this step ([`tally_sound`] of the tally showing
+    /// and its age), for the step to play with the count's ticks.
+    pub fn tally_cue(&self) -> Option<&'static str> {
+        let (tally, _, _) = self.tally.as_ref()?;
+        tally_sound(tally, self.tally_age()?)
     }
 
     /// The jingles due since the last call, oldest first.
@@ -251,8 +330,10 @@ impl Game {
     /// jingle; the stage in a sector's waves ([`stage_song`]) at
     /// [`stage_step`] (lap 1 the live danger, later the sector arc);
     /// the boss's theme in its fight at [`boss_tempo`], never under the
-    /// step its sector's waves last asked for; silence in the warning, the
-    /// breathers between sectors and under the jingles. A loop's tempo
+    /// step its sector's waves last asked for up to one under
+    /// [`TEMPO_FINAL`] (so its rage always climbs); silence in the
+    /// warning, the breathers between sectors and under the jingles. A
+    /// loop's tempo
     /// rises at once and falls only after the hold ([`TempoFollow`]); a
     /// new loop starts on its own step. A pause holds whatever plays.
     pub fn music(&self) -> MusicCue {
@@ -293,11 +374,13 @@ impl Game {
             Phase::Over if self.steps < self.over_step + OVER_JINGLE_STEPS => (None, TEMPO_TITLE),
             Phase::Over => (Some(SONG_TITLE), TEMPO_TITLE),
             Phase::Playing | Phase::Paused => match field.leg {
-                Leg::Waves => (
-                    Some(stage_song(field.lap(), field.stage)),
-                    stage_step(field),
-                ),
-                Leg::Boss => (Some(SONG_BOSS), boss_tempo(field).max(self.stage_floor())),
+                Leg::Waves => (Some(stage_song(field.zone())), stage_step(field)),
+                Leg::Boss => {
+                    // Under the rage's step until it comes: one step
+                    // always left to climb (round seventeen, G12).
+                    let floor = self.stage_floor().min(TEMPO_FINAL - 1);
+                    (Some(SONG_BOSS), boss_tempo(field).max(floor))
+                }
                 Leg::Dock(_) => (Some(SONG_TITLE), TEMPO_TITLE),
                 Leg::Warning(_) | Leg::Salvage | Leg::Route(_) | Leg::Clear(_) | Leg::Gate => {
                     (None, TEMPO_TITLE)
@@ -307,7 +390,8 @@ impl Game {
     }
 
     /// The stage step this run sector's waves last asked for (0 if
-    /// none): the boss's tempo never goes under it.
+    /// none): the boss's tempo never goes under it, up to one step
+    /// under the final.
     fn stage_floor(&self) -> u8 {
         self.stage_asked
             .filter(|&(sector, _)| sector == self.field.run_sector())

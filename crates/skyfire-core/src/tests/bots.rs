@@ -138,6 +138,11 @@ pub struct RunStats {
     /// Route picks that offered the boss challenge beacon, and those
     /// that took it (round sixteen, phase 4).
     pub beacons: (u32, u32),
+    /// Every SURGE that ended, with its zone and leg (round
+    /// seventeen).
+    pub surges: Vec<(u32, u32, SurgeEnd)>,
+    /// Steps a surge was up outside its leg's waves (none, by rule).
+    pub stray_surge_steps: u32,
 }
 
 /// One boss met: where, how tough, and how it ended.
@@ -170,6 +175,24 @@ pub struct BossFight {
     /// Damage dealt to it and damage its cap took, in tenths.
     pub dealt: u32,
     pub capped: u32,
+    /// Round seventeen: the build rank ([`Field::build_rank`]) and the
+    /// synergies held as it came in.
+    pub rank: u32,
+    pub synergies: u32,
+    /// The ship's hits when it came in, and hits taken and ships lost
+    /// in the fight.
+    pub hits_at: u32,
+    pub hits: u32,
+    pub lost: u32,
+    /// Hit points its timed-out phases shed ([`Boss::shed`]), in tenths,
+    /// and the share of it the pilot destroyed at its end (shed hit
+    /// points left out; 1 for a fall).
+    pub shed: u32,
+    pub share: f32,
+    /// What its end paid as a time bonus and as a whole-fight NO-HIT
+    /// ([`Field::take_boss_ends`]).
+    pub time_bonus: u64,
+    pub no_hit_bonus: u64,
 }
 
 /// What a run's items and scrap did.
@@ -724,6 +747,16 @@ pub fn bot_run_field(
         let shield = field.ship.shield;
         let scrap = field.scrap;
         let event = field.step(held);
+        if field.surge().is_some() && field.leg != Leg::Waves {
+            stats.stray_surge_steps += 1;
+        }
+        let (zone, zone_leg) = (field.zone(), field.zone_leg());
+        stats.surges.extend(
+            field
+                .take_surge_ends()
+                .into_iter()
+                .map(|end| (zone, zone_leg, end)),
+        );
         if run_sector(&field) != sector {
             stats.sector_starts.push(step + 1);
         }
@@ -742,10 +775,14 @@ pub fn bot_run_field(
                 zone_boss: field.zone_leg() == ZONE_LEGS,
                 champion: boss.champion.is_some(),
                 tint: boss.champion,
+                rank: field.build_rank(),
+                synergies: field.synergies().len() as u32,
+                hits_at: field.hits,
                 ..BossFight::default()
             });
         }
         let phases = field.take_phases();
+        let ends = field.take_boss_ends();
         if boss_from.is_some()
             && let Some(fight) = stats.bosses.last_mut()
         {
@@ -755,6 +792,13 @@ pub fn bot_run_field(
             if let Some(boss) = field.boss {
                 fight.dealt = boss.max_hp - boss.hp;
                 fight.capped = boss.capped;
+                fight.shed = boss.shed;
+            }
+            fight.hits = field.hits - fight.hits_at;
+            fight.lost += u32::from(matches!(event, Event::ShipLost | Event::GameOver));
+            for end in ends {
+                fight.time_bonus += end.time_bonus;
+                fight.no_hit_bonus += end.no_hit_bonus;
             }
         }
         for formed in field.take_synergies() {
@@ -782,6 +826,12 @@ pub fn bot_run_field(
                 if fell {
                     fight.dealt = fight.max_hp;
                 }
+                let destroyed = fight.dealt.saturating_sub(fight.shed);
+                fight.share = if fell {
+                    1.0
+                } else {
+                    destroyed as f32 / fight.max_hp.max(1) as f32
+                };
                 boss_from = None;
             }
         }
@@ -884,7 +934,7 @@ pub fn bot_run_field(
             {
                 let sources = &mut stats.sources;
                 sources.bosses += tally.boss;
-                sources.no_hit += tally.phase_bonus;
+                sources.no_hit += tally.no_hit;
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
                 sources.chain += tally.chain_bonus;

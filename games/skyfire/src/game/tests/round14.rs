@@ -60,9 +60,10 @@ fn a_seeded_run_saves_nothing() {
 
 #[test]
 fn rules_round_9_starts_new_bests_and_keeps_the_round_8_ones_readable() {
-    // Rules round 10 (round sixteen) moved the bests on again:
-    // `round16_rules.rs` pins its keys.
-    assert_eq!(hangar::DAILY_KEY, "skyfire.daily.r10");
+    // Rules rounds 10 and 11 (rounds sixteen and seventeen) moved the
+    // bests on again: `round16_rules.rs` and `round17_rules.rs` pin
+    // their keys. DAILY's record moved with round 11's.
+    assert_eq!(hangar::DAILY_KEY, "skyfire.daily.r11");
     let store = [
         ("skyfire.best.r8", "123400"),
         ("skyfire.best.r8.h1", "5600"),

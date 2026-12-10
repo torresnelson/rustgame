@@ -356,22 +356,22 @@ fn every_entry_text_fits_and_can_be_drawn() {
     }
 }
 
-/// A veteran's LOG with the rules round 9 bests kept apart (round
-/// sixteen moved the LOG from `R8` to `R9`): NORMAL has a new best too,
-/// HEAT 1 only an old one.
-fn log_r9() -> Game {
+/// A veteran's LOG with the rules round 10 bests kept apart (round
+/// sixteen moved the LOG from `R8` to `R9`, round seventeen to `R10`):
+/// NORMAL has a new best too, HEAT 1 only an old one.
+fn log_r10() -> Game {
     let mut game = super::hub::veteran_pilot();
     game.pick_heat(0);
     game.best = 12_300;
-    game.r9_bests[0] = 48_200;
-    game.r9_bests[1] = 9_150;
+    game.r10_bests[0] = 48_200;
+    game.r10_bests[1] = 9_150;
     game.records[1] = (0, Vec::new());
     opened(game, Station::Log)
 }
 
 #[test]
-fn the_log_marks_round_nine_bests_r9_and_new_ones_plain() {
-    let game = log_r9();
+fn the_log_marks_round_ten_bests_r10_and_new_ones_plain() {
+    let game = log_r10();
     let rows = game.log_rows();
     assert_eq!(
         (rows[1].name.as_str(), rows[1].best, rows[1].old),
@@ -379,11 +379,11 @@ fn the_log_marks_round_nine_bests_r9_and_new_ones_plain() {
     );
     for layout in [portrait(), landscape()] {
         let log = drawn(&game, &layout);
-        assert!(says(&log, "R9 48200"), "{layout:?}");
-        assert!(says(&log, "R9 9150"));
+        assert!(says(&log, "R10 48200"), "{layout:?}");
+        assert!(says(&log, "R10 9150"));
         // The new best is unmarked.
         assert!(log.said.iter().any(|l| l.text.starts_with("12300")));
-        assert!(!log.said.iter().any(|l| l.text.starts_with("R9 12300")));
+        assert!(!log.said.iter().any(|l| l.text.starts_with("R10 12300")));
     }
 }
 
@@ -506,7 +506,7 @@ pub(super) fn screens() -> Vec<(String, Game)> {
     let mut over = seeded();
     end_at(&mut over, 3, 4_200);
     add("seeded-over", over);
-    add("log-r9", log_r9());
+    add("log-r10", log_r10());
     add("wipe-scrap", wiped(Award::Scrap(4), 2));
     let mut salvage = playing();
     salvage.field.take_item(Item::SalvageRig);
@@ -543,7 +543,7 @@ pub(super) fn round14_shots(shot: &dyn Fn(&Game, &str)) {
     let mut daily = opened(super::hub::veteran_pilot(), Station::Daily);
     daily.hub.skipped = true;
     shot(&daily, "daily-code");
-    shot(&log_r9(), "log-r9");
+    shot(&log_r10(), "log-r10");
     shot(&wiped(Award::Scrap(4), 2), "wipe-scrap");
     let mut salvage = playing();
     salvage.banners.live = None;

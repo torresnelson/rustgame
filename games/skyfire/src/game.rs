@@ -24,7 +24,7 @@ use pixelfont::Rect;
 use sandbox_ui::widgets::{SOUND, center, sound_button};
 use sandbox_ui::{PointerId, Rgb};
 use skyfire_core::{
-    Assist, Attack, Award, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
+    Assist, Attack, Award, BossEnd, BossKind, Event as FieldEvent, Family, Field, HEAT_LEVELS,
     HEIGHT as FIELD_H, Held, Item, Leg, Node, PLAYER_TOP, Pace, RunSave, SHIP_BOTTOM, SHIP_LEFT,
     SHIP_RIGHT, SHIP_START, SeedCode, Setup, Sound, Synergy, Tally, Theme, Tint, WIDTH as FIELD_W,
     Warden, next_help, run_seed,
@@ -42,7 +42,7 @@ pub(crate) mod lanes;
 mod medals;
 mod progress;
 
-use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN_FRESH};
+use banners::{Banners, CHAIN_HINT_FRESH, Expiry, Message, Now, Rank, SHIP_DOWN, SHIP_DOWN_FRESH};
 #[cfg(test)]
 pub use cues::{
     ARC_STEPS, DEEP_RANKS, MUSIC_NAMES, MusicCue, OVER_JINGLE_STEPS, OVERDRIVE_LAP, SONG_BOSS,
@@ -127,33 +127,47 @@ pub const CHAIN_NEVER_WAITS_HINT: &str = "CHAIN NEVER WAITS";
 /// round fourteen's loot, pools and wipe awards started them afresh
 /// under `.r9` keys (rules round 9), and round sixteen's fractures
 /// (compounding pay, heat as fractures) under `.r10` keys (rules round
-/// 10). The keys before stay in storage untouched: the `.r9` bests are
-/// read for the LOG ([`Game::r9_best`]), the `.r8` ones kept.
-pub const STORAGE_KEY: &str = "skyfire.best.r10";
+/// 10), and round seventeen's (one NO-HIT a fight, the time bonus,
+/// escapes' share, surges, fractures from gate 3) under `.r11` keys
+/// (rules round 11). The keys before stay in storage untouched: the
+/// `.r10` bests are read for the LOG ([`Game::r10_best`]), the `.r9`
+/// and `.r8` ones kept.
+pub const STORAGE_KEY: &str = "skyfire.best.r11";
 /// Where the best run's score at each sector's end is saved, comma
 /// separated in run-sector order: the pace to beat.
-pub const SPLITS_KEY: &str = "skyfire.splits.r10";
+pub const SPLITS_KEY: &str = "skyfire.splits.r11";
 /// Where CADET's best score and best run's splits are saved: its own
 /// table, apart from the normal pace's and the heats'.
-pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
-pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r10";
+pub const CADET_BEST_KEY: &str = "skyfire.best.cadet.r11";
+pub const CADET_SPLITS_KEY: &str = "skyfire.splits.cadet.r11";
 /// Assisted runs' best and best run's splits (decision 6): one table for
 /// every assisted run, whatever its mode; no medals, no ladder lights.
-pub const ASSIST_BEST_KEY: &str = "skyfire.best.assist.r10";
-pub const ASSIST_SPLITS_KEY: &str = "skyfire.splits.assist.r10";
+pub const ASSIST_BEST_KEY: &str = "skyfire.best.assist.r11";
+pub const ASSIST_SPLITS_KEY: &str = "skyfire.splits.assist.r11";
 /// The gate save ([`RunSave`]): the run as it waited at its last gate, or
 /// dived from it, plus its `splits`; empty once the run is over.
-pub const RUN_KEY: &str = "skyfire.run.r10";
+pub const RUN_KEY: &str = "skyfire.run.r11";
+/// Rules round 10's gate save: a run saved under gate-4 fractures cannot
+/// resume under gate-3 rules, so it is dropped on load with the
+/// dropped-save notice (`Game::dropped_save`) and cleared.
+pub const R10_RUN_KEY: &str = "skyfire.run.r10";
 /// The deepest NORMAL zone and leg reached, as `7-3` (written from
 /// [`Progress::depth`] for the records; the progress holds it).
-pub const DEPTH_KEY: &str = "skyfire.depth.r10";
-/// The rules round 9 bests, read only (the LOG shows them as `R9`):
+pub const DEPTH_KEY: &str = "skyfire.depth.r11";
+/// The rules round 10 bests, read only (the LOG shows them as `R10`):
+/// NORMAL's (and the heats', with `.h1` and so on), CADET's and the
+/// assisted runs'.
+pub const R10_BEST_KEY: &str = "skyfire.best.r10";
+pub const R10_CADET_BEST_KEY: &str = "skyfire.best.cadet.r10";
+pub const R10_ASSIST_BEST_KEY: &str = "skyfire.best.assist.r10";
+/// The rules round 9 bests, read only (the LOG showed them as `R9` in
+/// round sixteen; kept since round seventeen):
 /// NORMAL's (and the heats', with `.h1` and so on) and CADET's.
 pub const R9_BEST_KEY: &str = "skyfire.best.r9";
 pub const R9_CADET_BEST_KEY: &str = "skyfire.best.cadet.r9";
 /// The rules round 8 bests, read only: NORMAL's (and the heats', with
-/// `.h1` and so on) and CADET's. Kept in storage, no longer shown once
-/// the LOG reads [`Game::r9_best`].
+/// `.h1` and so on) and CADET's. Kept in storage, no longer shown since
+/// the LOG read the `.r9` bests (round sixteen).
 pub const R8_BEST_KEY: &str = "skyfire.best.r8";
 pub const R8_CADET_BEST_KEY: &str = "skyfire.best.cadet.r8";
 /// The seed code typed last in the SETUP bay (eight symbols).
@@ -287,11 +301,19 @@ pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
 pub const SHAKE_SHIELD: (u32, u32) = (1, 6);
-/// The sector tally counts up over this many steps, ticking every
-/// `TALLY_TICK`, and shows until `TALLY_SHOW`.
-pub const TALLY_STEPS: u64 = 150;
+/// The sector tally counts up over this many steps (1.75 s), ticking
+/// every `TALLY_TICK`, then holds its full count at least `TALLY_HOLD`
+/// steps (0.75 s), and shows on until the salvage's pods have come to
+/// rest (so they are never left resting under the box), at most
+/// `TALLY_SHOW` (round seventeen, phases 3 and 4). A zone boss's pods
+/// rest at age 156, so the count plus its hold (150) ends first and the
+/// box goes as they land.
+pub const TALLY_STEPS: u64 = 105;
 pub const TALLY_TICK: u64 = 4;
+pub const TALLY_HOLD: u64 = 45;
 pub const TALLY_SHOW: u64 = 220;
+// The count and its hold end inside the box's longest stay.
+const _: () = assert!(TALLY_STEPS + TALLY_HOLD < TALLY_SHOW);
 /// A change of the chain's tier calls out over the ship for this many
 /// steps: a gold `X3` rising `CALLOUT_RISE` px, or a red `X2` sinking
 /// `CALLOUT_SINK` px.
@@ -611,9 +633,11 @@ fn slot_key(key: &str, slot: usize) -> String {
         (CADET_SLOT, STORAGE_KEY) => CADET_BEST_KEY.to_string(),
         (CADET_SLOT, R8_BEST_KEY) => R8_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, R9_BEST_KEY) => R9_CADET_BEST_KEY.to_string(),
+        (CADET_SLOT, R10_BEST_KEY) => R10_CADET_BEST_KEY.to_string(),
         (CADET_SLOT, _) => CADET_SPLITS_KEY.to_string(),
         (ASSIST_SLOT, STORAGE_KEY) => ASSIST_BEST_KEY.to_string(),
         (ASSIST_SLOT, SPLITS_KEY) => ASSIST_SPLITS_KEY.to_string(),
+        (ASSIST_SLOT, R10_BEST_KEY) => R10_ASSIST_BEST_KEY.to_string(),
         // No assisted best before round sixteen: a key never written.
         (ASSIST_SLOT, key) => format!("{key}.assist"),
         (heat, _) => heat_key(key, heat as u32),
@@ -961,6 +985,10 @@ pub struct Game {
     /// (`Field::take_synergies`; the HUD's sigils read
     /// `Field::synergies`).
     pub synergy: Option<(Synergy, u64)>,
+    /// The boss fights ended on this run screen (`Field::take_boss_ends`,
+    /// drained every step) and the step each ended, oldest first: for
+    /// the tally and the pops (round seventeen).
+    pub boss_ends: Vec<(BossEnd, u64)>,
     /// The gun's family as last seen: a change is a swap.
     held: Family,
     /// The last gun swap: the new family and the step, for its callout.
@@ -1030,6 +1058,12 @@ pub struct Game {
     /// The rules round 9 bests by slot, as `records` (0: none), read
     /// only, for the LOG.
     r9_bests: Vec<u64>,
+    /// The rules round 10 bests by slot, as `records` (0: none), read
+    /// only, for the LOG.
+    r10_bests: Vec<u64>,
+    /// A rules round 10 gate save was found ([`R10_RUN_KEY`]): it is
+    /// dropped, and cleared with the next saves.
+    old_run: bool,
     /// The code of the SEEDED run flying or over ([`Game::launch_seeded`]),
     /// and the code typed last (saved under [`SEED_KEY`]).
     pub seeded: Option<SeedCode>,
@@ -1122,6 +1156,7 @@ impl Game {
             shatter: None,
             wipe: None,
             synergy: None,
+            boss_ends: Vec::new(),
             held: Family::Fan,
             swap: None,
             bonus: None,
@@ -1164,6 +1199,8 @@ impl Game {
             records: vec![(0, Vec::new()); ASSIST_SLOT + 1],
             r8_bests: vec![0; ASSIST_SLOT + 1],
             r9_bests: vec![0; ASSIST_SLOT + 1],
+            r10_bests: vec![0; ASSIST_SLOT + 1],
+            old_run: false,
             seeded: None,
             typed_code: None,
             kept: None,
@@ -1481,6 +1518,13 @@ impl Game {
         // One drain feeds the NO-HIT and TIME UP callouts.
         let ends = self.field.take_phases();
         self.banners.phase_ended(&ends, self.steps);
+        // The surges that ended this step pop their pots.
+        let surges = self.field.take_surge_ends();
+        self.banners.surge_ended(&surges, self.steps);
+        let steps = self.steps;
+        let fights = self.field.take_boss_ends();
+        self.boss_ends
+            .extend(fights.into_iter().map(|end| (end, steps)));
         if self.wave_at.is_none() && !self.field.enemies.is_empty() {
             self.wave_at = Some(self.steps);
         }
@@ -1529,6 +1573,8 @@ impl Game {
         {
             self.sounds.push("tally");
         }
+        // The time bonus's run, once, as the count climbs (round 17).
+        self.sounds.extend(self.tally_cue());
         self.gather_facts(event);
         if let Some(left) = self.countdown()
             && left > 0
@@ -1539,6 +1585,10 @@ impl Game {
         }
         let over = event == FieldEvent::GameOver;
         let sounds = self.field.take_sounds();
+        // A surge's warning sound brings its banner.
+        if sounds.contains(&Sound::Surge) {
+            self.show(banners::SURGE_WORD);
+        }
         self.juice(&sounds);
         self.gun_news(gear, &sounds);
         // The game over jingle stands in for the last ship's crash.
@@ -1582,8 +1632,17 @@ impl Game {
                 self.clear_jingle();
             }
             FieldEvent::BossEscaped => {
-                self.show("ESCAPED".to_string());
-                self.split();
+                // A warden's escape (to its salvage) says so; a zone
+                // boss's goes straight to the gate, whose panel says it,
+                // and a banner held there would show in the next zone.
+                if self.field.leg != Leg::Gate {
+                    self.show("ESCAPED".to_string());
+                }
+                // Its tally holds the share it paid (`Tally::escaped`);
+                // no medals and no fastest boss for an escape.
+                let pace = self.split();
+                self.tally = self.field.tally.map(|t| (t, self.steps, pace));
+                self.tally_medals.clear();
             }
             FieldEvent::GateOpen => {
                 // FIRST LIGHT is kept at once: the best, the splits, a
@@ -1618,7 +1677,7 @@ impl Game {
                 self.reach();
             }
             FieldEvent::ShipLost => {
-                self.show("SHIP DOWN".to_string());
+                self.show(SHIP_DOWN.to_string());
                 if cleared {
                     self.show("LEG CLEAR");
                     self.cleared();
@@ -2055,6 +2114,12 @@ impl Game {
         false
     }
 
+    /// The rules round 10 gate save cleared, once one was found.
+    fn old_run_cleared(&self) -> Option<(String, String)> {
+        self.old_run
+            .then(|| (R10_RUN_KEY.to_string(), String::new()))
+    }
+
     /// What to keep, as storage keys and texts: the best score and the
     /// best run's splits.
     pub fn saves(&self) -> Vec<(String, String)> {
@@ -2068,6 +2133,7 @@ impl Game {
                 (RUN_KEY.to_string(), self.run_save_text()),
             ];
             saves.extend(code);
+            saves.extend(self.old_run_cleared());
             return saves;
         }
         let mut saves = vec![
@@ -2076,6 +2142,7 @@ impl Game {
             (RUN_KEY.to_string(), self.run_save_text()),
         ];
         saves.extend(code);
+        saves.extend(self.old_run_cleared());
         if self.progress.depth > 0 {
             saves.push((
                 DEPTH_KEY.to_string(),
@@ -2137,6 +2204,7 @@ impl Game {
         for (key, bests) in [
             (R8_BEST_KEY, &mut self.r8_bests),
             (R9_BEST_KEY, &mut self.r9_bests),
+            (R10_BEST_KEY, &mut self.r10_bests),
         ] {
             for (slot, best) in bests.iter_mut().enumerate() {
                 *best = load(&slot_key(key, slot))
@@ -2149,7 +2217,12 @@ impl Game {
         let depth = load(DEPTH_KEY).and_then(|t| progress::parse_depth(&t));
         self.progress.depth = self.progress.depth.max(depth.unwrap_or(0));
         self.typed_code = load(SEED_KEY).and_then(|t| SeedCode::parse(&t).ok());
-        self.read_run_save(load(RUN_KEY));
+        // A round 10 save (another version) is read only to be dropped
+        // with the notice, when no round 11 one is there.
+        let old = load(R10_RUN_KEY).filter(|t| !t.trim().is_empty());
+        let run = load(RUN_KEY).filter(|t| !t.trim().is_empty());
+        self.old_run = old.is_some();
+        self.read_run_save(run.or(old));
         (self.best, self.best_splits) = self.records[0].clone();
         self.progress.settle_bare(&saved, self.best);
         (self.cadet, self.heat) = (false, 0);
@@ -2172,13 +2245,22 @@ impl Game {
         }
     }
 
-    /// Steps since the last tally came, while it shows (not once the
-    /// route or the next sector is up).
+    /// Steps since the last tally came, while it shows: until its count
+    /// is done and held (the full count shows from `TALLY_STEPS`, for at
+    /// least `TALLY_HOLD`) and the salvage's pods have come to rest, at
+    /// most `TALLY_SHOW`. Not once the route,
+    /// the gate or the next sector is up: a zone boss's escape goes
+    /// straight to the gate, whose panel shows the share itself.
     pub fn tally_age(&self) -> Option<u64> {
         let (_, step, _) = self.tally?;
         let age = self.steps - step;
-        let shown = !matches!(self.field.leg, Leg::Route(_) | Leg::Waves | Leg::Dock(_));
-        (shown && age < TALLY_SHOW).then_some(age)
+        let shown = !matches!(
+            self.field.leg,
+            Leg::Route(_) | Leg::Waves | Leg::Dock(_) | Leg::Gate
+        );
+        let falling = self.field.leg == Leg::Salvage && self.field.salvage_left().is_none();
+        let wanted = age <= TALLY_STEPS + TALLY_HOLD || falling;
+        (shown && wanted && age < TALLY_SHOW).then_some(age)
     }
 
     /// Freeze and shake for the big events among this step's sounds.
@@ -2440,7 +2522,7 @@ impl Game {
                 Expiry::WarningLeg,
                 1 + u8::from(self.warning_twist.is_some()),
             ),
-            "SHIP DOWN" => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
+            SHIP_DOWN => (Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH), 1),
             "LEG CLEAR" => (Rank::Place, sector, 1),
             // Two lines' read time (1.5 s): a boss that got away is news.
             "ESCAPED" => (Rank::Place, sector, 2),
@@ -2476,6 +2558,12 @@ impl Game {
                 Rank::News,
                 Expiry::Never,
                 if self.fighting() { 1 } else { 2 },
+            ),
+            // The surge's warning and its first seconds (round 17, 2.4).
+            banners::SURGE_WORD => (
+                Rank::Alert,
+                Expiry::Steps(u64::from(skyfire_core::SURGE_WARN) + 30),
+                1,
             ),
             "NEW BEST" => (Rank::Record, Expiry::Never, 1),
             _ if MEDALS
@@ -2791,6 +2879,7 @@ impl Game {
         self.shatter = None;
         self.wipe = None;
         self.synergy = None;
+        self.boss_ends.clear();
         self.swap = None;
         self.bonus = None;
         self.quick_echoes.clear();
@@ -2822,8 +2911,18 @@ impl Game {
         Some(self.r8_bests[self.slot()]).filter(|&best| best > 0)
     }
 
+    /// The rules round 10 best of the mode picked (CADET's, the heat's
+    /// or the assisted runs'), if one was set: the LOG shows it as `R10`
+    /// (round seventeen).
+    pub fn r10_best(&self) -> Option<u64> {
+        Some(self.r10_bests[self.slot()]).filter(|&best| best > 0)
+    }
+
     /// The rules round 9 best of the mode picked (CADET's, or the heat's),
-    /// if one was set: the LOG shows it as `R9` (round sixteen).
+    /// if one was set: the LOG showed it as `R9` (round sixteen).
+    // The LOG reads `r10_best` from round seventeen; tests still check
+    // the `.r9` keys load.
+    #[cfg(test)]
     pub fn r9_best(&self) -> Option<u64> {
         Some(self.r9_bests[self.slot()]).filter(|&best| best > 0)
     }

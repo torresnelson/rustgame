@@ -7,13 +7,16 @@
 //! rank only once read, and ends once read when its moment passes.
 //! `WARNING` and `SHIP DOWN` interrupt any lower banner once it has
 //! opened, and a banner they cut before its read comes back in full
-//! after them. In a fight the clock waits while an enemy covers the
+//! after them. Among alerts, `SURGE` (what comes in a second) cuts
+//! `SHIP DOWN` (what just happened, already shown on the ship and in the
+//! lives) once that has opened: the warning has a short moment and must
+//! never wait it out (round seventeen phase 3). In a fight the clock waits while an enemy covers the
 //! words, up to `CROSSED_MAX`. Records waiting together share one plate.
 //!
 //! The rules see the game only through [`Now`], so they are tested
 //! without a `Game`.
 
-use skyfire_core::{Family, Item, Leg, PhaseEnd};
+use skyfire_core::{Family, Item, Leg, PhaseEnd, SurgeEnd};
 
 /// A banner shows this many steps (2 s), plus any time its words were
 /// crossed.
@@ -214,12 +217,30 @@ pub struct Banners {
     pub waiting: Vec<Message>,
     /// Interrupted banners that came back (for the probes).
     pub resumed: u32,
-    /// Boss phases that ended with something to say (NO-HIT, TIME UP),
+    /// Boss phases that ended with something to say (a paid NO-HIT, TIME UP),
     /// popped at the boss for [`PHASE_POP_STEPS`] (round sixteen): not
     /// banners, so they never wait or cut one.
     pub phase_pops: Vec<PhasePop>,
+    /// SURGE windows that closed (`Field::take_surge_ends`), their pot
+    /// popped where the surge's strip stood for [`SURGE_POP_STEPS`]
+    /// (round seventeen phase 2): not banners either.
+    pub surge_pops: Vec<SurgePop>,
     #[cfg(test)]
     pub log: Vec<Said>,
+}
+
+/// The SURGE warning's banner (round seventeen, 2.4), on the WARNING
+/// plate: a fight's alert.
+pub const SURGE_WORD: &str = "SURGE";
+
+/// A surge's pot pop shows this many steps (1.5 s), rising.
+pub const SURGE_POP_STEPS: u64 = 90;
+
+/// A surge's pot pop: the window that closed and the step it did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurgePop {
+    pub end: SurgeEnd,
+    pub step: u64,
 }
 
 /// A phase callout shows this many steps (1.5 s), rising.
@@ -234,14 +255,28 @@ pub struct PhasePop {
 
 impl Banners {
     /// The boss phases that ended this step (`Field::take_phases`):
-    /// those cleared with no hit or timed out pop at the boss; callouts
+    /// those whose NO-HIT paid (a warden's; round seventeen pays a zone
+    /// boss's once, for the fight) or that timed out pop at the boss;
+    /// callouts
     /// older than [`PHASE_POP_STEPS`] go.
     pub fn phase_ended(&mut self, ends: &[PhaseEnd], step: u64) {
         self.phase_pops
             .retain(|pop| step < pop.step + PHASE_POP_STEPS);
-        let said = ends.iter().filter(|end| end.no_hit || end.timed_out);
+        let said = ends
+            .iter()
+            .filter(|end| (end.no_hit && end.bonus > 0) || end.timed_out);
         self.phase_pops
             .extend(said.map(|&end| PhasePop { end, step }));
+    }
+
+    /// The surges that closed this step (`Field::take_surge_ends`): each
+    /// pops its pot, paid or lost; pops older than [`SURGE_POP_STEPS`]
+    /// go.
+    pub fn surge_ended(&mut self, ends: &[SurgeEnd], step: u64) {
+        self.surge_pops
+            .retain(|pop| step < pop.step + SURGE_POP_STEPS);
+        self.surge_pops
+            .extend(ends.iter().map(|&end| SurgePop { end, step }));
     }
 
     /// The live banner, while it shows at `step`.
@@ -260,6 +295,7 @@ impl Banners {
         self.live = None;
         self.waiting.clear();
         self.phase_pops.clear();
+        self.surge_pops.clear();
     }
 
     /// Ask for `message`: it shows now if it may, else it waits.
@@ -307,6 +343,9 @@ impl Banners {
         let go = match &self.live {
             None => true,
             Some(live) if rank == Rank::Alert && live.message.rank < Rank::Alert => {
+                live.age(now.step) >= ALERT_AFTER
+            }
+            Some(live) if foretells(&self.waiting[next]) && reports(&live.message) => {
                 live.age(now.step) >= ALERT_AFTER
             }
             Some(live) => rank > live.message.rank && live.read(now.step),
@@ -436,6 +475,21 @@ impl Banners {
         }
     }
 }
+
+/// An alert of what comes in a moment (the SURGE's warning), which
+/// cuts an alert of what has happened rather than wait behind it.
+pub fn foretells(message: &Message) -> bool {
+    message.rank == Rank::Alert && message.text == SURGE_WORD
+}
+
+/// An alert of what has just happened (`SHIP DOWN`): the crash, the
+/// lives box and the new ship's guard already tell it.
+pub fn reports(message: &Message) -> bool {
+    message.rank == Rank::Alert && message.text == SHIP_DOWN
+}
+
+/// The alert of a ship lost.
+pub const SHIP_DOWN: &str = "SHIP DOWN";
 
 /// A record's words on a merged plate's second line: a medal's name
 /// without `MEDAL: `.

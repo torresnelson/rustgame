@@ -10,9 +10,13 @@
 //! - [`probe_careers_r16`]: a learning pilot's first runs under today's
 //!   rookie shields and under the help level (G12, G13).
 //!
+//! The helpers they share (the pilots, the runs, percentiles, zones)
+//! are in [`probe_kit`](super::probe_kit), which round seventeen's
+//! probes reuse.
+//!
 //! Environment: `SKYFIRE_PROBE_SEEDS` (20 unset), `SKYFIRE_PROBE_PILOT`
-//! (`lapsing`, `safe`, `greedy` or `aiming`; all unset),
-//! `SKYFIRE_PROBE_GATE` (`dive`, `rung`, `first`: [`bots::gate_policy`])
+//! (`lapsing`, `safe`, `greedy`, `aiming`, `mid3` or `mid4`, or several
+//! joined by commas; unset, the first four), `SKYFIRE_PROBE_GATE` (`dive`, `rung`, `first`: [`bots::gate_policy`])
 //! `SKYFIRE_PROBE_FRACTURE` (`first`, `avoid`, `alternate`, `clean`:
 //! [`bots::fracture_policy`]), `SKYFIRE_PROBE_BEACON` (`left`,
 //! `take`, `avoid`: [`bots::beacon_policy`]) and `SKYFIRE_PROBE_CSV`
@@ -20,142 +24,9 @@
 //! bank bonus or 0, last gate reached, reached FIRST LIGHT, legs flown;
 //! phase 6 pairs two gate policies seed by seed for G11).
 
+use super::probe_kit::*;
 use super::*;
 use bots::{BossFight, Bot, RunStats, median};
-
-/// The probes' pilots: name, bot and lapse.
-const PILOTS: [(&str, Bot, f32); 4] = [
-    ("Lapsing", Bot::Greedy, bots::LAPSING),
-    ("Safe", Bot::Safe, bots::LAPSE),
-    ("Greedy", Bot::Greedy, bots::LAPSE),
-    ("Aiming", Bot::Aiming, bots::LAPSE),
-];
-
-/// Zones the probes print, 1 first.
-const ZONES: u32 = 16;
-
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok()
-}
-
-/// Seeds (or pilots) per probe: `SKYFIRE_PROBE_SEEDS`, 20 unset.
-fn seed_count() -> u64 {
-    env("SKYFIRE_PROBE_SEEDS")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(20)
-}
-
-/// The pilots `SKYFIRE_PROBE_PILOT` names (all unset).
-fn pilots() -> Vec<(&'static str, Bot, f32)> {
-    let pick = env("SKYFIRE_PROBE_PILOT").map(|p| p.to_lowercase());
-    PILOTS
-        .into_iter()
-        .filter(|(name, _, _)| pick.as_ref().is_none_or(|p| *p == name.to_lowercase()))
-        .collect()
-}
-
-/// Whole runs of each pilot on seeds 1 to [`seed_count`], at full pace,
-/// to the hour cap.
-fn probe_runs(pilots: &[(&'static str, Bot, f32)]) -> Vec<Vec<RunStats>> {
-    let count = seed_count();
-    println!(
-        "seeds {count}, gate policy {:?}, fracture policy {:?}, beacon policy {:?}",
-        bots::gate_policy(),
-        bots::fracture_policy(),
-        bots::beacon_policy()
-    );
-    std::thread::scope(|scope| {
-        let handles: Vec<Vec<_>> = pilots
-            .iter()
-            .map(|&(_, bot, lapse)| {
-                (1..=count)
-                    .map(|seed| {
-                        scope.spawn(move || {
-                            bots::bot_run_lapsing(
-                                seed,
-                                bot,
-                                lapse,
-                                u32::MAX,
-                                bots::RUN_CAP,
-                                Pace::Full,
-                            )
-                        })
-                    })
-                    .collect()
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.into_iter().map(|h| h.join().unwrap()).collect())
-            .collect()
-    })
-}
-
-/// The `p`th percentile (0 to 100) of `values`.
-fn percentile(values: &mut [u32], p: usize) -> u32 {
-    values.sort_unstable();
-    if values.is_empty() {
-        return 0;
-    }
-    values[(values.len() * p / 100).min(values.len() - 1)]
-}
-
-fn minutes(steps: u32) -> f32 {
-    steps as f32 / bots::MINUTE
-}
-
-fn mean(values: &[u64]) -> f64 {
-    let sum = values.iter().fold(0.0, |sum, &v| sum + v as f64);
-    sum / values.len().max(1) as f64
-}
-
-/// The zone a run leg is in.
-fn zone_at(sector: u32) -> u32 {
-    sector.div_ceil(ZONE_LEGS)
-}
-
-/// The run reached zone `zone` (its leg A started).
-fn reached(run: &RunStats, zone: u32) -> bool {
-    run.sector > (zone - 1) * ZONE_LEGS
-}
-
-/// Steps the run spent in zone `zone` (to its end, for the zone it
-/// ended in), if it reached it.
-fn zone_steps(run: &RunStats, zone: u32) -> Option<u32> {
-    let first = ((zone - 1) * ZONE_LEGS) as usize;
-    let from = *run.sector_starts.get(first)?;
-    let to = run
-        .sector_starts
-        .get(first + ZONE_LEGS as usize)
-        .copied()
-        .unwrap_or(run.steps);
-    Some(to - from)
-}
-
-/// The run flew zone `zone` whole (it reached the next).
-fn zone_length(run: &RunStats, zone: u32) -> Option<u32> {
-    let first = ((zone - 1) * ZONE_LEGS) as usize;
-    let from = *run.sector_starts.get(first)?;
-    let to = *run.sector_starts.get(first + ZONE_LEGS as usize)?;
-    Some(to - from)
-}
-
-/// Hits taken and ships lost in zone `zone` of `run`.
-fn zone_hurt(run: &RunStats, zone: u32) -> (u32, u32) {
-    let legs = ((zone - 1) * ZONE_LEGS) as usize..(zone * ZONE_LEGS) as usize;
-    let hits = legs
-        .clone()
-        .filter_map(|i| run.sector_hits.get(i))
-        .map(|h| h.0)
-        .sum();
-    let lost = legs.filter_map(|i| run.sector_losses.get(i)).sum();
-    (hits, lost)
-}
-
-/// The run was still flying at the hour cap.
-fn at_cap(run: &RunStats) -> bool {
-    run.steps >= bots::RUN_CAP
-}
 
 /// Phase 0 on: where runs end, how fast danger rises with depth, the
 /// scores, the fractures taken and the late kinds met. Run by hand:

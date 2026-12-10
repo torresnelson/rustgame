@@ -61,7 +61,7 @@ fn tap_field(game: &mut Game, layout: &Layout, rect: Rect) {
 }
 
 /// At gate `number`, its first boon taken and BANK and DIVE armed.
-fn armed_gate(number: u32) -> Game {
+pub(super) fn armed_gate(number: u32) -> Game {
     let mut game = at_gate(number);
     key(&mut game, Key::Fire);
     game.steps += GATE_ARM_STEPS;
@@ -211,9 +211,9 @@ fn a_tap_takes_a_card_once_armed_and_bank_stays_the_way_out() {
 
 #[test]
 fn before_gate_four_dive_dives_at_once() {
-    // No card is on offer before gate 4: DIVE flies on with no third
+    // No card is on offer before `FRACTURE_GATE`: DIVE flies on with no third
     // step, by key and by tap.
-    for number in [1, 2, 3] {
+    for number in 1..skyfire_core::FRACTURE_GATE {
         let mut game = armed_gate(number);
         key(&mut game, Key::Right);
         key(&mut game, Key::Fire);
@@ -323,7 +323,7 @@ fn the_dive_card_names_the_next_zone_and_its_boss() {
     for layout in [portrait(), landscape()] {
         for number in 1..=12 {
             let game = armed_gate(number);
-            // From gate 4 a dive takes a card: the card shows the
+            // From gate 3 a dive takes a card: the card shows the
             // multiplier with it, and the foot says so.
             let fractured = number >= skyfire_core::FRACTURE_GATE;
             let (_, boss) = game.field.next_zone_boss();
@@ -572,6 +572,8 @@ fn three_phases(phase: u8, attack: &'static str, left: u32, breaking: bool) -> p
             breaking,
         },
         champion: None,
+        armour: None,
+        lamp: None,
     }
 }
 
@@ -747,14 +749,43 @@ fn a_zone_boss_plate_comes_from_the_boss() {
     ));
 }
 
+/// Down the warden of `game` (at 1 hit point) with the gun, no hit
+/// taken.
+fn down_warden(game: &mut Game) {
+    game.field.boss.as_mut().unwrap().hp = 1;
+    for _ in 0..600 {
+        let Some(boss) = game.field.boss else {
+            return;
+        };
+        game.field.ship.x = boss.x;
+        game.step(FIRE);
+    }
+    panic!("the warden never fell");
+}
+
 #[test]
-fn a_real_clean_phase_pops_no_hit_through_the_update() {
-    // One drain of `Field::take_phases` feeds the callouts.
+fn a_zone_boss_phase_pays_no_no_hit_callout() {
+    // Round seventeen: a zone boss's phases pay no NO-HIT of their own
+    // (its whole fight does), so no callout carries a bonus.
     for layout in [portrait(), landscape()] {
         let mut game = boss_fight(3, 4);
         into_phase(&mut game, 2);
-        assert_eq!(game.banners.phase_pops.len(), 1);
-        let end = game.banners.phase_pops[0].end;
+        assert!(game.banners.phase_pops.iter().all(|p| p.end.bonus == 0));
+        assert!(game.banners.phase_pops.is_empty());
+        let log = drawn(&game, &layout);
+        assert!(said(&log, "+0").is_none());
+    }
+}
+
+#[test]
+fn a_real_clean_phase_pops_no_hit_through_the_update() {
+    // One drain of `Field::take_phases` feeds the callouts: a warden's
+    // one phase, cleared with no hit.
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(3, 1);
+        down_warden(&mut game);
+        let pop = game.banners.phase_pops.last().expect("the callout");
+        let end = pop.end;
         assert!(end.no_hit && end.bonus > 0, "{end:?}");
         let log = drawn(&game, &layout);
         let word = said(&log, plate::NO_HIT_WORD).expect("NO-HIT");
@@ -764,11 +795,11 @@ fn a_real_clean_phase_pops_no_hit_through_the_update() {
     // A banner up at once (the bonus can bring EXTRA SHIP): the callout
     // stands under its band, never across it.
     for layout in [portrait(), landscape()] {
-        let mut game = boss_fight(3, 4);
+        let mut game = boss_fight(3, 1);
         for _ in 0..40 {
             game.step(NOTHING);
         }
-        into_phase(&mut game, 2);
+        down_warden(&mut game);
         let pop = game.banners.phase_pops.last().expect("the callout");
         let bonus = format!("+{}", pop.end.bonus);
         for text in ["EXTRA SHIP", "ESCAPED"] {
@@ -830,32 +861,6 @@ fn an_escaping_boss_says_escaping_on_its_plate() {
         assert_eq!(word.color, master::SCARLET);
         assert_eq!(word.size, draw::Size::Scale(2));
         assert!(within(plate_band(&layout), word.rect));
-    }
-}
-
-#[test]
-fn the_escaped_banner_says_what_was_lost() {
-    // Decision 4: a zone boss that times out leaves nothing; a warden
-    // leaves its pod, no points.
-    let mut zone_boss = deep(3, 4);
-    zone_boss.steps = 1_000;
-    zone_boss.field.leg = Leg::Salvage;
-    assert_eq!(
-        zone_boss.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_ZONE_BOSS)
-    );
-    let mut warden = deep(3, 2);
-    warden.field.leg = Leg::Salvage;
-    assert_eq!(
-        warden.second_line("ESCAPED", None),
-        Some(plate::ESCAPED_WARDEN)
-    );
-    for layout in [portrait(), landscape()] {
-        put_banner(&mut zone_boss, "ESCAPED", 30);
-        let log = drawn(&zone_boss, &layout);
-        let line = said(&log, plate::ESCAPED_ZONE_BOSS).expect("second line");
-        assert!(within(layout.field_rect(), line.rect));
-        assert_eq!(line.size, draw::Size::Scale(2));
     }
 }
 
@@ -969,37 +974,6 @@ fn a_warden_warning_is_a_smaller_banner_and_a_boss_warning_is_not() {
         assert!(said(&log, "WARNING").is_some());
         let band = *log.bands.last().expect("band");
         assert_eq!(band.w, field.w);
-    }
-}
-
-#[test]
-fn the_tally_shows_no_hit_phases_and_no_time_bonus() {
-    for (sector, of) in [(4, 3), (6, 1)] {
-        let mut game = deep(2, 4);
-        game.steps = 1_000;
-        let tally = skyfire_core::Tally {
-            sector,
-            boss: 5_000,
-            no_miss: 1_000,
-            phases_clean: 1,
-            phase_bonus: 2_000,
-            ..Default::default()
-        };
-        game.tally = Some((tally, game.steps.saturating_sub(TALLY_STEPS), None));
-        game.field.leg = Leg::Salvage;
-        let rows = game.tally_rows();
-        let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
-        let want = format!("{} 1/{of}", plate::NO_HIT_WORD);
-        let row = rows.iter().find(|r| r.0 == want).expect("NO-HIT row");
-        assert_eq!(row.1, "2000");
-        assert!(!names.iter().any(|n| n.contains("TIME")), "{names:?}");
-        for layout in [portrait(), landscape()] {
-            let rect = Game::tally_rect(layout.field_rect(), rows.len());
-            let log = drawn(&game, &layout);
-            let shown = said(&log, &want).expect("drawn");
-            assert!(within(rect, shown.rect));
-            assert_eq!(shown.size, draw::Size::Scale(2));
-        }
     }
 }
 
@@ -1201,8 +1175,8 @@ fn round16_phase2_screenshots() {
             boss: 5_000,
             no_miss: 1_000,
             no_bomb: 1_000,
-            phases_clean: 2,
-            phase_bonus: 5_000,
+            time_bonus: 3_250,
+            no_hit: 10_000,
             chain: 40,
             chain_mul: 3,
             chain_bonus: 4_000,
@@ -1946,7 +1920,7 @@ use skyfire_core::{Node, Pace, Tint};
 const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
 
 /// `game` with its zone's beacon lit, as flying its node does.
-fn lit(mut game: Game) -> Game {
+pub(super) fn lit(mut game: Game) -> Game {
     game.field.light_beacon();
     game
 }
@@ -1954,7 +1928,7 @@ fn lit(mut game: Game) -> Game {
 /// The map after leg B of zone 3 with a beacon on leg C in the second
 /// choice's lane (so another choice stays), the cursor on choice
 /// `cursor`; the beacon's lane.
-fn beacon_map(cursor: usize) -> (Game, usize) {
+pub(super) fn beacon_map(cursor: usize) -> (Game, usize) {
     // The first seed whose leg C offers two choices or more.
     let mut game = (1..)
         .map(|seed| super::round15_ui::on_map_c(seed, 3))
@@ -1996,9 +1970,9 @@ fn the_beacon_plate_wears_the_mark_and_the_foot_says_its_pay() {
         for line in log.said.iter().filter(|l| within(plate, l.rect)) {
             assert!(!overlap(mark, line.rect), "{mark:?} over {}", line.text);
         }
-        // The pay, big and gold, in the help's place.
+        // The pay, gold at 1.5x (round seventeen), in the help's place.
         let pay = said(&log, BEACON_REWARD).expect("the beacon's pay");
-        assert_eq!((pay.size, pay.color), (draw::Size::Scale(2), GOLD));
+        assert_eq!((pay.size, pay.color), (draw::Size::Mid, GOLD));
         assert!(within(panel, pay.rect), "{:?}", pay.rect);
         assert!(!says(&log, MAP_HELP));
         let lead = log
@@ -2311,17 +2285,21 @@ fn resume_takes_the_first_tap_while_the_bays_light_up() {
 // Phase 4 glue: the real beacon, tints before the boss, the DIVE
 // card's champion and the wardens' wrecks.
 
-/// The colour of the top-left point of the champion mark whose plate
-/// is `mark`, as `game` draws on `layout`.
-fn mark_point(game: &Game, layout: &Layout, mark: Rect) -> Rgb {
+/// Whether the champion mark whose plate is `mark`, as `game` draws on
+/// `layout`, wears `color`: the hi-bit crown (round seventeen) is drawn
+/// in its tint's ramp, and the name's ink is one of the steps it wears.
+fn mark_wears(game: &Game, layout: &Layout, mark: Rect, color: Rgb) -> bool {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, layout);
-    canvas.get(mark.x + 1, mark.y + 1).expect("on the canvas")
+    let k = canvas.scale();
+    (mark.y * k..(mark.y + mark.h) * k)
+        .flat_map(|y| (mark.x * k..(mark.x + mark.w) * k).map(move |x| (x, y)))
+        .any(|(x, y)| canvas.get_fine(x, y) == Some(color))
 }
 
 /// The map after leg B of zone `zone` (3 on) with a real beacon on
 /// offer: the first seed whose own map offers one there.
-fn real_beacon_map(zone: u32) -> (Game, usize) {
+pub(super) fn real_beacon_map(zone: u32) -> (Game, usize) {
     (1..)
         .map(|seed| super::round15_ui::on_map_c(seed, zone))
         .find_map(|game| game.beacon_choice().map(|lane| (game, lane)))
@@ -2343,7 +2321,7 @@ fn the_map_and_the_hud_wear_the_real_tint() {
             .iter()
             .find(|(m, _)| within(plate, *m))
             .expect("the beacon plate's mark");
-        assert_eq!(mark_point(&game, &layout, mark), open);
+        assert!(mark_wears(&game, &layout, mark, open));
         // Lit, the HUD's mark and the WARNING say the tint the boss
         // will wear, before it spawns.
         let mut game = lit(deep(4, 3));
@@ -2351,10 +2329,12 @@ fn the_map_and_the_hud_wear_the_real_tint() {
         assert_eq!(game.field.champion_tint(), Some(tint));
         let log = drawn(&game, &layout);
         let &(mark, _) = log.champions.first().expect("the HUD's mark");
-        assert_eq!(
-            mark_point(&game, &layout, mark),
+        assert!(mark_wears(
+            &game,
+            &layout,
+            mark,
             plate::mark_inks(Some(tint)).1
-        );
+        ));
         game.field.stage += 1;
         assert_eq!(
             game.second_line("WARNING", None),
@@ -2393,7 +2373,7 @@ fn the_dive_card_crowns_the_next_zones_champion_in_both_layouts() {
             let name = said(&log, tint.name()).expect("the tint's name");
             assert!(within(card, name.rect), "gate {number}");
             assert_eq!(name.color, plate::mark_inks(Some(tint)).1);
-            assert_eq!(mark_point(&game, &layout, mark), name.color);
+            assert!(mark_wears(&game, &layout, mark, name.color));
             // Mark, name and BOSS on one row, apart, in that order.
             assert!(mark.x + mark.w <= name.rect.x && name.rect.x + name.rect.w <= boss.rect.x);
             for line in log.said.iter().filter(|l| within(card, l.rect)) {

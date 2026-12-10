@@ -630,9 +630,11 @@ fn the_tally_fits_four_medals() {
     game.tally = game.tally.map(|(t, step, _)| (t, step, Some(-123_456)));
     game.tally_medals = vec!["CLEAN LEG", "NEST RAIDER", "DEEP RUN", "HARD WON"];
     let rows = game.tally_rows();
-    // Nine rows: round sixteen took the time bonus off the tally and
-    // added the warden's NO-HIT.
-    assert_eq!(rows.len(), 9, "{rows:?}");
+    // Eight rows, and a ninth for the warden's NO-HIT once the core pays
+    // it in `Tally::no_hit` (round seventeen: one NO-HIT row for every
+    // boss, read from that field alone).
+    let no_hit = game.tally.unwrap().0.no_hit > 0;
+    assert_eq!(rows.len(), 8 + usize::from(no_hit), "{rows:?}");
     for layout in [landscape(), portrait()] {
         let field = layout.field_rect();
         let rect = Game::tally_rect(field, rows.len());
@@ -748,4 +750,44 @@ fn a_sector_title_never_waits_behind_late_news() {
     world.ask_two("ZONE 3-D", Rank::Place, Expiry::RunSector(12));
     let waited = world.until_up("ZONE 3-D", 60);
     assert!(waited.is_some_and(|w| w <= 60), "{waited:?}");
+}
+
+#[test]
+fn a_surge_warning_cuts_ship_down_and_never_waits_it_out() {
+    use crate::game::banners::SURGE_WORD;
+    // The game's own expiry for SURGE: the warning and half a second.
+    let surge = Expiry::Steps(u64::from(skyfire_core::SURGE_WARN) + 30);
+    // A ship lost on each step up to SHIP DOWN's read before the
+    // warning: SURGE is up within ALERT_AFTER of SHIP DOWN's coming.
+    for before in 0..=GROW + READ_STEPS {
+        let mut world = World::new();
+        world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+        world.wait(before);
+        world.ask(SURGE_WORD, Rank::Alert, surge);
+        let waited = world
+            .until_up(SURGE_WORD, BANNER_STEPS)
+            .expect("SURGE shows");
+        assert!(
+            before + waited <= ALERT_AFTER.max(before),
+            "{before}: {waited}"
+        );
+        // It then runs its time: nothing cuts it.
+        world.wait(BANNER_STEPS - 1);
+        assert_eq!(world.up(), Some(SURGE_WORD), "{before}");
+    }
+    // The other way round: SHIP DOWN waits behind SURGE, as before.
+    let mut world = World::new();
+    world.ask(SURGE_WORD, Rank::Alert, surge);
+    world.wait(ALERT_AFTER);
+    world.ask("SHIP DOWN", Rank::Alert, Expiry::Steps(SHIP_DOWN_FRESH));
+    world.wait(1);
+    assert_eq!(world.up(), Some(SURGE_WORD));
+    // And SURGE does not cut the boss's WARNING.
+    let mut world = World::new();
+    world.leg = Leg::Warning(200);
+    world.ask("WARNING", Rank::Alert, Expiry::WarningLeg);
+    world.wait(ALERT_AFTER);
+    world.ask(SURGE_WORD, Rank::Alert, surge);
+    world.wait(1);
+    assert_eq!(world.up(), Some("WARNING"));
 }
