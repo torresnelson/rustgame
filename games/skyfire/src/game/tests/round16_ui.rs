@@ -211,9 +211,9 @@ fn a_tap_takes_a_card_once_armed_and_bank_stays_the_way_out() {
 
 #[test]
 fn before_gate_four_dive_dives_at_once() {
-    // No card is on offer before gate 4: DIVE flies on with no third
+    // No card is on offer before `FRACTURE_GATE`: DIVE flies on with no third
     // step, by key and by tap.
-    for number in [1, 2, 3] {
+    for number in 1..skyfire_core::FRACTURE_GATE {
         let mut game = armed_gate(number);
         key(&mut game, Key::Right);
         key(&mut game, Key::Fire);

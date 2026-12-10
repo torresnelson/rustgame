@@ -2,8 +2,8 @@
 //! rules the pilot takes at a gate to DIVE, each paying a bigger
 //! score multiplier.
 //!
-//! From gate [`FRACTURE_GATE`] (OUTER DARK) on, DIVE means taking one of
-//! the gate's [`FRACTURE_CARDS`] cards (decision 2: no clean dive; BANK
+//! From gate [`FRACTURE_GATE`] (the one before OUTER DARK since round
+//! seventeen) on, DIVE means taking one of the gate's [`FRACTURE_CARDS`] cards (decision 2: no clean dive; BANK
 //! is the way out). Each rank taken multiplies every point by
 //! [`FRACTURE_MUL`], compounding, on top of the depth's quarter a zone
 //! (decision 3). Once every fracture is at its top rank, DIVE needs no
@@ -14,8 +14,10 @@ use crate::zone::depth_quarters;
 use crate::{Field, Leg, MIDDLE, Node, Sound};
 use fastrand::Rng;
 
-/// From this gate (OUTER DARK) on, DIVE takes a fracture card.
-pub const FRACTURE_GATE: u32 = 4;
+/// From this gate on, DIVE takes a fracture card. Round seventeen moved
+/// it from 4 to 3, so zone 4 is the first fractured zone: the busier
+/// middle's lever the bots feel (`plans/claude/skyfire-round17.md`, 2.4).
+pub const FRACTURE_GATE: u32 = 3;
 /// Salts the run's seed for the gates' fracture cards.
 pub const FRACTURE_SALT: u64 = 0xF4AC_7E2E_5EED_0016;
 /// Salts the run's seed for the heat's fractures.
@@ -228,7 +230,7 @@ impl Field {
     }
 
     /// Whether DIVE may be taken with no card: before [`FRACTURE_GATE`],
-    /// or with every fracture at its top rank (decision 2: from gate 4 a
+    /// or with every fracture at its top rank (decision 2: from gate 3 a
     /// dive takes a card).
     pub fn dive_clean_open(&self) -> bool {
         #[cfg(test)]

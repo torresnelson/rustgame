@@ -162,6 +162,11 @@ fn dive_on(game: &mut Game) {
     game.steps += GATE_ARM_STEPS;
     key(game, Key::Right);
     key(game, Key::Fire);
+    // From `FRACTURE_GATE` DIVE opens the cards: take the first.
+    if game.fracture_step() {
+        game.steps += GATE_ARM_STEPS;
+        key(game, Key::Fire);
+    }
     assert!(
         matches!(game.field.leg, Leg::Clear(_)),
         "{:?}",
@@ -3023,13 +3028,13 @@ fn each_heat_saves_its_own_best() {
     game.field.score = 500;
     game.step(NOTHING);
     let saves = game.saves();
-    assert!(saves.contains(&("skyfire.best.r10.h1".to_string(), "500".to_string())));
+    assert!(saves.contains(&("skyfire.best.r11.h1".to_string(), "500".to_string())));
     assert!(
         !saves.iter().any(|(k, _)| k == STORAGE_KEY),
         "heat 0 untouched"
     );
     store.extend(saves);
-    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r10.h2");
+    assert_eq!(heat_key(SPLITS_KEY, 2), "skyfire.splits.r11.h2");
 }
 
 // Medals.

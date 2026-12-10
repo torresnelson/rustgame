@@ -1115,7 +1115,10 @@ fn a_run_save_reads_back_as_written() {
     assert_eq!((save.gate, save.flight), (5, false));
     assert_eq!(save.score, 4_321_987_654, "64-bit");
     let text = save.to_text();
-    assert!(text.starts_with("v=1;"), "{text}");
+    assert!(
+        text.starts_with(&format!("v={RUN_SAVE_VERSION};")),
+        "{text}"
+    );
     assert!(text.contains("fr=C2H0W1T0;"), "{text}");
     assert_eq!(RunSave::parse(&text), Some(save.clone()));
     // Unknown keys (the game's splits) are ignored.
@@ -1138,8 +1141,8 @@ fn a_bad_save_line_never_flies() {
         text.replace(from, to)
     };
     for bad in [
-        swap("v=1;", "v=2;"),
-        swap("v=1;", ""),
+        swap("v=2;", "v=1;"),
+        swap("v=2;", ""),
         swap("lives=", "ships="),
         swap(&format!("lives={};", save.lives), "lives=0;"),
         swap(&format!("lives={};", save.lives), "lives=9;"),
@@ -1599,7 +1602,7 @@ fn the_beacon_needs_no_save_field_it_is_out_at_every_gate() {
     let resumed = Field::resume(&RunSave::parse(&save.to_text()).unwrap());
     assert!(!resumed.beacon_lit());
     assert_eq!(resumed.gate_save(), Some(save));
-    assert_eq!(RUN_SAVE_VERSION, 1);
+    assert_eq!(RUN_SAVE_VERSION, 2, "only rules round 11 moved it");
 }
 
 // Phase 5: late variety (2.7).
@@ -2132,7 +2135,7 @@ fn synergies_resume_in_order_and_silently() {
     // Held synergies come from the gun and the items, which the save
     // already keeps, and their order from `gunat`, which an older save
     // lacks and reads as 0: the version stays.
-    assert_eq!(RUN_SAVE_VERSION, 1);
+    assert_eq!(RUN_SAVE_VERSION, 2, "only rules round 11 moved it");
     let mut field = geared_gate(5);
     field.take_item(Item::NeedleRounds);
     field.take_item(Item::ShatterShells);
