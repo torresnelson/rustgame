@@ -747,14 +747,42 @@ fn a_zone_boss_plate_comes_from_the_boss() {
     ));
 }
 
+/// Down the warden of `game` (at 1 hit point) with the gun, no hit
+/// taken.
+fn down_warden(game: &mut Game) {
+    game.field.boss.as_mut().unwrap().hp = 1;
+    for _ in 0..600 {
+        let Some(boss) = game.field.boss else {
+            return;
+        };
+        game.field.ship.x = boss.x;
+        game.step(FIRE);
+    }
+    panic!("the warden never fell");
+}
+
 #[test]
-fn a_real_clean_phase_pops_no_hit_through_the_update() {
-    // One drain of `Field::take_phases` feeds the callouts.
+fn a_zone_boss_phase_pays_no_no_hit_callout() {
+    // Round seventeen: a zone boss's phases pay no NO-HIT of their own
+    // (its whole fight does), so no callout carries a bonus.
     for layout in [portrait(), landscape()] {
         let mut game = boss_fight(3, 4);
         into_phase(&mut game, 2);
-        assert_eq!(game.banners.phase_pops.len(), 1);
-        let end = game.banners.phase_pops[0].end;
+        assert!(game.banners.phase_pops.iter().all(|p| p.end.bonus == 0));
+        let log = drawn(&game, &layout);
+        assert!(said(&log, "+0").is_none());
+    }
+}
+
+#[test]
+fn a_real_clean_phase_pops_no_hit_through_the_update() {
+    // One drain of `Field::take_phases` feeds the callouts: a warden's
+    // one phase, cleared with no hit.
+    for layout in [portrait(), landscape()] {
+        let mut game = boss_fight(3, 1);
+        down_warden(&mut game);
+        let pop = game.banners.phase_pops.last().expect("the callout");
+        let end = pop.end;
         assert!(end.no_hit && end.bonus > 0, "{end:?}");
         let log = drawn(&game, &layout);
         let word = said(&log, plate::NO_HIT_WORD).expect("NO-HIT");
@@ -764,11 +792,11 @@ fn a_real_clean_phase_pops_no_hit_through_the_update() {
     // A banner up at once (the bonus can bring EXTRA SHIP): the callout
     // stands under its band, never across it.
     for layout in [portrait(), landscape()] {
-        let mut game = boss_fight(3, 4);
+        let mut game = boss_fight(3, 1);
         for _ in 0..40 {
             game.step(NOTHING);
         }
-        into_phase(&mut game, 2);
+        down_warden(&mut game);
         let pop = game.banners.phase_pops.last().expect("the callout");
         let bonus = format!("+{}", pop.end.bonus);
         for text in ["EXTRA SHIP", "ESCAPED"] {
@@ -972,37 +1000,6 @@ fn a_warden_warning_is_a_smaller_banner_and_a_boss_warning_is_not() {
     }
 }
 
-#[test]
-fn the_tally_shows_no_hit_phases_and_no_time_bonus() {
-    for (sector, of) in [(4, 3), (6, 1)] {
-        let mut game = deep(2, 4);
-        game.steps = 1_000;
-        let tally = skyfire_core::Tally {
-            sector,
-            boss: 5_000,
-            no_miss: 1_000,
-            phases_clean: 1,
-            phase_bonus: 2_000,
-            ..Default::default()
-        };
-        game.tally = Some((tally, game.steps.saturating_sub(TALLY_STEPS), None));
-        game.field.leg = Leg::Salvage;
-        let rows = game.tally_rows();
-        let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
-        let want = format!("{} 1/{of}", plate::NO_HIT_WORD);
-        let row = rows.iter().find(|r| r.0 == want).expect("NO-HIT row");
-        assert_eq!(row.1, "2000");
-        assert!(!names.iter().any(|n| n.contains("TIME")), "{names:?}");
-        for layout in [portrait(), landscape()] {
-            let rect = Game::tally_rect(layout.field_rect(), rows.len());
-            let log = drawn(&game, &layout);
-            let shown = said(&log, &want).expect("drawn");
-            assert!(within(rect, shown.rect));
-            assert_eq!(shown.size, draw::Size::Scale(2));
-        }
-    }
-}
-
 // Phase 2's fixes from the phase 1 merge.
 
 #[test]
@@ -1201,8 +1198,8 @@ fn round16_phase2_screenshots() {
             boss: 5_000,
             no_miss: 1_000,
             no_bomb: 1_000,
-            phases_clean: 2,
-            phase_bonus: 5_000,
+            time_bonus: 3_000,
+            no_hit: 10_000,
             chain: 40,
             chain_mul: 3,
             chain_bonus: 4_000,

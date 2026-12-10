@@ -919,7 +919,7 @@ pub fn bot_run_field(
             {
                 let sources = &mut stats.sources;
                 sources.bosses += tally.boss;
-                sources.no_hit += tally.phase_bonus;
+                sources.no_hit += tally.no_hit;
                 sources.no_miss += tally.no_miss;
                 sources.no_bomb += tally.no_bomb;
                 sources.chain += tally.chain_bonus;

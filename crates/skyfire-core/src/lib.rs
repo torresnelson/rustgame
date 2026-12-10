@@ -478,9 +478,10 @@ pub const BOSS_SALT: u64 = 0xB055_C0DE_5EED_0003;
 pub const BOSS_POINTS: u64 = 5000;
 pub const BOSS_POINTS_STEP: u64 = 1000;
 /// A plain boss (one made by [`Boss::in_zone`], no longer met in a
-/// run) not downed this many steps (50 s) after it arrives escapes: no
-/// points, no scrap, one pod. Round sixteen's bosses run on their phase
-/// clocks instead ([`WARDEN_TIMEOUT`], [`PHASE_STEPS`]).
+/// run) not downed this many steps (50 s) after it arrives escapes with
+/// the share of it the pilot destroyed ([`escape_share`]) and one pod.
+/// Round sixteen's bosses run on their phase clocks instead
+/// ([`WARDEN_TIMEOUT`], [`PHASE_STEPS`]).
 pub const BOSS_TIMEOUT: u32 = 3_000;
 /// A zone boss stalled this many steps overloads, its attacks at
 /// `DANGER_MAX`, its hits no longer feeding the chain and its minions
@@ -512,8 +513,8 @@ pub const CADET_ARMOR: (u32, u32) = (3, 5);
 pub const RANK_SYNERGY: u32 = 2;
 /// A zone boss's cap yields to the build ([`armour_steps_for`]): every
 /// rank past `ARMOR_RANK_FREE` takes `ARMOR_RANK_STEP` steps (0.67 s)
-/// off its least fight time, down to `ARMOR_FLOOR_STEPS` (12 s).
-/// (Phase 0: named, not yet applied; the cap is still round sixteen's.)
+/// off its least fight time, down to `ARMOR_FLOOR_STEPS` (12 s). A
+/// champion keeps the zone's full cap.
 pub const ARMOR_RANK_FREE: u32 = 6;
 pub const ARMOR_RANK_STEP: u32 = 40;
 pub const ARMOR_FLOOR_STEPS: u32 = 720;
@@ -524,23 +525,23 @@ pub const ARMOUR_SOUND_GAP: u32 = 10;
 /// third).
 pub const PHASES: u8 = 3;
 /// A phase's clock: one not cleared in this many steps (15 s) sheds to
-/// its line with no bonus; the last one's, and the boss escapes (no
-/// pod, no points; decision 4).
+/// its line with no bonus (the shed hit points, [`Boss::shed`], are
+/// not the pilot's); the last one's, and the boss escapes with the
+/// share the pilot destroyed (round seventeen, 2.2).
 pub const PHASE_STEPS: u32 = 900;
 /// A phase line crossed: every enemy bullet clears and the boss holds
 /// fire this many steps before its next attack.
 pub const PHASE_BREAK_STEPS: u32 = 45;
-/// A phase cleared by damage with no hit on the ship (shield hits
-/// count) and no bomb pays this (phases 1 to 3), times the depth
-/// multiplier: NO-HIT.
-pub const PHASE_BONUS: [u64; PHASES as usize] = [2_000, 3_000, 5_000];
-/// A warden's single phase cleared with NO-HIT pays this.
+/// A warden's single phase cleared with NO-HIT (no hit on the ship,
+/// shield hits included, and no bomb) pays this, times the depth
+/// multiplier. (Round seventeen: a zone boss's phases no longer pay
+/// one by one; its whole fight pays [`NO_HIT_POINTS`].)
 pub const WARDEN_NO_HIT: u64 = 1_000;
 /// Round seventeen (2.1): a zone boss downed with no hit and no bomb
-/// from its arrival pays this, times the depth multiplier (twice for a
-/// champion), and each second under its par ([`Boss::par_steps`])
-/// pays `BOSS_TIME_POINTS`. (Phase 0: named, not yet paid; the phases
-/// still pay [`PHASE_BONUS`].)
+/// from its arrival ([`Boss::no_hit_lit`]) pays this, times the depth
+/// multiplier (twice for a champion), and each whole second under its
+/// par ([`Boss::par_steps`]) pays `BOSS_TIME_POINTS`, times the depth
+/// multiplier. An escape pays neither.
 pub const NO_HIT_POINTS: u64 = 10_000;
 pub const BOSS_TIME_POINTS: u64 = 250;
 /// A warden (fight legs A to C; round sixteen, 2.2) has this share
@@ -1022,6 +1023,22 @@ pub fn armour_steps_for(base: u32, rank: u32) -> u32 {
     let over = rank.saturating_sub(ARMOR_RANK_FREE);
     base.saturating_sub(ARMOR_RANK_STEP.saturating_mul(over))
         .max(ARMOR_FLOOR_STEPS)
+}
+
+/// The share of `boss` the pilot destroyed, in tenths rounded down
+/// (0 to 10): the hit points it lost less those its timed-out phases
+/// shed ([`Boss::shed`]), over its whole.
+pub fn escape_share(boss: &Boss) -> u8 {
+    let lost = boss.max_hp.saturating_sub(boss.hp);
+    let dealt = u64::from(lost.saturating_sub(boss.shed));
+    (dealt * 10 / u64::from(boss.max_hp.max(1))).min(10) as u8
+}
+
+/// A zone boss's time bonus for a fight of `steps` against its par of
+/// `par` steps, before the depth multiplier: [`BOSS_TIME_POINTS`] for
+/// each whole second under par, none at or over it.
+pub fn time_bonus_for(par: u32, steps: u32) -> u64 {
+    u64::from(par.saturating_sub(steps) / 60) * BOSS_TIME_POINTS
 }
 
 /// Bullets in a boss's ring.
@@ -1861,15 +1878,18 @@ pub struct BossEnd {
     pub escaped: bool,
     /// Steps from its arrival to its end.
     pub steps: u32,
-    /// What its time under par and its whole-fight NO-HIT paid (phase
-    /// 0: always 0).
+    /// What its time under par ([`BOSS_TIME_POINTS`]) and its NO-HIT
+    /// paid: a zone boss's whole fight ([`NO_HIT_POINTS`]), a warden's
+    /// one phase ([`WARDEN_NO_HIT`]). Both 0 for an escape.
     pub time_bonus: u64,
     pub no_hit_bonus: u64,
-    /// The share of it the pilot destroyed, in tenths: 10 for a fall
-    /// (phase 0: 0 for an escape).
+    /// The share of it the pilot destroyed, in tenths rounded down: 10
+    /// for a fall; for an escape the damage dealt, hit points shed by
+    /// timed-out phases ([`Boss::shed`]) left out.
     pub share_tenths: u8,
-    /// Its own points and scrap paid (an escape's share of them; phase
-    /// 0: 0).
+    /// Its own points and scrap paid: a fall's points at the chain's
+    /// multiplier and its scrap drops; an escape's `share_tenths` of
+    /// [`boss_points`] and of the scrap, banked at once.
     pub points: u64,
     pub scrap: u32,
     /// Where it ended.
@@ -1982,7 +2002,8 @@ pub struct Boss {
     phase_start: u32,
     /// The ship was hit or a bomb dropped this phase: no NO-HIT.
     spoiled: bool,
-    /// Phases cleared with NO-HIT so far, and what they paid.
+    /// Phases cleared with NO-HIT so far, and what they paid (round
+    /// seventeen: only a warden's phase pays).
     clean: u8,
     paid: u64,
     /// The cap's refill: steps of `max_hp` it takes to refill a whole
@@ -2005,7 +2026,7 @@ pub struct Boss {
 /// As derived, except that the round sixteen fields show only once they
 /// leave a plain full boss's values: a boss of today's rules prints as
 /// it did, so `full_pace_is_unchanged`'s hash of the fights still pins
-/// the play (phase 0's stubs change none of it).
+/// the play.
 impl std::fmt::Debug for Boss {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut out = f.debug_struct("Boss");
@@ -2305,7 +2326,8 @@ impl Boss {
 
     /// A zone boss's par for the time bonus, in steps: its zone's cap
     /// before the build ([`ARMOR_MIN_STEPS`], [`ARMOR_MIN_EARLY`];
-    /// GILT's [`GILT_HP`] of it); 0 for a warden or a plain boss.
+    /// GILT's [`GILT_HP`] of it; CADET's [`CADET_ARMOR`] of it); 0 for a
+    /// warden or a plain boss.
     pub fn par_steps(&self) -> u32 {
         self.par
     }
@@ -2494,15 +2516,18 @@ pub struct Tally {
     pub chain: u32,
     pub chain_mul: u32,
     pub chain_bonus: u64,
-    /// Steps from the boss's arrival to its fall.
+    /// Steps from the boss's arrival to its fall (or its escape).
     pub steps: u32,
-    /// Phases cleared with NO-HIT, and what they paid.
-    pub phases_clean: u8,
-    pub phase_bonus: u64,
-    /// Round seventeen: the time bonus and the whole-fight NO-HIT paid
-    /// (phase 0: always 0), and an escape's share in tenths.
+    /// Round seventeen: what the time under par paid
+    /// ([`BOSS_TIME_POINTS`]), and what NO-HIT paid: a zone boss's
+    /// whole fight ([`NO_HIT_POINTS`]), a warden's one phase
+    /// ([`WARDEN_NO_HIT`]). (They replace round sixteen's NO-HIT
+    /// phases and their pay.)
     pub time_bonus: u64,
     pub no_hit: u64,
+    /// An escape: the share of the boss the pilot destroyed, in
+    /// tenths; `boss` is then that share of its points, and every
+    /// bonus is 0. `None` for a fall.
     pub escaped: Option<u8>,
 }
 
@@ -2513,7 +2538,6 @@ impl Tally {
             self.no_miss,
             self.no_bomb,
             self.chain_bonus,
-            self.phase_bonus,
             self.time_bonus,
             self.no_hit,
         ]
@@ -3277,7 +3301,6 @@ impl Field {
 
     /// The build rank a zone boss's cap yields to (round seventeen,
     /// 2.1): the [`Field::power`] plus [`RANK_SYNERGY`] a synergy held.
-    /// (Phase 0: reported, not yet applied to the cap.)
     pub fn build_rank(&self) -> u32 {
         let synergies = self.synergies().len() as u32;
         self.power() + RANK_SYNERGY * synergies
@@ -3828,11 +3851,20 @@ impl Field {
     /// [`zone_boss_hp`]), on a fight leg a warden ([`Boss::warden`],
     /// [`warden_of`]) from the leg's base danger; more for a strong ship
     /// (`GEAR_HP_DIV`); in CADET [`CADET_BOSS_HP`] of that.
+    ///
+    /// A plain zone boss's cap yields to the build rank read now
+    /// ([`armour_steps_for`]); a champion keeps the zone's full cap. In
+    /// CADET the cap and the par are [`CADET_ARMOR`] of NORMAL's, floor
+    /// included: the time bonus pays for the build, not for the mode.
     pub fn start_boss(&mut self) {
         let (d, kind, zone) = (self.base(), self.boss_kind(), self.zone());
+        let tint = self.champion_tint().filter(|_| self.is_final());
         let mut boss = if self.is_final() {
             let mut boss = Boss::zone_boss(d, kind, zone);
             boss.hp = zone_boss_hp(zone);
+            if tint.is_none() {
+                boss.armor_steps = armour_steps_for(boss.armor_steps, self.build_rank());
+            }
             boss
         } else {
             Boss::warden(d, kind, zone, warden_of(self.seed, self.stage, zone))
@@ -3845,11 +3877,10 @@ impl Field {
         if self.pace == Pace::Cadet {
             hp = (hp * CADET_BOSS_HP.0 / CADET_BOSS_HP.1).max(1);
             boss.armor_steps = boss.armor_steps * CADET_ARMOR.0 / CADET_ARMOR.1;
+            boss.par = boss.par * CADET_ARMOR.0 / CADET_ARMOR.1;
         }
         boss.set_hp(hp);
-        if self.is_final()
-            && let Some(tint) = self.champion_tint()
-        {
+        if let Some(tint) = tint {
             boss.crown(tint);
         }
         self.boss = Some(boss);
@@ -4935,22 +4966,42 @@ impl Field {
         Event::Nothing
     }
 
-    /// The boss got away: it pays nothing and drops no scrap; a warden
-    /// leaves one pod (or the route, when none is left), a zone boss
-    /// none, and its leg still ends, at the gate (decision 4).
+    /// The boss got away: it pays the share of it the pilot destroyed
+    /// ([`escape_share`]) of its points (no chain) and of its scrap,
+    /// banked at once, with a tally that says so; no NO-HIT, no time
+    /// bonus. A warden leaves one pod (or the route, when none is
+    /// left), a zone boss none, and its leg still ends, at the gate
+    /// (round sixteen decision 4; round seventeen 2.2 and decision 4).
     fn escaped(&mut self, _from: usize) -> Event {
-        let zone_boss = self.boss.is_some_and(|b| b.phase_count > 1);
-        if let Some(boss) = self.boss {
-            self.boss_ends.push(BossEnd {
-                escaped: true,
-                steps: boss.sway,
-                x: boss.x,
-                y: boss.y,
-                ..BossEnd::default()
-            });
+        let Some(boss) = self.boss.take() else {
+            return Event::BossEscaped;
+        };
+        let zone_boss = boss.phase_count > 1;
+        let share = escape_share(&boss);
+        let tenths = |n: u64| n * u64::from(share) / 10;
+        let points = self.deep(tenths(boss_points(self.base())));
+        let scrap = tenths(u64::from(BOSS_SCRAP * boss.pay())) as u32;
+        self.score = self.score.saturating_add(points);
+        for _ in 0..scrap {
+            self.gain_scrap();
         }
-        self.boss = None;
-        self.tally = None;
+        self.boss_ends.push(BossEnd {
+            escaped: true,
+            steps: boss.sway,
+            share_tenths: share,
+            points,
+            scrap,
+            x: boss.x,
+            y: boss.y,
+            ..BossEnd::default()
+        });
+        self.tally = Some(Tally {
+            sector: self.run_sector(),
+            boss: points,
+            steps: boss.sway,
+            escaped: Some(share),
+            ..Tally::default()
+        });
         if !zone_boss && self.offer_pods(1, true) {
             self.open_salvage();
         } else {
@@ -5005,24 +5056,21 @@ impl Field {
         self.sound(Sound::PhaseBreak, from);
     }
 
-    /// What NO-HIT pays for the phase in play if it is cleared now: its
-    /// [`PHASE_BONUS`] (a warden's [`WARDEN_NO_HIT`]) at the depth
-    /// multiplier, or 0 after a hit or a bomb.
+    /// What NO-HIT pays for the phase in play if it is cleared now: a
+    /// warden's [`WARDEN_NO_HIT`] at the depth multiplier, or 0 after a
+    /// hit or a bomb. A zone boss's phases pay nothing (round
+    /// seventeen): its whole fight pays [`NO_HIT_POINTS`] as it falls.
     fn no_hit_bonus(&self, boss: &Boss) -> u64 {
-        if boss.spoiled {
+        if boss.spoiled || boss.phase_count > 1 {
             return 0;
         }
-        let base = if boss.phase_count == 1 {
-            WARDEN_NO_HIT
-        } else {
-            PHASE_BONUS[usize::from(boss.phase.clamp(1, PHASES)) - 1]
-        };
-        self.deep(base * u64::from(boss.pay()))
+        self.deep(WARDEN_NO_HIT * u64::from(boss.pay()))
     }
 
-    /// The phase in play was cleared by damage: its end is reported,
-    /// and NO-HIT counted and sounded. What it pays is returned, for the
-    /// caller to score.
+    /// The phase in play was cleared by damage: its end is reported
+    /// (`no_hit` true for a phase with no hit and no bomb, whatever it
+    /// paid), and a warden's NO-HIT counted and sounded. What it pays is
+    /// returned, for the caller to score.
     fn phase_cleared(&mut self, from: usize) -> u64 {
         let Some(boss) = self.boss else {
             return 0;
@@ -5036,7 +5084,7 @@ impl Field {
             x: boss.x,
             y: boss.y,
         });
-        if !boss.spoiled {
+        if !boss.spoiled && bonus > 0 {
             self.sound(Sound::NoHit, from);
             if let Some(boss) = self.boss.as_mut() {
                 boss.clean += 1;
@@ -5079,10 +5127,7 @@ impl Field {
         self.bullets.clear();
         self.sound(Sound::Bomb, from);
         // No NO-HIT for a phase a bomb helped.
-        if let Some(boss) = &mut self.boss {
-            boss.spoiled = true;
-            boss.lit = false;
-        }
+        self.spoil_no_hit(from);
         let mut i = 0;
         while i < self.enemies.len() {
             if self.enemies[i].on_screen() && self.damage(i, BOMB_DAMAGE, from) {
@@ -5820,14 +5865,21 @@ impl Field {
         self.drop_scrap((boss.x, boss.y), scrap);
         self.boss_ends.push(BossEnd {
             fell: true,
+            escaped: false,
             steps: boss.sway,
+            time_bonus: tally.time_bonus,
+            no_hit_bonus: tally.no_hit,
             share_tenths: 10,
             points,
             scrap,
             x: boss.x,
             y: boss.y,
-            ..BossEnd::default()
         });
+        // A zone boss's whole-fight NO-HIT sounds as it pays (a warden's
+        // sounded with its phase).
+        if boss.phase_count > 1 && tally.no_hit > 0 {
+            self.sound(Sound::NoHit, from);
+        }
         // A pool run short is topped up with refits: a boss always leaves
         // pods (round fourteen; the gun pod it left before is gone). The
         // zone boss's salvage leads to the gate.
@@ -5840,9 +5892,11 @@ impl Field {
     /// What the fall of `boss`, worth `points`, pays on top: NO MISS (no
     /// ship lost this sector; double on a hard node or a nest) and NO
     /// BOMB, by the run's sector number, the chain held (none after a
-    /// lost ship: its chain is broken), and its phases' NO-HIT (round
-    /// sixteen: the time bonus is gone).
+    /// lost ship: its chain is broken), its NO-HIT (a zone boss's whole
+    /// fight, [`NO_HIT_POINTS`]; a warden's phase) and its time under
+    /// par ([`time_bonus_for`]; round seventeen).
     fn tally_for(&self, boss: &Boss, points: u64) -> Tally {
+        let warden = boss.phase_count == 1;
         let sector = self.run_sector();
         let hard = matches!(self.node, Node::Hard | Node::Nest);
         let no_miss = NO_MISS_POINTS * u64::from(sector * if hard { NO_MISS_HARD_MUL } else { 1 });
@@ -5865,10 +5919,15 @@ impl Field {
                 u64::from(self.chain.links) * CHAIN_TALLY_POINTS * u64::from(self.chain.mul()),
             ),
             steps: boss.sway,
-            phases_clean: boss.clean,
-            phase_bonus: boss.paid,
-            time_bonus: 0,
-            no_hit: 0,
+            time_bonus: self.deep(time_bonus_for(boss.par, boss.sway)),
+            // A warden's one phase paid as it ended (just now).
+            no_hit: if warden {
+                boss.paid
+            } else if boss.lit {
+                self.deep(NO_HIT_POINTS * u64::from(boss.pay()))
+            } else {
+                0
+            },
             escaped: None,
         }
     }
@@ -6199,15 +6258,21 @@ impl Field {
         event
     }
 
+    /// One scrap drop's worth: `scrap_per_drop` more, up to
+    /// `SCRAP_MAX`, past which it pays `SCRAP_POINTS`.
+    fn gain_scrap(&mut self) {
+        if self.scrap < SCRAP_MAX {
+            self.scrap = (self.scrap + self.stats.scrap_per_drop).min(SCRAP_MAX);
+        } else {
+            self.score = self.score.saturating_add(self.deep(SCRAP_POINTS));
+        }
+    }
+
     /// Take a pickup: a gun pod, a shield, a bomb or scrap (one that
     /// raises nothing pays `ITEM_POINTS`).
     fn collect(&mut self, item: Pickup, from: usize) {
         if item == Pickup::Scrap {
-            if self.scrap < SCRAP_MAX {
-                self.scrap = (self.scrap + self.stats.scrap_per_drop).min(SCRAP_MAX);
-            } else {
-                self.score = self.score.saturating_add(self.deep(SCRAP_POINTS));
-            }
+            self.gain_scrap();
             self.sound(Sound::Scrap, from);
             return;
         }
@@ -6243,16 +6308,32 @@ impl Field {
         self.raise_peak(from);
     }
 
+    /// A hit on the ship or a bomb: the boss's phase in play pays no
+    /// NO-HIT, and a zone boss at its height puts out its NO-HIT lamp
+    /// for the rest of the fight, with `Sound::NoHitLost` the once it
+    /// goes out. (Before it reaches its height the lamp is not yet
+    /// lit: it lights as the boss arrives.)
+    fn spoil_no_hit(&mut self, from: usize) {
+        let Some(boss) = self.boss.as_mut() else {
+            return;
+        };
+        boss.spoiled = true;
+        if boss.entering() || !boss.lit {
+            return;
+        }
+        boss.lit = false;
+        if boss.phase_count > 1 {
+            self.sound(Sound::NoHitLost, from);
+        }
+    }
+
     /// The ship is hit: the shield takes it (the chain drops a tier), or
     /// a life is lost (the chain breaks, and at full pace the gun drops
     /// a level). Reactive plating sends out a pulse either way.
     fn hit_ship(&mut self, from: usize) -> Event {
         self.hits += 1;
         // No NO-HIT for this phase (a shield hit counts too).
-        if let Some(boss) = &mut self.boss {
-            boss.spoiled = true;
-            boss.lit = false;
-        }
+        self.spoil_no_hit(from);
         if self.ship.shield {
             self.drop_tier(from);
         }

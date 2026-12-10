@@ -2408,16 +2408,11 @@ impl Game {
         };
         let part = |value: u64| value.saturating_mul(age.min(TALLY_STEPS)) / TALLY_STEPS;
         let mut lines: Vec<(String, String, Rgb)> = Vec::new();
-        // NO-HIT phases (round sixteen) replace the time bonus: a zone
-        // boss has three, a warden one.
-        if tally.phases_clean > 0 {
-            let of = if tally.sector.is_multiple_of(ZONE_LEGS) {
-                3
-            } else {
-                1
-            };
-            let name = format!("{} {}/{of}", plate::NO_HIT_WORD, tally.phases_clean);
-            lines.push((name, part(tally.phase_bonus).to_string(), GOLD));
+        // NO-HIT: one row, a zone boss's whole fight or a warden's
+        // phase (round seventeen; track B owns the tally's rows).
+        if tally.no_hit > 0 {
+            let name = plate::NO_HIT_WORD.to_string();
+            lines.push((name, part(tally.no_hit).to_string(), GOLD));
         }
         for (name, value) in [("NO MISS", tally.no_miss), ("NO BOMB", tally.no_bomb)] {
             if value > 0 {
