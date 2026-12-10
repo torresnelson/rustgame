@@ -20,7 +20,7 @@
 //! tint, so the crown carries the tint's colour, not white.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{EMBER, GILT, Inks, PLATE, QUICK, Ramp, STEEL};
+use sandbox_ui::pixel::ramp::{EMBER, GILT, GOLD, Inks, PLATE, QUICK, Ramp, STEEL};
 use skyfire_core::Tint;
 
 /// A fracture's glow: dark rust to a white-hot salmon, warm as it
@@ -100,6 +100,27 @@ pub const RIM_SHADE: usize = 3;
 pub const GLYPH: usize = 5;
 #[cfg(test)]
 pub const GLYPH_TOP: usize = 7;
+
+/// The boss plate's NO-HIT lamp (`sprites::hibit_r17`, round
+/// seventeen): a boss-hull PLATE bezel (digits) round a GOLD lens
+/// (`a`-`h`), the NO-HIT word's gold. Out, the lens is dark PLATE glass.
+// Track B wires this into the boss plate in round seventeen's phase 1;
+// drop the allow once it draws.
+#[allow(dead_code)]
+pub const NO_HIT_LAMP: Inks = [PLATE, GOLD, GOLD];
+
+/// The lamp's steps: the lit lens's body and the dead lens's body.
+#[cfg(test)]
+pub const LENS_LIT: usize = 5;
+#[cfg(test)]
+pub const LENS_OUT: usize = 1;
+
+/// The boss plate's armour pip (`sprites::hibit_r17`, round
+/// seventeen): stacked lames of boss-hull PLATE alone.
+// Track B wires this into the boss plate in round seventeen's phase 1;
+// drop the allow once it draws.
+#[allow(dead_code)]
+pub const ARMOUR_PIP: Inks = [PLATE, PLATE, PLATE];
 
 /// A champion's crown mark, its dark band and light points (the HUD's,
 /// the plate's and the map's), for a known tint: saturated steps of the
