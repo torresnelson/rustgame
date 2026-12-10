@@ -23,8 +23,10 @@
 //!
 //! - **Armour and the NO-HIT lamp** (round seventeen, 2.1). A zone
 //!   boss's row one says its armour in the name's place, an armour pip
-//!   and `ARMOUR 14S` (small: a fact of the fight, read at its start,
-//!   so never as big as the clock it could be taken for); the lamp
+//!   and `ARMOUR 14S`: the word small, as a bar's name, the time at 1.5x
+//!   (`text15`, round seventeen phase 3: 16 CSS px upright), a fact of
+//!   the fight read at its start, so never as big as the scale-2 clock
+//!   it could be taken for; the lamp
 //!   stands between the bar and the clock, lit until the first hit or
 //!   bomb. The row two words (`PHASE 2/3`, the champion's tint) already
 //!   say which boss it is.
@@ -117,11 +119,21 @@ pub fn gate_escape_words(tenths: u8, points: u64) -> (String, String) {
 /// The word before the armour time.
 pub const ARMOUR_WORD: &str = "ARMOUR";
 
-/// A zone boss's armour as row one says it: `ARMOUR 14S`, its cap's
-/// least fight time in whole seconds, rounded up.
+/// A zone boss's armour in words, `ARMOUR 14S`: its cap's least fight
+/// time in whole seconds, rounded up (row one draws the word small and
+/// [`armour_time`] at 1.5x).
+#[cfg(test)]
 pub fn armour_text(steps: u32) -> String {
-    format!("{ARMOUR_WORD} {}S", steps.div_ceil(60))
+    format!("{ARMOUR_WORD} {}", armour_time(steps))
 }
+
+/// The armour's time alone, drawn at 1.5x after the small word: `14S`.
+pub fn armour_time(steps: u32) -> String {
+    format!("{}S", steps.div_ceil(60))
+}
+
+/// The px between the armour's word and its time.
+pub const ARMOUR_GAP: i32 = 4;
 
 /// Art's size in logical px at the render scale (rounded up).
 fn logical(art: &RampSprite<'_>) -> (i32, i32) {
@@ -145,12 +157,17 @@ pub fn lamp_rect(width: i32) -> Rect {
     Rect::new(right - w, (ROW_ONE_MID - h / 2).max(0), w, h)
 }
 
-/// Where row one's armour stands (field px): the pip, then the words.
-pub fn armour_span(steps: u32) -> (Rect, Rect) {
+/// Where row one's armour stands (field px): the pip, then the small
+/// word, then the time at 1.5x, their feet on one line.
+pub fn armour_span(steps: u32) -> (Rect, Rect, Rect) {
     let (pw, ph) = logical(&armour_pips());
     let pip = Rect::new(6, (ROW_ONE_MID - ph / 2).max(0), pw, ph);
-    let (w, h) = pixelfont::text_size(&armour_text(steps), 1);
-    (pip, Rect::new(pip.x + pw + 2, 4, w, h))
+    let (w, h) = pixelfont::text_size(ARMOUR_WORD, 1);
+    let (tw, th) = text15::size(&armour_time(steps));
+    let foot = ROW_ONE_MID + th / 2;
+    let word = Rect::new(pip.x + pw + 2, foot - h, w, h);
+    let time = Rect::new(word.x + w + ARMOUR_GAP, foot - th, tw, th);
+    (pip, word, time)
 }
 
 /// A champion zone boss's name on its plate, in the zone boss's place.
@@ -315,8 +332,8 @@ pub(crate) fn outlined_left(
 pub fn bar_span(plate: &Plate, width: i32) -> (i32, i32) {
     let name_right = match plate.armour {
         Some(steps) => {
-            let (_, words) = armour_span(steps);
-            words.x + words.w
+            let (_, _, time) = armour_span(steps);
+            time.x + time.w
         }
         None => 6 + pixelfont::text_size(plate.name, 1).0,
     };
@@ -429,12 +446,14 @@ fn plated(canvas: &mut Canvas, area: Rect, art: &RampSprite<'_>, inks: &Inks, re
 
 /// Row one's armour: the pip and `ARMOUR 14S`.
 fn draw_armour(canvas: &mut Canvas, area: Rect, steps: u32) {
-    let (pip, words) = armour_span(steps);
+    let (pip, word, time) = armour_span(steps);
     let _drawn = plated(canvas, area, &armour_pips(), &mark_ramps::ARMOUR_PIP, pip);
     #[cfg(test)]
     log::with(|log| log.pips.push(_drawn));
-    let at = (area.x + words.x, area.y + words.y);
-    outlined_left(canvas, &armour_text(steps), at, WHITE, Small::Label, area);
+    let at = (area.x + word.x, area.y + word.y);
+    outlined_left(canvas, ARMOUR_WORD, at, WHITE, Small::Label, area);
+    let at = (area.x + time.x, area.y + time.y);
+    text15::outlined_left(canvas, &armour_time(steps), at, WHITE, area);
 }
 
 /// The NO-HIT lamp, lit or out.

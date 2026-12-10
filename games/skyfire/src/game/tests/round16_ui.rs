@@ -1920,7 +1920,7 @@ use skyfire_core::{Node, Pace, Tint};
 const TINTS: [Tint; 3] = [Tint::Ember, Tint::Quick, Tint::Gilt];
 
 /// `game` with its zone's beacon lit, as flying its node does.
-fn lit(mut game: Game) -> Game {
+pub(super) fn lit(mut game: Game) -> Game {
     game.field.light_beacon();
     game
 }
@@ -1928,7 +1928,7 @@ fn lit(mut game: Game) -> Game {
 /// The map after leg B of zone 3 with a beacon on leg C in the second
 /// choice's lane (so another choice stays), the cursor on choice
 /// `cursor`; the beacon's lane.
-fn beacon_map(cursor: usize) -> (Game, usize) {
+pub(super) fn beacon_map(cursor: usize) -> (Game, usize) {
     // The first seed whose leg C offers two choices or more.
     let mut game = (1..)
         .map(|seed| super::round15_ui::on_map_c(seed, 3))
@@ -1970,9 +1970,9 @@ fn the_beacon_plate_wears_the_mark_and_the_foot_says_its_pay() {
         for line in log.said.iter().filter(|l| within(plate, l.rect)) {
             assert!(!overlap(mark, line.rect), "{mark:?} over {}", line.text);
         }
-        // The pay, big and gold, in the help's place.
+        // The pay, gold at 1.5x (round seventeen), in the help's place.
         let pay = said(&log, BEACON_REWARD).expect("the beacon's pay");
-        assert_eq!((pay.size, pay.color), (draw::Size::Scale(2), GOLD));
+        assert_eq!((pay.size, pay.color), (draw::Size::Mid, GOLD));
         assert!(within(panel, pay.rect), "{:?}", pay.rect);
         assert!(!says(&log, MAP_HELP));
         let lead = log
