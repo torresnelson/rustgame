@@ -2,9 +2,12 @@
 //! and 2.7): the boss plate's armour time and lamp, phone text, the
 //! tally, the beacon line and the map. Track B fills it in.
 
+use super::round15_ui::at_gate;
 use super::round16_ui::{deep, drawn, overlap, said, within};
 use super::*;
 use crate::game::draw::plate;
+use sandbox_ui::pixel::palette as master;
+use skyfire_core::route::ZONE_LEGS;
 use skyfire_core::{BossEnd, Tally, Tint};
 
 /// A fight in zone `zone`, leg `leg`, its boss at its height.
@@ -276,7 +279,7 @@ fn an_escape_tallies_its_share_first() {
     let first = rows.first().expect("a row");
     assert_eq!(first.0, format!("ESCAPED {}", plate::share_text(7)));
     assert_eq!(first.1, "3500");
-    assert!(["70%", "7/10"].contains(&plate::share_text(7).as_str()));
+    assert_eq!(plate::share_text(7), "70%");
     assert!(sandbox_ui::pixel::text::drawable(&first.0));
 }
 
@@ -326,7 +329,7 @@ fn the_escaped_banner_says_the_share_paid() {
         ));
         let line = game.second_line("ESCAPED", None).expect("a line");
         assert_eq!(line, plate::escaped_line(7));
-        assert!(["70% PAID", "7/10 PAID"].contains(&line), "{line}");
+        assert_eq!(line, "70% PAID");
         assert!(sandbox_ui::pixel::text::drawable(line));
     }
     // Every share fits a banner at scale 2.
@@ -363,4 +366,562 @@ fn a_zone_boss_phase_that_paid_nothing_pops_no_no_hit() {
     );
     game.banners.phase_ended(&[clean(1_000)], 10);
     assert_eq!(game.banners.phase_pops.len(), 1);
+}
+
+/// Zone `zone`'s boss in its last phase, climbing away: a real escape
+/// through [`Game::step`], with the pilot `tenths` of it destroyed.
+fn escaping_zone_boss(zone: u32, tenths: u32) -> Game {
+    let mut game = boss_fight(zone, ZONE_LEGS);
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp * (10 - tenths) / 10;
+    boss.leaving = true;
+    for _ in 0..2_000 {
+        game.step(NOTHING);
+        if game.field.boss.is_none() {
+            break;
+        }
+    }
+    assert!(game.field.boss.is_none(), "it got away");
+    game
+}
+
+/// Gate panel `log`'s escape words and pay, and everything else it drew
+/// (words and boxes), the panel and the frames round it left out.
+fn escape_on_panel(log: &draw::log::Log, layout: &Layout) -> (Rect, Rect, Vec<(String, Rect)>) {
+    let panel = lanes::on_canvas(lanes::panel(), layout);
+    let i = log
+        .said
+        .iter()
+        .position(|s| s.text.starts_with("ESCAPED "))
+        .expect("the escape's words");
+    let pay = &log.said[i + 1];
+    assert!(pay.text.starts_with('+'), "{}", pay.text);
+    let mut rest: Vec<(String, Rect)> = log
+        .said
+        .iter()
+        .enumerate()
+        .filter(|&(j, _)| j != i && j != i + 1)
+        .map(|(_, s)| (s.text.clone(), s.rect))
+        .collect();
+    rest.extend(
+        log.boxes
+            .iter()
+            .filter(|&&b| !within(b, panel))
+            .map(|&b| ("box".to_string(), b)),
+    );
+    (log.said[i].rect, pay.rect, rest)
+}
+
+/// The escape's words and pay sit inside the panel's frame, apart, and
+/// over nothing else the panel draws.
+fn assert_escape_reads(game: &Game, layout: &Layout) {
+    let log = drawn(game, layout);
+    let (words, pay, rest) = escape_on_panel(&log, layout);
+    let panel = lanes::on_canvas(lanes::panel(), layout);
+    let inside = Rect::new(panel.x + 4, panel.y + 4, panel.w - 8, panel.h - 8);
+    for rect in [words, pay] {
+        assert!(within(inside, rect), "{rect:?} out of {inside:?}");
+        for (what, other) in &rest {
+            assert!(
+                !overlap(rect, *other),
+                "the escape {rect:?} covers {what} {other:?}"
+            );
+        }
+    }
+    assert!(words.x + words.w < pay.x, "a gap between words and pay");
+}
+
+/// Take the gate's first boon, arm, and choose DIVE.
+fn boon_then_dive(game: &mut Game) {
+    key(game, Key::Fire);
+    game.steps += GATE_ARM_STEPS;
+    key(game, Key::Right);
+    key(game, Key::Fire);
+}
+
+#[test]
+fn a_zone_boss_escape_reads_on_the_gate_panel_not_under_a_tally() {
+    for zone in [1, 2, 3] {
+        let mut game = escaping_zone_boss(zone, 7);
+        assert_eq!(game.field.leg, Leg::Gate, "zone {zone}");
+        assert!(game.at_gate().is_some());
+        let (end, _) = *game.boss_ends.last().unwrap();
+        assert!(end.escaped && end.share_tenths == 7, "{end:?}");
+        assert!(end.points > 0);
+        assert_eq!(game.gate_escape(), Some((7, end.points)));
+        let pay = format!("+{}", end.points);
+        for layout in [portrait(), landscape()] {
+            // No tally box over the cards, all the time it would show.
+            for _ in 0..3 {
+                assert!(game.tally_rows().is_empty());
+                let log = drawn(&game, &layout);
+                assert!(said(&log, "ESCAPED 70%").is_some(), "zone {zone}");
+                assert!(said(&log, &pay).is_some());
+                assert_escape_reads(&game, &layout);
+                game.step(NOTHING);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_escape_line_keeps_to_the_note_row_on_every_gate_step() {
+    for zone in [2, 3, 4] {
+        let mut game = escaping_zone_boss(zone, 4);
+        let rung = game.at_gate().unwrap().rung.is_some();
+        for layout in [portrait(), landscape()] {
+            assert_escape_reads(&game, &layout);
+            // A rung's note waits for BANK's card.
+            let log = drawn(&game, &layout);
+            assert!(said(&log, draw::map::RUNG_NOTE).is_none());
+        }
+        // The boon taken, BANK and DIVE: a rung's note is back (it is
+        // about BANK); with no rung the escape stays.
+        key(&mut game, Key::Fire);
+        game.steps += GATE_ARM_STEPS;
+        for layout in [portrait(), landscape()] {
+            let log = drawn(&game, &layout);
+            if rung {
+                assert!(said(&log, draw::map::RUNG_NOTE).is_some());
+                assert!(!log.said.iter().any(|s| s.text.starts_with("ESCAPED")));
+            } else {
+                assert_escape_reads(&game, &layout);
+            }
+        }
+        // DIVE: the fracture step, where a gate deals cards, says the
+        // escape again.
+        key(&mut game, Key::Right);
+        key(&mut game, Key::Fire);
+        if game.fracture_step() {
+            game.steps += GATE_ARM_STEPS;
+            for layout in [portrait(), landscape()] {
+                assert_escape_reads(&game, &layout);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_escape_line_on_bank_and_dive_keeps_clear() {
+    // A gate with no rung, its boon taken: BANK and DIVE under the line.
+    let mut game = escaping_zone_boss(3, 9);
+    if game.at_gate().unwrap().rung.is_none() {
+        key(&mut game, Key::Fire);
+        game.steps += GATE_ARM_STEPS;
+        for layout in [portrait(), landscape()] {
+            assert_escape_reads(&game, &layout);
+        }
+    }
+}
+
+#[test]
+fn every_escape_line_fits_the_panel() {
+    for tenths in 0..=10 {
+        for points in [0, 350, 99_999, 1_234_567, u64::from(u32::MAX)] {
+            let (words, pay) = plate::gate_escape_words(tenths, points);
+            assert!(sandbox_ui::pixel::text::drawable(&words));
+            assert!(sandbox_ui::pixel::text::drawable(&pay));
+            let small = pixelfont::text_size(&words, 1).0
+                + draw::map::GATE_ESCAPE_GAP
+                + pixelfont::text_size(&pay, 1).0;
+            assert!(small <= draw::map::GATE_ESCAPE_W, "{words} {pay}");
+        }
+    }
+    // Up to 90% and five digits of pay (escapes come in zones 1 and 2)
+    // reads at scale 2.
+    let (words, pay) = plate::gate_escape_words(9, 99_999);
+    let big = pixelfont::text_size(&words, 2).0
+        + 2 * draw::map::GATE_ESCAPE_GAP
+        + pixelfont::text_size(&pay, 2).0;
+    assert!(big <= draw::map::GATE_ESCAPE_W);
+}
+
+#[test]
+fn a_fallen_zone_boss_says_nothing_at_the_gate() {
+    let mut game = at_gate(3);
+    game.boss_ends.push((
+        BossEnd {
+            fell: true,
+            share_tenths: 10,
+            points: 5_000,
+            ..Default::default()
+        },
+        0,
+    ));
+    assert_eq!(game.gate_escape(), None);
+    let log = drawn(&game, &portrait());
+    assert!(!log.said.iter().any(|s| s.text.starts_with("ESCAPED")));
+}
+
+#[test]
+fn an_escape_that_sets_a_new_best_loses_neither() {
+    let mut game = boss_fight(3, ZONE_LEGS);
+    game.old_best = game.field.score;
+    let boss = game.field.boss.as_mut().unwrap();
+    boss.hp = boss.max_hp * 3 / 10;
+    boss.leaving = true;
+    for _ in 0..2_000 {
+        // The best is the score until the escape: its share's pay is
+        // what passes it. (`playing` passed the empty best of a first
+        // run, and the climb's points are no new best yet.)
+        game.best = game.field.score;
+        game.old_best = game.field.score;
+        game.new_best = false;
+        game.banners.clear();
+        game.step(NOTHING);
+        if game.field.boss.is_none() {
+            break;
+        }
+    }
+    assert_eq!(game.field.leg, Leg::Gate);
+    assert!(game.new_best, "the share passed the best");
+    // The gate says the escape ...
+    assert_eq!(game.gate_escape().map(|e| e.0), Some(7));
+    for layout in [portrait(), landscape()] {
+        assert_escape_reads(&game, &layout);
+    }
+    // ... and NEW BEST waits under it for the next leg, then shows.
+    assert!(
+        game.held_banners.iter().any(|t| t == "NEW BEST"),
+        "{:?} {:?} {:?}",
+        game.held_banners,
+        game.waiting(),
+        game.banner()
+    );
+    boon_then_dive(&mut game);
+    if game.fracture_step() {
+        game.steps += GATE_ARM_STEPS;
+        key(&mut game, Key::Fire);
+    }
+    assert_ne!(game.field.leg, Leg::Gate, "dived");
+    let mut seen: Vec<String> = Vec::new();
+    for _ in 0..1_200 {
+        game.step(NOTHING);
+        if let Some(text) = game.banner()
+            && seen.last().is_none_or(|t| t != text)
+        {
+            seen.push(text.to_string());
+        }
+    }
+    // A record waits out a fight for the calm (round thirteen, D2 B):
+    // through the next leg's waves it shows or still waits, never
+    // dropped.
+    let shown = seen.iter().any(|t| t == "NEW BEST");
+    let waits = game.waiting().contains(&"NEW BEST");
+    assert!(shown || waits, "{seen:?} {:?}", game.waiting());
+    let said: Vec<_> = game
+        .banners
+        .log
+        .iter()
+        .filter(|s| s.text == "NEW BEST")
+        .collect();
+    assert!(
+        !said.is_empty() && said.iter().all(|s| !s.dropped),
+        "{said:?}"
+    );
+}
+
+/// A surge `warn` steps from its start (0: under way), `left` steps of
+/// its window left, `pot` in its pot.
+fn surge(warn: u32, left: u32, pot: u64) -> skyfire_core::Surge {
+    skyfire_core::Surge {
+        warn,
+        left,
+        pot,
+        kills: (pot / 50) as u32,
+    }
+}
+
+/// In zone 5's leg B, in waves; the surge is left to the test.
+fn surging() -> Game {
+    let mut game = deep(5, 2);
+    game.field.leg = Leg::Waves;
+    game.banners.live = None;
+    game
+}
+
+/// What `game`'s surge layer draws on `layout` with `surge` up.
+fn surge_drawn(game: &Game, layout: &Layout, surge: Option<skyfire_core::Surge>) -> draw::log::Log {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    draw::log::record(|| {
+        game.draw_surge_band(&mut canvas, layout, surge);
+        game.draw_surge(&mut canvas, layout, surge);
+    })
+}
+
+/// The pixels of `color` on a canvas `draw` drew on.
+fn count_color(layout: &Layout, color: Rgb, draw: impl FnOnce(&mut Canvas)) -> usize {
+    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    draw(&mut canvas);
+    let (w, h) = layout.size;
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| canvas.get(x, y) == Some(color))
+        .count()
+}
+
+#[test]
+fn the_surge_warning_lays_its_band_on_the_field_top() {
+    let game = surging();
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let log = surge_drawn(&game, &layout, Some(surge(30, 900, 0)));
+        let band = *log.surge_bands.first().expect("the band");
+        assert_eq!((band.x, band.y, band.w), (area.x, area.y, area.w));
+        assert!(band.h <= plate::PLATE_FOOT, "{band:?}");
+        assert!(log.said.is_empty(), "the banner says SURGE, not the band");
+        // Under way: no band.
+        let log = surge_drawn(&game, &layout, Some(surge(0, 900, 0)));
+        assert!(log.surge_bands.is_empty());
+    }
+}
+
+#[test]
+fn the_surge_banner_wears_the_warning_plate_and_blink() {
+    use crate::game::banners::{Expiry, Live, Message, Rank, SURGE_WORD};
+    let mut game = surging();
+    game.steps = 1_000;
+    let message = Message::new(SURGE_WORD, Rank::Alert, Expiry::Steps(60), game.steps);
+    game.banners.live = Some(Live {
+        message,
+        shown: game.steps - 20,
+        held: 0,
+        more: None,
+    });
+    // On, it says SURGE in white; it blinks as WARNING does (3 a
+    // second at most: 10 steps on, 10 off).
+    let mut on = 0;
+    for _ in 0..20 {
+        game.steps += 1;
+        game.banners.live.as_mut().unwrap().shown += 1;
+        let log = drawn(&game, &portrait());
+        if let Some(word) = said(&log, SURGE_WORD) {
+            assert_eq!(word.color, master::WHITE);
+            on += 1;
+        }
+    }
+    assert_eq!(on, 10);
+}
+
+#[test]
+fn the_live_surge_strip_reads_time_and_pot_in_the_plate_row() {
+    use crate::game::draw::surge::SURGE_NAME;
+    let game = surging();
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let row = Rect::new(area.x, area.y, area.w, plate::PLATE_FOOT);
+        for pot in [0, 150, 99_999, 9_999_999] {
+            for left in [900, 450, 1] {
+                let log = surge_drawn(&game, &layout, Some(surge(0, left, pot)));
+                let name = said(&log, SURGE_NAME).expect("name");
+                let pot_words = said(&log, &format!("+{pot}")).expect("pot");
+                assert_eq!(pot_words.color, GOLD);
+                assert!(within(row, name.rect) && within(row, pot_words.rect));
+                assert!(name.rect.x + name.rect.w < pot_words.rect.x);
+            }
+        }
+        // Small words at least 8 CSS px on a phone.
+        assert!(7.0 * css(&layout) >= 8.0);
+    }
+}
+
+#[test]
+fn the_surge_strip_drains_and_keeps_off_its_words() {
+    use crate::game::draw::surge::{BAR_INKS, draw_strip};
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let gold = |left| {
+            count_color(&layout, BAR_INKS.0, |canvas| {
+                draw_strip(canvas, area, surge(0, left, 99_999), 0)
+            })
+        };
+        assert!(
+            gold(900) > gold(450) && gold(450) > gold(1),
+            "the bar drains"
+        );
+        // The bar's frame stops short of the pot.
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let log = draw::log::record(|| draw_strip(&mut canvas, area, surge(0, 900, 99_999), 0));
+        let pot = said(&log, "+99999").unwrap().rect;
+        for x in pot.x - 1..pot.x + pot.w {
+            for y in area.y + 3..area.y + 12 {
+                assert_ne!(
+                    canvas.get(x, y),
+                    Some(master::SILVER),
+                    "the bar runs into the pot"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_surge_strip_stands_under_a_boss_plate() {
+    let game = boss_fight(5, 2);
+    for layout in [portrait(), landscape()] {
+        let area = layout.field_rect();
+        let plate_words: Vec<Rect> = drawn(&game, &layout).said.iter().map(|s| s.rect).collect();
+        let strip = surge_drawn(&game, &layout, Some(surge(0, 600, 300)));
+        assert!(!strip.said.is_empty());
+        for s in &strip.said {
+            assert!(
+                s.rect.y > area.y + plate::PLATE_FOOT,
+                "{} {:?}",
+                s.text,
+                s.rect
+            );
+            for p in &plate_words {
+                assert!(!overlap(s.rect, *p), "{} over the plate", s.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_pot_pops_paid_or_lost_in_words() {
+    use crate::game::banners::{SURGE_POP_STEPS, SurgePop};
+    use crate::game::draw::surge::{POT_LOST, pop_words};
+    use skyfire_core::SurgeEnd;
+    let paid = SurgeEnd {
+        pot: 1_500,
+        lost: false,
+    };
+    let lost = SurgeEnd { pot: 0, lost: true };
+    let pop = |end| SurgePop { end, step: 0 };
+    assert_eq!(pop_words(&pop(paid)), ("SURGE +1500".to_string(), GOLD));
+    assert_eq!(pop_words(&pop(lost)).0, POT_LOST);
+    assert_ne!(pop_words(&pop(lost)).1, GOLD);
+    for end in [paid, lost] {
+        let mut game = surging();
+        game.steps = 1_000;
+        game.banners.surge_ended(&[end], game.steps - 10);
+        let (words, _) = pop_words(&pop(end));
+        for layout in [portrait(), landscape()] {
+            let area = layout.field_rect();
+            let log = surge_drawn(&game, &layout, None);
+            let shown = said(&log, &words).expect("the pop");
+            assert!(within(area, shown.rect));
+            // Over the strip's row's foot, above the banner's row.
+            assert!(shown.rect.y > area.y + 12);
+            assert!(shown.rect.y + shown.rect.h < area.y + 96);
+        }
+        // Gone after its time.
+        game.steps += SURGE_POP_STEPS;
+        assert!(surge_drawn(&game, &portrait(), None).said.is_empty());
+    }
+    // Nothing of the surge at the gate.
+    let mut gate = escaping_zone_boss(2, 5);
+    gate.banners.surge_ended(&[lost], gate.steps);
+    let log = surge_drawn(&gate, &portrait(), Some(surge(0, 10, 10)));
+    assert!(log.said.is_empty() && log.surge_bands.is_empty());
+}
+
+/// At gate 3's fracture step after an escape, armed. Before track A's
+/// `FRACTURE_GATE` 3 lands, gate 4's step with gate 3's rung (the title's
+/// number is all that differs on the panel; the cards come by number).
+fn gate_three_cards() -> Game {
+    let mut game = escaping_zone_boss(3, 6);
+    assert_eq!(game.at_gate().unwrap().number, 3);
+    boon_then_dive(&mut game);
+    if !game.fracture_step() {
+        game = escaping_zone_boss(4, 6);
+        boon_then_dive(&mut game);
+        let gate = game.field.gate.as_mut().unwrap();
+        gate.rung = skyfire_core::zone::Rung::at(3);
+    }
+    assert!(game.fracture_step());
+    game.steps += GATE_ARM_STEPS;
+    game
+}
+
+#[test]
+fn gate_three_fits_fracture_cards_in_both_layouts() {
+    let game = gate_three_cards();
+    let cards = game.fracture_offer();
+    assert!(!cards.is_empty());
+    for layout in [portrait(), landscape()] {
+        let log = drawn(&game, &layout);
+        let number = game.at_gate().unwrap().number;
+        assert!(said(&log, &format!("GATE {number}")).is_some());
+        for f in &cards {
+            assert!(said(&log, f.name()).is_some(), "{f:?}");
+        }
+        let panel = lanes::on_canvas(lanes::panel(), &layout);
+        // Every word over the panel is inside it, apart from the rest.
+        let words: Vec<_> = log.said.iter().filter(|s| overlap(panel, s.rect)).collect();
+        for s in &words {
+            assert!(within(panel, s.rect), "{} {:?}", s.text, s.rect);
+        }
+        for (i, a) in words.iter().enumerate() {
+            for b in &words[i + 1..] {
+                assert!(!overlap(a.rect, b.rect), "{} over {}", a.text, b.text);
+            }
+        }
+        for i in 0..cards.len() {
+            let card = lanes::on_canvas(lanes::fracture_card(i), &layout);
+            assert!(within(panel, card));
+            assert!(!overlap(card, lanes::on_canvas(lanes::back_row(), &layout)));
+        }
+        assert_escape_reads(&game, &layout);
+    }
+}
+
+/// Round seventeen phase 2's screens in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder.
+#[test]
+fn round17_p2_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r17p2") else {
+        return;
+    };
+    use skyfire_core::SurgeEnd;
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str, surge: Option<skyfire_core::Surge>| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            game.draw_surge_band(&mut canvas, &layout, surge);
+            game.draw_surge(&mut canvas, &layout, surge);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let gate = escaping_zone_boss(2, 7);
+        shot(&gate, "gate-escaped", None);
+        let gate3 = escaping_zone_boss(3, 7);
+        shot(&gate3, "gate3-escaped", None);
+        let mut cards = escaping_zone_boss(3, 7);
+        key(&mut cards, Key::Fire);
+        cards.steps += GATE_ARM_STEPS;
+        shot(&cards, "gate3-escaped-cards", None);
+        shot(&gate_three_cards(), "gate3-fracture", None);
+        let mut warn = surging();
+        warn.steps = 1_000;
+        warn.banners.live = Some(crate::game::banners::Live {
+            message: crate::game::banners::Message::new(
+                crate::game::banners::SURGE_WORD,
+                crate::game::banners::Rank::Alert,
+                crate::game::banners::Expiry::Steps(60),
+                980,
+            ),
+            shown: 980,
+            held: 0,
+            more: None,
+        });
+        shot(&warn, "surge-warning", Some(surge(25, 900, 0)));
+        let live = surging();
+        shot(&live, "surge-live", Some(surge(0, 520, 1_350)));
+        shot(&boss_fight(5, 2), "surge-warden", Some(surge(0, 300, 900)));
+        for (end, screen) in [
+            (
+                SurgeEnd {
+                    pot: 2_250,
+                    lost: false,
+                },
+                "surge-paid",
+            ),
+            (SurgeEnd { pot: 0, lost: true }, "surge-lost"),
+        ] {
+            let mut game = surging();
+            game.steps = 1_000;
+            game.banners.surge_ended(&[end], 990);
+            shot(&game, screen, None);
+        }
+    }
 }

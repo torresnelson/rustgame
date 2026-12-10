@@ -456,6 +456,12 @@ impl Game {
             GOLD,
             2,
         );
+        // The note row holds one line (round seventeen phase 2): the
+        // rung's note while BANK is on the cards, else a zone boss's
+        // escape, else the rung's note while the boons wait.
+        let escape = self.gate_escape();
+        let fracture = self.fracture_step();
+        let cards = gate.boon.is_some() && !fracture;
         match gate.rung {
             Some(rung) => {
                 let name = rung.label();
@@ -465,11 +471,6 @@ impl Game {
                     2
                 };
                 title(canvas, &name, (middle, fy + RUNG_Y), master::ORCHID, size);
-                // The note is about BANK, which the fracture step puts
-                // behind BACK: the step's call takes its room.
-                if !self.fracture_step() {
-                    centered(canvas, RUNG_NOTE, (middle, fy + GATE_NOTE_Y), GOLD, 2);
-                }
             }
             None => {
                 let (_, rung) = Rung::next_from(number + 1);
@@ -477,6 +478,19 @@ impl Game {
                 let size = fit(&text, 220, Small::Overflow);
                 centered(canvas, &text, (middle, fy + RUNG_Y), master::ORCHID, size);
             }
+        }
+        let note = (middle, fy + GATE_NOTE_Y);
+        match (gate.rung.is_some(), escape) {
+            (true, _) if cards => {
+                centered(canvas, RUNG_NOTE, note, GOLD, 2);
+            }
+            (_, Some(escape)) => draw_gate_escape(canvas, note, escape),
+            // The note is about BANK, which the fracture step puts
+            // behind BACK: the step's call takes its room.
+            (true, None) if !fracture => {
+                centered(canvas, RUNG_NOTE, note, GOLD, 2);
+            }
+            _ => {}
         }
         let Some(boon) = gate.boon else {
             // Step 1: three boons, one to take.
@@ -545,6 +559,16 @@ impl Game {
             size,
         );
         centered(canvas, GATE_HELP, (middle, fy + HELP_Y), DIM, 2);
+    }
+
+    /// The zone boss's escape this gate stands behind, as its share in
+    /// tenths and its pay: the run screen's last boss end, when it got
+    /// away. A gate comes only after its zone's boss, so the last end
+    /// is that boss's.
+    pub fn gate_escape(&self) -> Option<(u8, u64)> {
+        self.at_gate()?;
+        let (end, _) = self.boss_ends.last()?;
+        end.escaped.then_some((end.share_tenths, end.points))
     }
 
     /// The DIVE card's boss row when the next zone offers a beacon
@@ -688,6 +712,37 @@ pub fn legs_to_rung(zone: u32, leg: u32) -> (u32, Rung) {
 pub fn legs_line(legs: u32, rung: Rung) -> String {
     let s = if legs == 1 { "" } else { "S" };
     format!("{legs} LEG{s} TO {}", rung.label())
+}
+
+/// The widest the gate's escape line may be (the panel's inside, as the
+/// rung's name).
+pub const GATE_ESCAPE_W: i32 = 220;
+/// Between the escape's words and its pay, at scale 1 (doubled at 2).
+pub const GATE_ESCAPE_GAP: i32 = 5;
+
+/// A zone boss's escape on the gate's note row, centred on `at`:
+/// `ESCAPED 70%` in salmon, then the pay in gold; scale 2, or small
+/// when the pay is too long for the panel at 2 (read with no time
+/// limit, as the map's stops).
+fn draw_gate_escape(canvas: &mut Canvas, at: (i32, i32), (tenths, points): (u8, u64)) {
+    let (words, pay) = plate::gate_escape_words(tenths, points);
+    let width = |scale: i32| {
+        pixelfont::text_size(&words, scale).0
+            + GATE_ESCAPE_GAP * scale
+            + pixelfont::text_size(&pay, scale).0
+    };
+    let size = if width(2) <= GATE_ESCAPE_W {
+        Size::Scale(2)
+    } else {
+        Size::Small(Small::MapNode)
+    };
+    let scale = size.scale();
+    let (_, h) = pixelfont::text_size(&words, scale);
+    let left = at.0 - width(scale) / 2;
+    let top = at.1 - h / 2;
+    label(canvas, &words, (left, top), master::SALMON, size);
+    let x = left + pixelfont::text_size(&words, scale).0 + GATE_ESCAPE_GAP * scale;
+    label(canvas, &pay, (x, top), GOLD, size);
 }
 
 /// A node that is not a choice: a small frame and its icon at scale 1,
