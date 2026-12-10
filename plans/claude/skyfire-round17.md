@@ -733,6 +733,59 @@ and `nohitlost` once on the first bomb; an escape plays no
 `timebonus`. The tally shows TIME and NO-HIT rows, and the font's new
 `%` says `ESCAPED 70%` and `70% PAID`.
 
+#### Phase 2 (merge `skyfire-r17-p2-merge`, 200 seeds)
+
+The merge moved no rules number: every figure below is track A's and
+track C's, to the digit. The surge is on every fight leg from zone 4,
+with rings; fractures come from gate 3.
+
+`probe_wall` (beacon `left`; G18 under `SKYFIRE_PROBE_GATE=rung`):
+
+| Pilot | Ships lost a minute, zones 3 / 4 / 5 / 6 | Zones 4-6 | Zones 9-12 over 4-6 | Past 10 / 14 / cap | Reach zones 2 / 4 |
+|---|---|---|---|---|---|
+| Greedy | 0.34, 0.26, 0.43, 0.49 | 0.39 | 2.0 | 13 / 0 / 0 | 96 / 65 |
+| Aiming | 0.33, 0.33, 0.38, 0.29 | 0.33 | 2.0 | 22 / 3 / 0 | 105 / 74 |
+| Safe | 0.46, 0.38, 0.44, 0.46 | 0.42 | 1.9 | 8 / 0 / 0 | 167 / 78 |
+
+- **G9** met: aiming zones 4-6 0.33 (zone 3 0.33); greedy 0.39 (zone
+  3 0.34).
+- **G10** met: greedy 13 / 0 / 0 (at most 30 / 10 / 0); reaching zones
+  2 / 4 96 / 65 (at least 85 / 60).
+- **G11** met: greedy 2.0, aiming 2.0.
+- **G18** met: greedy, rung policy, banked over dived on 1.07 (median).
+- **G19** met: greedy zones 4-10 2.77 to 2.90 min.
+
+`probe_boss_build` (kept from phase 1):
+- **G1** met: greedy 20.0 / 16.9 / 12.3 s.
+- **G5** as phase 1 judged it, waiting on human check 1: fight prize
+  `Mid3` 62.3 %, greedy 80.8 %.
+- **G8** met, beacon `take`, greedy, zones 3-10: EMBER 23.7 s, QUICK
+  24.4 s, plain 13.7 s, so 1.73x and 1.78x (track A's 1.79x from
+  unrounded medians).
+
+`probe_careers_r16`: level pilots runs 2/3/4 103 / 121 / 109 % of run
+1, still helped at run 8 156; rookies 72 / 61 / 51 %. Unmoved.
+
+Music (`print_the_mix`, the music tests):
+- **G12** by test: Crosswind from zone 3, Ion Storm from 5, Far Signal
+  from 9; the boss steps up under rage.
+- **G13** met: the shot over `boss@3` / `boss@4` / `boss@5` +1.5 /
+  +1.4 / +0.3 dB full band; phone +4.8 / +4.5 / +4.1. Every deep loop
+  at least +0.9 full and +3.4 phone.
+- **G14** met: peak 6 340 110 samples (24.2 MiB), one deep song held
+  at a time.
+
+The game: a run on zone 4's leg A flown through `Game::step` shows
+SURGE once, lays the band in the warning, plays `surge` once, pops
+the pot in words and plays `surgeend` once for a paid pot; a ship
+lost in the window pops POT LOST. A hunter bot with ships kept from
+zone 3 to zone 10 (6 seeds, about 90 000 steps each) heard no sound
+twice in a step, held no banner 10 s, heard Crosswind, Ion Storm and
+Far Signal switch at zones 3, 5 and 9 with no silent wave step, and
+had a `surgeend` for every paid pot. When the warning comes while
+SHIP DOWN shows (2 of about 14 surges a run), SURGE waits behind it
+and shows late, and once in 6 runs it expired unseen (phase 3).
+
 ## 7. Risks
 
 - **Bots are not people.**
