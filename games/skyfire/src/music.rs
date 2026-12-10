@@ -1152,17 +1152,18 @@ pub fn boss_tempos() -> Vec<(u8, Song, Mix)> {
 /// and the jingles at one tempo.
 ///
 /// The title and the jingles render now, at start-up (the title plays at
-/// once); "Acid Drive" and the boss render later, a slice a frame from
-/// `sandbox_ui`'s music plugin, in this order (stage step 0 first, as
-/// the first waves want it; the boss long before the first boss). The
-/// deep songs (`deep`) render only when the game prepares them, at the
-/// gate before their zones, and are released behind
-/// (`Game::music_prepare`), so at most one is held.
+/// once); the boss renders later, a slice a frame from `sandbox_ui`'s
+/// music plugin, long before the first boss. The stage songs, "Acid
+/// Drive" and the deep songs (`deep`), render only when the game
+/// prepares them: Acid Drive on the title screen (ahead of the boss),
+/// each deep song at the gate before its zones, and each is released
+/// once the game is past it (`Game::music_prepare`), so at most one is
+/// held.
 pub fn tracks() -> Vec<Track> {
     let (title, title_mix) = title();
     vec![
         Track::mixed("title", &[(0, title, title_mix)], vec![0b1], true),
-        Track::later("stage", stage_tempos(), vec![0b1], true),
+        Track::deferred("stage", stage_tempos(), vec![0b1], true),
         Track::later("boss", boss_tempos(), vec![0b1], true),
         Track::deferred("crosswind", crosswind_tempos(), vec![0b1], true),
         Track::deferred("ionstorm", ion_storm_tempos(), vec![0b1], true),

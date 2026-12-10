@@ -392,9 +392,10 @@ fn every_tempo_the_cues_ask_for_is_a_variant_of_its_track() {
 
 #[test]
 fn the_title_plays_at_once_and_the_loops_render_in_play_order() {
-    // At start-up the title and the jingles are rendered; the stage and
-    // the boss render later, stage step 0 first (the first waves'),
-    // then the stage's steps up and the boss's.
+    // At start-up the title and the jingles are rendered; the boss
+    // renders later, and Acid Drive once the title screen prepares it
+    // (`Game::music_prepare`, before any render): stage step 0 first
+    // (the first waves'), then the stage's steps up and the boss's.
     use sandbox_ui::audio::Music;
     let mut music = Music::new(tracks());
     for name in ["title", "clear", "over", "best", "victory"] {
@@ -403,6 +404,7 @@ fn the_title_plays_at_once_and_the_loops_render_in_play_order() {
     assert!(!music.ready("stage", 0) && !music.ready("boss", TEMPO_BOSS));
     music.want(Some("title"), 1);
     assert_eq!(music.playing(), Some(("title", 1)), "the title at once");
+    music.prepare("stage");
     let mut order = Vec::new();
     let all = STAGE_STEPS.map(|s| ("stage", s)).into_iter();
     let all: Vec<_> = all.chain(BOSS_STEPS.map(|s| ("boss", s))).collect();
@@ -973,35 +975,47 @@ fn the_countdown_is_a_short_blip_a_phone_plays() {
 
 #[test]
 fn the_music_fits_in_memory() {
-    // f32 samples held at once (round seventeen, G14): the title, "Acid
-    // Drive" at its four steps, the boss and the jingles always (4 646
-    // 670), and one deep song at a time, the largest Crosswind (1 693
-    // 440, the plan's table), 6 340 110 in all (24.2 MiB), under the 25
-    // MiB budget (6 553 600). All four songs at once would be 9 444 750.
+    // f32 samples held at once (round seventeen, G14, phase 3): the
+    // title, the boss and the jingles always (2 106 510), and one stage
+    // song at a time: Acid Drive at its four steps, the largest (2 540
+    // 160), or a deep song (Crosswind the largest, 1 693 440). Steady,
+    // 4 646 670 (17.7 MiB); with a render in flight (its slowest step's
+    // echo buffers, 2 x 705 600) 6 057 870 (23.1 MiB), under the 25 MiB
+    // budget (6 553 600). All four songs at once would be 9 444 750.
     let size = |name: &str| -> usize { family(name).iter().map(|v| v.samples.len()).sum() };
     let jingles: usize = jingle_songs().iter().map(Song::len).sum();
-    let always = size("title") + size("stage") + size("boss") + jingles;
-    assert_eq!(always, 4_646_670);
+    let always = size("title") + size("boss") + jingles;
+    assert_eq!(always, 2_106_510);
     assert_eq!(size("stage"), 2_540_160);
     let deep = DEEP.map(size);
     assert_eq!(deep, [1_693_440, 1_552_320, 1_552_320]);
-    let peak = always + deep.iter().max().unwrap();
-    assert_eq!(peak, 6_340_110);
-    assert!(peak <= 25 << 18, "{peak}");
-    assert_eq!(always + deep.iter().sum::<usize>(), 9_444_750);
+    let largest = *deep.iter().chain([&size("stage")]).max().unwrap();
+    let steady = always + largest;
+    assert_eq!(steady, 4_646_670);
+    let slowest = family("stage").iter().map(|v| v.samples.len()).max();
+    let flight = steady + 2 * slowest.unwrap();
+    assert_eq!(flight, 6_057_870);
+    assert!(flight <= 25 << 18, "{flight}");
+    assert_eq!(
+        always + size("stage") + deep.iter().sum::<usize>(),
+        9_444_750
+    );
     let rendered: usize = the_tracks()
         .iter()
         .flat_map(|t| &t.variants)
         .flat_map(|v| &v.stems)
         .map(Vec::len)
         .sum();
-    assert_eq!(rendered, always + deep.iter().sum::<usize>());
-    // The engine counts the same: at start-up the deep songs hold
+    assert_eq!(
+        rendered,
+        always + size("stage") + deep.iter().sum::<usize>()
+    );
+    // The engine counts the same: at start-up the stage songs hold
     // nothing; prepared, one adds its samples.
     let mut music = sandbox_ui::audio::Music::new(tracks());
     assert_eq!(music.held(), always);
-    music.prepare("crosswind");
-    assert_eq!(music.held(), peak);
+    music.prepare("stage");
+    assert_eq!(music.held(), steady);
 }
 
 #[test]
