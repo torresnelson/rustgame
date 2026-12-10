@@ -99,12 +99,12 @@ pub fn draw(
     rect
 }
 
-/// [`draw`] plain, from the top left.
+/// [`draw()`] plain, from the top left.
 pub fn label(canvas: &mut Canvas, text: &str, at: (i32, i32), color: Rgb, area: Rect) -> Rect {
     draw(canvas, text, at, (color, None), area)
 }
 
-/// [`draw`] from the top left, outlined in black (it sits on the
+/// [`draw()`] from the top left, outlined in black (it sits on the
 /// starfield).
 pub fn outlined_left(
     canvas: &mut Canvas,

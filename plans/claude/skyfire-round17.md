@@ -786,6 +786,60 @@ had a `surgeend` for every paid pot. When the warning comes while
 SHIP DOWN shows (2 of about 14 surges a run), SURGE waits behind it
 and shows late, and once in 6 runs it expired unseen (phase 3).
 
+#### Phase 3 (merge `skyfire-r17-p3-merge`, 200 seeds)
+
+Tracks B (screens), C (music) and D (art) merged with no conflict, and
+`skyfire-core` is untouched: every rules number below matches phase 2
+to the digit.
+
+| Goal | Phase 2 | Phase 3 |
+|---|---|---|
+| G1 greedy plain zone boss, zones 1-2 / 3-5 / 6-10 | 20.0 / 16.9 / 12.3 s | 20.0 / 16.9 / 12.3 s |
+| G5 fight prize, `Mid3` / greedy | 62.3 / 80.8 % | 62.3 / 80.8 % |
+| G8 greedy, beacon `take`: EMBER / QUICK / plain, zones 3-10 | 23.7 / 24.4 / 13.7 s | 23.7 / 24.4 / 13.7 s |
+| G9 ships lost a minute, zones 4-6, greedy / aiming | 0.39 / 0.33 | 0.39 / 0.33 |
+| G10 greedy past zone 10 / 14 / cap; reach 2 / 4 | 13 / 0 / 0; 96 / 65 | 13 / 0 / 0; 96 / 65 |
+| G11 greedy / aiming | 2.0 / 2.0 | 2.0 / 2.0 |
+| G18 greedy, rung, banked over dived on (median) | 1.07 | 1.07 |
+| G19 greedy zone length, zones 4-10 | 2.77-2.90 min | 2.77-2.90 min |
+| Careers, level pilots runs 2/3/4; helped at run 8 | 103 / 121 / 109 %; 156 | 103 / 121 / 109 %; 156 |
+
+- **G15** met (track D): the reshaded dart has 212 of 236 CRIMSON
+  pixels (frame 0, 90 %) and 200 of 224 (frame 1, 89 %) at 3:1 or more
+  against SKY 0-3 under deuteranopia (was 65 %). Pinned by
+  `the_dart_reads_on_the_sky_as_a_deuteranope_sees_it`.
+- **G16** met upright (track B): the champion tag, the beacon pay and
+  the plate's armour time draw at 1.5x, 16.0 CSS px on a 390-wide
+  phone (was 10.7); sideways the canvas is height-bound, 12.2. Map
+  stop names stay at scale 1 (the lead's decision; human check 7).
+- **G17** met: pods pass behind the plate and the tally; a two-line
+  plate stands whole over the tally box; the beacon line reads
+  `+1 POD  X2 SCRAP/NO-HIT` and fits the map's foot; links stop
+  `LINK_CLEAR` under the boss name on 50 seeds; the README gives
+  DANGER as 0 to 10, then up to 16 at zones 3 to 13, with the meter's
+  colours (`the_readme_gives_the_danger_range_the_hud_shows`).
+- **The tally and the pods** (glue): the tally now goes once its count
+  is done and the salvage's pods rest, at most `TALLY_SHOW`. In a real
+  zone 3 fall the pods rest at tally age 156, so the box goes at 156
+  in both layouts, where it held to 220 (1.07 s over resting pods).
+  The full count shows for 6 steps (0.1 s); the rows are read as they
+  climb. `timebonus` still plays once.
+- **SURGE after a ship loss** (track B): the warning now cuts a live
+  SHIP DOWN once it has opened, so the phase 2 late and lost SURGEs
+  are gone (`a_surge_warning_cuts_ship_down_and_never_waits_it_out`).
+- **G14** (track C): Acid Drive is deferred like the deep songs, and
+  one stage song is held at a time. The true peak, renders in flight
+  over two runs to zone 12, is 6 057 870 samples (23.1 MiB, was
+  28.9 MiB with the in-flight buffers counted); steady 4 646 670
+  (17.7 MiB). Both under 25 MiB.
+- **Music** (`print_the_mix`) unmoved: G13's shot over `boss@3` /
+  `boss@4` / `boss@5` +1.5 / +1.4 / +0.3 dB full band, phone +4.8 /
+  +4.5 / +4.1; every deep loop at least +0.9 full and +3.4 phone.
+
+Left for phase 4: the champion crown (`draw/plate.rs` `MARK`) is still
+8-bit art in logical px; whether the tally's 0.1 s of full count reads
+(human check 7); G5 still waits on human check 1.
+
 ## 7. Risks
 
 - **Bots are not people.**

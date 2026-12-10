@@ -2469,9 +2469,15 @@ fn the_tally_pays_the_chain_on_its_own_row_in_both_layouts() {
         tally.chain_bonus,
         u64::from(links) * skyfire_core::CHAIN_TALLY_POINTS * 3
     );
+    // To the count's last step: the tally goes once it is counted and
+    // the pods rest (round seventeen phase 3).
     for _ in 0..TALLY_STEPS + HITSTOP_MAX as u64 {
+        if game.tally_age() == Some(TALLY_STEPS) {
+            break;
+        }
         game.step(NOTHING);
     }
+    assert_eq!(game.tally_age(), Some(TALLY_STEPS));
     let rows = game.tally_rows();
     let row = (
         format!("CHAIN {links} X3"),

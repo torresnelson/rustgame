@@ -1352,6 +1352,24 @@ fn differ_in(a: &Canvas, b: &Canvas, rect: Rect) -> usize {
     n
 }
 
+/// `game` drawn with and then without its pods. The pods are moved off
+/// the field's side, not taken away: their height is what says they
+/// rest, and whether they rest decides how long the tally shows.
+fn with_and_without_pods(game: &mut Game, layout: &Layout) -> (Canvas, Canvas) {
+    let mut with = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut with, layout);
+    let xs: Vec<f32> = game.field.pedestals.iter().map(|p| p.x).collect();
+    for p in &mut game.field.pedestals {
+        p.x = -1_000.0;
+    }
+    let mut bare = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut bare, layout);
+    for (p, x) in game.field.pedestals.iter_mut().zip(xs) {
+        p.x = x;
+    }
+    (with, bare)
+}
+
 #[test]
 fn salvage_pods_pass_behind_the_plate_and_the_tally() {
     for layout in [portrait(), landscape()] {
@@ -1360,12 +1378,7 @@ fn salvage_pods_pass_behind_the_plate_and_the_tally() {
         for _ in 0..TALLY_SHOW / 4 {
             let area = layout.field_rect();
             if let Some(board) = game.board(area) {
-                let pods = std::mem::take(&mut game.field.pedestals);
-                let mut bare = Canvas::new(layout.size.0, layout.size.1);
-                game.draw(&mut bare, &layout);
-                game.field.pedestals = pods;
-                let mut with = Canvas::new(layout.size.0, layout.size.1);
-                game.draw(&mut with, &layout);
+                let (with, bare) = with_and_without_pods(&mut game, &layout);
                 let pods_in = game.field.pedestals.iter().any(|p| {
                     let (x, y) = layout.to_canvas((p.x, p.y));
                     overlap(Rect::new(x - 8, y - 12, 16, 30), board)
@@ -1411,4 +1424,189 @@ fn surge_shows_in_its_warning_when_a_ship_was_just_lost() {
         let surge = shown.unwrap_or_else(|| panic!("{lost_before}: SURGE never showed"));
         assert!(surge.warn > 0, "{lost_before}: late, {surge:?}");
     }
+}
+
+#[test]
+fn the_tally_ends_once_counted_and_its_pods_rest() {
+    // A real zone boss fall in both layouts (phase 3's rule): the box
+    // stays while its rows count up or the pods still fall, then goes,
+    // so the pods are never left resting under it.
+    for layout in [portrait(), landscape()] {
+        let mut game = felled(3);
+        let (tally, start, _) = game.tally.expect("a fall's tally");
+        assert!(tally.time_bonus > 0 && tally.no_hit > 0, "{tally:?}");
+        let area = layout.field_rect();
+        let mut heard = game.take_sounds();
+        let mut last_rows = Vec::new();
+        let mut rested = None;
+        let mut gone = None;
+        for _ in 0..TALLY_SHOW + 30 {
+            let age = game.steps - start;
+            let resting = game.field.salvage_left().is_some();
+            if resting && rested.is_none() {
+                rested = Some(age);
+            }
+            match game.tally_age() {
+                Some(_) => last_rows = game.tally_rows(),
+                None if gone.is_none() => gone = Some(age),
+                None => {}
+            }
+            if resting && age > TALLY_STEPS {
+                // Counted and at rest: no box, and every pod draws,
+                // clear of the plate.
+                assert_eq!(game.tally_age(), None, "box at {age}");
+                let plate = game.board(area);
+                let (with, bare) = with_and_without_pods(&mut game, &layout);
+                for p in &game.field.pedestals {
+                    let (x, y) = layout.to_canvas((p.x, p.y));
+                    let rect = Rect::new(x - 8, y - 12, 16, 30);
+                    assert!(plate.is_none_or(|b| !overlap(b, rect)), "{age}");
+                    assert!(differ_in(&bare, &with, rect) > 0, "pod at {age}");
+                }
+            }
+            game.step(NOTHING);
+            heard.extend(game.take_sounds());
+        }
+        let rested = rested.expect("the pods came to rest");
+        let gone = gone.expect("the tally went");
+        // It goes on the first step both hold, never later.
+        assert_eq!(gone, rested.max(TALLY_STEPS + 1), "rested at {rested}");
+        // The last rows it showed were fully counted.
+        let value = |name: &str| {
+            let row = last_rows.iter().find(|(n, _, _)| n.starts_with(name));
+            row.map(|(_, v, _)| v.clone())
+        };
+        assert_eq!(value("TIME"), Some(tally.time_bonus.to_string()));
+        assert_eq!(value(plate::NO_HIT_WORD), Some(tally.no_hit.to_string()));
+        let runs = heard.iter().filter(|&&s| s == "timebonus").count();
+        assert_eq!(runs, 1, "{heard:?}");
+    }
+}
+
+/// Round seventeen phase 3's merged screens in both layouts, written
+/// only when `RUSTGAME_SHOTS` names a folder: a full build's boss plate
+/// (`ARMOUR 14S`), a real fall until its tally goes, and SURGE right
+/// after a ship is lost.
+#[test]
+fn round17_p3_merge_screenshots() {
+    use crate::game::banners::SURGE_WORD;
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r17p3m") else {
+        return;
+    };
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        // A build of rank 30 meets a zone 6 boss: 30 s less 24 ranks of
+        // 0.67 s, ARMOUR 14S.
+        let mut built = deep(6, ZONE_LEGS);
+        let passives: Vec<Item> = Item::ALL
+            .into_iter()
+            .filter(|i| i.info().slot == skyfire_core::Slot::Passive)
+            .collect();
+        for item in passives.iter().cycle() {
+            if built.field.build_rank() >= 30 {
+                break;
+            }
+            built.field.items.push(*item);
+        }
+        built.field.ship.invulnerable = u32::MAX;
+        built.field.start_boss();
+        let boss = built.field.boss.as_mut().unwrap();
+        boss.y = skyfire_core::BOSS_Y;
+        boss.sway = 1;
+        built.banners.live = None;
+        assert_eq!(plate::armour_time(boss.armour_steps()), "14S");
+        shot(&built, "boss-armour-14s");
+        // A real fall: the plate, the count, the pods, the box gone.
+        let mut fall = felled(3);
+        let (_, start, _) = fall.tally.unwrap();
+        let mut gone = false;
+        for _ in 0..TALLY_SHOW {
+            let age = fall.steps - start;
+            if age.is_multiple_of(30) || (!gone && fall.tally_age().is_none()) {
+                shot(&fall, &format!("fall-{age:03}"));
+            }
+            gone |= fall.tally_age().is_none();
+            fall.step(NOTHING);
+        }
+        // SURGE's warning right after a ship was lost.
+        let mut surge = zone_four_leg_a(14);
+        let fire = Held {
+            fire: true,
+            ..NOTHING
+        };
+        surge.step(fire);
+        surge.step(fire);
+        surge.field.lives += 1;
+        surge.field.ship.invulnerable = 0;
+        shoot_ship(&mut surge);
+        for _ in 0..8 {
+            surge.field.ship.invulnerable = u32::MAX;
+            surge.step(fire);
+        }
+        shot(&surge, "ship-down");
+        for _ in 0..200 {
+            surge.field.ship.invulnerable = u32::MAX;
+            surge.step(fire);
+            if surge.banner() == Some(SURGE_WORD) {
+                break;
+            }
+        }
+        // The banner opens over a few steps and blinks: its first
+        // frame, then the first with the word on.
+        shot(&surge, "surge-after-loss-open");
+        for _ in 0..40 {
+            surge.step(fire);
+            if said(&drawn(&surge, &layout), SURGE_WORD).is_some() {
+                break;
+            }
+        }
+        shot(&surge, "surge-after-loss");
+        for _ in 0..30 {
+            surge.step(fire);
+        }
+        shot(&surge, "surge-running");
+    }
+}
+
+#[test]
+fn the_readme_gives_the_danger_range_the_hud_shows() {
+    use crate::game::draw::danger_color;
+    use skyfire_core::{DANGER_MAX, LATE_LEVELS, late_level};
+    let readme = include_str!("../../../../../README.md");
+    // The README's lines are wrapped: read it as one line of words.
+    let text = readme.split_whitespace().collect::<Vec<_>>().join(" ");
+    let top = DANGER_MAX + LATE_LEVELS;
+    let zones: Vec<String> = (1..=30)
+        .filter(|&z| late_level(z) > late_level(z - 1))
+        .map(|z| z.to_string())
+        .collect();
+    let (last, rest) = zones.split_last().unwrap();
+    let joins = format!("at zones {} and {last}", rest.join(", "));
+    for phrase in [
+        format!("reads 0 to {DANGER_MAX}"),
+        format!("green to 3, gold to 6, scarlet to {DANGER_MAX}"),
+        joins,
+        format!("up to {top} in magenta"),
+    ] {
+        assert!(text.contains(&phrase), "README lacks {phrase:?}");
+    }
+    // The colours the README names are the meter's.
+    let colours = [
+        (0, master::GREEN),
+        (3, master::GREEN),
+        (4, master::GOLD),
+        (6, master::GOLD),
+        (7, master::SCARLET),
+        (DANGER_MAX, master::SCARLET),
+        (DANGER_MAX + 1, master::MAGENTA),
+        (top, master::MAGENTA),
+    ];
+    for (d, colour) in colours {
+        assert_eq!(danger_color(d), colour, "{d}");
+    }
+    assert!(!text.contains("DANGER meter (0 to 10)"), "the old range");
 }

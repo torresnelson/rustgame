@@ -687,7 +687,7 @@ const DANGER_CELLS: i32 = 5;
 
 /// The colour of danger level `d` (as shown, late levels included):
 /// green, gold from 4, scarlet from 7, magenta past the table's 10.
-fn danger_color(d: u32) -> Rgb {
+pub(crate) fn danger_color(d: u32) -> Rgb {
     match d {
         0..=3 => master::GREEN,
         4..=6 => master::GOLD,
