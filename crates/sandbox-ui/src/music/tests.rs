@@ -2517,6 +2517,40 @@ fn a_release_cancelled_before_the_hand_over_keeps_the_samples() {
 }
 
 #[test]
+fn a_song_prepared_before_any_render_goes_first() {
+    // Nothing of the start-up renders has started: the prepared song
+    // goes ahead of them all (a game that prepares its first song on the
+    // title screen hears it first).
+    let mut music = Music::new(vec![
+        Track::later("acid", desk_songs(), vec![0b11], true),
+        Track::deferred("deep", desk_songs(), vec![0b11], true),
+    ]);
+    music.prepare("deep");
+    let order: Vec<(usize, usize)> = (music.jobs.iter())
+        .map(|(track, later)| (*track, later.variant))
+        .collect();
+    assert_eq!(order, [(1, 0), (1, 1), (0, 0), (0, 1)]);
+}
+
+#[test]
+fn holds_tells_whether_a_song_takes_memory() {
+    let mut music = deferred();
+    assert!(music.holds("title") && !music.holds("deep"));
+    music.prepare("deep");
+    assert!(music.holds("deep"), "queued");
+    music.render(usize::MAX);
+    music.want(Some("deep"), 1);
+    hand_over(&mut music);
+    run(&mut music, 0.5);
+    music.want(None, 1);
+    music.release("deep");
+    assert!(music.holds("deep"), "fading out");
+    run(&mut music, 1.0);
+    assert!(!music.holds("deep"), "freed");
+    assert!(!music.holds("nothing"));
+}
+
+#[test]
 fn in_flight_counts_the_render_buffers_held_counts_not() {
     // `held` is the steady state; a render on the desk works in buffers
     // of its own on top, up to two lengths of its variant, then none.

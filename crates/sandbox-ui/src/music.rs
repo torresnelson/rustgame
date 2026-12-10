@@ -159,6 +159,26 @@ struct Later {
     variant: usize,
     len: usize,
     render: MixRender,
+    /// The work it had when made: less left means it has started.
+    work: usize,
+}
+
+impl Later {
+    fn new(variant: usize, song: Song, mix: Mix) -> Self {
+        let len = song.len();
+        let render = MixRender::new(song, mix);
+        Self {
+            variant,
+            len,
+            work: render.left(),
+            render,
+        }
+    }
+
+    /// Some of its work is done.
+    fn started(&self) -> bool {
+        self.render.left() < self.work
+    }
 }
 
 /// A rendered song at one tempo or several.
@@ -281,11 +301,7 @@ impl Track {
                 stems: vec![Vec::new(); song.stems()],
                 bar: song.bar(),
             });
-            track.later.push(Later {
-                variant,
-                len: song.len(),
-                render: MixRender::new(song, mix),
-            });
+            track.later.push(Later::new(variant, song, mix));
         }
         track.check();
         track
@@ -1149,6 +1165,17 @@ impl Music {
         self.jobs.is_empty()
     }
 
+    /// Some variant of `song` is rendered or rendering (queued by
+    /// [`Music::prepare`] or at start-up), or waits for its last player
+    /// to be freed: the song takes memory. An unknown song does not.
+    pub fn holds(&self, song: &str) -> bool {
+        let Some(track) = self.tracks.iter().position(|t| t.name == song) else {
+            return false;
+        };
+        self.tracks[track].ready.iter().any(|&ready| ready)
+            || self.jobs.iter().any(|(t, _)| *t == track)
+    }
+
     /// The variant of `song` that `tempo` asks for (the highest label at
     /// most `tempo`, else the lowest) is rendered; an unknown song is not.
     pub fn ready(&self, song: &str, tempo: u8) -> bool {
@@ -1160,7 +1187,7 @@ impl Music {
     /// plays: its variants not rendered or rendering yet join the render
     /// queue, in order, a slice a frame like [`Track::later`]'s
     /// ([`Music::render`]). They go ahead of the start-up renders still
-    /// waiting (after the one in progress), as the game asks for the song
+    /// waiting (after the one in progress, if it has started), as the game asks for the song
     /// because it is next (a game resumed deep in a run needs it before
     /// the songs of its first zones). Cancels a release still waiting for
     /// the song to fall silent. Call it as often as wanted: only a song
@@ -1169,7 +1196,8 @@ impl Music {
     pub fn prepare(&mut self, song: &str) {
         let Some(track) = self.find(song) else { return };
         self.releasing.retain(|&t| t != track);
-        let mut at = usize::from(!self.jobs.is_empty());
+        let started = self.jobs.front().is_some_and(|(_, later)| later.started());
+        let mut at = usize::from(started);
         if let Some(last) = self.jobs.iter().rposition(|(t, _)| *t == track) {
             at = at.max(last + 1);
         }
@@ -1181,11 +1209,7 @@ impl Music {
             if self.tracks[track].ready[*variant] || queued {
                 continue;
             }
-            let job = Later {
-                variant: *variant,
-                len: song.len(),
-                render: MixRender::new(song.clone(), mix.clone()),
-            };
+            let job = Later::new(*variant, song.clone(), mix.clone());
             self.jobs.insert(at, (track, job));
             at += 1;
         }
