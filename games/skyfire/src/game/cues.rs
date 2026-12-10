@@ -108,9 +108,6 @@ const _: () = assert!(TIME_BONUS_AGE < super::TALLY_STEPS);
 /// The tally's own cue at `age` steps since it came (round seventeen):
 /// the time bonus's run, once, at [`TIME_BONUS_AGE`], when `tally`
 /// paid one. None otherwise (the count's ticks are the game's).
-// Unused until the step plays [`Game::tally_cue`] (a hook asked of
-// track A, round seventeen phase 1); drop the allow then.
-#[allow(dead_code)]
 pub fn tally_sound(tally: &Tally, age: u64) -> Option<&'static str> {
     (tally.time_bonus > 0 && age == TIME_BONUS_AGE)
         .then(|| crate::sounds::sound_name(Sound::TimeBonus))
@@ -273,9 +270,6 @@ impl Game {
 
     /// The tally's cue this step ([`tally_sound`] of the tally showing
     /// and its age), for the step to play with the count's ticks.
-    // Unused until the step calls it (a hook asked of track A); drop
-    // the allow then.
-    #[allow(dead_code)]
     pub fn tally_cue(&self) -> Option<&'static str> {
         let (tally, _, _) = self.tally.as_ref()?;
         tally_sound(tally, self.tally_age()?)

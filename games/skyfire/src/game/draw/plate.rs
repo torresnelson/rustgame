@@ -35,8 +35,9 @@
 
 use super::*;
 pub use crate::game::banners::PhasePop;
+use crate::palette::mark_ramps;
 use crate::sprites::hibit_r17::{armour_pips, no_hit_lamp};
-use sandbox_ui::pixel::ramp::{CHROME, GOLD as GOLD_RAMP, Inks, PLATE, STEEL};
+use sandbox_ui::pixel::ramp::Inks;
 use skyfire_core::{PhaseEnd, Tint};
 
 /// The clock's right edge, this far in from the field's right edge.
@@ -126,8 +127,8 @@ pub fn share_text(tenths: u8) -> String {
     }
 }
 
-/// Whether the font draws `%` (the lead adds it at round seventeen
-/// phase 1's merge; until then the shares say tenths).
+/// Whether the font draws `%` (it has since round seventeen phase 1's
+/// merge; a font without it would say tenths).
 fn percent_drawable() -> bool {
     sandbox_ui::pixel::text::drawable("%")
 }
@@ -140,11 +141,6 @@ pub const ARMOUR_WORD: &str = "ARMOUR";
 pub fn armour_text(steps: u32) -> String {
     format!("{ARMOUR_WORD} {}S", steps.div_ceil(60))
 }
-
-/// The lamp's inks and the pip's (track D's ramps land as
-/// `palette::mark_ramps::NO_HIT_LAMP` and `ARMOUR_PIP`).
-const LAMP_INKS: Inks = [GOLD_RAMP, CHROME, STEEL];
-const PIP_INKS: Inks = [PLATE, STEEL, CHROME];
 
 /// Art's size in logical px at the render scale (rounded up).
 fn logical(art: &RampSprite<'_>) -> (i32, i32) {
@@ -453,7 +449,7 @@ fn plated(canvas: &mut Canvas, area: Rect, art: &RampSprite<'_>, inks: &Inks, re
 /// Row one's armour: the pip and `ARMOUR 14S`.
 fn draw_armour(canvas: &mut Canvas, area: Rect, steps: u32) {
     let (pip, words) = armour_span(steps);
-    let _drawn = plated(canvas, area, &armour_pips(), &PIP_INKS, pip);
+    let _drawn = plated(canvas, area, &armour_pips(), &mark_ramps::ARMOUR_PIP, pip);
     #[cfg(test)]
     log::with(|log| log.pips.push(_drawn));
     let at = (area.x + words.x, area.y + words.y);
@@ -463,7 +459,13 @@ fn draw_armour(canvas: &mut Canvas, area: Rect, steps: u32) {
 /// The NO-HIT lamp, lit or out.
 fn draw_lamp(canvas: &mut Canvas, area: Rect, lit: bool) {
     let rect = lamp_rect(area.w);
-    let _drawn = plated(canvas, area, &no_hit_lamp(lit), &LAMP_INKS, rect);
+    let _drawn = plated(
+        canvas,
+        area,
+        &no_hit_lamp(lit),
+        &mark_ramps::NO_HIT_LAMP,
+        rect,
+    );
     #[cfg(test)]
     log::with(|log| log.lamps.push((_drawn, lit)));
 }

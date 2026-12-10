@@ -209,6 +209,54 @@ fn the_new_sounds_leave_the_music_be() {
     }
 }
 
+/// Every sound name `game` plays over the next `steps` steps, with
+/// those already queued.
+fn heard(game: &mut Game, steps: u64) -> Vec<&'static str> {
+    let mut heard = game.take_sounds();
+    for _ in 0..steps {
+        game.step(NOTHING);
+        heard.extend(game.take_sounds());
+    }
+    heard
+}
+
+#[test]
+fn a_real_fall_runs_the_time_bonus_once_and_an_escape_never() {
+    // A zone boss downed fast (under par) through the real step: the
+    // run plays once over the whole tally, among the count's ticks.
+    let mut game = super::round16_ui::deep(3, 4);
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    for _ in 0..3_000 {
+        let Some(boss) = game.field.boss.as_mut() else {
+            break;
+        };
+        // Each phase's armour still holds; its hit points go at once.
+        boss.hp = boss.hp.min(1);
+        game.field.ship.x = boss.x;
+        game.step(fire);
+    }
+    assert!(game.field.boss.is_none() && game.field.cleared(), "it fell");
+    let (tally, _, _) = game.tally.expect("a fall's tally");
+    assert_eq!(tally.escaped, None);
+    assert!(tally.time_bonus > 0, "{tally:?}");
+    let sounds = heard(&mut game, TALLY_SHOW);
+    assert_eq!(game.tally_age(), None, "the tally is gone");
+    let runs = sounds.iter().filter(|&&s| s == "timebonus").count();
+    assert_eq!(runs, 1, "{sounds:?}");
+    assert!(sounds.contains(&"tally"), "the count still ticks");
+    // A boss that got away paid no time bonus: no run.
+    let mut game = escaping();
+    assert!(game.tally.is_some_and(|(t, _, _)| t.escaped.is_some()));
+    let sounds = heard(&mut game, TALLY_SHOW);
+    assert!(!sounds.contains(&"timebonus"), "{sounds:?}");
+}
+
 /// Prints the new sounds' measurements: length, peak, RMS, phone band
 /// (above 300 Hz) against `stage@3` and the boss loops, and the shares
 /// above 500 Hz and below 120 Hz:

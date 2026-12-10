@@ -126,6 +126,8 @@ mod tests {
     fn the_font_draws_upper_case_digits_and_punctuation_only() {
         assert!(drawable("GAME OVER! SCORE 1234"));
         assert!(drawable("PRESS SPACE: 3-2-1."));
+        assert!(drawable("%"));
+        assert!(drawable("ESCAPED 70%") && drawable("70% PAID"));
         assert!(!drawable("lower"));
     }
 

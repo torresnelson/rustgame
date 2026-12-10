@@ -1538,6 +1538,8 @@ impl Game {
         {
             self.sounds.push("tally");
         }
+        // The time bonus's run, once, as the count climbs (round 17).
+        self.sounds.extend(self.tally_cue());
         self.gather_facts(event);
         if let Some(left) = self.countdown()
             && left > 0
