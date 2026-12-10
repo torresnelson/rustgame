@@ -7,7 +7,10 @@
 //! rank only once read, and ends once read when its moment passes.
 //! `WARNING` and `SHIP DOWN` interrupt any lower banner once it has
 //! opened, and a banner they cut before its read comes back in full
-//! after them. In a fight the clock waits while an enemy covers the
+//! after them. Among alerts, `SURGE` (what comes in a second) cuts
+//! `SHIP DOWN` (what just happened, already shown on the ship and in the
+//! lives) once that has opened: the warning has a short moment and must
+//! never wait it out (round seventeen phase 3). In a fight the clock waits while an enemy covers the
 //! words, up to `CROSSED_MAX`. Records waiting together share one plate.
 //!
 //! The rules see the game only through [`Now`], so they are tested
@@ -342,6 +345,9 @@ impl Banners {
             Some(live) if rank == Rank::Alert && live.message.rank < Rank::Alert => {
                 live.age(now.step) >= ALERT_AFTER
             }
+            Some(live) if foretells(&self.waiting[next]) && reports(&live.message) => {
+                live.age(now.step) >= ALERT_AFTER
+            }
             Some(live) => rank > live.message.rank && live.read(now.step),
         };
         if !go {
@@ -469,6 +475,21 @@ impl Banners {
         }
     }
 }
+
+/// An alert of what comes in a moment (the SURGE's warning), which
+/// cuts an alert of what has happened rather than wait behind it.
+pub fn foretells(message: &Message) -> bool {
+    message.rank == Rank::Alert && message.text == SURGE_WORD
+}
+
+/// An alert of what has just happened (`SHIP DOWN`): the crash, the
+/// lives box and the new ship's guard already tell it.
+pub fn reports(message: &Message) -> bool {
+    message.rank == Rank::Alert && message.text == SHIP_DOWN
+}
+
+/// The alert of a ship lost.
+pub const SHIP_DOWN: &str = "SHIP DOWN";
 
 /// A record's words on a merged plate's second line: a medal's name
 /// without `MEDAL: `.

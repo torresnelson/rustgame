@@ -100,6 +100,9 @@ pub enum Small {
 pub enum Size {
     Scale(i32),
     Small(Small),
+    /// 1.5x on the fine grid (`text15`, round seventeen 2.6): the
+    /// in-play words a choice rests on where scale 2 cannot fit.
+    Mid,
 }
 
 impl From<i32> for Size {
@@ -118,7 +121,8 @@ impl Size {
     pub fn scale(self) -> i32 {
         match self {
             Size::Scale(scale) => scale,
-            Size::Small(_) => 1,
+            // 1.5x rounds down: lay it out with `text15::size`.
+            Size::Small(_) | Size::Mid => 1,
         }
     }
 }
@@ -650,6 +654,29 @@ pub const SPITE_CORE: i32 = 4;
 /// The tally box's top on the field, and its line pitch.
 const TALLY_Y: i32 = 126;
 const TALLY_PITCH: i32 = 18;
+/// The tally box stands this far under a banner's plate.
+pub const TALLY_UNDER: i32 = 4;
+
+/// Whether `a` and `b` share a pixel.
+fn overlaps_rect(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// The parts of the field `area` above and below `board` (all of it
+/// with no board): pods drawn in each pass behind the board.
+fn clear_of_board(area: Rect, board: Option<Rect>) -> Vec<Rect> {
+    let Some(b) = board else {
+        return vec![area];
+    };
+    let bottom = area.y + area.h;
+    [
+        Rect::new(area.x, area.y, area.w, b.y - area.y),
+        Rect::new(area.x, b.y + b.h, area.w, bottom - (b.y + b.h)),
+    ]
+    .into_iter()
+    .filter(|r| r.h > 0)
+    .collect()
+}
 /// A medal won at a clear is a row of the tally (decision 2 A): its
 /// name in gold, this in white; at most `TALLY_MEDALS` rows (the box
 /// then ends at field y 298, above the upright field's item row).
@@ -1024,6 +1051,18 @@ fn blast(canvas: &mut Canvas, at: (i32, i32), age: u32, big: bool, seed: i64, ar
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
+        self.draw_staged(canvas, layout, self.field.surge());
+    }
+
+    /// [`Game::draw`] with `surge` as the surge now: the field's own in
+    /// play, one set by hand for a staged screenshot (the field keeps
+    /// its surge private), so each layer draws once.
+    pub(crate) fn draw_staged(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        surge: Option<skyfire_core::Surge>,
+    ) {
         canvas.set_scale(RENDER_SCALE);
         canvas.fill(master::BLACK);
         if self.phase == Phase::Ready {
@@ -1130,7 +1169,7 @@ impl Game {
                 self.draw_button(canvas, button);
             }
         }
-        self.draw_field(canvas, layout);
+        self.draw_field(canvas, layout, surge);
         self.draw_over_plates(canvas, layout);
         self.draw_message(canvas, layout);
         if self.full_shown() {
@@ -1577,7 +1616,7 @@ impl Game {
         }
     }
 
-    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
+    fn draw_field(&self, canvas: &mut Canvas, layout: &Layout, surge: Option<skyfire_core::Surge>) {
         let area = layout.field_rect();
         let frame = Rect::new(area.x - 4, area.y - 4, area.w + 8, area.h + 8);
         draw_box(canvas, frame, None);
@@ -1636,12 +1675,15 @@ impl Game {
             let at = layout.to_canvas((drop.x, drop.y));
             self.draw_item(canvas, area, drop.item, at);
         }
+        // Pods pass behind the banner's plate and the tally box (round
+        // seventeen, 2.7): they come out from under them.
+        let board = self.board(still.field_rect());
         for pod in &field.pedestals {
-            self.draw_pedestal(canvas, layout, pod);
+            self.draw_pedestal(canvas, layout, pod, board);
         }
         self.draw_exit(canvas, layout);
         self.draw_wall_marks(canvas, layout);
-        self.draw_surge_band(canvas, layout, field.surge());
+        self.draw_surge_band(canvas, layout, surge);
         for enemy in field.enemies.iter().filter(|e| !e.kind.on_ground()) {
             self.draw_enemy(canvas, layout, enemy);
         }
@@ -1702,7 +1744,7 @@ impl Game {
                 canvas.outline(edge, color, 1);
             }
         }
-        self.draw_status(canvas, still);
+        self.draw_status(canvas, still, surge);
     }
 
     /// Where the shake puts the field now: a steady jolt for each step,
@@ -1869,20 +1911,32 @@ impl Game {
     /// would form one), and a hint once the pods have come to rest,
     /// with the synergy card under it; in the last seconds of a salvage
     /// or dock the pods blink.
-    fn draw_pedestal(&self, canvas: &mut Canvas, layout: &Layout, pod: &Pedestal) {
+    fn draw_pedestal(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        pod: &Pedestal,
+        board: Option<Rect>,
+    ) {
         let area = layout.field_rect();
         let (x, y) = layout.to_canvas((pod.x, pod.y));
         let field = &self.field;
         let ending = self.countdown().is_some_and(|left| left <= COUNTDOWN_STEPS);
         if !ending || (self.steps / 6).is_multiple_of(2) {
             let colors = palette::pod(pod.item.info().quality);
-            Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, area);
             let bob = ((self.steps / 16) % 2) as i32;
-            draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), area);
-            // Taking it would form a synergy: it wears the sigil.
-            self.draw_pod_sigil(canvas, pod, (x, y), area);
+            for part in clear_of_board(area, board) {
+                Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, part);
+                draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), part);
+                // Taking it would form a synergy: it wears the sigil.
+                self.draw_pod_sigil(canvas, pod, (x, y), part);
+            }
         }
-        if pod.price > 0 {
+        // Words under a board wait for it to go.
+        let hidden = |text: &str, at: (i32, i32)| {
+            board.is_some_and(|b| overlaps_rect(word_rect(text, 2, at), b))
+        };
+        if pod.price > 0 && !hidden(&pod.price.to_string(), (x, y + 16)) {
             let color = if field.scrap >= pod.price {
                 GOLD
             } else {
@@ -1895,11 +1949,12 @@ impl Game {
             return;
         }
         self.draw_synergy_card(canvas, area);
+        let middle = area.x + area.w / 2;
+        let below = area.y + PEDESTAL_Y as i32 + 20;
         if let Some(text) = self.pod_hint()
             && (ending || (self.steps / 20) % 3 != 2)
+            && !hidden(&text, (middle, below))
         {
-            let middle = area.x + area.w / 2;
-            let below = area.y + PEDESTAL_Y as i32 + 20;
             outlined(canvas, &text, (middle, below), GOLD, master::BLACK, 2, area);
         }
     }
@@ -2129,7 +2184,12 @@ impl Game {
 
     /// The boss's health bar (or a dock's time left) on top; the gun held
     /// and its level, the shield and the rest at the bottom.
-    fn draw_status(&self, canvas: &mut Canvas, layout: &Layout) {
+    fn draw_status(
+        &self,
+        canvas: &mut Canvas,
+        layout: &Layout,
+        surge: Option<skyfire_core::Surge>,
+    ) {
         let area = layout.field_rect();
         // Paused, the pause box (and the code on its top edge) has the
         // field's top: no boss or dock bar behind it.
@@ -2144,7 +2204,7 @@ impl Game {
             let name = self.field.node.name();
             Self::draw_bar(canvas, area, name, time, (master::GREEN, master::LIME));
         }
-        self.draw_surge(canvas, layout, self.field.surge());
+        self.draw_surge(canvas, layout, surge);
         let bottom = area.y + area.h - 10;
         // The gun held: its pod (steady), and a pip a level, lit once up.
         let half = ITEM_SIZE as i32 / 2;
@@ -2461,9 +2521,39 @@ impl Game {
     }
 
     /// The tally box for `rows` rows on the field `area`.
+    #[cfg(test)]
     pub(crate) fn tally_rect(area: Rect, rows: usize) -> Rect {
+        Self::tally_rect_under(area, rows, None)
+    }
+
+    /// The tally box for `rows` rows on the field `area`, under the
+    /// banner's `band` if one is up (round seventeen, 2.7: a plate of
+    /// two lines reaches below `TALLY_Y`, and the box would cut its
+    /// second line).
+    pub(crate) fn tally_rect_under(area: Rect, rows: usize, band: Option<Rect>) -> Rect {
         let height = 10 + rows as i32 * TALLY_PITCH;
-        Rect::new(area.x + 8, area.y + TALLY_Y, area.w - 16, height)
+        let top = band.map_or(area.y + TALLY_Y, |b| {
+            (area.y + TALLY_Y).max(b.y + b.h + TALLY_UNDER)
+        });
+        Rect::new(area.x + 8, top, area.w - 16, height)
+    }
+
+    /// The tally box as drawn now on the field `area`, if one is up.
+    pub(crate) fn tally_box(&self, area: Rect) -> Option<Rect> {
+        let rows = self.tally_rows().len();
+        let up = rows > 0 && self.phase == Phase::Playing;
+        up.then(|| Self::tally_rect_under(area, rows, self.live_banner_band(area)))
+    }
+
+    /// What covers the field's middle after a leg (canvas px): the
+    /// banner's plate and the tally box under it, as one rect across the
+    /// field. Pods pass behind it.
+    pub(crate) fn board(&self, area: Rect) -> Option<Rect> {
+        let band = self.live_banner_band(area);
+        match (band, self.tally_box(area)) {
+            (Some(a), Some(b)) => Some(union(a, b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// The leg tally under the LEG CLEAR banner ([`Game::tally_rows`]).
@@ -2472,7 +2562,7 @@ impl Game {
         if lines.is_empty() {
             return;
         }
-        let rect = Self::tally_rect(area, lines.len());
+        let rect = Self::tally_rect_under(area, lines.len(), self.live_banner_band(area));
         draw_box(canvas, rect, None);
         for (i, (name, value, color)) in lines.iter().enumerate() {
             let y = rect.y + 7 + i as i32 * TALLY_PITCH;
@@ -3348,6 +3438,8 @@ pub mod log {
         pub lamps: Vec<(Rect, bool)>,
         /// Armour pips drawn on the boss plate.
         pub pips: Vec<Rect>,
+        /// The map's link rows drawn (each clipped to where it shows).
+        pub links: Vec<Rect>,
         /// Synergy sigils drawn: which, and where.
         pub synergies: Vec<(Synergy, Rect)>,
         /// WALLER gap marks drawn: each bracket's bar, and its ink.

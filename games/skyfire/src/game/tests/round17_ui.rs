@@ -6,6 +6,7 @@ use super::round15_ui::at_gate;
 use super::round16_ui::{deep, drawn, overlap, said, within};
 use super::*;
 use crate::game::draw::plate;
+use crate::game::draw::{Size, Small};
 use sandbox_ui::pixel::palette as master;
 use skyfire_core::route::ZONE_LEGS;
 use skyfire_core::{BossEnd, Tally, Tint};
@@ -153,7 +154,7 @@ fn zone_plate(armour: u32, lit: bool, champion: Option<Tint>) -> plate::Plate {
 
 /// What `plate` draws on `layout`'s field.
 fn plate_drawn(plate: &plate::Plate, layout: &Layout) -> draw::log::Log {
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    let mut canvas = Canvas::with_scale(layout.size.0, layout.size.1, RENDER_SCALE);
     let area = layout.field_rect();
     draw::log::record(|| plate::draw_plate(&mut canvas, area, plate, 0))
 }
@@ -203,7 +204,12 @@ fn armour_and_lamp_fit_the_plate_without_overlaps_in_both_layouts() {
                 for lit in [true, false] {
                     let plate = zone_plate(armour, lit, champion);
                     let log = plate_drawn(&plate, &layout);
-                    let words = said(&log, &plate::armour_text(armour)).expect("armour");
+                    // The word small, its time at 1.5x, feet on one line.
+                    let word = said(&log, plate::ARMOUR_WORD).expect("armour");
+                    let words = said(&log, &plate::armour_time(armour)).expect("time");
+                    assert_eq!(word.size, Size::Small(Small::Label));
+                    assert_eq!(words.size, Size::Mid);
+                    assert!((word.rect.y + word.rect.h - words.rect.y - words.rect.h).abs() <= 1);
                     assert!(said(&log, plate.name).is_none(), "the name gives way");
                     let &(lamp, shown) = log.lamps.first().expect("the lamp");
                     assert_eq!(shown, lit);
@@ -875,9 +881,7 @@ fn round17_p2_screenshots() {
     for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
         let shot = |game: &Game, screen: &str, surge: Option<skyfire_core::Surge>| {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            game.draw_surge_band(&mut canvas, &layout, surge);
-            game.draw_surge(&mut canvas, &layout, surge);
+            game.draw_staged(&mut canvas, &layout, surge);
             shots.save(&format!("{name}-{screen}"), &canvas);
         };
         let gate = escaping_zone_boss(2, 7);
@@ -1084,5 +1088,327 @@ fn round17_p2_play_screenshots() {
             game.draw(&mut canvas, &layout);
             shots.save(&format!("{name}-{screen}"), &canvas);
         }
+    }
+}
+
+// Phase 3: readability and defects (2.6, 2.7).
+
+/// A zone boss downed through the real step in zone `zone` (one hit
+/// point a phase, the guns on), the ship sent low: the step it fell is
+/// the game's last.
+fn felled(zone: u32) -> Game {
+    let mut game = deep(zone, ZONE_LEGS);
+    game.field.ship.invulnerable = u32::MAX;
+    game.field.start_boss();
+    game.field.boss.as_mut().unwrap().y = skyfire_core::BOSS_Y;
+    game.banners.live = None;
+    let fire = Held {
+        fire: true,
+        ..NOTHING
+    };
+    for _ in 0..3_000 {
+        let Some(boss) = game.field.boss.as_mut() else {
+            break;
+        };
+        boss.hp = boss.hp.min(1);
+        game.field.ship.x = boss.x;
+        game.step(fire);
+    }
+    assert!(game.field.boss.is_none(), "it fell");
+    game.field.ship.x = 120.0;
+    game.field.ship.y = 280.0;
+    game
+}
+
+/// Round seventeen phase 3's screens in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder: a real fall's tally as its pods come
+/// down, the beacon on the map, a champion over the boss.
+#[test]
+fn round17_p3_screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire-r17p3") else {
+        return;
+    };
+    use super::round16_ui::{beacon_map, lit};
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let shot = |game: &Game, screen: &str| {
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            game.draw(&mut canvas, &layout);
+            shots.save(&format!("{name}-{screen}"), &canvas);
+        };
+        let mut fall = felled(3);
+        for age in (0..160).step_by(10) {
+            shot(&fall, &format!("fall-{age:03}"));
+            for _ in 0..10 {
+                fall.step(NOTHING);
+            }
+        }
+        shot(&beacon_map(0).0, "map-beacon-may");
+        shot(&beacon_map(1).0, "map-beacon-cursor");
+        shot(&lit(beacon_map(0).0), "map-beacon-lit");
+        let mut champion = boss_fight(5, 4);
+        champion.field.boss.as_mut().unwrap().crown(Tint::Quick);
+        shot(&champion, "boss-quick");
+    }
+}
+
+/// The 1.5x lines (`Size::Mid`) in `log`.
+fn mid_lines(log: &draw::log::Log) -> Vec<&draw::log::Said> {
+    log.said.iter().filter(|l| l.size == Size::Mid).collect()
+}
+
+#[test]
+fn text15_draws_each_font_pixel_as_a_three_by_three_fine_block() {
+    use crate::game::draw::text15;
+    assert_eq!(text15::size("CHAMPION"), (71, 11));
+    assert_eq!(text15::size("14S"), (26, 11));
+    for glyph in ['H', '%', '/', '+'] {
+        let text = glyph.to_string();
+        let mut canvas = Canvas::with_scale(24, 24, RENDER_SCALE);
+        let area = Rect::new(0, 0, 24, 24);
+        let rect = draw::log::record(|| {
+            text15::label(&mut canvas, &text, (2, 3), master::WHITE, area);
+        });
+        let lit = (0..48)
+            .flat_map(|y| (0..48).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get_fine(x, y) == Some(master::WHITE))
+            .count();
+        assert_eq!(lit, pixelfont::glyph_pixels(glyph).len() * 9, "{glyph}");
+        // Every lit fine pixel within the box it says it drew.
+        for y in 0..48 {
+            for x in 0..48 {
+                if canvas.get_fine(x, y) == Some(master::WHITE) {
+                    let (lx, ly) = (x / RENDER_SCALE, y / RENDER_SCALE);
+                    assert!(within(rect.said[0].rect, Rect::new(lx, ly, 1, 1)));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn choice_text_stands_at_1_5x_in_both_layouts() {
+    use super::round16_ui::{beacon_map, lit};
+    let mut heights = Vec::new();
+    for layout in [portrait(), landscape()] {
+        let px = css(&layout);
+        let map = drawn(&lit(beacon_map(1).0), &layout);
+        let boss = drawn(&boss_fight(3, 4), &layout);
+        for (log, text) in [
+            (&map, plate::CHAMPION_WORD.to_string()),
+            (&map, draw::map::BEACON_REWARD.to_string()),
+            (
+                &boss,
+                plate::armour_time(boss_fight(3, 4).field.boss.unwrap().armour_steps()),
+            ),
+        ] {
+            let line = mid_lines(log)
+                .into_iter()
+                .find(|l| l.text == text)
+                .unwrap_or_else(|| panic!("{text} at 1.5x"));
+            // 21 fine px of capitals: 10.5 canvas px.
+            assert_eq!(line.rect.h, 11, "{text}");
+            assert!(within(layout.field_rect(), line.rect), "{text}");
+            heights.push((layout.size, text, 10.5 * px));
+        }
+    }
+    for (size, text, css_px) in &heights {
+        // Upright (390 CSS px wide) at least 14; sideways the canvas is
+        // height-bound (336 px into 390), 12.2.
+        let floor = if size.0 < size.1 { 14.0 } else { 12.0 };
+        assert!(*css_px >= floor, "{size:?} {text}: {css_px:.1}");
+    }
+}
+
+#[test]
+fn the_beacon_pay_names_pod_scrap_and_no_hit_and_fits_the_foot() {
+    use super::round16_ui::beacon_map;
+    use crate::game::draw::map::BEACON_REWARD;
+    for word in ["+1 POD", "X2", "SCRAP", "NO-HIT"] {
+        assert!(BEACON_REWARD.contains(word), "{word}");
+    }
+    for cursor in [0, 1] {
+        for layout in [portrait(), landscape()] {
+            let (game, _) = beacon_map(cursor);
+            let log = drawn(&game, &layout);
+            let pay = said(&log, BEACON_REWARD).expect("the pay");
+            assert_eq!(pay.size, Size::Mid);
+            // Inside the panel's inner frame.
+            let p = lanes::on_canvas(lanes::panel(), &layout);
+            let inner = Rect::new(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
+            assert!(within(inner, pay.rect), "{:?} in {inner:?}", pay.rect);
+            let mark = log
+                .champions
+                .iter()
+                .find(|(m, _)| m.y < pay.rect.y + pay.rect.h && m.y + m.h > pay.rect.y)
+                .expect("the mark leads it")
+                .0;
+            assert!(within(inner, mark) && mark.x + mark.w <= pay.rect.x);
+            for line in log.said.iter().filter(|l| l.text != BEACON_REWARD) {
+                assert!(!overlap(line.rect, pay.rect), "{} over the pay", line.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_champion_tag_clears_the_gate_line_the_boss_and_the_plates() {
+    use super::round16_ui::{beacon_map, lit};
+    for layout in [portrait(), landscape()] {
+        let game = lit(beacon_map(0).0);
+        let log = drawn(&game, &layout);
+        let tag = said(&log, plate::CHAMPION_WORD).expect("the tag");
+        assert_eq!(tag.size, Size::Mid);
+        let (x, y) = lanes::node_center(ZONE_LEGS, skyfire_core::MIDDLE);
+        let icon = lanes::on_canvas(Rect::new(x - 16, y - 16, 32, 32), &layout);
+        assert!(tag.rect.y + tag.rect.h <= icon.y, "{:?}", tag.rect);
+        assert!(tag.rect.y >= layout.field.1 + lanes::GATE_LINE_Y + 8);
+        for other in log.said.iter().filter(|l| l.text != tag.text) {
+            assert!(
+                !overlap(other.rect, tag.rect),
+                "{} over the tag",
+                other.text
+            );
+        }
+        for (mark, _) in &log.champions {
+            assert!(!overlap(*mark, tag.rect));
+        }
+    }
+}
+
+#[test]
+fn map_links_stop_under_the_boss_name_on_every_seed() {
+    let mut reached = 0;
+    for seed in 1..=50 {
+        for layout in [portrait(), landscape()] {
+            let game = super::round15_ui::on_map_c(seed, 1 + (seed % 9) as u32);
+            let name = game.map_boss_name(&layout);
+            let log = drawn(&game, &layout);
+            assert!(said(&log, game.field.map.boss.label(game.field.zone())).is_some());
+            for link in &log.links {
+                assert!(!overlap(*link, name), "seed {seed}: {link:?} in {name:?}");
+            }
+            let under = name.y + name.h + draw::map::LINK_CLEAR;
+            if log.links.iter().any(|l| l.y == under) {
+                reached += 1;
+            }
+        }
+    }
+    // The links still reach the name's foot.
+    assert!(reached >= 90, "{reached}");
+}
+
+/// The banner's band and the tally's box as drawn in `log`: the box is
+/// the one holding `row`'s name.
+fn band_and_box(log: &draw::log::Log, row: &str) -> (Rect, Rect) {
+    let band = *log.bands.first().expect("a band");
+    let name = said(log, row).expect("a tally row").rect;
+    // The smallest box round it (the field's frame holds it too).
+    let tally = *log
+        .boxes
+        .iter()
+        .filter(|b| within(**b, name))
+        .min_by_key(|b| b.w * b.h)
+        .expect("the tally box");
+    (band, tally)
+}
+
+#[test]
+fn a_two_line_plate_stands_whole_over_the_tally_box() {
+    for layout in [portrait(), landscape()] {
+        for (text, lines) in [("LEG CLEAR", 1), ("ESCAPED", 2)] {
+            let mut game = tallied(fell_tally());
+            put_banner(&mut game, text, 30);
+            let log = drawn(&game, &layout);
+            let (band, tally) = band_and_box(&log, "NO-HIT");
+            // The box stands under the plate, never over its lines.
+            assert!(tally.y >= band.y + band.h, "{text}: {band:?} {tally:?}");
+            let words: Vec<&draw::log::Said> =
+                log.said.iter().filter(|l| within(band, l.rect)).collect();
+            assert_eq!(words.len(), lines, "{text}: {words:?}");
+            for word in words {
+                assert!(!overlap(word.rect, tally), "{}", word.text);
+            }
+            assert!(within(layout.field_rect(), tally));
+            // A one-line plate leaves the box where it always stood.
+            if lines == 1 {
+                let field = layout.field_rect();
+                assert_eq!(tally, Game::tally_rect(field, game.tally_rows().len()));
+            }
+        }
+    }
+}
+
+/// Fine pixels inside `rect` (canvas px) where `a` and `b` differ.
+fn differ_in(a: &Canvas, b: &Canvas, rect: Rect) -> usize {
+    let k = a.scale();
+    let mut n = 0;
+    for y in rect.y * k..(rect.y + rect.h) * k {
+        for x in rect.x * k..(rect.x + rect.w) * k {
+            if a.get_fine(x, y) != b.get_fine(x, y) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn salvage_pods_pass_behind_the_plate_and_the_tally() {
+    for layout in [portrait(), landscape()] {
+        let mut game = felled(3);
+        let mut crossed = 0;
+        for _ in 0..TALLY_SHOW / 4 {
+            let area = layout.field_rect();
+            if let Some(board) = game.board(area) {
+                let pods = std::mem::take(&mut game.field.pedestals);
+                let mut bare = Canvas::new(layout.size.0, layout.size.1);
+                game.draw(&mut bare, &layout);
+                game.field.pedestals = pods;
+                let mut with = Canvas::new(layout.size.0, layout.size.1);
+                game.draw(&mut with, &layout);
+                let pods_in = game.field.pedestals.iter().any(|p| {
+                    let (x, y) = layout.to_canvas((p.x, p.y));
+                    overlap(Rect::new(x - 8, y - 12, 16, 30), board)
+                });
+                crossed += usize::from(pods_in);
+                assert_eq!(differ_in(&bare, &with, board), 0, "{:?}", game.steps);
+            }
+            for _ in 0..4 {
+                game.step(NOTHING);
+            }
+        }
+        // The pods did come down across the plate or the box.
+        assert!(crossed > 5, "{crossed}");
+    }
+}
+
+#[test]
+fn surge_shows_in_its_warning_when_a_ship_was_just_lost() {
+    use crate::game::banners::SURGE_WORD;
+    // Ships lost 2 to 20 steps before the warning: SURGE still shows
+    // while its band is up, SHIP DOWN first.
+    for lost_before in [2, 6, 12, 20] {
+        let mut game = zone_four_leg_a(lost_before + 2);
+        let fire = Held {
+            fire: true,
+            ..NOTHING
+        };
+        game.step(fire);
+        game.step(fire);
+        game.field.lives += 1;
+        game.field.ship.invulnerable = 0;
+        shoot_ship(&mut game);
+        assert_eq!(game.banner(), Some("SHIP DOWN"), "{lost_before}");
+        let mut shown = None;
+        for _ in 0..200 {
+            game.field.ship.invulnerable = u32::MAX;
+            game.step(fire);
+            if game.banner() == Some(SURGE_WORD) {
+                shown = game.field.surge();
+                break;
+            }
+        }
+        let surge = shown.unwrap_or_else(|| panic!("{lost_before}: SURGE never showed"));
+        assert!(surge.warn > 0, "{lost_before}: late, {surge:?}");
     }
 }
