@@ -61,7 +61,7 @@ fn tap_field(game: &mut Game, layout: &Layout, rect: Rect) {
 }
 
 /// At gate `number`, its first boon taken and BANK and DIVE armed.
-fn armed_gate(number: u32) -> Game {
+pub(super) fn armed_gate(number: u32) -> Game {
     let mut game = at_gate(number);
     key(&mut game, Key::Fire);
     game.steps += GATE_ARM_STEPS;
@@ -2285,17 +2285,21 @@ fn resume_takes_the_first_tap_while_the_bays_light_up() {
 // Phase 4 glue: the real beacon, tints before the boss, the DIVE
 // card's champion and the wardens' wrecks.
 
-/// The colour of the top-left point of the champion mark whose plate
-/// is `mark`, as `game` draws on `layout`.
-fn mark_point(game: &Game, layout: &Layout, mark: Rect) -> Rgb {
+/// Whether the champion mark whose plate is `mark`, as `game` draws on
+/// `layout`, wears `color`: the hi-bit crown (round seventeen) is drawn
+/// in its tint's ramp, and the name's ink is one of the steps it wears.
+fn mark_wears(game: &Game, layout: &Layout, mark: Rect, color: Rgb) -> bool {
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, layout);
-    canvas.get(mark.x + 1, mark.y + 1).expect("on the canvas")
+    let k = canvas.scale();
+    (mark.y * k..(mark.y + mark.h) * k)
+        .flat_map(|y| (mark.x * k..(mark.x + mark.w) * k).map(move |x| (x, y)))
+        .any(|(x, y)| canvas.get_fine(x, y) == Some(color))
 }
 
 /// The map after leg B of zone `zone` (3 on) with a real beacon on
 /// offer: the first seed whose own map offers one there.
-fn real_beacon_map(zone: u32) -> (Game, usize) {
+pub(super) fn real_beacon_map(zone: u32) -> (Game, usize) {
     (1..)
         .map(|seed| super::round15_ui::on_map_c(seed, zone))
         .find_map(|game| game.beacon_choice().map(|lane| (game, lane)))
@@ -2317,7 +2321,7 @@ fn the_map_and_the_hud_wear_the_real_tint() {
             .iter()
             .find(|(m, _)| within(plate, *m))
             .expect("the beacon plate's mark");
-        assert_eq!(mark_point(&game, &layout, mark), open);
+        assert!(mark_wears(&game, &layout, mark, open));
         // Lit, the HUD's mark and the WARNING say the tint the boss
         // will wear, before it spawns.
         let mut game = lit(deep(4, 3));
@@ -2325,10 +2329,12 @@ fn the_map_and_the_hud_wear_the_real_tint() {
         assert_eq!(game.field.champion_tint(), Some(tint));
         let log = drawn(&game, &layout);
         let &(mark, _) = log.champions.first().expect("the HUD's mark");
-        assert_eq!(
-            mark_point(&game, &layout, mark),
+        assert!(mark_wears(
+            &game,
+            &layout,
+            mark,
             plate::mark_inks(Some(tint)).1
-        );
+        ));
         game.field.stage += 1;
         assert_eq!(
             game.second_line("WARNING", None),
@@ -2367,7 +2373,7 @@ fn the_dive_card_crowns_the_next_zones_champion_in_both_layouts() {
             let name = said(&log, tint.name()).expect("the tint's name");
             assert!(within(card, name.rect), "gate {number}");
             assert_eq!(name.color, plate::mark_inks(Some(tint)).1);
-            assert_eq!(mark_point(&game, &layout, mark), name.color);
+            assert!(mark_wears(&game, &layout, mark, name.color));
             // Mark, name and BOSS on one row, apart, in that order.
             assert!(mark.x + mark.w <= name.rect.x && name.rect.x + name.rect.w <= boss.rect.x);
             for line in log.said.iter().filter(|l| within(card, l.rect)) {

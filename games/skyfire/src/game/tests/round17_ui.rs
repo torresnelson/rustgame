@@ -12,7 +12,7 @@ use skyfire_core::route::ZONE_LEGS;
 use skyfire_core::{BossEnd, Tally, Tint};
 
 /// A fight in zone `zone`, leg `leg`, its boss at its height.
-fn boss_fight(zone: u32, leg: u32) -> Game {
+pub(super) fn boss_fight(zone: u32, leg: u32) -> Game {
     let mut game = deep(zone, leg);
     game.field.ship.invulnerable = u32::MAX;
     game.field.start_boss();
