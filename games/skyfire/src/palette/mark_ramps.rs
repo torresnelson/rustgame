@@ -16,11 +16,14 @@
 //! own: a lit rim round a dark well, the glyph embossed in light steps.
 //! No FAULT, GOLD or STEEL, and never ROSE or VIOLET.
 //!
+//! The SURGE warning's band is the WARNING plate's [`BRONZE`]: hazard
+//! bronze on its own dark, kept at or under step 4.
+//!
 //! A champion's crown mark ([`crown`]) takes a saturated step of its
 //! tint, so the crown carries the tint's colour, not white.
 
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::ramp::{EMBER, GILT, GOLD, Inks, PLATE, QUICK, Ramp, STEEL};
+use sandbox_ui::pixel::ramp::{BRONZE, EMBER, GILT, GOLD, Inks, PLATE, QUICK, Ramp, STEEL};
 use skyfire_core::Tint;
 
 /// A fracture's glow: dark rust to a white-hot salmon, warm as it
@@ -115,6 +118,24 @@ pub const LENS_OUT: usize = 1;
 /// The boss plate's armour pip (`sprites::hibit_r17`, round
 /// seventeen): stacked lames of boss-hull PLATE alone.
 pub const ARMOUR_PIP: Inks = [PLATE, PLATE, PLATE];
+
+/// The SURGE warning's hazard band (`sprites::hibit_r17`, round
+/// seventeen): the WARNING plate's BRONZE alone, its steps 0 to 4, so
+/// the band says "warning" in the game's own words and never outshines
+/// a bullet.
+// Track B draws the band in round seventeen's phase 2; drop this allow
+// once it does.
+#[allow(dead_code)]
+pub const SURGE_BAND: Inks = [BRONZE, BRONZE, BRONZE];
+
+/// The band's steps: its strip's dark, the chevron's body and the lit
+/// top rail (its lightest).
+#[cfg(test)]
+pub const BAND_DARK: usize = 0;
+#[cfg(test)]
+pub const BAND_CHEVRON: usize = 3;
+#[cfg(test)]
+pub const BAND_LIT: usize = 4;
 
 /// A champion's crown mark, its dark band and light points (the HUD's,
 /// the plate's and the map's), for a known tint: saturated steps of the
