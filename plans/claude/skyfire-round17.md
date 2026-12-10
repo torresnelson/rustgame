@@ -690,7 +690,48 @@ Memory: 5 634 510 samples, against the 6 291 456 budget.
 
 ### 6.3 Results by phase
 
-(Filled in as phases land.)
+#### Phase 1 (merge `skyfire-r17-p1-merge`, 200 seeds)
+
+The merge moved no rules number: every figure below is track A's.
+`probe_boss_build`, plain zone bosses, beacon `left`:
+
+| Pilot | Zones 1-2 / 3-5 / 6-10 time (p10 / p90 at 3-5) | Capped, zones 3-10 | NO-HIT fight prize, all zones | Hits, ships lost a fight (all) | Time bonus mean, zones 1-2 / 6-10 |
+|---|---|---|---|---|---|
+| Greedy | 20.0 / 16.7 / 12.1 s (13.1 / 20.6) | 46.6 % | 84.3 % | 0.20, 0.12 | 2 140 / 71 408 |
+| `Mid3` | 20.2 / 17.1 / 12.3 s | 50.6 % | 68.3 % | 0.42, 0.28 | 2 135 / 62 817 |
+| `Mid4` | 20.6 / 16.4 / 11.9 s | 53.7 % | 51.7 % | 0.77, 0.52 | 1 937 / 64 948 |
+
+- **G1** met: zones 6-10 12.1 s (at most 15); zones 3-5 3.3 s under
+  zones 1-2.
+- **G2** met: the lowest p10 of any band and bot is 11.5 s (`Mid4`
+  zones 6-10).
+- **G3** met: 20.6 / 13.1 = 1.57.
+- **G4** met: 46.6 %.
+- **G5** misses the lapse 0.3 band by a hair: `Mid3` 68.3 % (at most
+  65), greedy 84.3 % (at most 85). Human check 1 decides.
+- **G6** met: 71 408 / 2 140 = 33, with the depth multiplier.
+- **G7** by test; greedy escapes no plain zone boss in 200 runs.
+- **G8** met, beacon `take`, greedy, zones 3-10: EMBER 23.8 s, QUICK
+  24.4 s, plain 12.9 s, so 1.85x and 1.89x; hits 0.49 and 0.38 over
+  0.17, so 2.9x and 2.2x. GILT 36.5 s.
+
+`probe_wall` (printed, judged after phase 2):
+- **G9** not met yet: ships lost a minute, zones 4-6, greedy 0.18
+  (zone 3 0.34), aiming 0.17 (zone 3 0.33). Phase 2's surge is for
+  this.
+- **G10** greedy past zone 10 / 14 / the hour cap 26 / 6 / 1 (target
+  at most 30 / 10 / 0); reaching zones 2 / 4 96 / 64. As 1 predicted,
+  the cap alone loosens it; it waits on pick 4.
+- **G11** greedy 2.9, aiming 3.6.
+- **G19** greedy zones 4-10 2.77 to 2.88 min.
+
+`probe_careers_r16`: level pilots runs 2/3/4 103 / 121 / 109 % of run
+1, still helped at run 8 156; rookies 72 / 61 / 51 %.
+
+The game: a real zone boss fall plays `timebonus` once in the tally
+and `nohitlost` once on the first bomb; an escape plays no
+`timebonus`. The tally shows TIME and NO-HIT rows, and the font's new
+`%` says `ESCAPED 70%` and `70% PAID`.
 
 ## 7. Risks
 

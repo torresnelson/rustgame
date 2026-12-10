@@ -236,7 +236,8 @@ fn a_real_fall_runs_the_time_bonus_once_and_an_escape_never() {
         let Some(boss) = game.field.boss.as_mut() else {
             break;
         };
-        // Each phase's armour still holds; its hit points go at once.
+        // One hit point a phase: it falls in about a second, far under
+        // par (the armour cap only slows damage, which this skips).
         boss.hp = boss.hp.min(1);
         game.field.ship.x = boss.x;
         game.step(fire);
