@@ -6873,6 +6873,7 @@ fn heat_starts_fractures_not_higher_bases() {
 // Bots and balance probes.
 
 mod bots;
+mod probe_kit;
 mod qa;
 mod round10;
 mod round13;
