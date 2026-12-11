@@ -110,14 +110,12 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(THIN, (988.0, 988.0), 0.08, (0.25, 0.0)),
             ]),
         ),
-        // A slow walk down.
+        // Two quick notes a fifth apart, up: the multiplier rose.
         (
-            "over",
+            "multi",
             render(&[
-                note(Wave::Triangle, (392.0, 392.0), 0.15, (0.45, 0.4)),
-                note(Wave::Triangle, (330.0, 330.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (262.0, 262.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (196.0, 196.0), 0.35, (0.4, 0.0)),
+                note(PULSE, (784.0, 784.0), 0.04, (0.25, 0.25)),
+                note(PULSE, (1175.0, 1175.0), 0.08, (0.25, 0.0)),
             ]),
         ),
     ]
