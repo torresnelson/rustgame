@@ -1,24 +1,34 @@
-//! Retro8 cast drawing: each enemy on its beat with its marks (hit
-//! flash, carried pod, elite rim and pip, ward, plate rim, hot core,
-//! turret barrel, a stacker's lead), the pods and their letters, the
-//! dock's exit beacon, a waller's gap marks.
+//! Retro8 cast drawing: each enemy on its four-beat idle with its marks
+//! (hit flash, carried pod, elite rim and pip, ward, plate rim, hot
+//! core, turret barrel, a stacker's lead), the pods and their letters,
+//! the item cradle, the dock's exit beacon, a waller's gap marks.
 //!
 //! Owner: F2 (cast), `plans/claude/skyfire-retro8.md` phase 1. Art in
 //! `sprites::retro8::cast`, palettes in `palette::retro8::cast`. Hooks
 //! (called from the shared code, phase 0): [`draw_enemy`]
 //! (`Game::draw_enemy`), [`draw_pod`] (`draw_pod_at`),
 //! [`draw_exit_beacon`] (`Game::draw_exit`), [`draw_wall_marks`]
-//! (`Game::draw_wall_marks`). The decoy, drones and elite pips draw as
-//! twins of their hi-bit rows (`retro8::twin_at`), from this family's
-//! registry.
+//! (`Game::draw_wall_marks`). The decoy, drones and elite pips also
+//! draw as twins of their hi-bit rows (`retro8::twin_at`), from this
+//! family's registry. [`draw_cradle`] waits for its hook in
+//! `Game::draw_pedestal` (phase 2).
 //!
-//! Phase 0: the 15d6c57 drawing, plain.
+//! Every mark is opaque (decision 3): a carrier's body swaps to gold,
+//! a hit flashes every layer a step lighter, an elite wears a silver
+//! rim outside its keyline, a plated heavy a white line along its
+//! underside.
 
 use super::*;
 use crate::palette::retro8::cast as pal;
 use crate::sprites::retro8::cast as art;
-use sandbox_ui::pixel::Sprite;
+use sandbox_ui::pixel::{Layers, Palette, Sprite, frame};
 use skyfire_core::Pickup;
+
+/// An enemy's idle beat (0 to 3): each enemy keeps its own beat, offset
+/// by its x so a wave never moves in lock step.
+pub fn idle(steps: u64, x: f32) -> usize {
+    frame(steps + x.max(0.0) as u64, art::IDLE_HOLD, art::IDLE_BEATS)
+}
 
 /// Draw `enemy` (`Game::draw_enemy`).
 pub fn draw_enemy(game: &Game, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {
@@ -26,17 +36,22 @@ pub fn draw_enemy(game: &Game, canvas: &mut Canvas, layout: &Layout, enemy: &Ene
     let rect = enemy.rect();
     let at = layout.to_canvas((rect.x, rect.y));
     let plated = game.field.is_plated(enemy);
+    // A plated hit throws sparks instead of the flash.
     let sparked = plated && game.sparks.iter().any(|s| near(rect, (s.x, s.y)));
-    let entry = match enemy.stack_left() {
-        Some(_) => art::entry("STACKER_LEAD"),
-        None => art::enemy(enemy.kind),
+    let beat = idle(game.steps, enemy.x);
+    // A leading stacker shows its stage (the tell only ever grows).
+    let (entry, frame) = match enemy.stack_left() {
+        Some(left) => (
+            art::entry("STACKER_LEAD"),
+            super::super::cast::lead_stage(left),
+        ),
+        None => (art::enemy(enemy.kind), beat),
     };
-    let frame = ((game.steps + enemy.x as u64) / 8 % 2) as usize;
     let actor = entry.layers(frame);
     let flashed = enemy.flash > 0 && !sparked;
     let marked = enemy.carries.is_some();
     if enemy.elite.is_some() {
-        // An elite stands out with a light rim outside its keyline.
+        // An elite stands out with a silver rim outside its keyline.
         for layer in actor.layers {
             let p = (at.0 + layer.at.0, at.1 + layer.at.1);
             layer
@@ -44,77 +59,86 @@ pub fn draw_enemy(game: &Game, canvas: &mut Canvas, layout: &Layout, enemy: &Ene
                 .outline(canvas, p, pal::ELITE_RIM, Look8::PLAIN, 2, area);
         }
     }
-    let swap = |_, p| match () {
-        _ if flashed => master_flash(p),
-        _ if marked => pal::MARKED,
-        _ => p,
-    };
-    actor.draw_swapped(canvas, at, Look8::PLAIN, Some(master::BLACK), swap, area);
+    let swap = marks(flashed, marked);
+    actor.draw_swapped(canvas, at, Look8::PLAIN, Some(master::BLACK), &swap, area);
     if plated {
-        for layer in actor.layers {
-            plate_rim(
-                canvas,
-                layer.sprite.rows,
-                (at.0 + layer.at.0, at.1 + layer.at.1),
-                area,
-            );
-        }
+        plate_rim(canvas, actor, at, area);
     }
     if fires_back(game.field.zone(), enemy) {
+        // The hot core: a kill here fires back. It pulses gold and
+        // scarlet on its beat, steady silver inside point-blank range.
         let (x, y) = layout.to_canvas((enemy.x, enemy.y));
         let half = SPITE_CORE / 2;
         let key = Rect::new(x - half - 1, y - half - 1, SPITE_CORE + 2, SPITE_CORE + 2);
         fill(canvas, key, area, master::BLACK);
         let core = Rect::new(x - half, y - half, SPITE_CORE, SPITE_CORE);
         let color = if core_hot(&game.field, enemy) {
-            [master::GOLD, master::SCARLET][frame]
+            [master::GOLD, master::SCARLET][beat % 2]
         } else {
             master::SILVER
         };
         fill(canvas, core, area, color);
     }
     if let Some(elite) = enemy.elite {
+        // Its pip at the top right (its shape says which), and a ring
+        // while its ward holds.
         let pip = (at.0 + rect.w as i32 - 3, at.1 - 2);
-        Sprite::new(&art::ELITE_PIP).draw(canvas, pip, &pal::elite(elite), area);
+        art::pip(elite)
+            .layers(0)
+            .draw(canvas, pip, Look8::PLAIN, area);
         if enemy.ward > 0 && (game.steps / 6) % 4 != 3 {
             let radius = (rect.w.max(rect.h) / 2.0) as i32 + 3;
             let centre = layout.to_canvas((enemy.x, enemy.y));
+            ring(canvas, centre, radius + 1, 1, master::BLACK, area);
             ring(canvas, centre, radius, 1, pal::POD_SHIELD[1], area);
         }
     }
     if enemy.kind == Kind::Turret {
+        // The barrel points where the guns aim (the ship or a decoy):
+        // one of sixteen drawn headings, keyed over the dome.
         let aim = game.field.aim_point();
-        let (dx, dy) = (aim.0 - enemy.x, aim.1 - enemy.y);
-        let length = dx.hypot(dy).max(1.0);
-        let colors = pal::TURRET;
-        for (reach, color) in [
-            (4.0, colors[0]),
-            (6.0, colors[2]),
-            (8.0, colors[2]),
-            (10.0, colors[1]),
-        ] {
-            let point = (enemy.x + dx / length * reach, enemy.y + dy / length * reach);
-            let (x, y) = layout.to_canvas(point);
-            fill(canvas, Rect::new(x - 1, y - 1, 2, 2), area, color);
-        }
+        let (heading, flip_x, flip_y) = art::barrel(aim.0 - enemy.x, aim.1 - enemy.y);
+        let half = art::BARREL_BOX / 2;
+        let centre = (at.0 + rect.w as i32 / 2, at.1 + rect.h as i32 / 2);
+        let look = Look8 {
+            flip_x,
+            flip_y,
+            ..Look8::PLAIN
+        };
+        let barrel = art::entry("TURRET_BARREL").layers(heading);
+        let corner = (centre.0 - half, centre.1 - half);
+        barrel.draw_swapped(canvas, corner, look, Some(master::BLACK), &swap, area);
     }
 }
 
-/// A hit flash on `palette` (the toolkit's).
-fn master_flash(palette: sandbox_ui::pixel::Palette) -> sandbox_ui::pixel::Palette {
-    master::flash(palette)
+/// How an enemy's layers are painted: every layer a step lighter in a
+/// hit flash, else the body (first layer) gold on a carrier.
+fn marks(flashed: bool, marked: bool) -> impl Fn(usize, Palette) -> Palette {
+    move |layer, palette| match () {
+        _ if flashed => master::flash(palette),
+        _ if marked && layer == 0 => pal::MARKED,
+        _ => palette,
+    }
 }
 
-/// A plated heavy's rim: the lowest pixel of each column of `rows`
-/// drawn at `at`.
-fn plate_rim(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), area: Rect) {
-    let width = rows.first().map_or(0, |r| r.len());
-    for column in 0..width {
-        let lowest = rows
-            .iter()
-            .rposition(|row| row.as_bytes().get(column).is_some_and(|&c| c != b'.'));
-        if let Some(row) = lowest {
-            let pixel = Rect::new(x + column as i32, y + row as i32, 1, 1);
+/// A plated heavy's rim: the lowest inked pixel of each column of the
+/// whole actor (all its layers), drawn at `at`.
+fn plate_rim(canvas: &mut Canvas, actor: Layers<'_>, (x, y): (i32, i32), area: Rect) {
+    let (w, h) = actor.size();
+    for column in 0..w {
+        let inked =
+            |row: i32| {
+                actor.layers.iter().any(|layer| {
+                    let (lx, ly) = (column - layer.at.0, row - layer.at.1);
+                    lx >= 0
+                        && ly >= 0
+                        && layer.sprite.rows.get(ly as usize).is_some_and(|r| {
+                            r.as_bytes().get(lx as usize).is_some_and(|&c| c != b'.')
+                        })
+                })
+            };
+        if let Some(row) = (0..h).rev().find(|&row| inked(row)) {
+            let pixel = Rect::new(x + column, y + row, 1, 1);
             fill(canvas, pixel, area, pal::PLATE_RIM);
         }
     }
@@ -159,14 +183,24 @@ fn pod_letter8(item: Pickup) -> Option<usize> {
     }
 }
 
+/// An item cradle centred on `centre`, its lights in the colour of its
+/// item's `quality`. The hook for `Game::draw_pedestal` (which still
+/// draws the shared `sprites::POD`) is asked of the integrator.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn draw_cradle(canvas: &mut Canvas, quality: u8, (x, y): (i32, i32), area: Rect) {
+    let cradle = Sprite::new(&art::CRADLE);
+    cradle.draw(canvas, (x - 8, y - 8), &pal::cradle(quality), area);
+}
+
 /// The dock's exit beacon on `frame`, its top-left at `at`.
 pub fn draw_exit_beacon(canvas: &mut Canvas, at: (i32, i32), frame: usize, area: Rect) {
-    let beacon = Sprite::new(&art::BEACON[frame % 2]);
+    let beacon = Sprite::new(&art::EXIT_BEACON[frame % 2]);
     beacon.draw_keyed(canvas, at, &pal::BEACON, master::BLACK, area);
 }
 
 /// Each WALLER's coming gap marked by its two brackets, keyed in black,
-/// in the waller's light green (`Game::draw_wall_marks`).
+/// in the waller's green, lime as the wall nears
+/// (`Game::draw_wall_marks`).
 pub fn draw_wall_marks(game: &Game, canvas: &mut Canvas, layout: &Layout) {
     let area = layout.field_rect();
     let origin = layout.to_canvas((0.0, 0.0));
