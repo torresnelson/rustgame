@@ -13,7 +13,7 @@ use crate::game::draw::retro8::deck::{self as deck8, light_step};
 use crate::palette::retro8::scene::{self as pal, BAND_TOPS, LIGHT_HOLD, SKIES, Tiles, tiles_lit};
 use crate::sprites::retro8::scene::{self as art, Ink, planet_art, tile_art};
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::palette::{self as master, MASTER, luminance};
+use sandbox_ui::pixel::palette::{self as master, MASTER, contrast, luminance};
 use sandbox_ui::pixel::ramp::DECK;
 use skyfire_core::{BOSS_Y, Tile as Cell};
 use std::collections::BTreeSet;
@@ -439,6 +439,21 @@ fn no_backdrop_palette_wears_a_bullet_hue() {
             !BULLET_HUES.contains(&color),
             "{name}: {color:?} is a bullet's hue"
         );
+    }
+}
+
+#[test]
+fn backdrop_tones_leave_the_cast_its_contrast() {
+    // F2's `threats_stand_out_on_every_deck_tone`: the dart's RED body
+    // needs 3:1 on whatever it flies over, and the BLACK keyline cannot
+    // carry a tone under the ceiling. So every dark tone of the backdrop
+    // (sky, nebula, haze, planets, decks, lit and dim) stays dark enough
+    // for RED: nothing in the dead band.
+    for theme in THEMES {
+        for c in dark_set(theme) {
+            let ratio = contrast(master::RED, c);
+            assert!(ratio >= 3.0, "{theme:?}: {c:?} leaves RED {ratio:.2}:1");
+        }
     }
 }
 

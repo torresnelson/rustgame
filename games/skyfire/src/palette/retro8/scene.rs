@@ -7,7 +7,10 @@
 //! Everything here but the lights stays at or under the backdrop's
 //! ceiling (the old DECK step 4 luminance, `backdrop_stays_in_its_set`):
 //! the hulls and planets are the master's dark steps, the sky darker
-//! still. No colour of the enemy bullets (MAGENTA, ORCHID, LAVENDER,
+//! still. Everything an enemy flies over is also at or under WINE's
+//! luminance, so the dart's RED body keeps 3:1 on it (the dead band
+//! between there and the BLACK keyline's 3:1 is left empty: no NIGHT,
+//! SLATE, UMBER, RUST or STAR_FAR under the cast). No colour of the enemy bullets (MAGENTA, ORCHID, LAVENDER,
 //! INDIGO, nor the pellet's RED and SALMON, nor PURPLE beside them) is
 //! used anywhere here. Lights are square, at most 2 x 2, and steady or
 //! slow-cycled ([`LIGHT_HOLD`]).
@@ -53,16 +56,16 @@ impl Tiles {
 /// second at 60 steps a second: a slow pulse, never a flash).
 pub const LIGHT_HOLD: u64 = 24;
 
-/// The outpost: blue-grey steel, cool white-blue lights.
-const OUTPOST: Tiles = Tiles::new([MIDNIGHT, NIGHT, STAR_FAR], [SKY, AZURE, BLUE]);
-/// The refinery: plum plate, umber lips, amber lights.
-const REFINERY: Tiles = Tiles::new([EMBER, WINE, UMBER], [GOLD, SAND, BROWN]);
+/// The outpost: dark blue steel, cool white-blue lights.
+const OUTPOST: Tiles = Tiles::new([SPACE, DUSK, MIDNIGHT], [SKY, AZURE, BLUE]);
+/// The refinery: ember plate, wine lips, amber lights.
+const REFINERY: Tiles = Tiles::new([SPACE, EMBER, WINE], [GOLD, SAND, BROWN]);
 /// The fortress: violet-black, sea-green lights.
-const FORTRESS: Tiles = Tiles::new([SPACE, DEEP_VIOLET, NIGHT], [MINT, TEAL, SLATE]);
+const FORTRESS: Tiles = Tiles::new([SPACE, DEEP_VIOLET, WINE], [MINT, ICE, TEAL]);
 
 /// The same stations a step darker: the field under a boss.
-const OUTPOST_DIM: Tiles = Tiles::new([DUSK, MIDNIGHT, NIGHT], OUTPOST.cycle);
-const REFINERY_DIM: Tiles = Tiles::new([SPACE, EMBER, WINE], REFINERY.cycle);
+const OUTPOST_DIM: Tiles = Tiles::new([BLACK, SPACE, DUSK], OUTPOST.cycle);
+const REFINERY_DIM: Tiles = Tiles::new([BLACK, SPACE, EMBER], REFINERY.cycle);
 const FORTRESS_DIM: Tiles = Tiles::new([BLACK, DUSK, DEEP_VIOLET], FORTRESS.cycle);
 
 /// The tile palettes of each kind of station.
@@ -89,9 +92,9 @@ pub const fn tiles_lit(theme: Theme, dim: bool) -> Tiles {
 /// an ice moon, a red world, a violet giant.
 pub const fn planet(theme: Theme) -> Palette {
     match theme {
-        Theme::Outpost => [DUSK, NIGHT, STAR_FAR],
-        Theme::Refinery => [EMBER, WINE, RUST],
-        Theme::Fortress => [DUSK, DEEP_VIOLET, NIGHT],
+        Theme::Outpost => [SPACE, DUSK, MIDNIGHT],
+        Theme::Refinery => [SPACE, EMBER, WINE],
+        Theme::Fortress => [SPACE, DUSK, DEEP_VIOLET],
     }
 }
 
@@ -123,8 +126,8 @@ pub const SKIES: [Sky; 4] = [
     Sky {
         bands: [MIDNIGHT, DUSK, SPACE, SPACE],
         boss: [DUSK, SPACE, SPACE, SPACE],
-        core: NIGHT,
-        edge: MIDNIGHT,
+        core: MIDNIGHT,
+        edge: DUSK,
         far: STAR_FAR,
         haze: None,
     },
