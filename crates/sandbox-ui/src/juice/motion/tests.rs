@@ -4,7 +4,7 @@ use crate::pixel::text::drawable;
 #[test]
 fn full_motion_by_default() {
     assert!(!Motion::default().reduced);
-    assert!(Motion::REDUCED.reduced);
+    assert_eq!(Motion::REDUCED, Motion { reduced: true });
 }
 
 #[test]

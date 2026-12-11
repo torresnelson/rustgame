@@ -285,8 +285,8 @@ fn the_overlay_draws_inside_the_area() {
             overlay(&mut canvas, AREA, step, prompt);
             for y in 0..260 {
                 for x in 0..200 {
-                    let inside =
-                        x >= AREA.x && x < AREA.x + AREA.w && y >= AREA.y && y < AREA.y + AREA.h;
+                    let inside = (AREA.x..AREA.x + AREA.w).contains(&x)
+                        && (AREA.y..AREA.y + AREA.h).contains(&y);
                     if !inside {
                         assert_eq!(canvas.get(x, y), blank.get(x, y), "{prompt:?} ({x}, {y})");
                     }
