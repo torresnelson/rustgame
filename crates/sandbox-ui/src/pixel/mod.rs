@@ -6,7 +6,9 @@
 //!   [`Palette`], a sprite's three colours plus clear, with
 //!   [`palette::flash`] for hits.
 //! - [`sprite`]: [`Sprite`] from rows of `.abc` letters, flips, scaling,
-//!   [`frame`] for animation, and [`Sprite::check`] for tests.
+//!   [`frame`] for animation, and [`Sprite::check`] for tests;
+//!   [`Layers`], a stack of such sprites drawn as one actor (one
+//!   keyline round them all, flipped and flashed together).
 //! - [`paint`]: clipped fills, rings, lit spheres, ordered [`Dither`]
 //!   and dithered gradients, and a steady [`hash`] for placing things.
 //! - [`stars`]: a seeded, flicker-free parallax [`Starfield`].
@@ -48,6 +50,6 @@ pub use paint::{Dither, add, dither, fill, gradient, hash, mix, ring, row_gradie
 pub use palette::Palette;
 pub use ramp::{Inks, Ramp};
 pub use rotate::Rotations;
-pub use sprite::{Look, Sprite, frame};
+pub use sprite::{Layers, Look, Sprite, SpriteLayer, frame};
 pub use stars::{Drift, Layer, Starfield};
 pub use text::{Logo, logo, outlined};

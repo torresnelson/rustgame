@@ -348,7 +348,7 @@ impl Game {
         if self.beacon_choice().is_some() {
             // The beacon's reward, led by its mark: the risk is the
             // crowned boss at the top, the pay is here.
-            let (w, h) = text15::size(BEACON_REWARD);
+            let (w, h) = text15::size_on(canvas, BEACON_REWARD);
             let (mw, mh) = plate::MARK_SIZE;
             let left = fx + 120 - (mw + BEACON_MARK_GAP + w) / 2;
             let y = fy + FOOT_Y[1];
@@ -429,7 +429,7 @@ impl Game {
         if let Some(champion) = champion {
             let dim = champion == Champion::May;
             let word = plate::CHAMPION_WORD;
-            let (w, h) = text15::size(word);
+            let (w, h) = text15::size_on(canvas, word);
             let (mw, mh) = plate::MARK_SIZE;
             let left = x - (mw + BEACON_MARK_GAP + w) / 2;
             let row = layout.field.1 + lanes::CHAMPION_ROW_Y;
@@ -613,7 +613,7 @@ impl Game {
         let top = at.1 - th / 2;
         plate::draw_champion_mark(canvas, (left, at.1 - mh / 2), (Some(tint), 1, !armed), area);
         let (name, word) = if armed {
-            (plate::mark_inks(Some(tint)).1, DIM)
+            (plate::mark_inks_on(canvas, Some(tint)).1, DIM)
         } else {
             (DIM, DIM)
         };

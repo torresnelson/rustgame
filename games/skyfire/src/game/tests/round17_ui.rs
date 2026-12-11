@@ -1187,6 +1187,8 @@ fn text15_draws_each_font_pixel_as_a_three_by_three_fine_block() {
 
 #[test]
 fn choice_text_stands_at_1_5x_in_both_layouts() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use super::round16_ui::{beacon_map, lit};
     let mut heights = Vec::new();
     for layout in [portrait(), landscape()] {

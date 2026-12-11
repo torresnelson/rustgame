@@ -1522,18 +1522,23 @@ fn every_chain_tier_and_length_stays_inside_its_box() {
 #[test]
 fn the_chain_strips_multiplier_never_cuts_its_frame() {
     // Every pixel of the CHAIN box's two frame lines shows as drawn by
-    // `draw_box` (the hi-bit panel), whatever the tier, in both layouts.
+    // `draw_box` (the look's panel), whatever the tier, in both layouts
+    // and both looks.
     use crate::game::draw::draw_box;
     let mut cuts = Vec::new();
-    for layout in [landscape(), portrait()] {
+    for (layout, look) in [landscape(), portrait()]
+        .into_iter()
+        .flat_map(|layout| [Look::Retro8, Look::HiBit].map(|look| (layout.clone(), look)))
+    {
         let rect = chain_rect(&layout);
-        // At the game's render scale, as its fill's dither is laid.
+        // At the look's render scale, as its fill's dither is laid.
         let (w, h) = layout.size;
-        let mut frame = Canvas::with_scale(w, h, crate::game::draw::RENDER_SCALE);
+        let mut frame = Canvas::with_scale(w, h, look.render_scale());
         let title = (rect.h >= 30).then_some("CHAIN");
         draw_box(&mut frame, rect, title);
         for links in [0, 4, 8, 20, 40, 99, 999, 1_057] {
             let mut game = playing();
+            game.look = look;
             game.field.chain.links = links;
             game.field.chain.gauge = CHAIN_DROP_GAUGE;
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);

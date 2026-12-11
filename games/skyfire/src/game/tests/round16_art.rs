@@ -1994,6 +1994,8 @@ fn with_one(kind: Kind) -> Game {
 
 #[test]
 fn late_kinds_fit_their_hit_boxes() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // Drawn in play, the art covers its hit box (twice it in fine px)
     // edge to edge, and nothing it draws strays past it but the 1 fine
     // px keyline.
@@ -2033,6 +2035,8 @@ fn late_kinds_fit_their_hit_boxes() {
 
 #[test]
 fn the_waller_takes_the_plate_rim_and_the_stacker_not() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // From the plating sector on, a plated heavy's underside wears the
     // plate rim (a cool chrome no plated kind wears in its art): the
     // waller's towers and teeth, never the stacker.

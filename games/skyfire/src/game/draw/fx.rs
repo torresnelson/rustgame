@@ -63,6 +63,9 @@ fn disc_half(r: i32, dy: i32) -> i32 {
 /// An enemy bullet centred on `at` (fine): a mine (spiked, blinking) or
 /// a pellet with its halo of added light, keyed dark.
 pub fn draw_bullet(canvas: &mut Canvas, bullet: &Bullet, at: (i32, i32), steps: u64, area: Rect) {
+    if super::retro8::on(canvas) {
+        return super::retro8::field::draw_bullet(canvas, bullet, at, steps, area);
+    }
     if bullet.ttl.is_some() {
         let art = RampSprite::new(&MINE[((steps / MINE_BLINK) % 2) as usize]);
         let top_left = art.centred_at(at, Look::PLAIN);
@@ -89,6 +92,9 @@ pub fn draw_bullet(canvas: &mut Canvas, bullet: &Bullet, at: (i32, i32), steps: 
 /// chevrons, never round (rule B3), never in a bullet's hues (B4); a
 /// thin glow of added light round each bolt.
 pub fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rect) {
+    if super::retro8::on(canvas) {
+        return super::retro8::field::draw_shot(canvas, shot, (x, y), area);
+    }
     let family = shot.family();
     if family == Some(Family::Hound) {
         let (rows, look) = hound_look(shot.vx, shot.vy);
@@ -220,6 +226,9 @@ pub fn guard_color(steps: u64) -> Rgb {
 /// below, the keyed hand-shaded pose for its lean, the engine flames
 /// added as light, and a translucent shield bubble with a lit rim.
 pub fn draw_ship(canvas: &mut Canvas, (x, y): (i32, i32), look: ShipLook, area: Rect) {
+    if super::retro8::on(canvas) {
+        return super::retro8::field::draw_ship(canvas, (x, y), look, area);
+    }
     let art = RampSprite::new(&SHIP[(look.lean.clamp(-2, 2) + 2) as usize]);
     let top_left = art.centred_at((x, y), Look::PLAIN);
     let clip_to = fine::fine_area(canvas, area);
@@ -349,6 +358,9 @@ pub struct Explosion {
 /// translucent smoke drifting up. The same arguments always draw the
 /// same frame.
 pub fn explode(canvas: &mut Canvas, blast: Explosion, area: Rect) {
+    if super::retro8::on(canvas) {
+        return super::retro8::fx::explode(canvas, blast, area);
+    }
     let Explosion {
         centre: (cx, cy),
         age,

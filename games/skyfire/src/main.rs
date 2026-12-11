@@ -105,8 +105,8 @@ use sandbox_ui::{Focus, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 use skyfire_core::Held;
 
 /// The desktop window is this many times the canvas's logical size (as
-/// a fraction): one screen pixel per fine pixel at the render scale, so
-/// the hi-bit art is not thinned out by a smaller window.
+/// a fraction): each retro field pixel 2 x 2 screen pixels, and one
+/// screen pixel per fine pixel of the hi-bit look (`SKYFIRE_LOOK=hibit`).
 const SCALE: (i32, i32) = (game::RENDER_SCALE, 1);
 
 const LEFT_KEYS: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
@@ -277,6 +277,9 @@ fn main() {
     // DAILY's day, before its record is read.
     game.clock_ms = sandbox_ui::clock::unix_millis();
     game.load(sandbox_ui::storage::load_text);
+    // The retro 8-bit look; SKYFIRE_LOOK=hibit draws the hi-bit one
+    // (draw-only) until it is removed.
+    game.look = game::Look::from_env();
     let skyfire = Skyfire {
         game,
         landscape: game::landscape(),
@@ -559,10 +562,15 @@ mod tests {
         assert_eq!(game::RENDER_SCALE, 2);
         for layout in [game::landscape(), game::portrait()] {
             let (w, h) = layout.size;
-            // Any canvas the game is handed draws at the render scale;
-            // the layout stays in logical pixels.
+            // The retro look (the default) draws at render scale 1.
             let mut canvas = Canvas::new(w, h);
             playing().draw(&mut canvas, &layout);
+            assert_eq!(canvas.fine_size(), (w, h));
+            // In the hi-bit look any canvas the game is handed draws at
+            // the render scale; the layout stays in logical pixels.
+            let mut hibit = playing();
+            hibit.look = game::Look::HiBit;
+            hibit.draw(&mut canvas, &layout);
             assert_eq!(canvas.size(), (w, h));
             assert_eq!(canvas.fine_size(), (2 * w, 2 * h));
             // The hi-bit art (the held gun's pod at the field's foot among

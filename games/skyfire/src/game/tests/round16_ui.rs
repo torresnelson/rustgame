@@ -624,7 +624,8 @@ fn under_fire(game: &mut Game, steps: u32) {
 
 /// What `plate` draws on `layout`'s field at `step`.
 fn plate_drawn(plate: &plate::Plate, layout: &Layout, step: u64) -> draw::log::Log {
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    // At the hi-bit render scale: scale 1 draws the retro8 look.
+    let mut canvas = Canvas::with_scale(layout.size.0, layout.size.1, RENDER_SCALE);
     let area = layout.field_rect();
     draw::log::record(|| plate::draw_plate(&mut canvas, area, plate, step))
 }
@@ -2308,6 +2309,8 @@ pub(super) fn real_beacon_map(zone: u32) -> (Game, usize) {
 
 #[test]
 fn the_map_and_the_hud_wear_the_real_tint() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     for layout in [portrait(), landscape()] {
         // A real map: the beacon is the core's, its tint the zone's.
         let (game, lane) = real_beacon_map(4);
@@ -2347,6 +2350,8 @@ fn the_map_and_the_hud_wear_the_real_tint() {
 
 #[test]
 fn the_dive_card_crowns_the_next_zones_champion_in_both_layouts() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let mut seen = [false; 2];
     for layout in [portrait(), landscape()] {
         for number in 1..=12 {
@@ -2402,6 +2407,8 @@ fn the_dive_card_crowns_the_next_zones_champion_in_both_layouts() {
 
 #[test]
 fn a_fallen_warden_or_champion_burns_in_its_own_hull() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let inks = crate::palette::boss_ramps::inks(skyfire_core::Theme::Outpost, 3);
     let wreck = |warden, champion| Wreck {
         x: 120.0,
@@ -3095,6 +3102,8 @@ fn carded(log: &draw::log::Log, layout: &Layout) -> bool {
 
 #[test]
 fn a_waller_marks_its_gap_before_the_wall_drops_in_both_layouts() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use crate::game::draw::cast::wall_mark_ink;
     use sandbox_ui::pixel::ramp;
     use skyfire_core::{WALL_GAP, WALL_LEAD, WALL_Y};

@@ -88,6 +88,16 @@ pub fn draw_strip(canvas: &mut Canvas, area: Rect, surge: Surge, top: i32) {
 /// by side from the field's left, opaque, clipped to the field, its
 /// chevrons marching down with `step`.
 pub fn draw_band(canvas: &mut Canvas, area: Rect, top: i32, step: u64) {
+    if retro8::on(canvas) {
+        retro8::screens::surge_band(canvas, area, top, step);
+        #[cfg(test)]
+        log::with(|log| {
+            let rows = hibit_r17::surge_band_at(step).rows.len() as i32;
+            log.surge_bands
+                .push(Rect::new(area.x, area.y + top, area.w, rows / 2));
+        });
+        return;
+    }
     let art = hibit_r17::surge_band_at(step);
     let (tw, _th) = art.size();
     let k = canvas.scale();

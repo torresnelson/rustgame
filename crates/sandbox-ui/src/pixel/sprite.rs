@@ -250,6 +250,182 @@ impl<'a> Sprite<'a> {
     }
 }
 
+/// One layer of a [`Layers`] actor: a `.abc` sprite in its own palette,
+/// its top-left `at` px from the actor's (never negative).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpriteLayer<'a> {
+    pub sprite: Sprite<'a>,
+    pub palette: Palette,
+    pub at: (i32, i32),
+}
+
+impl<'a> SpriteLayer<'a> {
+    pub const fn new(rows: &'a [&'a str], palette: Palette, at: (i32, i32)) -> Self {
+        Self {
+            sprite: Sprite::new(rows),
+            palette,
+            at,
+        }
+    }
+}
+
+/// A layered sprite: a stack of `.abc` layers drawn as one actor, the
+/// era's way of giving a character more than three colours (a body in
+/// one sub-palette, a cockpit or engine overlaid in another). Each
+/// layer keeps the house rule of three colours plus clear; the actor is
+/// keyed, flipped, flashed and palette-swapped as a whole: one keyline
+/// round the union of the layers, mirrored about the actor's box.
+///
+/// ```
+/// use sandbox_ui::pixel::{Layers, SpriteLayer, palette};
+/// let hull = [palette::NAVY, palette::BLUE, palette::SKY];
+/// let lamp = [palette::MAROON, palette::RED, palette::WHITE];
+/// let layers = [
+///     SpriteLayer::new(&["abba", "abba"], hull, (0, 0)),
+///     SpriteLayer::new(&["c"], lamp, (1, 0)),
+/// ];
+/// let actor = Layers::new(&layers);
+/// assert_eq!(actor.size(), (4, 2));
+/// assert_eq!(actor.colors().len(), 3);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layers<'a> {
+    pub layers: &'a [SpriteLayer<'a>],
+}
+
+impl<'a> Layers<'a> {
+    pub const fn new(layers: &'a [SpriteLayer<'a>]) -> Self {
+        Self { layers }
+    }
+
+    /// The actor's box in px: from its top-left to the far edge of its
+    /// furthest layer.
+    pub fn size(&self) -> (i32, i32) {
+        self.layers.iter().fold((0, 0), |(w, h), layer| {
+            let (lw, lh) = layer.sprite.size();
+            (w.max(layer.at.0 + lw), h.max(layer.at.1 + lh))
+        })
+    }
+
+    /// Whether every layer is well formed ([`Sprite::check`]) and sits
+    /// at a non-negative offset.
+    pub fn check(&self) -> Result<(), String> {
+        if self.layers.is_empty() {
+            return Err("no layers".to_owned());
+        }
+        for (i, layer) in self.layers.iter().enumerate() {
+            layer
+                .sprite
+                .check()
+                .map_err(|e| format!("layer {i}: {e}"))?;
+            if layer.at.0 < 0 || layer.at.1 < 0 {
+                return Err(format!("layer {i} at {:?} is outside the box", layer.at));
+            }
+        }
+        Ok(())
+    }
+
+    /// The distinct colours the actor shows: each layer's colours for
+    /// the letters it uses, in layer order, without repeats.
+    pub fn colors(&self) -> Vec<Rgb> {
+        let mut colors = Vec::new();
+        for layer in self.layers {
+            for letter in layer.sprite.letters() {
+                if let Some(color) = color_of(letter, &layer.palette)
+                    && !colors.contains(&color)
+                {
+                    colors.push(color);
+                }
+            }
+        }
+        colors
+    }
+
+    /// Where `layer` goes when the actor's top-left is at `(x, y)`,
+    /// mirrored about the actor's box by `look`'s flips.
+    fn placed(&self, layer: &SpriteLayer<'_>, (x, y): (i32, i32), look: Look) -> (i32, i32) {
+        let (w, h) = self.size();
+        let (lw, lh) = layer.sprite.size();
+        let s = look.scale.max(1);
+        let lx = if look.flip_x {
+            w - layer.at.0 - lw
+        } else {
+            layer.at.0
+        };
+        let ly = if look.flip_y {
+            h - layer.at.1 - lh
+        } else {
+            layer.at.1
+        };
+        (x + lx * s, y + ly * s)
+    }
+
+    /// Draw every layer in order, the actor's top-left at `at`, clipped
+    /// to `area`.
+    pub fn draw(&self, canvas: &mut Canvas, at: (i32, i32), look: Look, area: Rect) {
+        self.draw_swapped(canvas, at, look, None, |_, p| p, area);
+    }
+
+    /// [`Layers::draw`] with a 1 px `key` outline round the union of the
+    /// layers (not round each one).
+    pub fn draw_keyed(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        look: Look,
+        key: Rgb,
+        area: Rect,
+    ) {
+        self.draw_swapped(canvas, at, look, Some(key), |_, p| p, area);
+    }
+
+    /// The whole actor in its hit flash ([`super::palette::flash`] on
+    /// every layer), keyed in `key` if given.
+    pub fn draw_flashed(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        look: Look,
+        key: Option<Rgb>,
+        area: Rect,
+    ) {
+        let flash = |_, p| super::palette::flash(p);
+        self.draw_swapped(canvas, at, look, key, flash, area);
+    }
+
+    /// Draw with each layer's palette swapped by `swap(index, palette)`
+    /// (a tint, a flash, a damaged state), keyed in `key` if given:
+    /// every layer's keyline first, then every body, so the keyline
+    /// rings the union.
+    pub fn draw_swapped(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        look: Look,
+        key: Option<Rgb>,
+        swap: impl Fn(usize, Palette) -> Palette,
+        area: Rect,
+    ) {
+        let (w, h) = self.size();
+        let s = look.scale.max(1);
+        let reach = Rect::new(at.0 - 1, at.1 - 1, w * s + 2, h * s + 2);
+        if !overlaps(reach, area) {
+            return;
+        }
+        if let Some(key) = key {
+            for layer in self.layers {
+                let p = self.placed(layer, at, look);
+                layer.sprite.outline(canvas, p, key, look, 1, area);
+            }
+        }
+        for (i, layer) in self.layers.iter().enumerate() {
+            let p = self.placed(layer, at, look);
+            let palette = swap(i, layer.palette);
+            layer.sprite.draw_as(canvas, p, &palette, look, area);
+        }
+    }
+}
+
 /// Which of `count` frames shows at `steps`, each frame held for `hold`
 /// steps (a two-frame idle at `hold = 8` beats about four times a
 /// second at 60 steps a second).
@@ -403,5 +579,117 @@ mod tests {
         assert_eq!(frame(16, 8, 2), 0);
         assert_eq!(frame(25, 5, 6), 5);
         assert_eq!(frame(100, 0, 0), 0);
+    }
+
+    #[rustfmt::skip]
+    const HULL: [&str; 3] = [
+        "abbb",
+        "abbb",
+        "aaaa",
+    ];
+    const EYE: Palette = [BLACK, GOLD, WHITE];
+
+    fn actor() -> [SpriteLayer<'static>; 2] {
+        [
+            SpriteLayer::new(&HULL, COLORS, (0, 0)),
+            SpriteLayer::new(&["c"], EYE, (3, 0)),
+        ]
+    }
+
+    #[test]
+    fn layers_draw_in_order_as_one_actor() {
+        let layers = actor();
+        let actor = Layers::new(&layers);
+        assert_eq!(actor.size(), (4, 3));
+        assert_eq!(actor.check(), Ok(()));
+        // NAVY and BLUE from the hull, WHITE from the eye.
+        assert_eq!(actor.colors(), [NAVY, BLUE, WHITE]);
+        let mut canvas = Canvas::new(20, 20);
+        actor.draw(&mut canvas, (2, 2), Look::PLAIN, ALL);
+        assert_eq!(canvas.get(2, 2), Some(NAVY));
+        assert_eq!(canvas.get(4, 2), Some(BLUE));
+        // The top layer covers the one under it.
+        assert_eq!(canvas.get(5, 2), Some(WHITE));
+        assert_eq!(lit(&canvas).len(), 12);
+    }
+
+    #[test]
+    fn layers_take_one_keyline_round_their_union() {
+        let body = [SpriteLayer::new(&["bb"], COLORS, (0, 0))];
+        let fin = [
+            SpriteLayer::new(&["bb"], COLORS, (0, 0)),
+            SpriteLayer::new(&["c"], EYE, (2, 0)),
+        ];
+        let keyline = |c: &Canvas| {
+            let (w, h) = c.size();
+            (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .filter(|&(x, y)| c.get(x, y) == Some(BLACK))
+                .count()
+        };
+        let mut canvas = Canvas::new(20, 20);
+        canvas.fill_rect(ALL, GOLD);
+        Layers::new(&fin).draw_keyed(&mut canvas, (5, 5), Look::PLAIN, BLACK, ALL);
+        // No keyline between the layers, one round the outside.
+        assert_eq!(canvas.get(6, 5), Some(BLUE));
+        assert_eq!(canvas.get(7, 5), Some(WHITE));
+        assert_eq!(canvas.get(8, 5), Some(BLACK));
+        assert_eq!(canvas.get(4, 5), Some(BLACK));
+        assert_eq!(canvas.get(7, 4), Some(BLACK));
+        // Two above and below each pixel, one at each end: 6 round the
+        // 2 px body, 8 once the second layer makes it 3 px long.
+        let mut plain = Canvas::new(20, 20);
+        plain.fill_rect(ALL, GOLD);
+        Layers::new(&body).draw_keyed(&mut plain, (5, 5), Look::PLAIN, BLACK, ALL);
+        assert_eq!(keyline(&plain), 6);
+        assert_eq!(keyline(&canvas), 8);
+    }
+
+    #[test]
+    fn layers_flip_and_scale_about_the_actors_box() {
+        let layers = actor();
+        let mut canvas = Canvas::new(20, 20);
+        Layers::new(&layers).draw(&mut canvas, (0, 0), Look::FLIP_X, ALL);
+        // The eye at the right goes to the left, the hull's dark edge to
+        // the right.
+        assert_eq!(canvas.get(0, 0), Some(WHITE));
+        assert_eq!(canvas.get(3, 0), Some(NAVY));
+        let mut scaled = Canvas::new(20, 20);
+        Layers::new(&layers).draw(&mut scaled, (0, 0), Look::scaled(2), ALL);
+        assert_eq!(scaled.get(6, 0), Some(WHITE));
+        assert_eq!(scaled.get(7, 1), Some(WHITE));
+        assert_eq!(lit(&scaled).len(), 12 * 4);
+    }
+
+    #[test]
+    fn layers_flash_and_swap_per_layer() {
+        let layers = actor();
+        let actor = Layers::new(&layers);
+        let mut canvas = Canvas::new(20, 20);
+        actor.draw_flashed(&mut canvas, (0, 0), Look::PLAIN, None, ALL);
+        // A flash shifts every letter up a step: a mid, b light, c white.
+        assert_eq!(canvas.get(0, 0), Some(BLUE));
+        assert_eq!(canvas.get(1, 0), Some(WHITE));
+        assert_eq!(canvas.get(3, 0), Some(WHITE));
+        let mut swapped = Canvas::new(20, 20);
+        let gold = [GOLD; 3];
+        let swap = |i, p| if i == 1 { gold } else { p };
+        actor.draw_swapped(&mut swapped, (0, 0), Look::PLAIN, None, swap, ALL);
+        assert_eq!(swapped.get(3, 0), Some(GOLD));
+        assert_eq!(swapped.get(0, 0), Some(NAVY));
+    }
+
+    #[test]
+    fn layers_are_clipped_and_checked() {
+        let layers = actor();
+        let mut canvas = Canvas::new(20, 20);
+        let area = Rect::new(0, 0, 2, 1);
+        Layers::new(&layers).draw_keyed(&mut canvas, (0, 0), Look::PLAIN, GOLD, area);
+        assert_eq!(lit(&canvas), [(0, 0, NAVY), (1, 0, BLUE)]);
+        assert!(Layers::new(&[]).check().is_err());
+        let outside = [SpriteLayer::new(&["b"], COLORS, (-1, 0))];
+        assert!(Layers::new(&outside).check().is_err());
+        let wrong = [SpriteLayer::new(&["d"], COLORS, (0, 0))];
+        assert!(Layers::new(&wrong).check().is_err());
     }
 }

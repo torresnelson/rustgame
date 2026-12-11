@@ -157,6 +157,11 @@ fn item_pod(canvas: &mut Canvas, shield: bool, at: (i32, i32), scale: i32, area:
 /// A pod's dark silhouette with a dim rim: a family not open yet.
 fn pod_shadow(canvas: &mut Canvas, (cx, cy): (i32, i32), scale: i32, area: Rect) {
     let pod = RampSprite::new(&hibit_cast::GUN_POD[0]);
+    if retro8::on(canvas) {
+        let paint = retro8::Paint::Silhouette(DIM);
+        retro8::twin_centred(canvas, pod.rows, (cx, cy), (scale, paint), area);
+        return;
+    }
     let look = Look::scaled(scale);
     let k = canvas.scale();
     let at = pod.centred_at((cx * k, cy * k), look);

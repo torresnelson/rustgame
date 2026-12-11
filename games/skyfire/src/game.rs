@@ -66,6 +66,7 @@ pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, L
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 pub use draw::RENDER_SCALE;
+pub use draw::retro8::Look;
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, item_icon, item_look, tile_art};
 
@@ -299,6 +300,11 @@ pub const HITSTOP_MAX: u32 = 8;
 pub const SHAKE_SHIP: (u32, u32) = (2, 12);
 pub const SHAKE_BOSS: (u32, u32) = (3, 16);
 pub const SHAKE_BOMB: (u32, u32) = (2, 10);
+/// Steps a bomb's sky flash keeps the next bomb from flashing again: a
+/// bomb dropped sooner goes off without the flash (its ring and shake
+/// still show), so mashing bombs never flashes more than 3 times a
+/// second (60 / 20). Drawing only: the bomb itself is the rules'.
+pub const BOMB_FLASH_GAP: u64 = 20;
 pub const SHAKE_ELITE: (u32, u32) = (1, 6);
 pub const SHAKE_SHIELD: (u32, u32) = (1, 6);
 /// The sector tally counts up over this many steps (1.75 s), ticking
@@ -819,6 +825,28 @@ impl Shake {
     }
 }
 
+/// The bombs' sky flash (drawing only): the step the last flash began
+/// ([`Game::steps`]), and whether the bomb going off now flashes. A
+/// bomb within [`BOMB_FLASH_GAP`] steps of the last flash does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BombFlash {
+    pub at: Option<u64>,
+    pub lit: bool,
+}
+
+impl BombFlash {
+    /// A bomb went off at `step`: it flashes unless the last flash began
+    /// under [`BOMB_FLASH_GAP`] steps ago.
+    pub fn bomb(&mut self, step: u64) {
+        self.lit = self
+            .at
+            .is_none_or(|at| step.saturating_sub(at) >= BOMB_FLASH_GAP);
+        if self.lit {
+            self.at = Some(step);
+        }
+    }
+}
+
 /// The chain's tier changed: the new multiplier, up or down, and the
 /// step it changed ([`Game::steps`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -929,6 +957,9 @@ pub struct Game {
     /// Scanlines over the screen: a setting, off by default (the hi-bit
     /// look); `main` passes it to the display each frame.
     pub scanlines: bool,
+    /// The look the game draws in (`plans/claude/skyfire-retro8.md`):
+    /// draw-only, the retro 8-bit look by default.
+    pub look: Look,
     /// Calm motion (the player's "reduce motion"): no decorative motion
     /// such as the logo's sheen. Off by default; a shell may set it.
     pub reduced_motion: bool,
@@ -970,6 +1001,8 @@ pub struct Game {
     /// Steps the field stays frozen (hit-stop).
     pub stop: u32,
     pub shake: Shake,
+    /// The bombs' sky flash, kept under 3 a second.
+    pub bomb_flash: BombFlash,
     /// Steps the DANGER meter still flashes after a rise.
     pub danger_flash: u32,
     /// The sky's mood ([`palette::mood`]): the last change, from and to,
@@ -1130,6 +1163,7 @@ impl Game {
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
             scanlines: false,
+            look: Look::default(),
             reduced_motion: false,
             music_changed: None,
             seed,
@@ -1150,6 +1184,7 @@ impl Game {
             boon_at: None,
             stop: 0,
             shake: Shake::default(),
+            bomb_flash: BombFlash::default(),
             danger_flash: 0,
             sky: SkyChange::default(),
             callout: None,
@@ -2274,7 +2309,10 @@ impl Game {
                 }
                 Sound::BossDown => (HITSTOP_BOSS, SHAKE_BOSS),
                 Sound::EliteDown => (HITSTOP_ELITE, SHAKE_ELITE),
-                Sound::Bomb => (0, SHAKE_BOMB),
+                Sound::Bomb => {
+                    self.bomb_flash.bomb(self.steps);
+                    (0, SHAKE_BOMB)
+                }
                 Sound::DangerUp => {
                     self.danger_flash = DANGER_FLASH;
                     continue;

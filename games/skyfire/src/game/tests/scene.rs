@@ -302,6 +302,8 @@ fn the_route_icons_differ_by_shape_and_read_on_the_panels() {
 
 #[test]
 fn the_shield_breaks_into_glass_shards() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // The shards are hi-bit GLASS (its light steps while fresh), and
     // the elite pips' shapes differ by kind.
     use sandbox_ui::pixel::ramp::GLASS;

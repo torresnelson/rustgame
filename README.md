@@ -312,10 +312,13 @@ https://torresnelson.github.io/rustgame/
   the danger, a boss theme that climbs when the boss rages, a calm
   title and jingles (its own level, 3, 2, 1, OFF), and a sound for
   every event, pitched to carry on a phone speaker. All art is drawn
-  in code in a hi-bit style: 15-bit colour
-  ramps at twice the field's density, hand-shaded ships, bosses built
-  from hulls and parts that crack as they break, additive glows and a
-  smooth sky that warms with the danger (plans:
+  in code in a retro 8-bit cartridge style, every pixel on the field's
+  grid and in the master palette: sprites of up to two layers of three
+  colours each, a ship in five bank poses, four-beat enemy idles,
+  bosses built from 8 x 8 tiles whose parts open, crack and break,
+  hand-drawn blasts of six to eight frames, no blends, and a sky of up
+  to four flat bands with dithered seams that warms with the danger
+  (plans: `plans/claude/skyfire-retro8.md`,
   `plans/claude/ui/skyfire-hibit-look.md`,
   `plans/claude/skyfire-endless-design.md`,
   `plans/claude/skyfire-round16.md`,
@@ -728,12 +731,13 @@ palette of 8-bit console colours, sprites written as rows of palette letters
 painting with ordered dithering and gradients, a parallax starfield,
 chunky explosions, banners and graded title logos. The style guide every
 restyle follows is the `rustgame-pixel-art` project skill
-(`.claude/skills/rustgame-pixel-art/SKILL.md`). Skyfire alone has moved
-on to a hi-bit, 1990s look: a canvas at render scale 2 (twice the art
-density over the same field), 15-bit colour ramps (`pixel::ramp`),
-hand-shaded ramp sprites with keylines (`pixel::fine`), pre-rotated
-turrets and parts (`pixel::rotate`), additive glows and translucent
-smoke (plan: `plans/claude/ui/skyfire-hibit-look.md`). Pinball, Bricks, Pong and Snake follow it (plan:
+(`.claude/skills/rustgame-pixel-art/SKILL.md`). Skyfire is its most
+elaborate 8-bit game: sprites stacked from up to two three-colour
+layers (`pixel::Layers`), bosses built from tiles, palette swaps and
+cycles in place of blends (plan: `plans/claude/skyfire-retro8.md`).
+Its earlier hi-bit look (render scale 2, 15-bit ramps, blends; plan:
+`plans/claude/ui/skyfire-hibit-look.md`) still draws with
+`SKYFIRE_LOOK=hibit` on the desktop until it is removed. Pinball, Bricks, Pong and Snake follow it (plan:
 `plans/claude/restyle-arcade1.md`), and so does Game of Life
 (`plans/claude/restyle-life.md`). To look at a game's screens without
 a display, render them to PNG (the game needs a `screenshots` test;

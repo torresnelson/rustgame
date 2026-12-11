@@ -10,6 +10,10 @@
 //! parts, damage), [`hibit_late`] (round sixteen's late kinds and
 //! wardens), [`hibit_marks`] (its HUD and card marks) and [`hibit_r17`]
 //! (round seventeen's plate lamp, armour pips and surge band).
+//!
+//! The retro 8-bit look (`plans/claude/skyfire-retro8.md`) draws from
+//! [`retro8`]: layered `.abc` art, one module per family, restored from
+//! the last 8-bit set and redrawn by the phase 1 families.
 
 pub mod hibit_bosses;
 
@@ -20,6 +24,7 @@ pub mod hibit_late;
 pub mod hibit_marks;
 pub mod hibit_r17;
 pub mod hibit_scene;
+pub mod retro8;
 
 /// An item pod left by a fallen boss: an open cradle the item floats in,
 /// with lights along its keel (`c`, in the colour of the item's quality).

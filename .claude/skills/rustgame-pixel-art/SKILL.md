@@ -1,6 +1,6 @@
 ---
 name: rustgame-pixel-art
-description: Style guide and toolkit for the graphics of the rustgame games - the 8-bit home console look (master palette, sprites of three colours plus clear, tiles, starfields, explosions, banners, title logos, HUD panels, screen effects) drawn with `sandbox_ui::pixel`, Skyfire's hi-bit look (render scale 2, 15-bit palette ramps, ramp sprites with keylines, additive and translucent blends, row gradients, pre-rotated frames), and the headless screenshot tool to look at the result. Use whenever you restyle a game, draw or change sprites, art, tiles, backgrounds, effects, a title screen or HUD, pick colours, or the user mentions graphics, look, style, retro, 8-bit, pixel art or screenshots in rustgame.
+description: Style guide and toolkit for the graphics of the rustgame games - the 8-bit home console look (master palette, sprites of three colours plus clear, tiles, starfields, explosions, banners, title logos, HUD panels, screen effects) drawn with `sandbox_ui::pixel`, Skyfire's elaborated retro 8-bit look (layered three-colour sprites, tile-built bosses, palette swaps and cycles, hand-drawn blast frames, banded skies, no blends) and its older hi-bit look (render scale 2, 15-bit ramps, blends), and the headless screenshot tool to look at the result. Use whenever you restyle a game, draw or change sprites, art, tiles, backgrounds, effects, a title screen or HUD, pick colours, or the user mentions graphics, look, style, retro, 8-bit, pixel art or screenshots in rustgame.
 ---
 
 # Pixel art in rustgame
@@ -13,16 +13,19 @@ HUD boxes. Skyfire (`games/skyfire`) is the worked example and the quality
 bar: read its `game/draw.rs`, `sprites.rs`, `palette.rs` and `backdrop.rs`
 before restyling anything.
 
-Skyfire alone is moving to a hi-bit (1990s, 32-bit era) look on a canvas
-at render scale 2: see "Hi-bit (Skyfire only)" below. Every other game
-keeps the 8-bit rules of this page and render scale 1.
+Skyfire draws the most elaborate version of these rules: "Skyfire:
+retro 8-bit, elaborated" below (render scale 1, master colours only,
+sprites stacked from up to two three-colour layers). Its older hi-bit
+look ("Hi-bit" below) still draws with `SKYFIRE_LOOK=hibit` until the
+user signs the retro look off; then it goes (`plans/claude/skyfire-retro8.md`,
+phase 3). Every other game keeps the plain rules of this page.
 
 ## The toolkit: `sandbox_ui::pixel`
 
 | Module | What it gives you |
 | --- | --- |
 | `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows, `contrast(a, b)` (WCAG ratio) |
-| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of` |
+| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of`; `Layers` of `SpriteLayer`s (a stack of `.abc` sprites drawn as one actor: one keyline round the union, `.draw_keyed`, `.draw_flashed`, `.draw_swapped` per layer, `.colors`, `.check`) |
 | `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither`, `gradient`, `hash` (steady placement), `overlaps` |
 | `stars` | `Starfield { width, height, layers, drift }` with `Layer`s; `.draw`, `.draw_layer`, `.stars` |
 | `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
@@ -124,10 +127,67 @@ Rules crates (`crates/*-core`) never draw.
   middle of the field).
 - Pause and game over use a centred `draw_box` with a GOLD heading.
 
-## Hi-bit (Skyfire only)
+## Skyfire: retro 8-bit, elaborated
 
-The user chose this bar for Skyfire (`plans/claude/ui/skyfire-hibit-look.md`,
-Decisions): twice the art density over the same 240 x 320 field, palette
+The user's bar since 2026-12-10 (`plans/claude/skyfire-retro8.md`,
+Decided; option A, "layered cartridge"). Everything above holds; this
+section says where Skyfire goes further and how its art is organised.
+
+- **Switch.** `game::Look` is draw-only (`Retro8`, the default, and
+  `HiBit`). `Game::draw` sets the render scale from it, and every hook
+  reads the look back with `retro8::on(canvas)` (scale 1). The core
+  never learns of it. Tests force a look with `retro8::forced(look, ..)`
+  or hold a `retro8::Forced` guard (`hibit_look()` in the hi-bit tests).
+- **Families.** Art lives in seven families, each with its own sprite,
+  palette, draw and test module: `sprites/retro8/`, `palette/retro8/`,
+  `game/draw/retro8/`, `game/tests/retro8_<family>.rs` (field, cast,
+  bosses, fx, scene with the backdrop and decks, marks, screens). Each
+  exports `ALL: &[Entry]` (`name`, `Class`, frames of `SpriteLayer`
+  stacks, and `twin`: the hi-bit rows it stands for) and an empty
+  `DRAFTS`. A shared helper that meets hi-bit art finds its retro twin
+  by its rows (`retro8::twin_at`), so a new entry with the right twin
+  draws without a shared-file edit.
+- **Layers and budgets** (`Class::budget`, BLACK not counted): bullets,
+  shots, icons and tiles 1 layer of 3 colours; pickups, small enemies,
+  marks and effects up to 2 layers, 5 colours; ship, big enemies, boss
+  parts and hulls 2 layers, 6 colours. Draw an actor as one
+  `pixel::Layers` (one BLACK keyline round the union, flips, `flash`
+  and per-layer palette swaps together).
+- **Colours.** Master only, checked strictly against `MASTER`
+  (`is_master` would also take ramp steps); the master stays at 43
+  (`master_stays_small`). MAGENTA, ORCHID, LAVENDER and INDIGO are the
+  enemy bullets' alone (rule B4, `bullet_hues_are_reserved`).
+- **Bosses** are whole 8 x 8 tiles in at most two tile sub-palettes
+  (`bosses_are_tiles`); parts are two-layer sprites with rest, active
+  and broken states plus opening frames; second forms, wrecks and
+  champion tints are tile and palette swaps, never new hull art.
+- **Motion.** Ship 5 bank poses x 2 flames; enemies 4-beat idles offset
+  by x; blasts S 16, M 24, L 32 px of 6 to 8 hand-drawn frames with
+  debris and sparks; smoke is dithered puffs; palette cycles loop in 3
+  steps.
+- **No blends** (`canvas.blended() == 0`, `retro8_draws_every_screen`)
+  and no flicker. Shadows are a BLACK checker fixed to the field. The
+  bomb's flash is white for 2 steps then dithered, and a bomb within
+  `BOMB_FLASH_GAP` (20) steps of the last flash does not flash
+  (`flashes_stay_under_three_a_second`, both looks).
+- **Sky and decks.** Up to 4 flat bands per mood with 2 x 2 dithered
+  seams; decks under enemies stay at or under WINE's luminance so
+  threats keep 3:1 (`threats_stand_out_on_every_deck_tone`).
+- **Text.** The 5 x 7 font at scale 1 or 2 only; the hi-bit 1.5x text
+  stands in at scale 2 (`retro8::screens::mid_scale`).
+- **Budgets on screen.** `field_colour_budget`: the plan's 32 colours
+  on the field hold on at least 90 % of the screenshot set, and no
+  screen goes over 40.
+- **Sheets and strips.** `RUSTGAME_SHOTS=dir cargo test -p skyfire
+  retro8_` writes each family's sheet (1x, 4x, greyscale, deuteranopia)
+  and the frame strips; the `screenshots` test writes the retro set and,
+  while it exists, the hi-bit one as `hibit-*`.
+
+## Hi-bit (Skyfire's previous look, until it is removed)
+
+Drawn only with `SKYFIRE_LOOK=hibit` now; its tests hold a
+`hibit_look()` guard. The user chose this bar for Skyfire in 2026-12-08
+(`plans/claude/ui/skyfire-hibit-look.md`, Decisions): twice the art density over the same 240 x 320 field, palette
 ramps, hand-placed shading and the era's blend effects. The rest of this
 page still holds for Skyfire where this section does not say otherwise
 (light from the top left, roles by colour, keylines on threats, steady

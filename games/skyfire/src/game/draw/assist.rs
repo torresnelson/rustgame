@@ -128,7 +128,11 @@ pub(crate) fn draw_assist_tag_scaled(
     area: Rect,
 ) -> Rect {
     let rect = Rect::new(at.0, at.1, TAG.0 * scale, TAG.1 * scale);
-    crate::sprites::hibit_marks::assist_tag().draw(canvas, at, scale, area);
+    if retro8::on(canvas) {
+        retro8::screens::assist_tag(canvas, at, scale, area);
+    } else {
+        crate::sprites::hibit_marks::assist_tag().draw(canvas, at, scale, area);
+    }
     #[cfg(test)]
     log::with(|log| log.tags.push(rect));
     rect
