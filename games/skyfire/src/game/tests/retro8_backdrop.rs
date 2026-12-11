@@ -14,6 +14,7 @@ use crate::palette::retro8::scene::{self as pal, BAND_TOPS, LIGHT_HOLD, SKIES, T
 use crate::sprites::retro8::scene::{self as art, Ink, planet_art, tile_art};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::cvd;
+use sandbox_ui::pixel::measure::colours;
 use sandbox_ui::pixel::palette::{self as master, MASTER, contrast, luminance};
 use sandbox_ui::pixel::ramp::DECK;
 use skyfire_core::{BOSS_Y, Tile as Cell};
@@ -168,14 +169,6 @@ fn groups(canvas: &Canvas, area: Rect, bright: impl Fn(Rgb) -> bool) -> Vec<(i32
         }
     }
     out
-}
-
-/// The distinct colours on `area`.
-fn colours(canvas: &Canvas, area: Rect) -> BTreeSet<Rgb> {
-    (area.y..area.y + area.h)
-        .flat_map(|y| (area.x..area.x + area.w).map(move |x| (x, y)))
-        .filter_map(|(x, y)| canvas.get(x, y))
-        .collect()
 }
 
 /// Every frame the backdrop tests walk: each station, each mood, the

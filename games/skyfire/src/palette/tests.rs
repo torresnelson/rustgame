@@ -5,8 +5,8 @@ use sandbox_ui::Canvas;
 
 const THEMES: [Theme; 3] = [Theme::Outpost, Theme::Refinery, Theme::Fortress];
 
-/// Graphics against what they sit on (WCAG 1.4.11).
-const GRAPHICS: f32 = 3.0;
+/// Graphics against what they sit on (WCAG 1.4.11): the kit's.
+use sandbox_ui::pixel::measure::{GRAPHICS, check_stand_out};
 
 /// Everything that can kill the ship or that it wants to pick up, and
 /// the ship itself, by name.
@@ -22,26 +22,10 @@ fn tones(theme: Theme) -> impl Iterator<Item = Rgb> {
 
 #[test]
 fn threats_stand_out_on_every_hull() {
-    let mut misses = Vec::new();
-    for theme in THEMES {
-        for tone in tones(theme) {
-            for (name, colors) in THREATS {
-                let body = colors[1];
-                // The body or its keyline stands off the plate.
-                let edge = contrast(body, tone).max(contrast(KEYLINE, tone));
-                if edge < GRAPHICS {
-                    misses.push(format!("{name} on {theme:?} {tone:?}: {edge:.2}"));
-                }
-            }
-        }
-    }
-    for (name, colors) in THREATS {
-        // And the body stands off its own keyline.
-        let inside = contrast(colors[1], KEYLINE);
-        if inside < GRAPHICS {
-            misses.push(format!("{name} inside its keyline: {inside:.2}"));
-        }
-    }
+    // The body or its keyline stands off every plate, and the body off
+    // its own keyline.
+    let grounds: Vec<Rgb> = THEMES.into_iter().flat_map(tones).collect();
+    let misses = check_stand_out(&THREATS, &grounds, KEYLINE);
     assert!(misses.is_empty(), "{misses:#?}");
 }
 

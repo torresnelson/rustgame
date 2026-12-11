@@ -16,6 +16,7 @@ use crate::sprites::retro8::{Class, Entry};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Layers;
 use sandbox_ui::pixel::cvd::deutan;
+use sandbox_ui::pixel::measure::{GRAPHICS, stands_out};
 use sandbox_ui::pixel::palette::{
     BLACK, BROWN, CREAM, DIM, GOLD, INDIGO, LAVENDER, MAGENTA, ORCHID, contrast,
 };
@@ -92,9 +93,9 @@ fn threats_stand_out_on_every_deck_tone() {
             let actor = e.layers(f);
             for (look, color) in [("body", body(actor)), ("marked", pal8::cast::MARKED[1])] {
                 for ground in grounds() {
-                    let best = contrast(color, ground).max(contrast(BLACK, ground));
+                    let best = stands_out(color, BLACK, ground);
                     assert!(
-                        best >= 3.0,
+                        best >= GRAPHICS,
                         "{} frame {f} {look} {color:?} on {ground:?}: {best:.2}",
                         e.name
                     );

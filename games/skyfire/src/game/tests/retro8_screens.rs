@@ -10,35 +10,19 @@ use super::retro8::family_draws;
 use super::*;
 use crate::game::draw::retro8::{self as look8, Look};
 use sandbox_ui::Rgb;
+use sandbox_ui::pixel::measure;
 use sandbox_ui::pixel::palette::MASTER;
-use std::collections::BTreeMap;
+
+/// The colours of `canvas` that are not master colours (the kit's
+/// `measure::off_master` over the whole canvas).
+fn off_master(canvas: &Canvas) -> Vec<(Rgb, (i32, i32))> {
+    let (w, h) = canvas.size();
+    measure::off_master(canvas, Rect::new(0, 0, w, h))
+}
 
 #[test]
 fn screens_entries_draw_in_their_boxes() {
     family_draws(crate::sprites::retro8::screens::ALL);
-}
-
-/// The colours of `canvas` that are not master colours, with their
-/// pixel count and the box round them.
-fn off_master(canvas: &Canvas) -> BTreeMap<Rgb, (usize, Rect)> {
-    /// A count and the corners (left, top, right, bottom) round it.
-    type Seen = (usize, (i32, i32, i32, i32));
-    let (w, h) = canvas.size();
-    let mut out: BTreeMap<Rgb, Seen> = BTreeMap::new();
-    for y in 0..h {
-        for x in 0..w {
-            let Some(c) = canvas.get(x, y) else { continue };
-            if MASTER.contains(&c) {
-                continue;
-            }
-            let e = out.entry(c).or_insert((0, (x, y, x, y)));
-            e.0 += 1;
-            e.1 = (e.1.0.min(x), e.1.1.min(y), e.1.2.max(x), e.1.3.max(y));
-        }
-    }
-    out.into_iter()
-        .map(|(c, (n, (x0, y0, x1, y1)))| (c, (n, Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1))))
-        .collect()
 }
 
 /// CSS px per canvas px on a 390 x 844 phone held the layout's way.

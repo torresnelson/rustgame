@@ -16,6 +16,7 @@ use crate::sprites::retro8::Entry;
 use crate::sprites::retro8::fx::{self as art, Size};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::blast::{RETRO_FIRE, draw_sized};
+use sandbox_ui::pixel::measure::{flashes, mean_luminance, worst_second};
 use sandbox_ui::pixel::palette::{
     self as master, BLACK, INDIGO, LAVENDER, MAGENTA, MASTER, ORCHID, PURPLE, WHITE, contrast,
 };
@@ -321,54 +322,6 @@ fn bullets_draw_whole_over_every_blast_frame() {
             }
         }
     }
-}
-
-/// The mean relative luminance of `rect` on `canvas`.
-pub(super) fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
-    let mut sum = 0.0;
-    for y in rect.y..rect.y + rect.h {
-        for x in rect.x..rect.x + rect.w {
-            let c = canvas.get(x, y).unwrap_or(BLACK);
-            // WCAG relative luminance, from the contrast against black.
-            sum += 0.05 * contrast(c, BLACK) - 0.05;
-        }
-    }
-    sum / (rect.w * rect.h) as f32
-}
-
-/// General flashes in a run of luminances (one a step): pairs of
-/// opposing changes of at least 0.1 (WCAG 2.3.1's general flash), the
-/// darker side under 0.8.
-pub(super) fn flashes(lums: &[f32]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let (mut low, mut high) = (lums[0], lums[0]);
-    let mut rising = None;
-    for (i, &l) in lums.iter().enumerate() {
-        match rising {
-            None if l - low >= 0.1 && low < 0.8 => {
-                rising = Some(i);
-                high = l;
-            }
-            None => low = low.min(l),
-            Some(_) => {
-                high = high.max(l);
-                if high - l >= 0.1 {
-                    out.push(i);
-                    rising = None;
-                    low = l;
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The most flashes in any one second (60 steps) of `at`.
-pub(super) fn worst_second(at: &[usize]) -> usize {
-    at.iter()
-        .map(|&s| at.iter().filter(|&&t| t >= s && t < s + 60).count())
-        .max()
-        .unwrap_or(0)
 }
 
 #[test]
