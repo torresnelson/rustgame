@@ -346,7 +346,10 @@ fn title(
     let rect = if retro8::on(canvas) {
         retro8::screens::title(canvas, text, at, color, size.scale())
     } else {
-        widgets::title(canvas, text, at, color, size.scale())
+        // The hi-bit look keeps its unquantised 70 % shade (ramp colours,
+        // not master ones), as `widgets::title` drew it before the kit.
+        let shadow = widgets::shade(color, -0.7);
+        canvas.text(text, at, color, size.scale(), Some(shadow), true)
     };
     said(text, size, color, false, rect);
     rect

@@ -29,23 +29,12 @@ use crate::palette::cast_ramps::Plate;
 use crate::palette::retro8::screens as pal;
 use crate::palette::scene_ramps::Sign;
 use crate::sprites::hibit_marks::Sigil;
-use sandbox_ui::pixel::palette::MASTER;
+use sandbox_ui::pixel::palette::nearest;
 
 /// The master colour nearest `color` (squared distance): a stand-in
 /// for a hi-bit ramp step until a family names its own.
 pub fn to_master(color: Rgb) -> Rgb {
-    let d = |c: Rgb| {
-        let (dr, dg, db) = (
-            i32::from(c.0) - i32::from(color.0),
-            i32::from(c.1) - i32::from(color.1),
-            i32::from(c.2) - i32::from(color.2),
-        );
-        dr * dr + dg * dg + db * db
-    };
-    MASTER
-        .into_iter()
-        .min_by_key(|&c| d(c))
-        .unwrap_or(master::BLACK)
+    nearest(color)
 }
 
 /// The SKYFIRE logo centred on `cx` in the box the font logo of `scale`

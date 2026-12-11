@@ -1180,3 +1180,76 @@ refinements, now the contract):
 - Human checks still open: a phone shows TAP from the first frame and
   a tap does not flip it to CLICK; `TapGuard` stops an end-of-game tap
   from restarting; the demo WAVs (`write_the_demo`) by ear.
+
+## Kit fix 1 (wave A1's gaps)
+
+Branch `collection-kit-fix1`, from `collection-kit` (a1ec8fa): the eight
+gaps Flap and Rocks found in their craft passes, fixed once in the kit.
+
+1. **Contact sheets for every screen name.** `evidence.sh` groups each
+   picture by the words after the game's name (`evidence_lib.sh`,
+   `contact_group`): its layout, and its input (`keys`, `touch`,
+   `mouse`) when it has one, in any order. `<game>-contact-<layout>.png`
+   as before, or `<game>-contact-<input>-<layout>.png`.
+2. **`widgets::title` in master colours.** Its shadow is
+   `title_shadow(color)`: `palette::nearest` (Skyfire's `to_master`,
+   now in the kit) of the old 70 % shade.
+3. **Mode from cargo.** `evidence.sh` asks `cargo test -- --list` for
+   tests named `evidence` and `screenshots` (`find_test`) and runs the
+   one it found with `--exact`; an untracked file the crate does not
+   build no longer counts. `evidence_test.sh` checks both helpers
+   without cargo.
+4. **Logo before legend.** `title_screen` shrinks the logo down to
+   `LOGO_MIN` (2) before it drops a legend line (it stopped at half
+   its widest).
+5. **Button labels at scale 2.** `draw_button` draws every label at
+   `BUTTON_SCALE` (`CRITICAL_SCALE`, 2); scale 3 on buttons 60 px or
+   taller is gone.
+6. **Stat box labels are labels.** Chosen: a HUD label names a value
+   and decides nothing, so it may stay at scale 1 (decision 5 asks
+   scale 2 of play-critical values, which `stat_box` keeps). `Said`
+   has a `label` flag, `Canvas::mark_label` sets it, `widgets::hud_label`
+   draws one, `stat_box` uses it, and `check_decision_text` skips
+   labelled lines. `SCORE` and `BEST` stay decision words for the game
+   over panel.
+7. **Title card.** `widgets::title_card(canvas, area, &title) -> Rect`:
+   the same layout on a `panel` fitted round the sections (6 px inside
+   the frame), kept inside `area`. `Title` is unchanged, so games that
+   build one by hand still compile.
+8. **Pop-ups with an origin.** `Popups::draw_offset(canvas, offset,
+   area, step, motion)`; `draw` is `draw_offset` at `(0, 0)`.
+
+### What changed on screen
+
+Measured by rendering every game's `screenshots` test before and after
+(1686 pictures, 170 differ) and diffing pixel by pixel:
+
+- **Title shadows (gap 2), colour only, no pixel moves:** `(74, 55, 0)`
+  -> UMBER under GOLD (burrow, flap, lander, pitch, rally, runner
+  banners), `(75, 75, 75)` -> STAR_FAR under WHITE (bricks, game of life,
+  hoops, hopper, kick, lander, minesweeper, pinball, pitch, pong, rally,
+  tanks, trails), `(75, 67, 50)` -> WINE (bricks' cleared banner).
+- **Button labels (gap 5), scale 3 -> 2:** four in a row (portrait),
+  hopper, lander, rocks, runner, snake (portrait), swarm: the big
+  buttons' labels (pads, arrows, PAUSE) are smaller, centred where they
+  were. The arrows on d-pads read small now; a craft pass may draw
+  them as glyphs.
+- Skyfire: none. Its hi-bit look draws its title shadow itself (the old
+  unquantised shade); `kit-baseline.sh --compare` gives 1778 identical
+  files, `sounds_checksum` and `tracks_checksum` pass.
+
+### Game follow-ups (after this merges)
+
+- **Flap**: draw banners with `widgets::title` again if wanted (it used
+  `outlined` to dodge the off-master shadow); drop the hand-made
+  contact sheets (`evidence.sh` writes `flap-contact-*-<layout>.png`
+  now); the title card gets its second legend line back with the logo
+  at scale 2 (re-check the title screens); `check_decision_text` may
+  list `SCORE` and `BEST` again, since stat box labels pass.
+- **Rocks**: replace `draw_popups`' shifted copy with
+  `self.popups.draw_offset(canvas, shake, area, step, motion)`; replace
+  the hand-placed panel under the title with `title_card`; its own
+  boxed scale-2 labels may go back to `draw_button`; add `SCORE` and
+  `BEST` to its decision words; its `<layout>-<input>-<screen>` names
+  now get `rocks-contact-<input>-<layout>.png`.
+- Both: re-run `evidence.sh` and update the summaries in the plans.

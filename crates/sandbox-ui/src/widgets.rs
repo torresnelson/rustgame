@@ -9,7 +9,8 @@
 //! [`draw_sound_button`]).
 //!
 //! The collection kit adds screens and HUD pieces ([`fit_scale`],
-//! [`stat_box`], [`panel`], [`Prompt`], [`game_over`], [`title_screen`])
+//! [`stat_box`], [`hud_label`], [`panel`], [`Prompt`], [`game_over`],
+//! [`title_screen`], [`title_card`])
 //! and checks on what a screen drew ([`check_text`],
 //! [`check_decision_text`], [`check_prompts`], [`check_game_over`],
 //! [`check_mute`]); `plans/claude/collection-kit.md`, section 2.2.
@@ -22,8 +23,9 @@ pub use checks::{
     check_text, holds_word, text_contrast,
 };
 pub use screens::{
-    BLINK_ON, BLINK_STEPS, GAME_OVER, LEGEND_MAX, Legend, NEW_BEST, Over, Prompt, Title, blink_on,
-    fit_scale, frame, game_over, panel, stat_box, stat_box_size, title_screen, two_bands,
+    BLINK_ON, BLINK_STEPS, GAME_OVER, LEGEND_MAX, LOGO_MIN, Legend, NEW_BEST, Over, Prompt, Title,
+    blink_on, fit_scale, frame, game_over, panel, stat_box, stat_box_size, title_card,
+    title_screen, two_bands,
 };
 
 use pixelfont::Rect;
@@ -88,17 +90,37 @@ pub fn draw_box(canvas: &mut Canvas, rect: Rect, title: Option<&str>) {
     }
 }
 
-/// A boxed button with its label centred; big buttons get bigger labels.
+/// A boxed button with its label centred at [`BUTTON_SCALE`], whatever
+/// the button's size (the kit's text is at scale 1 or 2 only,
+/// [`check_text`]).
 pub fn draw_button(canvas: &mut Canvas, button: &Button, color: Rgb) {
     draw_box(canvas, button.rect, None);
-    let scale = if button.rect.h >= 60 { 3 } else { 2 };
-    centered(canvas, button.label, center(button.rect), color, scale);
+    centered(
+        canvas,
+        button.label,
+        center(button.rect),
+        color,
+        BUTTON_SCALE,
+    );
 }
+
+/// The font scale of a [`draw_button`] label: the critical scale, 2.
+pub const BUTTON_SCALE: i32 = touch::phone::CRITICAL_SCALE;
 
 /// Pixel font text with its top-left at `pos`.
 pub fn label(canvas: &mut Canvas, text: &str, pos: (i32, i32), color: Rgb, scale: i32) -> Rect {
     let area = canvas.text(text, pos, color, scale, None, false);
     checked(canvas, text, area);
+    area
+}
+
+/// A HUD label with its top-left at `pos`: [`label`], recorded as a
+/// label ([`Canvas::mark_label`]), so [`check_decision_text`] does not
+/// count it as decision text. For the name of a value (`SCORE` over a
+/// score), never for a prompt or a choice.
+pub fn hud_label(canvas: &mut Canvas, text: &str, pos: (i32, i32), color: Rgb, scale: i32) -> Rect {
+    let area = label(canvas, text, pos, color, scale);
+    canvas.mark_label();
     area
 }
 
@@ -121,11 +143,20 @@ pub fn centered(canvas: &mut Canvas, text: &str, pos: (i32, i32), color: Rgb, sc
     area
 }
 
-/// Centred text with a hard drop shadow, for titles.
+/// Centred text with a hard drop shadow, for titles: the shadow is
+/// [`title_shadow`] of `color`, a master colour.
 pub fn title(canvas: &mut Canvas, text: &str, pos: (i32, i32), color: Rgb, scale: i32) -> Rect {
-    let area = canvas.text(text, pos, color, scale, Some(shade(color, -0.7)), true);
+    let area = canvas.text(text, pos, color, scale, Some(title_shadow(color)), true);
     checked(canvas, text, area);
     area
+}
+
+/// The drop shadow [`title`] draws under `color`: the master colour
+/// nearest its 70 % shade towards black ([`palette::nearest`]), so a
+/// banner's shadow never leaves the master palette (umber under gold,
+/// slate under white).
+pub fn title_shadow(color: Rgb) -> Rgb {
+    palette::nearest(shade(color, -0.7))
 }
 
 /// Every text must be drawable and on screen; the game tests draw every
@@ -314,6 +345,40 @@ mod tests {
         assert_eq!(canvas.get(12, 7), Some(BOX_BLUE));
         let lit = (0..100).any(|x| (0..40).any(|y| canvas.get(x, y) == Some(GOLD)));
         assert!(lit);
+    }
+
+    #[test]
+    fn big_buttons_keep_their_labels_at_scale_two() {
+        // A 60 px tall button drew its label at scale 3 once, which
+        // `check_text` rejects.
+        for h in [30, 59, 60, 90] {
+            let mut canvas = Canvas::new(200, 100);
+            canvas.record_text(true);
+            let button = Button::new("go", "GO", Rect::new(10, 5, 180, h));
+            draw_button(&mut canvas, &button, GOLD);
+            let said = canvas.said();
+            assert_eq!(said.len(), 1);
+            assert_eq!(said[0].scale, BUTTON_SCALE, "{h} px tall");
+            let misses = check_text(said, &canvas, touch::phone::CAP_FLOOR_CSS);
+            assert!(!misses.iter().any(|m| m.contains("scale")), "{misses:#?}");
+        }
+    }
+
+    #[test]
+    fn titles_shadow_in_master_colours() {
+        for color in palette::MASTER {
+            assert!(palette::MASTER.contains(&title_shadow(color)), "{color:?}");
+        }
+        // Gold's 70 % shade, (74, 55, 0), failed Flap's evidence.
+        let mut canvas = Canvas::new(120, 40);
+        canvas.fill_rect(Rect::new(0, 0, 120, 40), palette::SPACE);
+        title(&mut canvas, "GO", (60, 20), GOLD, 2);
+        for y in 0..40 {
+            for x in 0..120 {
+                let c = canvas.get(x, y).unwrap();
+                assert!(palette::MASTER.contains(&c), "{c:?} at {x},{y}");
+            }
+        }
     }
 
     #[test]

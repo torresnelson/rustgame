@@ -9,7 +9,7 @@
 use pixelfont::Rect;
 use touch::phone::{CRITICAL_SCALE, floor_scale};
 
-use super::{BOX_BLUE, GOLD, GREEN, WHITE, centered, draw_box, label};
+use super::{BOX_BLUE, GOLD, GREEN, WHITE, centered, draw_box, hud_label, label};
 use crate::canvas::{BLACK, Canvas, Rgb};
 use crate::pixel::paint::fill;
 use crate::pixel::palette::SILVER;
@@ -63,14 +63,17 @@ fn label_inside(scale: i32) -> i32 {
 /// The label is at scale 1 where its capitals reach the phone floor and
 /// at scale 2 where they would not ([`floor_scale`]); at scale 1 the
 /// box is exactly `draw_box(canvas, rect, Some(label))`. Size the box
-/// with [`stat_box_size`]. Returns the value's rect.
+/// with [`stat_box_size`]. The label is a [`hud_label`]: it names the
+/// value and decides nothing, so [`check_decision_text`](super::check_decision_text)
+/// passes it at scale 1 even when `SCORE` or `BEST` is a decision word
+/// elsewhere (the game over panel). Returns the value's rect.
 pub fn stat_box(canvas: &mut Canvas, rect: Rect, label_text: &str, value: &str) -> Rect {
     let scale = floor_scale(canvas.size());
     draw_box(canvas, rect, None);
     let (width, height) = pixelfont::text_size(label_text, scale);
     let top = rect.y - CAP * scale / 2;
     canvas.fill_rect(Rect::new(rect.x + 5, top, width + 4, height), BLACK);
-    label(canvas, label_text, (rect.x + 7, top), WHITE, scale);
+    hud_label(canvas, label_text, (rect.x + 7, top), WHITE, scale);
     let inside = rect.y + label_inside(scale) + 1;
     let bottom = rect.y + rect.h - 3;
     let at = (rect.x + rect.w / 2, (inside + bottom) / 2);
@@ -261,6 +264,14 @@ const MARGIN: i32 = 8;
 /// The largest logo scale.
 const LOGO_MAX: i32 = 6;
 
+/// The smallest logo scale a title keeps a legend line for: the logo
+/// shrinks to this before a line is dropped (Flap's gap: a line went
+/// while the logo was still at half its widest).
+pub const LOGO_MIN: i32 = 2;
+
+/// The space between a [`title_card`]'s frame and what it holds.
+const CARD_PAD: i32 = 6;
+
 /// The gap between a legend line's sprite and its words, and between
 /// legend lines.
 const LEGEND_GAP: i32 = 6;
@@ -292,6 +303,35 @@ fn title_heights(title: &Title, width: i32, logo_scale: i32, legend: usize) -> V
     heights
 }
 
+/// The widths of a legend's art column and of the whole block (art, gap
+/// and the widest words) for its first `legend` lines in `width`.
+fn legend_block(title: &Title, legend: usize, width: i32) -> (i32, i32) {
+    let art_w = legend_art_w(title, legend);
+    let text_w = width - art_w - LEGEND_GAP;
+    let words = title.legend[..legend]
+        .iter()
+        .map(|l| pixelfont::text_size(l.text, fit_scale(l.text, text_w)).0)
+        .max()
+        .unwrap_or(0);
+    (art_w, words + art_w + LEGEND_GAP)
+}
+
+/// The width of a title's widest section with this plan: the logo with
+/// its outline and shadow, a line of text, or the legend block.
+fn title_width(title: &Title, plan: &TitlePlan, width: i32) -> i32 {
+    let text = |t: &str| pixelfont::text_size(t, fit_scale(t, width)).0;
+    let s = plan.logo_scale;
+    let mut widest = pixelfont::text_size(title.logo, s).0 + s / 2 + 3;
+    widest = widest.max(text(title.tagline)).max(text(title.prompt));
+    if let Some(best) = title.best {
+        widest = widest.max(text(&best_line(best)));
+    }
+    if plan.legend > 0 {
+        widest = widest.max(legend_block(title, plan.legend, width).1);
+    }
+    widest
+}
+
 fn legend_art_w(title: &Title, legend: usize) -> i32 {
     title.legend[..legend]
         .iter()
@@ -304,7 +344,8 @@ fn best_line(best: u64) -> String {
     format!("BEST {best}")
 }
 
-/// The largest logo, then the most legend lines, that fit `area`.
+/// The most legend lines, then the largest logo, that fit `area`: the
+/// logo shrinks down to [`LOGO_MIN`] before a legend line is dropped.
 fn plan_title(title: &Title, area: Rect) -> TitlePlan {
     let width = area.w - 2 * MARGIN;
     let room = area.h - 2 * MARGIN;
@@ -320,9 +361,8 @@ fn plan_title(title: &Title, area: Rect) -> TitlePlan {
     for legend in (0..=most).rev() {
         for logo_scale in (1..=widest).rev() {
             let heights = title_heights(title, width, logo_scale, legend);
-            // Keep a big logo before a legend line only while the logo
-            // stays at least half its widest.
-            if fits(&heights) && (legend == 0 || logo_scale * 2 >= widest) {
+            // A legend line is worth a smaller logo, down to LOGO_MIN.
+            if fits(&heights) && (legend == 0 || logo_scale >= LOGO_MIN.min(widest)) {
                 return TitlePlan {
                     logo_scale,
                     legend,
@@ -342,9 +382,26 @@ fn plan_title(title: &Title, area: Rect) -> TitlePlan {
 /// backdrop: the logo (the largest scale that fits), the tagline, the
 /// legend (sprite and words, left aligned as a block), the start prompt
 /// blinking ([`blink_on`]) and the best, stacked down the middle with
-/// even gaps. Text is at scale 2 where it fits, else 1; legend lines
-/// that do not fit are left out from the end.
+/// even gaps. Text is at scale 2 where it fits, else 1. Where it is
+/// cramped the logo shrinks first (down to [`LOGO_MIN`]), then legend
+/// lines are left out from the end. Over a busy backdrop (a star
+/// behind a letter fails text contrast) use [`title_card`].
 pub fn title_screen(canvas: &mut Canvas, area: Rect, title: &Title) {
+    draw_title(canvas, area, title, false);
+}
+
+/// A [`title_screen`] on a card: a [`panel`] fitted round its sections
+/// (with `CARD_PAD` px inside the frame), so the backdrop shows
+/// around the card and never under a letter. The same layout as
+/// [`title_screen`] in the same `area`; the card stays inside it.
+/// Returns the card's rect.
+pub fn title_card(canvas: &mut Canvas, area: Rect, title: &Title) -> Rect {
+    draw_title(canvas, area, title, true)
+}
+
+/// [`title_screen`], on a card when `card`; the rect the sections (and
+/// the card) cover.
+fn draw_title(canvas: &mut Canvas, area: Rect, title: &Title, card: bool) -> Rect {
     let width = area.w - 2 * MARGIN;
     let plan = plan_title(title, area);
     let content: i32 = plan.heights.iter().sum();
@@ -354,6 +411,17 @@ pub fn title_screen(canvas: &mut Canvas, area: Rect, title: &Title) {
     let used = content + gap * (sections - 1);
     let mut y = area.y + MARGIN + (area.h - 2 * MARGIN - used).max(0) / 2;
     let cx = area.x + area.w / 2;
+    let wide = title_width(title, &plan, width);
+    let mut covers = Rect::new(cx - wide / 2, y, wide, used);
+    if card {
+        // Padded, and kept inside the area should nothing fit.
+        let left = (covers.x - CARD_PAD).max(area.x);
+        let top = (covers.y - CARD_PAD).max(area.y);
+        let right = (covers.x + covers.w + CARD_PAD).min(area.x + area.w);
+        let bottom = (covers.y + covers.h + CARD_PAD).min(area.y + area.h);
+        covers = Rect::new(left, top, right - left, bottom - top);
+        panel(canvas, covers);
+    }
     let mut heights = plan.heights.iter().copied();
     let mut next = |y: &mut i32| {
         let h = heights.next().unwrap_or(0);
@@ -379,15 +447,8 @@ pub fn title_screen(canvas: &mut Canvas, area: Rect, title: &Title) {
     if plan.legend > 0 {
         let (mut row_y, _) = next(&mut y);
         let legend = &title.legend[..plan.legend];
-        let art_w = legend_art_w(title, plan.legend);
+        let (art_w, block) = legend_block(title, plan.legend, width);
         let text_w = width - art_w - LEGEND_GAP;
-        let block = legend
-            .iter()
-            .map(|l| pixelfont::text_size(l.text, fit_scale(l.text, text_w)).0)
-            .max()
-            .unwrap_or(0)
-            + art_w
-            + LEGEND_GAP;
         let left = cx - block / 2;
         for line in legend {
             let scale = fit_scale(line.text, text_w);
@@ -413,6 +474,7 @@ pub fn title_screen(canvas: &mut Canvas, area: Rect, title: &Title) {
         let scale = fit_scale(&text, width);
         centered(canvas, &text, (cx, top + h / 2), GOLD, scale);
     }
+    covers
 }
 
 #[cfg(test)]

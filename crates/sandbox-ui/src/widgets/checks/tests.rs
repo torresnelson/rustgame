@@ -21,6 +21,7 @@ fn line(text: &str, scale: i32, rect: Rect) -> Said {
         rect,
         shadow: None,
         outline: None,
+        label: false,
     }
 }
 
@@ -146,6 +147,28 @@ fn check_decision_text_wants_scale_two() {
     assert_eq!(misses.len(), 1, "{misses:#?}");
     assert!(misses[0].starts_with("\"TAP TO START\""));
     assert!(check_decision_text(&said, &["HELLO"]).is_empty());
+    // A HUD label names a value; it is no decision line.
+    let hud = Said {
+        label: true,
+        ..line("SCORE", 1, Rect::new(0, 60, 29, 7))
+    };
+    assert!(check_decision_text(&[hud], &["SCORE"]).is_empty());
+}
+
+#[test]
+fn hud_label_marks_its_line_and_nothing_else() {
+    let mut canvas = screen((256, 504));
+    label(&mut canvas, "TAP TO START", (8, 8), WHITE, 2);
+    crate::widgets::hud_label(&mut canvas, "SCORE", (8, 40), WHITE, 1);
+    let marks: Vec<bool> = canvas.said().iter().map(|s| s.label).collect();
+    assert_eq!(marks, [false, true]);
+    // With the record off it draws the same and records nothing.
+    let mut quiet = Canvas::new(256, 504);
+    quiet.fill_rect(Rect::new(0, 0, 256, 504), SPACE);
+    label(&mut quiet, "TAP TO START", (8, 8), WHITE, 2);
+    crate::widgets::hud_label(&mut quiet, "SCORE", (8, 40), WHITE, 1);
+    assert_eq!(quiet, canvas);
+    assert!(quiet.said().is_empty());
 }
 
 #[test]

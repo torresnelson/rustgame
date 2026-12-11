@@ -50,7 +50,10 @@ and evidence every game shares; see "Collection kit" below:
 
 `sandbox_ui::widgets` stays the place for boxes, buttons and plain text
 (`draw_box`, `draw_button`, `label`, `centered`, `title`, `draw_tile`,
-`fill_disc`); its colours are master colours. Keep game-specific art
+`fill_disc`); its colours are master colours: `title`'s drop shadow is
+the master colour nearest its text's 70 % shade
+(`palette::nearest`), and `draw_button` labels are at scale 2 whatever
+the button's height. Keep game-specific art
 (sprites, tile sets, sub-palettes, layouts) in the game crate: `palette.rs`
 for its sub-palettes, `sprites.rs` for its art, `game/draw.rs` for drawing.
 Rules crates (`crates/*-core`) never draw.
@@ -126,13 +129,23 @@ Rules crates (`crates/*-core`) never draw.
 
 - Panels and stat boxes use `widgets::draw_box` (black, white outer line,
   blue inner line, title cut into the top edge), values in `WHITE` at
-  scale 2, labels at scale 1. Keep the HUD outside the field where the
+  scale 2, labels at scale 1. `widgets::stat_box` draws its name with
+  `widgets::hud_label`, which marks it as a label in the text record
+  (`Said::label`): a label names a value and decides nothing, so
+  `check_decision_text` passes it at scale 1 even when its word
+  (`SCORE`, `BEST`) is a decision word on the game over panel. A
+  game drawing its own stat boxes names them with `hud_label` too.
+  Keep the HUD outside the field where the
   layout allows; on the field use `outlined` text.
 - Title screens: a pixel logo (`logo` with `rows` graded light to dark
   from the top, a dark outline, a `BLACK` drop shadow), a one-line
   tagline, a blinking "TAP OR PRESS SPACE" (on two thirds of the time),
   the best score, and a short legend of what things do (sprite + one line,
-  at most 4 lines). Everything fits both layouts.
+  at most 4 lines). Everything fits both layouts. `widgets::title_screen`
+  lays it out: the logo shrinks (down to scale 2) before a legend line
+  is dropped, and lines go from the end. Over a busy backdrop (stars
+  under letters fail text contrast) use `widgets::title_card`: the same
+  screen on a `panel` fitted round it.
 - Banners: `banner::opening` over about 8 steps, then `plate` in the
   stage's colours (hazard stripes for warnings), text with `widgets::title`
   once open. Keep them short (2 s) and out of the player's way (upper
@@ -187,7 +200,7 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
   (font scale 1 or 2, capitals at least 8 CSS px on a 390 x 844 phone,
   on the canvas, no overlaps, contrast 4.5:1),
   `check_decision_text(said, &words)` (start, restart and choice lines
-  at scale 2), `check_prompts(said, input)` (no PRESS, KEY, ENTER,
+  at scale 2; HUD labels from `hud_label` pass), `check_prompts(said, input)` (no PRESS, KEY, ENTER,
   CLICK or SPACE on a touch screen; draw prompts with
   `widgets::Prompt::{start, restart, pause}(input)`), `check_game_over`
   on the game over screen (score, best and a restart line; draw it with
@@ -202,7 +215,8 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
 - **Juice** (`sandbox_ui::juice`, drawing side, stepped by the game
   crate): `HitStop` (the larger of two, at most 8 steps), `Shake`
   (field only, never the HUD, at most 3 px and 16 steps), `FlashGate`
-  and `screen_flash`, `Popups`, `Sparks`, and `pixel::blast::draw_sized`
+  and `screen_flash`, `Popups` (`draw_offset` adds the shaken field's
+  origin, so pop-ups move with it), `Sparks`, and `pixel::blast::draw_sized`
   (S 16, M 24, L 32 px). Every effect takes `juice::Motion`, the
   reduced-motion switch saved per player.
 - **Sheets and evidence**: an `evidence` test in `kit.rs` feeds the

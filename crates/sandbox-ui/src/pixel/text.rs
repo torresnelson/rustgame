@@ -107,6 +107,7 @@ pub fn outlined(
             rect,
             shadow: None,
             outline: Some(outline),
+            label: false,
         });
     }
     rect

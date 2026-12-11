@@ -95,6 +95,10 @@ pub struct Said {
     pub shadow: Option<Rgb>,
     /// An outline's colour, one px all round each letter.
     pub outline: Option<Rgb>,
+    /// A HUD label: the name of a value (a stat box's name cut into its
+    /// top edge, `widgets::hud_label`), which decides nothing, so
+    /// `widgets::check_decision_text` passes it at scale 1.
+    pub label: bool,
 }
 
 /// An opaque RGBA8 image, `width` x `height` logical pixels at render
@@ -325,6 +329,14 @@ impl Canvas {
         }
     }
 
+    /// Mark the line recorded last as a HUD label ([`Said::label`]);
+    /// nothing when the record is off or empty.
+    pub fn mark_label(&mut self) {
+        if let Some(last) = self.said.as_mut().and_then(|r| r.last_mut()) {
+            last.label = true;
+        }
+    }
+
     /// Draw `text` in the pixel font at `pos` (top-left, or centre when `center`).
     ///
     /// Same result as the Python `pixelfont.draw`: `shadow` adds a drop shadow
@@ -360,6 +372,7 @@ impl Canvas {
                 rect: Rect::new(area.x, area.y, w, h),
                 shadow,
                 outline: None,
+                label: false,
             });
         }
         area
@@ -613,6 +626,7 @@ mod tests {
                 rect: Rect::new(area.x, area.y, w, h),
                 shadow: Some(BLACK),
                 outline: None,
+                label: false,
             }]
         );
         assert_eq!(area.w, w + 2, "the drawn area keeps its shadow");

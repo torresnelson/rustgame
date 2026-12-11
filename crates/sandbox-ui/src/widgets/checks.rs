@@ -107,11 +107,14 @@ pub fn text_contrast(canvas: &Canvas, line: &Said) -> Option<f32> {
 /// Decision lines under the critical scale: every line holding one of
 /// the game's decision `words` (its start, restart and choice prompts,
 /// `SCORE` and `BEST` on the game over panel) must be at
-/// [`CRITICAL_SCALE`] or more. The generic form of Skyfire's
+/// [`CRITICAL_SCALE`] or more. HUD labels ([`Said::label`], from
+/// `widgets::hud_label` and so every `widgets::stat_box`) name a value
+/// and decide nothing: they pass at scale 1, the value under them
+/// being at the critical scale. The generic form of Skyfire's
 /// `decision_text_is_scale_two_on_every_screen`.
 pub fn check_decision_text(said: &[Said], words: &[&str]) -> Vec<String> {
     said.iter()
-        .filter(|line| line.scale < CRITICAL_SCALE)
+        .filter(|line| line.scale < CRITICAL_SCALE && !line.label)
         .filter_map(|line| {
             let word = words.iter().find(|w| holds_word(&line.text, w))?;
             Some(format!(

@@ -261,6 +261,39 @@ fn pop_ups_draw_the_same_inside_the_area_and_then_nothing() {
 }
 
 #[test]
+fn pop_ups_move_with_a_shaken_field() {
+    // Rocks's gap: a field drawn at a shaken origin had to copy its
+    // pop-ups to shift them. `draw_offset` draws what the shifted
+    // copies would.
+    let area = Rect::new(0, 0, 120, 80);
+    let mut popups: Popups<4> = Popups::new();
+    popups.push(Popup::new("X3", (40, 30), GOLD, 0));
+    popups.push(Popup::new("500", (80, 50), WHITE, 3).scaled(1));
+    for offset in [(0, 0), (2, -1), (-3, 3)] {
+        let mut shifted: Popups<4> = Popups::new();
+        for p in popups.live(3) {
+            let (x, y) = p.at;
+            shifted.push(Popup {
+                at: (x + offset.0, y + offset.1),
+                ..*p
+            });
+        }
+        for step in [3, 12, 30] {
+            let mut moved = Canvas::new(120, 80);
+            popups.draw_offset(&mut moved, offset, area, step, FULL);
+            let mut copied = Canvas::new(120, 80);
+            shifted.draw(&mut copied, area, step, FULL);
+            assert_eq!(moved, copied, "{offset:?} at {step}");
+        }
+    }
+    let mut plain = Canvas::new(120, 80);
+    popups.draw(&mut plain, area, 12, FULL);
+    let mut still = Canvas::new(120, 80);
+    popups.draw_offset(&mut still, (0, 0), area, 12, FULL);
+    assert_eq!(plain, still, "no offset draws as `draw`");
+}
+
+#[test]
 fn a_full_set_of_pop_ups_replaces_the_oldest() {
     let mut popups: Popups<2> = Popups::default();
     popups.push(Popup::new("A", (0, 0), GOLD, 0));

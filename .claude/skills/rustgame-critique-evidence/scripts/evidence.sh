@@ -10,6 +10,8 @@
 # kit's own fixture game and demo cue sheet (sfx::music::compose::demo),
 # which needs no game. Default out_dir: target/evidence/<game>.
 #
+# The mode comes from cargo's own test list (`cargo test -- --list`), not
+# from the sources, so only tests the crate really builds count:
 # - A game with an `evidence` test (game/tests/kit.rs) runs it with
 #   RUSTGAME_SHOTS=<out_dir>: `sandbox_ui::pixel::evidence::Evidence`
 #   writes everything.
@@ -18,8 +20,9 @@
 #   sound_probe.sh if it has sounds.rs. The summary lists what is missing.
 #
 # Then PPMs become PNGs (and @3x PNGs), each layout gets a contact sheet
-# (<game>-contact-<layout>.png), and the summary's path and FAIL lines are
-# printed. Exit status 0 even with FAIL lines (they are evidence, not
+# (<game>-contact-<layout>.png, or <game>-contact-<input>-<layout>.png for
+# screens named after their input: keys, touch or mouse, anywhere in the
+# name), and the summary's path and FAIL lines are printed. Exit status 0 even with FAIL lines (they are evidence, not
 # errors); non-zero only when a step cannot run.
 #
 # This script takes no lock. Wrap it in the shared build lock yourself:
@@ -33,6 +36,8 @@ if [ $# -lt 1 ] || [ $# -gt 2 ]; then
 fi
 game=$1
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=evidence_lib.sh
+. "$here/evidence_lib.sh"
 root=$(git -C "$here" rev-parse --show-toplevel)
 out=${2:-$root/target/evidence/$game}
 mkdir -p "$out"
@@ -59,17 +64,24 @@ cargo_in_shell() {
 
 shots_env="RUSTGAME_SHOTS=$(printf '%q' "$out")"
 missing=()
+evidence_test=""
+screenshots_test=""
+if [ "$game" != kit ]; then
+    tests=$(cargo_in_shell "cargo test -q -p $(printf '%q' "$game") -- --list --format terse")
+    evidence_test=$(find_test evidence <<< "$tests")
+    screenshots_test=$(find_test screenshots <<< "$tests")
+fi
 if [ "$game" = kit ]; then
     mode="the kit's fixture"
     cargo_in_shell "$shots_env cargo test -q -p sandbox-ui --lib -- --exact pixel::evidence::tests::evidence"
-elif grep -q "fn evidence()" -r "$root/games/$game/src"; then
+elif [ -n "$evidence_test" ]; then
     mode="the game's evidence test"
-    cargo_in_shell "$shots_env cargo test -q -p $(printf '%q' "$game") -- evidence"
+    cargo_in_shell "$shots_env cargo test -q -p $(printf '%q' "$game") -- --exact $(printf '%q' "$evidence_test")"
 else
     mode="fallback (no evidence test)"
     missing+=("no \`evidence\` test: add \`game/tests/kit.rs\` (rustgame-new-game, rustgame-pixel-art \"Collection kit\"), so screens carry their text record, buttons and field, and sheets, strips, effects and music are measured")
-    if grep -q "fn screenshots()" -r "$root/games/$game/src"; then
-        cargo_in_shell "$shots_env cargo test -q -p $(printf '%q' "$game") -- --exact game::tests::screenshots"
+    if [ -n "$screenshots_test" ]; then
+        cargo_in_shell "$shots_env cargo test -q -p $(printf '%q' "$game") -- --exact $(printf '%q' "$screenshots_test")"
         cargo_in_shell "$shots_env RUSTGAME_EVIDENCE_PICTURES=$(printf '%q' "$game") cargo test -q -p sandbox-ui --lib -- --exact pixel::evidence::tests::saved_screens"
     else
         missing+=("no \`screenshots\` test: no pictures at all (rustgame-pixel-art, Screenshots)")
@@ -122,14 +134,18 @@ if [ ${#ppms[@]} -gt 0 ]; then
             "${im[@]}" "$ppm" "${ppm%.ppm}.png"
             "${im[@]}" "$ppm" -filter point -resize 300% "${ppm%.ppm}@3x.png"
         done
-        # One contact sheet per layout: every screen, not sheets or strips.
-        for layout in landscape portrait; do
-            screens=()
-            for png in "$out/$game-$layout"-*.png; do
-                case $png in *@3x.png) ;; *) screens+=("$png") ;; esac
-            done
-            [ ${#screens[@]} -gt 0 ] || continue
-            sheet="$out/$game-contact-$layout.png"
+        # One contact sheet per layout (and input, when the screens name
+        # one): every screen, not sheets or strips (contact_group).
+        declare -A groups=()
+        for png in "$out/$game"-*.png; do
+            group=$(contact_group "$game" "$png")
+            if [ -n "$group" ]; then
+                groups[$group]+="$png"$'\n'
+            fi
+        done
+        for group in $(printf '%s\n' "${!groups[@]}" | sort); do
+            mapfile -t screens < <(printf '%s' "${groups[$group]}" | sort)
+            sheet="$out/$game-contact-$group.png"
             "${mont[@]}" -label '%t' "${screens[@]}" -tile 4x -geometry +4+4 \
                 -background '#202020' -fill white "$sheet" 2>/dev/null \
                 || "${mont[@]}" "${screens[@]}" -tile 4x -geometry +4+4 -background '#202020' "$sheet"

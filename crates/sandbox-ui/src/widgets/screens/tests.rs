@@ -71,6 +71,26 @@ fn stat_box_at_scale_one_is_draw_box_with_its_value() {
 }
 
 #[test]
+fn stat_box_labels_are_labels_not_decision_text() {
+    // Rocks's gap: SCORE and BEST are decision words on the game over
+    // panel, and a landscape HUD draws them at scale 1 in stat boxes.
+    let size = (504, 256);
+    let mut canvas = recording(size);
+    let (w, h) = stat_box_size("SCORE", "1200", size);
+    stat_box(&mut canvas, Rect::new(8, 8, w, h), "SCORE", "1200");
+    stat_box(&mut canvas, Rect::new(8, 60, w, h), "BEST", "9870");
+    let said = canvas.said();
+    assert_eq!(said[0].scale, 1, "the label at scale 1 in landscape");
+    assert!(said[0].label && !said[1].label, "label marked, value not");
+    let decision = check_decision_text(said, &["SCORE", "BEST"]);
+    assert!(decision.is_empty(), "{decision:#?}");
+    // The same word drawn as plain text at scale 1 still misses.
+    label(&mut canvas, "BEST 9870", (200, 8), WHITE, 1);
+    let decision = check_decision_text(canvas.said(), &["SCORE", "BEST"]);
+    assert_eq!(decision.len(), 1, "{decision:#?}");
+}
+
+#[test]
 fn stat_box_reads_on_a_phone_in_every_layout() {
     for size in SIZES {
         let mut canvas = recording(size);
@@ -364,4 +384,74 @@ fn a_cramped_title_drops_legend_lines_from_the_end() {
     let mut bare = recording(size);
     title_screen(&mut bare, area, &title(0, &[]));
     assert!(texts(bare.said()).contains(&"TAP TO START"));
+}
+
+#[test]
+fn a_cramped_title_shrinks_its_logo_before_dropping_a_line() {
+    // Flap's gap: in a small card a legend line went while the logo was
+    // still at half its widest.
+    let legend = legend();
+    let two = &legend[..2];
+    let mut kept_by_shrinking = false;
+    for h in 80..320 {
+        let area = Rect::new(0, 0, 300, h);
+        let plan = plan_title(&title(0, two), area);
+        let width = area.w - 2 * MARGIN;
+        let widest = (1..=LOGO_MAX)
+            .rev()
+            .find(|&s| pixelfont::text_size("STARHOP", s).0 + s / 2 + 3 <= width)
+            .unwrap_or(1);
+        if plan.legend < two.len() {
+            // A line went only because it did not fit beside the
+            // smallest logo kept for a legend.
+            let heights = title_heights(&title(0, two), width, LOGO_MIN, plan.legend + 1);
+            let need = heights.iter().sum::<i32>() + (heights.len() as i32 - 1) * 4;
+            assert!(need > h - 2 * MARGIN, "{h} px: a line dropped for the logo");
+        }
+        kept_by_shrinking |= plan.legend == two.len() && plan.logo_scale * 2 < widest;
+    }
+    assert!(
+        kept_by_shrinking,
+        "some height keeps both lines by shrinking"
+    );
+}
+
+/// A starfield: white points every few px, some under any line of text.
+fn starry(size: (i32, i32)) -> Canvas {
+    let mut canvas = recording(size);
+    for y in (3..size.1).step_by(9) {
+        for x in ((y * 7) % 11..size.0).step_by(13) {
+            canvas.fill_rect(Rect::new(x, y, 1, 1), WHITE);
+        }
+    }
+    canvas
+}
+
+#[test]
+fn a_title_card_keeps_the_stars_from_under_its_letters() {
+    // Rocks's gap: over a starfield a star behind a letter fails text
+    // contrast; the card puts black behind every line.
+    let legend = legend();
+    for size in SIZES {
+        let area = Rect::new(0, 0, size.0, size.1);
+        let mut bare = starry(size);
+        title_screen(&mut bare, area, &title(0, &legend));
+        let misses = check_text(bare.said(), &bare, CAP_FLOOR_CSS);
+        assert!(
+            misses.iter().any(|m| m.contains("contrast")),
+            "{size:?}: the stars should show through: {misses:#?}"
+        );
+        let mut carded = starry(size);
+        let card = title_card(&mut carded, area, &title(0, &legend));
+        let misses = check_text(carded.said(), &carded, CAP_FLOOR_CSS);
+        assert!(misses.is_empty(), "{size:?}: {misses:#?}");
+        assert!(inside(area, card), "{size:?}: {card:?}");
+        assert!(carded.said().iter().all(|s| inside(card, s.rect)));
+        assert_eq!(carded.get(card.x, card.y), Some(WHITE), "framed");
+        assert_eq!(carded.get(card.x + 2, card.y + 2), Some(BOX_BLUE));
+        // The backdrop shows round a card narrower than the area, and
+        // the card draws the same lines as the bare screen.
+        assert!(card.w < area.w, "{size:?}");
+        assert_eq!(carded.said(), bare.said(), "{size:?}");
+    }
 }

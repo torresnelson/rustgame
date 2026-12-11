@@ -27,7 +27,9 @@ are written.
 
 It writes, into the folder (default `target/evidence/<game>`):
 - every screen as PPM, PNG and `@3x` PNG, and a contact sheet a layout
-  (`<game>-contact-landscape.png`, `-portrait.png`);
+  (`<game>-contact-landscape.png`, `-portrait.png`), or a layout and
+  input when the screens' names carry one (`keys`, `touch` or `mouse`
+  anywhere after the game's name: `<game>-contact-touch-portrait.png`);
 - `<game>-evidence.csv`: one row a screen (colours, field colours,
   off-master colours, blends, render scale, text lines, smallest capital
   in CSS px on a 390 x 844 phone, lines under the 8 px floor, worst
@@ -40,7 +42,9 @@ It writes, into the folder (default `target/evidence/<game>`):
   flash strips, `<game>-sounds/*.wav` and `<game>-music/*.wav` with the
   music's mix table in the summary.
 
-How much it measures depends on the game:
+How much it measures depends on the game, which the script asks cargo
+(`cargo test -p <game> -- --list`), so a file the crate does not build
+(an untracked `kit.rs` with no `mod kit;`) never counts:
 - **A game with an `evidence` test** (its `game/tests/kit.rs`): all of
   the above, measured by `sandbox_ui::pixel::evidence::Evidence` with
   the kit's own checks.
@@ -53,6 +57,10 @@ How much it measures depends on the game:
 - `evidence.sh kit` runs the kit's own fixture game and its demo cue
   sheet (`sfx::music::compose::demo`): a known-good reference to compare
   a game's numbers with.
+
+Its helpers (`scripts/evidence_lib.sh`: the test lookup and the contact
+sheet groups) have a cargo-free check, `scripts/evidence_test.sh`; run
+it after changing either.
 
 The script takes no lock itself, so always wrap it in the shared build
 lock as above. FAIL lines are measurements against thresholds, not

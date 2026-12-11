@@ -158,6 +158,21 @@ pub fn is_master(color: Rgb) -> bool {
     MASTER.contains(&color) || super::ramp::is_ramp_step(color)
 }
 
+/// The [`MASTER`] colour nearest `color` (least squared RGB distance;
+/// the first in [`MASTER`] order on a tie): how a shade worked out at
+/// run time (a drop shadow) stays on the master palette. Skyfire's
+/// `to_master`.
+pub fn nearest(color: Rgb) -> Rgb {
+    let distance = |c: Rgb| {
+        let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
+        d(c.0, color.0) + d(c.1, color.1) + d(c.2, color.2)
+    };
+    MASTER
+        .into_iter()
+        .min_by_key(|&c| distance(c))
+        .unwrap_or(BLACK)
+}
+
 /// A sprite's colours for its letters `a` (dark), `b` (mid), `c` (light).
 pub type Palette = [Rgb; 3];
 
@@ -188,6 +203,19 @@ mod tests {
         // The collection's 43 colours (Skyfire's decision 6 (b)): a new
         // colour is a decision, not a drive-by.
         assert_eq!(MASTER.len(), 43);
+    }
+
+    #[test]
+    fn nearest_keeps_master_colours_and_maps_the_rest_onto_them() {
+        for c in MASTER {
+            assert_eq!(nearest(c), c);
+        }
+        assert_eq!(nearest((1, 1, 1)), BLACK);
+        assert_eq!(nearest((254, 254, 254)), WHITE);
+        // Any colour at all lands on the master palette.
+        for v in (0..=255).step_by(15) {
+            assert!(MASTER.contains(&nearest((v, 255 - v, v / 2))));
+        }
     }
 
     #[test]

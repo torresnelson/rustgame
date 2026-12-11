@@ -387,13 +387,29 @@ impl<const N: usize> Popups<N> {
     /// Draw the pop-ups showing at `step`, outlined in black and clipped
     /// to `area`, oldest first.
     pub fn draw(&self, canvas: &mut Canvas, area: Rect, step: u64, motion: Motion) {
+        self.draw_offset(canvas, (0, 0), area, step, motion);
+    }
+
+    /// [`Popups::draw`] with every pop-up moved by `offset`: a field
+    /// drawn at a shaken or scrolled origin (add [`Shake::offset`]) draws
+    /// its pop-ups with it, without copying them. `area` is where they
+    /// may draw, in canvas px as always.
+    pub fn draw_offset(
+        &self,
+        canvas: &mut Canvas,
+        (dx, dy): (i32, i32),
+        area: Rect,
+        step: u64,
+        motion: Motion,
+    ) {
         let mut live: [Option<&Popup>; N] = [None; N];
         for (slot, p) in live.iter_mut().zip(self.live(step)) {
             *slot = Some(p);
         }
         live.sort_by_key(|p| p.map(|p| p.born));
         for p in live.into_iter().flatten() {
-            if let Some(at) = p.centre(step, motion) {
+            if let Some((x, y)) = p.centre(step, motion) {
+                let at = (x + dx, y + dy);
                 outlined(canvas, p.text.as_str(), at, p.color, BLACK, p.scale, area);
             }
         }
