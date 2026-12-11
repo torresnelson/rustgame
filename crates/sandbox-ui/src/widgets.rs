@@ -7,6 +7,24 @@
 //! effects and title logos are in [`pixel`](crate::pixel). Every game with
 //! sound has the same touch mute button ([`sound_button`],
 //! [`draw_sound_button`]).
+//!
+//! The collection kit adds screens and HUD pieces ([`fit_scale`],
+//! [`stat_box`], [`panel`], [`Prompt`], [`game_over`], [`title_screen`])
+//! and checks on what a screen drew ([`check_text`],
+//! [`check_decision_text`], [`check_prompts`], [`check_game_over`],
+//! [`check_mute`]); `plans/claude/collection-kit.md`, section 2.2.
+
+mod checks;
+mod screens;
+
+pub use checks::{
+    KEY_WORDS, RESTART_WORDS, check_decision_text, check_game_over, check_mute, check_prompts,
+    check_text, holds_word, text_contrast,
+};
+pub use screens::{
+    BLINK_ON, BLINK_STEPS, GAME_OVER, LEGEND_MAX, Legend, NEW_BEST, Over, Prompt, Title, blink_on,
+    fit_scale, frame, game_over, panel, stat_box, stat_box_size, title_screen, two_bands,
+};
 
 use pixelfont::Rect;
 use touch::Button;

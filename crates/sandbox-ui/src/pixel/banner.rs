@@ -2,6 +2,13 @@
 //! and the like, opening out from the middle, lit along its top edge
 //! with a hard black shadow under it, optionally with hazard stripes.
 //! Text goes on it once it is open (`widgets::title` for the headline).
+//!
+//! Timing (Skyfire's, `games/skyfire/src/game/banners.rs`): a banner
+//! opens over [`GROW`] steps, is read [`READ_STEPS`] after that (one
+//! line; [`READ_STEPS_TWO`] for two) and goes after [`BANNER_STEPS`].
+//! [`Shown`] keeps one banner's clock. Never more than one banner at a
+//! time: a game with competing messages shows the newest (Skyfire's
+//! ranked queue stays Skyfire's).
 
 use pixelfont::Rect;
 
@@ -12,6 +19,67 @@ use crate::canvas::{Canvas, Rgb};
 /// Hazard stripes repeat every this many pixels, half of them dark.
 pub const STRIPE_PERIOD: i32 = 12;
 pub const STRIPE_WIDTH: i32 = 6;
+
+/// A banner's band opens out to the area's width over this many steps;
+/// its words show once it is open.
+pub const GROW: u64 = 8;
+
+/// A one-line banner is read this many steps (1 s) after it has opened:
+/// about four words a second of silent reading plus a glance away from
+/// the action.
+pub const READ_STEPS: u64 = 60;
+
+/// A two-line banner is read this many steps (1.5 s) after it opened.
+pub const READ_STEPS_TWO: u64 = 90;
+
+/// A banner shows this many steps (2 s) in all.
+pub const BANNER_STEPS: u64 = 120;
+
+/// One banner up: its words, the step it came and its lines (1 or 2;
+/// lines are split at `'\n'`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub text: String,
+    pub born: u64,
+    pub lines: u8,
+}
+
+impl Shown {
+    /// A banner of `text` up from step `born`.
+    pub fn new(text: impl Into<String>, born: u64) -> Self {
+        let text = text.into();
+        let lines = text.lines().count().clamp(1, u8::MAX as usize) as u8;
+        Self { text, born, lines }
+    }
+
+    /// Steps it has been up.
+    pub fn age(&self, step: u64) -> u64 {
+        step.saturating_sub(self.born)
+    }
+
+    /// Its band at `step` ([`opening`] over [`GROW`]), and whether it is
+    /// open (draw the words only then).
+    pub fn band(&self, area: Rect, y: i32, height: i32, step: u64) -> (Rect, bool) {
+        opening(area, y, height, self.age(step), GROW)
+    }
+
+    /// Whether it has been open long enough to read: [`READ_STEPS`]
+    /// after [`GROW`] for one line, [`READ_STEPS_TWO`] for more. A newer
+    /// banner should wait for this before replacing it.
+    pub fn read(&self, step: u64) -> bool {
+        let read = if self.lines > 1 {
+            READ_STEPS_TWO
+        } else {
+            READ_STEPS
+        };
+        self.age(step) >= GROW + read
+    }
+
+    /// Whether its time is up ([`BANNER_STEPS`]).
+    pub fn over(&self, step: u64) -> bool {
+        self.age(step) >= BANNER_STEPS
+    }
+}
 
 /// A banner's band `height` tall from `y`, across `area`, `age` steps
 /// after it appeared: it opens out from the middle to the area's full
@@ -91,6 +159,36 @@ mod tests {
         assert!(open);
         assert_eq!(last, Rect::new(10, 96, 200, 26));
         assert_eq!(opening(area, 96, 26, 500, 8).0, last);
+    }
+
+    #[test]
+    fn the_timings_are_skyfires() {
+        assert_eq!((GROW, READ_STEPS, READ_STEPS_TWO), (8, 60, 90));
+        assert_eq!(BANNER_STEPS, 120);
+        const { assert!(GROW + READ_STEPS_TWO < BANNER_STEPS) };
+    }
+
+    #[test]
+    fn a_shown_banner_opens_over_grow_and_is_read_after_read_steps() {
+        let area = Rect::new(0, 0, 240, 320);
+        let banner = Shown::new("STAGE 2", 100);
+        assert_eq!(banner.lines, 1);
+        for step in 100..100 + GROW - 1 {
+            let (band, open) = banner.band(area, 80, 24, step);
+            assert!(!open && band.w < area.w, "{step}");
+        }
+        let (band, open) = banner.band(area, 80, 24, 100 + GROW - 1);
+        assert!(open && band == Rect::new(0, 80, 240, 24));
+        assert!(!banner.read(100 + GROW + READ_STEPS - 1));
+        assert!(banner.read(100 + GROW + READ_STEPS));
+        assert!(!banner.over(100 + BANNER_STEPS - 1));
+        assert!(banner.over(100 + BANNER_STEPS));
+        // Before it came (a clock running behind) it is new, not over.
+        assert_eq!(banner.age(50), 0);
+        let two = Shown::new("WAVE 3\nCLEAR", 0);
+        assert_eq!(two.lines, 2);
+        assert!(!two.read(GROW + READ_STEPS) && two.read(GROW + READ_STEPS_TWO));
+        assert_eq!(Shown::new("", 0).lines, 1);
     }
 
     #[test]

@@ -172,6 +172,33 @@ pub fn repeats(held_ms: u64, delay: u64, interval: u64) -> u64 {
     }
 }
 
+/// A tap this soon after a screen change (in ms) is ignored, so the tap
+/// that ended one screen does not also act on the next (the double tap
+/// that skips a game over).
+pub const TAP_GUARD_MS: u64 = 250;
+
+/// Drops taps that land within [`TAP_GUARD_MS`] of a screen change. A
+/// game calls [`TapGuard::changed`] when its screen changes (game over,
+/// pause, a new title) and asks [`TapGuard::allows`] before a tap acts.
+/// Keys are never guarded: a key press is deliberate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TapGuard {
+    /// Taps before this time (ms) are dropped.
+    pub until_ms: u64,
+}
+
+impl TapGuard {
+    /// The screen changed at `now_ms`: guard the next [`TAP_GUARD_MS`].
+    pub fn changed(&mut self, now_ms: u64) {
+        self.until_ms = now_ms.saturating_add(TAP_GUARD_MS);
+    }
+
+    /// Whether a tap at `now_ms` may act.
+    pub fn allows(&self, now_ms: u64) -> bool {
+        now_ms >= self.until_ms
+    }
+}
+
 /// Largest box with the aspect of `width` x `height` centred in the outer box,
 /// as (x, y, w, h).
 pub fn fit_box(outer_w: f32, outer_h: f32, width: f32, height: f32) -> (f32, f32, f32, f32) {
@@ -286,6 +313,21 @@ mod tests {
         assert!(!long_press((10, 10), 0, (12, 11), LONG_PRESS_MS - 1));
         assert!(long_press((10, 10), 0, (12, 11), LONG_PRESS_MS));
         assert!(!long_press((10, 10), 0, (40, 10), LONG_PRESS_MS * 2));
+    }
+
+    #[test]
+    fn tap_guard_drops_taps_just_after_a_screen_change() {
+        let mut guard = TapGuard::default();
+        assert!(guard.allows(0), "nothing guarded before a change");
+        guard.changed(1_000);
+        assert!(!guard.allows(1_000));
+        assert!(!guard.allows(1_249), "249 ms after: the same tap");
+        assert!(guard.allows(1_250), "250 ms after: a new tap");
+        // Another change starts a new guard.
+        guard.changed(5_000);
+        assert!(!guard.allows(5_100) && guard.allows(5_250));
+        guard.changed(u64::MAX);
+        assert!(!guard.allows(u64::MAX - 1));
     }
 
     fn approx(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
