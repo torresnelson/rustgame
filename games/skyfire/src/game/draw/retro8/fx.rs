@@ -7,8 +7,10 @@
 //! (called from the shared code, phase 0): [`explode`] (`fx::explode`,
 //! so every blast: kills, the ship, the boss's chain, the wreck),
 //! [`draw_sparks`] (`Game::draw_sparks`). For the boss family (F3) and
-//! the integrator: [`burst`] (a blast of a given [`Size`], the wreck's
-//! chain at [`Size::Medium`]), [`smoke_plume`] (a broken part),
+//! the integrator: the kit's `pixel::blast::draw_sized` in
+//! `RETRO_FIRE` (a blast of a given [`Size`], the wreck's chain at
+//! [`Size::Medium`]; the rows, timing, debris and sparks moved there
+//! from here bit for bit), [`smoke_plume`] (a broken part),
 //! [`burn`] (a wreck's hull on fire) and [`bomb_flash`] (the bomb's
 //! screen flash, once `Game::draw_field` calls it).
 //!
@@ -20,13 +22,9 @@ use super::super::fx::Explosion;
 use super::*;
 use crate::palette::retro8::fx as pal;
 use crate::sprites::retro8::fx::{self as art, Size};
+use sandbox_ui::pixel::blast::{RETRO_FIRE, draw_sized, spark};
 use sandbox_ui::pixel::{Dither, Sprite};
 
-/// Debris flies out this fast at first, px a step, slowing to a stop
-/// at the end of the blast.
-pub const DEBRIS_SPEED: f32 = 1.6;
-/// A tumbling chunk turns to its next pose every this many steps.
-pub const DEBRIS_TUMBLE: u32 = 3;
 /// A wreck's tongues of fire change shape every this many steps.
 pub const BURN_HOLD: u64 = 4;
 /// A smoke puff's life (steps): it rises and swells, dithers away,
@@ -39,7 +37,7 @@ pub const SPIT_EVERY: u64 = 30;
 
 /// The blast an [`Explosion`] of `size` draws: 1 small, 2 (and up)
 /// large. The core tells only small from big (`Pop::big`), so a medium
-/// blast is drawn only where the caller asks for one ([`burst`]).
+/// blast is drawn only where the caller asks for one (`draw_sized`).
 pub fn size_of(size: i32) -> Size {
     if size >= 2 { Size::Large } else { Size::Small }
 }
@@ -54,133 +52,15 @@ pub fn explode(canvas: &mut Canvas, blast: Explosion, area: Rect) {
         size,
         seed,
     } = blast;
-    burst(canvas, size_of(size), centre, (age, steps), seed, area);
-}
-
-/// A blast of `size` centred on `centre`, `age` steps into a life of
-/// `steps`: its hand-drawn frame, the debris it throws and, for medium
-/// and large ones, its sparks. `seed` sets the debris's and sparks'
-/// headings, so the same arguments always draw the same.
-pub fn burst(
-    canvas: &mut Canvas,
-    size: Size,
-    (cx, cy): (i32, i32),
-    (age, steps): (u32, u32),
-    seed: i64,
-    area: Rect,
-) {
-    let Some(frame) = size.frame(age, steps) else {
-        return;
-    };
-    let entry = size.entry();
-    let (w, h) = entry.size();
-    entry
-        .layers(frame)
-        .draw(canvas, (cx - w / 2, cy - h / 2), Look8::PLAIN, area);
-    // Nothing flies out of the first star.
-    if frame > 0 {
-        debris(canvas, size, (cx, cy), (age, steps), seed, area);
-        sparks(canvas, size, (cx, cy), (age, steps), seed, area);
-    }
-}
-
-/// Chunks thrown by a blast: [`art::DEBRIS`] tumbling out from under
-/// the fireball's edge, hot for the first half of the blast and cooled
-/// after, slowing to a stop and gone before the smoke.
-fn debris(
-    canvas: &mut Canvas,
-    size: Size,
-    (cx, cy): (i32, i32),
-    (age, steps): (u32, u32),
-    seed: i64,
-    area: Rect,
-) {
-    if age * 5 >= steps * 4 {
-        return;
-    }
-    let (count, start) = match size {
-        Size::Small => (3, 3.0),
-        Size::Medium => (5, 5.0),
-        Size::Large => (7, 7.0),
-    };
-    let palette = if age * 2 < steps {
-        pal::DEBRIS
-    } else {
-        pal::DEBRIS_COOL
-    };
-    let t = age as f32;
-    let life = steps.max(1) as f32;
-    for k in 0..count {
-        let angle = TAU * (k as f32 + hash(seed, k, 11)) / count as f32;
-        let speed = DEBRIS_SPEED * (0.7 + 0.6 * hash(seed, k, 13));
-        // Slows evenly to a stop at the end of the blast.
-        let reach = start + speed * t * (1.0 - t / (2.0 * life));
-        let x = cx + (angle.cos() * reach).round() as i32;
-        let y = cy + (angle.sin() * reach).round() as i32;
-        let pose = ((age / DEBRIS_TUMBLE) as usize + k as usize) % art::DEBRIS.len();
-        Sprite::new(&art::DEBRIS[pose]).draw(canvas, (x - 2, y - 2), &palette, area);
-    }
-}
-
-/// A medium or large blast's sparks: white-hot crosses, then streaks
-/// flying out ahead of the debris, then points, all in the first two
-/// fifths of the blast.
-fn sparks(
-    canvas: &mut Canvas,
-    size: Size,
-    (cx, cy): (i32, i32),
-    (age, steps): (u32, u32),
-    seed: i64,
-    area: Rect,
-) {
-    let count = match size {
-        Size::Small => return,
-        Size::Medium => 4,
-        Size::Large => 6,
-    };
-    if age * 5 >= steps * 2 {
-        return;
-    }
-    let (w, _) = size.entry().size();
-    let reach = (w / 3) as f32 + 2.2 * age as f32;
-    let phase = if age < 3 {
-        0
-    } else if age * 10 < steps * 3 {
-        1
-    } else {
-        2
-    };
-    for k in 0..count {
-        let angle = TAU * (k as f32 + 0.5 + hash(seed, k, 17) * 0.6) / count as f32;
-        let (dx, dy) = (angle.cos(), angle.sin());
-        spark(
-            canvas,
-            phase,
-            (cx + (dx * reach) as i32, cy + (dy * reach) as i32),
-            (dx, dy),
-            pal::FLASH,
-            area,
-        );
-    }
-}
-
-/// One [`art::SPARK`] in `phase` (0 cross, 1 streak, 2 point) centred
-/// on `at`, its streak turned to the heading `(dx, dy)` by flips.
-fn spark(
-    canvas: &mut Canvas,
-    phase: usize,
-    (x, y): (i32, i32),
-    (dx, dy): (f32, f32),
-    palette: sandbox_ui::pixel::Palette,
-    area: Rect,
-) {
-    let look = Look8 {
-        flip_x: dx < 0.0,
-        flip_y: dy < 0.0,
-        scale: 1,
-    };
-    let art = &art::SPARK[phase.min(art::SPARK.len() - 1)];
-    Sprite::new(art).draw_as(canvas, (x - 1, y - 1), &palette, look, area);
+    draw_sized(
+        canvas,
+        size_of(size),
+        &RETRO_FIRE,
+        centre,
+        (age, steps),
+        seed,
+        area,
+    );
 }
 
 /// Each plated hit's sparks (`Game::draw_sparks`): `SPARK_COUNT` steel

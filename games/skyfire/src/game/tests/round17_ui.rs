@@ -161,8 +161,7 @@ fn plate_drawn(plate: &plate::Plate, layout: &Layout) -> draw::log::Log {
 
 /// CSS px per canvas px on a 390 x 844 phone.
 fn css(layout: &Layout) -> f32 {
-    (390.0 / layout.size.0.min(layout.size.1) as f32)
-        .min(844.0 / layout.size.0.max(layout.size.1) as f32)
+    touch::phone::css_per_px(layout.size)
 }
 
 #[test]

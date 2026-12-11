@@ -504,7 +504,7 @@ macro_rules! tile {
         Entry {
             name: $name,
             class: Class::Tile,
-            frames: plain!(OUTPOST_HULL; $art),
+            frames: sandbox_ui::layers!(OUTPOST_HULL; $art),
             twin: &[&hibit_scene::$art],
         }
     };
@@ -517,7 +517,7 @@ macro_rules! planet {
         Entry {
             name: $name,
             class: Class::Tile,
-            frames: plain!(pal::planet($theme); $art),
+            frames: sandbox_ui::layers!(pal::planet($theme); $art),
             twin: &[],
         }
     };

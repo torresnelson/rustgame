@@ -15,6 +15,8 @@ use crate::palette::retro8::fx as pal;
 use crate::sprites::retro8::Entry;
 use crate::sprites::retro8::fx::{self as art, Size};
 use sandbox_ui::Rgb;
+use sandbox_ui::pixel::blast::{RETRO_FIRE, draw_sized};
+use sandbox_ui::pixel::measure::{flashes, mean_luminance, worst_second};
 use sandbox_ui::pixel::palette::{
     self as master, BLACK, INDIGO, LAVENDER, MAGENTA, MASTER, ORCHID, PURPLE, WHITE, contrast,
 };
@@ -57,7 +59,7 @@ fn blast_colours() -> Vec<Rgb> {
     let mut all: Vec<Rgb> = Size::ALL
         .iter()
         .flat_map(|s| {
-            let e = s.entry();
+            let e = art::entry(*s);
             (0..e.frames.len()).flat_map(|f| e.layers(f).colors())
         })
         .collect();
@@ -86,7 +88,7 @@ fn blasts_come_in_three_sizes_of_six_to_eight_frames() {
         (Size::Medium, 24, 7),
         (Size::Large, 32, 8),
     ] {
-        let e = size.entry();
+        let e = art::entry(size);
         assert_eq!(e.size(), (side, side), "{}", e.name);
         assert_eq!(e.frames.len(), frames, "{}", e.name);
         assert_eq!(size.holds().len(), frames, "{}", e.name);
@@ -115,12 +117,33 @@ fn blasts_come_in_three_sizes_of_six_to_eight_frames() {
     assert_eq!(fx8::size_of(2), Size::Large);
 }
 
+/// The blast entries the sheets and registry checks walk are the
+/// frames the kit's `draw_sized` draws in `RETRO_FIRE`: the same rows,
+/// palettes and offsets, layer for layer.
+#[test]
+fn blast_entries_are_the_kits_frames_in_retro_fire() {
+    for size in Size::ALL {
+        let e = art::entry(size);
+        assert_eq!(e.frames.len(), size.frames().len(), "{}", e.name);
+        assert_eq!(e.size(), size.size(), "{}", e.name);
+        for (f, frame) in e.frames.iter().enumerate() {
+            let (kit, n) = size.layers(f, &RETRO_FIRE);
+            assert_eq!(frame.len(), n, "{} frame {f}", e.name);
+            for (ours, theirs) in frame.iter().zip(&kit[..n]) {
+                assert_eq!(ours.sprite.rows, theirs.sprite.rows, "{} frame {f}", e.name);
+                assert_eq!(ours.palette, theirs.palette, "{} frame {f}", e.name);
+                assert_eq!(ours.at, theirs.at, "{} frame {f}", e.name);
+            }
+        }
+    }
+}
+
 #[test]
 fn blasts_keep_their_heart_up_and_left() {
     // Light from the top left: in every fire frame the brightest ink
     // sits up and left of the frame's middle.
     for size in Size::ALL {
-        let e = size.entry();
+        let e = art::entry(size);
         let (w, h) = e.size();
         for f in 1..3 {
             let mut canvas = Canvas::new(w, h);
@@ -151,7 +174,7 @@ fn ground(w: i32, h: i32, ground: Rgb) -> Canvas {
 fn every_effect(canvas: &mut Canvas, at: (i32, i32), steps: u64, area: Rect) {
     for size in Size::ALL {
         for age in 0..2 * POP_STEPS {
-            fx8::burst(canvas, size, at, (age, 2 * POP_STEPS), 7, area);
+            draw_sized(canvas, size, &RETRO_FIRE, at, (age, 2 * POP_STEPS), 7, area);
         }
     }
     for age in 0..SPARK_STEPS {
@@ -216,15 +239,10 @@ fn effects_keep_out_of_bullet_hues() {
     }
 }
 
-/// Deuteranopia (Machado, Oliveira and Fernandes 2009, severity 1).
-fn deutan((r, g, b): Rgb) -> (f32, f32, f32) {
-    let (r, g, b) = (r as f32, g as f32, b as f32);
-    let c = |v: f32| v.round().clamp(0.0, 255.0);
-    (
-        c(0.367_322 * r + 0.860_646 * g - 0.227_968 * b),
-        c(0.280_085 * r + 0.672_501 * g + 0.047_413 * b),
-        c(-0.011_820 * r + 0.042_940 * g + 0.968_881 * b),
-    )
+/// Deuteranopia (the kit's preview, `cvd::deutan`), as floats.
+fn deutan(c: Rgb) -> (f32, f32, f32) {
+    let (r, g, b) = sandbox_ui::pixel::cvd::deutan(c);
+    (r as f32, g as f32, b as f32)
 }
 
 fn distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
@@ -283,7 +301,15 @@ fn bullets_draw_whole_over_every_blast_frame() {
         for age in 0..steps {
             for off in [(0, 0), (-5, -4), (6, 5)] {
                 let mut canvas = ground(48, 48, master::SPACE);
-                fx8::burst(&mut canvas, size, (24, 24), (age, steps), 3, area);
+                draw_sized(
+                    &mut canvas,
+                    size,
+                    &RETRO_FIRE,
+                    (24, 24),
+                    (age, steps),
+                    3,
+                    area,
+                );
                 pellet(&mut canvas, (24 + off.0, 24 + off.1), area);
                 for &(x, y) in &footprint {
                     let (px, py) = (x + off.0, y + off.1);
@@ -296,54 +322,6 @@ fn bullets_draw_whole_over_every_blast_frame() {
             }
         }
     }
-}
-
-/// The mean relative luminance of `rect` on `canvas`.
-pub(super) fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
-    let mut sum = 0.0;
-    for y in rect.y..rect.y + rect.h {
-        for x in rect.x..rect.x + rect.w {
-            let c = canvas.get(x, y).unwrap_or(BLACK);
-            // WCAG relative luminance, from the contrast against black.
-            sum += 0.05 * contrast(c, BLACK) - 0.05;
-        }
-    }
-    sum / (rect.w * rect.h) as f32
-}
-
-/// General flashes in a run of luminances (one a step): pairs of
-/// opposing changes of at least 0.1 (WCAG 2.3.1's general flash), the
-/// darker side under 0.8.
-pub(super) fn flashes(lums: &[f32]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let (mut low, mut high) = (lums[0], lums[0]);
-    let mut rising = None;
-    for (i, &l) in lums.iter().enumerate() {
-        match rising {
-            None if l - low >= 0.1 && low < 0.8 => {
-                rising = Some(i);
-                high = l;
-            }
-            None => low = low.min(l),
-            Some(_) => {
-                high = high.max(l);
-                if high - l >= 0.1 {
-                    out.push(i);
-                    rising = None;
-                    low = l;
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The most flashes in any one second (60 steps) of `at`.
-pub(super) fn worst_second(at: &[usize]) -> usize {
-    at.iter()
-        .map(|&s| at.iter().filter(|&&t| t >= s && t < s + 60).count())
-        .max()
-        .unwrap_or(0)
 }
 
 #[test]
@@ -373,9 +351,10 @@ fn flashes_stay_under_three_a_second() {
                 let k = start as i32 / 8;
                 let at = (120 + (k * 37) % 30 - 15, 160 + (k * 23) % 20 - 10);
                 let steps = 2 * POP_STEPS;
-                fx8::burst(
+                draw_sized(
                     &mut canvas,
                     Size::Large,
+                    &RETRO_FIRE,
                     at,
                     (step - start, steps),
                     k as i64,
@@ -389,7 +368,7 @@ fn flashes_stay_under_three_a_second() {
     assert!(worst_second(&chain) <= 3, "{chain:?}");
     // A blast's white star is small: under a tenth of the boss's box.
     for size in Size::ALL {
-        let e = size.entry();
+        let e = art::entry(size);
         let (w, h) = e.size();
         let mut canvas = ground(w, h, BLACK);
         e.layers(0)
@@ -482,7 +461,7 @@ fn retro8_fx_strips() {
     // passing through the middle row.
     for size in Size::ALL {
         let steps = 2 * POP_STEPS;
-        let (w, _) = size.entry().size();
+        let (w, _) = art::entry(size).size();
         let cell = w + 24;
         let n = (steps / 2) as i32;
         let mut canvas = ground(cell * n, cell * 2, master::SPACE);
@@ -490,7 +469,15 @@ fn retro8_fx_strips() {
             for row in 0..2 {
                 let area = Rect::new(i * cell, row * cell, cell, cell);
                 let at = (i * cell + cell / 2, row * cell + cell / 2);
-                fx8::burst(&mut canvas, size, at, (2 * i as u32, steps), 5, area);
+                draw_sized(
+                    &mut canvas,
+                    size,
+                    &RETRO_FIRE,
+                    at,
+                    (2 * i as u32, steps),
+                    5,
+                    area,
+                );
                 if row == 1 {
                     pellet(&mut canvas, (at.0 + 3, at.1 - 2), area);
                 }

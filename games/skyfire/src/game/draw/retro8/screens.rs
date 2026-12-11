@@ -116,11 +116,7 @@ pub const MID_WIDE: i32 = 200;
 /// sideways, above the 1.5x text's 16.0 and 12.2; else scale 1 (10.7
 /// and 8.1). `plans/claude/skyfire-retro8.md`, the F7 note.
 pub fn mid_scale(text: &str) -> i32 {
-    if pixelfont::text_size(text, 2).0 <= MID_WIDE {
-        2
-    } else {
-        1
-    }
+    sandbox_ui::widgets::fit_scale(text, MID_WIDE)
 }
 
 /// The size of the 1.5x text `text` at render scale 1, at its

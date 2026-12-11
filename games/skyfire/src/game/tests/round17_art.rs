@@ -41,8 +41,8 @@ use skyfire_core::Tint;
 /// A HUD mark's budget (the trait sigil's, look spec section 4): at
 /// most 6 colours.
 const MARK_BUDGET: usize = 6;
-/// Graphics against what they sit on (WCAG 1.4.11).
-const GRAPHICS: f32 = 3.0;
+/// Graphics against what they sit on (WCAG 1.4.11): the kit's.
+use sandbox_ui::pixel::measure::GRAPHICS;
 /// Row one of the plate leaves room for this much, keyline included
 /// (fine px): the lamp between the bar and the clock, the pip before
 /// `ARMOUR 14S`.

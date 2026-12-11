@@ -1334,7 +1334,7 @@ macro_rules! one {
         Entry {
             name: stringify!($name),
             class: $class,
-            frames: plain!($palette; $name),
+            frames: sandbox_ui::layers!($palette; $name),
             twin: &[&$twin],
         }
     };
@@ -1549,7 +1549,7 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "SURGE_BAND",
         class: Class::Mark,
-        frames: plain!(pal::SURGE; SURGE_BAND[0], SURGE_BAND[1], SURGE_BAND[2], SURGE_BAND[3]),
+        frames: sandbox_ui::layers!(pal::SURGE; SURGE_BAND[0], SURGE_BAND[1], SURGE_BAND[2], SURGE_BAND[3]),
         twin: &[
             &hibit_r17::BAND[0],
             &hibit_r17::BAND[1],
