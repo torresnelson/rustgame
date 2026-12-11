@@ -784,3 +784,290 @@ evidence re-run to show no regression.
     Flap in A1), reduced motion in every game's pause box (recommended);
     (b) attract demo only;
     (c) neither in this pass.
+
+## Phase 1 handover
+
+Written at the end of phase 0 (branch `collection-kit-p0`). Every module
+below exists, is declared (`pub mod`) and has a sibling `tests.rs`, so
+**no phase 1 agent edits a `mod.rs`, a `lib.rs` (except K4's `TapGuard`
+in `touch/src/lib.rs`) or another agent's file**. Put tests in the
+module's own `tests.rs` (`#[cfg(test)] mod tests;` is already there).
+Every cargo command goes through
+`flock /home/nelson/repos/personal/rustgame/target/.round4-build.lock`,
+in the agent's own worktree and `target/`. The signatures below are the
+contract the other agents and the games code against: an owner may add
+helpers and private items, and may refine a proposed signature (marked
+"proposed") if it says so in its summary, but never changes a type
+phase 0 landed.
+
+### What phase 0 landed (shared by everyone)
+
+- `sandbox_ui::pixel::registry`: `Budget { layers, colors }` with
+  `Budget::FLAT` (1, 3), `SMALL` (2, 5), `LARGE` (2, 6);
+  `Art<'a> { name: &'a str, budget: Budget, frames: Vec<Vec<SpriteLayer<'a>>> }`
+  with `Art::new(name, budget, &[&[SpriteLayer]])`,
+  `Art::plain(name, &[&[&str]], palette)` (budget `FLAT`),
+  `.with_budget(b)`, `.layers(frame) -> Layers` (wrapping) and
+  `.size()`; `ART_MARGIN` = 4. Frames are owned, not
+  `&'a [&'a [..]]` as section 2.1 sketched, so `Art::plain` can build
+  them in a plain `fn art()`. `pixel::Art` is still the hi-bit
+  `fine::Art` trait: always name the registry type
+  `pixel::registry::Art`.
+- `sandbox_ui::layers!` (an exported macro, Skyfire's `plain!`):
+  `layers!(palette; ROWS_A, ROWS_B)` gives a `&[&[SpriteLayer]]`, one
+  layer a frame, `'static` in a `const` or `static`.
+- `Canvas::record_text(on)`, `Canvas::said() -> &[Said]` and
+  `Canvas::say(Said)` (for text drawn some other way);
+  `sandbox_ui::canvas::Said { text: String, scale: i32, color: Rgb,
+  rect: Rect, shadow: Option<Rgb>, outline: Option<Rgb> }`, where `rect`
+  is the letters' box without shadow or outline. `Canvas::text` (so
+  every widget) and `pixel::outlined` record; `pixel::logo` does not (a
+  logo is art, not text). Off by default, nothing recorded and no cost
+  when off; canvases compare equal whatever they recorded.
+- `sandbox_ui::pointer::InputKind { Touch, Mouse, Keys }` (default
+  `Keys`) with `is_touch()`: the type only.
+- `sandbox_ui::juice::Motion { reduced: bool }` (in `juice/motion.rs`,
+  re-exported as `juice::Motion`).
+- `sandbox_ui::music::cues::{Cue, Jingle}`: `Cue { Title (default),
+  Stage(u8), Hurry, Silent }`, `Jingle { Start, Clear, Over, Best }`.
+- `sandbox_ui::pixel::evidence::{Evidence, Frame}` with their final
+  signatures: `Evidence::from_env(game) -> Option<Evidence>`,
+  `Evidence::new(Shots)`, `.shots()`, `.screen(name, &Canvas, &Frame)`,
+  `.sheet(family, &[Art], grounds: &[Rgb])`,
+  `.strip(name, lums: &[f32])`, `.strip_canvases(name, &[Canvas], rect)`,
+  `.finish(self)`; `Frame<'a> { field: Rect, buttons: &'a [Rect] }` (not
+  the hi-bit `pixel::Frame`). Only `screen` and `strip_canvases` save
+  pictures for now; E1 fills in the rest in phase 2.
+- The threshold constants (the user's decisions of 2026-12-11), listed
+  under their owners below. A game may pass its own number only where a
+  rule is per game (field colour budget, reserved hues, music budget);
+  flash limits, text floors and target sizes are safety rules and take
+  the constant.
+- Skyfire baselines: `sounds::tests::sounds_checksum` and
+  `music::tests::tracks_checksum` pin a hash of every effect's samples
+  and of every track variant's stems (rendered to the end).
+  `.claude/skills/rustgame-pixel-art/scripts/kit-baseline.sh [dir]`
+  runs Skyfire's whole suite with `RUSTGAME_SHOTS=dir` (default
+  `target/kit-baseline`): the screenshot set in both looks, the retro8
+  family sheets, the frame strips and the round shots, all as PPM; run
+  it under the build lock. `kit-baseline.sh --compare A B` `cmp`s two
+  such folders file by file. S1 writes a baseline from
+  `collection-kit-p0` first and compares each migration step against
+  it.
+
+### K1 art checks
+
+Owns `crates/sandbox-ui/src/pixel/registry.rs` (adds to the landed types
+and keeps them) with `registry/tests.rs`, `pixel/measure.rs` with
+`measure/tests.rs`, and the additions `palette::cycle`,
+`master_stays_small` (43, in `palette.rs`'s tests) and `sprite::beat`.
+
+    // registry (proposed)
+    pub fn check_layers(art: &[Art]) -> Vec<String>
+    pub fn check_budgets(art: &[Art]) -> Vec<String>
+    pub fn check_frames(art: &[Art]) -> Vec<String>
+    pub fn check_master(art: &[Art]) -> Vec<String>
+    pub fn check_colors(colors: &[(&str, Rgb)]) -> Vec<String>
+    pub fn check_sizes(art: &[Art], hit_box: impl Fn(&str) -> Option<(i32, i32)>, margin: i32) -> Vec<String>
+    pub fn check_draws_inside(art: &[Art]) -> Vec<String>
+    pub fn check_reserved(art: &[Art], hues: &[Rgb], may: impl Fn(&Art) -> bool) -> Vec<String>
+    // sprite, palette (proposed)
+    pub fn beat(steps: u64, x: i32, hold: u64, count: usize) -> usize
+    pub fn cycle(colors: &[Rgb], hold: u64, step: u64) -> Rgb
+    // measure (proposed)
+    pub fn colours(canvas: &Canvas, rect: Rect) -> BTreeSet<Rgb>
+    pub fn off_master(canvas: &Canvas, rect: Rect) -> Vec<(Rgb, (i32, i32))>
+    pub fn check_colour_budget(screens: &[(&str, BTreeSet<Rgb>)], budget: usize, share: f32, max: usize) -> Vec<String>
+    pub fn check_hard(canvas: &Canvas) -> Vec<String>
+    pub fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32
+    pub fn flashes(lums: &[f32]) -> Vec<usize>
+    pub fn worst_second(flashes: &[usize]) -> usize
+    pub fn stands_out(body: Rgb, keyline: Rgb, ground: Rgb) -> f32
+    pub fn check_stand_out(threats: &[(&str, Palette)], grounds: &[Rgb], keyline: Rgb) -> Vec<String>
+
+Thresholds (landed): `registry::ART_MARGIN` 4 px a side (decision 11);
+`measure::FLASH_LIMIT` 3 a second, `FLASH_DELTA` 0.1,
+`STEPS_PER_SECOND` 60, `GRAPHICS` 3.0, `TEXT` 4.5, `FIELD_COLOURS` 32,
+`FIELD_SHARE` 0.9, `FIELD_MAX` 40. Reserved hues (decision 2 (a)):
+**no collection-wide `DANGER_HUES`**; each game names its own set in its
+`palette.rs` and passes it to `check_reserved`. Copy Skyfire's
+arithmetic for `flashes`, `worst_second`, `colours` and
+`field_colour_budget` exactly (`game/tests/retro8_fx.rs`,
+`retro8_goals.rs`), so S1's swap changes no result.
+
+### K2 sheets and CVD
+
+Owns `pixel/sheet.rs` with `sheet/tests.rs`, `pixel/cvd.rs` with
+`cvd/tests.rs`, and in `pixel/shots.rs` only `Shots::save_sheet`.
+
+    // sheet (proposed)
+    pub fn sheet(art: &[Art], grounds: &[Rgb]) -> Canvas
+    pub fn strip(frames: &[Canvas], rect: Rect, cols: usize) -> Canvas
+    // cvd (proposed)
+    pub type Matrix = [[f32; 3]; 3];
+    pub const DEUTAN: Matrix; pub const PROTAN: Matrix; pub const TRITAN: Matrix;
+    pub fn grey(c: Rgb) -> Rgb
+    pub fn deutan(c: Rgb) -> Rgb
+    pub fn protan(c: Rgb) -> Rgb
+    pub fn tritan(c: Rgb) -> Rgb
+    pub fn seen_lum(c: Rgb, matrix: &Matrix) -> f32
+    pub fn mapped(canvas: &Canvas, f: impl Fn(Rgb) -> Rgb) -> Canvas
+    pub fn check_pairs(pairs: &[(&str, Rgb, &str, Rgb)]) -> Vec<String>
+    // shots (proposed): writes name, name-grey, -deutan, -protan, -tritan
+    impl Shots { pub fn save_sheet(&self, name: &str, canvas: &Canvas) }
+
+Thresholds (landed): `cvd::CVD_APART` 1.5. Copy Skyfire's `sheet`,
+`grey`, `deutan` and `seen_lum` (`game/tests/retro8.rs`,
+`retro8_field.rs`) bit for bit: S1 must get identical sheet PPMs.
+
+### K3 juice
+
+Owns `crates/sandbox-ui/src/juice.rs` with `juice/tests.rs` (not
+`juice/motion.rs`, which is K7's), and `pixel/blast.rs` (sized blasts).
+
+    // juice (proposed)
+    pub struct HitStop { pub left: u32 }   // hit(steps), tick() -> bool
+    pub struct Shake { pub px: i32, pub steps: u32, pub left: u32 }
+        // kick((px, steps)), reach() -> f32, offset(step, Motion) -> (i32, i32)
+    pub struct FlashGate { pub at: Option<u64>, pub gap: u64 }  // try_flash(step, Motion) -> bool
+    pub fn screen_flash(canvas: &mut Canvas, area: Rect, age: u64, motion: Motion)
+    pub struct Popups<const N: usize>      // push(..), draw(canvas, area, step, Motion)
+    pub struct Sparks                      // stateless: draw(canvas, at, step, palette, area)
+    // blast (proposed)
+    pub const BLAST_S: ..; pub const BLAST_M: ..; pub const BLAST_L: ..;
+    pub fn draw_sized(canvas: &mut Canvas, size: BlastSize, palette: .., at: (i32, i32), age: u64, area: Rect)
+
+Every effect takes `juice::Motion`, so K7 can test that each honours
+it. Thresholds (landed): `HITSTOP_MAX` 8, `SHAKE_MAX_PX` 3,
+`SHAKE_MAX_STEPS` 16, `FLASH_GAP` 20 (with `measure::FLASH_LIMIT`: at
+most 3 a second), `POP_RISE` 10, `POP_STEPS` 40. The flash test over
+drawn frames needs K1's `measure::flashes`; land the gate-only test
+first and add the drawn one after K1 merges.
+
+### K4 HUD, text and touch
+
+Owns `crates/touch/src/phone.rs` with `phone/tests.rs`, `TapGuard` and
+`TAP_GUARD_MS` in `crates/touch/src/lib.rs` (and its tests module
+there), `crates/sandbox-ui/src/widgets.rs`, the `InputKind` tracking in
+`pointer.rs` (the type is landed: add the resource and the system), and
+`pixel/banner.rs` (`Shown`, `GROW` 8, `READ_STEPS` 60, `READ_STEPS_TWO`
+90, `BANNER_STEPS` 120).
+
+    // touch::phone (proposed)
+    pub fn css_per_px(canvas_size: (i32, i32)) -> f32   // Skyfire's css(): min(390 / short, 844 / long)
+    pub fn cap_css(scale: i32, canvas_size: (i32, i32)) -> f32
+    pub fn target_css(rect: Rect, canvas_size: (i32, i32)) -> f32  // its shorter side
+    pub fn check_targets(buttons: &[(&str, Rect)], canvas_size: (i32, i32), floor: f32) -> Vec<String>
+    // touch (proposed)
+    pub const TAP_GUARD_MS: u64 = 250;
+    pub struct TapGuard { pub until_ms: u64 }  // changed(now_ms), allows(now_ms) -> bool
+    // widgets (proposed)
+    pub fn fit_scale(text: &str, max_w: i32) -> i32
+    pub fn stat_box(canvas: &mut Canvas, rect: Rect, label: &str, value: &str)
+    pub fn panel(..); pub fn two_bands(..)
+    pub struct Prompt;  // start(InputKind), restart(InputKind), pause(InputKind) -> &'static str
+    pub struct Over<'a> { pub score: u64, pub best: u64, pub new_best: bool, pub prompt: &'a str, pub step: u64 }
+    pub fn game_over(canvas: &mut Canvas, rect: Rect, over: &Over)
+    pub struct Title<'a> { .. }
+    pub fn title_screen(canvas: &mut Canvas, area: Rect, title: &Title)
+    pub fn check_text(said: &[Said], canvas: &Canvas, floor: f32) -> Vec<String>
+    pub fn check_decision_text(said: &[Said], words: &[&str]) -> Vec<String>
+    pub fn check_prompts(said: &[Said], input: InputKind) -> Vec<String>
+    pub fn check_game_over(said: &[Said]) -> Vec<String>
+    pub fn check_mute(buttons: &[(&str, Rect)], canvas_size: (i32, i32)) -> Vec<String>
+
+`check_text` takes the canvas, not only its size, so it can measure
+contrast against the pixels under each line. Thresholds (landed):
+`phone::PHONE` (390, 844), `CAP_FLOOR_CSS` 8.0 (decision 5),
+`CAP_TARGET_CSS` 10.7, `CRITICAL_SCALE` 2 (play-critical values and
+decision text), `TARGET_CSS` 44 for play controls and
+`TARGET_FLOOR_CSS` 24 for secondary buttons (decision 6),
+`measure::TEXT` 4.5 for contrast. Fixture numbers, corrected from the
+phase 1 table: Skyfire's portrait canvas is 256 x 504 (not 240 x 320),
+so `css_per_px` is 390 / 256 = 1.52 and its scale-1 capitals
+7 x 1.52 = 10.66 CSS px; a 376 px wide portrait canvas gives 1.04
+(scale 1: 7.3 CSS px, under the floor; scale 2: 14.5).
+
+### K5 sound and compose
+
+Owns `crates/sfx/src/fx.rs` with `fx/tests.rs`,
+`crates/sfx/src/measure.rs` with `measure/tests.rs`, and
+`crates/sfx/src/music/compose.rs` with `music/compose/tests.rs`.
+
+    // fx, bit for bit from games/skyfire/src/sounds.rs (proposed)
+    pub fn centred(notes: &[Note]) -> Vec<f32>
+    pub fn chord(parts: &[&[Note]]) -> Vec<f32>
+    pub fn semitones(hz: f32, n: i32) -> f32   // Skyfire's `up`
+    // measure (proposed)
+    pub fn phone_share(samples: &[f32]) -> f32
+    pub fn sub_share(samples: &[f32]) -> f32
+    pub fn largest_step(samples: &[f32]) -> f32
+    pub fn ends_silent(samples: &[f32], seconds: f32, level: f32) -> bool
+    pub fn audible(samples: &[f32]) -> bool
+    pub fn check_effects(sounds: &[(&str, Vec<f32>)], long: &[&str]) -> Vec<String>
+    // music::compose (proposed)
+    pub fn bars(..); pub fn n(..); pub fn cat(..); pub fn up(..); pub fn rows(..)
+    pub struct Band { .. }  // LEAD, ECHO, BASS, KIT; gains summing to at most 1
+    pub fn loop_song(frames_per_beat: u32, parts: &[(&[Instrument], &[&str], f32)]) -> Song
+    pub fn jingle(frames_per_beat: u32, parts: &[(&[Instrument], &[&str], f32)]) -> Song
+    pub struct CueSongs { pub title: Song, pub stage: Song, pub hurry_tempo: u32, pub jingles: Vec<(&'static str, Song)> }
+    pub fn cue_sheet(..) -> CueSongs
+
+`sfx` cannot depend on `sandbox-ui`, so `cue_sheet` cannot return
+`Vec<Track>` as section 2.5 says: K5 returns the songs (`CueSongs`), and
+K6 turns them into tracks on the sandbox-ui side. Thresholds (landed):
+`measure::AUDIBLE` 0.02, `PEAK_MIN` 0.1, `PEAK_MAX` 0.45, `SUB_HZ` 120,
+`PHONE_HZ` 300, `LONG_SECONDS` 1.0. S1 proves the moved helpers with
+`sounds::tests::sounds_checksum` unchanged.
+
+### K6 music cues and checks
+
+Owns `crates/sandbox-ui/src/music/cues.rs` with `music/cues/tests.rs`
+and `crates/sandbox-ui/src/music/kit.rs` with `music/kit/tests.rs`.
+Does not touch `music.rs` or the playback.
+
+    // cues (Cue and Jingle are landed; the rest proposed)
+    pub struct CueNames { pub title: &'static str, pub stage: &'static str, pub hurry: u8,
+                          pub start: Option<&'static str>, pub clear: Option<&'static str>,
+                          pub over: &'static str, pub best: Option<&'static str> }
+    pub struct Follow { pub hold: u64, .. }   // Skyfire's TempoFollow: update(level, step) -> u8
+    pub fn apply(music: &mut Music, cue: Cue, names: &CueNames, sound_on: bool)
+    pub fn jingle(music: &mut Music, jingle: Jingle, names: &CueNames)
+    pub fn duck_for(music: &mut Music, played: &[&str], ducks: impl Fn(&str) -> bool)
+    pub fn tracks(songs: &sfx::music::compose::CueSongs) -> Vec<Track>  // after K5 merges
+    pub struct GameMusic(pub Vec<Track>);  // a bevy Plugin: inserts Music, adds music_plugin
+    // kit (proposed)
+    pub fn check_sheet(tracks: &[Track], names: &CueNames) -> Vec<String>
+    pub fn check_loops(tracks: &[Track]) -> Vec<String>
+    pub fn check_mix(tracks: &[Track], effects: &[(&str, Vec<f32>)], leads: &[(&str, f32)]) -> Vec<String>
+    pub fn check_memory(tracks: &[Track], budget: usize) -> Vec<String>
+    pub fn write_wavs(tracks: &[Track], dir: &Path) -> io::Result<()>
+    pub fn mix_table(tracks: &[Track]) -> String
+
+Thresholds (landed): `kit::MUSIC_PEAK` 0.35, `MUSIC_BUDGET` 2 Mi
+samples (`MUSIC_BUDGET_BYTES`, 8 MiB per action game, decision 3;
+Skyfire keeps its 25 MiB), `JINGLE_TAIL_SECONDS` 0.05 under `SILENCE`
+1e-3. Write the fixtures with `Track::new`, so K6 never waits for K5;
+add `tracks` once K5 merges.
+
+### K7 attract and motion
+
+Owns `crates/sandbox-ui/src/attract.rs` with `attract/tests.rs`, and
+`crates/sandbox-ui/src/juice/motion.rs` with `juice/motion/tests.rs`
+(`Motion` is landed: add its saving and helpers, keep the field).
+
+    // attract (proposed)
+    pub const DEMO_SEEDS: [u64; N];
+    pub struct Attract { pub idle: u32, pub demo: Option<Demo> }
+    pub struct Demo { pub seed: u64, pub steps: u32 }
+    impl Attract { pub fn step(&mut self, input: bool) -> Event; pub fn over(&mut self) }
+    pub enum Event { None, Start(u64), End, Swallow }
+    pub fn overlay(canvas: &mut Canvas, area: Rect, step: u64, prompt: &str)
+    // motion (proposed)
+    pub const STORAGE_KEY: &str = "motion.reduced";
+    impl Motion { pub fn load() -> Self; pub fn save(self); pub fn toggled(self) -> Self }
+
+Thresholds (landed): `ATTRACT_IDLE` 600 steps (10 s), `DEMO_STEPS`
+1 800 (30 s). The reduced-motion tests over `Shake`, `FlashGate` and
+`Popups` need K3; land `Motion`'s own tests and the demo first and add
+those after K3 merges.
