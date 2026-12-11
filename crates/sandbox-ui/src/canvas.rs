@@ -11,6 +11,10 @@
 //! at any K; the hi-bit toolkit ([`crate::pixel::fine`]) draws single
 //! fine pixels between them. At K = 1 the buffer is exactly what it was
 //! before render scales existed.
+//!
+//! A canvas can also keep a list of the text drawn on it
+//! ([`Canvas::record_text`], [`Canvas::said`]): what a test checks for
+//! size, place and contrast. It is off by default and costs nothing then.
 
 use pixelfont::Rect;
 
@@ -78,6 +82,21 @@ impl Blend {
     }
 }
 
+/// A line of text as drawn, recorded while [`Canvas::record_text`] is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub text: String,
+    /// The font scale (1 is the 5 x 7 font at one px a font px).
+    pub scale: i32,
+    pub color: Rgb,
+    /// The letters' box, without shadow or outline.
+    pub rect: Rect,
+    /// A drop shadow's colour, one font px down and right.
+    pub shadow: Option<Rgb>,
+    /// An outline's colour, one px all round each letter.
+    pub outline: Option<Rgb>,
+}
+
 /// An opaque RGBA8 image, `width` x `height` logical pixels at render
 /// scale `scale`, origin at the top-left.
 #[derive(Clone, Debug)]
@@ -88,10 +107,12 @@ pub struct Canvas {
     pixels: Vec<u8>,
     /// Fine pixels blended since the count was last reset.
     blended: usize,
+    /// The text drawn since recording was turned on, or `None` when off.
+    said: Option<Vec<Said>>,
 }
 
 /// Canvases are equal when they show the same picture (the blend count
-/// is bookkeeping).
+/// and the text record are bookkeeping).
 impl PartialEq for Canvas {
     fn eq(&self, other: &Self) -> bool {
         (self.width, self.height, self.scale) == (other.width, other.height, other.scale)
@@ -116,6 +137,7 @@ impl Canvas {
             scale: scale.clamp(1, MAX_SCALE),
             pixels: Vec::new(),
             blended: 0,
+            said: None,
         };
         canvas.resize(width, height);
         canvas
@@ -278,6 +300,31 @@ impl Canvas {
         self.fill_rect(Rect::new(rect.x + rect.w - w, rect.y, w, rect.h), color);
     }
 
+    /// Turn the text record on (empty) or off. While on, every line drawn
+    /// through [`Canvas::text`] (so every widget) or `pixel::outlined` is
+    /// kept, in drawing order.
+    pub fn record_text(&mut self, on: bool) {
+        self.said = on.then(Vec::new);
+    }
+
+    /// Whether the text record is on.
+    pub fn recording_text(&self) -> bool {
+        self.said.is_some()
+    }
+
+    /// The text drawn since [`Canvas::record_text`] turned the record on
+    /// (empty when it is off).
+    pub fn said(&self) -> &[Said] {
+        self.said.as_deref().unwrap_or_default()
+    }
+
+    /// Record a line drawn some other way; nothing when the record is off.
+    pub fn say(&mut self, said: Said) {
+        if let Some(record) = &mut self.said {
+            record.push(said);
+        }
+    }
+
     /// Draw `text` in the pixel font at `pos` (top-left, or centre when `center`).
     ///
     /// Same result as the Python `pixelfont.draw`: `shadow` adds a drop shadow
@@ -303,6 +350,17 @@ impl Canvas {
         }
         for r in &rects {
             self.fill_rect(Rect::new(area.x + r.x, area.y + r.y, r.w, r.h), color);
+        }
+        if self.recording_text() {
+            let (w, h) = pixelfont::text_size(text, scale);
+            self.say(Said {
+                text: text.to_owned(),
+                scale,
+                color,
+                rect: Rect::new(area.x, area.y, w, h),
+                shadow,
+                outline: None,
+            });
         }
         area
     }
@@ -533,5 +591,38 @@ mod tests {
         canvas.resize(3, 1);
         assert_eq!(canvas.size(), (3, 1));
         assert_eq!(canvas.get(2, 0), Some(BLACK));
+    }
+
+    #[test]
+    fn record_text_keeps_each_line_and_nothing_when_off() {
+        let mut canvas = Canvas::new(80, 40);
+        canvas.text("OFF", (0, 0), WHITE, 1, None, false);
+        assert!(!canvas.recording_text());
+        assert!(canvas.said().is_empty(), "off by default");
+
+        let quiet = canvas.clone();
+        canvas.record_text(true);
+        let area = canvas.text("HI", (40, 20), WHITE, 2, Some(BLACK), true);
+        let (w, h) = pixelfont::text_size("HI", 2);
+        assert_eq!(
+            canvas.said(),
+            [Said {
+                text: "HI".to_owned(),
+                scale: 2,
+                color: WHITE,
+                rect: Rect::new(area.x, area.y, w, h),
+                shadow: Some(BLACK),
+                outline: None,
+            }]
+        );
+        assert_eq!(area.w, w + 2, "the drawn area keeps its shadow");
+
+        let mut other = quiet;
+        other.text("HI", (40, 20), WHITE, 2, Some(BLACK), true);
+        assert_eq!(canvas, other, "recording changes no pixel");
+
+        canvas.record_text(false);
+        canvas.text("AGAIN", (0, 0), WHITE, 1, None, false);
+        assert!(canvas.said().is_empty());
     }
 }
