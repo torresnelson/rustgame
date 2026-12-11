@@ -9,6 +9,10 @@ use crate::game::{
 use deep::{
     CROSSWIND_STEPS, FAR_KICK, FAR_SIGNAL_STEPS, ION_STORM_STEPS, crosswind, far_signal, ion_storm,
 };
+// The kit's measurements: energy under 120 Hz and over 300 Hz against
+// the whole (dB), the phone band in dBFS, the largest sample step.
+use sandbox_ui::music::kit::phone;
+use sfx::measure::{largest_step, phone_share, sub_share};
 use sfx::music::render_mixed;
 use sfx::{band_rms, db, loudness_range, peak, rms};
 
@@ -174,25 +178,6 @@ fn most_at_once(song: &Song) -> usize {
         .unwrap_or(0)
 }
 
-/// Energy below 120 Hz against the whole, in dB (0 is all of it).
-fn sub_share(samples: &[f32]) -> f32 {
-    let all = rms(samples);
-    let deep = (all * all - band_rms(samples, 120.0).powi(2))
-        .max(0.0)
-        .sqrt();
-    db(deep / all)
-}
-
-/// The phone band (`band_rms(x, 300)`, a phone speaker), in dBFS.
-fn phone(samples: &[f32]) -> f32 {
-    db(band_rms(samples, 300.0))
-}
-
-/// The phone band against the whole, in dB.
-fn phone_share(samples: &[f32]) -> f32 {
-    db(band_rms(samples, 300.0) / rms(samples))
-}
-
 /// The quietest 400 ms window's phone band (windows every 100 ms), in
 /// dBFS.
 fn quietest_phone(samples: &[f32]) -> f32 {
@@ -208,14 +193,6 @@ fn quietest_phone(samples: &[f32]) -> f32 {
 /// The RMS of bars `bars` (0-based) together.
 fn bars_rms(v: &Loop, bars: std::ops::Range<usize>) -> f32 {
     rms(&v.samples[bars.start * v.bar()..bars.end * v.bar()])
-}
-
-/// The largest step between neighbouring samples.
-fn largest_step(samples: &[f32]) -> f32 {
-    samples
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0, f32::max)
 }
 
 #[test]
