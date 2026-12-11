@@ -356,7 +356,7 @@ fn marks_are_readable() {
             assert_ne!(a, b, "{} and {}", pip.name, other.name);
         }
     }
-    assert!(draw::SPITE_CORE >= 3);
+    const { assert!(draw::SPITE_CORE >= 3) };
     // A pod's letter sits on its face, inside the pod.
     for pod in [&art::GUN_POD[0], &art::ITEM_POD[0]] {
         let (lx, ly) = art::LETTER_AT;
