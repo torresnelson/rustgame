@@ -10,6 +10,9 @@
 //! and cannot pass through a small rock between two steps.
 
 use std::f32::consts::TAU;
+
+mod autopilot;
+pub use autopilot::{AIM_TOLERANCE, DANGER_GAP, autopilot};
 use std::ops::{Add, AddAssign, Mul, Sub};
 
 pub const WIDTH: f32 = 360.0;

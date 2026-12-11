@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::palette;
-use rocks_core::{RESPAWN_STEPS, SHIP_NOSE, Shot, Spark, WAVE_DELAY};
-use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::pixel::sprite::Sprite;
+use rocks_core::{RESPAWN_STEPS, Rock, SHIP_NOSE, Shot, Spark, WAVE_DELAY};
+use sandbox_ui::attract::ATTRACT_IDLE;
 use sandbox_ui::widgets::SOUND_MIN;
+
+mod kit;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -70,7 +71,7 @@ fn lose_last_ship(game: &mut Game, score: u32) -> Outcome {
         rock_at(middle(), Size::Small),
         rock_at(Vec2::new(20.0, 20.0), Size::Large),
     ];
-    for _ in 0..=RESPAWN_STEPS {
+    for _ in 0..=RESPAWN_STEPS + LOSS_STOP {
         let outcome = game.step(NOTHING);
         if game.phase == Phase::Over {
             return outcome;
@@ -84,7 +85,7 @@ fn enter_space_or_a_tap_begins_a_game() {
     let mut game = game();
     key(&mut game, Key::Fire);
     assert_eq!(game.phase, Phase::Playing);
-    assert_eq!(game.take_sounds(), ["start"]);
+    assert_eq!(game.take_jingles(), [Jingle::Start]);
     for layout in [landscape(), portrait()] {
         let mut game = Game::new(true, 1, 0);
         press(&mut game, &layout, FINGER, button(&layout, "fire"));
@@ -312,11 +313,11 @@ fn layouts_fit_the_canvas_without_overlaps() {
             let width = layout
                 .help
                 .iter()
-                .map(|line| pixelfont::text_size(line, 1).0)
+                .map(|line| pixelfont::text_size(line, 2).0)
                 .max()
                 .unwrap();
             let (x, y) = layout.help_pos;
-            rects.push(Rect::new(x, y, width, layout.help.len() as i32 * 12));
+            rects.push(Rect::new(x, y, width, layout.help.len() as i32 * 18));
         }
         for (i, a) in rects.iter().enumerate() {
             assert!(inside(*a, layout.size), "{a:?}");
@@ -420,7 +421,8 @@ fn rocks_are_filled_sprites_that_wrap_inside_the_field() {
         game.field.rocks = vec![rock];
         game.draw(&mut canvas, &layout);
         let field = layout.field_rect();
-        let shades = palette::rock(Size::Large);
+        let mut shades = palette::rock(Size::Large).to_vec();
+        shades.extend(palette::ROCK_LARGE_DETAIL);
         let is_rock = |x, y| canvas.get(x, y).is_some_and(|c| shades.contains(&c));
         // Filled, not an outline: the middle is the rock's own colours.
         let (x, y) = layout.to_canvas(rock.pos);
@@ -451,7 +453,7 @@ fn the_ship_is_drawn_pointing_its_way_and_blinks_while_shielded() {
         let ship = *ship;
         game.draw(&mut canvas, &layout);
         let nose = layout.to_canvas(ship.pos + ship.heading() * (SHIP_NOSE - 3.0));
-        let tail = layout.to_canvas(ship.pos - ship.heading() * (SHIP_NOSE - 3.0));
+        let tail = layout.to_canvas(ship.pos - ship.heading() * SHIP_NOSE);
         assert!(is_ship(&canvas, nose), "{angle}");
         assert!(!is_ship(&canvas, tail), "a dart, not a disc: {angle}");
     }
@@ -491,7 +493,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Wave,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["start", "over"]) {
+    for name in played.iter().chain(&["start"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -509,7 +511,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 fn firing_thrusting_and_losing_make_their_sounds() {
     let mut game = playing();
     game.field.rocks = vec![rock_at(Vec2::new(30.0, 30.0), Size::Large)];
-    assert_eq!(game.take_sounds(), ["start"]);
+    assert!(game.take_sounds().is_empty(), "the start is a jingle");
     game.step(Held {
         fire: true,
         thrust: true,
@@ -522,10 +524,8 @@ fn firing_thrusting_and_losing_make_their_sounds() {
     );
     lose_last_ship(&mut game, 0);
     let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"explode") && sounds.contains(&"over"),
-        "{sounds:?}"
-    );
+    assert!(sounds.contains(&"explode"), "{sounds:?}");
+    assert!(game.take_jingles().contains(&Jingle::Over));
 }
 
 #[test]
@@ -567,195 +567,6 @@ fn the_sound_key_turns_sound_off_and_on() {
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("rocks") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 7, 12_345);
-        for _ in 0..30 {
-            game.step(NOTHING);
-        }
-        shot(&game, "ready");
-        key(&mut game, Key::Start);
-        // Turn and fire until a rock breaks, then thrust a little.
-        for _ in 0..600 {
-            if game.field.score > 0 {
-                break;
-            }
-            let fire = Held {
-                left: true,
-                fire: true,
-                ..NOTHING
-            };
-            game.step(fire);
-        }
-        for _ in 0..5 {
-            let thrust = Held {
-                thrust: true,
-                ..NOTHING
-            };
-            game.step(thrust);
-        }
-        if let Some(ship) = game.field.ship.as_mut() {
-            ship.shield = 0;
-        }
-        shot(&game, "playing");
-        let mut muted = playing();
-        key(&mut muted, Key::Sound);
-        shot(&muted, "muted");
-        game.banner = Some(("WAVE 2".to_string(), game.steps + BANNER_STEPS - 20));
-        shot(&game, "banner");
-        game.banner = None;
-        key(&mut game, Key::Pause);
-        shot(&game, "paused");
-        key(&mut game, Key::Pause);
-        game.field.ship = Some(Ship::new());
-        lose_last_ship(&mut game, 12_340);
-        shot(&game, "over");
-    }
-}
-
-/// Every screen the screenshots show, for the colour checks.
-fn every_screen(layout: &Layout) -> Vec<Canvas> {
-    let mut canvases = Vec::new();
-    let mut shoot = |game: &Game| {
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        game.draw(&mut canvas, layout);
-        canvases.push(canvas);
-    };
-    let mut game = Game::new(false, 7, 12_345);
-    shoot(&game);
-    key(&mut game, Key::Start);
-    for _ in 0..200 {
-        let held = Held {
-            left: true,
-            fire: true,
-            thrust: true,
-            ..NOTHING
-        };
-        game.step(held);
-    }
-    shoot(&game);
-    game.banner = Some(("EXTRA SHIP".to_string(), game.steps + BANNER_STEPS - 20));
-    game.sound_on = false;
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    game.field.ship = Some(Ship::new());
-    lose_last_ship(&mut game, 12_340);
-    shoot(&game);
-    canvases
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    // Every palette is three colours of the master palette.
-    let mut palettes = vec![
-        palette::SHIP,
-        palette::FLAME,
-        palette::SHOT,
-        palette::SHIELD,
-        palette::PLANET,
-        palette::DUST.hot,
-        palette::DUST.cool,
-        palette::PLATE_WAVE,
-        palette::PLATE_LIFE,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-    ];
-    palettes.extend(Size::ALL.map(palette::rock));
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-    // Each size of rock has its own colours.
-    assert_ne!(palette::rock(Size::Large), palette::rock(Size::Medium));
-    assert_ne!(palette::rock(Size::Medium), palette::rock(Size::Small));
-}
-
-#[test]
-fn every_screen_uses_only_master_colours() {
-    for layout in [landscape(), portrait()] {
-        for canvas in every_screen(&layout) {
-            for y in 0..layout.size.1 {
-                for x in 0..layout.size.0 {
-                    let color = canvas.get(x, y).unwrap();
-                    assert!(is_master(color), "{color:?} at ({x}, {y})");
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn the_art_matches_the_hit_shapes() {
-    // The ship sprite turns about the ship's place, its nose at the nose
-    // of the rules.
-    let ship = Sprite::new(&crate::sprites::SHIP);
-    assert_eq!(ship.size(), (16, 20));
-    let layout = landscape();
-    let mut game = playing();
-    game.field.rocks.clear();
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-    let ship = game.field.ship.as_mut().unwrap();
-    ship.shield = 0;
-    let ship = *ship;
-    game.draw(&mut canvas, &layout);
-    let lit = |canvas: &Canvas, point: Vec2| {
-        let (x, y) = layout.to_canvas(point);
-        canvas.get(x, y).is_some_and(|c| palette::SHIP.contains(&c))
-    };
-    assert!(lit(&canvas, ship.pos));
-    assert!(lit(&canvas, ship.pos + ship.heading() * (SHIP_NOSE - 0.5)));
-    assert!(!lit(&canvas, ship.pos + ship.heading() * (SHIP_NOSE + 1.5)));
-    // A rock fills its outline and nothing past it.
-    for size in Size::ALL {
-        let mut game = playing();
-        game.field.ship = None;
-        game.field.rocks.clear();
-        let mut empty = Canvas::new(layout.size.0, layout.size.1);
-        game.draw(&mut empty, &layout);
-        let rock = rock_at(middle(), size);
-        game.field.rocks = vec![rock];
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        game.draw(&mut canvas, &layout);
-        let reach = rock.radius() + CELL as f32 * 1.5;
-        let (cx, cy) = layout.to_canvas(rock.pos);
-        let mut filled = 0;
-        for dy in -30..30 {
-            for dx in -30..30 {
-                let (x, y) = (cx + dx, cy + dy);
-                let on = canvas.get(x, y) != empty.get(x, y);
-                let from = Vec2::new(dx as f32 + 0.5, dy as f32 + 0.5);
-                if on {
-                    filled += 1;
-                    assert!(from.length() <= reach, "{size:?} at {dx}, {dy}");
-                }
-            }
-        }
-        let area = std::f32::consts::PI * rock.radius() * rock.radius();
-        assert!(filled as f32 > area * 0.4, "{size:?}: {filled}");
-    }
-}
-
 #[test]
 fn a_broken_rock_and_a_lost_ship_go_up_in_blasts() {
     let layout = landscape();
@@ -779,6 +590,9 @@ fn a_broken_rock_and_a_lost_ship_go_up_in_blasts() {
     assert_eq!(game.booms.len(), 1);
     assert_eq!(game.booms[0].kind, Some(Size::Small));
     assert_eq!(game.booms[0].pos, ahead);
+    for _ in 0..3 {
+        game.step(NOTHING);
+    }
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, &layout);
     let (x, y) = layout.to_canvas(ahead);
@@ -787,7 +601,7 @@ fn a_broken_rock_and_a_lost_ship_go_up_in_blasts() {
         .filter(|&(dx, dy)| {
             canvas
                 .get(x + dx, y + dy)
-                .is_some_and(|c| palette::DUST.hot.contains(&c))
+                .is_some_and(|c| palette::DUST.hot.contains(&c) || palette::DUST.flash.contains(&c))
         })
         .count();
     assert!(dusty > 10, "{dusty}");
@@ -862,30 +676,5 @@ fn nothing_on_the_field_draws_outside_it() {
                 }
             }
         }
-    }
-}
-
-#[test]
-fn every_text_has_its_letters_in_the_font() {
-    let mut texts = vec![
-        "BREAK UP THE BELT",
-        "TAP OR PRESS SPACE",
-        "EXTRA SHIP EVERY 10000",
-        "SOUND OFF",
-        "EXTRA SHIP",
-        "WAVE 99",
-        "GAME OVER",
-        "NEW BEST!",
-        "TAP TO PLAY",
-        "TAP TO GO ON",
-        "PAUSED",
-    ];
-    for layout in [landscape(), portrait()] {
-        texts.extend(layout.help);
-        texts.extend(layout.stat_boxes.iter().map(|(name, _)| *name));
-        texts.extend(layout.buttons.iter().map(|b| b.label));
-    }
-    for text in texts {
-        assert!(sandbox_ui::pixel::text::drawable(text), "{text:?}");
     }
 }

@@ -1,33 +1,34 @@
 //! Drawing Rocks: deep space with a nebula, a dim planet and drifting
-//! stars, rocks shaded from their outline with craters that tumble as
-//! they turn, the ship turned to its heading with a thrust flame, dust
-//! and fire blasts, the HUD and the screens. Sprites come from `sprites`,
-//! colours from `palette`, the shared pieces (sprites, explosions,
-//! banners, the logo) from `sandbox_ui::pixel`; everything on the field is
-//! clipped to it.
+//! stars; rocks tumbling through hand-drawn frames picked by their turn
+//! in the rules; the ship in one of its 32 drawn headings with its
+//! flame; sized dust and fire blasts, pop-ups, the shake and the gated
+//! flash; the HUD and the screens. Sprites come from `sprites`, colours
+//! from `palette`, the shared pieces (layers, blasts, banners, the title
+//! and game over screens, juice) from `sandbox_ui`; everything on the
+//! field is clipped to it. Nothing is turned or scaled at run time.
 
-use std::f32::consts::{SQRT_2, TAU};
+use std::f32::consts::TAU;
 
 use super::*;
-use crate::palette::{self, Palette};
-use crate::sprites::{FLAME, FLAME_ROW, LIFE_ICON, SHIP};
-use sandbox_ui::pixel::blast::FIRE;
+use crate::palette;
+use crate::sprites::{self, FLAME, LIFE_ICON, SHOT};
+use sandbox_ui::attract;
+use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, draw_sized};
 use sandbox_ui::pixel::palette as master;
+use sandbox_ui::pixel::sprite::{Layers, Look, SpriteLayer, frame};
 use sandbox_ui::pixel::{
-    Burst, Dither, Drift, Layer, Sprite, Starfield, banner, dither, fill, hash, logo, outlined,
-    ring, sphere,
+    Dither, Drift, Layer, Sprite, Starfield, banner, dither, fill, outlined, ring, sphere,
 };
+use sandbox_ui::widgets::{
+    DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_sound_button, game_over,
+    label, stat_box, title_screen,
+};
+use sandbox_ui::{Rgb, juice::Popups, widgets};
 
-/// Rocks are shaded in square cells this many pixels wide, for a chunky
-/// 8-bit look.
-pub const CELL: i32 = 2;
 /// A banner's band grows to the field's width over this many steps.
 const BANNER_GROW: u64 = 8;
-/// The ship's middle on its sprite (between the two middle columns and
-/// rows), so it turns about its place in the rules.
-const SHIP_MIDDLE: (f32, f32) = (8.0, 10.0);
-/// How far the ship's art (with its flame) reaches from its middle.
-const SHIP_REACH: f32 = 16.0;
+/// How far the flame sits behind the ship's middle, px.
+const FLAME_BACK: f32 = 8.0;
 
 /// Far, mid and near stars drifting slowly left, dimmer the farther.
 const LAYERS: [Layer; 3] = [
@@ -69,38 +70,63 @@ const NEBULA: [(f32, f32, f32, f32); 6] = [
 const PLANET_AT: (i32, i32) = (56, 46);
 const PLANET_R: i32 = 12;
 
-/// Steps a blast lasts: a rock's dust cloud, and twice that for the ship.
-pub const BOOM_STEPS: u32 = 20;
+/// Steps a rock's dust cloud lasts at most; the ship's fire lasts twice
+/// that.
+pub const BOOM_STEPS: u32 = 24;
 
-/// The colours, size and length of a blast.
-fn boom_look(kind: Option<Size>) -> (sandbox_ui::pixel::Blast, i32, u32) {
+/// The size, colours and length of a blast.
+fn boom_look(kind: Option<Size>) -> (BlastSize, &'static BlastTones, u32) {
     match kind {
-        Some(Size::Large) => (palette::DUST, 2, BOOM_STEPS),
-        Some(_) => (palette::DUST, 1, BOOM_STEPS),
-        None => (FIRE, 2, 2 * BOOM_STEPS),
+        Some(Size::Large) => (BlastSize::Large, &palette::DUST, BOOM_STEPS),
+        Some(Size::Medium) => (BlastSize::Medium, &palette::DUST, BOOM_STEPS - 4),
+        Some(Size::Small) => (BlastSize::Small, &palette::DUST, BOOM_STEPS - 8),
+        None => (BlastSize::Large, &RETRO_FIRE, 2 * BOOM_STEPS),
     }
+}
+
+/// Where the field's things land on the canvas: the field's top-left
+/// (moved by a shake) and the field itself, which clips them.
+#[derive(Clone, Copy)]
+struct View {
+    origin: (i32, i32),
+    area: Rect,
+}
+
+impl View {
+    fn at(&self, point: Vec2) -> (i32, i32) {
+        (
+            self.origin.0 + point.x.floor() as i32,
+            self.origin.1 + point.y.floor() as i32,
+        )
+    }
+}
+
+/// The frame of `count` that shows a turn of `angle` radians.
+pub fn turn_frame(angle: f32, count: usize) -> usize {
+    ((angle.rem_euclid(TAU) / TAU * count as f32).round() as usize) % count
 }
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
         canvas.fill(master::BLACK);
         for &(name, rect) in &layout.stat_boxes {
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score,
                 "BEST" => self.best,
                 "WAVE" => self.field.wave,
                 _ => {
+                    stat_box(canvas, rect, name, "");
                     self.draw_lives(canvas, rect);
                     continue;
                 }
             };
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
+            stat_box(canvas, rect, name, &value.to_string());
         }
-        for (i, line) in layout.help.iter().enumerate() {
-            let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 12), DIM, 1);
+        if self.input != InputKind::Touch {
+            for (i, line) in layout.help.iter().enumerate() {
+                let (x, y) = layout.help_pos;
+                label(canvas, line, (x, y + i as i32 * 18), DIM, 2);
+            }
         }
         for button in &layout.buttons {
             if button.action == SOUND {
@@ -108,7 +134,9 @@ impl Game {
                 continue;
             }
             let lit = self.pressed(button.action);
-            draw_button(canvas, button, if lit { GOLD } else { WHITE });
+            draw_box(canvas, button.rect, None);
+            let color = if lit { GOLD } else { master::WHITE };
+            centered(canvas, button.label, center(button.rect), color, 2);
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
@@ -123,11 +151,17 @@ impl Game {
         if lives <= fit {
             let width = lives * 9 - 2;
             for i in 0..lives {
-                icon.draw(canvas, (x - width / 2 + i * 9, y - 2), &palette::SHIP, rect);
+                icon.draw(canvas, (x - width / 2 + i * 9, y), &palette::SHIP, rect);
             }
         } else {
-            icon.draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
-            label(canvas, &format!("x{lives}"), (x - 4, y - 1), WHITE, 1);
+            icon.draw(canvas, (x - 20, y), &palette::SHIP, rect);
+            label(
+                canvas,
+                &format!("x{lives}"),
+                (x - 8, y - 2),
+                master::WHITE,
+                2,
+            );
         }
     }
 
@@ -136,27 +170,26 @@ impl Game {
         let area = layout.field_rect();
         fill(canvas, area, area, master::SPACE);
         draw_backdrop(canvas, area, self.steps);
-        if self.phase == Phase::Ready {
+        if self.phase == Phase::Ready && !self.demo() {
             return;
         }
+        let (dx, dy) = self.shake.offset(self.steps, self.motion);
+        let view = View {
+            origin: (area.x + dx, area.y + dy),
+            area,
+        };
         let field = &self.field;
         for rock in &field.rocks {
-            draw_rock(canvas, area, rock);
+            draw_rock(canvas, view, rock);
         }
         for boom in &self.booms {
-            let (blast, scale, steps) = boom_look(boom.kind);
-            let burst = Burst {
-                center: layout.to_canvas(boom.pos),
-                age: self.steps.saturating_sub(boom.step) as u32,
-                steps,
-                scale,
-                speed: 1.1,
-                seed: boom.seed,
-            };
-            blast.draw(canvas, burst, area);
+            let (size, tones, steps) = boom_look(boom.kind);
+            let age = self.steps.saturating_sub(boom.step) as u32;
+            let at = view.at(boom.pos);
+            draw_sized(canvas, size, tones, at, (age, steps), boom.seed, area);
         }
         for spark in &field.sparks {
-            let (x, y) = layout.to_canvas(spark.pos);
+            let (x, y) = view.at(spark.pos);
             let (color, size) = match spark.life {
                 20.. => (master::WHITE, 2),
                 12.. => (master::GOLD, 2),
@@ -165,64 +198,88 @@ impl Game {
             };
             fill(canvas, Rect::new(x, y, size, size), area, color);
         }
-        for shot in &field.shots {
-            // A little star: a white core with sky arms.
-            let (x, y) = layout.to_canvas(shot.pos);
-            fill(canvas, Rect::new(x - 1, y, 3, 1), area, palette::SHOT[1]);
-            fill(canvas, Rect::new(x, y - 1, 1, 3), area, palette::SHOT[1]);
-            fill(canvas, Rect::new(x, y, 1, 1), area, palette::SHOT[2]);
+        let shot = Sprite::new(&SHOT[frame(self.steps, 4, 2)]);
+        for s in &field.shots {
+            let (x, y) = view.at(s.pos);
+            shot.draw(canvas, (x - 2, y - 2), &palette::SHOT, area);
         }
         if let Some(ship) = &field.ship {
             // A shielded ship blinks.
             let hidden = ship.shield > 0 && (ship.shield / 6).is_multiple_of(2);
             if !hidden {
-                self.draw_ship(canvas, area, ship);
+                self.draw_ship(canvas, view, ship);
             }
         }
+        if self.phase == Phase::Playing || self.demo() {
+            self.draw_popups(canvas, view);
+        }
+        self.flash.draw(canvas, area, self.steps, self.motion);
         if !self.sound_on {
-            let at = (area.x + 32, area.y + area.h - 8);
-            outlined(canvas, "SOUND OFF", at, DIM, master::BLACK, 1, area);
+            let at = (area.x + 60, area.y + area.h - 12);
+            outlined(canvas, "SOUND OFF", at, DIM, master::BLACK, 2, area);
         }
     }
 
-    /// The ship turned to its heading, its flame flickering under it while
-    /// it thrusts, a ring round it while shielded.
-    fn draw_ship(&self, canvas: &mut Canvas, area: Rect, ship: &Ship) {
-        let flame = &FLAME[((self.steps / 3) % 2) as usize];
-        let (mx, my) = SHIP_MIDDLE;
-        for at in copies(ship.pos, SHIP_REACH) {
-            let centre = (area.x as f32 + at.x, area.y as f32 + at.y);
+    /// The points of broken rocks, rising where they broke (born in
+    /// field px, drawn in canvas px).
+    fn draw_popups(&self, canvas: &mut Canvas, view: View) {
+        let mut shown: Popups<POPUPS> = Popups::new();
+        for popup in self.popups.live(self.steps) {
+            let mut popup = *popup;
+            popup.at = (popup.at.0 + view.origin.0, popup.at.1 + view.origin.1);
+            shown.push(popup);
+        }
+        shown.draw(canvas, view.area, self.steps, self.motion);
+    }
+
+    /// The ship in its drawn heading nearest the rules' angle, keyed, its
+    /// flame flickering behind it while it thrusts, a ring round it while
+    /// shielded; again across each edge it overlaps.
+    fn draw_ship(&self, canvas: &mut Canvas, view: View, ship: &Ship) {
+        let pose = Layers::new(sprites::SHIP[turn_frame(ship.angle, sprites::SHIP.len())]);
+        let (w, h) = pose.size();
+        let flame = Sprite::new(&FLAME[frame(self.steps, 3, 2)]);
+        let (fw, fh) = flame.size();
+        for at in copies(ship.pos, w as f32) {
             if ship.thrusting {
-                let top_left = (-mx, FLAME_ROW as f32 - my);
-                let art = Turned::new(flame, top_left, centre, ship.angle);
-                art.draw(canvas, &palette::FLAME, area);
+                let (x, y) = view.at(at - ship.heading() * FLAME_BACK);
+                let top_left = (x - fw / 2, y - fh / 2);
+                flame.draw_keyed(canvas, top_left, &palette::FLAME, master::BLACK, view.area);
             }
-            let art = Turned::new(&SHIP, (-mx, -my), centre, ship.angle);
-            art.draw(canvas, &palette::SHIP, area);
+            let (x, y) = view.at(at);
+            let top_left = (x - w / 2, y - h / 2);
+            pose.draw_keyed(canvas, top_left, Look::PLAIN, master::BLACK, view.area);
             if ship.shield > 0 {
-                let middle = (centre.0 as i32, centre.1 as i32);
-                ring(canvas, middle, 14, 1, palette::SHIELD[1], area);
-                ring(canvas, middle, 13, 1, palette::SHIELD[0], area);
+                ring(canvas, (x, y), 14, 1, palette::SHIELD[1], view.area);
+                ring(canvas, (x, y), 13, 1, palette::SHIELD[0], view.area);
             }
         }
     }
 
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => return self.draw_title(canvas, area),
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
+        match self.phase {
+            Phase::Ready if self.demo() => {
+                attract::overlay(canvas, area, self.steps, Prompt::start(self.input));
+            }
+            Phase::Ready => self.draw_title(canvas, area),
+            Phase::Paused => self.draw_pause(canvas, layout),
             Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                if self.steps >= self.over_step + RESTART_STEPS {
-                    lines.push(("TAP TO PLAY", DIM));
-                }
-                lines
+                let ready = self.steps >= self.over_step + RESTART_STEPS;
+                let over = Over {
+                    score: u64::from(self.field.score),
+                    best: u64::from(self.best),
+                    new_best: self.new_best,
+                    prompt: if ready {
+                        Prompt::restart(self.input)
+                    } else {
+                        ""
+                    },
+                    step: self.steps,
+                };
+                let (w, h) = over.size();
+                let rect = Rect::new(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h);
+                game_over(canvas, rect, &over);
             }
             Phase::Playing => {
                 let banner = self
@@ -233,21 +290,26 @@ impl Game {
                     let age = self.steps + BANNER_STEPS - until;
                     self.draw_banner(canvas, area, text, age);
                 }
-                return;
             }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(
-            area.x + 40,
-            area.y + area.h / 2 - height / 2,
-            area.w - 80,
-            height,
-        );
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
         }
+    }
+
+    /// The pause box: PAUSED, how to go on, and the reduced-motion switch.
+    fn draw_pause(&self, canvas: &mut Canvas, layout: &Layout) {
+        let area = layout.field_rect();
+        let middle = area.x + area.w / 2;
+        let rect = Rect::new(middle - 116, area.y + area.h / 2 - 62, 232, 120);
+        draw_box(canvas, rect, None);
+        centered(canvas, "PAUSED", (middle, rect.y + 20), GOLD, 2);
+        let prompt = Prompt::pause(self.input);
+        centered(canvas, prompt, (middle, rect.y + 44), master::WHITE, 2);
+        let button = self.motion_button(layout);
+        draw_box(canvas, button, None);
+        let text = match self.input {
+            InputKind::Keys => format!("R {}", self.motion.label()),
+            _ => self.motion.label().to_string(),
+        };
+        centered(canvas, &text, center(button), master::WHITE, 2);
     }
 
     /// A banner on a band opening across the upper field: deep blue for a
@@ -274,48 +336,44 @@ impl Game {
         }
     }
 
-    /// The ready screen: the logo, a tagline, how to start, the best score
-    /// and what each size of rock is worth, the rocks tumbling.
+    /// The ready screen: the logo, a tagline, what each size of rock is
+    /// worth (each tumbling) and the extra ship, how to start, the best.
     fn draw_title(&self, canvas: &mut Canvas, area: Rect) {
-        let middle = area.x + area.w / 2;
-        logo(
-            canvas,
-            "ROCKS",
-            (middle, area.y + 28),
-            5,
-            &palette::LOGO,
-            area,
-        );
-        let tagline = "BREAK UP THE BELT";
-        centered(canvas, tagline, (middle, area.y + 80), master::SAND, 1);
-        if (self.steps / 30) % 3 != 2 {
-            let prompt = "TAP OR PRESS SPACE";
-            centered(canvas, prompt, (middle, area.y + 104), WHITE, 1);
-        }
-        let best = format!("BEST {}", self.best);
-        centered(canvas, &best, (middle, area.y + 122), DIM, 1);
-        let turn = self.steps as f32 * 0.02;
-        for (i, size) in Size::ALL.into_iter().enumerate() {
-            let x = FIELD_W / 2.0 + (i as f32 - 1.0) * 84.0;
-            let rock = Rock {
-                pos: Vec2::new(x, 182.0),
-                vel: Vec2::default(),
-                size,
-                angle: turn * (1.0 + i as f32 * 0.5),
-                spin: 0.0,
-                seed: 40 + i as u32,
-            };
-            draw_rock(canvas, area, &rock);
-            let points = size.points().to_string();
-            let at = (area.x + x as i32, area.y + 216);
-            centered(canvas, &points, at, WHITE, 1);
-        }
-        let extra = "EXTRA SHIP EVERY 10000";
-        let (w, _) = pixelfont::text_size(extra, 1);
-        let x = middle - (w + 10) / 2;
-        let icon = Sprite::new(&LIFE_ICON);
-        icon.draw(canvas, (x, area.y + 244), &palette::SHIP, area);
-        label(canvas, extra, (x + 10, area.y + 244), DIM, 1);
+        let tumble = |frames: &'static [&'static [SpriteLayer<'static>]], lag: u64| {
+            Layers::new(frames[frame(self.steps + lag, 6, frames.len())])
+        };
+        let legend = [
+            Legend {
+                art: tumble(&sprites::ROCK_LARGE, 0),
+                text: "20 POINTS",
+            },
+            Legend {
+                art: tumble(&sprites::ROCK_MEDIUM, 20),
+                text: "50 POINTS",
+            },
+            Legend {
+                art: tumble(&sprites::ROCK_SMALL, 40),
+                text: "100 POINTS",
+            },
+            Legend {
+                art: Layers::new(&sprites::LIFE),
+                text: "SHIP EVERY 10000",
+            },
+        ];
+        // A dark card under the words, so no star sits behind a letter.
+        let card = Rect::new(area.x + 16, area.y + 6, area.w - 32, area.h - 12);
+        widgets::panel(canvas, card);
+        let title = Title {
+            logo: "ROCKS",
+            look: palette::LOGO,
+            tagline: "BREAK UP THE BELT",
+            prompt: Prompt::start(self.input),
+            best: Some(u64::from(self.best)),
+            legend: &legend,
+            step: self.steps,
+        };
+        let inside = Rect::new(card.x + 4, card.y + 4, card.w - 8, card.h - 8);
+        title_screen(canvas, inside, &title);
     }
 }
 
@@ -358,87 +416,21 @@ fn nebula(canvas: &mut Canvas, area: Rect) {
     }
 }
 
-/// Where a rock's craters are, from its middle (turning with it), and how
-/// big they are: three on a big rock, two on a medium, one on a small.
-fn craters(rock: &Rock) -> ([(Vec2, f32); 3], usize) {
-    let (count, size) = match rock.size {
-        Size::Large => (3, 3.5),
-        Size::Medium => (2, 2.5),
-        Size::Small => (1, 1.5),
-    };
-    let seed = i64::from(rock.seed);
-    let radius = rock.radius();
-    let craters = std::array::from_fn(|k| {
-        let k = k as i64;
-        let angle = hash(seed, k, 7) * TAU + rock.angle;
-        let reach = (0.2 + 0.35 * hash(seed, k, 8)) * radius;
-        (Vec2::from_angle(angle) * reach, size)
-    });
-    (craters, count)
-}
-
-/// A rock in [`CELL`]-pixel squares filling its outline from the rules (so
-/// what you see is what you hit): a dark rim, lit on its upper left and
-/// shadowed on its lower right (dithered into the shadow), and craters
-/// with a shadowed upper wall and a lit lower lip. Drawn again across each
-/// edge it overlaps.
-fn draw_rock(canvas: &mut Canvas, area: Rect, rock: &Rock) {
-    let colors = palette::rock(rock.size);
-    let radius = rock.radius();
-    let cell = CELL as f32;
-    let (craters, count) = craters(rock);
-    let craters = &craters[..count];
-    for at in copies(rock.pos, radius) {
-        let cells =
-            |c: f32| ((c - radius) / cell).floor() as i32..=((c + radius) / cell).ceil() as i32;
-        for j in cells(at.y) {
-            for i in cells(at.x) {
-                let middle = Vec2::new((i as f32 + 0.5) * cell, (j as f32 + 0.5) * cell);
-                let from = middle - at;
-                if !rock.covers(from) {
-                    continue;
-                }
-                let even = (i + j).rem_euclid(2) == 0;
-                let color = rock_shade(rock, from, craters, even, colors);
-                let rect = Rect::new(area.x + i * CELL, area.y + j * CELL, CELL, CELL);
-                fill(canvas, rect, area, color);
-            }
-        }
-    }
-}
-
-/// The colour of the rock's cell `from` its middle.
-fn rock_shade(
-    rock: &Rock,
-    from: Vec2,
-    craters: &[(Vec2, f32)],
-    even: bool,
-    colors: Palette,
-) -> Rgb {
-    let [dark, mid, light] = colors;
-    let length = from.length().max(0.01);
-    let outward = from * (1.0 + CELL as f32 / length);
-    if !rock.covers(outward) {
-        return dark;
-    }
-    for &(centre, size) in craters {
-        let d = from - centre;
-        let distance = d.length();
-        if distance < size {
-            return if d.x + d.y < 0.0 { dark } else { mid };
-        }
-        // The lower right lip catches the light.
-        if distance < size + CELL as f32 && d.x + d.y > size {
-            return light;
-        }
-    }
-    // Light from the top left: how far towards it this cell is.
-    let lit = -(from.x + from.y) / (rock.radius() * SQRT_2);
-    match lit {
-        l if l > 0.35 => light,
-        l if l > -0.4 => mid,
-        l if l > -0.5 && even => mid,
-        _ => dark,
+/// A rock in its tumble frame (from its turn in the rules), keyed, its
+/// art centred on its place; again across each edge it overlaps.
+fn draw_rock(canvas: &mut Canvas, view: View, rock: &rocks_core::Rock) {
+    let frames = sprites::rock(rock.size);
+    let actor = Layers::new(frames[turn_frame(rock.angle, frames.len())]);
+    let (w, h) = actor.size();
+    for at in copies(rock.pos, w as f32 / 2.0 + 1.0) {
+        let (x, y) = view.at(at);
+        actor.draw_keyed(
+            canvas,
+            (x - w / 2, y - h / 2),
+            Look::PLAIN,
+            master::BLACK,
+            view.area,
+        );
     }
 }
 
@@ -459,76 +451,4 @@ pub fn copies(pos: Vec2, reach: f32) -> Vec<Vec2> {
     xs.iter()
         .flat_map(|&dx| ys.iter().map(move |&dy| pos + Vec2::new(dx, dy)))
         .collect()
-}
-
-/// A sprite turned by `angle` (radians clockwise) about `centre` (canvas
-/// px), its top-left `top_left` px from the centre before turning: each
-/// pixel round it takes the letter it falls on when turned back, so the
-/// art keeps its hard pixels at any heading.
-struct Turned<'a> {
-    rows: &'a [&'a str],
-    top_left: (f32, f32),
-    centre: (f32, f32),
-    angle: f32,
-}
-
-impl<'a> Turned<'a> {
-    fn new(rows: &'a [&'a str], top_left: (f32, f32), centre: (f32, f32), angle: f32) -> Self {
-        Self {
-            rows,
-            top_left,
-            centre,
-            angle,
-        }
-    }
-
-    /// The letter under canvas pixel `(x, y)`, if any.
-    fn letter(&self, x: i32, y: i32) -> Option<u8> {
-        let d = Vec2::new(
-            x as f32 + 0.5 - self.centre.0,
-            y as f32 + 0.5 - self.centre.1,
-        );
-        let local = d.rotated(-self.angle);
-        let column = (local.x - self.top_left.0).floor();
-        let row = (local.y - self.top_left.1).floor();
-        if column < 0.0 || row < 0.0 {
-            return None;
-        }
-        let line = self.rows.get(row as usize)?;
-        line.as_bytes().get(column as usize).copied()
-    }
-
-    /// Draw in runs of one colour, clipped to `area`.
-    fn draw(&self, canvas: &mut Canvas, palette: &Palette, area: Rect) {
-        let (cx, cy) = (self.centre.0.floor() as i32, self.centre.1.floor() as i32);
-        let reach = SHIP_REACH as i32;
-        for y in cy - reach..=cy + reach {
-            let mut run: Option<(i32, Rgb)> = None;
-            for x in cx - reach..=cx + reach + 1 {
-                let color = (x <= cx + reach)
-                    .then(|| self.letter(x, y))
-                    .flatten()
-                    .and_then(|l| sandbox_ui::pixel::sprite::color_of(l, palette));
-                match (run, color) {
-                    (Some((_, c)), Some(color)) if c == color => {}
-                    _ => {
-                        if let Some((start, c)) = run {
-                            fill(canvas, Rect::new(start, y, x - start, 1), area, c);
-                        }
-                        run = color.map(|c| (x, c));
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Every sprite's frames by name, for tests.
-#[cfg(test)]
-pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
-    vec![
-        ("SHIP", vec![&SHIP[..]]),
-        ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
-        ("LIFE_ICON", vec![&LIFE_ICON[..]]),
-    ]
 }
