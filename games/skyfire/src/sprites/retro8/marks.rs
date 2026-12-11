@@ -9,118 +9,141 @@
 //! shared helpers' twin lookup (`sprites::retro8::twin`, dispatched in
 //! `game::draw::retro8`); the marks with state (sigils, lamp, tag, band,
 //! crown) through `game::draw::retro8::screens`.
+//!
+//! Every sprite is hand-placed, lit from the top left, in the house's
+//! three colours a layer:
+//! - **Icons** (one layer): a light cluster on the upper left of each
+//!   form (`c`), its body (`b`), a shade cluster and the shaded edges
+//!   on the lower right (`a`). No outline of their own: the shaded
+//!   edge melts into a black panel and the lit edge carries the shape,
+//!   so every icon of the set has the same light and weight.
+//! - **Sigils** (a plate and a glyph, two layers): the plate is the
+//!   kind (a dark chamfered square for a fracture, an aqua hexagon for
+//!   a synergy), the glyph its meaning, embossed in the well: a lit top
+//!   and left, its body, and a black drop shadow one px down and right.
+//!   Every glyph is at least 3 px across and sits in its plate's well,
+//!   never on the rim (`retro8_marks::glyphs_sit_in_their_wells`).
+//! - **Marks** (the tag, the lamp, the pips, the band, the crown): the
+//!   same light, each at least 3 px across where the player reads it.
+//!
+//! The state of a mark reads by shape and value, never by colour
+//! alone: an empty shield is a hollow outline, the lamp out is a
+//! cracked dark lens with no rays, a rank is a count of pips in fixed
+//! places.
 
 use super::{Class, Entry};
 use crate::palette::retro8::marks as pal;
 use crate::sprites::{hibit_cast, hibit_marks, hibit_r17, hibit_scene};
-use skyfire_core::Node;
+use sandbox_ui::pixel::SpriteLayer;
+use skyfire_core::{Node, Tint};
 
-// Restored from 15d6c57, the last 8-bit set: the placeholder base.
+// The item icons (on their pods, in the CARGO box and the build lists),
+// 12 x 12.
 
-/// The item icons (on their pods, in the CARGO box and the build lists).
-/// A power cell with a spark down it.
+/// A power cell, a bolt struck down its face.
 #[rustfmt::skip]
 pub const ICON_FUSION: [&str; 12] = [
+    ".....cb.....",
+    "..cccbbbba..",
+    ".cbbbbbccba.",
+    ".cbbbbccbba.",
+    ".cbbbccbbba.",
+    ".cbbccccbba.",
+    ".cbbbbccbba.",
+    ".cbbbccbbba.",
+    ".cbbccbbbba.",
+    ".cbbbbbbbba.",
+    ".abbbbbbbaa.",
+    "..aaaaaaaa..",
+];
+
+/// A loop of cooling pipe, lit on its outer top and its inner foot.
+#[rustfmt::skip]
+pub const ICON_COOLANT: [&str; 12] = [
     "....cccc....",
-    "...cbbbba...",
-    "..cbbbbbba..",
-    "..cbbcbbba..",
-    "..cbccbbba..",
-    "..cbbccbba..",
-    "..cbbbccba..",
-    "..cbbcbbba..",
-    "..cbbbbbba..",
-    "..cbbbbbba..",
-    "...abbbba...",
+    "..ccaaaabb..",
+    ".cba....cba.",
+    "cba......cba",
+    "ca........ca",
+    "ca........ca",
+    "ca........ca",
+    "ca........ca",
+    "bbc......cba",
+    ".bbc....cba.",
+    "..abccccba..",
     "....aaaa....",
 ];
 
-/// A loop of cooling pipe.
-#[rustfmt::skip]
-pub const ICON_COOLANT: [&str; 12] = [
-    "...cccccc...",
-    "..cbbbbbba..",
-    ".cba....aba.",
-    "cba......aba",
-    "cb........ba",
-    "cb........ba",
-    "cb........ba",
-    "cb........ba",
-    "cbc......aba",
-    ".cbc....aba.",
-    "..abbbbbba..",
-    "...aaaaaa...",
-];
-
-/// One big round-nosed slug.
+/// One big round-nosed slug, a lit stripe down it and a band at its
+/// base.
 #[rustfmt::skip]
 pub const ICON_HEAVY: [&str; 12] = [
-    ".....cc.....",
-    "....cbba....",
-    "...cbbbba...",
-    "...cbbbba...",
-    "..cbbbbbba..",
-    "..cbbbbbba..",
-    "..cbbbbbba..",
-    "..cbbbbbba..",
-    "..cbbbbbba..",
+    ".....cb.....",
+    "....cbbb....",
+    "...bcbbba...",
+    "..bcbbbbba..",
+    "..bcbbbbaa..",
+    "..bcbbbbaa..",
+    "..bcbbbbaa..",
+    "..bcbbbbaa..",
     "..aaaaaaaa..",
-    "..cbbbbbba..",
+    "..ccccccca..",
+    "..bcbbbbaa..",
     "..aaaaaaaa..",
 ];
 
-/// Three thin needles.
+/// Three thin needles, the middle one leading, lit at their tips.
 #[rustfmt::skip]
 pub const ICON_NEEDLE: [&str; 12] = [
-    "..c...c...c.",
-    "..c...c...c.",
+    ".....c......",
+    ".....cb.....",
+    ".c...cb..c..",
     ".cb..cb..cb.",
     ".cb..cb..cb.",
     ".cb..cb..cb.",
     ".cb..cb..cb.",
-    ".cb..cb..cb.",
-    ".cb..cb..cb.",
-    ".ab..ab..ab.",
-    ".ab..ab..ab.",
-    ".aa..aa..aa.",
-    "............",
+    ".cb..bb..cb.",
+    ".bb..bb..bb.",
+    ".bb..ba..bb.",
+    ".ba..aa..ba.",
+    ".aa......aa.",
 ];
 
 /// A shell bursting into shards.
 #[rustfmt::skip]
 pub const ICON_SHATTER: [&str; 12] = [
-    "c....c....c.",
-    ".c...c...c..",
-    "..c..b..c...",
+    "b....c....b.",
+    ".b...c...b..",
+    "..b.....b...",
+    "....cccb....",
+    "...ccbbba...",
+    "cc.cbbbbaa.b",
+    "...cbbbbaa..",
+    "....bbaaa...",
+    "..b.....b...",
+    ".b...a...b..",
+    "a....a....a.",
     "............",
-    "....cbba....",
-    "...cbbbba...",
-    "cb.cbbbba.ba",
-    "...cbbbba...",
-    "....abba....",
-    "............",
-    "..a..b..a...",
-    ".a...a...a..",
 ];
 
-/// A guidance chip with a target eye.
+/// A guidance chip on its pins with a target ring on its face.
 #[rustfmt::skip]
 pub const ICON_SEEKER: [&str; 12] = [
-    "..b..b..b...",
+    "..a.a..a.a..",
     ".cccccccccb.",
+    "acbbbbbbbbaa",
+    ".cbbcccbbba.",
+    "acbcbbbcbbaa",
+    ".cbcbcbcbba.",
+    "acbcbbbcbbaa",
+    ".cbbcccbbba.",
+    "acbbbbbbbbaa",
     ".cbbbbbbbba.",
-    "bcbbcccbbbab",
-    ".cbcbaacbba.",
-    "bcbcaaacbbab",
-    ".cbcbaacbba.",
-    "bcbbcccbbbab",
-    ".cbbbbbbbba.",
-    ".abbbbbbbba.",
     ".aaaaaaaaaa.",
-    "..b..b..b...",
+    "..a.a..a.a..",
 ];
 
-/// Rings spreading out.
+/// Rings spreading out from a core.
 #[rustfmt::skip]
 pub const ICON_PULSE: [&str; 12] = [
     "...cccccc...",
@@ -130,62 +153,62 @@ pub const ICON_PULSE: [&str; 12] = [
     "c.cb.cc.ba.a",
     "c.c.cbba.a.a",
     "c.c.cbba.a.a",
-    "c.ca.aa.aa.a",
-    "cb.ca..aa.ba",
+    "c.cb.aa.ba.a",
+    "cb.ba..ba.ba",
     ".cb.aaaa.ba.",
     "..cb....ba..",
     "...aaaaaa...",
 ];
 
-/// An hourglass.
+/// An hourglass, its sand running down.
 #[rustfmt::skip]
 pub const ICON_DILATOR: [&str; 12] = [
-    "cccccccccccc",
-    ".cbbbbbbbba.",
-    "..cbbbbbba..",
-    "...cbbbba...",
-    "....cbba....",
+    "cccccccccccb",
+    ".abbbbbbbba.",
+    "..bccbbbba..",
+    "...abbbba...",
+    "....abba....",
     ".....ca.....",
     ".....ca.....",
-    "....c..a....",
-    "...c.bb.a...",
-    "..c.bbbb.a..",
+    "....c.ba....",
+    "...c..bba...",
+    "..c.cbbbba..",
     ".cbbbbbbbba.",
-    "aaaaaaaaaaaa",
+    "caaaaaaaaaaa",
 ];
 
-/// A beam going up from its emitter.
+/// A beam going up from its emitter dome.
 #[rustfmt::skip]
 pub const ICON_LANCE: [&str; 12] = [
-    ".....cc.....",
     ".....cb.....",
     ".....cb.....",
-    "....ccba....",
+    "....ccbb....",
     ".....cb.....",
     ".....cb.....",
-    "....ccba....",
+    "....ccbb....",
     ".....cb.....",
+    "...ccccba...",
     "..cbbbbbba..",
     ".cbbccbbbba.",
-    ".cbbbbbbbba.",
+    ".cbbbbbbbaa.",
     "..aaaaaaaa..",
 ];
 
-/// A dotted outline of the fighter.
+/// The fighter as a hologram: its outline cut by scan gaps.
 #[rustfmt::skip]
 pub const ICON_DECOY: [&str; 12] = [
     ".....cb.....",
     ".....cb.....",
-    "....c..a....",
-    "....c..a....",
-    ".c.c....a.b.",
-    ".cc......bb.",
-    ".c........b.",
-    ".c.c.cb.a.b.",
-    "..c..cb..a..",
-    "....c..a....",
-    "...c....a...",
-    "....aaaa....",
+    "....cbba....",
+    "............",
+    "...cbbbba...",
+    "..cbbccbba..",
+    "............",
+    "cbbbbccbbbba",
+    "cbbbbbbbbbba",
+    "............",
+    "...ca..ca...",
+    "...aa..aa...",
 ];
 
 /// Three missiles in a rack.
@@ -198,351 +221,350 @@ pub const ICON_MISSILE: [&str; 12] = [
     "cba.cba.cba.",
     "cba.cba.cba.",
     "cba.cba.cba.",
-    "aba.aba.aba.",
-    "c.a.c.a.c.a.",
-    "............",
-    "bbbbbbbbbbbb",
-    "aaaaaaaaaaaa",
+    "cba.cba.cba.",
+    "abaaabaaabaa",
+    "cccccccccccb",
+    "abbbbbbbbbba",
+    ".aaaaaaaaaa.",
 ];
 
-/// A rail wound with a coil.
+/// A rail coil: rings wound round a core.
 #[rustfmt::skip]
 pub const ICON_RAIL: [&str; 12] = [
-    "....cccc....",
-    "...c.bb.a...",
-    "....cbba....",
+    "....cccb....",
     "...cbbbba...",
-    "....cbba....",
+    "..ccccccba..",
+    "...abbbba...",
+    "..ccccccba..",
+    "...abbbba...",
+    "..ccccccba..",
+    "...abbbba...",
+    "..ccccccba..",
+    "...abbbba...",
     "...cbbbba...",
-    "....cbba....",
+    "....aaaa....",
+];
+
+/// A deflecting rim arched over a core.
+#[rustfmt::skip]
+pub const ICON_DEFLECTOR: [&str; 12] = [
+    "...cccccb...",
+    ".ccbbbbbbba.",
+    "cbba....abba",
+    "cba......aba",
+    "ca........aa",
+    "ca........aa",
+    "............",
+    "....cccb....",
     "...cbbbba...",
-    "....cbba....",
-    "...c.bb.a...",
+    "...cbbbaa...",
     "....aaaa....",
     "............",
 ];
 
-/// A shield's rim over a hull.
-#[rustfmt::skip]
-pub const ICON_DEFLECTOR: [&str; 12] = [
-    "...cccccc...",
-    ".ccbbbbbbaa.",
-    "cbb......bba",
-    "cb........ba",
-    "c..........a",
-    "............",
-    "....cbba....",
-    "...cbbbba...",
-    "...cbbbba...",
-    "....abba....",
-    "............",
-    "............",
-];
-
-/// A wing with a gun pod at each tip.
+/// The fighter with a pod on each wing.
 #[rustfmt::skip]
 pub const ICON_WING: [&str; 12] = [
     "............",
-    ".c........c.",
-    "cba......cba",
-    "cba..cb..cba",
-    "cbbbcbbabbba",
+    ".....cb.....",
+    ".....cb.....",
+    "cb..cbba..cb",
+    "cb..cbba..cb",
+    "cbcccbbbbcba",
     "cbbbbbbbbbba",
-    "abbbbbbbbbba",
-    ".a..abba..a.",
-    ".....aa.....",
-    "............",
+    "cb.cbbbba.ba",
+    "ab..cbba..aa",
+    "....a..a....",
     "............",
     "............",
 ];
 
-/// A round drone with a lit eye.
+/// An escort drone: an eye on its legs.
 #[rustfmt::skip]
 pub const ICON_DRONE: [&str; 12] = [
     "............",
-    "....cccc....",
-    "...cbbbba...",
-    "..cbbccbba..",
-    "ccbbcaacbbaa",
-    "cbbbcaacbbba",
-    "..cbbccbba..",
-    "...cbbbba...",
-    "....aaaa....",
-    "...a....a...",
-    "..a......a..",
+    "....cccb....",
+    "..ccbbbbba..",
+    ".cbbbaabbba.",
+    "cbbbaccabbba",
+    "cbbbacbabbba",
+    ".cbbbaabbba.",
+    "..abbbbbbaa.",
+    "...aaaaaaa..",
+    "..a..a.a..a.",
+    ".a...a.a...a",
     "............",
 ];
 
-/// A jet flame.
+/// A flame with a white-hot heart.
 #[rustfmt::skip]
 pub const ICON_AFTERBURNER: [&str; 12] = [
     ".....c......",
-    "....cb......",
-    "....cba.....",
-    "...cbbba....",
-    "...cbcba....",
-    "..cbcccba...",
-    "..cbcccbba..",
-    ".cbbcccbba..",
-    ".cbbbcbbba..",
-    "..cbbbbba...",
-    "...abbba....",
-    "....aaa.....",
+    ".....cb.....",
+    "....cbb.....",
+    "....cbba....",
+    "...cbbbba...",
+    "..cbbccbba..",
+    "..cbccccba..",
+    ".cbcccccbba.",
+    ".cbbcccbbba.",
+    ".abbbcbbbaa.",
+    "..abbbbbaa..",
+    "...aaaaaa...",
 ];
 
-/// A small fighter between corner marks.
+/// A small fighter between shrinking corner marks.
 #[rustfmt::skip]
 pub const ICON_MICRO: [&str; 12] = [
-    "cc........aa",
-    "c..........a",
+    "cc........cb",
+    "c..........b",
+    ".....cb.....",
     ".....cb.....",
     "....cbba....",
     "...cbbbba...",
-    "..cbbaabba..",
-    "..cbbaabba..",
-    "...ab..ba...",
+    "..cbbccbba..",
+    "..cbbbbbba..",
+    "....ab.ba...",
     "............",
-    "............",
-    "c..........a",
-    "cc........aa",
+    "a..........a",
+    "ab........aa",
 ];
 
-/// A lightning bolt.
+/// An arc of lightning striking down.
 #[rustfmt::skip]
 pub const ICON_ARC: [&str; 12] = [
-    "......ccc...",
+    ".......cccb.",
+    "......cbba..",
     ".....cbba...",
     "....cbba....",
-    "...cbba.....",
-    "..cbbbbbba..",
-    "...aacbba...",
+    "...cbbbbbb..",
+    "..ccccbba...",
     ".....cba....",
     "....cba.....",
     "...cba......",
     "..cba.......",
     ".cba........",
-    ".a..........",
+    ".aa.........",
 ];
 
-/// A shot's tip over a flame.
+/// A shell tip burning, sparks falling off it.
 #[rustfmt::skip]
 pub const ICON_THERMITE: [&str; 12] = [
-    ".....c......",
-    "....cba.....",
-    "....cba.....",
-    "...cbbba....",
-    "...cbbba....",
-    "...cbbba....",
-    "...aaaaa....",
-    "..c.b.b.a...",
-    "...cb.ba....",
-    "..c.cba.a...",
-    "....cba.....",
+    ".....cb.....",
+    "....cbba....",
+    "....cbba....",
+    "...cbbbba...",
+    "...cbbbba...",
+    "...cbbbba...",
+    "...aaaaaa...",
+    "...cbbbba...",
+    "..c.ccbb.b..",
+    ".c.c.cb.b.b.",
+    "..c.c..b.b..",
     ".....a......",
 ];
 
-/// An armour plate throwing sparks.
+/// A riveted plate, sparks flying off its top.
 #[rustfmt::skip]
 pub const ICON_PLATING: [&str; 12] = [
-    "c....c....c.",
-    ".c...c...c..",
+    ".b...c...b..",
+    "..b.....b...",
     "............",
-    "cbbbbbbbbbba",
-    "cbccbbccbbba",
-    "cbbbbbbbbbba",
-    "cbccbbccbbba",
-    "cbbbbbbbbbba",
-    "aaaaaaaaaaaa",
+    ".ccccccccccb",
+    ".cbbbbbbbbba",
+    ".cbccbbccbba",
+    ".cbbbbbbbbba",
+    ".aaaaaaaaaaa",
+    ".cbbbbbbbbba",
+    ".cbbbbbbbbaa",
+    ".aaaaaaaaaaa",
     "............",
-    ".a...a...a..",
-    "a....a....a.",
 ];
 
-/// A dial turned up.
+/// A clock face, its hands at a quarter past.
 #[rustfmt::skip]
 pub const ICON_OVERCLOCK: [&str; 12] = [
-    "...cccccc...",
-    "..cbbbbbba..",
-    ".cbbbcbbbba.",
+    "...ccccbb...",
+    "..cbbbbbbb..",
     ".cbbbcbbbba.",
     "cbbbbcbbbbba",
-    "cbbbbccccbba",
+    "cbbbbcbbbbba",
+    "cbbbbcccbbba",
     "cbbbbbbbbbba",
-    ".cbbbbbbbba.",
-    ".cbbbbbbbba.",
-    "..abbbbbba..",
+    "cbbbbbbbbbba",
+    ".bbbbbbbbba.",
+    "..bbbbbbba..",
     "...aaaaaa...",
     "............",
 ];
 
-/// A hull and its shifted ghost.
+/// Two squares, one a ghost of the other.
 #[rustfmt::skip]
 pub const ICON_PHASE: [&str; 12] = [
-    "............",
     "cccccc......",
-    "cb..ba......",
-    "cb..ba......",
-    "cb.cccccc...",
-    "cb.cbbbbba..",
-    "aaacbbbbba..",
-    "...cbbbbba..",
-    "...cbbbbba..",
-    "...aaaaaaa..",
+    "c....a......",
+    "c....a......",
+    "c..cccccccb.",
+    "c..cbbbbbba.",
+    "caacbbbbbba.",
+    "...cbbbbbba.",
+    "...cbbbbbba.",
+    "...cbbbbbba.",
+    "...aaaaaaaa.",
     "............",
     "............",
 ];
 
-/// WRECK SCANNER: rings that sweep for wrecks (round fourteen; a first
-/// drawing, the ui-expert may redraw it).
-#[rustfmt::skip]
-pub const ICON_SCANNER: [&str; 12] = [
-    "...cccccc...",
-    "..cb....ba..",
-    ".cb.cccc.ba.",
-    ".c.cb..ba.a.",
-    ".c.c.cc.a.a.",
-    ".c.c.ca.a.a.",
-    ".c.cb..ba.a.",
-    ".cb.aaaa.ba.",
-    "..cb....ba..",
-    "...aaaaaa...",
-    ".....cb.....",
-    "....cbba....",
-];
-
-/// A grabbing claw.
+/// A salvage claw closing on a chunk of scrap.
 #[rustfmt::skip]
 pub const ICON_SALVAGE: [&str; 12] = [
-    "....cccc....",
-    "....cbba....",
+    "....cccb....",
     ".....cb.....",
-    ".....cb.....",
-    "..ccccbbaa..",
-    ".cb......ba.",
-    "cb........ba",
-    "cb........ba",
-    "ca........aa",
-    ".c........a.",
+    "..cccbbbba..",
+    ".cba....aba.",
+    "cba......aba",
+    "cb...cb...ba",
+    "cb..cbba..ba",
+    ".cb.abaa.ba.",
+    "..cb....ba..",
+    "...c....a...",
     "............",
     "............",
 ];
 
-/// Two crossed spanners.
+/// A scanner dish on its mast, its rings round a core.
+#[rustfmt::skip]
+pub const ICON_SCANNER: [&str; 12] = [
+    "..cccccccb..",
+    ".cbbbbbbbba.",
+    "cbbcccccbbba",
+    "cbcbbbbbcbba",
+    "cbcbcccbcbba",
+    "cbcbcaabcbba",
+    "cbcbbaabcbba",
+    "cbbccccbbbba",
+    ".abbbbbbbaa.",
+    "..aaabbaaa..",
+    ".....ba.....",
+    "...cbbbba...",
+];
+
+/// Two spanners crossed.
 #[rustfmt::skip]
 pub const ICON_SPARE: [&str; 12] = [
-    "..c......c..",
-    ".cba....cba.",
-    "..cba..cba..",
-    "...cbacba...",
-    "....cbba....",
-    "....cbba....",
-    "...cbacba...",
-    "..cba..cba..",
-    ".cba....cba.",
-    "cba......cba",
-    "aa........aa",
-    "............",
+    "cb........bc",
+    "ccb......bcc",
+    ".cba....bca.",
+    "..cba..bca..",
+    "...cbaabc...",
+    "....cbbc....",
+    "....bccb....",
+    "...bca.cba..",
+    "..bca...cba.",
+    ".bca.....cba",
+    "ccb.......bb",
+    "ca.........a",
 ];
 
-/// A horseshoe magnet.
+/// A horseshoe magnet, its pull dotted under it.
 #[rustfmt::skip]
 pub const ICON_MAGNET: [&str; 12] = [
-    "cccc....cccc",
-    "cbba....cbba",
-    "cbba....cbba",
-    "cbba....cbba",
-    "cbba....cbba",
-    "cbbba..cbbba",
-    ".cbbbccbbba.",
-    "..cbbbbbba..",
-    "...aaaaaa...",
+    ".cbba..cbba.",
+    ".cbba..cbba.",
+    ".cbba..cbba.",
+    ".cbba..cbba.",
+    ".cbba..cbba.",
+    ".cbbba.cbbba",
+    ".cbbbacbbbba",
+    "..cbbbbbbba.",
+    "...aaaaaaa..",
     "............",
-    "..c..c..c...",
+    ".a.a....a.a.",
     "............",
 ];
 
-/// A shield refit (a service).
+/// A glass reactor crystal, a crack of light down it.
+#[rustfmt::skip]
+pub const ICON_GLASS: [&str; 12] = [
+    ".....cb.....",
+    "....ccbb....",
+    "...ccbbbb...",
+    "..ccbbbcbb..",
+    ".ccbbbbcbba.",
+    "ccbbbbcbbbaa",
+    ".cbbbbcbbba.",
+    "..cbbcbbba..",
+    "...cbbbbaa..",
+    "....cbbaa...",
+    ".....aa.....",
+    "............",
+];
+
+/// A reactor core with heat rising off it.
+#[rustfmt::skip]
+pub const ICON_HOT_CORE: [&str; 12] = [
+    ".c..c..c..c.",
+    "..c..c..c..c",
+    "............",
+    "..cccccccb..",
+    ".cbbbbbbbba.",
+    ".cbbccccbba.",
+    ".cbcbbbbcba.",
+    ".cbcbaabcba.",
+    ".cbbccccbba.",
+    ".cbbbbbbbba.",
+    "..aaaaaaaa..",
+    "............",
+];
+
+/// A padlock, open: the black market.
+#[rustfmt::skip]
+pub const ICON_MARKET: [&str; 12] = [
+    "....cccb....",
+    "...ca..ba...",
+    "...c....a...",
+    "...c....a...",
+    ".cccccccccb.",
+    ".cbbbbbbbba.",
+    ".cbbbccbbba.",
+    ".cbbbcabbba.",
+    ".cbbbbabbba.",
+    ".cbbbbbbbba.",
+    ".aaaaaaaaaa.",
+    "............",
+];
+
+/// A shield with a gem set in it.
 #[rustfmt::skip]
 pub const ICON_REFIT: [&str; 12] = [
-    ".cccccaaaaa.",
+    "cccccccccccb",
     "cbbbbbbbbbba",
-    "cbbbbcabbbba",
-    "cbbbcbbabbba",
-    "cbbbcbbabbba",
-    "cbbbbcabbbba",
-    "cbbbbbbbbbba",
+    "cbbbbcbbbbba",
+    "cbbbccbbbbba",
+    "cbbbcbabbbba",
+    "cbbbbaabbbba",
     ".cbbbbbbbba.",
     ".cbbbbbbbba.",
     "..cbbbbbba..",
     "...cbbbba...",
-    "....caaa....",
-];
-
-/// GLASS REACTOR (a curse): a cracked crystal.
-#[rustfmt::skip]
-pub const ICON_GLASS: [&str; 12] = [
-    ".....cc.....",
-    "....cbba....",
-    "...cbcbba...",
-    "..cbbcbbba..",
-    ".cbbbbcbbba.",
-    "cbbbbacbbbba",
-    "cbbbacbbbbba",
-    ".cbbbacbbba.",
-    "..cbbbacba..",
-    "...cbbbca...",
-    "....cbba....",
+    "....abaa....",
     ".....aa.....",
 ];
 
-/// HOT CORE (a curse): a reactor core with its heat rising.
-#[rustfmt::skip]
-pub const ICON_HOT_CORE: [&str; 12] = [
-    "..c..c..c...",
-    ".c..c..c....",
-    "..c..c..c...",
-    "............",
-    "..cbbbbbba..",
-    ".cbccccccba.",
-    ".cbcbbbbcba.",
-    ".cbcbccbcba.",
-    ".cbcbbbbcba.",
-    ".cbaaaaaaba.",
-    "..abbbbbba..",
-    "...aaaaaa...",
-];
-
-/// BLACK MARKET (a curse): a hooded crate with a coin slot.
-#[rustfmt::skip]
-pub const ICON_MARKET: [&str; 12] = [
-    "....cccc....",
-    "...cbbbba...",
-    "..cbbaabba..",
-    "..cbaccaba..",
-    "..cbbaabba..",
-    "cccccccccccc",
-    "cbbbbbbbbbba",
-    "cbbbaaaabbba",
-    "cbbbbbbbbbba",
-    "cbbcbbbbcbba",
-    "cbbbbbbbbbba",
-    "aaaaaaaaaaaa",
-];
-
-/// A bomb refill (a service).
+/// A bomb, its fuse lit.
 #[rustfmt::skip]
 pub const ICON_REFILL: [&str; 12] = [
-    ".....ca.....",
-    "....caaa....",
-    "...cbbbba...",
-    "..cbbbbbba..",
+    "..........c.",
+    ".........c..",
+    ".......bba..",
+    ".......ba...",
+    "...ccbbbb...",
+    "..ccbbbbbb..",
+    ".cccbbbbbba.",
+    ".ccbbbbbbba.",
     ".cbbbbbbbba.",
-    "cbbbccaabbba",
-    "cbbbbcabbbba",
-    "cbbbbcabbbba",
-    ".cbbbbbbbba.",
-    ".cbbbbbbbba.",
-    "..cbbbbbba..",
+    ".bbbbbbbbaa.",
+    "..bbbbbbaa..",
     "...aaaaaa...",
 ];
 
@@ -558,7 +580,7 @@ pub const LIFE_ICON: [&str; 7] = [
     "...a...",
 ];
 
-/// A bomb left, for the BOMB button.
+/// A bomb left.
 #[rustfmt::skip]
 pub const BOMB_ICON: [&str; 7] = [
     "....ca.",
@@ -570,7 +592,7 @@ pub const BOMB_ICON: [&str; 7] = [
     ".aaaaa.",
 ];
 
-/// A shield held, for the status row.
+/// A shield held.
 #[rustfmt::skip]
 pub const SHIELD_ICON: [&str; 7] = [
     "ccccccb",
@@ -582,18 +604,30 @@ pub const SHIELD_ICON: [&str; 7] = [
     "...a...",
 ];
 
-/// A route card: a patrol, a plain fight.
+/// A shield slot with none: the crest as a hollow outline.
+#[rustfmt::skip]
+pub const SHIELD_ICON_EMPTY: [&str; 7] = [
+    "ccccccc",
+    "c.....c",
+    "c.....c",
+    "c.....c",
+    ".c...c.",
+    "..c.c..",
+    "...c...",
+];
+
+/// A fight: an enemy fighter, its cockpit lit.
 #[rustfmt::skip]
 pub const NODE_PATROL: [&str; 16] = [
-    ".......ca.......",
-    ".......ca.......",
+    ".......cb.......",
+    ".......cb.......",
     "......cbba......",
     "......cbba......",
-    ".....cbbbba.....",
+    ".....cbccba.....",
     ".....cbcaba.....",
-    "....cbbcabba....",
+    "....cbbaabba....",
     "...cbbbbbbbba...",
-    "..cbbbbbbbbbba..",
+    "..ccbbbbbbbbaa..",
     ".cbbbaabbaabbba.",
     "cbbba.cbba.abbba",
     "cba...cbba...aba",
@@ -603,7 +637,7 @@ pub const NODE_PATROL: [&str; 16] = [
     ".....aaaaaa.....",
 ];
 
-/// A hard fight: a warning sign.
+/// A harder fight: a warning sign.
 #[rustfmt::skip]
 pub const NODE_HARD: [&str; 16] = [
     "................",
@@ -624,49 +658,49 @@ pub const NODE_HARD: [&str; 16] = [
     "................",
 ];
 
-/// A nest: a hive full of cells.
+/// A nest: a spotted pod.
 #[rustfmt::skip]
 pub const NODE_NEST: [&str; 16] = [
     "................",
-    ".....cbbbba.....",
-    "....cbbbbbba....",
-    "...cbaabbaaba...",
+    ".....cccbba.....",
+    "....ccbbbbba....",
+    "...ccaabbaaba...",
     "...cbaabbaaba...",
     "..cbbbbbbbbbba..",
-    ".cbbbbbbbbbbbba.",
+    ".ccbbbbbbbbbbba.",
     ".cbaabbbbbbaaba.",
     ".cbaabbbbbbaaba.",
     ".cbbbbbbbbbbbba.",
-    ".cbbbbbbbbbbbba.",
+    ".cbbbbbbbbbbbaa.",
+    "..cbbaabbaabbaa.",
     "..cbbaabbaabba..",
-    "..cbbaabbaabba..",
-    "...cbbbbbbbba...",
-    "....cbbbbbba....",
+    "...abbbbbbbbaa..",
+    "....aabbbbaa....",
     ".....aaaaaa.....",
 ];
 
-/// Treasure: a cargo chest.
+/// Treasure: a chest bound in straps, its lock lit.
 #[rustfmt::skip]
 pub const NODE_TREASURE: [&str; 16] = [
     "................",
     "................",
     "................",
-    "..ccccccaaaaaa..",
-    ".cbbbbbbbbbbbba.",
-    ".cbbbbbbbbbbbba.",
-    ".aaaaaaaaaaaaaa.",
-    ".cbbbbbcabbbbba.",
-    ".cbbbbbcabbbbba.",
-    ".cbbbbbbbbbbbba.",
-    ".cbbbbbbbbbbbba.",
-    ".cbbbbbbbbbbbba.",
-    ".aaaaaaaaaaaaaa.",
+    "..ccccccccccccb.",
+    ".ccacbbbbbbbabba",
+    ".cbacbbbbbbbabba",
+    ".aaaaaaaaaaaaaaa",
+    ".cbacbbccbbbabba",
+    ".cbacbbcabbbabba",
+    ".cbacbbbbbbbabba",
+    ".cbacbbbbbbbabaa",
+    ".cbacbbbbbbbabaa",
+    ".aaaaaaaaaaaaaaa",
     "................",
     "................",
     "................",
 ];
 
-/// A shop: a credit chip.
+/// A shop: a coin with a stall on it.
 #[rustfmt::skip]
 pub const NODE_SHOP: [&str; 16] = [
     "................",
@@ -687,7 +721,7 @@ pub const NODE_SHOP: [&str; 16] = [
     "................",
 ];
 
-/// A derelict: a cracked hull.
+/// A derelict: a broken hull.
 #[rustfmt::skip]
 pub const NODE_DERELICT: [&str; 16] = [
     "................",
@@ -708,7 +742,7 @@ pub const NODE_DERELICT: [&str; 16] = [
     "................",
 ];
 
-/// A repair yard: a cross.
+/// A repair dock: a cross.
 #[rustfmt::skip]
 pub const NODE_REPAIR: [&str; 16] = [
     "................",
@@ -729,7 +763,7 @@ pub const NODE_REPAIR: [&str; 16] = [
     "................",
 ];
 
-/// The final: a skull.
+/// The boss: a skull.
 #[rustfmt::skip]
 pub const NODE_FINAL: [&str; 16] = [
     "................",
@@ -750,7 +784,7 @@ pub const NODE_FINAL: [&str; 16] = [
     "................",
 ];
 
-/// The MEDALS bay: a disc on a ribbon.
+/// MEDALS: a medal on its ribbon.
 #[rustfmt::skip]
 pub const MEDAL_ICON: [&str; 16] = [
     "..cbba....cbba..",
@@ -771,7 +805,7 @@ pub const MEDAL_ICON: [&str; 16] = [
     "................",
 ];
 
-/// The LOG bay: rising bars on a base line.
+/// LOG: bars of a record.
 #[rustfmt::skip]
 pub const LOG_ICON: [&str; 14] = [
     "............cb..",
@@ -790,7 +824,7 @@ pub const LOG_ICON: [&str; 14] = [
     "aaaaaaaaaaaaaaaa",
 ];
 
-/// The SETUP bay: a speaker and its waves.
+/// SETUP: a speaker.
 #[rustfmt::skip]
 pub const SETUP_ICON: [&str; 14] = [
     "......c.........",
@@ -809,7 +843,7 @@ pub const SETUP_ICON: [&str; 14] = [
     "......a.........",
 ];
 
-/// The DAILY bay: a day's page with today marked.
+/// DAILY: a calendar page.
 #[rustfmt::skip]
 pub const DAILY_ICON: [&str; 14] = [
     "...cb.....cb....",
@@ -828,7 +862,7 @@ pub const DAILY_ICON: [&str; 14] = [
     ".aaaaaaaaaaaaaa.",
 ];
 
-/// The CHART bay: a branching route, node to node.
+/// CHART: a route of stops.
 #[rustfmt::skip]
 pub const CHART_ICON: [&str; 15] = [
     "......cbb.......",
@@ -848,7 +882,7 @@ pub const CHART_ICON: [&str; 15] = [
     "......aaa.......",
 ];
 
-/// A win on the launch deck: an upward chevron.
+/// A win on the launch deck.
 #[rustfmt::skip]
 pub const WIN_MARK: [&str; 5] = [
     "...c...",
@@ -875,7 +909,7 @@ pub const GOAL_FLAG: [&str; 12] = [
     "aa.......",
 ];
 
-/// A medal tile's disc, earned (gold) or not (an outline).
+/// An earned medal.
 #[rustfmt::skip]
 pub const MEDAL_DISC: [&str; 12] = [
     "...cccbb....",
@@ -892,287 +926,353 @@ pub const MEDAL_DISC: [&str; 12] = [
     "....aaaa....",
 ];
 
-// Script drafts (phase 0): placeholders until the family redraws
-// them by hand; each is named in `DRAFTS`.
+/// A fracture sigil's plate: a dark chamfered square, its rim lit on
+/// the top and left (`c`) and paler on the shaded side (`b`) so it
+/// stands off a black panel. The glyphs below sit in its well (`a`).
+#[rustfmt::skip]
+pub const FRACTURE_PLATE: [&str; 9] = [
+    ".cccccccccc.",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    ".bbbbbbbbbb.",
+];
 
-/// Script draft (phase 0) of the hi-bit `CROWDED`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// CROWDED's glyph: a formation of four darts diving, more foes a wave.
 #[rustfmt::skip]
 pub const CROWDED: [&str; 9] = [
-    "cccccccccccb",
-    "cccacbccacbb",
-    "caccbaaccbab",
-    "caacaaaacaab",
-    "caaaaaaaaaab",
-    "caaacaacaaab",
-    "caaacccbaaab",
-    "caaaacbaaaab",
-    "cbbbbbbbbbbb",
+    "............",
+    ".c..b.c..b..",
+    ".cbbbacbbba.",
+    "..bba..bba..",
+    "...aa...aa..",
+    ".c..b.c..b..",
+    ".cbbbacbbba.",
+    "..bba..bba..",
+    "............",
 ];
 
-/// Script draft (phase 0) of the hi-bit `HEAVY_SKY`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// HEAVY SKY's glyph: a weight bearing down from a bar, a slower ship.
 #[rustfmt::skip]
 pub const HEAVY_SKY: [&str; 9] = [
-    "cccccccccccb",
-    "cbccccccccbb",
-    "caaaaccaaaab",
-    "caaacccbaaab",
-    "caccccccccab",
-    "caaccccccaab",
-    "caaaccccaaab",
-    "caaaaccaaaab",
-    "cbbbbbbbbbbb",
+    "............",
+    ".cccccccccb.",
+    "..aaacbaaaa.",
+    ".....cba....",
+    "..cccbbbbb..",
+    "...cbbbbbaa.",
+    "....cbbbaa..",
+    ".....cbaa...",
+    "............",
 ];
 
-/// Script draft (phase 0) of the hi-bit `SECOND_WIND`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// SECOND WIND's glyph: an elite bursting, its shots flying out.
 #[rustfmt::skip]
 pub const SECOND_WIND: [&str; 9] = [
-    "cccccccccccb",
-    "cacaaaaaabab",
-    "caacaaaacaab",
-    "caaaaccaaaab",
-    "ccccccccccbb",
-    "caaaaccbaaab",
-    "caacaaaacaab",
-    "cacaaaaaabab",
-    "cbbbbbbbbbbb",
+    "............",
+    ".c........b.",
+    "..b..cb..b..",
+    "....cbbb....",
+    ".cb.cbbbacb.",
+    "....cbbba...",
+    "..b..bba.b..",
+    ".b.....a..b.",
+    "............",
 ];
 
-/// Script draft (phase 0) of the hi-bit `THIN_HULL`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// THIN HULL's glyph: the ship's shield split by a crack, no shields.
 #[rustfmt::skip]
 pub const THIN_HULL: [&str; 9] = [
-    "cccccccccccb",
-    "cacccbcccbab",
-    "caccccaccbab",
-    "cacccbaccbab",
-    "cacccacccbab",
-    "caaccbacbaab",
-    "caaacbabaaab",
-    "caaaacbaaaab",
-    "cbbbbbbbbbbb",
+    "............",
+    "..cccccacc..",
+    "..cbbbbabba.",
+    "..cbbbabbba.",
+    "..cbbabbbba.",
+    "...cabbbba..",
+    "....abbba...",
+    ".....bba....",
+    "............",
 ];
 
-/// Script draft (phase 0) of the hi-bit `SKEWER`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const SKEWER: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "cccaaccaaccb",
-    "caaacbbcaaab",
-    "caacbbbbcaab",
-    "caaabcbbbaab",
-    "caccacbbccab",
-    "caabacbbabab",
-    "caccacbbccab",
-    "bbbbacbbabbb",
-    "..bbbabbbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `PACK`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const PACK: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "cccaaccaaccb",
-    "caaacbbcaaab",
-    "caacbbbccaab",
-    "cacbbccbccab",
-    "caabcbbcbbab",
-    "caacbbbccaab",
-    "cacbbaaaccab",
-    "bbbbaaaaabbb",
-    "..bbbaabbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `HALO`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const HALO: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "cccccccccccb",
-    "caacbaaacbab",
-    "caaacccbbaab",
-    "caaaaccaaaab",
-    "caaacbbcaaab",
-    "caacbcbccaab",
-    "cacbbcbacbab",
-    "bbbbaabaabbb",
-    "..bbbaabbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `FORK_STORM`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const FORK_STORM: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "cccaaaccbccb",
-    "caaaabbbaaab",
-    "caaabbbcbaab",
-    "caaacbbbaaab",
-    "caacbbccaaab",
-    "caabbaacbaab",
-    "caabaaaabaab",
-    "bbbaaaaaabbb",
-    "..bbbaabbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `WILDFIRE`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const WILDFIRE: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "cccaacaaaccb",
-    "caaaaccaaaab",
-    "caaacbbbcaab",
-    "caacbbbcbbab",
-    "cacbbbcbbcab",
-    "cacbbaacbbbb",
-    "cacbbaacbbab",
-    "bbbccccbbbbb",
-    "..bbbbbbbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `BACKLASH`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const BACKLASH: [&str; 12] = [
-    "....cccc....",
-    "..cccaaccc..",
-    "ccccaaaacccb",
-    "cacbaccaacab",
-    "cacbcbbcacbb",
-    "cacbcbbbbcbb",
-    "cacbcbbbbcbb",
-    "cacbacbbacbb",
-    "caacaabacbab",
-    "bbbaaaaaabbb",
-    "..bbbaabbb..",
-    "....bbbb....",
-];
-
-/// Script draft (phase 0) of the hi-bit `ASSIST_TAG`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const ASSIST_TAG: [&str; 8] = [
-    "...ccccccccb",
-    "..cccccccccb",
-    ".ccccbcccbcb",
-    "cccccacccacb",
-    "bccccacccacb",
-    ".bcccacccacb",
-    "..bccccccccb",
-    "...bbbbbbbbb",
-];
-
-/// Script draft (phase 0) of the hi-bit `BEACON_ICON`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const BEACON_ICON: [&str; 16] = [
-    "................",
-    "......ccca......",
-    "ca...cbbbaa...ca",
-    "cbbcacbccbacccba",
-    "cbbbbcbccbcbbbba",
-    "cbbbbcbbbbabbbba",
-    "caaaaaacaaaaaaaa",
-    "aa....ccaa....aa",
-    "......ccca......",
-    "......ccca......",
-    "......ccca......",
-    "......ccca......",
-    "...ccccccccca...",
-    "...ccccccccca...",
-    "..caaaaaaaaaaa..",
-    "................",
-];
-
-/// Script draft (phase 0) of the hi-bit `PIP`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// A fracture's rank pip, 3 x 2: lit top and left, shaded bottom right.
 #[rustfmt::skip]
 pub const RANK_PIP: [&str; 2] = [
     "ccb",
     "bba",
 ];
 
-/// Script draft (phase 0) of the hi-bit `LAMP_LIT`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// A synergy sigil's plate: a hexagon pointed top and bottom (clean 2:1
+/// slopes), its rim lit on the top and left, shaded on the right and
+/// below, round a dark well (`a`).
 #[rustfmt::skip]
-pub const LAMP_LIT: [&str; 10] = [
-    "bb......bb",
-    ".bb.cb.bb.",
-    "...ccbb...",
-    "..ccbbbb..",
-    ".cbbbbbbb.",
-    ".bbbbbbaa.",
-    "..bbbbaa..",
-    "...bbaa...",
-    ".bb.ba.bb.",
-    "bb......bb",
+pub const HEX_PLATE: [&str; 12] = [
+    "....cccc....",
+    "..ccaaaacc..",
+    "ccaaaaaaaacb",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "caaaaaaaaaab",
+    "bbaaaaaaaabb",
+    "..bbaaaabb..",
+    "....bbbb....",
 ];
 
-/// Script draft (phase 0) of the hi-bit `LAMP_OUT`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// SKEWER's glyph: a bolt driven up through two plates.
 #[rustfmt::skip]
-pub const LAMP_OUT: [&str; 10] = [
+pub const SKEWER: [&str; 12] = [
+    "............",
+    ".....cb.....",
+    "....cbbb....",
+    "...cbbbbb...",
+    "....acbaaa..",
+    ".ccb.cbaccb.",
+    "..aaacba.aa.",
+    ".ccb.cbaccb.",
+    "..aaacba.aa.",
+    ".....cba....",
+    "......aa....",
+    "............",
+];
+
+/// PACK's glyph: two chevrons hunting in file.
+#[rustfmt::skip]
+pub const PACK: [&str; 12] = [
+    "............",
+    ".....cb.....",
+    "....cbbb....",
+    "...cbaabb...",
+    "..cba...bb..",
+    "...aacb...a.",
+    "....cbbb....",
+    "...cbaabb...",
+    "..cba...bb..",
+    "...aa.......",
+    "............",
+    "............",
+];
+
+/// HALO's glyph: a ring over a fan of wing shots spreading up.
+#[rustfmt::skip]
+pub const HALO: [&str; 12] = [
+    "............",
+    "....cccc....",
+    "...c....b...",
+    "....bbbb....",
+    ".c...cb...b.",
+    "..c..cb..b..",
+    "...c.cb.b...",
+    "....cbbba...",
+    "....cbbba...",
+    "...cb..bba..",
+    "....a.......",
+    "............",
+];
+
+/// FORK STORM's glyph: a lightning bolt forking in two.
+#[rustfmt::skip]
+pub const FORK_STORM: [&str; 12] = [
+    "............",
+    "............",
+    "......cbb...",
+    ".....cbbaa..",
+    "....cbbbb...",
+    ".....cbbaa..",
+    "....cbbaa...",
+    "...cbaba....",
+    "..cbaa.b....",
+    "..ca....b...",
+    "............",
+    "............",
+];
+
+/// WILDFIRE's glyph: a flame with a hollow heart.
+#[rustfmt::skip]
+pub const WILDFIRE: [&str; 12] = [
+    "............",
+    ".....c......",
+    ".....cb.....",
+    "....cbbac...",
+    "...cbbbbba..",
+    "..cbbbbbbb..",
+    "..cbbaabbba.",
+    "..cbaaaabba.",
+    "..cbbaabbba.",
+    "...cbbbbba..",
+    "....aaaa....",
+    "............",
+];
+
+/// BACKLASH's glyph: a core with its pulse thrown wide round it.
+#[rustfmt::skip]
+pub const BACKLASH: [&str; 12] = [
+    "............",
+    "............",
+    "..c......b..",
+    ".c...cb...b.",
+    ".c..cbbba.b.",
+    ".c..cbbba.b.",
+    ".c..bbbba.b.",
+    ".c...bba..b.",
+    "..c...aa.b..",
+    "............",
+    "............",
+    "............",
+];
+
+/// The assist tag's label: a light tag pointing left, lit on its top
+/// and upper point, shaded on its lower point, bottom and right.
+#[rustfmt::skip]
+pub const ASSIST_TAG: [&str; 8] = [
+    "...cccccccca",
+    "..cbbbbbbbba",
+    ".cbbbbbbbbba",
+    "cbbbbbbbbbba",
+    "abbbbbbbbbba",
+    ".abbbbbbbbba",
+    "..abbbbbbbba",
+    "...aaaaaaaaa",
+];
+
+/// The assist tag's ink: the eyelet punched in its point and the A on
+/// its face, in black.
+#[rustfmt::skip]
+pub const ASSIST_A: [&str; 8] = [
+    "............",
+    "............",
+    "......aa....",
+    ".....a..a...",
+    "..a..aaaa...",
+    "..a..a..a...",
+    ".....a..a...",
+    "............",
+];
+
+/// The beacon card's icon: a lamp on a lattice mast, its light thrown
+/// out both ways.
+#[rustfmt::skip]
+pub const BEACON_ICON: [&str; 16] = [
+    "................",
+    ".......cb.......",
+    "......cbba......",
+    "b.....cccb.....b",
+    ".bb...cccb...bb.",
+    "...bb.cccb.bb...",
+    "......abba......",
+    "......c..b......",
+    "......cbbb......",
+    ".....c....b.....",
+    ".....cbbbba.....",
+    "....c......b....",
+    "....cbbbbbba....",
+    "...c........b...",
+    "..cbbbbbbbbbba..",
+    "................",
+];
+
+/// The NO-HIT lamp's bezel: a diamond rim lit on its upper left.
+#[rustfmt::skip]
+pub const LAMP_BEZEL: [&str; 10] = [
     "..........",
     "....cc....",
-    "...ccbc...",
-    "..ccabac..",
-    ".caaaaaac.",
-    ".caabaaab.",
-    "..cabaab..",
-    "...caab...",
-    "....cb....",
+    "...c..b...",
+    "..c....b..",
+    ".c......b.",
+    ".b......b.",
+    "..b....b..",
+    "...b..b...",
+    "....bb....",
     "..........",
 ];
 
-/// Script draft (phase 0) of the hi-bit `PIP`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// The NO-HIT lamp's lens, lit: a gold diamond with a white glint, four
+/// rays standing off its corners.
 #[rustfmt::skip]
-pub const ARMOUR_PIP: [&str; 7] = [
-    "bbbba",
-    "aaaaa",
-    "ccccb",
-    "cbbbb",
-    "cccca",
-    "cbbbb",
-    "bbbba",
+pub const LAMP_LENS_LIT: [&str; 10] = [
+    "b........b",
+    ".b......b.",
+    "....cb....",
+    "...ccbb...",
+    "..cbbbba..",
+    "..bbbbba..",
+    "...bbaa...",
+    "....ba....",
+    ".b......b.",
+    "b........b",
 ];
 
-/// Script draft (phase 0) of the hi-bit `BAND`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// The NO-HIT lamp's lens, out: dead dark glass cracked from its upper
+/// right to its lower left, no rays.
+#[rustfmt::skip]
+pub const LAMP_LENS_OUT: [&str; 10] = [
+    "..........",
+    "..........",
+    "....bb....",
+    "...bbba...",
+    "..bbbaab..",
+    "..bbabbb..",
+    "...abbb...",
+    "....bb....",
+    "..........",
+    "..........",
+];
+
+/// The boss plate's armour pip, 5 x 7 (a capital's height): three lames
+/// of plate stacked down, the nearest lit.
+#[rustfmt::skip]
+pub const ARMOUR_PIP: [&str; 7] = [
+    ".bbb.",
+    "aaaaa",
+    "bbbbb",
+    "aaaaa",
+    "ccccb",
+    "cbbba",
+    ".aaa.",
+];
+
+/// The champion crown, 10 x 6 (keyed, it fills the mark's 12 x 8
+/// plate): three points on a band, the middle one tallest, each at
+/// least 3 px across its foot and 3 tall; the points' left faces lit,
+/// the band's rim lit over its dark foot.
+#[rustfmt::skip]
+pub const CHAMPION_CROWN: [&str; 6] = [
+    "....cb....",
+    "c...cb...c",
+    "cb.cbbb.cb",
+    "cbbcbbbbcb",
+    "cccccccccb",
+    "aaaaaaaaaa",
+];
+
+/// The SURGE warning band's tile, 12 x 10, in 4 frames: a dark strip
+/// between a lit top rail and a shaded foot, one bold chevron pointing
+/// down, dropping a px a frame (a march down). Every frame lights as
+/// many px.
 #[rustfmt::skip]
 pub const SURGE_BAND: [[&str; 10]; 4] = [
     [
         "cccccccccccc",
-        "aacaaaaaacaa",
-        "aaccaaaaccaa",
-        "aacccaacccaa",
-        "aaaccccccbaa",
-        "aaaaccccbaaa",
-        "aaaaaccbaaaa",
-        "aaaaaabaaaaa",
+        "accaaaaaacca",
+        "abccaaaaccba",
+        "aabccaaccbaa",
+        "aaabccccbaaa",
+        "aaaabccbaaaa",
+        "aaaaabbaaaaa",
+        "aaaaaaaaaaaa",
         "aaaaaaaaaaaa",
         "bbbbbbbbbbbb",
     ],
     [
         "cccccccccccc",
         "aaaaaaaaaaaa",
-        "aacaaaaaacaa",
-        "aaccaaaaccaa",
+        "accaaaaaacca",
+        "abccaaaaccba",
         "aabccaaccbaa",
         "aaabccccbaaa",
         "aaaabccbaaaa",
@@ -1183,66 +1283,51 @@ pub const SURGE_BAND: [[&str; 10]; 4] = [
     [
         "cccccccccccc",
         "aaaaaaaaaaaa",
-        "aacaaaaaacaa",
-        "aaccaaaaccaa",
-        "aacccaacccaa",
-        "aaaccccccbaa",
-        "aaaaccccbaaa",
-        "aaaaaccbaaaa",
-        "aaaaaabaaaaa",
-        "bbbbbbbbbbbb",
-    ],
-    [
-        "cccccccccccc",
         "aaaaaaaaaaaa",
-        "aaaaaaaaaaaa",
-        "aacaaaaaacaa",
-        "aaccaaaaccaa",
+        "accaaaaaacca",
+        "abccaaaaccba",
         "aabccaaccbaa",
         "aaabccccbaaa",
         "aaaabccbaaaa",
         "aaaaabbaaaaa",
         "bbbbbbbbbbbb",
     ],
+    [
+        "cccccccccccc",
+        "aaaaaaaaaaaa",
+        "aaaaaaaaaaaa",
+        "aaaaaaaaaaaa",
+        "accaaaaaacca",
+        "abccaaaaccba",
+        "aabccaaccbaa",
+        "aaabccccbaaa",
+        "aaaabccbaaaa",
+        "bbbbbbbbbbbb",
+    ],
 ];
 
-/// Script draft (phase 0) of the hi-bit `CROWN`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
-#[rustfmt::skip]
-pub const CHAMPION_CROWN: [&str; 7] = [
-    "c....c....c",
-    "cb..ccb..cb",
-    "cb..ccb..cb",
-    "ccbcccbbcbb",
-    "ccccccccccc",
-    "cbbbbbbbbbb",
-    "bbbbbbbbbba",
-];
-
-/// Script draft (phase 0) of the hi-bit `SHIELD_PIP`: downsampled, not yet
-/// hand-finished. Listed in `DRAFTS`.
+/// A shield pip, held (a lit capsule) and empty (a hollow slot).
 #[rustfmt::skip]
 pub const SHIELD_PIP: [[&str; 7]; 2] = [
     [
-        "aca",
-        "ccb",
-        "ccb",
-        "ccb",
         "ccb",
         "cbb",
-        "aba",
+        "cbb",
+        "cbb",
+        "cbb",
+        "cba",
+        "bba",
     ],
     [
-        "bbb",
-        "bab",
-        "bab",
-        "bab",
-        "bab",
-        "bab",
-        "bbb",
+        "ccc",
+        "c.c",
+        "c.c",
+        "c.c",
+        "c.c",
+        "c.c",
+        "ccc",
     ],
 ];
-
 /// One-frame art in one palette, standing for one hi-bit sprite.
 macro_rules! one {
     ($name:ident, $class:expr, $palette:expr, $twin:expr) => {
@@ -1261,6 +1346,60 @@ macro_rules! icon {
         one!($name, Class::Icon, $palette, hibit_cast::$name)
     };
 }
+
+/// A route node's icon.
+macro_rules! node {
+    ($name:ident, $node:expr) => {
+        one!($name, Class::Icon, pal::node($node), hibit_scene::$name)
+    };
+}
+
+/// A two-layer mark: `$plate` in `$under`, `$glyph` in `$over` on top.
+macro_rules! plated {
+    ($name:expr, $plate:expr, $under:expr, $glyph:expr, $over:expr, $twin:expr) => {
+        Entry {
+            name: $name,
+            class: Class::Mark,
+            frames: &[&[
+                SpriteLayer::new(&$plate, $under, (0, 0)),
+                SpriteLayer::new(&$glyph, $over, (0, 0)),
+            ]],
+            twin: &[&$twin],
+        }
+    };
+}
+
+/// A fracture's sigil: the square plate and its glyph.
+macro_rules! fracture {
+    ($name:ident) => {
+        plated!(
+            stringify!($name),
+            FRACTURE_PLATE,
+            pal::FRACTURE_PLATE,
+            $name,
+            pal::FAULT,
+            hibit_marks::$name
+        )
+    };
+}
+
+/// A synergy's sigil: the hexagon and its glyph.
+macro_rules! synergy {
+    ($name:ident) => {
+        plated!(
+            stringify!($name),
+            HEX_PLATE,
+            pal::SYNERGY_PLATE,
+            $name,
+            pal::LINK,
+            hibit_marks::$name
+        )
+    };
+}
+
+/// The champion crown's palette in the registry: GILT's gold. The tint
+/// a plate shows is a swap to `pal::crown(tint)` where it is drawn.
+const CROWN_SHOWN: sandbox_ui::pixel::Palette = pal::crown(Some(Tint::Gilt));
 
 /// The marks family's registry.
 pub const ALL: &[Entry] = &[
@@ -1301,13 +1440,9 @@ pub const ALL: &[Entry] = &[
         name: "SHIELD_ICON",
         class: Class::Icon,
         frames: &[
-            &[sandbox_ui::pixel::SpriteLayer::new(
-                &SHIELD_ICON,
-                pal::SHIELD,
-                (0, 0),
-            )],
-            &[sandbox_ui::pixel::SpriteLayer::new(
-                &SHIELD_ICON,
+            &[SpriteLayer::new(&SHIELD_ICON, pal::SHIELD, (0, 0))],
+            &[SpriteLayer::new(
+                &SHIELD_ICON_EMPTY,
                 pal::SHIELD_EMPTY,
                 (0, 0),
             )],
@@ -1318,67 +1453,19 @@ pub const ALL: &[Entry] = &[
         name: "SHIELD_PIP",
         class: Class::Icon,
         frames: &[
-            &[sandbox_ui::pixel::SpriteLayer::new(
-                &SHIELD_PIP[0],
-                pal::SHIELD,
-                (0, 0),
-            )],
-            &[sandbox_ui::pixel::SpriteLayer::new(
-                &SHIELD_PIP[1],
-                pal::SHIELD_EMPTY,
-                (0, 0),
-            )],
+            &[SpriteLayer::new(&SHIELD_PIP[0], pal::SHIELD, (0, 0))],
+            &[SpriteLayer::new(&SHIELD_PIP[1], pal::SHIELD_EMPTY, (0, 0))],
         ],
         twin: &[&hibit_cast::SHIELD_PIP[0], &hibit_cast::SHIELD_PIP[1]],
     },
-    one!(
-        NODE_PATROL,
-        Class::Icon,
-        pal::node(Node::Normal),
-        hibit_scene::NODE_PATROL
-    ),
-    one!(
-        NODE_HARD,
-        Class::Icon,
-        pal::node(Node::Hard),
-        hibit_scene::NODE_HARD
-    ),
-    one!(
-        NODE_NEST,
-        Class::Icon,
-        pal::node(Node::Nest),
-        hibit_scene::NODE_NEST
-    ),
-    one!(
-        NODE_TREASURE,
-        Class::Icon,
-        pal::node(Node::Treasure),
-        hibit_scene::NODE_TREASURE
-    ),
-    one!(
-        NODE_SHOP,
-        Class::Icon,
-        pal::node(Node::Shop),
-        hibit_scene::NODE_SHOP
-    ),
-    one!(
-        NODE_DERELICT,
-        Class::Icon,
-        pal::node(Node::Derelict),
-        hibit_scene::NODE_DERELICT
-    ),
-    one!(
-        NODE_REPAIR,
-        Class::Icon,
-        pal::node(Node::Repair),
-        hibit_scene::NODE_REPAIR
-    ),
-    one!(
-        NODE_FINAL,
-        Class::Icon,
-        pal::node(Node::Boss),
-        hibit_scene::NODE_FINAL
-    ),
+    node!(NODE_PATROL, Node::Normal),
+    node!(NODE_HARD, Node::Hard),
+    node!(NODE_NEST, Node::Nest),
+    node!(NODE_TREASURE, Node::Treasure),
+    node!(NODE_SHOP, Node::Shop),
+    node!(NODE_DERELICT, Node::Derelict),
+    node!(NODE_REPAIR, Node::Repair),
+    node!(NODE_FINAL, Node::Boss),
     one!(
         BEACON_ICON,
         Class::Icon,
@@ -1423,45 +1510,41 @@ pub const ALL: &[Entry] = &[
         pal::MEDAL_GOLD,
         hibit_scene::MEDAL_DISC
     ),
-    one!(CROWDED, Class::Mark, pal::FRACTURE, hibit_marks::CROWDED),
-    one!(
-        HEAVY_SKY,
-        Class::Mark,
-        pal::FRACTURE,
-        hibit_marks::HEAVY_SKY
-    ),
-    one!(
-        SECOND_WIND,
-        Class::Mark,
-        pal::FRACTURE,
-        hibit_marks::SECOND_WIND
-    ),
-    one!(
-        THIN_HULL,
-        Class::Mark,
-        pal::FRACTURE,
-        hibit_marks::THIN_HULL
-    ),
-    one!(RANK_PIP, Class::Mark, pal::FRACTURE, hibit_marks::PIP),
-    one!(SKEWER, Class::Mark, pal::SYNERGY, hibit_marks::SKEWER),
-    one!(PACK, Class::Mark, pal::SYNERGY, hibit_marks::PACK),
-    one!(HALO, Class::Mark, pal::SYNERGY, hibit_marks::HALO),
-    one!(
-        FORK_STORM,
-        Class::Mark,
-        pal::SYNERGY,
-        hibit_marks::FORK_STORM
-    ),
-    one!(WILDFIRE, Class::Mark, pal::SYNERGY, hibit_marks::WILDFIRE),
-    one!(BACKLASH, Class::Mark, pal::SYNERGY, hibit_marks::BACKLASH),
-    one!(
+    fracture!(CROWDED),
+    fracture!(HEAVY_SKY),
+    fracture!(SECOND_WIND),
+    fracture!(THIN_HULL),
+    one!(RANK_PIP, Class::Mark, pal::RANK, hibit_marks::PIP),
+    synergy!(SKEWER),
+    synergy!(PACK),
+    synergy!(HALO),
+    synergy!(FORK_STORM),
+    synergy!(WILDFIRE),
+    synergy!(BACKLASH),
+    plated!(
+        "ASSIST_TAG",
         ASSIST_TAG,
-        Class::Mark,
         pal::ASSIST,
+        ASSIST_A,
+        pal::ASSIST_INK,
         hibit_marks::ASSIST_TAG
     ),
-    one!(LAMP_LIT, Class::Mark, pal::LAMP_LIT, hibit_r17::LAMP_LIT),
-    one!(LAMP_OUT, Class::Mark, pal::LAMP_OUT, hibit_r17::LAMP_OUT),
+    plated!(
+        "LAMP_LIT",
+        LAMP_BEZEL,
+        pal::LAMP_BEZEL,
+        LAMP_LENS_LIT,
+        pal::LAMP_LIT,
+        hibit_r17::LAMP_LIT
+    ),
+    plated!(
+        "LAMP_OUT",
+        LAMP_BEZEL,
+        pal::LAMP_BEZEL,
+        LAMP_LENS_OUT,
+        pal::LAMP_OUT,
+        hibit_r17::LAMP_OUT
+    ),
     one!(ARMOUR_PIP, Class::Mark, pal::ARMOUR, hibit_r17::PIP),
     Entry {
         name: "SURGE_BAND",
@@ -1474,28 +1557,9 @@ pub const ALL: &[Entry] = &[
             &hibit_r17::BAND[3],
         ],
     },
-    one!(CHAMPION_CROWN, Class::Mark, pal::CROWN, hibit_r17::CROWN),
+    one!(CHAMPION_CROWN, Class::Mark, CROWN_SHOWN, hibit_r17::CROWN),
 ];
 
-/// Entries still holding a phase 0 script draft.
-pub const DRAFTS: &[&str] = &[
-    "SHIELD_PIP",
-    "BEACON_ICON",
-    "CROWDED",
-    "HEAVY_SKY",
-    "SECOND_WIND",
-    "THIN_HULL",
-    "RANK_PIP",
-    "SKEWER",
-    "PACK",
-    "HALO",
-    "FORK_STORM",
-    "WILDFIRE",
-    "BACKLASH",
-    "ASSIST_TAG",
-    "LAMP_LIT",
-    "LAMP_OUT",
-    "ARMOUR_PIP",
-    "SURGE_BAND",
-    "CHAMPION_CROWN",
-];
+/// Entries still holding a phase 0 script draft: none, every mark is
+/// hand-finished.
+pub const DRAFTS: &[&str] = &[];
