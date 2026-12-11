@@ -1464,3 +1464,39 @@ fn late_music_probe() {
         }
     }
 }
+
+/// FNV-1a over bytes, continuing from `hash` (start at
+/// `0xcbf2_9ce4_8422_2325`).
+fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Every track's every variant (rendered to the end), stem by stem and
+/// bit for bit, with its tempo label, bar and levels: the baseline the
+/// collection kit's phase 2 must keep (`plans/claude/collection-kit.md`,
+/// phase 0). A change to the music changes this number on purpose: pin
+/// the new one in the same commit.
+#[test]
+fn tracks_checksum() {
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    let mut variants = 0;
+    for track in the_tracks() {
+        hash = fnv(hash, track.name.as_bytes());
+        hash = fnv(hash, &[u8::from(track.looping)]);
+        hash = fnv(hash, &track.levels);
+        for variant in &track.variants {
+            variants += 1;
+            hash = fnv(hash, &[variant.tempo]);
+            hash = fnv(hash, &(variant.bar as u64).to_le_bytes());
+            for stem in &variant.stems {
+                hash = fnv(hash, &(stem.len() as u64).to_le_bytes());
+                for s in stem {
+                    hash = fnv(hash, &s.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    assert_eq!((variants, hash), (21, 4_860_285_411_184_396_386));
+}

@@ -879,4 +879,30 @@ mod tests {
         assert!(nudge.len() < pause.len());
         assert!(peak(nudge) < peak(pause), "{} {}", peak(nudge), peak(pause));
     }
+
+    /// FNV-1a over bytes, continuing from `hash` (start at
+    /// `0xcbf2_9ce4_8422_2325`).
+    fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+        bytes.iter().fold(hash, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// Every effect's samples, bit for bit: the baseline the collection
+    /// kit's move of `centred`, `chord` and `up` into `sfx::fx` must keep
+    /// (`plans/claude/collection-kit.md`, phase 0). A change to a sound
+    /// changes this number on purpose: pin the new one in the same commit.
+    #[test]
+    fn sounds_checksum() {
+        let mut hash = 0xcbf2_9ce4_8422_2325;
+        let sounds = super::sounds();
+        for (name, samples) in &sounds {
+            hash = fnv(hash, name.as_bytes());
+            hash = fnv(hash, &(samples.len() as u64).to_le_bytes());
+            for s in samples {
+                hash = fnv(hash, &s.to_bits().to_le_bytes());
+            }
+        }
+        assert_eq!((sounds.len(), hash), (63, 17_776_087_223_255_649_721));
+    }
 }
