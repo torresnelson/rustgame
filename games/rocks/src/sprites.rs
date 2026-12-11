@@ -15,8 +15,11 @@ pub use rocks::{ROCK_LARGE, ROCK_MEDIUM, ROCK_SMALL};
 pub use ship::SHIP;
 
 use crate::palette;
-use rocks_core::{SHIP_RADIUS, SHOT_RADIUS, Size};
+use rocks_core::Size;
+#[cfg(test)]
+use rocks_core::{SHIP_RADIUS, SHOT_RADIUS};
 use sandbox_ui::pixel::SpriteLayer;
+#[cfg(test)]
 use sandbox_ui::pixel::registry::{Art, Budget};
 
 /// The thrust flame behind the ship: a hot white heart in gold and
@@ -84,6 +87,7 @@ pub fn rock(size: Size) -> &'static [&'static [SpriteLayer<'static>]] {
 }
 
 /// The name of a size of rock's art.
+#[cfg(test)]
 pub fn rock_name(size: Size) -> &'static str {
     match size {
         Size::Large => "rock_large",
@@ -93,6 +97,7 @@ pub fn rock_name(size: Size) -> &'static str {
 }
 
 /// Every piece of art with its budget, for the kit's checks and sheets.
+#[cfg(test)]
 pub fn art() -> Vec<Art<'static>> {
     vec![
         Art::new("ship", Budget::LARGE, &SHIP),
@@ -107,6 +112,7 @@ pub fn art() -> Vec<Art<'static>> {
 
 /// The hit box (px, rounded as drawn) a piece of art stands for, if it
 /// has one: the rules' circles, as squares.
+#[cfg(test)]
 pub fn hit_box(name: &str) -> Option<(i32, i32)> {
     let side = |radius: f32| {
         let d = (2.0 * radius).round() as i32;

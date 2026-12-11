@@ -41,6 +41,7 @@ pub const ROCK_MEDIUM_DETAIL: Palette = [NIGHT, GUNMETAL, WHITE];
 pub const ROCK_SMALL_DETAIL: Palette = [RUST, RED, CREAM];
 
 /// A rock's body colours by size.
+#[cfg(test)]
 pub fn rock(size: Size) -> Palette {
     match size {
         Size::Large => ROCK_LARGE,
@@ -71,6 +72,7 @@ pub const DUST: BlastTones = BlastTones {
 
 /// The tones things on the field stand on: deep space and the nebula's
 /// haze and heart.
+#[cfg(test)]
 pub const GROUNDS: [Rgb; 3] = [SPACE, DUSK, DEEP_VIOLET];
 
 /// The ROCKS logo: cream to copper from the top, an umber outline and a
@@ -87,6 +89,7 @@ pub const PLATE_LIFE: Palette = [FOREST, GREEN, LEAF];
 
 /// Every colour the game draws with outside its registered art, by name
 /// (for the master-colour check).
+#[cfg(test)]
 pub fn named() -> Vec<(&'static str, Rgb)> {
     let mut colors = Vec::new();
     let mut add = |name: &'static str, palette: &[Rgb]| {

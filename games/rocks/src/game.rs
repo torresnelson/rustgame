@@ -190,7 +190,8 @@ impl Layout {
         Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8)
     }
 
-    /// A field point in whole canvas pixels.
+    /// A field point in whole canvas pixels (the tests' probe).
+    #[cfg(test)]
     pub fn to_canvas(&self, point: Vec2) -> (i32, i32) {
         (
             self.field.0 + point.x.floor() as i32,

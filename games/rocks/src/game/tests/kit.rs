@@ -437,7 +437,7 @@ fn the_title_plays_a_demo_when_left_alone_and_any_input_ends_it() {
     for _ in 0..300 {
         game.step(NOTHING);
     }
-    assert!(game.field.score > 0 || !game.booms.is_empty() || game.field.shots.len() > 0);
+    assert!(game.field.score > 0 || !game.booms.is_empty() || !game.field.shots.is_empty());
     assert!(
         game.take_sounds().is_empty() && game.take_jingles().is_empty(),
         "a quiet demo"
