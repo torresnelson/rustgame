@@ -3,6 +3,12 @@
 //! three and cooler ones after, plus a few debris sparks flying out at
 //! angles fixed by a seed, so a blast looks the same every time it is
 //! drawn at the same age.
+//!
+//! Sized blasts (the collection kit's, from Skyfire's retro look):
+//! [`draw_sized`] draws hand-drawn frames of [`BlastSize::Small`] (16 px),
+//! [`BlastSize::Medium`] (24) or [`BlastSize::Large`] (32) in a game's
+//! [`BlastTones`], with tumbling [`DEBRIS`] and [`SPARK`]s; [`PUFF`] is
+//! the smoke puff's rows. [`BLAST`] and [`FIRE`] draw as they always did.
 
 use std::f32::consts::TAU;
 
@@ -12,6 +18,10 @@ use super::paint::{fill, hash};
 use super::palette::{GOLD, Palette, RUST, SCARLET, WHITE};
 use super::sprite::{Look, Sprite};
 use crate::canvas::{Canvas, Rgb};
+
+mod sized;
+
+pub use sized::*;
 
 /// Frames in [`BLAST`].
 pub const FRAMES: u32 = 5;
