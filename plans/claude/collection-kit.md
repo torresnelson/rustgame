@@ -1,0 +1,786 @@
+# Collection kit: Skyfire's tools for every game
+
+## Request
+
+The user wants every other game brought up to Skyfire's craft level, in
+a craft pass that keeps each game's rules, arcade action games first.
+The decision is to build a **shared kit first**, so that each game
+reuses the tools Skyfire took 17 rounds to work out instead of copying
+them. This plan inventories what Skyfire built, designs the kit as small
+additions to the existing crates, says how a game opts in and what
+Skyfire moves onto it, and splits the build into phases for parallel
+agents in git worktrees. Planning only: no code changes here.
+
+The collection audit (`plans/claude/collection-audit.md`) is in: its
+"What the whole collection is missing" and "What each game needs from
+the kit" sections set the kit's scope (table 1.9 maps each gap to a kit
+part), and its first wave, **A1: Rocks, Swarm, Arena, Flap**, is the
+pilot the opt-in API is designed around (section 3.3). Shared registry
+files (`README.md`, `xtask/src/main.rs`, `web/shots.sh`, `web/shots/`)
+are edited only by the wave integrator, never by kit or game agents.
+
+Sources read: `games/skyfire/src` (`sprites/retro8*`, `palette/retro8*`,
+`game/draw/retro8*`, `game/tests/retro8*`, `music*`, `sounds.rs`,
+`game/cues.rs`, `game/banners.rs`, `game/draw/{text15,plate}.rs`, the
+juice in `game.rs` and `game/draw.rs`), `crates/sandbox-ui` (`pixel/*`,
+`music*`, `audio.rs`, `widgets.rs`, `canvas.rs`), `crates/sfx`
+(`lib.rs`, `music.rs`), `crates/touch`, `crates/pixelfont`, `xtask`,
+`web/shots.sh`, and the `rustgame-pixel-art`, `rustgame-music-engine`,
+`rustgame-critique-evidence`, `rustgame-checks` and `rustgame-sound`
+skills with their scripts.
+
+## Decided (2026-12-11)
+
+The user chose a craft pass per game (rules kept), arcade action games
+first, a shared kit first, and to decide rework or retire after the
+audit (`plans/claude/collection-audit.md`). On the open decisions in
+section 5:
+
+1. Art rules: (a) Skyfire's layered budgets for all.
+2. Reserved danger hues: (a) each game reserves its own set
+   (default taken).
+3. Music: (a) title, stage, hurry and 3 or 4 jingles for action games,
+   within 8 MiB.
+4. Silent games: (a) sound effects in their craft pass (default taken).
+5. Phone text floor: (a) 8 CSS px caps, play-critical values at scale 2
+   (default taken).
+6. Touch targets: (a) 44 CSS px play controls, 24 secondary (default
+   taken).
+7. Skyfire migration: (a) checks, sheets, measurements, sound helpers
+   and blast rows only, byte for byte (default taken).
+8. Opt-in: (a) plain calls in `game/tests/kit.rs` (default taken).
+9. Evidence: (a) `evidence.sh <game>` (default taken).
+10. Pilot order: (a) Flap and Rocks first, then Swarm and Arena
+    (default taken).
+11. Small players: (a) art up to 4 px larger than the hit box each
+    side, hit boxes unchanged.
+12. Attract demo and reduced motion: (a) both.
+
+Still open, to settle before their waves: renames (tetris,
+minesweeper), originality changes (swarm, garden, hopper,
+four-in-a-row), and rework or retire (pong, merge, sand-simulator,
+game-of-life).
+
+## 1. Inventory
+
+Status key:
+- **shared**: already in a shared crate or script; any game can use it
+  today;
+- **generic**: Skyfire-only but not about Skyfire; worth moving into the
+  kit;
+- **specific**: Skyfire's own data or rules, or the hi-bit look on its
+  way out; stays where it is.
+
+### 1.1 Art and drawing
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| `Sprite`, `SpriteLayer`, `Layers` (one keyline round the union, `draw_keyed`, `draw_flashed`, `draw_swapped`, `colors`, `check`), `Look` (flips, scale), `frame` | `crates/sandbox-ui/src/pixel/sprite.rs` | shared |
+| Master palette (43 colours, `MASTER`, `is_master`, `luminance`, `contrast`, `flash`, `solid`) | `pixel/palette.rs` | shared |
+| `paint` (`fill`, `clip`, `Dither`, `gradient`, `hash`, `ring`, `sphere`), `stars`, `blast` (5-frame `BLAST`, `Burst`, debris), `banner` (`opening`, `plate`, `hazard`), `text` (`Logo`, `outlined`, `drawable`), `shots` (`Shots`, PPM) | `pixel/*.rs` | shared |
+| `canvas.blended()` (count of blended fine pixels) and `canvas.scale()` | `canvas.rs` | shared (the no-blend and scale checks read them) |
+| `ramp`, `fine`, `rotate`, `paint::add`/`mix`/`row_gradient`, `text15.rs` (1.5x text) | `pixel/` and `games/skyfire/src/game/draw/text15.rs` | shared or specific, **hi-bit only**: not in the kit (the retro look has no blends and no fine grid) |
+| `Class` (12 classes) and `Budget { layers, colors }` with `Class::budget` (1 layer 3 colours; 2 layers 5; 2 layers 6) | `games/skyfire/src/sprites/retro8.rs` | `Budget` generic; `Class` names generic for shooters only (Hull, Part) |
+| `Entry { name, class, frames, twin }`, `families()`, `find()`, `drafts()`, `twin()`, the `plain!` macro | `sprites/retro8.rs` | `name`, `frames`, `plain!` generic; `twin`, `drafts` specific (the hi-bit to retro switch) |
+| `Look` switch, `retro8::on`, `forced`, `twin_at` | `game/draw/retro8.rs` | specific (two looks) |
+| Sub-palettes per family, `BURN_CYCLE` palette cycling (3 colours, a hold) | `palette/retro8/*.rs` | data specific; the cycle helper generic |
+| Hand-drawn blasts S 16, M 24, L 32 px (6 to 8 frames), dithered smoke plume, plated sparks, bomb flash (white 2 steps, then dithered) | `sprites/retro8/fx.rs`, `game/draw/retro8/fx.rs` | generic art (shapes reusable in any game's palette) |
+| Banded skies (at most 4 flat bands, 2 x 2 dithered seams) | `game/draw/retro8/backdrop.rs` | generic helper, specific data |
+| `mid_scale`/`mid_size` (scale 2 if it fits, else 1), `panel`, `frame`, `two_bands`, `plated`, `to_master` | `game/draw/retro8/screens.rs` | generic (`mid_scale`, `panel`, `frame`, `two_bands`); the rest specific |
+| Boss plate, sign plates, sigils, champion marks, surge band | `game/draw/plate.rs`, `screens.rs` | specific |
+| Banner queue (`Rank`, `Expiry`, read times: `GROW` 8, `READ_STEPS` 60/90, `BANNER_STEPS` 120, interrupts) | `game/banners.rs` | the timing constants and a plain one-at-a-time queue generic; the ranks, alerts and crossing rules specific |
+| Draw log (`draw::log::record`: text said, boxes, bands, cells, frames, ...) | `game/draw.rs` `mod log` | the text part (`Said`: text, scale, colour, rect, outlined) generic; the rest specific |
+
+### 1.2 Art tests and evidence (all in Skyfire's test tree)
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| Registry tests over every family's `ALL`: `every_layer_has_three_colours_and_clear`, `every_actor_keeps_its_layer_budget`, `every_palette_is_master`, `frames_are_one_size`, `sprites_match_their_hit_boxes`, unique names, `family_draws` (each frame inside its box) | `game/tests/retro8.rs` | generic |
+| `bosses_are_tiles`, `every_twin_stands_for_its_own_art`, `no_drafts_left`, `the_look_is_draw_only...` | `game/tests/retro8*.rs` | specific |
+| `master_stays_small` (43) | `game/tests/retro8.rs` | generic (a collection rule; belongs next to `MASTER`) |
+| Preview sheet (`sheet`: each entry at 1x, 4x and keyed on every ground tone), `mapped`, `grey`, `deutan` (Machado 2009), `retro8_sheets` | `game/tests/retro8.rs` | generic |
+| CVD luminance with a matrix (`seen_lum`, `ratio`) for rim-versus-ground checks | `game/tests/retro8_field.rs`, `hibit_field.rs` | generic |
+| `colours(canvas, rect)` and `field_colour_budget` (32 colours on 90 % of screens, none over 40) | `game/tests/retro8_goals.rs` | generic (numbers per game) |
+| Flash counter: `mean_luminance`, `flashes` (WCAG 2.3.1 general flash, pairs of 0.1 opposing changes), `worst_second`, and the `strip` driver | `game/tests/retro8_fx.rs`, `retro8_goals.rs` | generic (the driver steps a game, so it stays per game) |
+| Contrast: `threats_stand_out_on_every_hull` / `..._deck_tone` (body or BLACK keyline at least 3:1 on every ground) | `palette/tests.rs`, `game/tests/retro8_cast.rs` | generic pattern |
+| Reserved hues (`bullet_hues_are_reserved`: MAGENTA, ORCHID, LAVENDER, INDIGO worn only by enemy bullets, in art and on screen) | `game/tests/retro8_field.rs`, `hibit_field.rs` | generic pattern; the set is a collection choice |
+| Phone text size (`css()`: CSS px per canvas px on a 390 x 844 phone; `mid_text_reads_on_a_phone_in_both_layouts`) | `game/tests/retro8_screens.rs` | generic |
+| `screenshot_set(save)` shared by `screenshots` and the budget tests | `game/tests.rs` | pattern generic (each game's screens are its own) |
+| `every_screen_uses_only_master_colours` | swarm and several other games, each its own copy | generic, duplicated |
+| `every_sprite_has_three_colours_and_clear` | about 30 games, each its own copy | generic, duplicated |
+
+### 1.3 Juice
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| Hit-stop: `HITSTOP_SHIP` 6, `_BOSS` 8, `_ELITE` 3, `_SHIELD` 3, `HITSTOP_MAX` 8; two at once take the larger, never the sum | `games/skyfire/src/game.rs` (`juice`) | generic logic, specific numbers |
+| Shake `{ px, steps, left }`, `reach()` decaying, `shake_offset` a steady jolt from `hash(step)`; field only, never the HUD; `SHAKE_*` (1 to 3 px, 6 to 16 steps) | `game.rs`, `game/draw.rs` | generic |
+| `BombFlash` / `BOMB_FLASH_GAP` 20: a flash within 20 steps of the last one is skipped (never over 3 a second) | `game.rs` | generic (a flash gate) |
+| Callout (rising gold `X3` / sinking red `X2`, `CALLOUT_STEPS` 40) | `game.rs`, draw | generic (a pop-up) |
+| Shatter shards, danger meter flash | `game.rs` | specific |
+| Shake, hit-stop and pop-ups in other games | hoops, burrow, rally (shake only), dive and garden (pop-ups), each its own | duplicated, uneven |
+
+### 1.4 Sound
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| `sfx::Note`, `Wave`, `render`, `wav_bytes`, `rms`, `band_rms`, `peak`, `peak_level`, `db`, `crossings_per_second`, `loudness_range` | `crates/sfx/src/lib.rs` | shared |
+| `sandbox_ui::audio::Audio` (named one-shots, `muted`), `widgets::sound_button` (23 games have it) | `crates/sandbox-ui` | shared |
+| `centred` (a square note with its DC taken out, for phone-friendly effects with under 5 % energy below 120 Hz), `chord`, `up(hz, semitones)` | `games/skyfire/src/sounds.rs` | generic |
+| `sound_name`, `field_sound`, `DUCK_UNDER`/`ducks`, gate stingers | `sounds.rs`, `music.rs` | specific data, generic pattern |
+| `every_sound_the_game_plays_exists_and_is_audible` | 23 games, each its own copy | generic, duplicated |
+| `sound_probe.sh` (WAV per effect, peak, RMS, phone band, deep share) | `.claude/skills/rustgame-critique-evidence/scripts/` | shared (any game with `sounds.rs`) |
+
+### 1.5 Music
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| Sequencer and synth: `Song`, `Voice`, `Row`, `Instrument` (vibrato, PWM, glide, filter), `Mix` (`Echo`, `Pump`, sweeps), `render`, `render_stems`, `render_mix`, `MixRender` (sliced), `check`, `parse` (text rows), `at_tempo`, `scaled`, `midi_hz` | `crates/sfx/src/music.rs` | shared |
+| Playback: `Music` (`want(song, level)`, `jingle`, `duck`, `set_tempo` on bar lines, `set_paused`, `prepare`/`release`, `held`, `render` a slice a frame), `Track::{new, tempos, mixed, later, deferred, render_now}`, `music_plugin`, desktop loop and Web Audio loop with gain | `crates/sandbox-ui/src/music.rs`, `music/{desktop,web}.rs` | shared, **used by Skyfire alone** |
+| Composition helpers: `rows`, `bars`, `n`, `cat`, `up` (octaves), `drums`, `kit`, `voice`, `looped`, `desk`, `echo` | `games/skyfire/src/music.rs` | `bars`, `n`, `cat`, `up`, `rows` generic; `kit`, `voice`, `looped`, `desk` encode Skyfire's levels (specific) |
+| Cue state: song and jingle names, `MUSIC_NAMES`, `TempoFollow` (rise at once, fall after `TEMPO_HOLD_STEPS` 90), `OVER_JINGLE_STEPS` | `games/skyfire/src/game/cues.rs` | names and steps specific; `TempoFollow` generic |
+| Music checks: every cue exists, loops are loops and jingles end in silence, seam continuity, `largest_step`, peak near `PEAK` 0.35, phone share, sub share, effects over every loop by band (`OVER_THE_MUSIC`), memory (`the_music_fits_in_memory`, 25 MiB budget), same render every time, slices bit for bit | `games/skyfire/src/music/tests.rs` | generic checks, Skyfire-tuned numbers |
+| `write_the_music`, `print_the_mix` (ignored probes: WAVs and a mix table) | `music/tests.rs` | generic |
+
+### 1.6 HUD, text, touch
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| 5 x 7 font, `Rect`, `text_rect`, `pixel_rects` | `crates/pixelfont` | shared |
+| `widgets`: `draw_box` (white outer, blue inner, cut title), `label`, `label_right`, `centered`, `title`, `draw_button`, `draw_tile`, `fill_disc`, `fill_capsule`, sound button (`SOUND_MIN` 40 canvas px) | `crates/sandbox-ui/src/widgets.rs` | shared |
+| `touch`: `Button`, `button_at`, `button_row`, drag, swipe, long press, repeats, `fit_box` | `crates/touch/src/lib.rs` | shared |
+| Scale-2 values, scale-1 labels, outlined text on the field | the skill's rules; each game its own | shared rule, no check |
+| Phone text and target size checks | Skyfire's `retro8_screens.rs` only | generic |
+
+### 1.7 Tools and scripts
+
+| Item | Where now | Status |
+| --- | --- | --- |
+| `shots.sh <game>` (screenshots test to PPM and PNG, `SHOTS_SCALE`) | `.claude/skills/rustgame-pixel-art/scripts/` | shared |
+| `web/shots.sh` (landing shots for all games) | `web/` | shared |
+| `sound_probe.sh`, `gzserve.py`, `browser_session.py`, `page_probe.js` | `.claude/skills/rustgame-critique-evidence/scripts/` | shared |
+| `cargo xtask build-web` (only subcommand); `GAMES` table | `xtask/src/main.rs` | shared; xtask cannot depend on the bevy crate |
+| Skyfire probes (`probe_metrics`, `qa_*_hunt`) | `crates/skyfire-core`, `games/skyfire/src/game/tests/qa.rs` | specific |
+| Colour-blind sheets, flash counts, colour budgets, contrast, phone text: one command for any game | nowhere | **missing** |
+
+### 1.8 What the inventory says
+
+- The heavy machinery (sprites, layers, palette, music engine, playback,
+  Web Audio, shots) is **already shared**. What is Skyfire-only is a
+  thin layer of **checks, measurements, helpers and conventions**,
+  mostly in Skyfire's tests, plus a little runtime juice. That layer is
+  what makes Skyfire's quality hold from round to round.
+- Every game already duplicates four tests (three colours per sprite,
+  master colours on screen, sounds exist and are audible, screens draw
+  in both layouts). The kit turns them into calls to shared checks.
+- Only Skyfire uses `Music`. Adding music to a game costs song data,
+  a cue mapping and checks; the kit cuts the last two to a few lines.
+- Not built anywhere yet: an attract demo, a touch-aware start prompt,
+  a shared game over panel and title template, a reduced-motion switch.
+
+### 1.9 The audit's gaps and the kit part that closes each
+
+| Audit gap (collection-audit.md) | Kit part | Section |
+| --- | --- | --- |
+| 1. No music anywhere | music kit: `compose` band and `cue_sheet`, `cues` (`Cue`, `Follow`, `apply` with mute and ducking), `GameMusic` setup for `main.rs`, `music::kit` checks | 2.5 |
+| 2. Phone text too small (portrait canvases 336 to 400 px wide, scale-1 capitals about 7 CSS px); no scale-2 decision-text test | `canvas.record_text`, `touch::phone`, `widgets::check_text` with a floor, `check_decision_text` (Skyfire's `decision_text_is_scale_two_on_every_screen`, generic) | 2.2 |
+| 3. Keyboard words on touch screens (7 games) | `Prompt` (one source of start, restart and pause words by input kind), `check_prompts` (no PRESS, KEY, ENTER, CLICK on a touch screen) | 2.2 |
+| 4. Sprites small and flat; no `Layers` outside Skyfire; players 10 to 14 px | art kit: `Art`, budgets, `layers!`, sheets, frame strips, `check_sizes` allowing art a set margin over the hit box (decision 11), idle beat helper | 2.1 |
+| 5. Juice thin: shake in 3 games, hit-stop in none, pop-ups in 2, no flash guard | `juice`: `HitStop`, `Shake`, `FlashGate`, `Popups`, `Sparks`, sized blasts, `Motion` (reduced motion) | 2.3 |
+| 6. Game over uneven (best and restart line missing) | `widgets::game_over` panel and `check_game_over` | 2.2 |
+| 7. No evidence tests outside Skyfire | `pixel::measure`, `pixel::sheet`, `Evidence`, `evidence.sh`, the per-game `kit.rs` | 2.1, 2.7 |
+| 8. 8 silent games with no mute button | `sfx::fx` helpers, `check_effects`, and the existing sound button; `check_mute` (a speaker button in both layouts once a game has sound) | 2.4 |
+| 9. Originality | not a kit part: each craft pass (the kit makes a redraw cheap) | - |
+| ATR: attract demo | `sandbox_ui::attract` (idle timer, demo state, overlay) plus a bot moved out of each core's tests | 2.6 |
+| TCH: thumb targets, one-tap start, double-tap guard | `touch::phone::check_targets`, `touch::TapGuard` | 2.2 |
+
+## 2. Kit design
+
+Principles:
+- Add modules to existing crates; no new crate, no new dependency.
+- Bevy-free code stays bevy-free: the new art, juice and check modules
+  use only `Canvas`, `Rgb`, `Rect` and `pixelfont` (like `pixel` does
+  now), so their tests run without a window.
+- Checks are plain public functions that return a list of misses
+  (`Vec<String>`, empty when all is well), so a game test is one
+  `assert!(misses.is_empty(), "{misses:#?}")` and the same function
+  feeds the evidence report. No test macros, no traits a game must
+  implement.
+- Thresholds are named constants with a doc comment and a source; a
+  game may pass its own number where the rule is per game (field
+  colour budget), never where it is a safety rule (flashes).
+- Copy Skyfire's arithmetic exactly, so Skyfire can migrate without a
+  changed pixel or sample.
+
+### 2.1 Art kit (`sandbox_ui::pixel`)
+
+**`pixel::registry`** (new, about 200 lines plus tests):
+- `Budget { layers, colors }` (Skyfire's, moved) with consts
+  `Budget::FLAT` (1 layer, 3 colours: bullets, shots, icons, tiles),
+  `Budget::SMALL` (2, 5: pickups, small enemies, marks, effects),
+  `Budget::LARGE` (2, 6: the player, big enemies, boss parts and hulls).
+- `Art<'a> { name: &'a str, budget: Budget, frames: &'a [&'a [SpriteLayer<'a>]] }`,
+  with `layers(frame)` and `size()`: the view every check takes. A game
+  with plain `.abc` sprites makes one with `Art::plain(name, &FRAMES, palette)`.
+- `layers!` macro (Skyfire's `plain!`, exported): frames of one layer
+  each in one palette.
+- Checks, each `fn(..) -> Vec<String>`:
+  - `check_layers(&[Art])`: every layer passes `Sprite::check`, at most 3
+    letters; names unique; no empty frame list;
+  - `check_budgets(&[Art])`: layers and colours (BLACK not counted)
+    within each budget;
+  - `check_frames(&[Art])`: frames of one entry are one size;
+  - `check_master(&[Art])` and `check_colors(&[(&str, Rgb)])`: strictly
+    in `MASTER` (not `is_master`, which also takes ramp steps);
+  - `check_sizes(&[Art], hit_box: impl Fn(&str) -> Option<(i32, i32)>, margin)`:
+    art covers the core's hit box, centred, and is at most `margin` px
+    larger on each side (0 is Skyfire's "equal" rule; decision 11 lets
+    a 10 px player draw at 16 px without touching the rules);
+  - `check_draws_inside(&[Art])`: each frame draws inside its own box
+    (Skyfire's `family_draws`);
+  - `check_reserved(&[Art], hues: &[Rgb], may: impl Fn(&Art) -> bool)`:
+    only the entries `may` allows wear the reserved hues.
+- `sprite::beat(steps, x, hold, count)`: `frame` with the actor's x
+  added, so a formation's idles are offset (the 4-beat idle rule).
+- `palette::cycle(colors: &[Rgb], hold: u64, step: u64) -> Rgb` (the
+  burn's 3-step cycling) and `palette::DANGER_HUES: [Rgb; 4]`
+  (MAGENTA, ORCHID, LAVENDER, INDIGO) as a named role, used only where
+  a game opts in (decision 2).
+
+**`pixel::measure`** (new, about 200 lines plus tests): measurements on
+a drawn canvas, shared by tests and the evidence report.
+- `colours(canvas, rect) -> BTreeSet<Rgb>`; `off_master(canvas, rect)`
+  (the pixels not in `MASTER`, with a few positions);
+  `check_colour_budget(screens, budget, share, max)` (Skyfire's
+  `field_colour_budget` with the numbers as arguments).
+- `check_hard(canvas)`: render scale 1 and `blended() == 0` (no blends,
+  no fine grid): the retro look's "no blend and scale" check.
+- `mean_luminance(canvas, rect)`, `flashes(&[f32]) -> Vec<usize>` and
+  `worst_second(&[usize])`, moved from Skyfire as they are, with
+  `FLASH_LIMIT` 3 (WCAG 2.3.1) and `FLASH_DELTA` 0.1.
+- Contrast: `GRAPHICS` 3.0 (WCAG 1.4.11), `TEXT` 4.5 (1.4.3),
+  `stands_out(body, keyline, ground) -> f32` (the larger of body and
+  keyline against the ground), and
+  `check_stand_out(threats: &[(&str, Palette)], grounds: &[Rgb], keyline)`:
+  the dead-band check of `threats_stand_out_on_every_hull`.
+- `cvd`: `grey`, `deutan`, `protan`, `tritan` (Machado, Oliveira and
+  Fernandes 2009, severity 1, on stored values: a preview, not a
+  measurement), `seen_lum(rgb, matrix)`, and `mapped(canvas, f)`;
+  `check_pairs(&[(&str, Rgb, &str, Rgb)])`: named pairs that must stay
+  apart (friend and foe, pickup and hazard) keep a luminance ratio of
+  at least `CVD_APART` 1.5 under each matrix (Skyfire's rim test).
+
+**`pixel::sheet`** (new, about 120 lines):
+- `sheet(&[Art], grounds: &[Rgb]) -> Canvas`: Skyfire's layout (each
+  entry's frames at 1x, at 4x, then keyed on every ground tone, on a
+  `DIM` backing).
+- `strip(frames: &[Canvas], rect, cols) -> Canvas`: a frame strip of one
+  area (Skyfire's boss strip, generalised).
+- `Shots::save_sheet(name, &canvas)` writes the sheet plus `-grey`,
+  `-deutan`, `-protan` and `-tritan` copies (one call per family).
+
+### 2.2 HUD and text (`sandbox_ui::widgets`, `canvas`, `pixel::banner`, `touch`)
+
+- **Text record on the canvas** (`canvas.rs`): `canvas.record_text(true)`
+  turns on a list of `Said { text, scale, color, rect, shadow }` filled
+  by `Canvas::text` (every widget and `outlined` call goes through it);
+  `canvas.said()` reads it. Off by default and a plain field, like the
+  `blended` counter: no global state, no cost when off.
+- **Phone sizes** (`touch::phone`, bevy-free, next to `fit_box`):
+  `PHONE` (390 x 844 CSS px), `css_per_px(canvas_size)` (the phone held
+  the layout's way, Skyfire's `css`), `cap_css(scale, canvas_size)`,
+  `target_css(rect, canvas_size)`, and constants `CAP_FLOOR_CSS` 8.0,
+  `CAP_TARGET_CSS` 10.7, `TARGET_FLOOR_CSS` 24 (WCAG 2.5.8),
+  `TARGET_CSS` 44 (2.5.5, Apple) (decisions 5 and 6).
+- **Checks** (`widgets::check_text(said, canvas_size, floor)`): every
+  line drawable, scale 1 or 2 only (the retro rule), capitals at least
+  the floor in CSS px, inside the canvas, no two lines overlapping, and
+  `measure::TEXT` contrast against its lowest-contrast background
+  pixel; `touch::phone::check_targets(buttons, canvas_size, floor)`.
+- **Widgets**: `fit_scale(text, max_w) -> i32` (Skyfire's `mid_scale`:
+  2 if it fits, else 1), `stat_box(canvas, rect, label, value)` (label
+  scale 1 cut into a `draw_box`, value scale 2 in `WHITE`), `panel`
+  and `two_bands` from Skyfire's retro screens. The touch button
+  conventions stay those of `touch::button_row` and the sound button;
+  the kit adds only the size checks.
+- **Decision text** (`widgets::check_decision_text(said, words)`):
+  every line that holds one of the game's decision words (its start,
+  restart and choice prompts, the score and best on the game over
+  panel) is at scale 2. Generic form of Skyfire's
+  `decision_text_is_scale_two_on_every_screen`. At a 376 px portrait
+  canvas, scale 2 gives about 14.5 CSS px capitals, scale 1 about 7.3,
+  under the 8 px floor: this is the audit's gap 2.
+- **Prompts** (`widgets::Prompt`): `Prompt::start(input)`,
+  `restart(input)`, `pause(input)` return the line for the input kind
+  (`TAP TO START` / `PRESS SPACE`, `TAP TO PLAY AGAIN` / `PRESS SPACE TO
+  PLAY AGAIN`). The input kind is `pointer::InputKind { Touch, Mouse,
+  Keys }`, the last one used, kept by `SandboxPlugin` in a resource
+  (bevy side) and passed into `Game::draw` as a plain value, with
+  "touch" as the default in a browser on a touch device and "keys" on
+  the desktop. `check_prompts(said, input)` fails a touch screen that
+  says PRESS, KEY, ENTER or CLICK.
+- **Game over panel** (`widgets::game_over(canvas, rect, &Over { score,
+  best, new_best, prompt, step })`): a `draw_box` with a GOLD heading,
+  score and best at scale 2, `NEW BEST` blinking (2/3 on, never faster
+  than 3 a second) when it is, and the restart prompt. Its test
+  `check_game_over(said)` finds the score, the best and a restart line.
+- **Title template** (`widgets::title_screen(canvas, area, &Title {
+  logo, tagline, prompt, best, legend, step })`): the logo, a tagline,
+  the blinking prompt (on two thirds of the time), the best, and up to
+  four legend lines of art plus text, laid out in either layout. A game
+  may draw its own title instead; the checks still apply.
+- **Tap guard** (`touch::TapGuard { until_ms }`): a tap within
+  `TAP_GUARD_MS` 250 of a screen change is ignored, so the tap that
+  ended a game does not also start the next (the audit's double-tap).
+- **Banners** (`pixel::banner`): constants `GROW` 8, `READ_STEPS` 60,
+  `READ_STEPS_TWO` 90, `BANNER_STEPS` 120 from Skyfire, and a small
+  `Shown { text, born, lines }` with `band(area, y, h, step) -> (Rect, bool)`
+  and `over(step)`. A queue with ranks stays Skyfire's; a game with
+  competing messages takes the newest.
+
+### 2.3 Juice (`sandbox_ui::juice`, new, bevy-free, about 250 lines)
+
+Drawing-side state the game crate owns and steps once a fixed step
+(the core never learns of it):
+- `HitStop { left }`: `hit(steps)` takes the larger, capped at
+  `HITSTOP_MAX` 8; `tick() -> bool` (true while frozen: the game skips
+  its core step, input is kept).
+- `Shake { px, steps, left }`: `kick((px, steps))` replaces only a
+  weaker shake, `reach()` decays (Skyfire's arithmetic),
+  `offset(step) -> (i32, i32)` from `paint::hash` (salts 11 and 12, as
+  Skyfire); `SHAKE_MAX` (3 px, 16 steps) asserted. Apply it to the
+  field's origin, never to the HUD.
+- `FlashGate { at, gap }`: `try_flash(step) -> bool`, `FLASH_GAP` 20
+  (no more than 3 a second whatever the player does), and
+  `screen_flash(canvas, area, age)` (white 2 steps, then a 2 x 2 dither
+  for 2: Skyfire's bomb flash).
+- `Popups<const N: usize>`: a fixed array of `{ text: Label, at, born,
+  color, rise }` (`Label` a small inline string, no allocation per
+  frame); `push`, `draw(canvas, area, step)` rising `POP_RISE` 10 px over
+  `POP_STEPS` 40 in `outlined` text, oldest replaced when full.
+- `Sparks`: stateless debris like `Burst::debris` (seeded from the
+  position, steady for the same step), in a palette and within an area.
+- `Motion { reduced }`: the reduced-motion switch (a setting saved
+  with `storage`, toggled in each game's pause box): when on, `Shake`
+  gives no offset, `FlashGate` never flashes the whole field (the
+  flash goes to a 2 px border instead) and pop-ups do not rise. All
+  juice reads it, so a game gets it for free.
+- Retro blasts: Skyfire's hand-drawn S, M and L blast frames and the
+  smoke puff move to `pixel::blast` as `BLAST_S/M/L` rows plus
+  `draw_sized(size, palette, at, age, area)`; Skyfire keeps its
+  palettes and draws the same rows (decision 7).
+- Tests: `flashes_stay_under_three_a_second` on `FlashGate` mashed at
+  every pace (1 to 40 steps apart), hit-stop never sums, shake decays to
+  zero within its steps and stays within `px`, pop-ups and sparks draw
+  the same for the same step and never outside the area.
+
+### 2.4 Sound kit (`sfx`)
+
+Small, because effects are already shared and 23 games have them:
+- `sfx::fx` (new): `centred(&[Note])`, `chord(&[&[Note]])`,
+  `semitones(hz, n)` moved from Skyfire's `sounds.rs` bit for bit.
+- `sfx::measure` (new, from Skyfire's music tests and `sound_probe.sh`):
+  `phone_share`, `sub_share` (energy below 120 Hz), `largest_step`,
+  `ends_silent`, `audible(samples)` (peak over `AUDIBLE` 0.02), and
+  `check_effects(sounds: &[(&str, Vec<f32>)])`: every effect audible,
+  peak 0.1 to 0.45, starts and ends near zero, under 1 s unless named
+  as long. It replaces the body of every game's
+  `every_sound_the_game_plays_exists_and_is_audible` (the game still
+  lists the names it plays).
+- `widgets::check_mute(layout buttons)`: a game with sound has the
+  sound button (`widgets::sound_button`, already in 23 games) in both
+  layouts at a thumb size. Silent games get sounds and the button in
+  their craft pass (decision 4); the kit needs nothing more for them
+  than the `rustgame-sound` pattern.
+
+### 2.5 Music kit (`sfx::music::compose`, `sandbox_ui::music::cues`, `sandbox_ui::music::kit`)
+
+**What a game gets** (decision 3, recommended scope): a cue sheet of
+- `title` (8 bars, calm, loops),
+- `stage` (16 bars, loops; layers by `Music::want(song, level)` where
+  the game has a danger level),
+- `hurry` (the stage at a faster tempo through `Track::tempos`, no new
+  notes: the boss or hurry-up state of arcade games),
+- jingles `start` (1 to 2 s), `clear` (2 to 3 s), `over` (2 to 3 s,
+  ends in silence before the title returns), `best` (optional).
+
+**`sfx::music::compose`** (bevy-free, about 250 lines): Skyfire's
+generic helpers (`bars`, `n`, `cat`, `up`, `rows`) plus
+- `Band`: four standard instruments in the house style: `LEAD` (25 %
+  pulse with vibrato), `ECHO` (12.5 % pulse, quieter), `BASS`
+  (triangle), `KIT` (noise kick, snare, hat), with gains summing to at
+  most 1;
+- `loop_song(frames_per_beat, &[(&Instrument list, &[&str] bars, gain)])`
+  and `jingle(...)` (ends with rests to silence);
+- `cue_sheet(title, stage, hurry_tempo, jingles) -> Vec<Track>`: the
+  title and jingles render now, the stage and hurry `Track::later`
+  (rendered a slice a frame, so start-up stays fast in the browser).
+A 16-bar loop is then four voices of 16 text bars (`parse` format) and
+a jingle two or three lines: about 80 to 150 lines of song data per
+game, written by the `game-music` agent with `rustgame-music-compose`.
+
+**`sandbox_ui::music::cues`**: `Cue { Title, Stage(level), Hurry, Silent }`,
+`Jingle { Start, Clear, Over, Best }`, `CueNames` (the track names a
+game uses, defaulting to `"title"`, `"stage"`, ...), and
+`Follow` (Skyfire's `TempoFollow`: a rise at once, a fall only after
+`hold` steps). `apply(&mut Music, cue, &names)` makes the `want`,
+`set_tempo` and `jingle` calls, sets `muted` from the game's one
+`sound_on` switch (music and effects mute together), and `duck_for(
+&mut music, played, ducks)` ducks the music under the effects the game
+names (its hit and death). `GameMusic(tracks)` is a bevy plugin for
+`main.rs` that inserts `Music` and adds `music_plugin`: one line. The
+core reports state (title, playing,
+danger, hurry, over) as it reports sounds; the game crate maps it to a
+`Cue` in one `fn cue(&self) -> Cue`.
+
+**`sandbox_ui::music::kit`** (checks, `Vec<String>` like the art):
+- `check_sheet(&[Track], &CueNames)`: every named cue exists, loops
+  loop and jingles do not, each jingle ends in silence (last 50 ms under
+  1e-3) and the `over` jingle fits its wait;
+- `check_loops(&[Track])`: seams continuous (`largest_step` at the wrap
+  not over the loop's own largest), peak at most `MUSIC_PEAK` 0.35,
+  every variant renders the same twice and is finite;
+- `check_mix(&[Track], effects, leads)`: the hit effect at least 1 dB
+  and the main action effect at least level over every loop's RMS, and
+  each named effect's phone band over the loop's by its lead
+  (Skyfire's `the_effects_sit_over_every_loop`);
+- `check_memory(&[Track], budget)`: samples held at once (`Music::held`
+  after start-up plus the largest `prepare`) within `MUSIC_BUDGET`
+  (decision 3: 2 Mi samples, 8 MiB of f32, per small game; Skyfire
+  keeps its 25 MiB);
+- `write_wavs(&[Track], dir)` and `mix_table(&[Track]) -> String`
+  (Skyfire's `write_the_music` and `print_the_mix`), for the evidence
+  command.
+
+The playback engine itself is not touched.
+
+### 2.6 Attract demo (`sandbox_ui::attract`, new, bevy-free, about 150 lines)
+
+- `Attract { idle, demo: Option<Demo> }` stepped by the game on its
+  title screen: after `ATTRACT_IDLE` 600 steps (10 s) with no input it
+  starts a demo run from a fixed `DEMO_SEEDS` rotation; any key, tap or
+  click ends it and returns to the title (the input is swallowed, not
+  passed to the title, so it does not also start a game); a demo also
+  ends after `DEMO_STEPS` 1 800 (30 s) or at its game over.
+- The game gives a pure `fn demo_input(&Field, step) -> Held` (or its
+  own input type): the bot moved from the core's tests into the core
+  as `pub fn autopilot` (Flap has one in `flap-core/src/tests.rs`;
+  Swarm and Rocks need a small one; Arena has none and is not in the
+  demo list for wave A1).
+- During a demo: no best is saved, effects are muted (the title music
+  plays on), and `attract::overlay(canvas, area, step, prompt)` draws a
+  `DEMO` plate and the blinking start prompt.
+- Tests: idle starts a demo at exactly 600 steps; any input ends it and
+  is swallowed; a demo never changes the saved best; the same seed
+  draws the same frames.
+
+### 2.7 Per-game evidence (`sandbox_ui::pixel::evidence` and one script)
+
+**`Evidence`** (new, about 200 lines; writes nothing unless asked):
+- `Evidence::from_env(game)` reads `RUSTGAME_SHOTS` (like `Shots`), and
+  holds a `Shots` plus a measurement table.
+- `screen(name, &canvas, &Frame { field, buttons })`: saves the shot
+  and records one CSV row: total colours, field colours, off-master
+  pixels, blended pixels and render scale, text lines and the smallest
+  capital in CSS px, lines under the floor, worst text contrast, the
+  smallest touch target in CSS px. The game turns on
+  `canvas.record_text(true)` in its screenshot set.
+- `sheet(family, &[Art], grounds)`: the preview sheet and its four CVD
+  copies.
+- `strip(name, lums: &[f32])` or `strip_canvases(name, &[Canvas], rect)`:
+  the flash count, worst second, and a frame strip.
+- `finish()`: writes `<game>-evidence.csv` and `<game>-evidence.md` (a
+  summary with each value against its threshold, labelled measured).
+
+**`.claude/skills/rustgame-critique-evidence/scripts/evidence.sh <game> [out]`**:
+1. runs the game's `evidence` test (one `cargo test -p <game> evidence`
+   with `RUSTGAME_SHOTS=<out>`, inside `nix-shell`, through the shared
+   build lock `flock target/.round4-build.lock`);
+2. converts PPMs to PNG and `@3x` PNG (the `shots.sh` code, sourced);
+3. builds contact sheets with ImageMagick `montage` (all screens per
+   layout);
+4. runs `sound_probe.sh` if the game has `sounds.rs`, and the game's
+   `write_the_music` probe if it has music;
+5. prints the summary file's path and its fail lines.
+Default `out` is `target/evidence/<game>`. A game without an `evidence`
+test falls back to `shots.sh` and the sound probe, and says so.
+
+An xtask subcommand was considered and rejected for now: xtask cannot
+depend on `sandbox-ui`, so it would only shell out to the same test
+(decision 9).
+
+## 3. How a game opts in
+
+### 3.1 API surface (everything a game calls)
+
+| Need | Call |
+| --- | --- |
+| Register art | `Art::plain(..)`, `layers!`, `Budget::{FLAT, SMALL, LARGE}` |
+| Art checks | `registry::check_{layers, budgets, frames, master, sizes, draws_inside, reserved}` |
+| Screen checks | `measure::{check_hard, check_colour_budget, check_stand_out, flashes, worst_second}`, `widgets::check_text`, `touch::phone::check_targets` |
+| Sheets and evidence | `Evidence::{from_env, screen, sheet, strip, finish}` |
+| Juice | `juice::{HitStop, Shake, FlashGate, Popups, Sparks}`, `pixel::blast::draw_sized` |
+| HUD | `widgets::{stat_box, fit_scale, panel, game_over, title_screen, Prompt}`, `banner::Shown`, `touch::TapGuard` |
+| HUD checks | `widgets::{check_text, check_decision_text, check_prompts, check_game_over, check_mute}` |
+| Attract | `attract::{Attract, overlay}`, a core `autopilot` |
+| Sound | `sfx::fx::{centred, chord}`, `sfx::measure::check_effects` |
+| Music | `compose::{Band, loop_song, jingle, cue_sheet}`, `cues::{Cue, Jingle, Follow, apply}`, `music::kit::check_*`, `Music::new(..)` and `music_plugin` |
+
+### 3.2 Files a game adds or changes
+
+For a game `<g>` (example: Swarm), all inside `games/<g>` and its core:
+
+- `src/sprites.rs`: `pub fn art() -> Vec<Art<'static>>`, listing every
+  sprite with its budget (the existing consts stay; about 20 to 40
+  lines).
+- `src/palette.rs`: unchanged, plus a `GROUNDS` list (the tones things
+  stand on) and, for a shooter, its reserved hues.
+- `src/game/tests/kit.rs` (new, about 80 to 120 lines, `mod kit;` in
+  `game/tests.rs`): the art checks, `check_hard` and master colours
+  over the screenshot set, the colour budget, the stand-out check,
+  `check_text` and `check_targets` in both layouts, a flash strip of
+  the game's biggest event, the `check_effects` call, the music checks
+  if any, and the `evidence` test. These replace the game's copies of
+  `every_sprite_has_three_colours_and_clear`,
+  `every_screen_uses_only_master_colours` and the audible-sounds body.
+- `src/game/tests.rs`: its `screenshots` test becomes
+  `screenshot_set(save)` plus a two-line `screenshots`, so the evidence
+  test and the budget checks reuse the same screens (Skyfire's shape).
+- `src/game.rs` and `src/game/draw.rs`: juice fields (`stop`, `shake`,
+  `flash`, `popups`) stepped in `update`, drawn in `draw`; HUD through
+  `stat_box`; a `cue()` for music.
+- `src/music.rs` (only with music): song data and
+  `pub fn tracks() -> Vec<Track>` from `cue_sheet`; `main.rs` inserts
+  `Music::new(music::tracks())` and calls `cues::apply` each frame.
+- `src/sounds.rs`: new effects for juice moments where needed.
+- `src/game.rs` draws start, restart and pause lines through `Prompt`
+  (taking the `InputKind` from `main.rs`), the game over screen through
+  `widgets::game_over`, holds a `TapGuard`, and, in games with a bot,
+  an `Attract` stepped on the title screen.
+- Core crate (games with a demo): `pub fn autopilot(&Field, step) ->
+  Held`, moved from its tests or written new, with a test that it
+  survives a set number of steps on fixed seeds.
+- Core crate: only new events (`Sound` variants or a `Mood`) that the
+  juice and music map; no gameplay constant changes in a craft pass.
+
+Never: `README.md`, `xtask/src/main.rs`, `web/shots.sh`, `web/shots/`.
+A game agent writes the README lines, the `GAMES` entry text and its
+shot list into its plan's `## For the integrator` section; the wave
+integrator applies all four games' notes in one commit after merging
+them.
+
+### 3.3 The pilot wave A1: Rocks, Swarm, Arena, Flap
+
+The API above is shaped by what these four need; each uses a different
+corner of it, and together they touch every part.
+
+| Kit part | Rocks | Swarm | Arena | Flap |
+| --- | --- | --- | --- | --- |
+| Art (`Art`, budgets, sheets) | ship with its turn frames, rocks in 3 sizes with tumble frames as 2-layer `SMALL`/`LARGE`; nebula grounds | 3 creature kinds 2-layer with 4-beat idles (`beat`), flyer, the new non-bunker shelters | player, slimes, blobs, turrets at larger art over unchanged hit boxes (`check_sizes` margin) | bat 2-layer with wing frames; lit columns as `FLAT` tiles |
+| `check_sizes` margin | ship and rocks | cannon | all actors (`PLAYER_RADIUS` 5.0 draws 16 px) | bat |
+| CVD pairs | ship vs rocks, shots vs nothing | cannon shot vs creature bombs | player vs slimes, pickups vs hazards | bat vs columns |
+| Reserved hues (decision 2) | none (no enemy bullets but the hunter's) | bombs | turret shots | none |
+| Juice | hit-stop and shake on ship loss, pop-ups on breaks, sized blasts | pop-up on the flyer, hit flash, shake on cannon loss | pop-ups for multiplier kills, bursts, shake on death | burst, flash (gated) and hit-stop on the crash |
+| HUD | game over restart line; scale-2 help in landscape | game over best and restart | portrait's empty 40 % (layout is the game's own) | landscape help at scale 2 |
+| Prompt and tap guard | yes | yes | yes | yes (one button: the guard matters most) |
+| Music cue sheet | title, stage, hurry (wave clear count), clear, over, best | title, stage with march tempo steps (`Track::tempos`), over, best | title, stage, hurry (multiplier), over, best | title, stage, over, best (a short loop: Flap proves the light case) |
+| Attract | yes (new autopilot) | yes (new autopilot) | no | yes (`autopilot` moved from tests) |
+| Evidence | all | all | all | all |
+
+Size goal per game: about 300 to 600 lines of game code and tests plus
+song data. If one of the four needs a kit change, that change goes
+into the kit branch by the kit owner, not into the game's worktree.
+
+### 3.4 What Skyfire migrates (cheap and safe only)
+
+Rule: Skyfire must not regress. Every migration step is proven by an
+unchanged result: the screenshot set's PPMs byte for byte (`cmp`), the
+retro8 sheets byte for byte, every effect's and every track's sample
+checksum, and the full Skyfire test count.
+
+| Moves | How | Proof |
+| --- | --- | --- |
+| `Budget` | `pub use sandbox_ui::pixel::registry::Budget`; `Class::budget` returns it | compiles; budget tests pass |
+| Registry tests in `game/tests/retro8.rs` | call `registry::check_*` on `entries()` mapped to `Art` (`budget: e.class.budget()`); Skyfire-only tests stay | same tests pass; a planted bad entry still fails (checked once by hand in the PR) |
+| `sheet`, `mapped`, `grey`, `deutan`, `seen_lum` | call `pixel::sheet` and `measure::cvd`; `retro8_sheets` writes the same files plus protan and tritan | sheets' PPMs identical |
+| `mean_luminance`, `flashes`, `worst_second`, `colours` | `measure::*` | flash and budget tests pass unchanged |
+| `css()` | `touch::phone::css_per_px` | `mid_text_reads_on_a_phone...` unchanged |
+| `centred`, `chord`, `up` in `sounds.rs` | `sfx::fx` | a checksum test over `sounds()` added first, unchanged after |
+| Retro blast rows S, M, L and smoke | `pixel::blast`, Skyfire's entries point at them | fx sheet and screenshot PPMs identical |
+
+Not migrated (decision 7 recommends leaving them): `Shake`, hit-stop,
+`BombFlash` and the callout at run time (the kit copies their
+arithmetic, so a later swap is mechanical and checkable), the banner
+queue, the draw log, `TempoFollow`, the song helpers (`kit`, `voice`,
+`looped`, `desk`), and all hi-bit code (it goes in Skyfire's own
+phase 3).
+
+## 4. Build plan
+
+All work on a branch `collection-kit` with phase branches off it; each
+agent in its own git worktree with its own `target/` (never a shared
+`CARGO_TARGET_DIR`), every cargo command through
+`flock /home/nelson/repos/personal/rustgame/target/.round4-build.lock`
+(parallel bevy builds have OOM-killed the desktop). Agents run
+`rustgame-checks` for their crates, then the full set before handing
+back.
+
+### Phase 0: skeleton and baselines (one agent, serial, small)
+
+- Create the empty modules with their docs and `pub mod` lines, so no
+  phase 1 agent edits a shared `mod.rs` or `lib.rs`:
+  `pixel/{registry, measure, sheet, cvd, evidence}.rs`, `juice.rs` with
+  `juice/motion.rs`, `attract.rs`, `touch/src/phone.rs`, `sfx/src/{fx, measure}.rs`,
+  `sfx/src/music/compose.rs`, `sandbox-ui/src/music/{cues, kit}.rs`,
+  each with a sibling `tests.rs` stub.
+- Land the shared types every other part names: `Budget`, `Art`,
+  `layers!`, `Said` and `canvas.record_text` / `said()`,
+  `pointer::InputKind` (the type; K4 fills in its tracking), the
+  threshold constants, and `Evidence`'s signatures (bodies that save shots only).
+- Skyfire baselines as tests: `sounds_checksum` and `tracks_checksum`
+  (sample hashes of every effect and every track variant) and a script
+  run of the screenshot set and sheets to `target/kit-baseline/` for
+  the later `cmp`.
+- Write the phase 1 handover at the end of this file: file owners,
+  signatures, thresholds.
+
+Tests: the stubs compile on native and wasm32; `record_text` records a
+label's text, scale and rect and records nothing when off; baselines
+pass.
+
+### Phase 1: parts in parallel (disjoint files)
+
+| Agent | Owns | Tests that prove it |
+| --- | --- | --- |
+| K1 art checks | `pixel/registry.rs`, `pixel/measure.rs` (+ tests), `pixel/palette.rs` (`cycle`, `DANGER_HUES`, `master_stays_small`) | each check passes on a good fixture and names the entry on a planted bad one (four letters, three layers in `FLAT`, two frame sizes, a ramp step, a hit box off by one, a reserved hue); `flashes` finds 4 in Skyfire's bomb fixture and 0 in a steady strip; `worst_second` of 4 flashes 15 steps apart is 4; `check_hard` fails at scale 2 and after one blend; `stands_out` is symmetric and a BLACK keyline lifts a dark body over 3:1 on `GUNMETAL` |
+| K2 sheets and CVD | `pixel/sheet.rs`, `measure`'s `cvd` part in `pixel/cvd.rs` (own file), `pixel/shots.rs` (`save_sheet`) | a sheet's size is the arithmetic of its entries; every entry draws on it; `grey` is idempotent; every CVD map keeps BLACK and WHITE; a red/green pair converges under `deutan` and stays apart under `tritan`; `save_sheet` writes five files |
+| K3 juice | `juice.rs` (+ tests), `pixel/blast.rs` (sized blasts) | hit-stop takes the larger and caps at 8; shake decays to 0 in its steps, never exceeds `px`, and is the same for the same step; `FlashGate` mashed at every pace from 1 to 40 steps flashes at most 3 in any 60 steps (`measure::flashes` on drawn frames, after K1 lands; a gate-only version first); pop-ups rise `POP_RISE` px over `POP_STEPS` and vanish; sparks and blasts draw inside the area and the same for the same step |
+| K4 HUD, text and touch | `touch/src/phone.rs` and `TapGuard` in `touch/src/lib.rs` (+ tests), `widgets.rs` (`fit_scale`, `stat_box`, `panel`, `Prompt`, `game_over`, `title_screen`, `check_text`, `check_decision_text`, `check_prompts`, `check_game_over`, `check_mute`), `pointer.rs` (`InputKind` tracking), `pixel/banner.rs` (`Shown`, constants) | `css_per_px` of 240 x 320 upright is 1.52 (Skyfire's 10.66 CSS px capitals) and of a 376 px wide portrait canvas about 1.04 (scale 1 under the 8 px floor, scale 2 over it); `check_text` flags an overlap, a scale-3 line, a line off the canvas and low contrast; `check_prompts` fails `PRESS ENTER` on a touch screen and passes `TAP TO START`; `Prompt` gives a touch word for `Touch` and a key word for `Keys`; `game_over` draws score, best, `NEW BEST` (blinking at most 3 a second) and the restart line, and `check_game_over` finds all three; `TapGuard` drops a tap 249 ms after a screen change and keeps one at 250; `InputKind` follows the last pointer or key; a banner opens over `GROW` and is read after `READ_STEPS` |
+| K5 sound and compose | `sfx/src/fx.rs`, `sfx/src/measure.rs`, `sfx/src/music/compose.rs` (+ tests) | `centred` output has mean near 0 and matches Skyfire's for the same notes; `check_effects` flags a silent, a clipped and a clicking effect; a `Band` loop of 16 bars has exactly `16 * bar()` samples, a continuous seam, peak within headroom; a `jingle` ends in silence; `cue_sheet` makes the four kinds of track |
+| K6 music cues and checks | `sandbox-ui/src/music/cues.rs`, `sandbox-ui/src/music/kit.rs` (+ tests) | `Follow` rises at once and falls after `hold`; `apply` asks for the title on `Cue::Title`, the stage with its level, the hurry tempo, and a jingle once; each `check_*` passes on a small fixture sheet and names a planted fault (a missing cue, a jingle that loops, a seam step, a loop louder than the hit, a sheet over budget) |
+| K7 attract and motion | `attract.rs` (+ tests), and `Motion` in its own `juice/motion.rs` file (K3 declares the module in phase 0) | idle starts a demo at exactly `ATTRACT_IDLE` steps and not before; any input ends it and is swallowed; a demo ends at `DEMO_STEPS` or its game over; the best never changes during a demo; seeds rotate; the overlay draws inside the area; with `Motion { reduced: true }` shake gives (0, 0), the gate never flashes the field, pop-ups stay put |
+
+K5 and K6 meet at `cue_sheet` (K5) returning `Vec<Track>` that K6
+checks: K6 writes its fixtures with `Track::new` directly, so neither
+waits for the other.
+
+### Phase 2: evidence and Skyfire (two agents, after phase 1 merges)
+
+- **E1 evidence**: `pixel/evidence.rs` bodies (CSV and summary over
+  K1, K2, K4's checks), `evidence.sh`, and the skill updates:
+  `rustgame-pixel-art` (a "Collection kit" section and checklist lines),
+  `rustgame-critique-evidence` (step 0: run `evidence.sh`),
+  `rustgame-sound` (`sfx::fx`, `check_effects`), `rustgame-music-engine`
+  and `rustgame-music-compose` (the cue sheet and checks),
+  `rustgame-new-game` (the kit test file). Tests: `Evidence` writes
+  nothing without `RUSTGAME_SHOTS`; with it, a fixture screen gives one
+  CSV row whose values equal the checks' own; the summary marks a value
+  over its threshold.
+- **S1 Skyfire migration** (table 3.4), one commit per row, each with
+  its proof; the screenshot PPMs and sheets `cmp` identical to phase 0's
+  baseline, checksums unchanged, the test count the same or higher.
+### Phase 3: pilot wave A1 (Rocks, Swarm, Arena, Flap; after phase 2)
+
+Four game agents, one per game, each in its own worktree touching only
+`games/<g>` and `crates/<g>-core`, wired as table 3.3 says; the
+`game-music` agent writes the four cue sheets' song data in parallel
+in each game's `src/music.rs` (one file per game, handed to the game
+agent). Flap goes first or alongside (smallest; proves the kit is
+light), Rocks next (closest to Skyfire's art). Each pass starts and
+ends with `evidence.sh <g>`, both reports attached to its summary.
+A kit gap found in a pass is written in the game's plan and fixed by
+one kit agent on the kit branch, never in the game's worktree. The
+wave integrator merges the four, then edits `README.md`,
+`xtask/src/main.rs`, `web/shots.sh` and `web/shots/` once from the
+four plans' `## For the integrator` notes. Measure of the kit: each
+game's diff under about 600 lines plus song data.
+
+### Phase 4: the remaining waves (A2 to A5, then S1, P1, P2)
+
+As phase 3, in the audit's wave order, three or four games a wave (the
+build lock, not the files, is the limit). The kit is frozen during a
+wave; changes land between waves with Skyfire's and the earlier games'
+evidence re-run to show no regression.
+
+### Rough size
+
+| Part | New lines (code + tests) |
+| --- | --- |
+| K1 | 450 |
+| K2 | 250 |
+| K3 | 450 |
+| K4 | 650 |
+| K5 | 450 |
+| K6 | 400 |
+| K7 | 250 |
+| E1 | 350 + skill text |
+| S1 | net negative in Skyfire (its helpers go) |
+
+## 5. Open decisions for the user
+
+1. **Art rules for the other games.**
+   (a) Skyfire's layered budgets for all: up to two `.abc` layers, 5 or 6
+   colours for actors, one layer for bullets, icons and tiles
+   (recommended: rich by composition, still strictly 8-bit);
+   (b) keep one layer of three colours per sprite;
+   (c) decide per game in its craft pass.
+2. **Reserved danger hues.**
+   (a) each game with enemy projectiles reserves a hue set of its own
+   choosing, checked by `check_reserved` (recommended);
+   (b) MAGENTA, ORCHID, LAVENDER and INDIGO become enemy-bullet-only in
+   every game (Swarm's moth and others would be recoloured);
+   (c) no rule outside Skyfire.
+3. **Music scope per game.**
+   (a) arcade action games get title, stage, hurry (a tempo variant)
+   and three or four jingles, within 8 MiB of samples (recommended);
+   (b) jingles only;
+   (c) Skyfire-style adaptive layers and several stage songs.
+4. **The eight silent games** (bricks, game-of-life, merge, minesweeper,
+   pong, sand-simulator, snake, tetris).
+   (a) get sound effects in their craft pass, arcade ones first, soft
+   UI sounds for the toys (recommended);
+   (b) only the arcade ones (bricks, pong, snake, tetris);
+   (c) stay silent.
+5. **Phone text floor.**
+   (a) every line's capitals at least 8 CSS px, and play-critical values
+   (score, lives, timer) at scale 2 (recommended: what Skyfire meets);
+   (b) every line at least 10.7 CSS px (forces scale 2 sideways);
+   (c) report only, no test.
+6. **Touch target size.**
+   (a) play controls at least 44 CSS px, secondary buttons at least 24
+   (recommended);
+   (b) 48 CSS px for all;
+   (c) report only.
+7. **How far Skyfire migrates.**
+   (a) checks, sheets, measurements, sound helpers and blast rows only,
+   each proven byte for byte (recommended);
+   (b) also its run-time juice (`Shake`, hit-stop, bomb flash) onto the
+   kit;
+   (c) nothing; Skyfire keeps its copies.
+8. **How a game opts in to the checks.**
+   (a) plain calls in one `game/tests/kit.rs` per game (recommended:
+   readable, each check visible);
+   (b) one `kit_tests!` macro that generates the standard tests.
+9. **The evidence command.**
+   (a) a script, `evidence.sh <game>`, running a per-game `evidence`
+   test (recommended);
+   (b) a `cargo xtask evidence <game>` subcommand that does the same
+   through cargo.
+10. **Pilot wave A1's order** (the four games are set by the audit).
+    (a) Flap and Rocks first, then Swarm and Arena once the kit has
+    survived two games (recommended: the lightest and the most
+    Skyfire-like test the kit from both ends);
+    (b) all four at once;
+    (c) one at a time.
+11. **Small players (10 to 14 px).**
+    (a) art may be up to 4 px larger than the hit box on each side,
+    centred, hit boxes unchanged (recommended: readable and no rule
+    change);
+    (b) grow the hit boxes in the cores (a rules change, retuned per
+    game);
+    (c) keep art equal to the hit box (Skyfire's rule).
+12. **Attract demo and reduced motion.**
+    (a) both in the kit; the demo in games with a bot (Rocks, Swarm,
+    Flap in A1), reduced motion in every game's pause box (recommended);
+    (b) attract demo only;
+    (c) neither in this pass.
