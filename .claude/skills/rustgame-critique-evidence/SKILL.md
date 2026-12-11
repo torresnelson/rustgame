@@ -20,6 +20,46 @@ Gather in this order. **First contact** means the README entry only:
 do not read the plan or earlier critiques until the first impressions
 are written.
 
+## 0. One command first: `evidence.sh`
+
+    flock /home/nelson/repos/personal/rustgame/target/.round4-build.lock \
+        .claude/skills/rustgame-critique-evidence/scripts/evidence.sh <game> $S/evidence-<game>
+
+It writes, into the folder (default `target/evidence/<game>`):
+- every screen as PPM, PNG and `@3x` PNG, and a contact sheet a layout
+  (`<game>-contact-landscape.png`, `-portrait.png`);
+- `<game>-evidence.csv`: one row a screen (colours, field colours,
+  off-master colours, blends, render scale, text lines, smallest capital
+  in CSS px on a 390 x 844 phone, lines under the 8 px floor, worst
+  text contrast, smallest touch target in CSS px, misses);
+- `<game>-evidence.md`: the summary, a `- FAIL` line for every value
+  past the collection kit's thresholds (`plans/claude/collection-kit.md`),
+  a "Not measured" list, and tables for the screens, art sheets, flash
+  strips, effects and music;
+- art sheets with `-grey`, `-deutan`, `-protan` and `-tritan` copies,
+  flash strips, `<game>-sounds/*.wav` and `<game>-music/*.wav` with the
+  music's mix table in the summary.
+
+How much it measures depends on the game:
+- **A game with an `evidence` test** (its `game/tests/kit.rs`): all of
+  the above, measured by `sandbox_ui::pixel::evidence::Evidence` with
+  the kit's own checks.
+- **A game without one** (most games until their craft pass): its
+  `screenshots` test, the pictures measured alone (colours, off-master
+  colours; no text, no buttons, the field is the whole screen), and
+  `sound_probe.sh` for its effects. The summary's "Missing" section
+  says what is not there. That is evidence too: report it, do not
+  guess the rest.
+- `evidence.sh kit` runs the kit's own fixture game and its demo cue
+  sheet (`sfx::music::compose::demo`): a known-good reference to compare
+  a game's numbers with.
+
+The script takes no lock itself, so always wrap it in the shared build
+lock as above. FAIL lines are measurements against thresholds, not
+verdicts: read each one against the game before calling it a defect.
+The steps below add what a script cannot: frame sequences you choose,
+input timing, bots, a browser, and your own eyes on the PNGs.
+
 ## 1. Screenshots (all 31 games have a `screenshots` test)
 
     SHOTS_SCALE=3 .claude/skills/rustgame-pixel-art/scripts/shots.sh <game> $S/shots-<game>
@@ -117,6 +157,17 @@ Compare against these thresholds:
   writes every effect to WAV and prints peak, RMS, phone band (above
   300 Hz) and deep share (below 120 Hz). Silent games: bricks,
   game-of-life, merge, minesweeper, pong, sand-simulator, snake, tetris.
+- **Kit measures** (`evidence.sh`, or `sfx::measure` in a test):
+  `check_effects` wants every effect's peak from 0.1 to 0.45, no click
+  at either end, and under 1 s unless the game names it long; existing
+  games' effects may fall outside it. `phone_share` and `sub_share`
+  are in dB of the whole (0 dB is all of it, -26 dB is 5 %), not the
+  ratios `sound_probe.sh` prints.
+- **Music (any game with a cue sheet):** `evidence.sh` writes every
+  track and each loop twice (`-twice.wav`, the seam) through
+  `sandbox_ui::music::kit::write_wavs`, and puts `mix_table` (BPM,
+  peak, RMS, phone band and share, deep share, loudness range, seam)
+  in the summary.
 - **Music (Skyfire):**
   - `SKYFIRE_MUSIC_WAVS=$S/music nix-shell --run "cargo test -p skyfire --release write_the_music -- --ignored --nocapture"`
     writes the WAVs;

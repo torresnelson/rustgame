@@ -57,7 +57,40 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
   fit the canvas without overlapping buttons; every screen draws in both
   layouts), plus input tests (keys and taps start, pause, quit; Esc quits
   on the desktop and pauses in the browser) and the best-score save.
-- Sound, if any: see the `rustgame-sound` skill.
+- `src/game/tests/kit.rs` (`mod kit;` in `game/tests.rs`): the
+  collection kit's checks as plain calls, each asserting an empty
+  `Vec<String>` (`plans/claude/collection-kit.md`, section 3.2;
+  details in `rustgame-pixel-art`, "Collection kit"):
+  - art: `sprites::art()` (a `Vec<pixel::registry::Art>` with
+    budgets) through `registry::check_layers`, `check_budgets`,
+    `check_frames`, `check_master`, `check_draws_inside` and
+    `check_sizes(&art, hit_box, ART_MARGIN)` (art up to 4 px over the
+    core's hit box a side, the difference even on each axis);
+  - screens: a `screenshot_set()` shared with the `screenshots` test,
+    drawn with `canvas.record_text(true)`, through
+    `measure::check_hard`, `off_master`, `check_colour_budget`,
+    `check_stand_out`, `widgets::check_text` (floor
+    `touch::phone::CAP_FLOOR_CSS`), `check_decision_text`,
+    `check_prompts` (touch and keys), `check_game_over`, and
+    `touch::phone::check_targets` / `widgets::check_mute`;
+  - a flash strip of the biggest event: `worst_second(&flashes(..))`
+    at most `FLASH_LIMIT`;
+  - sound: `sfx::measure::check_played` and `check_effects` (peaks 0.1
+    to 0.45);
+  - music, if any: `music::kit::check_sheet`, `check_loops`,
+    `check_repeat`, `check_mix`, `check_memory(.., MUSIC_BUDGET)`;
+  - an `evidence` test feeding the same screens, art, strip, sounds and
+    tracks to `pixel::evidence::Evidence::from_env("<name>")` (writes
+    only with `RUSTGAME_SHOTS` set).
+  Draw prompts with `widgets::Prompt::{start, restart, pause}(input)`
+  (the `InputKind` from `Res<LastInput>`), blink with
+  `widgets::blink_on`, the game over with `widgets::game_over`, and hold
+  a `touch::TapGuard` so the tap that ends a game does not start one.
+- Sound, if any: see the `rustgame-sound` skill (`sfx::fx` helpers,
+  `check_effects`). Music, if any: `rustgame-music-compose` for
+  `src/music.rs` (`pub fn tracks()`), and `rustgame-music-engine` for
+  `main.rs` (`GameMusic::new(music::tracks())`) and the per-frame
+  `cues::apply(&mut music, cue, &names, sound_on, paused)`.
 
 ## 3. Register it
 
@@ -99,5 +132,9 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
   otherwise rely on the draw tests.
 - `cargo xtask build-web <path>` builds the browser version into `site/`
   (needs wasm-bindgen-cli from `nix-shell`).
+- `flock <main checkout>/target/.round4-build.lock
+  .claude/skills/rustgame-critique-evidence/scripts/evidence.sh <name>`
+  writes the screens, sheets, measurements CSV, summary and WAVs; fix
+  or explain every `- FAIL` line of its summary in the plan.
 - Full checks with the `rustgame-checks` skill, including the wasm32 steps:
   a new game must build for the browser.

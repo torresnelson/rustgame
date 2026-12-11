@@ -120,9 +120,54 @@ free to use. Specific melodies are not.
   does not.
 - Name songs after our own games, never after existing titles.
 
-## 8. Write it down
+## 8. Write it with the kit
+
+Song data goes in `games/<name>/src/music.rs`, written with
+`sfx::music::compose` (`plans/claude/collection-kit.md`, section 2.5;
+decision 3: title, stage, hurry and three or four jingles for an action
+game, within 8 MiB of samples). `compose::demo` is a complete sheet to
+copy the shape of (`title`, `stage`, `jingles`, `sheet`).
+
+- **Text bars**: `rows(&bars(&[..]))`, `n(4, bar)` repeats a bar,
+  `cat(vec![..])` joins sections, `up(bar, octaves)` transposes,
+  `line(text)` for a jingle's free-length line, `rest()` a silent bar,
+  `delayed(&rows, 3)` the lead three rows late for the echo. A bar is
+  `BAR` (16) rows, four a beat: `E5`, `F#4:1` (instrument 1), `.` hold,
+  `-` stop. Drum letters: `k` kick, `s` snare, `h` hat, `o` open hat,
+  `c` crash.
+- **The band**: `Band::lead(rows)` (25 % pulse with vibrato; `:1`
+  pluck, `:2` fading), `Band::echo` (12.5 % pulse, quieter), `Band::bass`
+  (triangle), `Band::drums` (noise kit), each a `Part` with the house
+  gain; `.on_stem(n)` puts a part on a layer stem. The band's gains sum
+  to `compose::PEAK` (0.35), the music's ceiling, leaving the effects
+  their headroom (effects peak 0.1 to 0.45).
+- **Songs**: `loop_song(frames_per_beat, parts)` (every part the same
+  whole number of bars; BPM = 3600 / frames a beat: 24 is 150, 30 is
+  120) and `jingle(frames_per_beat, parts)` (stops after its longest
+  part and adds `JINGLE_TAIL_SECONDS` of silence; end the last note on
+  a fading instrument).
+- **The sheet**: `cue_sheet(title, stage, hurry_tempo, jingles)` gives
+  `CueSongs`; `hurry_tempo` is frames a beat, faster than the stage's,
+  played at tempo label `HURRY_TEMPO` (1). `sheet.samples()` is the
+  memory it will hold. The game's `tracks()` is
+  `sandbox_ui::music::cues::tracks(&sheet)`; the wiring is in
+  `rustgame-music-engine`, section 3.
+
+Then check and listen:
+- in `game/tests/kit.rs`: `music::kit::check_sheet` (cues present,
+  jingles at most 3 s and ending in silence, the over jingle fitting
+  the game's wait), `check_loops` (peak at most 0.35, clean seams),
+  `check_repeat`, `check_mix` (the game's hit and main effect over every
+  loop) and `check_memory(&tracks, MUSIC_BUDGET)`;
+- `flock <main checkout>/target/.round4-build.lock
+  .claude/skills/rustgame-critique-evidence/scripts/evidence.sh <name>`
+  writes every track as WAV (each loop also twice, for the seam) and
+  the mix table in the summary. Shares there are in dB of the whole:
+  a phone share near 0 dB is good; an under-120 Hz share above about
+  -26 dB (5 %) is bass a phone cannot play. `evidence.sh kit` gives the
+  demo sheet's numbers to compare with.
 
 Add a `## Music` section to the game's design doc with the cue sheet,
-tempo, key and mode, and the motif described in words. Then write the
-song data and render it (`rustgame-music-engine`), listen to the WAV on
-the desktop, and adjust. Run `rustgame-checks`.
+tempo, key and mode, and the motif described in words. Listen to the
+WAVs on the desktop (a human check: you cannot hear them), adjust, and
+run `rustgame-checks`.

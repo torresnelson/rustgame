@@ -36,6 +36,18 @@ phase 3). Every other game keeps the plain rules of this page.
 | `fine` | hi-bit only: `RampSprite::new(&ROWS)` and generated `Frame`s, both `Art`: `.draw`, `.draw_keyed`, `.draw_blend`, `.keyline`, `.centred_at`, `.check`, `.symbols`; `fill` / `blend` on fine rects; `fine_area` |
 | `rotate` | hi-bit only: `Rotations::new(&art, 16)` (RotSprite-style, made once at start-up), `.frame(i)`, `.toward((dx, dy))`; `rotate`, `scale2x` |
 
+The collection kit (`plans/claude/collection-kit.md`) adds the checks
+and evidence every game shares; see "Collection kit" below:
+
+| Module | What it gives you |
+| --- | --- |
+| `registry` | `Budget::{FLAT, SMALL, LARGE}`, `Art::new(name, budget, frames)` / `Art::plain(name, &[&ROWS], palette)` / `.with_budget`, the `sandbox_ui::layers!` macro, `ART_MARGIN` (4), `check_layers`, `check_budgets`, `check_frames`, `check_master`, `check_colors`, `check_sizes`, `check_draws_inside`, `check_reserved` |
+| `measure` | `colours`, `off_master`, `check_colour_budget` (`FIELD_COLOURS` 32 on `FIELD_SHARE` 0.9, `FIELD_MAX` 40), `check_hard` (scale 1, no blends), `mean_luminance`, `flashes`, `worst_second` (`FLASH_LIMIT` 3), `stands_out`, `check_stand_out` (`GRAPHICS` 3.0), `TEXT` 4.5 |
+| `cvd` | `grey`, `deutan`, `protan`, `tritan`, `preview`, `seen_lum`, `ratio`, `mapped`, `check_pairs` (`CVD_APART` 1.5) |
+| `sheet` | `sheet(&[Art], grounds)` (1x, 4x, keyed on each ground), `strip(frames, rect, cols)`; `Shots::save_sheet` writes it with `-grey`, `-deutan`, `-protan`, `-tritan` copies |
+| `evidence` | `Evidence::{from_env, screen, sheet, strip, strip_canvases, effects, music, check, note, finish}` and `Frame { field, buttons }`: the per-game report `evidence.sh` runs |
+| `beat` | `frame` offset by the actor's x (formation idles out of step) |
+
 `sandbox_ui::widgets` stays the place for boxes, buttons and plain text
 (`draw_box`, `draw_button`, `label`, `centered`, `title`, `draw_tile`,
 `fill_disc`); its colours are master colours. Keep game-specific art
@@ -126,6 +138,82 @@ Rules crates (`crates/*-core`) never draw.
   once open. Keep them short (2 s) and out of the player's way (upper
   middle of the field).
 - Pause and game over use a centred `draw_box` with a GOLD heading.
+
+## Collection kit (every game's craft pass)
+
+The user chose Skyfire's layered budgets for every game (2026-12-11,
+`plans/claude/collection-kit.md`, Decided). A game opts in with plain
+calls in one `games/<name>/src/game/tests/kit.rs` (`mod kit;` in
+`game/tests.rs`); each check returns its misses as a `Vec<String>`, so
+a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
+
+- **Register the art.** `sprites.rs` gets `pub fn art() -> Vec<Art<'static>>`
+  (always name it `pixel::registry::Art`: `pixel::Art` is the hi-bit
+  trait). Plain `.abc` sprites: `Art::plain("bat", &[&BAT_UP, &BAT_DOWN],
+  palette::BAT)` (budget `FLAT`; `.with_budget(Budget::SMALL)` for more).
+  Two-layer actors: a `const` of frames made with `layers!` or
+  `SpriteLayer::new`, then `Art::new(name, Budget::LARGE, FRAMES)`.
+  Budgets: `FLAT` 1 layer 3 colours (bullets, shots, icons, tiles),
+  `SMALL` 2 layers 5 colours (pickups, small enemies, marks, effects),
+  `LARGE` 2 layers 6 colours (the player, big enemies, boss parts);
+  BLACK is not counted.
+- **Art checks**: `check_layers`, `check_budgets`, `check_frames`,
+  `check_master` (strictly `MASTER`, not `is_master`), `check_draws_inside`,
+  and `check_colors` for every sub-palette colour.
+- **Sizes** (decision 11): `check_sizes(&art, |name| hit_box(name),
+  ART_MARGIN)`. Art may be up to 4 px larger than the core's hit box
+  on each side, but the art's size minus the box's must be **even** on
+  each axis (from 0 to 8), so the art sits centred by whole pixels: a
+  10 px box takes 10, 12, 14, 16 or 18 px art, never 11 or 15. Hit
+  boxes never change for art.
+- **Reserved hues** (decision 2): a game with enemy bullets names its
+  own set in `palette.rs` and calls `check_reserved(&art, &HUES, |a|
+  a.name.starts_with("bullet"))`; there is no collection-wide set.
+- **On screen**, over the `screenshot_set` (the screens the
+  `screenshots` test saves, drawn once and reused): `check_hard` (render
+  scale 1, no blends), `off_master` empty, `check_colour_budget(&fields,
+  FIELD_COLOURS, FIELD_SHARE, FIELD_MAX)` (a game may pass its own
+  budget), and `check_stand_out(&threats, &palette::GROUNDS, BLACK)`
+  for every threat on every ground tone.
+- **Colour blindness**: `cvd::check_pairs` on the pairs that must stay
+  apart (player and enemy, pickup and hazard); the sheets' `-deutan`,
+  `-protan` and `-tritan` copies are previews to look at, not proof.
+- **Flashes**: draw the biggest event's frames (`juice::FlashGate`
+  gates screen flashes at `FLASH_GAP` 20 steps) and check
+  `worst_second(&flashes(&lums)) <= FLASH_LIMIT` (3, WCAG 2.3.1).
+- **Text and touch** (decisions 5 and 6): turn on
+  `canvas.record_text(true)` before drawing a screen, then
+  `widgets::check_text(canvas.said(), &canvas, touch::phone::CAP_FLOOR_CSS)`
+  (font scale 1 or 2, capitals at least 8 CSS px on a 390 x 844 phone,
+  on the canvas, no overlaps, contrast 4.5:1),
+  `check_decision_text(said, &words)` (start, restart and choice lines
+  at scale 2), `check_prompts(said, input)` (no PRESS, KEY, ENTER,
+  CLICK or SPACE on a touch screen; draw prompts with
+  `widgets::Prompt::{start, restart, pause}(input)`), `check_game_over`
+  on the game over screen (score, best and a restart line; draw it with
+  `widgets::game_over`), and `touch::phone::check_targets(&buttons,
+  size, TARGET_CSS)` for play controls (44 CSS px) or
+  `TARGET_FLOOR_CSS` (24) for secondary ones, `check_mute` for the
+  sound button.
+- **The shared blink**: every blinking prompt, `NEW BEST` and the demo
+  overlay use `widgets::blink_on(step)` (`BLINK_STEPS` 48, on for
+  `BLINK_ON` 32: two thirds of the time, under 3 a second). Do not
+  write a game's own blink.
+- **Juice** (`sandbox_ui::juice`, drawing side, stepped by the game
+  crate): `HitStop` (the larger of two, at most 8 steps), `Shake`
+  (field only, never the HUD, at most 3 px and 16 steps), `FlashGate`
+  and `screen_flash`, `Popups`, `Sparks`, and `pixel::blast::draw_sized`
+  (S 16, M 24, L 32 px). Every effect takes `juice::Motion`, the
+  reduced-motion switch saved per player.
+- **Sheets and evidence**: an `evidence` test in `kit.rs` feeds the
+  same screens, `sprites::art()`, a flash strip, `sounds()` and the
+  music to one `pixel::evidence::Evidence` (writes only with
+  `RUSTGAME_SHOTS` set). Run it with
+  `.claude/skills/rustgame-critique-evidence/scripts/evidence.sh <name>`
+  (inside the build lock): PNGs, contact sheets, `-grey`, `-deutan`,
+  `-protan`, `-tritan` sheets, `<name>-evidence.csv`, a summary with a
+  `- FAIL` line for each value past its threshold, and WAVs. Run it
+  before and after a craft pass and attach both summaries.
 
 ## Skyfire: retro 8-bit, elaborated
 
@@ -360,6 +448,16 @@ Before you call a restyle done:
       layouts.
 - [ ] Text uses only characters the font has (upper case, digits,
       punctuation; `text::drawable`).
+- [ ] Collection kit: `game/tests/kit.rs` runs the art checks over
+      `sprites::art()` (`check_sizes` with `ART_MARGIN` and even
+      margins), `check_hard` and master colours over the screenshot
+      set, the colour budget, `check_stand_out`, `check_text`,
+      `check_decision_text`, `check_prompts` for touch and keys,
+      `check_game_over`, `check_targets`, and a flash strip.
+- [ ] Blinking text uses `widgets::blink_on`, prompts come from
+      `widgets::Prompt`.
+- [ ] `evidence.sh <name>` ran before and after; its summary's FAIL
+      lines are fixed or explained in the plan.
 - [ ] No game logic moved into drawing, no gameplay constants changed.
 - [ ] README and module docs updated if the look is described there.
 - [ ] Full checks pass (`rustgame-checks`).
