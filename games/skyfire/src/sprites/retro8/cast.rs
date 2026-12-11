@@ -1722,7 +1722,7 @@ macro_rules! one {
         Entry {
             name: $name,
             class: $class,
-            frames: plain!($palette; $rows[0], $rows[1]),
+            frames: sandbox_ui::layers!($palette; $rows[0], $rows[1]),
             twin: &[&$twin[0], &$twin[1]],
         }
     };
@@ -1806,19 +1806,19 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "TURRET_BARREL",
         class: Class::Small,
-        frames: plain!(pal::TURRET_RING; TURRET_BARREL[0], TURRET_BARREL[1], TURRET_BARREL[2], TURRET_BARREL[3], TURRET_BARREL[4]),
+        frames: sandbox_ui::layers!(pal::TURRET_RING; TURRET_BARREL[0], TURRET_BARREL[1], TURRET_BARREL[2], TURRET_BARREL[3], TURRET_BARREL[4]),
         twin: &[],
     },
     Entry {
         name: "DRONE",
         class: Class::Small,
-        frames: plain!(pal::DRONE; DRONE),
+        frames: sandbox_ui::layers!(pal::DRONE; DRONE),
         twin: &[&hibit_cast::DRONE],
     },
     Entry {
         name: "DECOY",
         class: Class::Small,
-        frames: plain!(pal::DECOY; DECOY),
+        frames: sandbox_ui::layers!(pal::DECOY; DECOY),
         twin: &[&hibit_cast::DECOY],
     },
     one!(
@@ -1839,7 +1839,7 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "POD_LETTERS",
         class: Class::Icon,
-        frames: plain!(pal::POD_FAN; POD_LETTERS[0], POD_LETTERS[1], POD_LETTERS[2], POD_LETTERS[3], POD_LETTERS[4]),
+        frames: sandbox_ui::layers!(pal::POD_FAN; POD_LETTERS[0], POD_LETTERS[1], POD_LETTERS[2], POD_LETTERS[3], POD_LETTERS[4]),
         twin: &[
             &hibit_cast::POD_LETTERS[0],
             &hibit_cast::POD_LETTERS[1],
@@ -1851,25 +1851,25 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "CRADLE",
         class: Class::Pickup,
-        frames: plain!(pal::cradle(1); CRADLE),
+        frames: sandbox_ui::layers!(pal::cradle(1); CRADLE),
         twin: &[],
     },
     Entry {
         name: "PIP_ARMOURED",
         class: Class::Icon,
-        frames: plain!(pal::elite(Elite::Armoured); PIP_ARMOURED),
+        frames: sandbox_ui::layers!(pal::elite(Elite::Armoured); PIP_ARMOURED),
         twin: &[&hibit_scene::PIP_ARMOURED],
     },
     Entry {
         name: "PIP_SHIELDED",
         class: Class::Icon,
-        frames: plain!(pal::elite(Elite::Shielded); PIP_SHIELDED),
+        frames: sandbox_ui::layers!(pal::elite(Elite::Shielded); PIP_SHIELDED),
         twin: &[&hibit_scene::PIP_SHIELDED],
     },
     Entry {
         name: "PIP_GUNNER",
         class: Class::Icon,
-        frames: plain!(pal::elite(Elite::Gunner); PIP_GUNNER),
+        frames: sandbox_ui::layers!(pal::elite(Elite::Gunner); PIP_GUNNER),
         twin: &[&hibit_scene::PIP_GUNNER],
     },
     one!(

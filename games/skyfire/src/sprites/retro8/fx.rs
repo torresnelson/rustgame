@@ -203,25 +203,25 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "DEBRIS",
         class: Class::Effect,
-        frames: plain![pal::DEBRIS; DEBRIS[0], DEBRIS[1], DEBRIS[2], DEBRIS[3]],
+        frames: sandbox_ui::layers![pal::DEBRIS; DEBRIS[0], DEBRIS[1], DEBRIS[2], DEBRIS[3]],
         twin: &[],
     },
     Entry {
         name: "SPARK",
         class: Class::Effect,
-        frames: plain![pal::SPARK; SPARK[0], SPARK[1], SPARK[2]],
+        frames: sandbox_ui::layers![pal::SPARK; SPARK[0], SPARK[1], SPARK[2]],
         twin: &[],
     },
     Entry {
         name: "PUFF",
         class: Class::Effect,
-        frames: plain![pal::SMOKE; PUFF[0], PUFF[1], PUFF[2], PUFF[3]],
+        frames: sandbox_ui::layers![pal::SMOKE; PUFF[0], PUFF[1], PUFF[2], PUFF[3]],
         twin: &[],
     },
     Entry {
         name: "BURN",
         class: Class::Effect,
-        frames: plain![pal::BURN; BURN[0], BURN[1], BURN[2], BURN[3]],
+        frames: sandbox_ui::layers![pal::BURN; BURN[0], BURN[1], BURN[2], BURN[3]],
         twin: &[],
     },
 ];
