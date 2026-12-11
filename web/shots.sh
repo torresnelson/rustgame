@@ -5,8 +5,10 @@
 #
 # Runs every game's `screenshots` test in one cargo build (as
 # .claude/skills/rustgame-pixel-art/scripts/shots.sh does for one game),
-# then converts the landscape screens listed below to
-# web/shots/<path>-<n>.png with ImageMagick. <path> is the game's folder in
+# then converts the screens listed below to web/shots/<path>-<n>.png with
+# ImageMagick. A screen is a landscape one (`playing` reads
+# <crate>-landscape-playing) unless it names its layout
+# (`portrait-touch-playing`). <path> is the game's folder in
 # the site; <n> is the order on its page, and 1 is the big picture. Pick a
 # busy moment of play for 1, then a highlight and a title or menu screen.
 # A new game needs a line here (xtask's tests check every game has one).
@@ -30,7 +32,7 @@ fi
 
 # crate, site path, then the screens in page order.
 list=$(cat <<'EOF'
-arena arena busy playing ready
+arena arena landscape-touch-playing portrait-touch-playing
 blast blast playing burst versus
 bricks bricks playing serve ready
 burrow burrow playing busy ready
@@ -57,7 +59,7 @@ runner runner playing jump scene
 sand-simulator sandsimulator playing water-tool ready
 skyfire skyfire elites boss-carrier route
 snake snake long playing ready
-swarm swarm playing hit ready
+swarm swarm portrait-touch-playing landscape-touch-ready
 tanks tanks playing blast ready
 tetris tetris playing clear scores
 trails trails 2p-long 1p-playing 1p-ready
@@ -69,7 +71,11 @@ convert_all() {
     while read -r crate path screens; do
         n=1
         for screen in $screens; do
-            magick "$src/$crate-landscape-$screen.ppm" -strip \
+            case $screen in
+                landscape-* | portrait-*) ;;
+                *) screen=landscape-$screen ;;
+            esac
+            magick "$src/$crate-$screen.ppm" -strip \
                 -define png:compression-level=9 "$out/$path-$n.png"
             n=$((n + 1))
         done
