@@ -9,7 +9,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::canvas::Canvas;
+use super::cvd;
+use crate::canvas::{Canvas, Rgb};
 
 /// The variable naming the folder screenshots go to.
 pub const ENV: &str = "RUSTGAME_SHOTS";
@@ -67,7 +68,25 @@ impl Shots {
             .and_then(|()| write_ppm(canvas, &path))
             .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
     }
+
+    /// Save a preview sheet (see [`sheet`](super::sheet)) as `name`, plus
+    /// its colour-blind copies `name-grey`, `name-deutan`, `name-protan`
+    /// and `name-tritan` ([`cvd`]): five files, one call per art family.
+    pub fn save_sheet(&self, name: &str, canvas: &Canvas) {
+        self.save(name, canvas);
+        for (suffix, map) in SHEET_MAPS {
+            self.save(&format!("{name}-{suffix}"), &cvd::mapped(canvas, map));
+        }
+    }
 }
+
+/// The colour-blind copies [`Shots::save_sheet`] writes, by file suffix.
+pub const SHEET_MAPS: [(&str, fn(Rgb) -> Rgb); 4] = [
+    ("grey", cvd::grey),
+    ("deutan", cvd::deutan),
+    ("protan", cvd::protan),
+    ("tritan", cvd::tritan),
+];
 
 #[cfg(test)]
 mod tests {
@@ -117,6 +136,38 @@ mod tests {
         let canvas = Canvas::new(4, 4);
         shots.save("x", &canvas);
         assert_eq!(std::fs::read(shots.path("x")).unwrap(), ppm(&canvas));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_is_saved_with_four_colour_blind_copies() {
+        let dir = std::env::temp_dir().join(format!("rustgame-sheet-{}", std::process::id()));
+        let shots = Shots::new(dir.clone(), "demo");
+        let mut canvas = Canvas::new(3, 2);
+        canvas.fill_rect(Rect::new(0, 0, 1, 1), (228, 0, 88));
+        canvas.fill_rect(Rect::new(1, 0, 1, 1), (0, 184, 0));
+        shots.save_sheet("sheet-cast", &canvas);
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                "demo-sheet-cast-deutan.ppm",
+                "demo-sheet-cast-grey.ppm",
+                "demo-sheet-cast-protan.ppm",
+                "demo-sheet-cast-tritan.ppm",
+                "demo-sheet-cast.ppm",
+            ]
+        );
+        assert_eq!(std::fs::read(shots.path("sheet-cast")).unwrap(), ppm(&canvas));
+        for (suffix, map) in SHEET_MAPS {
+            let name = format!("sheet-cast-{suffix}");
+            let want = ppm(&cvd::mapped(&canvas, map));
+            assert_eq!(std::fs::read(shots.path(&name)).unwrap(), want, "{name}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
