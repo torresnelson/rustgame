@@ -171,9 +171,38 @@ pub const fn solid(color: Rgb) -> Palette {
     [color; 3]
 }
 
+/// Palette cycling, the era's way of moving light without new art: the
+/// colour of `colors` shown at `step`, each held for `hold` steps, then
+/// round again (Skyfire's burn: three colours, a hold of 5). `colors`
+/// must not be empty.
+pub fn cycle(colors: &[Rgb], hold: u64, step: u64) -> Rgb {
+    colors[((step / hold.max(1)) % colors.len() as u64) as usize]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn master_stays_small() {
+        // The collection's 43 colours (Skyfire's decision 6 (b)): a new
+        // colour is a decision, not a drive-by.
+        assert_eq!(MASTER.len(), 43);
+    }
+
+    #[test]
+    fn cycle_holds_each_colour_then_wraps() {
+        // Skyfire's burn: `BURN_CYCLE[((steps / BURN_CYCLE_HOLD) % 3)]`.
+        let burn = [GOLD, SAND, CREAM];
+        let lights: Vec<Rgb> = (0..30).map(|s| cycle(&burn, 5, s)).collect();
+        for (s, &light) in lights.iter().enumerate() {
+            assert_eq!(light, burn[(s / 5) % 3], "step {s}");
+        }
+        assert_eq!(lights[..6], [GOLD, GOLD, GOLD, GOLD, GOLD, SAND]);
+        assert_eq!(cycle(&[RED], 3, 1_000_001), RED);
+        // A hold of 0 is taken as 1.
+        assert_eq!(cycle(&burn, 0, 4), SAND);
+    }
 
     #[test]
     fn the_master_palette_has_no_repeats() {

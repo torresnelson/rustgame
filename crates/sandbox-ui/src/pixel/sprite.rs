@@ -433,6 +433,13 @@ pub fn frame(steps: u64, hold: u64, count: usize) -> usize {
     ((steps / hold.max(1)) % count.max(1) as u64) as usize
 }
 
+/// [`frame`] for one actor of a formation: its x (in px, negatives taken
+/// as 0) added to `steps`, so neighbours do not idle in lock step
+/// (Skyfire's 4-beat enemy idle: `frame(steps + x, hold, beats)`).
+pub fn beat(steps: u64, x: i32, hold: u64, count: usize) -> usize {
+    frame(steps + x.max(0) as u64, hold, count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,6 +586,18 @@ mod tests {
         assert_eq!(frame(16, 8, 2), 0);
         assert_eq!(frame(25, 5, 6), 5);
         assert_eq!(frame(100, 0, 0), 0);
+    }
+
+    #[test]
+    fn beat_offsets_each_actor_by_its_x() {
+        // Skyfire's idle: `frame(steps + x.max(0.0) as u64, 8, 4)`.
+        for (steps, x) in [(0, 0), (37, 12), (500, 233), (9, -40)] {
+            let skyfire = frame(steps + (x as f32).max(0.0) as u64, 8, 4);
+            assert_eq!(beat(steps, x, 8, 4), skyfire, "{steps} {x}");
+        }
+        // Two actors 8 px apart are a beat apart at a hold of 8.
+        assert_eq!(beat(0, 8, 8, 4), (beat(0, 0, 8, 4) + 1) % 4);
+        assert_eq!(beat(3, -5, 8, 4), frame(3, 8, 4));
     }
 
     #[rustfmt::skip]
