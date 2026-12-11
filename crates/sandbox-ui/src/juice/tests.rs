@@ -1,6 +1,6 @@
 use super::*;
-use crate::pixel::measure::{FLASH_DELTA, FLASH_LIMIT, STEPS_PER_SECOND};
-use crate::pixel::palette::{GOLD, SPACE, contrast};
+use crate::pixel::measure::{FLASH_LIMIT, STEPS_PER_SECOND, flashes, mean_luminance, worst_second};
+use crate::pixel::palette::{GOLD, SPACE};
 
 const REDUCED: Motion = Motion { reduced: true };
 const FULL: Motion = Motion { reduced: false };
@@ -101,58 +101,6 @@ fn reduced_motion_never_shakes() {
     assert!((0..16).all(|s| shake.offset(s, REDUCED) == (0, 0)));
 }
 
-/// Mean relative luminance of `rect` (stand-in for K1's
-/// `measure::mean_luminance`, Skyfire's arithmetic).
-fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
-    let mut sum = 0.0;
-    for y in rect.y..rect.y + rect.h {
-        for x in rect.x..rect.x + rect.w {
-            let c = canvas.get(x, y).unwrap_or(BLACK);
-            sum += 0.05 * contrast(c, BLACK) - 0.05;
-        }
-    }
-    sum / (rect.w * rect.h) as f32
-}
-
-/// General flashes in a run of luminances (stand-in for K1's
-/// `measure::flashes`, Skyfire's arithmetic).
-fn flashes(lums: &[f32]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let (mut low, mut high) = (lums[0], lums[0]);
-    let mut rising = None;
-    for (i, &l) in lums.iter().enumerate() {
-        match rising {
-            None if l - low >= FLASH_DELTA && low < 0.8 => {
-                rising = Some(i);
-                high = l;
-            }
-            None => low = low.min(l),
-            Some(_) => {
-                high = high.max(l);
-                if high - l >= FLASH_DELTA {
-                    out.push(i);
-                    rising = None;
-                    low = l;
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The most of `at` in any one second (stand-in for K1's
-/// `measure::worst_second`).
-fn worst_second(at: &[usize]) -> usize {
-    at.iter()
-        .map(|&s| {
-            at.iter()
-                .filter(|&&t| t >= s && t < s + STEPS_PER_SECOND)
-                .count()
-        })
-        .max()
-        .unwrap_or(0)
-}
-
 #[test]
 fn the_gate_lets_through_at_most_three_a_second_at_any_pace() {
     for every in 1..=40u64 {
@@ -237,7 +185,10 @@ fn reduced_motion_flashes_a_border_too_small_to_count() {
     // Only the border is lit: the middle keeps its ground.
     assert_eq!(canvas.get(1, 1), Some(WHITE));
     assert_eq!(canvas.get(238, 318), Some(WHITE));
-    assert_eq!(canvas.get(FLASH_BORDER, FLASH_BORDER), Some(BLACK));
+    assert_eq!(
+        canvas.get(motion::BORDER_PX, motion::BORDER_PX),
+        Some(BLACK)
+    );
     assert_eq!(canvas.get(120, 160), Some(BLACK));
     // Mashed under reduced motion: no general flash at all.
     let mut gate = FlashGate::default();

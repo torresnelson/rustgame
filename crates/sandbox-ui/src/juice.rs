@@ -74,10 +74,6 @@ const _: () = assert!(FLASH_STEPS < FLASH_GAP);
 /// the quarter dither (Skyfire's `BOMB_FLASH`).
 pub const FLASH_COLORS: [Rgb; 3] = [WHITE, SKY, AZURE];
 
-/// The border a screen flash draws instead under reduced motion, px
-/// (K7's `motion::BORDER_PX`).
-pub const FLASH_BORDER: i32 = 2;
-
 /// Bytes a pop-up's text holds; longer text is cut.
 pub const LABEL_LEN: usize = 16;
 
@@ -159,7 +155,7 @@ impl Shake {
             return (0, 0);
         }
         let jolt = |salt| (hash(step as i64, 0, salt) * (2 * reach + 1) as f32) as i32 - reach;
-        offset(motion, (jolt(11), jolt(12)))
+        motion.offset((jolt(11), jolt(12)))
     }
 }
 
@@ -223,7 +219,7 @@ pub fn screen_flash(canvas: &mut Canvas, area: Rect, age: u64, motion: Motion) {
 /// the first colour over the whole area for 2 steps, then the second
 /// dithered a half for 2, then the third a quarter for 2 (Skyfire's
 /// bomb flash), the dither anchored to the area. Under reduced motion
-/// the same colours draw only a [`FLASH_BORDER`] px border inside the
+/// the same colours draw only a [`motion::BORDER_PX`] px border inside the
 /// area, which is too small to count as a general flash. Nothing after
 /// [`FLASH_STEPS`].
 pub fn screen_flash_in(
@@ -240,44 +236,12 @@ pub fn screen_flash_in(
         4..=5 => (Some(Dither::Quarter), quarter),
         _ => return,
     };
-    for rect in flash_rects(motion, area) {
+    for rect in motion.flash_rects(area) {
         match level {
             None => fill(canvas, rect, area, color),
             Some(level) => dither(canvas, rect, level, color, area),
         }
     }
-}
-
-// Stand-ins for K7's `Motion::offset`, `Motion::rise` and
-// `Motion::flash_rects` (branch `collection-kit-k7`), with exactly their
-// semantics: once both parts merge, each call below becomes
-// `motion.offset(raw)`, `motion.rise(px)` or `motion.flash_rects(area)`
-// and these three go, so reduced motion lives in one place.
-
-/// A shake's offset as drawn: (0, 0) under reduced motion.
-fn offset(motion: Motion, raw: (i32, i32)) -> (i32, i32) {
-    if motion.reduced { (0, 0) } else { raw }
-}
-
-/// How far a pop-up has risen, px, as drawn: 0 under reduced motion.
-fn rise(motion: Motion, px: i32) -> i32 {
-    if motion.reduced { 0 } else { px }
-}
-
-/// The rects a screen flash over `area` lights: the whole area, or under
-/// reduced motion its four [`FLASH_BORDER`] px edges.
-fn flash_rects(motion: Motion, area: Rect) -> Vec<Rect> {
-    if !motion.reduced {
-        return vec![area];
-    }
-    let b = FLASH_BORDER.min(area.w / 2).min(area.h / 2);
-    let inner_h = area.h - 2 * b;
-    vec![
-        Rect::new(area.x, area.y, area.w, b),
-        Rect::new(area.x, area.y + area.h - b, area.w, b),
-        Rect::new(area.x, area.y + b, b, inner_h),
-        Rect::new(area.x + area.w - b, area.y + b, b, inner_h),
-    ]
 }
 
 /// A pop-up's text: up to [`LABEL_LEN`] bytes held inline, so pushing
@@ -365,7 +329,7 @@ impl Popup {
         let (x, y) = self.at;
         Some((
             x,
-            y - rise(motion, self.rise * age as i32 / POP_STEPS as i32),
+            y - motion.rise(self.rise * age as i32 / POP_STEPS as i32),
         ))
     }
 }
