@@ -1071,3 +1071,112 @@ Thresholds (landed): `ATTRACT_IDLE` 600 steps (10 s), `DEMO_STEPS`
 1 800 (30 s). The reduced-motion tests over `Shake`, `FlashGate` and
 `Popups` need K3; land `Motion`'s own tests and the demo first and add
 those after K3 merges.
+
+## Phase 1 merged
+
+Branch `collection-kit-p1`, from `collection-kit` (b9e4d3b): the seven
+parts merged with `--no-ff` in the order K1, K2, K7, K3, K4, K5, K6,
+with no conflicts (the file owners held), then three wiring commits.
+Full checks pass (fmt, clippy native and wasm32, 3233 tests, docs, the
+wasm build). Skyfire is unchanged: `sounds_checksum` and
+`tracks_checksum` pass, and `kit-baseline.sh` at b9e4d3b and at the
+head compare identical, file for file.
+
+### Wiring done at the merge
+
+- K3 and K7: `juice` calls `motion.offset`, `motion.flash_rects` and
+  `motion.rise`; its stand-ins and `FLASH_BORDER` are gone
+  (`juice::motion::BORDER_PX`, 2). `Sparks` reads `motion.reduced`
+  itself. The reduced-motion tests over the real `Shake`, `FlashGate`
+  (drawn, measured with `measure::flashes`) and `Popups` are in
+  `juice/motion/tests.rs`.
+- K3 and K1: `juice/tests.rs` uses `pixel::measure`'s
+  `mean_luminance`, `flashes` and `worst_second`.
+- K5 and K6: `CueSongs::hurry_tempo` is frames a beat, so
+  `music::cues::tracks(&CueSongs) -> Vec<Track>` is `cues::sheet` under
+  `CueNames::default()` (hurry label 1 = `compose::HURRY_TEMPO`, a test
+  pins it). K5's test sheet moved to a public
+  `sfx::music::compose::demo` (`title`, `stage`, `stage_lead`,
+  `jingles`, `sheet`), and a test runs it through `tracks`,
+  `check_sheet`, `check_loops` and `check_memory(.., MUSIC_BUDGET)`.
+- K4 and K7: `attract::overlay` uses `widgets::fit_scale(prompt, w - 4)`
+  (same scale as before) and `widgets::blink_on`. The demo prompt now
+  blinks like every kit prompt (48 steps, on 32) instead of its own
+  60 / 40; `attract::BLINK_PERIOD`, `BLINK_ON` and `prompt_on` are gone.
+- Re-exports: `sandbox_ui::{InputKind, LastInput}` and
+  `sandbox_ui::pixel::beat`.
+
+### API against the handover
+
+Where the merged code differs from the signatures above (the owners'
+refinements, now the contract):
+
+- **K1** `check_sizes`: art minus hit box must be `0..=2 * margin` and
+  even on each axis (centred), so art grows by whole pixels a side.
+  `measure` adds `FLASH_DARK` 0.8 and `OFF_MASTER_SHOWN`; it guards
+  empty inputs (an empty run or rect), the only place it differs from
+  Skyfire's copies.
+- **K2** `cvd` adds `preview(c, &Matrix)`, `DICHROMATS` and
+  `ratio`; `sheet` keeps Skyfire's height formula (a black band under
+  the last row with many columns) for byte parity.
+- **K3** sized blasts are `draw_sized(canvas, BlastSize, &BlastTones,
+  at, (age, steps), seed, area)` with `RETRO_FIRE`, `BLAST_S/M/L` as
+  `&[&[Part]]` frames, `DEBRIS`, `SPARK`, `PUFF`; `juice` adds
+  `screen_flash_in` (own colours), `FlashGate::age` and `draw`,
+  `Popup::new(..).rising(px).scaled(s)`, `Label` (16 bytes inline),
+  and `Sparks { count, steps, palette }` with `PLATED`, drawn with a
+  `Motion`.
+- **K4** widgets split into `widgets/screens.rs` and
+  `widgets/checks.rs` (re-exported from `widgets`); `stat_box` returns
+  its rect and has `stat_box_size`; adds `blink_on`, `BLINK_STEPS`,
+  `BLINK_ON`, `frame`, `Legend`, `LEGEND_MAX`, `GAME_OVER`, `NEW_BEST`,
+  `text_contrast`, `holds_word`. `phone` adds `floor_scale`,
+  `on_canvas`, `overlap`. `LastInput::starting(kind)` is the resource
+  (`.kind()`); its first kind in the browser comes from
+  `matchMedia(pointer: coarse)`, untested on a real phone. Restart words
+  are short (`SPACE TO PLAY AGAIN`); the game over heading is plain
+  GOLD.
+- **K5** `loop_song` and `jingle` take `Vec<Part>` (built with
+  `Band::lead`, `echo`, `bass`, `drums`, `.on_stem(n)`), and Band gains
+  sum to `compose::PEAK` 0.35, not 1. `cue_sheet(title, stage,
+  hurry_tempo, jingles) -> CueSongs` with `hurry()`, `stage_tempos()`,
+  `jingle(name)`, `samples()`. `phone_share` and `sub_share` return dB
+  (minus infinity on silence). Adds `check_played`, `line`, `rest`,
+  `delayed`.
+- **K6** `apply` takes a fifth argument `paused`; `GameMusic::new(tracks)`
+  (not a tuple struct) also holds the music while `Focus::hidden`.
+  `CueNames` adds `over_steps` (`OVER_STEPS` 180). Adds `sheet`,
+  `layers`, `check_repeat`, `most_held`; `check_mix` takes
+  `(tracks, effects, full, phone_leads)`; `write_wavs` returns the
+  paths written.
+- **K7** `Motion::save` returns `Result<(), String>`; adds `REDUCED`,
+  `parse`, `text`, `label`. `Attract::new`, `input()` (call first each
+  frame), `playing()`, `best(best, score)`.
+
+### For phase 2
+
+- **E1 evidence**: `Evidence::sheet` is
+  `shots.save_sheet(&format!("sheet-{family}"), &sheet::sheet(art,
+  grounds))`. Every check returns `Vec<String>`; `measure::FIELD_*`,
+  `phone::*` and `kit::*` hold the thresholds for the summary.
+  `kit::write_wavs` and `mix_table` feed the music part;
+  `sfx::music::compose::demo` is a sheet to test `evidence.sh` on
+  without a game. The skill updates should say: art sized by even
+  margins (`check_sizes`), shares in dB, the shared blink, and
+  `check_effects`' peak range 0.1 to 0.45 (existing game effects may
+  fall outside it; a craft pass fixes the volume or names the effect in
+  `long`).
+- **S1 Skyfire**: write the baseline from b9e4d3b (or this branch:
+  they are identical) and compare every row. Swap `fx::burst` for
+  `draw_sized(.., &RETRO_FIRE, ..)` keeping `BLAST_*` equal to
+  `RETRO_FIRE`'s; swap `flashes`, `worst_second`, `colours` and the
+  colour budget for `measure` (same arithmetic; only empty input
+  differs); swap the sheets for `pixel::sheet` (K2's probes:
+  `scratchpad/k2-skyfire-probe.rs`, `k2-skyfire-strip-probe.rs`;
+  Skyfire keeps its own grounds list); swap `centred`, `chord` and `up`
+  for `sfx::fx` (`semitones`) with `sounds_checksum` unchanged. Skyfire's
+  own blink and bomb flash stay as they are unless a swap proves byte
+  equal.
+- Human checks still open: a phone shows TAP from the first frame and
+  a tap does not flip it to CLICK; `TapGuard` stops an end-of-game tap
+  from restarting; the demo WAVs (`write_the_demo`) by ear.
