@@ -11,6 +11,29 @@ use bevy::window::PrimaryWindow;
 
 use crate::display::PixelCanvas;
 
+/// The kind of input the player used last, so a screen can say "TAP"
+/// to a thumb and "PRESS SPACE" to a keyboard
+/// (`plans/claude/collection-kit.md`, section 2.2). Games take it as a
+/// plain value in `draw`. The desktop starts on [`InputKind::Keys`] (the
+/// default); tracking the last input is added in phase 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InputKind {
+    /// A finger on a touch screen.
+    Touch,
+    /// A mouse button.
+    Mouse,
+    /// The keyboard.
+    #[default]
+    Keys,
+}
+
+impl InputKind {
+    /// Whether the player is on a touch screen (no keys to name).
+    pub fn is_touch(self) -> bool {
+        self == InputKind::Touch
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PointerId {
     MouseLeft,
@@ -348,5 +371,13 @@ mod tests {
         // Releasing an unknown pointer is ignored.
         pointers.release(PointerId::MouseLeft, Some((0, 0)));
         assert_eq!(pointers.released.len(), 1);
+    }
+
+    #[test]
+    fn the_desktop_starts_on_keys_and_only_touch_is_touch() {
+        use super::InputKind;
+        assert_eq!(InputKind::default(), InputKind::Keys);
+        assert!(InputKind::Touch.is_touch());
+        assert!(!InputKind::Mouse.is_touch() && !InputKind::Keys.is_touch());
     }
 }

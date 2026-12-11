@@ -3,8 +3,11 @@
 //! square, triangle, saw or noise wave sweeping between two pitches and two
 //! volumes, as on the NES. [`render`] turns them into mono samples and
 //! [`wav_bytes`] into a WAV file. [`music`] renders songs: several voices
-//! on a tracker grid, mixed into stems.
+//! on a tracker grid, mixed into stems. [`fx`] holds helpers for building
+//! effects in the house style and [`measure`] the checks on them.
 
+pub mod fx;
+pub mod measure;
 pub mod music;
 
 /// Samples per second of every rendered sound.

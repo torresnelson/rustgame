@@ -2,6 +2,9 @@
 //! the canvas fitting maths from `src/shared/browser.py`.
 //!
 //! Positions are in the game's virtual pixels; times in milliseconds.
+//! [`phone`] says how big they come out on a phone.
+
+pub mod phone;
 
 pub use pixelfont::Rect;
 
