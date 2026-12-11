@@ -11,11 +11,11 @@ const NOTHING: Held = Held {
     fire: false,
 };
 
-/// A field that holds still: no march, no bombs, no flyer, no shelters.
+/// A field that holds still: no march, no bombs, no queen, no hedges.
 fn still() -> Field {
     let mut field = Field::new(7);
     field.hold = u32::MAX;
-    field.shelters.clear();
+    field.hedges.clear();
     field
 }
 
@@ -30,9 +30,9 @@ fn creature(field: &Field, column: usize, row: usize) -> Creature {
     field.creatures[row * COLUMNS + column]
 }
 
-/// Put the cannon right under the middle of `x`.
+/// Put the sprayer right under the middle of `x`.
 fn aim(field: &mut Field, x: f32) {
-    field.cannon_x = x - CANNON_W / 2.0;
+    field.sprayer_x = x - SPRAYER_W / 2.0;
 }
 
 /// Step with `held` until no shot is left (or a limit).
@@ -59,7 +59,7 @@ fn the_formation_marches_sideways_one_beat_at_a_time() {
     let mut field = Field::new(1);
     field.hold = 0;
     field.bomb_timer = u32::MAX;
-    field.flyer_timer = u32::MAX;
+    field.queen_timer = u32::MAX;
     let start = field.origin;
     for _ in 1..field.beat_interval() {
         field.step(NOTHING);
@@ -143,8 +143,8 @@ fn fewer_creatures_march_faster() {
     let full = field.beat_interval();
     only(&mut field, &[(0, 0), (1, 1), (2, 2)]);
     assert!(field.beat_interval() < full / 4);
-    // The last creature runs at 2 px a step, still slower than the cannon.
-    assert!(MARCH_DX / BEAT_LAST as f32 <= CANNON_SPEED);
+    // The last creature runs at 2 px a step, still slower than the sprayer.
+    assert!(MARCH_DX / BEAT_LAST as f32 <= SPRAYER_SPEED);
 }
 
 #[test]
@@ -161,9 +161,9 @@ fn later_waves_start_lower_and_faster() {
     assert_eq!(beat_interval(45, 50), BEAT_FLOOR);
     assert_eq!(bomb_speed(50), BOMB_SPEED_MAX);
     // The lowest start still leaves room for the march: at least ten drops
-    // before the bottom row reaches the cannon.
+    // before the bottom row reaches the sprayer.
     let bottom = formation_start(LOWER_WAVES).1 + (ROWS - 1) as f32 * ROW_GAP + CREATURE_H;
-    assert!((CANNON_Y - bottom) / DROP_DY >= 10.0);
+    assert!((SPRAYER_Y - bottom) / DROP_DY >= 10.0);
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn a_shot_kills_the_lowest_creature_in_its_way_and_scores_its_kind() {
     assert!(events.iter().all(|&e| e == Event::Nothing));
     assert!(!creature(&field, 3, 4).alive);
     assert!(creature(&field, 3, 3).alive, "the one behind lives");
-    assert_eq!(field.score, Kind::Blob.points());
+    assert_eq!(field.score, Kind::Mite.points());
     assert_eq!(field.alive(), COLUMNS * ROWS - 1);
     assert_eq!(field.pops.len(), 1);
     assert!(field.take_sounds().contains(&Sound::Hit));
@@ -188,7 +188,7 @@ fn a_shot_kills_the_lowest_creature_in_its_way_and_scores_its_kind() {
     }
     until_no_shots(&mut field);
     assert!(!creature(&field, 3, 0).alive);
-    assert_eq!(field.score, Kind::Moth.points());
+    assert_eq!(field.score, Kind::Wasp.points());
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn a_shot_between_columns_passes_the_formation() {
 #[test]
 fn one_or_two_shots_at_a_time() {
     let mut field = still();
-    field.cannon_x = MARGIN; // left of the formation: nothing to hit
+    field.sprayer_x = MARGIN; // left of the formation: nothing to hit
     let mut most = 0;
     let mut fired = 0;
     for _ in 0..240 {
@@ -223,71 +223,71 @@ fn one_or_two_shots_at_a_time() {
     // shot waits on the cooldown and the third on the first shot.
     assert!((6..=10).contains(&fired), "{fired} shots in 4 s");
     let mut field = still();
-    field.cannon_x = MARGIN;
+    field.sprayer_x = MARGIN;
     field.step(FIRE);
     field.step(FIRE);
     assert_eq!(field.shots.len(), 1, "the cooldown spaces shots");
 }
 
 #[test]
-fn the_cannon_moves_while_held_and_stays_on_the_field() {
+fn the_sprayer_moves_while_held_and_stays_on_the_field() {
     let mut field = still();
-    let x = field.cannon_x;
+    let x = field.sprayer_x;
     let left = Held {
         left: true,
         ..NOTHING
     };
     field.step(left);
-    assert_eq!(field.cannon_x, x - CANNON_SPEED);
+    assert_eq!(field.sprayer_x, x - SPRAYER_SPEED);
     for _ in 0..200 {
         field.step(left);
     }
-    assert_eq!(field.cannon_x, MARGIN);
+    assert_eq!(field.sprayer_x, MARGIN);
     let both = Held {
         left: true,
         right: true,
         fire: false,
     };
     field.step(both);
-    assert_eq!(field.cannon_x, MARGIN);
+    assert_eq!(field.sprayer_x, MARGIN);
     for _ in 0..200 {
         field.step(Held {
             right: true,
             ..NOTHING
         });
     }
-    assert_eq!(field.cannon_x, WIDTH - MARGIN - CANNON_W);
+    assert_eq!(field.sprayer_x, WIDTH - MARGIN - SPRAYER_W);
 }
 
 #[test]
-fn shots_crumble_shelters_from_below() {
+fn shots_crumble_hedges_from_below() {
     let mut field = still();
-    field.shelters = vec![Shelter::new(1)];
-    let whole = field.shelters[0].count();
-    let shelter = field.shelters[0].clone();
-    aim(&mut field, shelter.cell_rect(4, 0).middle());
+    field.hedges = vec![Hedge::new(1)];
+    let whole = field.hedges[0].count();
+    let hedge = field.hedges[0].clone();
+    aim(&mut field, hedge.cell_rect(4, 0).middle());
     until_no_shots(&mut field);
-    let hit = &field.shelters[0];
+    let hit = &field.hedges[0];
     assert!(hit.count() < whole);
-    assert_eq!(field.alive(), COLUMNS * ROWS, "the shelter took the shot");
-    assert!(!hit.solid(4, SHELTER_ROWS - 1), "the bottom crumbles");
+    assert_eq!(field.alive(), COLUMNS * ROWS, "the hedge took the shot");
+    assert!(!hit.solid(4, HEDGE_ROWS - 1), "the bottom crumbles");
     assert!(hit.solid(4, 4), "not the top");
 }
 
 #[test]
-fn bombs_crumble_shelters_from_above() {
+fn bombs_crumble_hedges_from_above() {
     let mut field = still();
-    field.shelters = vec![Shelter::new(0)];
-    let whole = field.shelters[0].count();
-    let x = field.shelters[0].cell_rect(11, 0).x;
+    field.hedges = vec![Hedge::new(0)];
+    let whole = field.hedges[0].count();
+    let x = field.hedges[0].cell_rect(11, 0).x;
     field.bombs.push(Missile {
         x: x - BOMB_W / 2.0,
-        y: SHELTER_Y - 20.0,
+        y: HEDGE_Y - 20.0,
     });
     for _ in 0..30 {
         field.step(NOTHING);
     }
-    let hit = &field.shelters[0];
+    let hit = &field.hedges[0];
     assert!(field.bombs.is_empty());
     assert!(hit.count() < whole);
     assert!(!hit.solid(11, 0) && !hit.solid(10, 0), "the top crumbles");
@@ -295,35 +295,35 @@ fn bombs_crumble_shelters_from_above() {
 }
 
 #[test]
-fn creatures_eat_the_shelters_they_march_into() {
+fn creatures_eat_the_hedges_they_march_into() {
     let mut field = still();
-    field.shelters = vec![Shelter::new(1)];
-    let whole = field.shelters[0].count();
-    // The bottom row just into the shelters' top; the next beat drops it
+    field.hedges = vec![Hedge::new(1)];
+    let whole = field.hedges[0].count();
+    // The bottom row just into the hedges' top; the next beat drops it
     // further in.
-    field.origin.1 = SHELTER_Y - (ROWS - 1) as f32 * ROW_GAP - CREATURE_H + 4.0;
+    field.origin.1 = HEDGE_Y - (ROWS - 1) as f32 * ROW_GAP - CREATURE_H + 4.0;
     field.origin.0 = MARGIN; // the next beat drops it after turning
     field.dir = -1.0;
     field.beat();
-    assert!(field.shelters[0].count() < whole);
+    assert!(field.hedges[0].count() < whole);
 }
 
 #[test]
-fn nothing_passes_through_a_one_pixel_shelter() {
-    // A shelter cut down to one row of pixels, met at every sub-pixel
+fn nothing_passes_through_a_one_pixel_hedge() {
+    // A hedge cut down to one row of pixels, met at every sub-pixel
     // offset, by shots from below and bombs from above.
     let row = 6;
     let thin = || {
-        let mut shelter = Shelter::new(1);
-        for (i, cell) in shelter.cells.iter_mut().enumerate() {
-            *cell = i / SHELTER_COLUMNS == row;
+        let mut hedge = Hedge::new(1);
+        for (i, cell) in hedge.cells.iter_mut().enumerate() {
+            *cell = i / HEDGE_COLUMNS == row;
         }
-        shelter
+        hedge
     };
     for quarter in 0..(4.0 * SHOT_SPEED) as u32 {
         let mut field = still();
-        field.shelters = vec![thin()];
-        let line = field.shelters[0].cell_rect(10, row);
+        field.hedges = vec![thin()];
+        let line = field.hedges[0].cell_rect(10, row);
         field.shots.push(Missile {
             x: line.x,
             y: line.bottom() + 3.0 + quarter as f32 / 4.0,
@@ -332,13 +332,13 @@ fn nothing_passes_through_a_one_pixel_shelter() {
             field.step(NOTHING);
         }
         assert!(field.shots.is_empty(), "offset {quarter}/4");
-        assert!(!field.shelters[0].solid(10, row), "offset {quarter}/4");
+        assert!(!field.hedges[0].solid(10, row), "offset {quarter}/4");
     }
     for quarter in 0..(4.0 * BOMB_SPEED_MAX) as u32 {
         let mut field = still();
         field.wave = 50; // the fastest bombs
-        field.shelters = vec![thin()];
-        let line = field.shelters[0].cell_rect(10, row);
+        field.hedges = vec![thin()];
+        let line = field.hedges[0].cell_rect(10, row);
         field.bombs.push(Missile {
             x: line.x,
             y: line.y - BOMB_H - 3.0 - quarter as f32 / 4.0,
@@ -347,7 +347,7 @@ fn nothing_passes_through_a_one_pixel_shelter() {
             field.step(NOTHING);
         }
         assert!(field.bombs.is_empty(), "offset {quarter}/4");
-        assert!(!field.shelters[0].solid(10, row), "offset {quarter}/4");
+        assert!(!field.hedges[0].solid(10, row), "offset {quarter}/4");
     }
 }
 
@@ -373,8 +373,8 @@ fn no_shot_passes_through_a_creature() {
 #[test]
 fn shooting_a_bomb_destroys_both() {
     let mut field = still();
-    field.cannon_x = MARGIN;
-    let x = field.cannon().middle();
+    field.sprayer_x = MARGIN;
+    let x = field.sprayer().middle();
     field.bombs.push(Missile {
         x: x - BOMB_W / 2.0,
         y: 100.0,
@@ -439,13 +439,13 @@ fn a_new_wave_holds_still_before_it_marches_and_bombs() {
 }
 
 #[test]
-fn a_bomb_on_the_cannon_costs_a_life_and_a_new_cannon_comes() {
+fn a_bomb_on_the_sprayer_costs_a_life_and_a_new_sprayer_comes() {
     let mut field = still();
-    field.cannon_x = MARGIN;
+    field.sprayer_x = MARGIN;
     field.shots.push(Missile { x: 300.0, y: 200.0 });
     field.bombs.push(Missile {
-        x: field.cannon().middle(),
-        y: CANNON_Y - 20.0,
+        x: field.sprayer().middle(),
+        y: SPRAYER_Y - 20.0,
     });
     let mut event = Event::Nothing;
     for _ in 0..20 {
@@ -454,30 +454,30 @@ fn a_bomb_on_the_cannon_costs_a_life_and_a_new_cannon_comes() {
             break;
         }
     }
-    assert_eq!(event, Event::CannonHit);
+    assert_eq!(event, Event::SprayerHit);
     assert_eq!(field.lives, START_LIVES - 1);
     assert!(field.bombs.is_empty() && field.shots.is_empty());
-    assert!(field.take_sounds().contains(&Sound::CannonHit));
-    // Everything holds still, the cannon too, until the new one comes.
-    let x = field.cannon_x;
+    assert!(field.take_sounds().contains(&Sound::SprayerHit));
+    // Everything holds still, the sprayer too, until the new one comes.
+    let x = field.sprayer_x;
     for _ in 1..RESPAWN_STEPS {
         field.step(FIRE);
     }
-    assert_eq!(field.cannon_x, x);
+    assert_eq!(field.sprayer_x, x);
     assert!(field.shots.is_empty());
     field.step(NOTHING);
     assert_eq!(field.respawn, 0);
-    assert_eq!(field.cannon_x, (WIDTH - CANNON_W) / 2.0);
+    assert_eq!(field.sprayer_x, (WIDTH - SPRAYER_W) / 2.0);
 }
 
 #[test]
-fn every_sub_pixel_bomb_on_the_cannon_hits() {
+fn every_sub_pixel_bomb_on_the_sprayer_hits() {
     for quarter in 0..(4.0 * BOMB_SPEED_MAX) as u32 {
         let mut field = still();
         field.wave = 50;
         field.bombs.push(Missile {
-            x: field.cannon().x + CANNON_W - 1.0,
-            y: CANNON_Y - BOMB_H - 1.0 - quarter as f32 / 4.0,
+            x: field.sprayer().x + SPRAYER_W - 1.0,
+            y: SPRAYER_Y - BOMB_H - 1.0 - quarter as f32 / 4.0,
         });
         // At most 4.75 px away: hit on the first or second step.
         let first = field.step(NOTHING);
@@ -486,17 +486,17 @@ fn every_sub_pixel_bomb_on_the_cannon_hits() {
         } else {
             first
         };
-        assert_eq!(event, Event::CannonHit, "offset {quarter}/4");
+        assert_eq!(event, Event::SprayerHit, "offset {quarter}/4");
     }
 }
 
 #[test]
-fn the_last_cannon_ends_the_game() {
+fn the_last_sprayer_ends_the_game() {
     let mut field = still();
     field.lives = 1;
     field.bombs.push(Missile {
-        x: field.cannon().middle(),
-        y: CANNON_Y - 2.0,
+        x: field.sprayer().middle(),
+        y: SPRAYER_Y - 2.0,
     });
     assert_eq!(field.step(NOTHING), Event::GameOver);
     assert_eq!(field.lives, 0);
@@ -506,8 +506,8 @@ fn the_last_cannon_ends_the_game() {
 fn a_landing_ends_the_game_whatever_the_lives() {
     let mut field = still();
     let bottom = |f: &Field| f.alive_rects().map(|r| r.bottom()).fold(0.0, f32::max);
-    // Drop until the bottom row is one drop from the cannon.
-    while bottom(&field) + DROP_DY <= CANNON_Y {
+    // Drop until the bottom row is one drop from the sprayer.
+    while bottom(&field) + DROP_DY <= SPRAYER_Y {
         field.origin.1 += DROP_DY;
     }
     assert_eq!(field.step(NOTHING), Event::Nothing);
@@ -518,16 +518,16 @@ fn a_landing_ends_the_game_whatever_the_lives() {
     // With the bottom rows shot away the rest can come lower.
     let mut field = still();
     only(&mut field, &[(0, 0)]);
-    field.origin.1 = CANNON_Y - CREATURE_H - 1.0;
+    field.origin.1 = SPRAYER_Y - CREATURE_H - 1.0;
     assert_eq!(field.step(NOTHING), Event::Nothing);
 }
 
 #[test]
-fn clearing_the_formation_brings_a_lower_wave_with_new_shelters() {
+fn clearing_the_formation_brings_a_lower_wave_with_new_hedges() {
     let mut field = still();
     only(&mut field, &[(4, 4)]);
-    field.shelters = vec![Shelter::new(0)];
-    field.shelters[0].cells[0..40].fill(false);
+    field.hedges = vec![Hedge::new(0)];
+    field.hedges[0].cells[0..40].fill(false);
     let target = field.creature_rect(&creature(&field, 4, 4));
     aim(&mut field, target.middle());
     let events = until_no_shots(&mut field);
@@ -535,8 +535,8 @@ fn clearing_the_formation_brings_a_lower_wave_with_new_shelters() {
     assert_eq!(field.wave, 1);
     assert_eq!(field.alive(), COLUMNS * ROWS);
     assert_eq!(field.origin, formation_start(1));
-    assert_eq!(field.shelters.len(), SHELTERS);
-    assert_eq!(field.shelters[0], Shelter::new(0));
+    assert_eq!(field.hedges.len(), HEDGES);
+    assert_eq!(field.hedges[0], Hedge::new(0));
     assert_eq!(field.hold, WAVE_HOLD);
     assert!(field.take_sounds().contains(&Sound::Wave));
 }
@@ -561,46 +561,46 @@ fn an_extra_life_comes_once_at_the_threshold() {
 }
 
 #[test]
-fn the_flyer_crosses_and_pays_from_its_table() {
+fn the_queen_crosses_and_pays_from_its_table() {
     let mut field = Field::new(9);
     field.hold = 0;
     field.bomb_timer = u32::MAX;
-    field.shelters.clear();
-    field.launch_flyer();
-    let flyer = field.flyer.expect("a flyer");
-    assert!(FLYER_POINTS.contains(&flyer.points));
-    assert!(field.take_sounds().contains(&Sound::Flyer));
+    field.hedges.clear();
+    field.launch_queen();
+    let queen = field.queen.expect("a queen");
+    assert!(QUEEN_POINTS.contains(&queen.points));
+    assert!(field.take_sounds().contains(&Sound::Queen));
     // It warbles as it goes, and leaves on the far side.
-    let crossing = ((WIDTH + FLYER_W) / FLYER_SPEED).ceil() as u32 + 1;
+    let crossing = ((WIDTH + QUEEN_W) / QUEEN_SPEED).ceil() as u32 + 1;
     let mut warbles = 0;
     for _ in 0..crossing {
         field.step(NOTHING);
         warbles += field
             .take_sounds()
             .iter()
-            .filter(|&&s| s == Sound::Flyer)
+            .filter(|&&s| s == Sound::Queen)
             .count();
     }
-    assert!(field.flyer.is_none());
+    assert!(field.queen.is_none());
     assert!(warbles >= 10);
 
     let mut field = still();
-    field.flyer = Some(Flyer {
+    field.queen = Some(Queen {
         x: MARGIN,
         dir: 1.0,
         points: 150,
         age: 0,
     });
-    field.cannon_x = MARGIN + (FLYER_W - CANNON_W) / 2.0;
+    field.sprayer_x = MARGIN + (QUEEN_W - SPRAYER_W) / 2.0;
     until_no_shots(&mut field);
-    assert!(field.flyer.is_none());
+    assert!(field.queen.is_none());
     assert_eq!(field.score, 150);
     assert_eq!(field.pops[0].points, Some(150));
-    assert!(field.take_sounds().contains(&Sound::FlyerHit));
+    assert!(field.take_sounds().contains(&Sound::QueenHit));
 }
 
 #[test]
-fn a_flyer_comes_on_its_own_but_not_for_the_last_few() {
+fn a_queen_comes_on_its_own_but_not_for_the_last_few() {
     let run = |keep: usize| {
         let mut field = Field::new(4);
         field.hold = 0;
@@ -609,13 +609,13 @@ fn a_flyer_comes_on_its_own_but_not_for_the_last_few() {
         for (i, c) in field.creatures.iter_mut().enumerate() {
             c.alive = i < keep;
         }
-        (0..FLYER_GAP + FLYER_JITTER + 1).any(|_| {
+        (0..QUEEN_GAP + QUEEN_JITTER + 1).any(|_| {
             field.step(NOTHING);
-            field.flyer.is_some()
+            field.queen.is_some()
         })
     };
     assert!(run(COLUMNS * ROWS));
-    assert!(!run(FLYER_MIN_LEFT - 1));
+    assert!(!run(QUEEN_MIN_LEFT - 1));
 }
 
 #[test]
@@ -635,4 +635,42 @@ fn the_same_seed_plays_the_same_game() {
         (field.score, field.lives, field.alive(), field.bombs.clone())
     };
     assert_eq!(play(11), play(11));
+}
+
+#[test]
+fn the_autopilot_scores_and_lasts_on_fixed_seeds() {
+    for seed in [1_u64, 2, 3, 4] {
+        let mut field = Field::new(seed);
+        let mut steps = 0;
+        while steps < 1_800 {
+            let held = autopilot(&field, steps);
+            if field.step(held) == Event::GameOver {
+                break;
+            }
+            steps += 1;
+        }
+        assert!(field.score >= 300, "seed {seed}: scored {}", field.score);
+        assert!(steps >= 900, "seed {seed}: over after {steps} steps");
+    }
+}
+
+#[test]
+fn the_autopilot_is_pure_and_rests_while_the_sprayer_is_out() {
+    let field = Field::new(9);
+    assert_eq!(autopilot(&field, 5), autopilot(&field, 5));
+    let mut out = Field::new(9);
+    out.respawn = 10;
+    assert_eq!(autopilot(&out, 5), Held::default());
+}
+
+#[test]
+fn the_autopilot_steps_out_from_under_a_drop() {
+    let mut field = Field::new(3);
+    let middle = field.sprayer().middle();
+    field.bombs.push(Missile {
+        x: middle - 6.0,
+        y: SPRAYER_Y - 40.0,
+    });
+    let held = autopilot(&field, 1);
+    assert!(held.right && !held.left && !held.fire, "{held:?}");
 }

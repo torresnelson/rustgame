@@ -2,16 +2,20 @@
 
 use super::*;
 use crate::palette;
-use crate::sprites::{BOMB, CANNON, FLYER};
-use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::Rgb;
+use sandbox_ui::attract::ATTRACT_IDLE;
+use sandbox_ui::pixel::palette::WHITE;
 use sandbox_ui::widgets::SOUND_MIN;
 use swarm_core::{
-    BOMB_H, BOMB_W, CANNON_W, CREATURE_H, CREATURE_W, FLYER_H, FLYER_W, Flyer, MARGIN, Missile,
-    START_LIVES,
+    HEDGE_COLUMNS, HEDGE_ROWS, MARGIN, Missile, QUEEN_W, Queen, SPRAYER_W, START_LIVES,
 };
 
+mod kit;
+
 const FINGER: PointerId = PointerId::Touch(1);
+const THUMB: PointerId = PointerId::Touch(2);
+/// The play controls, held by thumbs.
+const CONTROLS: [&str; 3] = ["left", "right", "fire"];
 const NOTHING: Held = Held {
     left: false,
     right: false,
@@ -43,11 +47,11 @@ fn button(layout: &Layout, action: &str) -> (i32, i32) {
     center(button.rect)
 }
 
-/// Drop a bomb on the cannon and step until it lands.
-fn bomb_cannon(game: &mut Game) -> Outcome {
+/// Drop a bomb on the sprayer and step until it lands.
+fn bomb_sprayer(game: &mut Game) -> Outcome {
     game.field.bombs.push(Missile {
-        x: game.field.cannon().middle(),
-        y: CANNON_Y - 4.0,
+        x: game.field.sprayer().middle(),
+        y: SPRAYER_Y - 4.0,
     });
     for _ in 0..10 {
         let outcome = game.step(NOTHING);
@@ -63,7 +67,7 @@ fn any_start_key_or_tap_begins_a_game() {
     let mut game = game();
     key(&mut game, Key::Fire);
     assert_eq!(game.phase, Phase::Playing);
-    assert!(game.take_sounds().contains(&"wave"));
+    assert_eq!(game.take_jingles(), [Jingle::Start]);
     let mut game = Game::new(true, 1, 0);
     let layout = portrait();
     press(&mut game, &layout, FINGER, button(&layout, "fire"));
@@ -75,13 +79,13 @@ fn any_start_key_or_tap_begins_a_game() {
 #[test]
 fn held_keys_move_and_fire() {
     let mut game = playing();
-    let x = game.field.cannon_x;
+    let x = game.field.sprayer_x;
     game.step(Held {
         right: true,
         fire: true,
         ..NOTHING
     });
-    assert!(game.field.cannon_x > x);
+    assert!(game.field.sprayer_x > x);
     assert_eq!(game.field.shots.len(), 1);
     assert!(game.take_sounds().contains(&"shot"));
 }
@@ -114,11 +118,11 @@ fn thumb_buttons_move_and_fire_together() {
         );
         let held = game.held(NOTHING);
         assert!(held.left && held.fire && !held.right);
-        let x = game.field.cannon_x;
+        let x = game.field.sprayer_x;
         for _ in 0..5 {
             game.step(NOTHING);
         }
-        assert!(game.field.cannon_x < x);
+        assert!(game.field.sprayer_x < x);
         assert!(!game.field.shots.is_empty());
         // Lifting the moving thumb keeps the other one firing.
         game.handle(Event::Release { id: FINGER }, &layout);
@@ -184,24 +188,19 @@ fn escape_on_the_desktop_keeps_a_new_best() {
 #[test]
 fn a_hit_shows_a_banner_and_the_last_one_ends_the_game() {
     let mut game = playing();
-    bomb_cannon(&mut game);
+    bomb_sprayer(&mut game);
     assert_eq!(game.field.lives, START_LIVES - 1);
-    assert_eq!(
-        game.banner.as_ref().map(|b| b.0.as_str()),
-        Some("CANNON HIT")
-    );
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("STUNG!"));
     assert!(game.take_sounds().contains(&"boom"));
     game.field.respawn = 0;
     game.field.lives = 1;
     game.field.score = 900;
-    assert_eq!(bomb_cannon(&mut game), Outcome::Save);
+    assert_eq!(bomb_sprayer(&mut game), Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
     assert_eq!((game.best, game.new_best), (900, true));
     let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"over") && !sounds.contains(&"boom"),
-        "{sounds:?}"
-    );
+    assert!(!sounds.contains(&"boom"), "{sounds:?}");
+    assert!(game.take_jingles().contains(&Jingle::Over));
 }
 
 #[test]
@@ -209,14 +208,14 @@ fn a_low_score_keeps_the_best() {
     let mut game = playing();
     game.field.lives = 1;
     game.field.score = 499;
-    assert_eq!(bomb_cannon(&mut game), Outcome::Continue);
+    assert_eq!(bomb_sprayer(&mut game), Outcome::Continue);
     assert_eq!((game.best, game.new_best), (500, false));
 }
 
 #[test]
 fn a_landing_ends_the_game() {
     let mut game = playing();
-    game.field.origin.1 = CANNON_Y;
+    game.field.origin.1 = SPRAYER_Y;
     assert_eq!(game.step(NOTHING), Outcome::Continue);
     assert_eq!(game.phase, Phase::Over);
 }
@@ -227,9 +226,9 @@ fn a_cleared_wave_announces_the_next() {
     for c in &mut game.field.creatures {
         c.alive = c.column == 4 && c.row == 4;
     }
-    game.field.shelters.clear();
+    game.field.hedges.clear();
     let target = game.field.creature_rect(&game.field.creatures[4 * 9 + 4]);
-    game.field.cannon_x = target.middle() - CANNON_W / 2.0;
+    game.field.sprayer_x = target.middle() - SPRAYER_W / 2.0;
     for _ in 0..60 {
         game.step(Held {
             fire: true,
@@ -245,7 +244,7 @@ fn the_game_over_screen_waits_before_a_new_game() {
     let mut game = playing();
     game.field.lives = 1;
     game.field.score = 70;
-    bomb_cannon(&mut game);
+    bomb_sprayer(&mut game);
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Over, "too soon");
     for _ in 0..RESTART_STEPS {
@@ -305,29 +304,6 @@ fn layouts_fit_the_canvas_without_overlaps() {
 }
 
 #[test]
-fn sprites_match_their_hit_boxes() {
-    // One field pixel per letter.
-    let size = |rows: &[&str]| {
-        assert!(rows.iter().all(|r| r.len() == rows[0].len()));
-        (rows[0].len() as f32, rows.len() as f32)
-    };
-    for kind in [Kind::Moth, Kind::Beetle, Kind::Blob] {
-        let (frames, _) = creature_art(kind);
-        for rows in frames {
-            assert_eq!(size(rows), (CREATURE_W, CREATURE_H));
-        }
-        assert_ne!(frames[0], frames[1], "two frames");
-    }
-    assert_eq!(size(&CANNON), (CANNON_W, CANNON_H));
-    for rows in &FLYER {
-        assert_eq!(size(rows), (FLYER_W, FLYER_H));
-    }
-    for rows in &BOMB {
-        assert_eq!(size(rows), (BOMB_W, BOMB_H));
-    }
-}
-
-#[test]
 fn every_screen_draws_in_both_layouts() {
     for layout in [landscape(), portrait()] {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -335,17 +311,17 @@ fn every_screen_draws_in_both_layouts() {
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Start);
         game.draw(&mut canvas, &layout);
-        // Shots, bombs, a flyer, bursts and a crumbled shelter.
+        // Shots, bombs, a queen, bursts and a crumbled hedge.
         game.field.hold = 0;
         game.field.shots.push(Missile { x: 100.0, y: 200.0 });
         game.field.bombs.push(Missile { x: 200.0, y: 250.0 });
-        game.field.flyer = Some(Flyer {
+        game.field.queen = Some(Queen {
             x: MARGIN,
             dir: 1.0,
             points: 300,
             age: 0,
         });
-        game.field.shelters[1].cells[100..140].fill(false);
+        game.field.hedges[1].cells[100..140].fill(false);
         game.field.creatures[3].alive = false;
         game.field.pops.push(swarm_core::Pop {
             x: 2.0,
@@ -360,22 +336,23 @@ fn every_screen_draws_in_both_layouts() {
             points: None,
         });
         game.draw(&mut canvas, &layout);
-        let (x, y) = layout.to_canvas((game.field.cannon_x, CANNON_Y));
-        assert_eq!(canvas.get(x + 9, y), Some(palette::CANNON[2]), "cannon top");
+        let (x, y) = layout.to_canvas((game.field.sprayer_x, SPRAYER_Y));
+        let tank = canvas.get(x + 5, y + 2);
+        assert_eq!(tank, Some(palette::SPRAYER[2]), "the tank's lit top");
         let (x, y) = layout.to_canvas((100.0, 200.0));
-        assert_eq!(canvas.get(x, y), Some(WHITE), "shot");
+        assert_eq!(canvas.get(x, y - 1), Some(WHITE), "the jet's head");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
-        bomb_cannon(&mut game);
+        bomb_sprayer(&mut game);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Sound);
         game.draw(&mut canvas, &layout);
         game.field.respawn = 0;
         game.field.lives = 1;
         game.field.score = 123_456;
-        game.field.extra_given = true; // or the score would bring a cannon
-        bomb_cannon(&mut game);
+        game.field.extra_given = true; // or the score would bring a sprayer
+        bomb_sprayer(&mut game);
         game.draw(&mut canvas, &layout);
         assert_eq!(game.phase, Phase::Over);
     }
@@ -387,19 +364,16 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
     let table = [
         Sound::March(0),
-        Sound::March(1),
-        Sound::March(2),
-        Sound::March(3),
         Sound::Shot,
         Sound::Hit,
-        Sound::CannonHit,
-        Sound::Flyer,
-        Sound::FlyerHit,
+        Sound::SprayerHit,
+        Sound::Queen,
+        Sound::QueenHit,
         Sound::ExtraLife,
         Sound::Wave,
     ];
-    let played = table.map(sound_name);
-    for name in played.iter().chain(&["over", "chime"]) {
+    let played: Vec<&str> = table.into_iter().filter_map(sound_name).collect();
+    for name in played.iter().chain(&["chime"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -411,38 +385,12 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
             "{name} is too long"
         );
     }
-    // The four march notes differ, and the flyer's warble fits in the
-    // steps between its repeats.
-    let march: Vec<&Vec<f32>> = (0..4).map(|n| &sounds[n].1).collect();
-    assert!(march.windows(2).all(|w| w[0] != w[1]));
-    let flyer = &sounds[names.iter().position(|&n| n == "flyer").unwrap()].1;
-    let every = swarm_core::FLYER_SOUND_EVERY as f32 / 60.0;
-    assert!(flyer.len() as f32 / sfx::SAMPLE_RATE as f32 <= every);
-}
-
-#[test]
-fn the_march_beat_sounds_and_speeds_up() {
-    let mut game = playing();
-    game.field.hold = 0;
-    game.take_sounds();
-    let beats = |game: &mut Game| {
-        (0..120)
-            .map(|_| {
-                game.field.bombs.clear(); // no hits to freeze the march
-                game.step(NOTHING);
-                game.take_sounds()
-                    .iter()
-                    .filter(|s| s.starts_with("march"))
-                    .count()
-            })
-            .sum::<usize>()
-    };
-    let full = beats(&mut game);
-    assert!(full >= 4, "{full} beats in 2 s");
-    for c in game.field.creatures.iter_mut().skip(3) {
-        c.alive = false;
-    }
-    assert!(beats(&mut game) > 4 * full);
+    // The march is the music's: no effect on its beat.
+    assert_eq!(sound_name(Sound::March(0)), None);
+    // The queen's warble fits in the steps between its repeats.
+    let queen = &sounds[names.iter().position(|&n| n == "queen").unwrap()].1;
+    let every = swarm_core::QUEEN_SOUND_EVERY as f32 / 60.0;
+    assert!(queen.len() as f32 / sfx::SAMPLE_RATE as f32 <= every);
 }
 
 #[test]
@@ -494,225 +442,46 @@ fn the_sound_key_turns_sound_off_and_on() {
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
 #[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("swarm") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 12_345);
-        for _ in 0..30 {
-            game.step(NOTHING);
-        }
-        shot(&game, "ready");
-        key(&mut game, Key::Start);
-        for _ in 0..20 {
-            game.step(NOTHING);
-        }
-        shot(&game, "banner");
-        // March, dodge and fire for a while.
-        for i in 0..400 {
-            let held = Held {
-                left: i % 120 < 50,
-                right: i % 120 >= 70,
-                fire: true,
-            };
-            game.step(held);
-        }
-        game.field.flyer = Some(Flyer {
-            x: 60.0,
-            dir: 1.0,
-            points: 150,
-            age: 0,
-        });
-        game.field.bombs.push(Missile { x: 150.0, y: 200.0 });
-        game.field.bombs.push(Missile { x: 230.0, y: 260.0 });
-        game.field.shots.push(Missile { x: 120.0, y: 180.0 });
-        game.field.pops.push(swarm_core::Pop {
-            x: 180.0,
-            y: 150.0,
-            steps: 10,
-            points: None,
-        });
-        shot(&game, "playing");
-        let mut muted = playing();
-        key(&mut muted, Key::Sound);
-        shot(&muted, "muted");
-        key(&mut game, Key::Pause);
-        shot(&game, "paused");
-        key(&mut game, Key::Pause);
-        game.field.respawn = 0;
-        game.field.bombs.clear();
-        bomb_cannon(&mut game);
-        for _ in 0..6 {
-            game.step(NOTHING);
-        }
-        shot(&game, "hit");
-        game.field.respawn = 0;
-        game.field.lives = 1;
-        game.field.extra_given = true;
-        bomb_cannon(&mut game);
-        shot(&game, "over");
-    }
-}
-
-/// Every screen the screenshots show, for the colour checks.
-fn every_screen(layout: &Layout) -> Vec<Canvas> {
-    let mut canvases = Vec::new();
-    let mut shoot = |game: &Game| {
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        game.draw(&mut canvas, layout);
-        canvases.push(canvas);
-    };
-    let mut game = Game::new(false, 1, 12_345);
-    shoot(&game);
-    key(&mut game, Key::Start);
-    shoot(&game);
-    for i in 0..300 {
-        let held = Held {
-            left: i % 120 < 50,
-            right: i % 120 >= 70,
-            fire: true,
-        };
-        game.step(held);
-    }
-    game.field.flyer = Some(Flyer {
-        x: 60.0,
-        dir: 1.0,
-        points: 150,
-        age: 0,
-    });
-    game.field.bombs.push(Missile { x: 150.0, y: 200.0 });
-    game.field.pops.push(swarm_core::Pop {
-        x: 180.0,
-        y: 150.0,
-        steps: 10,
-        points: None,
-    });
-    game.field.pops.push(swarm_core::Pop {
-        x: 60.0,
-        y: 28.0,
-        steps: 10,
-        points: Some(150),
-    });
-    game.sound_on = false;
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    game.field.respawn = 0;
-    game.field.bombs.clear();
-    bomb_cannon(&mut game);
-    shoot(&game);
-    game.field.respawn = 0;
-    game.field.lives = 1;
-    game.field.extra_given = true;
-    bomb_cannon(&mut game);
-    for _ in 0..RESTART_STEPS {
-        game.step(NOTHING);
-    }
-    shoot(&game);
-    canvases
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    let palettes = [
-        palette::CANNON,
-        palette::MOTH,
-        palette::BEETLE,
-        palette::BLOB,
-        palette::FLYER,
-        palette::BOMB,
-        palette::SHOT,
-        palette::BRICK,
-        palette::GRASS,
-        palette::SOIL,
-        palette::SPLAT.hot,
-        palette::SPLAT.cool,
-        palette::PLATE_WAVE,
-        palette::PLATE_LIFE,
-        palette::PLATE_HIT,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-    ];
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-    for color in palette::HILLS.into_iter().chain(palette::SPLAT.sparks) {
-        assert!(is_master(color), "{color:?} is not in the palette");
-    }
-    // Each kind of creature has its own colours.
-    let kinds = [Kind::Moth, Kind::Beetle, Kind::Blob];
-    for (i, a) in kinds.iter().enumerate() {
-        for b in &kinds[i + 1..] {
-            assert_ne!(creature_art(*a).1, creature_art(*b).1);
-        }
-    }
-}
-
-#[test]
-fn every_screen_uses_only_master_colours() {
-    for layout in [landscape(), portrait()] {
-        for canvas in every_screen(&layout) {
-            for y in 0..layout.size.1 {
-                for x in 0..layout.size.0 {
-                    let color = canvas.get(x, y).unwrap();
-                    assert!(is_master(color), "{color:?} at ({x}, {y})");
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn shelters_are_bricks_that_crumble() {
+fn hedges_are_leaves_that_show_twigs_where_chewed() {
     let layout = landscape();
     let mut game = playing();
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     game.draw(&mut canvas, &layout);
-    let shelter = &game.field.shelters[0];
+    let hedge = &game.field.hedges[0];
     let cell = |game: &Game, column, row| {
-        let shelter = &game.field.shelters[0];
-        layout.rect(shelter.cell_rect(column, row))
+        let hedge = &game.field.hedges[0];
+        layout.rect(hedge.cell_rect(column, row))
     };
-    // A whole shelter shows bricks and mortar.
-    let colors: Vec<Rgb> = (0..SHELTER_ROWS)
-        .flat_map(|row| (0..SHELTER_COLUMNS).map(move |column| (column, row)))
-        .filter(|&(column, row)| shelter.solid(column, row))
+    // A whole hedge shows every shade of leaf and no twig.
+    let colors: Vec<Rgb> = (0..HEDGE_ROWS)
+        .flat_map(|row| (0..HEDGE_COLUMNS).map(move |column| (column, row)))
+        .filter(|&(column, row)| hedge.solid(column, row))
         .flat_map(|(column, row)| {
             let r = cell(&game, column, row);
             [canvas.get(r.x, r.y), canvas.get(r.x + 1, r.y + 1)]
         })
         .flatten()
         .collect();
-    for part in palette::BRICK {
+    for part in palette::LEAVES {
         assert!(colors.contains(&part), "{part:?}");
     }
-    // A knocked out cell shows the sky, not brick.
-    game.field.shelters[0].cells[5 * SHELTER_COLUMNS + 10] = false;
+    assert!(
+        !colors.contains(&palette::TWIGS[1]),
+        "twigs on a whole hedge"
+    );
+    // A chewed cell shows the sky, not leaves ...
+    game.field.hedges[0].cells[5 * HEDGE_COLUMNS + 10] = false;
     game.draw(&mut canvas, &layout);
     let r = cell(&game, 10, 5);
-    assert!(!palette::BRICK.contains(&canvas.get(r.x, r.y).unwrap()));
-    // The cell under it now has a lit top edge.
+    assert!(!palette::LEAVES.contains(&canvas.get(r.x, r.y).unwrap()));
+    // ... and the cell under it bare twigs on its chewed top edge.
     let below = cell(&game, 10, 6);
-    assert_eq!(canvas.get(below.x, below.y), Some(palette::BRICK[2]));
+    let edge = [0, 1].map(|dx| canvas.get(below.x + dx, below.y).unwrap());
+    assert!(edge.iter().all(|c| palette::TWIGS.contains(c)), "{edge:?}");
+    // The hedge's own top edge (nothing grew above it) is sunlit leaf.
+    let top = cell(&game, 10, 0);
+    assert_eq!(canvas.get(top.x, top.y), Some(palette::LEAVES[2]));
 }
 
 #[test]
@@ -721,9 +490,9 @@ fn nothing_on_the_field_draws_outside_it() {
         let mut game = playing();
         let mut empty = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut empty, &layout);
-        // A flyer coming in, bombs, shots and bursts at the edges.
-        game.field.flyer = Some(Flyer {
-            x: -FLYER_W + 3.0,
+        // A queen coming in, bombs, shots and bursts at the edges.
+        game.field.queen = Some(Queen {
+            x: -QUEEN_W + 3.0,
             dir: 1.0,
             points: 300,
             age: 0,
@@ -757,19 +526,17 @@ fn nothing_on_the_field_draws_outside_it() {
 #[test]
 fn every_text_has_its_letters_in_the_font() {
     let mut texts = vec![
-        "HOLD THE LINE",
-        "TAP OR PRESS SPACE",
-        "30 POINTS",
-        "? BONUS",
+        "SAVE THE GARDEN",
+        "WASP",
+        "BEETLE",
+        "MITE",
+        "QUEEN MOTH",
         "SOUND OFF",
         "EXTRA LIFE",
-        "CANNON HIT",
+        "STUNG!",
         "WAVE 99",
-        "GAME OVER",
-        "NEW BEST!",
-        "TAP TO PLAY",
-        "TAP TO GO ON",
         "PAUSED",
+        "R MOTION: LESS",
     ];
     for layout in [landscape(), portrait()] {
         texts.extend(layout.help);

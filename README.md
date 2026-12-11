@@ -28,8 +28,11 @@ https://torresnelson.github.io/rustgame/
   at every edge and shoot the drifting rocks; large ones split into two
   faster medium ones, those into two small ones, and smaller rocks score
   more. Clear the field for a bigger wave; three ships, an extra one every
-  10 000 points, and 8-bit sound effects. Shaded, cratered rocks tumble
-  past a nebula and burst into dust.
+  10 000 points, and 8-bit sound effects. Rocks tumble through
+  hand-drawn frames and the ship has 32 drawn headings; pop-ups,
+  hit-stop, shake and a gated flash on a loss; music with a hurry for
+  the last rocks of a wave; an attract demo; reduced motion in the
+  pause box (R).
 - **Crates**: push every crate onto a goal, one push at a time and never
   pulling, through 15 original levels; unlimited undo, a level select,
   the fewest moves per level kept, and 8-bit sound effects. A brick
@@ -39,13 +42,13 @@ https://torresnelson.github.io/rustgame/
   up or diagonally, against the computer (easy, medium or hard, with a
   record of wins, losses and draws for each) or a friend on the same
   device.
-- **Swarm**: a fixed shooter. A formation of creatures marches sideways
-  and steps down at the walls, faster as it thins out; shoot it down from
-  behind four shelters that crumble pixel by pixel, dodge its bombs, and
-  hit the bonus flyer for extra points. Each wave starts lower and faster;
-  three cannons and one more at 1500 points, with 8-bit sound. Animated
-  moths, beetles and jellies march over dark hills; the shelters are
-  brick walls that crumble.
+- **Swarm**: a fixed shooter. A swarm of garden bugs (wasps, beetles,
+  mites) descends on a garden, marching sideways and stepping down at the
+  walls, faster as it thins out; spray it down from behind living hedges
+  the bugs chew away, dodge their acid drops, and hit the queen moth for
+  bonus points. Each wave starts lower and faster; three sprayers and one
+  more at 1500 points, with sound and music (a hurry for the last bugs);
+  an attract demo; reduced motion in the pause box (R).
 - **Garden**: a fixed shooter in a night garden. A vine worm winds down
   through the toadstools, sideways, a row lower and turning round at each
   edge or toadstool; a small gnome-bot in the vegetable patch at the
@@ -99,13 +102,20 @@ https://torresnelson.github.io/rustgame/
   press flaps it up; fly it through the gaps between stone columns without
   touching the stone, the roof or the ground. A point per column; the gaps
   narrow and the columns speed up a little with the score, and every gap
-  is reachable from the one before. With sound.
+  is reachable from the one before. With sound and music; left alone,
+  the ready screen plays a demo.
 - **Arena**: a twin-stick shooter. A small robot walks one way and fires
   another in a walled arena with four pillars, while waves of slimes,
   drones, splitting blobs, turrets and armoured brutes come in through
   gates that flash first. Each wave is bigger and mixes in harder kinds;
   kills without being hit raise a score multiplier up to x8, and pickups
   give rapid fire, triple shot or an extra life. Three lives, with sound.
+  A hand-drawn robot with front, back and side walks and every enemy in
+  its own idle (bouncing slimes, spinning drones, wobbling blobs,
+  cracking brutes); sized blasts, score pop-ups at the multiplier,
+  hit-stop, shake and a gated flash when hit; music with a hurry for a
+  long streak; thumb decks in portrait; reduced motion in the pause box
+  (R).
 - **Blast**: a grid-maze bomb game in a night stone quarry. Little miners
   drop fizzing lantern-bombs that burst in a cross of flames: the flames
   stop at granite pillars, break the first sandstone block they reach
@@ -437,7 +447,9 @@ Dive also keep S as a second mute key.
   best) and pauses in the browser. On a phone hold the big buttons: `<`
   and `>` under the left thumb, THRUST and FIRE under the right, any of
   them at once; a thumb can slide from one button to the next, and a touch
-  on the field fires. Upright, the buttons sit under the field.
+  on the field fires. Upright, the buttons sit under the field. The
+  pause box turns reduced motion on or off (r, or a tap), saved for
+  every game; left alone, the title plays a demo until any input.
 - Crates: any key or tap closes the title card; then arrows or WASD
   move, u or backspace undoes (as far back as you like), r restarts the
   level, n or enter goes on once it is solved, l opens the level select
@@ -453,13 +465,15 @@ Dive also keep S as a second mute key.
   the sound off and on, esc quits on the desktop and goes to the menu in
   the browser. Held upright, the board sits above big NEW, UNDO, MENU and
   SOUND buttons.
-- Swarm: left/A and right/D move the cannon, space or up fires (hold for
-  steady fire, two shots in the air at most), as does a left click on the
-  field; enter starts, p pauses, m (or s) turns the sound off and on, esc quits
-  on the desktop (keeping a new best) and pauses in the browser. On a
-  phone hold `<` or `>` to move and FIRE to shoot, both at once; held
-  sideways the move buttons sit left of the field and FIRE right of it,
-  held upright all three sit under the field.
+- Swarm: left/A and right/D move the sprayer, space or up sprays (hold
+  for steady spray, two jets in the air at most), as does a left click on
+  the field; enter starts, p pauses, m (or s) turns the sound off and on,
+  esc quits on the desktop (keeping a new best) and pauses in the browser.
+  On a phone hold `<` or `>` to move and SPRAY to shoot, both at once (a
+  thumb may slide from `<` to `>`); held sideways the move buttons sit
+  left of the field and SPRAY right of it, held upright all three sit
+  under the field. The pause box turns reduced motion on or off (r, or a
+  tap); left alone, the title plays a demo until any input.
 - Garden: arrows or WASD move the bot inside the patch, space fires
   (hold for auto-fire, one seed in the air at a time); the mouse moves
   the bot towards the cursor within the patch and its left button fires.
@@ -517,8 +531,10 @@ Dive also keep S as a second mute key.
 - Flap: space, up, W or a mouse click flaps; on a phone a tap anywhere
   flaps. The bat bobs until the first flap; enter, or p on the ready
   screen, starts without one. P or the pause button pauses and goes on,
-  m (or s) turns the sound off and on, esc quits on the desktop (keeping a new
+  r (or the pause box's button) turns reduced motion on or off, m (or s)
+  turns the sound off and on, esc quits on the desktop (keeping a new
   best) and pauses in the browser. Upright is the natural way to hold it.
+  Left alone, the ready screen plays a demo until any input.
 - Arena: WASD walk, the arrow keys aim and fire (8 directions, auto-fire
   while held), and the left mouse button held aims at the cursor and
   fires; enter or space starts, p pauses and goes on (and starts from the
@@ -528,7 +544,8 @@ Dive also keep S as a second mute key.
   walks, one in the right half aims and fires, both at once, and each
   keeps its stick wherever it slides; the speaker button mutes. Sideways
   is the natural way to hold it; upright, the arena sits on top with room
-  for the thumbs under it.
+  for the thumbs under it. The pause box turns reduced motion on or off
+  (r, or a tap).
 - Blast: on the ready screen 1 or 2 start one or two players (up and
   down pick, enter, space or p start the one picked). Alone, arrows or
   WASD walk and space or Z drops a lantern; two players, player 1 WASD
@@ -689,7 +706,7 @@ crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
 crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
-crates/swarm-core    fixed shooter rules: formation march, bombs, shelters, flyer
+crates/swarm-core    fixed shooter rules: swarm march, acid drops, hedges, queen moth
 crates/garden-core   garden shooter rules: crawler on a mushroom grid, splitting, creatures, restore
 crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules

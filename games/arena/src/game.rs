@@ -1,20 +1,21 @@
 //! Arena screens with no engine code: ready, playing, paused and over.
 //! Each 1/60 s [`Game::step`] takes the [`Keys`] held; presses, slides and
 //! releases of fingers and the mouse act through [`Game::handle`]; frames
-//! come out on a [`Canvas`].
+//! come out on a [`Canvas`]. The juice (blasts, pop-ups, hit-stop, shake,
+//! the gated flash) is worked out here from what each step changed and
+//! drawn in `draw`; the rules never see it.
 
 use arena_core::{
     Arena, Enemy, Event as ArenaEvent, Finger, GATE_WIDTH, Gate, HEIGHT as FLOOR_H, Input, Kind,
-    PILLARS, PLAYER_RADIUS, Pickup, Power, STICK_RADIUS, Sound, Vec2, WIDTH as FLOOR_W, dir8,
-    sticks,
+    PILLARS, Pickup, Power, STICK_RADIUS, Sound, Vec2, WIDTH as FLOOR_W, dir8, sticks,
 };
 use pixelfont::Rect;
-use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, RED, SOUND, WHITE, center, centered, draw_box, draw_button,
-    draw_sound_button, fill_disc, label, shade, sound_button, title,
-};
-use sandbox_ui::{BLACK, Canvas, PointerId, Rgb};
-use touch::{Button, button_at};
+use sandbox_ui::juice::{FlashGate, HitStop, Motion, Popup, Popups, Shake};
+use sandbox_ui::music::cues::{Cue, CueNames, Jingle};
+use sandbox_ui::widgets::{SOUND, center, contains, sound_button};
+use sandbox_ui::{BLACK, Canvas, InputKind, PointerId, Rgb};
+use sfx::music::compose::CueSongs;
+use touch::{Button, TapGuard, button_at};
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "arena.best";
@@ -26,8 +27,27 @@ pub const RESTART_STEPS: u64 = 45;
 pub const WALL: i32 = 8;
 /// Pickups blink for this many steps before they fade.
 const PICKUP_BLINK: u32 = 120;
-/// Power-up labels blink for this many steps before they run out.
+/// Power-up bars blink for this many steps before they run out.
 const POWER_BLINK: u32 = 120;
+/// The field freezes this many steps when the robot is hit, and when a
+/// brute goes down.
+pub const HIT_STOP: u32 = 6;
+pub const BRUTE_STOP: u32 = 4;
+/// The field shakes this far (px) over this many steps when the robot is
+/// hit, and less when a brute goes down (never for routine kills).
+pub const HIT_SHAKE: (i32, u32) = (3, 14);
+pub const BRUTE_SHAKE: (i32, u32) = (2, 8);
+/// The music hurries from this multiplier up: a long streak at stake.
+pub const HURRY_MULTIPLIER: u32 = 4;
+/// Pop-ups showing at once.
+pub const POPUPS: usize = 8;
+/// How far apart (px, centre to centre) two pop-ups keep.
+pub const POP_APART: (i32, i32) = (36, 16);
+/// How far (px) an enemy may move in a step and still be the same one
+/// (a brute knocked back moves the most).
+const SAME_ENEMY: f32 = 4.0;
+/// Steps a blast lasts at most (small ones less).
+pub const BOOM_STEPS: u32 = 24;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -36,6 +56,8 @@ pub enum Key {
     Pause,
     /// Sound on or off.
     Sound,
+    /// Reduced motion on or off (in the pause box).
+    Motion,
     Escape,
 }
 
@@ -79,6 +101,42 @@ pub fn sound_name(sound: Sound) -> &'static str {
     }
 }
 
+/// An explosion on the floor, only for show: where and when something
+/// went down, and what (an enemy kind, or the robot hit for `None`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Boom {
+    pub pos: Vec2,
+    pub step: u64,
+    pub kind: Option<Kind>,
+    /// Fixes its debris angles.
+    pub seed: i64,
+}
+
+/// The cue names of a cue sheet: the kit's, with the new best's jingle
+/// when the sheet has one.
+pub fn cue_names(songs: &CueSongs) -> CueNames {
+    let best = songs.jingles.iter().any(|(name, _)| *name == "best");
+    CueNames {
+        best: best.then_some("best"),
+        ..CueNames::default()
+    }
+}
+
+/// The jingles to play of those a frame asked for: a new best's jingle
+/// stands in for the game over one when the cue sheet has it.
+pub fn jingles_to_play(jingles: &[Jingle], has_best: bool) -> Vec<Jingle> {
+    let best = has_best && jingles.contains(&Jingle::Best);
+    jingles
+        .iter()
+        .copied()
+        .filter(|&j| match j {
+            Jingle::Best => best,
+            Jingle::Over => !best,
+            _ => true,
+        })
+        .collect()
+}
+
 /// Input in canvas pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -104,6 +162,8 @@ pub enum Outcome {
     Quit,
     /// A new best score: save `Game::best`.
     Save,
+    /// The reduced-motion switch changed: save `Game::motion`.
+    SaveMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +184,8 @@ pub struct Layout {
     pub stat_boxes: Vec<(&'static str, Rect)>,
     /// PAUSE.
     pub buttons: Vec<Button>,
+    /// Keys, drawn at scale 2 for keys and mouse in the space the pads
+    /// take on a touch screen.
     pub help: &'static [&'static str],
     pub help_pos: (i32, i32),
     /// Free space for the thumbs, with a hint: MOVE on the left, AIM on
@@ -147,17 +209,13 @@ impl Layout {
         )
     }
 
-    /// A floor point in whole canvas pixels.
+    /// A floor point in whole canvas pixels (the tests' probe).
+    #[cfg(test)]
     pub fn to_canvas(&self, point: Vec2) -> (i32, i32) {
         (
             self.field.0 + point.x.floor() as i32,
             self.field.1 + point.y.floor() as i32,
         )
-    }
-
-    /// A floor point in canvas pixels, unrounded (for discs).
-    fn to_canvas_f(&self, point: Vec2) -> (f32, f32) {
-        (self.field.0 as f32 + point.x, self.field.1 as f32 + point.y)
     }
 
     /// A canvas pixel's centre on the floor.
@@ -192,13 +250,13 @@ pub fn landscape() -> Layout {
             sound_button(Rect::new(588, 128, 48, 44)),
         ],
         help: &[
-            "WASD: MOVE",
-            "ARROWS: FIRE",
-            "MOUSE: AIM",
-            "P: PAUSE",
-            "M: SOUND",
+            "WASD MOVE",
+            "ARROWS AIM",
+            "MOUSE AIMS",
+            "P PAUSE",
+            "M SOUND",
         ],
-        help_pos: (8, 132),
+        help_pos: (6, 136),
         pads: [
             ("MOVE", Rect::new(4, 200, 132, 112)),
             ("AIM", Rect::new(504, 184, 132, 128)),
@@ -206,27 +264,28 @@ pub fn landscape() -> Layout {
     }
 }
 
-/// Upright phones: the stats on top, the arena under them and the lower
-/// part free for the two thumbs.
+/// Upright phones: score, wave and lives on top, the arena under them,
+/// the multiplier and the best under it, and the two thumb pads below.
 pub fn portrait() -> Layout {
     Layout {
         size: (376, 640),
         field: (20, 72),
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 100, 44)),
-            ("WAVE", Rect::new(108, 8, 52, 44)),
-            ("LIVES", Rect::new(164, 8, 56, 44)),
-            ("MULTI", Rect::new(224, 8, 52, 44)),
+            ("SCORE", Rect::new(4, 10, 112, 44)),
+            ("WAVE", Rect::new(120, 10, 64, 44)),
+            ("LIVES", Rect::new(188, 10, 88, 44)),
+            ("MULTI", Rect::new(4, 350, 88, 44)),
+            ("BEST", Rect::new(284, 350, 88, 44)),
         ],
         buttons: vec![
-            sound_button(Rect::new(280, 8, 44, 44)),
-            Button::new("pause", "II", Rect::new(328, 8, 44, 44)),
+            sound_button(Rect::new(280, 10, 44, 44)),
+            Button::new("pause", "II", Rect::new(328, 10, 44, 44)),
         ],
         help: &[],
         help_pos: (0, 0),
         pads: [
-            ("MOVE", Rect::new(4, 348, 180, 288)),
-            ("AIM", Rect::new(192, 348, 180, 288)),
+            ("MOVE", Rect::new(4, 404, 180, 232)),
+            ("AIM", Rect::new(192, 404, 180, 232)),
         ],
     }
 }
@@ -254,9 +313,31 @@ pub struct Game {
     /// A message over the floor until the given step.
     pub banner: Option<(String, u64)>,
     pub sound_on: bool,
+    /// The input last used, for the words of prompts (set by `main`).
+    pub input: InputKind,
+    /// The reduced-motion switch (set by `main` from storage).
+    pub motion: Motion,
+    /// Blasts still showing, oldest first.
+    pub booms: Vec<Boom>,
+    /// Where an armoured enemy took a hit and when (sparks fly).
+    pub dings: Vec<(Vec2, u64)>,
+    /// Whether the robot moved in the last step (it walks or stands).
+    pub walking: bool,
+    /// The step the multiplier last rose (its new value pops up over the
+    /// robot, with a chime).
+    pub multi_step: Option<u64>,
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
+    /// Jingles to play, oldest first ([`Game::take_jingles`]).
+    jingles: Vec<Jingle>,
     over_step: u64,
+    /// Drops the tap that changed the screen from acting on the next.
+    guard: TapGuard,
+    stop: HitStop,
+    shake: Shake,
+    flash: FlashGate,
+    /// Points scored, rising where they were scored (field px).
+    popups: Popups<POPUPS>,
     /// Fingers down, oldest first.
     touches: Vec<Touch>,
     /// Where the left mouse button is held, if it is.
@@ -276,8 +357,20 @@ impl Game {
             steps: 0,
             banner: None,
             sound_on: true,
+            input: InputKind::Keys,
+            motion: Motion::default(),
+            booms: Vec::new(),
+            dings: Vec::new(),
+            walking: false,
+            multi_step: None,
             sounds: Vec::new(),
+            jingles: Vec::new(),
             over_step: 0,
+            guard: TapGuard::default(),
+            stop: HitStop::default(),
+            shake: Shake::default(),
+            flash: FlashGate::default(),
+            popups: Popups::new(),
             touches: Vec::new(),
             mouse: None,
             seed,
@@ -287,6 +380,41 @@ impl Game {
     /// The sounds to play since the last call, by name.
     pub fn take_sounds(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.sounds)
+    }
+
+    /// The jingles to play since the last call.
+    pub fn take_jingles(&mut self) -> Vec<Jingle> {
+        std::mem::take(&mut self.jingles)
+    }
+
+    /// The music this screen wants: the title, the stage a layer higher
+    /// every three waves, the hurry while a long streak is at stake
+    /// (multiplier [`HURRY_MULTIPLIER`] and up) or a brute is on the
+    /// floor, nothing once over.
+    pub fn cue(&self) -> Cue {
+        match self.phase {
+            Phase::Ready => Cue::Title,
+            Phase::Over => Cue::Silent,
+            Phase::Playing | Phase::Paused => {
+                let brute = self.arena.enemies.iter().any(|e| e.kind == Kind::Brute);
+                if brute || self.arena.multiplier() >= HURRY_MULTIPLIER {
+                    Cue::Hurry
+                } else {
+                    Cue::Stage(1 + (self.arena.wave.saturating_sub(1) / 3).min(3) as u8)
+                }
+            }
+        }
+    }
+
+    /// Game time in ms, for the tap guard.
+    fn now_ms(&self) -> u64 {
+        self.steps * 1000 / 60
+    }
+
+    /// The pop-ups showing now.
+    #[cfg(test)]
+    pub fn popups(&self) -> impl Iterator<Item = &Popup> {
+        self.popups.live(self.steps)
     }
 
     /// The fingers as the rules see them.
@@ -317,17 +445,41 @@ impl Game {
     /// One 1/60 s step.
     pub fn step(&mut self, keys: Keys, layout: &Layout) -> Outcome {
         self.steps += 1;
-        if self.phase != Phase::Playing {
+        self.shake.tick();
+        if self.phase != Phase::Playing || self.stop.tick() {
             return Outcome::Continue;
         }
         let until = self.steps + BANNER_STEPS;
+        let before: Vec<(Kind, Vec2)> =
+            self.arena.enemies.iter().map(|e| (e.kind, e.pos)).collect();
+        let (streak, lives) = (self.arena.streak, self.arena.lives);
+        let (multiplier, at) = (self.arena.multiplier(), self.arena.player.pos);
         let event = self.arena.step(self.input(keys, layout));
+        self.walking = self.arena.player.pos != at;
         let over = event == ArenaEvent::GameOver;
-        for sound in self.arena.take_sounds() {
-            // The game over tune stands in for the last hit.
-            if !(over && sound == Sound::PlayerHit) {
+        let sounds = self.arena.take_sounds();
+        let kills = sounds
+            .iter()
+            .filter(|s| matches!(s, Sound::Death | Sound::Split))
+            .count();
+        for &sound in &sounds {
+            // The game over jingle stands in for the last hit, and the
+            // clear jingle for the clear chime.
+            if !(over && sound == Sound::PlayerHit) && sound != Sound::Clear {
                 self.sounds.push(sound_name(sound));
             }
+        }
+        let hit = self.arena.lives < lives;
+        self.note_juice(&before, kills, streak, hit, at);
+        if self.arena.multiplier() > multiplier {
+            self.multi_step = Some(self.steps);
+            self.sounds.push("multi");
+            let m = self.arena.multiplier();
+            let pos = self.arena.player.pos;
+            let text = format!("X{m}");
+            let at = (pos.x as i32, pos.y as i32 - 18);
+            let color = crate::palette::pop(m);
+            self.popups.push(Popup::new(&text, at, color, self.steps));
         }
         let text = match event {
             ArenaEvent::Nothing | ArenaEvent::Hit => None,
@@ -337,7 +489,10 @@ impl Game {
                 Some("EXTRA LIFE".to_string())
             }
             ArenaEvent::Wave => Some(format!("WAVE {}", self.arena.wave)),
-            ArenaEvent::Clear => Some("WAVE CLEAR".to_string()),
+            ArenaEvent::Clear => {
+                self.jingles.push(Jingle::Clear);
+                Some("WAVE CLEAR".to_string())
+            }
             ArenaEvent::GameOver => return self.finish(),
         };
         if let Some(text) = text {
@@ -346,12 +501,79 @@ impl Game {
         Outcome::Continue
     }
 
+    /// What a step showed: a blast and the points where each enemy went
+    /// down (`before`: the enemies as they were; `kills` of them, the
+    /// streak then at `streak`), sparks where armour was struck, and the
+    /// stop, shake and gated flash when the robot (then at `at`) was hit.
+    fn note_juice(
+        &mut self,
+        before: &[(Kind, Vec2)],
+        kills: usize,
+        streak: u32,
+        hit: bool,
+        at: Vec2,
+    ) {
+        let step = self.steps;
+        let last = u64::from(2 * BOOM_STEPS);
+        self.booms.retain(|b| step < b.step + last);
+        self.dings.retain(|&(_, s)| step < s + 8);
+        for enemy in &self.arena.enemies {
+            if enemy.flash == arena_core::FLASH_STEPS && enemy.kind == Kind::Brute {
+                self.dings.push((enemy.pos, step));
+            }
+        }
+        if hit {
+            // Enemies near the robot were thrown back: no telling kills.
+            self.booms.push(Boom {
+                pos: at,
+                step,
+                kind: None,
+                seed: step as i64,
+            });
+            self.stop.hit(HIT_STOP);
+            self.shake.kick(HIT_SHAKE);
+            self.flash.try_flash(step);
+            return;
+        }
+        for (i, (kind, pos)) in gone(before, &self.arena.enemies, kills)
+            .into_iter()
+            .enumerate()
+        {
+            let multiplier = (1 + (streak + i as u32) / arena_core::MULTIPLIER_KILLS)
+                .min(arena_core::MAX_MULTIPLIER);
+            self.booms.push(Boom {
+                pos,
+                step,
+                kind: Some(kind),
+                seed: i64::from(pos.x as i32) * 31 + i64::from(pos.y as i32) + step as i64,
+            });
+            if kind == Kind::Brute {
+                self.stop.hit(BRUTE_STOP);
+                self.shake.kick(BRUTE_SHAKE);
+            }
+            // Stacked above any points still close by, never on them.
+            let mut spot = (pos.x as i32, pos.y as i32 - 8);
+            while self.popups.live(step).any(|p| {
+                (p.at.0 - spot.0).abs() < POP_APART.0 && (p.at.1 - spot.1).abs() < POP_APART.1
+            }) {
+                spot.1 -= POP_APART.1;
+            }
+            let points = (kind.points() * multiplier).to_string();
+            let color = crate::palette::pop(multiplier);
+            self.popups.push(Popup::new(&points, spot, color, step));
+        }
+    }
+
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Pause) => self.toggle_pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Motion) if self.phase == Phase::Paused => {
+                return self.toggle_motion();
+            }
+            Event::Key(Key::Motion) => {}
             Event::Key(Key::Start) => self.go(),
             Event::Press { id, pos } => {
                 let button = button_at(&layout.buttons, pos);
@@ -359,9 +581,14 @@ impl Game {
                     self.toggle_pause();
                 } else if button == Some(SOUND) {
                     self.toggle_sound();
+                } else if self.phase == Phase::Paused && contains(self.motion_button(layout), pos) {
+                    return self.toggle_motion();
                 } else if self.phase != Phase::Playing {
-                    // The tap that starts holds nothing.
-                    self.go();
+                    // The tap that starts holds nothing, and a tap just
+                    // after the screen changed does nothing.
+                    if self.guard.allows(self.now_ms()) {
+                        self.go();
+                    }
                 } else {
                     match id {
                         PointerId::Touch(_) => {
@@ -403,6 +630,18 @@ impl Game {
         }
     }
 
+    /// The reduced-motion switch in the pause box.
+    fn toggle_motion(&mut self) -> Outcome {
+        self.motion = self.motion.toggled();
+        Outcome::SaveMotion
+    }
+
+    /// The pause box's reduced-motion button, on the canvas.
+    pub fn motion_button(&self, layout: &Layout) -> Rect {
+        let area = layout.field_rect();
+        Rect::new(area.x + area.w / 2 - 88, area.y + area.h / 2 + 12, 176, 32)
+    }
+
     /// Enter, space or a tap: start, go on from a pause, or play again.
     fn go(&mut self) {
         match self.phase {
@@ -419,10 +658,19 @@ impl Game {
         }
     }
 
+    /// A game begins: its jingle, the leftovers of the last one cleared,
+    /// the tap guarded.
     fn begin(&mut self) {
         self.phase = Phase::Playing;
         self.banner = None;
-        self.sounds.push("start");
+        self.booms.clear();
+        self.dings.clear();
+        self.popups.clear();
+        self.multi_step = None;
+        self.stop = HitStop::default();
+        self.shake = Shake::default();
+        self.jingles.push(Jingle::Start);
+        self.guard.changed(self.now_ms());
     }
 
     /// P or the PAUSE button: pause, go on, or start from the ready screen.
@@ -439,6 +687,7 @@ impl Game {
         if self.phase == Phase::Playing {
             self.phase = Phase::Paused;
             self.sounds.push("pause");
+            self.guard.changed(self.now_ms());
         }
         self.touches.clear();
         self.mouse = None;
@@ -449,6 +698,7 @@ impl Game {
         if self.phase == Phase::Paused {
             self.phase = Phase::Playing;
             self.sounds.push("resume");
+            self.guard.changed(self.now_ms());
         }
     }
 
@@ -468,14 +718,44 @@ impl Game {
         self.banner = None;
         self.touches.clear();
         self.mouse = None;
-        self.sounds.push("over");
+        self.guard.changed(self.now_ms());
+        self.jingles.push(Jingle::Over);
         if self.arena.score > self.best {
             self.best = self.arena.score;
             self.new_best = true;
+            self.jingles.push(Jingle::Best);
             return Outcome::Save;
         }
         Outcome::Continue
     }
+}
+
+/// The enemies of `before` (kind and place) not found in `after`: at
+/// most `kills` of them, those furthest from any enemy left of their
+/// kind first. An enemy is the same one if it is within [`SAME_ENEMY`]
+/// px of where it was; each one left is matched once.
+pub fn gone(
+    before: &[(Kind, Vec2)],
+    after: &[arena_core::Enemy],
+    kills: usize,
+) -> Vec<(Kind, Vec2)> {
+    let mut taken = vec![false; after.len()];
+    let mut missing: Vec<(f32, Kind, Vec2)> = Vec::new();
+    for &(kind, pos) in before {
+        let nearest = after
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| !taken[*i] && e.kind == kind)
+            .map(|(i, e)| (i, (e.pos - pos).length()))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match nearest {
+            Some((i, d)) if d <= SAME_ENEMY => taken[i] = true,
+            other => missing.push((other.map_or(f32::MAX, |(_, d)| d), kind, pos)),
+        }
+    }
+    missing.sort_by(|a, b| b.0.total_cmp(&a.0));
+    missing.truncate(kills);
+    missing.into_iter().map(|(_, k, p)| (k, p)).collect()
 }
 
 /// The gap a gate leaves in the wall, in canvas pixels.

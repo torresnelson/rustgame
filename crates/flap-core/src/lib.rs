@@ -389,5 +389,35 @@ impl Run {
     }
 }
 
+/// The fastest a player is assumed to tap: one flap every this many steps
+/// (7.5 a second). Every reachability proof in the tests holds at this
+/// pace, and [`autopilot`] never taps faster.
+pub const FLAP_PACE: u32 = 8;
+
+/// Whether a player who taps at most every [`FLAP_PACE`] steps flaps now:
+/// it aims a little under the centre of the gap ahead (a flap rises 26 px,
+/// so it swings around the centre), leaning towards the gap after it, and
+/// flaps whenever it sinks below that. On the ready screen it flaps to
+/// start; once hit, never. The attract demo plays with it, and the tests
+/// prove it passes every gap at the start and at the hardest.
+pub fn autopilot(run: &Run) -> bool {
+    match run.state {
+        State::Ready => return true,
+        State::Flying => {}
+        _ => return false,
+    }
+    let Some(column) = run.next_column() else {
+        return false;
+    };
+    let after = run
+        .columns
+        .iter()
+        .find(|c| c.x > column.x)
+        .map_or(column.gap_y, |c| c.gap_y);
+    let lean = (after - column.gap_y) / MAX_SHIFT * column.gap / 5.0;
+    let target = column.gap_y + column.gap / 6.0 + lean;
+    run.since_flap >= FLAP_PACE && run.flyer.y > target
+}
+
 #[cfg(test)]
 mod tests;

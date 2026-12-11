@@ -1,9 +1,5 @@
 use super::*;
 
-/// The fastest a player is assumed to tap: one flap every this many steps
-/// (7.5 a second). Every reachability proof below holds at this pace.
-const FLAP_PACE: u32 = 8;
-
 /// A run in flight with one column, placed by the test, far away.
 fn flying() -> Run {
     let mut run = Run::new(1);
@@ -318,28 +314,14 @@ fn a_paced_flyer_can_climb_or_drop_a_full_shift_between_columns() {
     assert!(flyer.y > 1.5 * MAX_SHIFT, "drops {}", flyer.y);
 }
 
-/// Plays `run` like a player who taps at most every [`FLAP_PACE`] steps:
-/// it aims a little under the centre of the gap ahead (a flap rises 26 px,
-/// so it swings around the centre), leaning towards the gap after it, and
-/// flaps whenever it sinks below that. Returns the score, or panics on
-/// any hit.
-fn autopilot(run: &mut Run, points: u32) -> u32 {
-    run.flap();
-    let mut since = 0;
+/// Plays `run` with [`autopilot`] up to `points`. Returns the score, or
+/// panics on any hit.
+fn play(run: &mut Run, points: u32) -> u32 {
     while run.score < points {
-        let column = run.next_column().copied().expect("a column ahead");
-        let after = run
-            .columns
-            .iter()
-            .find(|c| c.x > column.x)
-            .map_or(column.gap_y, |c| c.gap_y);
-        let lean = (after - column.gap_y) / MAX_SHIFT * column.gap / 5.0;
-        let target = column.gap_y + column.gap / 6.0 + lean;
-        since += 1;
-        if since >= FLAP_PACE && run.flyer.y > target {
+        if autopilot(run) {
             run.flap();
-            since = 0;
         }
+        let column = run.next_column().copied();
         let event = run.step();
         assert_ne!(
             event,
@@ -355,10 +337,27 @@ fn autopilot(run: &mut Run, points: u32) -> u32 {
 }
 
 #[test]
+fn the_autopilot_never_taps_faster_than_the_pace() {
+    let mut run = Run::new(5);
+    let mut last = None;
+    for step in 0..3_000u32 {
+        if autopilot(&run) {
+            if let Some(last) = last {
+                assert!(step - last >= FLAP_PACE, "{last} then {step}");
+            }
+            last = Some(step);
+            run.flap();
+        }
+        run.step();
+    }
+    assert!(run.score > 10, "it flies: {}", run.score);
+}
+
+#[test]
 fn a_paced_player_can_pass_every_gap_from_the_start() {
     for seed in 0..200 {
         let mut run = Run::new(seed);
-        assert_eq!(autopilot(&mut run, 150), 150);
+        assert_eq!(play(&mut run, 150), 150);
     }
 }
 
@@ -374,7 +373,7 @@ fn a_paced_player_can_pass_every_gap_at_the_hardest() {
             .gap_y
             .clamp(gap_bounds(gap).0, gap_bounds(gap).1);
         assert_eq!(speed(run.score), MAX_SPEED);
-        assert_eq!(autopilot(&mut run, 340), 340);
+        assert_eq!(play(&mut run, 340), 340);
     }
 }
 

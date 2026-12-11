@@ -570,3 +570,29 @@ fn the_same_seed_plays_the_same_game() {
     };
     assert_eq!(play(5), play(5));
 }
+
+#[test]
+fn the_autopilot_breaks_rocks_and_lasts_on_fixed_seeds() {
+    for seed in [1_u64, 2, 3, 4] {
+        let mut field = Field::new(seed);
+        let mut steps = 0;
+        while steps < 1_800 && field.lives > 0 {
+            let held = autopilot(&field, steps);
+            if field.step(held) == Event::GameOver {
+                break;
+            }
+            steps += 1;
+        }
+        assert!(field.score >= 500, "seed {seed}: scored {}", field.score);
+        assert!(steps >= 900, "seed {seed}: over after {steps} steps");
+    }
+}
+
+#[test]
+fn the_autopilot_is_pure_and_rests_without_a_ship() {
+    let field = Field::new(9);
+    assert_eq!(autopilot(&field, 5), autopilot(&field, 5));
+    let mut gone = Field::new(9);
+    gone.ship = None;
+    assert_eq!(autopilot(&gone, 5), Held::default());
+}
