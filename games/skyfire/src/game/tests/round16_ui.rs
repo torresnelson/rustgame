@@ -624,7 +624,8 @@ fn under_fire(game: &mut Game, steps: u32) {
 
 /// What `plate` draws on `layout`'s field at `step`.
 fn plate_drawn(plate: &plate::Plate, layout: &Layout, step: u64) -> draw::log::Log {
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+    // At the hi-bit render scale: scale 1 draws the retro8 look.
+    let mut canvas = Canvas::with_scale(layout.size.0, layout.size.1, RENDER_SCALE);
     let area = layout.field_rect();
     draw::log::record(|| plate::draw_plate(&mut canvas, area, plate, step))
 }
