@@ -570,6 +570,60 @@ Goals that tests check:
 | Flash rate | `flashes_stay_under_three_a_second`, over 180-step strips (bomb, boss down, part hits) |
 | Effects outside the field | `nothing_on_the_field_draws_outside_it` |
 
+### Phase 2 results (2026-12-11)
+
+Branch `skyfire-retro8-p2`, off `skyfire-retro8` (ef5675c). The seven
+families merged one at a time (F1, F2, F5, F6, F4, F3, F7), each with
+the retro8 tests run after it. The one clash: F3 and F4 both
+registered a `PUFF`; F4's `smoke_plume` now smokes the broken parts
+and F3's own puff went. Then:
+- hooks wired: F4's medium burst on the wreck's small blasts, `burn` on
+  the sinking hull, `smoke_plume` on broken sockets, `bomb_flash` in
+  `Game::draw_field`; F2's cradle (`draw_pedestal`) and marked dart
+  (the legend); F6's crown tint through `plate::draw_champion_mark`.
+  F6's optional rank pip centring is left (pips at x 0, 4, 9: half a
+  px left of centre);
+- the bomb flash defect fixed in both looks, drawing only (below);
+- `Look::Retro8` is the default on the desktop and in the browser;
+  `SKYFIRE_LOOK=hibit` keeps the hi-bit look until the user signs off.
+  Its 31 own tests hold a `hibit_look()` guard (`retro8::Forced`), so
+  they still test it at render scale 2;
+- F7's `plate_drawn` at `RENDER_SCALE` (`round16_ui.rs`) is right: the
+  hi-bit look only ever draws at scale 2, where scale 1 now means the
+  retro branch; those plate tests pass at scale 2;
+- the `screenshots` test writes the retro set unprefixed and the
+  hi-bit one as `hibit-*`; the landing page's three Skyfire shots are
+  retro.
+
+**The bomb flash.** `Field::bomb()` resets `bomb_steps` while a bomb
+is going off, so each bomb restarted the white frames: a bomb every 2
+steps flashed 30 times a second (measured by
+`flashes_stay_under_three_a_second` with the fix taken out). The fix is
+draw-only (`game::BombFlash`): a bomb within `BOMB_FLASH_GAP` (20)
+steps of the last flash still goes off (bullets cleared, damage, ring,
+shake) but does not flash. A core rule (refuse a bomb for 20 steps)
+was not needed and would have changed runs.
+
+| Goal | Test | Measured |
+| --- | --- | --- |
+| Palette budget per layer and actor | `every_layer_has_three_colours_and_clear`, `every_actor_keeps_its_layer_budget` | 160 entries, all within their class |
+| Master colours only | `every_palette_is_master`, `master_stays_small`, `every_retro8_screen_is_master` | 43 master colours; every pixel of all 432 retro shots is master |
+| No drafts | `no_drafts_left` (no longer ignored) | 0 drafts in 7 families |
+| Hit boxes unchanged | `sprites_match_their_hit_boxes`; `git diff 746bdee -- crates/skyfire-core` | core diff: 0 lines (the flash fix is draw-only) |
+| Bullet contrast | `bullets_stand_out_on_every_backdrop`, `bullets_survive_colour_blindness`, `bullets_read_over_every_blast_colour`, `bullet_hues_are_reserved` (now asserts across every family) | pass; no entry but a bullet wears MAGENTA, ORCHID, LAVENDER or INDIGO |
+| Backdrop ceiling | F5's `retro8_backdrop.rs` (sets, lights, tones under enemies at or under WINE) | pass |
+| Screen colour budget | `field_colour_budget` | **missed**: busiest field 40 colours (portrait warning plate over a boss); 28 of 432 screens over 32, 404 at or under. The test pins at most 40 and 32 on at least 90 % of screens (hi-bit: about 150 to 180) |
+| No blends, scale 1 | `retro8_draws_every_screen` (the plan's `retro8_draws_opaque`), `effects_draw_opaque_at_scale_one` | 0 blended px and scale 1 on all 432 screens |
+| Flash rate | `flashes_stay_under_three_a_second` (game: bombs mashed every 1 to 40 steps, a boss shot down; both looks), F4's of the same name (blast chains), `blinks_stay_under_three_a_second` | at most 3 in any 60 steps (was 30 before the fix) |
+| Effects outside the field | `nothing_on_the_field_draws_outside_it` (now both looks), `effects_stay_in_the_field` | pass |
+
+Checks: see `skyfire-retro8.summary.md`. Evidence (scratch, not in the
+repo): `.../scratchpad/retro8-p2/` holds `shots/` (864: the retro set
+and the `hibit-*` set, both layouts), `side/` (before and after, 28
+PNGs) and `strips/` (sheets and frame strips). The boss strip catches
+a warden (no parts); part states and second forms are on F3's sheet
+and the `boss-*-mk2` shots.
+
 ### Phase 3: clean up (after the user signs off)
 
 Remove or keep the hi-bit look (decision 5):
@@ -617,16 +671,29 @@ and `plans/claude/ui/skyfire-hibit-look.md` (superseded note).
    - (b) The house rule: 2-frame idles, 3 bank poses, 5-frame blasts.
    - (c) More: (a) plus entrance animations for every enemy and boss.
 
-## Human checks (after phase 2)
+## Human checks (after phase 2), ranked
+
+From the plan and the seven families, merged; the first could change
+the verdict.
 
 1. A phone held upright, at arm's length, in daylight: does the field
-   read as one 8-bit cartridge, with the HUD and the art from the same
-   hand?
-2. The same phone held sideways (1.16 CSS px per field px): are the
-   pellets still the first thing the eye picks out mid-field?
-3. Do the ship and the boss look more detailed than the old 8-bit ones
-   (`old8-sheet.png`), not just plain?
-4. In a busy boss fight: can you tell a broken part from a whole one
-   without looking for it?
-5. With a deuteranopia filter on the phone: are the darts and sweepers
-   still two different enemies?
+   read as one 8-bit cartridge, the HUD, logo and art from one hand,
+   and do the ship and boss look more elaborate than the old 8-bit set
+   (`old8-sheet.png`), not plain?
+2. The phone held sideways in a busy boss fight: are the pellets still
+   the first thing the eye finds, over blasts, smoke and the purple
+   planet?
+3. A boss fight: does a broken part read broken at a glance, a second
+   form angrier, the wreck torn and burning?
+4. With a deuteranopia filter: are darts and sweepers two enemies, the
+   blue open core visible, and Carrier II's red armour apart from the
+   pink bullets?
+5. Mash the bomb with a full rack: is the flash comfortable, and does
+   a bomb that does not flash still feel like a bomb?
+6. Very dark decks and the boss's darkened field: do they read as
+   structure, the darkening deliberate, the planets worth keeping?
+7. The hangar and map: does the logo read as one word in both layouts,
+   the empty shield slot as empty, purple icons on black in daylight,
+   synergy hexes apart from fracture squares in CARGO?
+8. Sideways text: the boss plate's scale 2 armour time on the clock
+   row, and the beacon's scale 1 pay line (8.1 CSS px): readable?
