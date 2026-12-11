@@ -231,13 +231,7 @@ pub const SHIP_TRIM: [[&str; 16]; 5] = [
 
 /// The fighter's five poses as two-layer actors, hard left to hard
 /// right (`lean + 2`).
-pub const SHIP: [[SpriteLayer<'static>; 2]; 5] = [
-    ship(0),
-    ship(1),
-    ship(2),
-    ship(3),
-    ship(4),
-];
+pub const SHIP: [[SpriteLayer<'static>; 2]; 5] = [ship(0), ship(1), ship(2), ship(3), ship(4)];
 
 /// Pose `i`: the hull, the trim over it.
 const fn ship(i: usize) -> [SpriteLayer<'static>; 2] {

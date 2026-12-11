@@ -57,7 +57,9 @@ pub fn draw_ship(canvas: &mut Canvas, (x, y): (i32, i32), look: ShipLook, area: 
     if look.guarded {
         let color = pal::GUARD[((look.steps / GUARD_HOLD) % pal::GUARD.len() as u64) as usize];
         for layer in ship.layers {
-            layer.sprite.outline(canvas, at, color, Look8::PLAIN, 2, area);
+            layer
+                .sprite
+                .outline(canvas, at, color, Look8::PLAIN, 2, area);
         }
     }
     ship.draw_keyed(canvas, at, Look8::PLAIN, master::BLACK, area);
@@ -146,7 +148,10 @@ pub fn draw_shot(canvas: &mut Canvas, shot: &Shot, (x, y): (i32, i32), area: Rec
         dart.draw_as(canvas, at, &colors, look, area);
         return;
     }
-    let (w, h) = ((shot.w.round() as i32).max(1), (shot.h.round() as i32).max(1));
+    let (w, h) = (
+        (shot.w.round() as i32).max(1),
+        (shot.h.round() as i32).max(1),
+    );
     let top = y - h / 2;
     let ray = family == Some(Family::Ray);
     // Two bolts a px wide with a px between, or one as wide as the shot.
@@ -184,7 +189,12 @@ fn bolt(canvas: &mut Canvas, rect: Rect, colors: &sandbox_ui::pixel::Palette, ar
         colors[2],
     );
     let tail_top = rect.y + rect.h - tail;
-    fill(canvas, Rect::new(rect.x, tail_top, rect.w, tail), area, colors[0]);
+    fill(
+        canvas,
+        Rect::new(rect.x, tail_top, rect.w, tail),
+        area,
+        colors[0],
+    );
     if rect.w >= 3 {
         let core = Rect::new(rect.x + rect.w / 2, rect.y + head, 1, rect.h / 2);
         fill(canvas, core, area, colors[2]);
