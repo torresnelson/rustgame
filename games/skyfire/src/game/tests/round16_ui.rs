@@ -47,8 +47,7 @@ pub(super) fn overlap(a: Rect, b: Rect) -> bool {
 /// CSS px per canvas px on a 390 x 844 phone: width-bound upright,
 /// height-bound sideways.
 fn css(layout: &Layout) -> f32 {
-    (390.0 / layout.size.0.min(layout.size.1) as f32)
-        .min(844.0 / layout.size.0.max(layout.size.1) as f32)
+    touch::phone::css_per_px(layout.size)
 }
 
 /// A tap in the middle of field rect `rect`.
