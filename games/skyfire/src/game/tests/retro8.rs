@@ -331,12 +331,9 @@ fn every_twin_stands_for_its_own_art() {
     }
 }
 
-/// Phase 2's gate: no script draft is left. Ignored until phase 2
-/// (integration, `plans/claude/skyfire-retro8.md`): the phase 1
-/// families redraw every draft by hand and empty their `DRAFTS`; the
-/// integrator then takes the `#[ignore]` off.
+/// Phase 2's gate (`plans/claude/skyfire-retro8.md`): no script draft
+/// is left; the phase 1 families redrew every one by hand.
 #[test]
-#[ignore = "phase 2 gate: fails while any family's DRAFTS is not empty"]
 fn no_drafts_left() {
     assert_eq!(art8::drafts(), Vec::<&str>::new());
 }
@@ -370,25 +367,30 @@ fn retro8_draws_every_screen() {
 }
 
 #[test]
-fn the_look_is_draw_only_and_hi_bit_by_default() {
+fn the_look_is_draw_only_and_retro_by_default() {
+    // Phase 2 flipped the default; the browser (no environment) and the
+    // desktop draw the retro look unless SKYFIRE_LOOK=hibit.
     let game = Game::new(false, 1, 0);
-    assert_eq!(game.look, Look::HiBit);
+    assert_eq!(game.look, Look::Retro8);
+    assert_eq!(Look::default(), Look::Retro8);
     assert_eq!(Look::HiBit.render_scale(), RENDER_SCALE);
     assert_eq!(Look::Retro8.render_scale(), 1);
     let layout = portrait();
-    let mut retro = playing();
-    retro.look = Look::Retro8;
+    let retro = playing();
     let mut canvas = Canvas::new(layout.size.0, layout.size.1);
     retro.draw(&mut canvas, &layout);
     assert_eq!(canvas.scale(), 1);
-    // The same canvas switches back: the web and desktop displays take
-    // a new fine size like a turned phone.
-    let hibit = playing();
+    // The same canvas switches to the hi-bit look and back: the web and
+    // desktop displays take a new fine size like a turned phone.
+    let mut hibit = playing();
+    hibit.look = Look::HiBit;
     hibit.draw(&mut canvas, &layout);
     assert_eq!(canvas.scale(), RENDER_SCALE);
+    retro.draw(&mut canvas, &layout);
+    assert_eq!(canvas.scale(), 1);
     // Drawing changes nothing the rules see.
     let (mut a, mut b) = (playing(), playing());
-    b.look = Look::Retro8;
+    a.look = Look::HiBit;
     for _ in 0..120 {
         let mut c = Canvas::new(layout.size.0, layout.size.1);
         a.draw(&mut c, &layout);

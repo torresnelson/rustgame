@@ -221,10 +221,8 @@ fn bullet_hues_are_reserved() {
             assert!(!RESERVED.contains(&c), "({x}, {y}) {c:?}");
         }
     }
-    // Across the families, the entries that still wear a bullet hue
-    // outside the bullets are listed (`--nocapture`): they are the other
-    // phase 1 families' to move, and phase 2's integrator turns this
-    // list into a failing check once it is empty.
+    // Across the families, no entry but a bullet wears a bullet hue
+    // (phase 2: every family has moved its art off them).
     let others: Vec<String> = art8::families()
         .into_iter()
         .filter(|(family, _)| *family != "field")
@@ -237,9 +235,11 @@ fn bullet_hues_are_reserved() {
         })
         .map(|(family, e)| format!("{family} {}", e.name))
         .collect();
-    if !others.is_empty() {
-        eprintln!("bullet hues outside the bullets (rule B4): {others:?}");
-    }
+    assert_eq!(
+        others,
+        Vec::<String>::new(),
+        "bullet hues outside the bullets (rule B4)"
+    );
 }
 
 /// A canvas with the field family's every non-bullet drawing on it: the

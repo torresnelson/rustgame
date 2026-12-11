@@ -276,17 +276,35 @@ pub fn plated(canvas: &mut Canvas, area: Rect, rows: &[&str], rect: Rect) -> Rec
     at
 }
 
-/// A champion's crown on its black plate `rect` at `scale`: keyed, or
-/// a slate-rimmed silhouette when `dim` (one that may come).
-pub fn champion_mark(canvas: &mut Canvas, rect: Rect, scale: i32, dim: bool, area: Rect) {
+/// A champion's crown on its black plate `rect` at `scale`: keyed, in
+/// its `tint`'s colours (a palette swap of one art,
+/// `palette::retro8::marks::crown`), or a slate-rimmed silhouette when
+/// `dim` (one that may come).
+pub fn champion_mark(
+    canvas: &mut Canvas,
+    rect: Rect,
+    (tint, scale, dim): (Option<Tint>, i32, bool),
+    area: Rect,
+) {
     fill(canvas, rect, area, master::BLACK);
     let rows = &crate::sprites::hibit_r17::CROWN;
-    let paint = if dim {
-        Paint::Silhouette(master::SLATE)
-    } else {
-        Paint::Keyed
+    let at = (rect.x + 1, rect.y + 1);
+    if dim {
+        let paint = Paint::Silhouette(master::SLATE);
+        twin_at(canvas, rows, at, (scale, paint), area);
+        return;
+    }
+    let Some((entry, frame)) = crate::sprites::retro8::twin(rows) else {
+        // No twin: noted for the tests, as every twin is.
+        twin_at(canvas, rows, at, (scale, Paint::Keyed), area);
+        return;
     };
-    twin_at(canvas, rows, (rect.x + 1, rect.y + 1), (scale, paint), area);
+    let inks = |_, _| crate::palette::retro8::marks::crown(tint);
+    let key = Some(master::BLACK);
+    let look = Look8::scaled(scale);
+    entry
+        .layers(frame)
+        .draw_swapped(canvas, at, look, key, inks, area);
 }
 
 /// A fracture's or synergy's sigil, its top-left at `at`, at `scale`:

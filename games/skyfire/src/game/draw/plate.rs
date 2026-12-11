@@ -238,7 +238,7 @@ pub(crate) fn draw_champion_mark(
 ) -> Rect {
     let rect = Rect::new(at.0, at.1, MARK_SIZE.0 * scale, MARK_SIZE.1 * scale);
     if retro8::on(canvas) {
-        retro8::screens::champion_mark(canvas, rect, scale, dim, area);
+        retro8::screens::champion_mark(canvas, rect, (tint, scale, dim), area);
         #[cfg(test)]
         log::with(|log| log.champions.push((rect, dim)));
         return rect;

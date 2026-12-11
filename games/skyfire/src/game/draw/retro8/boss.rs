@@ -19,13 +19,13 @@
 //! turret heats on its 20-step beat, ports and fire cycle slowly.
 
 use super::super::boss::{BossLook, HOT_EVERY, HOT_STEPS, Lit};
-use crate::sprites::retro8::fx::Size;
 use super::*;
 use crate::palette::retro8::bosses as pal;
 use crate::sprites::hibit_bosses::{Part, Socket};
 use crate::sprites::retro8::bosses::{
     self as art, ACTIVE, BROKEN, OPENING, REST, SECOND_FORM, VISOR_OPENING,
 };
+use crate::sprites::retro8::fx::Size;
 use sandbox_ui::pixel::{Layers, Palette};
 use skyfire_core::{Attack, Boss, BossKind, Tint};
 

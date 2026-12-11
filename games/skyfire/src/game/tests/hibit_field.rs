@@ -302,6 +302,8 @@ fn pellets_blink_under_three_a_second() {
 
 #[test]
 fn bullets_draw_over_explosions() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let layout = landscape();
     let mut game = playing();
     game.banners.live = None;
@@ -623,6 +625,8 @@ fn explosions_stay_on_the_field() {
 
 #[test]
 fn effect_budget_holds() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // Section 6: at most about 20,000 blended pixels a frame at render
     // scale 1, so 80,000 fine pixels at 2, on the busiest field: every
     // enemy, the readable ceiling of bullets, blasts big and small at

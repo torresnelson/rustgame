@@ -299,7 +299,7 @@ fn bullets_draw_whole_over_every_blast_frame() {
 }
 
 /// The mean relative luminance of `rect` on `canvas`.
-fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
+pub(super) fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
     let mut sum = 0.0;
     for y in rect.y..rect.y + rect.h {
         for x in rect.x..rect.x + rect.w {
@@ -314,7 +314,7 @@ fn mean_luminance(canvas: &Canvas, rect: Rect) -> f32 {
 /// General flashes in a run of luminances (one a step): pairs of
 /// opposing changes of at least 0.1 (WCAG 2.3.1's general flash), the
 /// darker side under 0.8.
-fn flashes(lums: &[f32]) -> Vec<usize> {
+pub(super) fn flashes(lums: &[f32]) -> Vec<usize> {
     let mut out = Vec::new();
     let (mut low, mut high) = (lums[0], lums[0]);
     let mut rising = None;
@@ -339,7 +339,7 @@ fn flashes(lums: &[f32]) -> Vec<usize> {
 }
 
 /// The most flashes in any one second (60 steps) of `at`.
-fn worst_second(at: &[usize]) -> usize {
+pub(super) fn worst_second(at: &[usize]) -> usize {
     at.iter()
         .map(|&s| at.iter().filter(|&&t| t >= s && t < s + 60).count())
         .max()

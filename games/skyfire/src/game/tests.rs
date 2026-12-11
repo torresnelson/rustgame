@@ -33,6 +33,18 @@ const NOTHING: Held = Held {
     target: None,
 };
 
+/// Every `Game` this test draws is drawn in the hi-bit look until the
+/// guard drops: that look's own rules, kept while it exists (the retro
+/// 8-bit look is the default, `plans/claude/skyfire-retro8.md`).
+fn hibit_look() -> draw::retro8::Forced {
+    draw::retro8::Forced::new(Look::HiBit)
+}
+
+/// Whether `color` is an enemy bullet's (either look's pellet).
+fn pellet_color(color: sandbox_ui::Rgb) -> bool {
+    palette::PELLET.contains(&color) || crate::palette::retro8::field::PELLET.contains(&color)
+}
+
 /// A game whose pilot has flown NORMAL to sector 3: no launch shield
 /// (round six), so a test's first ship is as it was before it.
 fn game() -> Game {
@@ -1070,7 +1082,7 @@ fn every_screen_draws_in_both_layouts() {
         game.draw(&mut canvas, &layout);
         let (x, y) = layout.to_canvas((100.0, 201.0));
         let pellet = canvas.get(x, y).unwrap();
-        assert!(palette::PELLET.contains(&pellet), "a bullet: {pellet:?}");
+        assert!(pellet_color(pellet), "a bullet: {pellet:?}");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
@@ -1176,6 +1188,8 @@ fn ship_shown(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
 
 #[test]
 fn the_ship_draws_at_its_place_and_is_guarded_after_a_hit() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // After a respawn the ship never blinks out: it shows every step,
     // a GLASS guard rim round its keyline pulsing under 3 a second,
     // and the rim goes when the guard does.
@@ -1245,6 +1259,8 @@ fn the_ship_banks_as_it_moves_sideways() {
 
 #[test]
 fn a_fallen_boss_goes_up_in_a_chain_of_blasts() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let layout = portrait();
     let mut game = playing();
     game.field.start_boss();
@@ -1288,8 +1304,13 @@ fn master_white() -> sandbox_ui::Rgb {
 
 #[test]
 fn nothing_on_the_field_draws_outside_it() {
-    for layout in [landscape(), portrait()] {
+    // In both looks (the retro one the default, the plan's phase 2 goal).
+    for (layout, look) in [landscape(), portrait()]
+        .into_iter()
+        .flat_map(|layout| [Look::Retro8, Look::HiBit].map(|look| (layout.clone(), look)))
+    {
         let mut game = playing();
+        game.look = look;
         let mut empty = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut empty, &layout);
         // Enemies half in at every edge, a boss coming in at the top.
@@ -1387,6 +1408,8 @@ fn every_item_icon_differs() {
 
 #[test]
 fn the_items_held_show_beside_the_field_or_at_its_foot() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     for layout in [landscape(), portrait()] {
         let mut game = playing();
         let mut before = Canvas::new(layout.size.0, layout.size.1);
@@ -1641,11 +1664,12 @@ fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
         return;
     };
+    // The retro 8-bit look, the default (`plans/claude/skyfire-retro8.md`).
     screenshot_set(&|name, canvas| shots.save(name, canvas));
-    // Once per look (`plans/claude/skyfire-retro8.md`, phase 0 step 8):
-    // the retro 8-bit set, named `retro8-...`.
-    draw::retro8::forced(Look::Retro8, || {
-        screenshot_set(&|name, canvas| shots.save(&format!("retro8-{name}"), canvas));
+    // Once per look while the hi-bit one exists: its set, named
+    // `hibit-...`.
+    draw::retro8::forced(Look::HiBit, || {
+        screenshot_set(&|name, canvas| shots.save(&format!("hibit-{name}"), canvas));
     });
 }
 
@@ -3210,6 +3234,7 @@ mod retro8_bosses;
 mod retro8_cast;
 mod retro8_field;
 mod retro8_fx;
+mod retro8_goals;
 mod retro8_marks;
 mod retro8_screens;
 mod round11;
@@ -4065,6 +4090,8 @@ fn flame_colours(y: f32) -> Vec<Rgb> {
 
 #[test]
 fn the_flame_turns_gold_above_the_quick_line() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let line = skyfire_core::QUICK_LINE;
     let low = flame_colours(line + 1.0);
     let high = flame_colours(line);
@@ -4514,6 +4541,8 @@ fn the_mk2_part_opens_before_the_third_attack() {
 
 #[test]
 fn a_second_form_boss_wears_its_mk_two_colours() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use crate::palette::boss_ramps::{FACE, SCORCH};
     use sandbox_ui::pixel::ramp::PLATE;
     for kind in BossKind::ALL {
@@ -4583,6 +4612,8 @@ fn ration_pips(game: &Game, layout: &Layout) -> String {
 
 #[test]
 fn a_late_lap_shows_its_free_shields_at_the_fields_foot() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use draw::{ICON_PITCH, RATION_PITCH, STRIP_ITEMS};
     use skyfire_core::{SHIELD_ZONE, shield_supply};
     assert_eq!(skyfire_core::SHIELD_SUPPLY, 2, "the strings below");
@@ -5098,6 +5129,8 @@ fn the_music_level_is_saved() {
 
 #[test]
 fn a_dart_over_a_hull_is_keylined() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // A dart over the outpost's plates, in both layouts: every field
     // pixel 1 px outside its art (up, down, left, right), and not inside
     // another sprite, is the keyline.
@@ -5169,6 +5202,8 @@ fn salvaging() -> Game {
 
 #[test]
 fn a_salvage_shows_the_leave_beacon() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     for layout in [landscape(), portrait()] {
         let game = salvaging();
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);

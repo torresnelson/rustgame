@@ -1659,7 +1659,8 @@ impl Game {
         let frame = Rect::new(area.x - 4, area.y - 4, area.w + 8, area.h + 8);
         draw_box(canvas, frame, None);
         let field = &self.field;
-        // A bomb flashes the whole sky, then fades through blue; time
+        // A bomb flashes the whole sky, then fades through blue (not a
+        // bomb dropped too soon after the last flash: `BombFlash`); time
         // slowed by the dilator tints it.
         let flash = BOMB_STEPS - field.bomb_steps;
         let calm = if field.dilate > 0 {
@@ -1668,14 +1669,19 @@ impl Game {
             master::SPACE
         };
         let sky = match flash {
-            _ if field.bomb_steps == 0 => calm,
+            _ if field.bomb_steps == 0 || !self.bomb_flash.lit => calm,
             0..=1 => master::WHITE,
             2..=3 => master::SKY,
             4..=5 => master::AZURE,
             _ => calm,
         };
-        if sky == master::SPACE && retro8::on(canvas) {
+        let flashing = sky != calm;
+        if retro8::on(canvas) && (sky == master::SPACE || flashing) {
+            // The retro flash: white, then dithered over the bands.
             retro8::backdrop::draw_sky(self, canvas, area);
+            if flashing {
+                retro8::fx::bomb_flash(canvas, area, flash);
+            }
         } else if sky == master::SPACE {
             // Flight: the era's line-colour sky, warmed by the danger.
             backdrop::draw_sky(canvas, area, self.skies());
@@ -1979,8 +1985,13 @@ impl Game {
         if !ending || (self.steps / 6).is_multiple_of(2) {
             let colors = palette::pod(pod.item.info().quality);
             let bob = ((self.steps / 16) % 2) as i32;
+            let quality = pod.item.info().quality;
             for part in clear_of_board(area, board) {
-                Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, part);
+                if retro8::on(canvas) {
+                    retro8::cast::draw_cradle(canvas, quality, (x, y), part);
+                } else {
+                    Sprite::new(&POD).draw(canvas, (x - 8, y - 8), &colors, part);
+                }
                 draw_icon(canvas, pod.item, (x - 6, y - 10 - bob), part);
                 // Taking it would form a synergy: it wears the sigil.
                 self.draw_pod_sigil(canvas, pod, (x, y), part);
@@ -3245,8 +3256,7 @@ impl Game {
         let k = canvas.scale();
         let dart = RampSprite::new(&hibit_cast::DART[frame]);
         if retro8::on(canvas) {
-            let how = (1, retro8::Paint::Plain);
-            retro8::twin_at(canvas, dart.rows, (x - 1, y), how, area);
+            retro8::cast::draw_marked_dart(canvas, (x - 1, y), self.steps, area);
         } else {
             dart.draw(canvas, ((x - 1) * k, y * k), &marked, Look::PLAIN, area);
         }

@@ -334,6 +334,8 @@ fn panels_wear_the_hibit_frame() {
 
 #[test]
 fn white_values_wear_a_metal_gradient() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // A score drawn white at scale 2: its top glyph rows white, its
     // lower rows light steel, which still reads 4.5:1 on the darkest
     // and the lightest panel fill.

@@ -41,12 +41,13 @@ pub(crate) mod screens;
 /// touch targets are the same in both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Look {
-    /// The hi-bit look (render scale 2, ramps, blends): the default
-    /// until phase 2 flips it.
-    #[default]
+    /// The hi-bit look (render scale 2, ramps, blends): kept, behind
+    /// `SKYFIRE_LOOK=hibit`, until the user signs the retro look off
+    /// (the plan's phase 3 removes it).
     HiBit,
     /// The retro 8-bit look (render scale 1, master colours, layered
-    /// `.abc` sprites, no blends).
+    /// `.abc` sprites, no blends): the default since phase 2.
+    #[default]
     Retro8,
 }
 
@@ -59,14 +60,14 @@ impl Look {
         }
     }
 
-    /// The look `SKYFIRE_LOOK` asks for (`retro8`), else the hi-bit
-    /// one: a preview of the retro look on the desktop before phase 2
-    /// flips the default (the browser has no environment, so it keeps
-    /// the default).
+    /// The look `SKYFIRE_LOOK` asks for (`hibit`), else the default
+    /// retro one: the hi-bit look stays a desktop preview until it is
+    /// removed (the browser has no environment, so it draws the
+    /// default).
     pub fn from_env() -> Look {
         match std::env::var("SKYFIRE_LOOK").as_deref() {
-            Ok("retro8") => Look::Retro8,
-            _ => Look::HiBit,
+            Ok("hibit") => Look::HiBit,
+            _ => Look::default(),
         }
     }
 }
@@ -87,10 +88,27 @@ thread_local! {
 /// Draw every `Game` in `look` on this thread while `run` runs (tests).
 #[cfg(test)]
 pub fn forced<T>(look: Look, run: impl FnOnce() -> T) -> T {
-    let before = FORCED.with(|f| f.replace(Some(look)));
-    let out = run();
-    FORCED.with(|f| f.set(before));
-    out
+    let _forced = Forced::new(look);
+    run()
+}
+
+/// Draws every `Game` on this thread in a look until it drops (tests):
+/// the hi-bit look's own tests hold one while that look exists.
+#[cfg(test)]
+pub struct Forced(Option<Look>);
+
+#[cfg(test)]
+impl Forced {
+    pub fn new(look: Look) -> Forced {
+        Forced(FORCED.with(|f| f.replace(Some(look))))
+    }
+}
+
+#[cfg(test)]
+impl Drop for Forced {
+    fn drop(&mut self) {
+        FORCED.with(|f| f.set(self.0));
+    }
 }
 
 impl Game {

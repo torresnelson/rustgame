@@ -10,8 +10,8 @@
 //! [`draw_exit_beacon`] (`Game::draw_exit`), [`draw_wall_marks`]
 //! (`Game::draw_wall_marks`). The decoy, drones and elite pips also
 //! draw as twins of their hi-bit rows (`retro8::twin_at`), from this
-//! family's registry. [`draw_cradle`] waits for its hook in
-//! `Game::draw_pedestal` (phase 2).
+//! family's registry. [`draw_cradle`] (`Game::draw_pedestal`) and
+//! [`draw_marked_dart`] (the title legend) are phase 2's hooks.
 //!
 //! Every mark is opaque (decision 3): a carrier's body swaps to gold,
 //! a hit flashes every layer a step lighter, an elite wears a silver
@@ -184,12 +184,17 @@ fn pod_letter8(item: Pickup) -> Option<usize> {
 }
 
 /// An item cradle centred on `centre`, its lights in the colour of its
-/// item's `quality`. The hook for `Game::draw_pedestal` (which still
-/// draws the shared `sprites::POD`) is asked of the integrator.
-#[cfg_attr(not(test), allow(dead_code))]
+/// item's `quality` (`Game::draw_pedestal`).
 pub fn draw_cradle(canvas: &mut Canvas, quality: u8, (x, y): (i32, i32), area: Rect) {
     let cradle = Sprite::new(&art::CRADLE);
     cradle.draw(canvas, (x - 8, y - 8), &pal::cradle(quality), area);
+}
+
+/// The title legend's marked dart (a carrier: its body gold) on its
+/// idle beat at `steps`, its top-left at `at` (`draw_drops_legend`).
+pub fn draw_marked_dart(canvas: &mut Canvas, at: (i32, i32), steps: u64, area: Rect) {
+    let actor = art::enemy(skyfire_core::Kind::Dart).layers(idle(steps, 0.0));
+    actor.draw_swapped(canvas, at, Look8::PLAIN, None, marks(false, true), area);
 }
 
 /// The dock's exit beacon on `frame`, its top-left at `at`.

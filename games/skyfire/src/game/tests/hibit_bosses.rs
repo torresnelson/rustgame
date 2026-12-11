@@ -434,6 +434,8 @@ fn the_bays_open_before_the_darts_drop() {
 
 #[test]
 fn a_wreck_burns_and_breaks() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // The wreck's hull wears its inks two steps darker, every socket
     // black; it is gone after its last big blast, its plates flying on.
     let layout = landscape();
@@ -523,6 +525,8 @@ fn boss_fight(kind: BossKind) -> Game {
 
 #[test]
 fn a_boss_fight_keeps_the_effect_budget() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // Section 6: about 80,000 blended fine pixels a frame at render
     // scale 2, with the boss's shadow, smoke and sparks, the wreck's and
     // every other glow.
@@ -545,6 +549,8 @@ fn a_boss_fight_keeps_the_effect_budget() {
 
 #[test]
 fn bullets_read_over_a_boss() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // Rule B1: a pellet over the boss's hull still shows its white core
     // and its keyline (enemy bullets draw last).
     let layout = landscape();

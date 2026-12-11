@@ -156,6 +156,8 @@ fn the_stacker_glare_is_square_armed_warm_and_cheap() {
 
 #[test]
 fn a_real_glowing_stacker_draws_its_glare() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // Through the game: a zone 6 stacker leading its stack lights the sky
     // under its nose with the glare's added light; idle, it does not.
     for layout in [portrait(), landscape()] {

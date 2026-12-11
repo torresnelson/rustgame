@@ -45,6 +45,8 @@ fn bannered(banner: &str) -> Game {
 
 #[test]
 fn a_banner_never_covers_a_bullet() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     for layout in [portrait(), landscape()] {
         for text in ["ZONE 1-B", "WARNING", "DILATOR", "MEDAL: FAST BOSS"] {
             let mut game = bannered(text);
@@ -97,6 +99,8 @@ const PODS: [(Pickup, char); 5] = [
 
 #[test]
 fn pod_letters_are_five_by_seven() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use super::round8::{on_face, pod_spots};
     use crate::palette::cast_ramps;
     let layout = portrait();

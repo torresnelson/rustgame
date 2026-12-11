@@ -232,6 +232,8 @@ pub(super) fn letter_ink(index: usize, (x, y): (i32, i32)) -> bool {
 
 #[test]
 fn gun_pods_show_their_letter() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     let layout = landscape();
     let mut seen = Vec::new();
     for family in Family::ALL {
@@ -319,6 +321,8 @@ fn gun_pods_are_the_item_size_and_stand_out_on_every_hull() {
 
 #[test]
 fn the_hud_shows_the_gun() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use crate::game::draw::{GUN_ICON_X, GUN_PIP_X, item_strip_y};
     for layout in [landscape(), portrait()] {
         let area = layout.field_rect();
@@ -528,6 +532,8 @@ fn enemy_cells(game: &Game, layout: &Layout) -> (Cells, Cells, Rgb) {
 
 #[test]
 fn plated_heavies_wear_a_rim_from_their_sector_and_never_in_cadet() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use skyfire_core::PLATE_FROM;
     let layout = landscape();
     let waves = [
@@ -602,6 +608,8 @@ fn gunship_body(inks: sandbox_ui::pixel::ramp::Inks) -> Rgb {
 
 #[test]
 fn a_plated_hit_throws_sparks_instead_of_the_flash() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     use skyfire_core::PLATE_FROM;
     let layout = landscape();
     let canvas = |game: &Game| {
@@ -703,6 +711,8 @@ fn plated_hits_throw_sparks_and_the_fan_learns_the_ray_cuts_armour() {
 
 #[test]
 fn the_legend_shows_the_three_gun_pods_on_one_line() {
+    // The hi-bit look's own rule, kept while that look exists.
+    let _hibit = hibit_look();
     // (On the first launch's BRIEFING board, where the title had it.)
     use crate::game::draw::{LEGEND_POD_PITCH, board_origin};
     for layout in [landscape(), portrait()] {

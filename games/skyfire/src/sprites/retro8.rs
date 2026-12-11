@@ -12,8 +12,8 @@
 //!   layers, and the hi-bit art each stands for);
 //! - `DRAFTS`: the names of entries still holding a phase 0 script
 //!   draft (a downsample of the hi-bit art), to be redrawn by hand.
-//!   `game::tests::retro8::no_drafts_left` fails while any is left; it
-//!   is `#[ignore]` until phase 2 (integration).
+//!   `game::tests::retro8::no_drafts_left` fails while any is left
+//!   (every one is empty since phase 2).
 //!
 //! The phase 0 base is the 15d6c57 set, the last 8-bit art, restored
 //! as it was.
