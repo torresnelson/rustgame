@@ -5,29 +5,33 @@
 //! bullets' (rule B4), so no effect wears them, and a pellet keeps its
 //! own colours over every blast (`game::tests::retro8_fx`).
 //!
+//! The blasts' colours are the kit's `RETRO_FIRE` (`pixel::blast`),
+//! which `fx::draw_sized` draws them in, so the two never part.
+//!
 //! Owner: F4 (effects), `plans/claude/skyfire-retro8.md` phase 1.
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Palette;
+use sandbox_ui::pixel::blast::RETRO_FIRE;
 use sandbox_ui::pixel::palette::*;
 
 /// A blast's first frame and the white heart of its fireball: gold,
 /// cream, white.
-pub const FLASH: Palette = [GOLD, CREAM, WHITE];
+pub const FLASH: Palette = RETRO_FIRE.flash;
 /// A fireball still swelling: scarlet rim, gold, cream (the medium and
 /// large blasts' second frame).
-pub const BLAST_HOT: Palette = [SCARLET, GOLD, CREAM];
+pub const BLAST_HOT: Palette = RETRO_FIRE.hot;
 /// A fireball at its widest and cooling: rust rim, scarlet, gold. Its
 /// last embers too.
-pub const BLAST_COOL: Palette = [RUST, SCARLET, GOLD];
+pub const BLAST_COOL: Palette = RETRO_FIRE.cool;
 /// Smoke: night in the shade (lower right), gunmetal, grey where the
 /// light falls (upper left). Dissolves by an ordered dither, never a
 /// blend.
-pub const SMOKE: Palette = [NIGHT, GUNMETAL, GREY];
+pub const SMOKE: Palette = RETRO_FIRE.smoke;
 /// Debris thrown hot: rust, copper, gold.
-pub const DEBRIS: Palette = [RUST, COPPER, GOLD];
+pub const DEBRIS: Palette = RETRO_FIRE.debris;
 /// Debris cooled, its second half: umber, rust, copper.
-pub const DEBRIS_COOL: Palette = [UMBER, RUST, COPPER];
+pub const DEBRIS_COOL: Palette = RETRO_FIRE.debris_cool;
 /// A plated hit's sparks (steel): grey, silver, white.
 pub const SPARK: Palette = [GREY, SILVER, WHITE];
 /// A wreck's burning tongues: rust edge, scarlet body, and a light

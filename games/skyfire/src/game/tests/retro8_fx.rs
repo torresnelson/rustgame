@@ -15,6 +15,7 @@ use crate::palette::retro8::fx as pal;
 use crate::sprites::retro8::Entry;
 use crate::sprites::retro8::fx::{self as art, Size};
 use sandbox_ui::Rgb;
+use sandbox_ui::pixel::blast::{RETRO_FIRE, draw_sized};
 use sandbox_ui::pixel::palette::{
     self as master, BLACK, INDIGO, LAVENDER, MAGENTA, MASTER, ORCHID, PURPLE, WHITE, contrast,
 };
@@ -57,7 +58,7 @@ fn blast_colours() -> Vec<Rgb> {
     let mut all: Vec<Rgb> = Size::ALL
         .iter()
         .flat_map(|s| {
-            let e = s.entry();
+            let e = art::entry(*s);
             (0..e.frames.len()).flat_map(|f| e.layers(f).colors())
         })
         .collect();
@@ -86,7 +87,7 @@ fn blasts_come_in_three_sizes_of_six_to_eight_frames() {
         (Size::Medium, 24, 7),
         (Size::Large, 32, 8),
     ] {
-        let e = size.entry();
+        let e = art::entry(size);
         assert_eq!(e.size(), (side, side), "{}", e.name);
         assert_eq!(e.frames.len(), frames, "{}", e.name);
         assert_eq!(size.holds().len(), frames, "{}", e.name);
@@ -115,12 +116,33 @@ fn blasts_come_in_three_sizes_of_six_to_eight_frames() {
     assert_eq!(fx8::size_of(2), Size::Large);
 }
 
+/// The blast entries the sheets and registry checks walk are the
+/// frames the kit's `draw_sized` draws in `RETRO_FIRE`: the same rows,
+/// palettes and offsets, layer for layer.
+#[test]
+fn blast_entries_are_the_kits_frames_in_retro_fire() {
+    for size in Size::ALL {
+        let e = art::entry(size);
+        assert_eq!(e.frames.len(), size.frames().len(), "{}", e.name);
+        assert_eq!(e.size(), size.size(), "{}", e.name);
+        for (f, frame) in e.frames.iter().enumerate() {
+            let (kit, n) = size.layers(f, &RETRO_FIRE);
+            assert_eq!(frame.len(), n, "{} frame {f}", e.name);
+            for (ours, theirs) in frame.iter().zip(&kit[..n]) {
+                assert_eq!(ours.sprite.rows, theirs.sprite.rows, "{} frame {f}", e.name);
+                assert_eq!(ours.palette, theirs.palette, "{} frame {f}", e.name);
+                assert_eq!(ours.at, theirs.at, "{} frame {f}", e.name);
+            }
+        }
+    }
+}
+
 #[test]
 fn blasts_keep_their_heart_up_and_left() {
     // Light from the top left: in every fire frame the brightest ink
     // sits up and left of the frame's middle.
     for size in Size::ALL {
-        let e = size.entry();
+        let e = art::entry(size);
         let (w, h) = e.size();
         for f in 1..3 {
             let mut canvas = Canvas::new(w, h);
@@ -151,7 +173,7 @@ fn ground(w: i32, h: i32, ground: Rgb) -> Canvas {
 fn every_effect(canvas: &mut Canvas, at: (i32, i32), steps: u64, area: Rect) {
     for size in Size::ALL {
         for age in 0..2 * POP_STEPS {
-            fx8::burst(canvas, size, at, (age, 2 * POP_STEPS), 7, area);
+            draw_sized(canvas, size, &RETRO_FIRE, at, (age, 2 * POP_STEPS), 7, area);
         }
     }
     for age in 0..SPARK_STEPS {
@@ -283,7 +305,15 @@ fn bullets_draw_whole_over_every_blast_frame() {
         for age in 0..steps {
             for off in [(0, 0), (-5, -4), (6, 5)] {
                 let mut canvas = ground(48, 48, master::SPACE);
-                fx8::burst(&mut canvas, size, (24, 24), (age, steps), 3, area);
+                draw_sized(
+                    &mut canvas,
+                    size,
+                    &RETRO_FIRE,
+                    (24, 24),
+                    (age, steps),
+                    3,
+                    area,
+                );
                 pellet(&mut canvas, (24 + off.0, 24 + off.1), area);
                 for &(x, y) in &footprint {
                     let (px, py) = (x + off.0, y + off.1);
@@ -373,9 +403,10 @@ fn flashes_stay_under_three_a_second() {
                 let k = start as i32 / 8;
                 let at = (120 + (k * 37) % 30 - 15, 160 + (k * 23) % 20 - 10);
                 let steps = 2 * POP_STEPS;
-                fx8::burst(
+                draw_sized(
                     &mut canvas,
                     Size::Large,
+                    &RETRO_FIRE,
                     at,
                     (step - start, steps),
                     k as i64,
@@ -389,7 +420,7 @@ fn flashes_stay_under_three_a_second() {
     assert!(worst_second(&chain) <= 3, "{chain:?}");
     // A blast's white star is small: under a tenth of the boss's box.
     for size in Size::ALL {
-        let e = size.entry();
+        let e = art::entry(size);
         let (w, h) = e.size();
         let mut canvas = ground(w, h, BLACK);
         e.layers(0)
@@ -482,7 +513,7 @@ fn retro8_fx_strips() {
     // passing through the middle row.
     for size in Size::ALL {
         let steps = 2 * POP_STEPS;
-        let (w, _) = size.entry().size();
+        let (w, _) = art::entry(size).size();
         let cell = w + 24;
         let n = (steps / 2) as i32;
         let mut canvas = ground(cell * n, cell * 2, master::SPACE);
@@ -490,7 +521,15 @@ fn retro8_fx_strips() {
             for row in 0..2 {
                 let area = Rect::new(i * cell, row * cell, cell, cell);
                 let at = (i * cell + cell / 2, row * cell + cell / 2);
-                fx8::burst(&mut canvas, size, at, (2 * i as u32, steps), 5, area);
+                draw_sized(
+                    &mut canvas,
+                    size,
+                    &RETRO_FIRE,
+                    at,
+                    (2 * i as u32, steps),
+                    5,
+                    area,
+                );
                 if row == 1 {
                     pellet(&mut canvas, (at.0 + 3, at.1 - 2), area);
                 }
