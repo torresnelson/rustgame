@@ -149,6 +149,23 @@ CSS px; art `cast` 9 entries, 17 frames, pass; crash strip 4 flashes
 in 120 steps, worst second 3; 8 effects in range; music 6 tracks (7
 with the hurry), peaks 0.19 to 0.28, sheet, loops and memory pass.
 
+## Wave A1 final (kit fix 2)
+
+Kit fix 2 (`collection-kit-fix2`) changes nothing Flap draws or
+checks: it has no lives row, no shaken sparks, and its colour-blind
+pairs passed on luminance already (`check_pairs` only ever forgives).
+Its site pictures are pixel for pixel those of `wave-a1` (43db84f).
+`songs.rs` tests (sheet, loops, memory, repeat, deep bass, `check_mix`
+of `hit` and `flap`) pass.
+
+`evidence.sh flap`, final: 0 FAIL, nothing unmeasured; 44 screens,
+field colours 19 to 27 (budget 32), 0 off master, 0 blends; smallest
+capital 10.7 CSS px (portrait; landscape 15.2); worst text contrast
+4.57; smallest target 47.7 CSS px; art `cast` 9 entries, 17 frames,
+pass; crash strip 4 flashes in 120 steps, worst second 3; 8 effects,
+peaks 0.16 to 0.45; music 6 tracks, peaks 0.19 to 0.28, sheet, loops
+and memory pass.
+
 ## Human checks
 
 1. A phone in the hand: does the bat read at arm's length in the

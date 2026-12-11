@@ -139,6 +139,32 @@ table 3.3), and fix the audit's defects
 - `songs.rs` is a placeholder; take the music agent's file. Arena plays
   `best` when the sheet has it (`game::cue_names`).
 
+## Wave A1 final (kit fix 2)
+
+Merged on `wave-a1` with the music agent's `songs.rs` (`songs-a1b`)
+over the placeholder; its tests (sheet, loops, memory, repeat, deep
+bass, `check_mix` of `kill` and `shot` against `sounds::sounds()`)
+pass. Kit fix 2 follow-ups:
+
+- Brute sparks draw with `Sparks::draw_offset(canvas, view.origin,
+  floor_px(pos), ..)`: seeded from the floor position, so a jolt of the
+  shake no longer changes the pattern (it was seeded from the shaken
+  canvas position).
+- Blasts draw through `SizedBlast::draw_offset` at the shaken origin.
+- LIVES is a `widgets::life_box` of small robots; `draw_lives` is gone
+  (the row sits where the value goes, `X<n>` when full).
+- `web/shots/arena-1.png` and `-2.png` are `landscape-touch-playing`
+  and `portrait-touch-playing`.
+
+`evidence.sh arena`, final (after the music wiring and the follow-ups):
+0 FAIL, nothing unmeasured; 24 screens, field colours 18 to 30 (budget
+32), 0 off master, 0 blends; smallest capital 8.5 CSS px (landscape)
+and 14.5 (portrait); worst text contrast 4.65; smallest target 53.6
+CSS px (landscape) and 45.6 (portrait); art `cast` 19 entries, 46
+frames, pass; hit strip 5 flashes in 120 steps, worst second 3; 14
+effects, peaks 0.12 to 0.44; music 6 tracks (7 with the hurry), peaks
+0.20 to 0.27, sheet, loops and memory pass.
+
 ## Human checks
 
 1. On a phone at arm's length in portrait: do slimes, blobs, drones,

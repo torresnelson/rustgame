@@ -160,6 +160,35 @@ off them. For `game-designer`.
 - `songs.rs` is a placeholder; take the music agent's file (songs-a1b).
   `cue_names` already turns on `best` when the sheet has it.
 
+## Wave A1 final (kit fix 2)
+
+Merged on `wave-a1` with the music agent's `songs.rs` (`songs-a1b`)
+over the placeholder; its tests (sheet, loops, memory, repeat, deep
+bass, `check_mix` of `hit` and `shot` against `sounds::sounds()`)
+pass. Kit fix 2 follow-ups:
+
+- The squash flash is `Layers::draw_white` (it was a `draw_swapped`
+  with `solid(WHITE)`).
+- LIVES is a `widgets::life_box` of small sprayers; `draw_lives` is
+  gone (the row sits where the value goes).
+- `cvd::check_pairs` now passes a pair apart in hue and chroma as well
+  as luminance, so the darker wasps and lighter sprayer are no longer
+  forced by the check; the palette is left as it is (a later pass may
+  give the colours back).
+- `web/shots/swarm-1.png` and `-2.png` are `portrait-touch-playing` and
+  `landscape-touch-ready`; README, xtask blurb ("Spray a descending
+  swarm from behind living hedges.") and crate line in the new words.
+
+`evidence.sh swarm`, final: 0 FAIL, nothing unmeasured; 28 screens,
+field colours 25 to 32 (budget 32, none over), 0 off master, 0 blends;
+smallest capital 8.1 CSS px (portrait, the HUD's scale-1 labels on the
+336 px canvas, at the 8 px floor; landscape 12.7); worst text contrast
+4.93; smallest target 39.9 CSS px (landscape, the secondary sound and
+pause buttons; play controls pass 44) and 51.1 (portrait); art `cast`
+10 entries, 23 frames, pass; sting strip 5 flashes in 120 steps, worst
+second 3; 7 effects, peaks 0.12 to 0.45; music 6 tracks, peaks 0.19 to
+0.31, sheet, loops and memory pass.
+
 ## Human checks
 
 1. On a phone at arm's length: do wasp, beetle and mite read apart at a

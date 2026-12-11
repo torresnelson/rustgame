@@ -143,6 +143,28 @@ flashes in 120 steps, worst second 3; 9 effects in range; music 6
 tracks (7 with the hurry), peaks 0.18 to 0.30, sheet, loops and
 memory pass; contact sheets `rocks-contact-<input>-<layout>.png`.
 
+## Wave A1 final (kit fix 2)
+
+Kit fix 2 follow-ups:
+
+- Blasts draw through `SizedBlast::draw_offset` at the shaken origin
+  (`field_px` gives a field position in whole px); the same pixels.
+- LIVES is a `widgets::life_box` of small ships; the hand-made
+  `draw_lives` is gone. The row sits where a stat box's value goes
+  (it sat a few px lower), and a full box reads `X<n>`, not `x<n>`.
+  Every HUD screenshot moved by those pixels (`web/shots/rocks-*.png`
+  regenerated).
+- Its sparks are the core's own points, not the kit's `Sparks`, so they
+  keep `view.at`.
+
+`evidence.sh rocks`, final: 0 FAIL, nothing unmeasured; 28 screens,
+field colours 17 to 28 (budget 32), 0 off master, 0 blends; smallest
+capital 8.5 CSS px (landscape) and 14.5 (portrait); worst text contrast
+4.93; smallest target 53.6 CSS px (landscape) and 45.6 (portrait); art
+`cast` 7 entries, 73 frames, pass; loss strip 5 flashes in 120 steps,
+worst second 3; 9 effects, peaks 0.20 to 0.45; music 6 tracks, peaks
+0.18 to 0.30, sheet, loops and memory pass.
+
 ## Human checks
 
 1. On a phone at arm's length: do the three rock sizes and the ship's
