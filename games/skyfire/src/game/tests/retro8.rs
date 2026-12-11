@@ -10,6 +10,7 @@ use crate::palette::retro8 as pal8;
 use crate::sprites::retro8::{self as art8, Class, Entry};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::palette::{BLACK, MASTER};
+use sandbox_ui::pixel::registry::{self, Art};
 use skyfire_core::{BossKind, Elite, Family, Item, Node, Pickup, Theme, Tint, Warden};
 
 /// Every registered entry with its family's name.
@@ -18,6 +19,27 @@ fn entries() -> Vec<(&'static str, &'static Entry)> {
         .into_iter()
         .flat_map(|(family, all)| all.iter().map(move |e| (family, e)))
         .collect()
+}
+
+/// `all` as the collection kit's art, each entry with its class's
+/// budget: what the `registry::check_*` checks take.
+pub(super) fn arts(all: &[Entry]) -> Vec<Art<'static>> {
+    all.iter()
+        .map(|e| Art::new(e.name, e.class.budget(), e.frames))
+        .collect()
+}
+
+/// Every family's entries as kit art.
+fn all_arts() -> Vec<Art<'static>> {
+    art8::families()
+        .into_iter()
+        .flat_map(|(_, all)| arts(all))
+        .collect()
+}
+
+/// `misses` from a kit check, asserted empty.
+fn none(misses: Vec<String>) {
+    assert!(misses.is_empty(), "{misses:#?}");
 }
 
 #[test]
@@ -32,14 +54,7 @@ fn every_family_registers_its_art() {
         // Screens has no sprites of its own until F7 draws them.
         assert!(family == "screens" || !all.is_empty(), "{family}");
     }
-    let mut names: Vec<&str> = entries().iter().map(|(_, e)| e.name).collect();
-    let count = names.len();
-    names.sort_unstable();
-    names.dedup();
-    assert_eq!(names.len(), count, "two entries share a name");
-    for (_, e) in entries() {
-        assert!(!e.frames.is_empty(), "{}", e.name);
-    }
+    // Unique names and a frame each: `check_layers`, below.
     for name in art8::drafts() {
         assert!(art8::find(name).is_some(), "draft {name} is not registered");
     }
@@ -47,40 +62,14 @@ fn every_family_registers_its_art() {
 
 #[test]
 fn every_layer_has_three_colours_and_clear() {
-    for (family, e) in entries() {
-        for (f, frame) in e.frames.iter().enumerate() {
-            let actor = sandbox_ui::pixel::Layers::new(frame);
-            assert_eq!(actor.check(), Ok(()), "{family} {} frame {f}", e.name);
-            for layer in frame.iter() {
-                assert!(layer.sprite.letters().len() <= 3, "{}", e.name);
-            }
-        }
-    }
+    // Well formed, at most three letters a layer, names unique, a frame
+    // each.
+    none(registry::check_layers(&all_arts()));
 }
 
 #[test]
 fn every_actor_keeps_its_layer_budget() {
-    for (family, e) in entries() {
-        let budget = e.class.budget();
-        for (f, frame) in e.frames.iter().enumerate() {
-            let actor = sandbox_ui::pixel::Layers::new(frame);
-            assert!(
-                frame.len() <= budget.layers,
-                "{family} {} frame {f}: {} layers, budget {}",
-                e.name,
-                frame.len(),
-                budget.layers
-            );
-            let colors: Vec<Rgb> = actor.colors().into_iter().filter(|&c| c != BLACK).collect();
-            assert!(
-                colors.len() <= budget.colors,
-                "{family} {} frame {f}: {} colours, budget {}",
-                e.name,
-                colors.len(),
-                budget.colors
-            );
-        }
-    }
+    none(registry::check_budgets(&all_arts()));
 }
 
 /// Every sub-palette the retro8 look draws with: the registries' and
@@ -213,9 +202,9 @@ fn palettes() -> Vec<(String, Rgb)> {
 #[test]
 fn every_palette_is_master() {
     // Strictly the 43 (`is_master` would also take hi-bit ramp steps).
-    for (name, color) in palettes() {
-        assert!(MASTER.contains(&color), "{name}: {color:?} is not master");
-    }
+    let palettes = palettes();
+    let named: Vec<(&str, Rgb)> = palettes.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+    none(registry::check_colors(&named));
 }
 
 /// The hit box (art px) an entry stands for, where it has one.
@@ -246,6 +235,13 @@ fn hit_box(name: &str) -> Option<(i32, i32)> {
 
 #[test]
 fn sprites_match_their_hit_boxes() {
+    // Every sprite but the hulls is its hit box exactly (margin 0).
+    let arts: Vec<Art> = entries()
+        .into_iter()
+        .filter(|(_, e)| e.class != Class::Hull)
+        .flat_map(|(_, e)| arts(std::slice::from_ref(e)))
+        .collect();
+    none(registry::check_sizes(&arts, hit_box, 0));
     let mut checked = 0;
     for (_, e) in entries() {
         let Some((w, h)) = hit_box(e.name) else {
@@ -265,8 +261,6 @@ fn sprites_match_their_hit_boxes() {
                     assert!(!inked || y < h, "{} row {y} below its hit box", e.name);
                 }
             }
-        } else {
-            assert_eq!(size, (w, h), "{}", e.name);
         }
     }
     // The ship, nine kinds and the lead, three pods, five hulls, four
@@ -276,12 +270,7 @@ fn sprites_match_their_hit_boxes() {
 
 #[test]
 fn frames_are_one_size() {
-    for (_, e) in entries() {
-        let size = e.size();
-        for f in 0..e.frames.len() {
-            assert_eq!(e.layers(f).size(), size, "{} frame {f}", e.name);
-        }
-    }
+    none(registry::check_frames(&all_arts()));
 }
 
 #[test]
@@ -555,19 +544,5 @@ fn the_kinds_and_the_pods_find_their_entries() {
 /// Every entry of `all` draws inside its own box, and something in it
 /// (each family's own test file starts from this).
 pub(super) fn family_draws(all: &[Entry]) {
-    for e in all {
-        let (w, h) = e.size();
-        for f in 0..e.frames.len() {
-            let mut canvas = Canvas::new(w + 4, h + 4);
-            let area = Rect::new(0, 0, w + 4, h + 4);
-            e.layers(f)
-                .draw(&mut canvas, (2, 2), look8::Look8::PLAIN, area);
-            let lit: Vec<(i32, i32)> = (0..h + 4)
-                .flat_map(|y| (0..w + 4).map(move |x| (x, y)))
-                .filter(|&(x, y)| canvas.get(x, y) != Some(BLACK))
-                .collect();
-            let inside = |&(x, y): &(i32, i32)| (2..w + 2).contains(&x) && (2..h + 2).contains(&y);
-            assert!(lit.iter().all(inside), "{} frame {f} draws outside", e.name);
-        }
-    }
+    none(registry::check_draws_inside(&arts(all)));
 }
