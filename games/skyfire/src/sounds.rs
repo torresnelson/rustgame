@@ -2,6 +2,7 @@
 //! and the name each field [`Sound`] plays ([`sound_name`], or
 //! [`field_sound`] for the gate's rising stinger).
 
+use sfx::fx::{self, centred, chord};
 use sfx::{Note, Wave, render};
 use skyfire_core::{Field, Sound};
 
@@ -24,57 +25,12 @@ pub fn gate_sound(number: u32) -> &'static str {
     GATE_SOUNDS[rung.min(GATE_SOUNDS.len() - 1)]
 }
 
-/// `notes` rendered with each pulse's DC taken out: a pulse narrower
-/// than half sits mostly on one side of zero (a 25 % pulse averages
-/// half its volume), a thump a phone speaker cannot play that eats
-/// headroom. Its envelope (the same note at duty 1, a steady level) is
-/// scaled by the pulse's mean and taken away, which leaves the same
-/// tone centred on zero (its peak 1.5 times the volume for a 25 %
-/// pulse). Round sixteen's sounds use it, made for a
-/// phone (G17: under 5 % of their energy below 120 Hz).
-fn centred(notes: &[Note]) -> Vec<f32> {
-    let level: Vec<Note> = notes
-        .iter()
-        .map(|n| match n.wave {
-            Wave::Square { duty } => {
-                let mean = 2.0 * duty - 1.0;
-                Note::new(
-                    Wave::Square { duty: 1.0 },
-                    n.hz,
-                    n.seconds,
-                    (n.volume.0 * mean, n.volume.1 * mean),
-                )
-            }
-            _ => Note::rest(n.seconds),
-        })
-        .collect();
-    render(notes)
-        .into_iter()
-        .zip(render(&level))
-        .map(|(x, dc)| x - dc)
-        .collect()
-}
-
-/// Several voices of [`centred`] notes played together, summed.
-fn chord(parts: &[&[Note]]) -> Vec<f32> {
-    let parts: Vec<Vec<f32>> = parts.iter().map(|notes| centred(notes)).collect();
-    let len = parts.iter().map(Vec::len).max().unwrap_or(0);
-    (0..len)
-        .map(|i| parts.iter().filter_map(|p| p.get(i)).sum::<f32>())
-        .collect()
-}
-
-/// A note `semitones` above `hz`.
-fn up(hz: f32, semitones: u32) -> f32 {
-    hz * 2f32.powf(semitones as f32 / 12.0)
-}
-
 /// The gate stinger `semitones` over gate 1's: three rising notes, a
 /// fifth then a fourth (E5 B5 E6 at gate 1), the top one ringing with
 /// a quiet pulse an octave over it, 0.45 s.
 fn gate_stinger(semitones: u32) -> Vec<f32> {
     let note = Note::new;
-    let [low, mid, top] = [659.3, 987.8, 1318.5].map(|hz| up(hz, semitones));
+    let [low, mid, top] = [659.3, 987.8, 1318.5].map(|hz| fx::semitones(hz, semitones as i32));
     chord(&[
         &[
             note(SQUARE, (low, low), 0.08, (0.3, 0.3)),
@@ -553,11 +509,11 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                     .iter()
                     .enumerate()
                     .flat_map(|(i, &low)| {
-                        let high = up(low, 3);
+                        let high = fx::semitones(low, 3);
                         let end = if i == 4 { 0.0 } else { 0.26 };
                         [
-                            note(PULSE, (low, up(low, 1)), 0.05, (0.26, 0.26)),
-                            note(PULSE, (high, up(high, 1)), 0.05, (0.26, end)),
+                            note(PULSE, (low, fx::semitones(low, 1)), 0.05, (0.26, 0.26)),
+                            note(PULSE, (high, fx::semitones(high, 1)), 0.05, (0.26, end)),
                         ]
                     })
                     .collect::<Vec<_>>(),
@@ -878,5 +834,31 @@ mod tests {
         let (nudge, pause) = (get("nudge"), get("pause"));
         assert!(nudge.len() < pause.len());
         assert!(peak(nudge) < peak(pause), "{} {}", peak(nudge), peak(pause));
+    }
+
+    /// FNV-1a over bytes, continuing from `hash` (start at
+    /// `0xcbf2_9ce4_8422_2325`).
+    fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+        bytes.iter().fold(hash, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// Every effect's samples, bit for bit: the baseline the collection
+    /// kit's move of `centred`, `chord` and `up` into `sfx::fx` must keep
+    /// (`plans/claude/collection-kit.md`, phase 0). A change to a sound
+    /// changes this number on purpose: pin the new one in the same commit.
+    #[test]
+    fn sounds_checksum() {
+        let mut hash = 0xcbf2_9ce4_8422_2325;
+        let sounds = super::sounds();
+        for (name, samples) in &sounds {
+            hash = fnv(hash, name.as_bytes());
+            hash = fnv(hash, &(samples.len() as u64).to_le_bytes());
+            for s in samples {
+                hash = fnv(hash, &s.to_bits().to_le_bytes());
+            }
+        }
+        assert_eq!((sounds.len(), hash), (63, 17_776_087_223_255_649_721));
     }
 }

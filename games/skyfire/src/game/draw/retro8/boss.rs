@@ -26,6 +26,7 @@ use crate::sprites::retro8::bosses::{
     self as art, ACTIVE, BROKEN, OPENING, REST, SECOND_FORM, VISOR_OPENING,
 };
 use crate::sprites::retro8::fx::Size;
+use sandbox_ui::pixel::blast::{RETRO_FIRE, draw_sized};
 use sandbox_ui::pixel::{Layers, Palette};
 use skyfire_core::{Attack, Boss, BossKind, Tint};
 
@@ -411,7 +412,7 @@ pub fn draw_wreck(game: &Game, canvas: &mut Canvas, layout: &Layout) {
                 // The chain's small ones are medium: bigger than a
                 // dart's, smaller than the last two.
                 let life = (age, 2 * POP_STEPS);
-                super::fx::burst(canvas, Size::Medium, at, life, i as i64, area);
+                draw_sized(canvas, Size::Medium, &RETRO_FIRE, at, life, i as i64, area);
             }
         }
     }

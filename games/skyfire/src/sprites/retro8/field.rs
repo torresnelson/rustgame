@@ -502,37 +502,37 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "FLAME",
         class: Class::Effect,
-        frames: plain!(pal::FLAME; PLUME[0], PLUME[1], PLUME[2], PLUME[3]),
+        frames: sandbox_ui::layers!(pal::FLAME; PLUME[0], PLUME[1], PLUME[2], PLUME[3]),
         twin: &[&hibit_field::FLAME[0], &hibit_field::FLAME[1]],
     },
     Entry {
         name: "PELLET",
         class: Class::Bullet,
-        frames: plain!(pal::PELLET; PELLET[0], PELLET[1]),
+        frames: sandbox_ui::layers!(pal::PELLET; PELLET[0], PELLET[1]),
         twin: &[&hibit_field::PELLET[0], &hibit_field::PELLET[1]],
     },
     Entry {
         name: "MINE",
         class: Class::Bullet,
-        frames: plain!(pal::MINE; MINE[0], MINE[1]),
+        frames: sandbox_ui::layers!(pal::MINE; MINE[0], MINE[1]),
         twin: &[&hibit_field::MINE[0], &hibit_field::MINE[1]],
     },
     Entry {
         name: "HOUND_UP",
         class: Class::Shot,
-        frames: plain!(pal::HOUND; HOUND_UP),
+        frames: sandbox_ui::layers!(pal::HOUND; HOUND_UP),
         twin: &[&hibit_field::HOUND_UP],
     },
     Entry {
         name: "HOUND_SLANT",
         class: Class::Shot,
-        frames: plain!(pal::HOUND; HOUND_SLANT),
+        frames: sandbox_ui::layers!(pal::HOUND; HOUND_SLANT),
         twin: &[&hibit_field::HOUND_SLANT],
     },
     Entry {
         name: "HOUND_SIDE",
         class: Class::Shot,
-        frames: plain!(pal::HOUND; HOUND_SIDE),
+        frames: sandbox_ui::layers!(pal::HOUND; HOUND_SIDE),
         twin: &[&hibit_field::HOUND_SIDE],
     },
     Entry {
@@ -544,7 +544,7 @@ pub const ALL: &[Entry] = &[
     Entry {
         name: "SHIELD_SHARD",
         class: Class::Effect,
-        frames: plain!(pal::SHIELD; SHIELD_SHARD[0], SHIELD_SHARD[1], SHIELD_SHARD[2], SHIELD_SHARD[3]),
+        frames: sandbox_ui::layers!(pal::SHIELD; SHIELD_SHARD[0], SHIELD_SHARD[1], SHIELD_SHARD[2], SHIELD_SHARD[3]),
         twin: &[
             &hibit_scene::SHARD[0],
             &hibit_scene::SHARD[1],

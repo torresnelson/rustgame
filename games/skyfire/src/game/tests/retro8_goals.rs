@@ -5,36 +5,20 @@
 //! both looks. The others are the families' and `retro8.rs`'s (the
 //! plan's "Phase 2 results" maps each goal to its test).
 
-use super::retro8_fx::{flashes, mean_luminance, worst_second};
 use super::*;
 use crate::game::draw::retro8::{self as look8, Look};
+use sandbox_ui::pixel::measure::{
+    FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, check_colour_budget, colours, flashes, mean_luminance,
+    worst_second,
+};
 use std::collections::BTreeSet;
 
-/// The plan's budget of distinct colours on the field at once (the
-/// hi-bit look: about 150 to 180). Phase 2 measured 40 on the busiest
-/// screens (a boss and a warning plate over the hottest sky, the
-/// status lines on the field in portrait): 28 of the 432 screens are
-/// over it, so it holds for [`FIELD_COLOURS_SHARE`] of them, and
-/// [`FIELD_COLOURS_MAX`] caps the rest until the art is trimmed.
-const FIELD_COLOURS: usize = 32;
-/// The share of screens (percent) that must keep [`FIELD_COLOURS`].
-const FIELD_COLOURS_SHARE: usize = 90;
-/// No screen's field has more colours than this (phase 2: 40, of the
-/// master's 43).
-const FIELD_COLOURS_MAX: usize = 40;
-
-/// The distinct colours inside `rect` on `canvas`.
-fn colours(canvas: &Canvas, rect: Rect) -> BTreeSet<sandbox_ui::Rgb> {
-    let mut set = BTreeSet::new();
-    for y in rect.y..rect.y + rect.h {
-        for x in rect.x..rect.x + rect.w {
-            if let Some(c) = canvas.get(x, y) {
-                set.insert(c);
-            }
-        }
-    }
-    set
-}
+// The field's colour budget is the kit's (`pixel::measure`): at most
+// `FIELD_COLOURS` (32, the plan's; the hi-bit look showed about 150 to
+// 180) on `FIELD_SHARE` (90 %) of the screens, none over `FIELD_MAX`
+// (40). Phase 2 measured 40 on the busiest screens (a boss and a
+// warning plate over the hottest sky, the status lines on the field in
+// portrait): 28 of the 432 screens are over 32.
 
 /// Every screen of the screenshot set drawn in the retro look: its
 /// name and the colours on its field.
@@ -56,26 +40,14 @@ fn field_colours() -> Vec<(String, BTreeSet<sandbox_ui::Rgb>)> {
 
 #[test]
 fn field_colour_budget() {
-    let mut all = field_colours();
+    let all = field_colours();
     assert!(all.len() > 300, "{}", all.len());
-    all.sort_by_key(|(_, set)| std::cmp::Reverse(set.len()));
-    let (name, busiest) = &all[0];
-    let over: Vec<(&str, usize)> = all
+    let screens: Vec<(&str, BTreeSet<sandbox_ui::Rgb>)> = all
         .iter()
-        .filter(|(_, set)| set.len() > FIELD_COLOURS)
-        .map(|(name, set)| (name.as_str(), set.len()))
+        .map(|(name, set)| (name.as_str(), set.clone()))
         .collect();
-    assert!(
-        busiest.len() <= FIELD_COLOURS_MAX,
-        "{name}: {} colours on the field: {busiest:?}",
-        busiest.len()
-    );
-    assert!(
-        over.len() * 100 <= all.len() * (100 - FIELD_COLOURS_SHARE),
-        "{} of {} screens over {FIELD_COLOURS} colours: {over:?}",
-        over.len(),
-        all.len()
-    );
+    let misses = check_colour_budget(&screens, FIELD_COLOURS, FIELD_SHARE, FIELD_MAX);
+    assert!(misses.is_empty(), "{misses:#?}");
 }
 
 /// The mean luminance of the field (and of `focus`, if any) on each of

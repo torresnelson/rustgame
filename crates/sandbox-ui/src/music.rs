@@ -1618,5 +1618,8 @@ mod platform;
 #[path = "music/web.rs"]
 mod platform;
 
+pub mod cues;
+pub mod kit;
+
 #[cfg(test)]
 mod tests;

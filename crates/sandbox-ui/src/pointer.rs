@@ -11,6 +11,117 @@ use bevy::window::PrimaryWindow;
 
 use crate::display::PixelCanvas;
 
+/// The kind of input the player used last, so a screen can say "TAP"
+/// to a thumb and "PRESS SPACE" to a keyboard
+/// (`plans/claude/collection-kit.md`, section 2.2). Games take it as a
+/// plain value in `draw`, read from the [`LastInput`] resource. The
+/// desktop starts on [`InputKind::Keys`] (the default), a browser on a
+/// touch phone on [`InputKind::Touch`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InputKind {
+    /// A finger on a touch screen.
+    Touch,
+    /// A mouse button.
+    Mouse,
+    /// The keyboard.
+    #[default]
+    Keys,
+}
+
+impl InputKind {
+    /// Whether the player is on a touch screen (no keys to name).
+    pub fn is_touch(self) -> bool {
+        self == InputKind::Touch
+    }
+}
+
+/// A mouse press this soon (ms) after a touch is the browser's copy of
+/// that touch, not a mouse: it does not change [`LastInput`].
+pub const MOUSE_AFTER_TOUCH_MS: u64 = 1_000;
+
+/// The kind of input the player used last, kept by the sandbox plugin:
+/// a game system reads `Res<LastInput>` and passes [`LastInput::kind`]
+/// to its `draw` (and from there to `widgets::Prompt`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastInput {
+    kind: InputKind,
+    /// When the last touch went down (ms).
+    touched_ms: Option<u64>,
+}
+
+impl LastInput {
+    /// Starting on `kind`, before any input.
+    pub fn starting(kind: InputKind) -> Self {
+        Self {
+            kind,
+            touched_ms: None,
+        }
+    }
+
+    /// The kind of input used last.
+    pub fn kind(&self) -> InputKind {
+        self.kind
+    }
+
+    /// What went down this frame at `now_ms`: a touch, a mouse button, a
+    /// key. A touch wins over a mouse press in the same frame, and a
+    /// mouse press within [`MOUSE_AFTER_TOUCH_MS`] of a touch is ignored
+    /// (browsers copy taps as mouse presses); a key wins over both (a
+    /// keyboard on a phone).
+    pub fn saw(&mut self, touched: bool, clicked: bool, keyed: bool, now_ms: u64) {
+        if touched {
+            self.touched_ms = Some(now_ms);
+        }
+        let copied = self
+            .touched_ms
+            .is_some_and(|t| now_ms.saturating_sub(t) < MOUSE_AFTER_TOUCH_MS);
+        if keyed {
+            self.kind = InputKind::Keys;
+        } else if touched {
+            self.kind = InputKind::Touch;
+        } else if clicked && !copied {
+            self.kind = InputKind::Mouse;
+        }
+    }
+}
+
+/// The input a game starts on: touch in a browser whose main pointer is
+/// coarse (a phone or tablet), keys otherwise.
+pub fn starting_kind() -> InputKind {
+    if coarse_pointer() {
+        InputKind::Touch
+    } else {
+        InputKind::Keys
+    }
+}
+
+/// Whether the page's main pointer is a finger (`(pointer: coarse)`),
+/// asked through `matchMedia` without extra `web-sys` features.
+#[cfg(target_arch = "wasm32")]
+fn coarse_pointer() -> bool {
+    use wasm_bindgen::{JsCast, JsValue};
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let window: &JsValue = window.as_ref();
+    let query = || -> Option<bool> {
+        let match_media = js_sys::Reflect::get(window, &JsValue::from_str("matchMedia")).ok()?;
+        let match_media = match_media.dyn_into::<js_sys::Function>().ok()?;
+        let list = match_media
+            .call1(window, &JsValue::from_str("(pointer: coarse)"))
+            .ok()?;
+        js_sys::Reflect::get(&list, &JsValue::from_str("matches"))
+            .ok()?
+            .as_bool()
+    };
+    query().unwrap_or(false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn coarse_pointer() -> bool {
+    false
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PointerId {
     MouseLeft,
@@ -108,7 +219,25 @@ pub fn hover_moved(last: &mut Option<(i32, i32)>, hover: Option<(i32, i32)>) -> 
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<Pointers>()
-        .add_systems(PreUpdate, update_pointers.after(InputSystems));
+        .insert_resource(LastInput::starting(starting_kind()))
+        .add_systems(
+            PreUpdate,
+            (update_pointers, track_input).chain().after(InputSystems),
+        );
+}
+
+/// Follow the last input: a finger, a mouse button or a key.
+fn track_input(
+    mut last: ResMut<LastInput>,
+    pointers: Res<Pointers>,
+    keys: Res<ButtonInput<KeyCode>>,
+) {
+    let touched = pointers.pressed.iter().any(|p| p.id.is_touch());
+    let clicked = pointers.pressed.iter().any(|p| !p.id.is_touch());
+    let keyed = keys.get_just_pressed().next().is_some();
+    if touched || clicked || keyed {
+        last.saw(touched, clicked, keyed, pointers.now_ms);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -348,5 +477,68 @@ mod tests {
         // Releasing an unknown pointer is ignored.
         pointers.release(PointerId::MouseLeft, Some((0, 0)));
         assert_eq!(pointers.released.len(), 1);
+    }
+
+    #[test]
+    fn last_input_follows_the_last_pointer_or_key() {
+        let mut last = LastInput::starting(InputKind::Keys);
+        last.saw(false, true, false, 100);
+        assert_eq!(last.kind(), InputKind::Mouse);
+        last.saw(true, false, false, 5_000);
+        assert_eq!(last.kind(), InputKind::Touch);
+        // The browser's mouse copy of that tap changes nothing...
+        last.saw(false, true, false, 5_000 + MOUSE_AFTER_TOUCH_MS - 1);
+        assert_eq!(last.kind(), InputKind::Touch);
+        // ...a real click later does.
+        last.saw(false, true, false, 5_000 + MOUSE_AFTER_TOUCH_MS);
+        assert_eq!(last.kind(), InputKind::Mouse);
+        last.saw(false, false, true, 9_000);
+        assert_eq!(last.kind(), InputKind::Keys);
+        // A touch beats a mouse press in the same frame; a key beats both.
+        last.saw(true, true, false, 10_000);
+        assert_eq!(last.kind(), InputKind::Touch);
+        last.saw(true, true, true, 20_000);
+        assert_eq!(last.kind(), InputKind::Keys);
+        // Nothing pressed changes nothing.
+        last.saw(false, false, false, 30_000);
+        assert_eq!(last.kind(), InputKind::Keys);
+    }
+
+    #[test]
+    fn the_plugin_tracks_touch_and_keys() {
+        use bevy::input::keyboard::{Key, KeyboardInput};
+        let (mut app, window) = app();
+        let kind = |app: &App| app.world().resource::<LastInput>().kind();
+        assert_eq!(kind(&app), InputKind::Keys, "the desktop starts on keys");
+        touch(
+            &mut app,
+            window,
+            TouchPhase::Started,
+            Vec2::new(600.0, 300.0),
+        );
+        app.update();
+        assert_eq!(kind(&app), InputKind::Touch);
+        touch(&mut app, window, TouchPhase::Ended, Vec2::new(600.0, 300.0));
+        app.update();
+        assert_eq!(kind(&app), InputKind::Touch, "a release is not a new input");
+        let key = KeyboardInput {
+            key_code: KeyCode::Space,
+            logical_key: Key::Space,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window,
+        };
+        app.world_mut().write_message(key);
+        app.update();
+        assert_eq!(kind(&app), InputKind::Keys);
+    }
+
+    #[test]
+    fn the_desktop_starts_on_keys_and_only_touch_is_touch() {
+        use super::InputKind;
+        assert_eq!(InputKind::default(), InputKind::Keys);
+        assert!(InputKind::Touch.is_touch());
+        assert!(!InputKind::Mouse.is_touch() && !InputKind::Keys.is_touch());
     }
 }

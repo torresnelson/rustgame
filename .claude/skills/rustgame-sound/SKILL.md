@@ -26,6 +26,38 @@ and a test can check it.
   and the samples play through Web Audio. Sounds before that gesture are
   dropped, not queued (so the game does not blast a backlog).
 
+## Collection kit helpers and checks
+
+From the collection kit (`plans/claude/collection-kit.md`, section 2.4):
+
+- `sfx::fx`: `centred(&[Note])` (a square note with its DC taken out,
+  so a phone's small speaker gets the energy: under 5 % below 120 Hz),
+  `chord(&[&[Note]])` (parts sounding together, summed), and
+  `semitones(hz, n)` (a pitch moved `n` equal-tempered steps). Skyfire's
+  `sounds.rs` helpers, bit for bit.
+- `sfx::measure`: `check_effects(&sounds(), &long)` returns one miss a
+  line, empty when all is well. Every effect needs its own name and
+  finite samples, must be `audible` (peak at least `AUDIBLE` 0.02) with
+  a **peak from `PEAK_MIN` 0.1 to `PEAK_MAX` 0.45**, start and end
+  within `EDGE` 0.01 of zero (no click), and last under `LONG_SECONDS`
+  1 s unless `long` names it (a fanfare, a game over). Older games'
+  effects may fall outside the peak range: a craft pass fixes the
+  volume or names the effect in `long`, never widens the range.
+  `check_played(&sounds(), &played)` lists names the game plays that
+  `sounds()` lacks.
+- Measures: `phone_share` (energy above `PHONE_HZ` 300) and `sub_share`
+  (below `SUB_HZ` 120) are **in dB of the whole**: 0 dB is all of it,
+  -26 dB is 5 %, minus infinity for silence. `largest_step` finds a
+  click, `ends_silent(x, seconds, level)` a clean tail.
+- `widgets::check_mute(&buttons, size)`: a game with sound has the
+  sound button (`widgets::sound_button`) in each layout, at least 24
+  CSS px on the phone.
+- Evidence: `Evidence::effects(&sounds(), &long)` (in the game's
+  `evidence` test) writes a WAV of every effect and a table of length,
+  peak, RMS, phone and deep shares;
+  `.claude/skills/rustgame-critique-evidence/scripts/evidence.sh <game>`
+  runs it (or `sound_probe.sh` for a game that has not opted in).
+
 ## The pattern (pinball is the reference)
 
 1. **Core crate emits events, not names.** `pinball-core` has
@@ -67,7 +99,10 @@ and a test can check it.
   should not, e.g. a slow roll does not knock).
 - Game: `every_sound_the_game_plays_exists_and_is_audible` (every
   `Sound` maps to a name in `sounds()`, and each sound has samples above a
-  small amplitude). Extend its table when you add a `Sound` variant.
+  small amplitude). Extend its table when you add a `Sound` variant. In
+  a game that has opted in to the collection kit, its body is
+  `sfx::measure::check_played(&sounds(), &played)` plus
+  `check_effects(&sounds(), &long)`, both asserted empty.
 - `crates/sfx` has its own tests (length, clamping, WAV header); run them
   if you touch the synthesiser.
 

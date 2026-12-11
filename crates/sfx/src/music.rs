@@ -1218,5 +1218,7 @@ fn parse_note(token: &str) -> Option<Row> {
     })
 }
 
+pub mod compose;
+
 #[cfg(test)]
 mod tests;

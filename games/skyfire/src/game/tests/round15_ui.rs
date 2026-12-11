@@ -34,11 +34,7 @@ fn overlap(a: Rect, b: Rect) -> bool {
 /// CSS px per canvas px on a phone: 390 / 256 upright, 390 / 336
 /// sideways.
 fn css(layout: &Layout) -> f32 {
-    if layout.size.0 < layout.size.1 {
-        390.0 / 256.0
-    } else {
-        390.0 / 336.0
-    }
+    touch::phone::css_per_px(layout.size)
 }
 
 /// A fight `age` steps after a formation was wiped out at field `x`.

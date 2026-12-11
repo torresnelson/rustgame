@@ -9,7 +9,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::canvas::Canvas;
+use super::cvd;
+use crate::canvas::{Canvas, Rgb};
 
 /// The variable naming the folder screenshots go to.
 pub const ENV: &str = "RUSTGAME_SHOTS";
@@ -29,6 +30,43 @@ pub fn ppm(canvas: &Canvas) -> Vec<u8> {
 /// Write the canvas to `path` as a PPM image.
 pub fn write_ppm(canvas: &Canvas, path: &Path) -> io::Result<()> {
     std::fs::write(path, ppm(canvas))
+}
+
+/// A binary PPM image as [`ppm`] writes it, read back as a canvas at
+/// render scale 1 and the image's size (a render scale 2 screenshot
+/// comes back at its fine size). Comments and other formats are not
+/// read: an `InvalidData` error.
+pub fn read_ppm(bytes: &[u8]) -> io::Result<Canvas> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("PPM: {what}"));
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+            at += 1;
+        }
+        let start = at;
+        while bytes.get(at).is_some_and(|b| !b.is_ascii_whitespace()) {
+            at += 1;
+        }
+        if start == at {
+            return Err(bad("short header"));
+        }
+        fields.push(std::str::from_utf8(&bytes[start..at]).map_err(|_| bad("header"))?);
+    }
+    let number = |s: &str| s.parse::<i32>().map_err(|_| bad("header number"));
+    if fields[0] != "P6" || fields[3] != "255" {
+        return Err(bad("not a P6 image of 8-bit channels"));
+    }
+    let (w, h) = (number(fields[1])?, number(fields[2])?);
+    let body = bytes.get(at + 1..).ok_or_else(|| bad("no pixels"))?;
+    if w <= 0 || h <= 0 || body.len() != (w * h * 3) as usize {
+        return Err(bad("size and pixels disagree"));
+    }
+    let mut canvas = Canvas::new(w, h);
+    for (i, rgb) in (0..).zip(body.as_chunks::<3>().0) {
+        canvas.set(i % w, i / w, (rgb[0], rgb[1], rgb[2]));
+    }
+    Ok(canvas)
 }
 
 /// Where one game's screenshots go: `<dir>/<game>-<name>.ppm`.
@@ -67,7 +105,28 @@ impl Shots {
             .and_then(|()| write_ppm(canvas, &path))
             .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
     }
+
+    /// Save a preview sheet (see [`sheet`](super::sheet)) as `name`, plus
+    /// its colour-blind copies `name-grey`, `name-deutan`, `name-protan`
+    /// and `name-tritan` ([`cvd`]): five files, one call per art family.
+    pub fn save_sheet(&self, name: &str, canvas: &Canvas) {
+        self.save(name, canvas);
+        for (suffix, map) in SHEET_MAPS {
+            self.save(&format!("{name}-{suffix}"), &cvd::mapped(canvas, map));
+        }
+    }
 }
+
+/// A colour map applied to every pixel of a sheet copy.
+pub type ColourMap = fn(Rgb) -> Rgb;
+
+/// The colour-blind copies [`Shots::save_sheet`] writes, by file suffix.
+pub const SHEET_MAPS: [(&str, ColourMap); 4] = [
+    ("grey", cvd::grey),
+    ("deutan", cvd::deutan),
+    ("protan", cvd::protan),
+    ("tritan", cvd::tritan),
+];
 
 #[cfg(test)]
 mod tests {
@@ -87,6 +146,17 @@ mod tests {
         assert_eq!(&body[3..6], [10, 20, 30]);
         assert_eq!(&body[15..18], [250, 251, 252]);
         assert!(body[..3].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn a_ppm_reads_back_as_the_canvas() {
+        let mut canvas = Canvas::new(5, 3);
+        canvas.fill_rect(Rect::new(1, 1, 3, 2), (10, 20, 30));
+        canvas.fill_rect(Rect::new(4, 0, 1, 1), (250, 251, 252));
+        assert_eq!(read_ppm(&ppm(&canvas)).unwrap(), canvas);
+        assert!(read_ppm(b"P6\n2 2\n255\n\0\0\0").is_err());
+        assert!(read_ppm(b"P3\n1 1\n255\n\0\0\0").is_err());
+        assert!(read_ppm(b"P6\n1").is_err());
     }
 
     #[test]
@@ -117,6 +187,41 @@ mod tests {
         let canvas = Canvas::new(4, 4);
         shots.save("x", &canvas);
         assert_eq!(std::fs::read(shots.path("x")).unwrap(), ppm(&canvas));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_is_saved_with_four_colour_blind_copies() {
+        let dir = std::env::temp_dir().join(format!("rustgame-sheet-{}", std::process::id()));
+        let shots = Shots::new(dir.clone(), "demo");
+        let mut canvas = Canvas::new(3, 2);
+        canvas.fill_rect(Rect::new(0, 0, 1, 1), (228, 0, 88));
+        canvas.fill_rect(Rect::new(1, 0, 1, 1), (0, 184, 0));
+        shots.save_sheet("sheet-cast", &canvas);
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                "demo-sheet-cast-deutan.ppm",
+                "demo-sheet-cast-grey.ppm",
+                "demo-sheet-cast-protan.ppm",
+                "demo-sheet-cast-tritan.ppm",
+                "demo-sheet-cast.ppm",
+            ]
+        );
+        assert_eq!(
+            std::fs::read(shots.path("sheet-cast")).unwrap(),
+            ppm(&canvas)
+        );
+        for (suffix, map) in SHEET_MAPS {
+            let name = format!("sheet-cast-{suffix}");
+            let want = ppm(&cvd::mapped(&canvas, map));
+            assert_eq!(std::fs::read(shots.path(&name)).unwrap(), want, "{name}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -7,7 +7,7 @@
 use pixelfont::{GLYPH_HEIGHT, Rect};
 
 use super::paint::fill;
-use crate::canvas::{Canvas, Rgb};
+use crate::canvas::{Canvas, Rgb, Said};
 
 /// Whether the pixel font has every character of `text` (it has
 /// upper-case letters, digits and common punctuation; no lower case).
@@ -78,7 +78,8 @@ pub fn logo(
 
 /// Text centred on `center` with a one-pixel `outline` all round each
 /// letter, clipped to `area`: HUD text and labels over stars, tiles or
-/// sprites. Returns the box of the letters.
+/// sprites. Returns the box of the letters. Recorded in the canvas's
+/// text record ([`Canvas::record_text`]); a [`logo`] is not.
 pub fn outlined(
     canvas: &mut Canvas,
     text: &str,
@@ -97,7 +98,19 @@ pub fn outlined(
     for r in placed(text, scale, origin, 0) {
         fill(canvas, r, area, color);
     }
-    Rect::new(origin.0, origin.1, w, h)
+    let rect = Rect::new(origin.0, origin.1, w, h);
+    if canvas.recording_text() {
+        canvas.say(Said {
+            text: text.to_owned(),
+            scale,
+            color,
+            rect,
+            shadow: None,
+            outline: Some(outline),
+            label: false,
+        });
+    }
+    rect
 }
 
 #[cfg(test)]
@@ -173,5 +186,22 @@ mod tests {
             Rect::new(0, 0, 30, 20),
         );
         assert!((30..60).all(|x| (0..20).all(|y| canvas.get(x, y) == Some((0, 0, 0)))));
+    }
+
+    #[test]
+    fn outlined_text_is_recorded_and_logos_are_not() {
+        let mut canvas = Canvas::new(80, 40);
+        let area = Rect::new(0, 0, 80, 40);
+        canvas.record_text(true);
+        logo(&mut canvas, "HI", (40, 2), 2, &FIRE_LOGO, area);
+        let rect = outlined(&mut canvas, "GO", (40, 30), WHITE, BLACK, 1, area);
+        let said = canvas.said();
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].text, "GO");
+        assert_eq!(
+            (said[0].scale, said[0].color, said[0].rect),
+            (1, WHITE, rect)
+        );
+        assert_eq!((said[0].shadow, said[0].outline), (None, Some(BLACK)));
     }
 }

@@ -15,6 +15,8 @@ use crate::sprites::retro8::cast as art;
 use crate::sprites::retro8::{Class, Entry};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Layers;
+use sandbox_ui::pixel::cvd::deutan;
+use sandbox_ui::pixel::measure::{GRAPHICS, stands_out};
 use sandbox_ui::pixel::palette::{
     BLACK, BROWN, CREAM, DIM, GOLD, INDIGO, LAVENDER, MAGENTA, ORCHID, contrast,
 };
@@ -91,9 +93,9 @@ fn threats_stand_out_on_every_deck_tone() {
             let actor = e.layers(f);
             for (look, color) in [("body", body(actor)), ("marked", pal8::cast::MARKED[1])] {
                 for ground in grounds() {
-                    let best = contrast(color, ground).max(contrast(BLACK, ground));
+                    let best = stands_out(color, BLACK, ground);
                     assert!(
-                        best >= 3.0,
+                        best >= GRAPHICS,
                         "{} frame {f} {look} {color:?} on {ground:?}: {best:.2}",
                         e.name
                     );
@@ -136,17 +138,6 @@ fn kinds_are_apart_as_silhouettes() {
             assert!(overlap < 0.67, "{} and {}: {overlap:.2}", a.name, b.name);
         }
     }
-}
-
-/// Deuteranopia (Machado, Oliveira and Fernandes 2009, severity 1).
-fn deutan((r, g, b): Rgb) -> Rgb {
-    let (r, g, b) = (r as f32, g as f32, b as f32);
-    let c = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    (
-        c(0.367_322 * r + 0.860_646 * g - 0.227_968 * b),
-        c(0.280_085 * r + 0.672_501 * g + 0.047_413 * b),
-        c(-0.011_820 * r + 0.042_940 * g + 0.968_881 * b),
-    )
 }
 
 #[test]

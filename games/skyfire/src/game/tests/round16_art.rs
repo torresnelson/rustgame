@@ -50,8 +50,8 @@ use std::collections::HashSet;
 /// most 6 colours.
 const SIGIL_ART: i32 = 12;
 const SIGIL_BUDGET: usize = 6;
-/// Graphics against what they sit on (WCAG 1.4.11).
-const GRAPHICS: f32 = 3.0;
+/// Graphics against what they sit on (WCAG 1.4.11): the kit's.
+use sandbox_ui::pixel::measure::GRAPHICS;
 
 /// Every sigil the game can show: each fracture at each rank, 0 (a
 /// fracture not yet taken) to its top.

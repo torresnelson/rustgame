@@ -134,10 +134,8 @@ fn share_above(samples: &[f32], hz: f32) -> f32 {
 }
 
 /// The phone band (RMS above 300 Hz) in dBFS, as the older sound
-/// tests and `sound_probe.sh` measure it.
-fn phone(samples: &[f32]) -> f32 {
-    db(band_rms(samples, 300.0))
-}
+/// tests and `sound_probe.sh` measure it: the kit's.
+use sandbox_ui::music::kit::phone;
 
 /// The stage loop at tempo step 3 at full volume, before any ducking.
 fn stage3() -> Vec<f32> {

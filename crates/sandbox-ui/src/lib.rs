@@ -9,12 +9,18 @@
 //! screenshots), sound effects ([`audio`], added by the games that have
 //! sound) and looping music in layers ([`music`]), the browser page bridge ([`web`]: fullscreen, loading screen) and
 //! removes the web page's loading screen on the first frame.
+//!
+//! The collection kit (`plans/claude/collection-kit.md`) adds bevy-free
+//! [`juice`] (hit-stop, shake, gated flashes, pop-ups, reduced motion)
+//! and the title screen's [`attract`] demo.
 
+pub mod attract;
 pub mod audio;
 pub mod canvas;
 pub mod clock;
 pub mod display;
 pub mod focus;
+pub mod juice;
 pub mod music;
 pub mod orientation;
 pub mod pixel;
@@ -25,12 +31,12 @@ pub mod web;
 mod web_display;
 pub mod widgets;
 
-pub use canvas::{BLACK, Blend, Canvas, Level, Rgb};
+pub use canvas::{BLACK, Blend, Canvas, Level, Rgb, Said};
 pub use display::PixelCanvas;
 pub use focus::Focus;
 pub use orientation::Orientation;
 pub use pixelfont::Rect;
-pub use pointer::{Pointer, PointerId, Pointers, hover_moved};
+pub use pointer::{InputKind, LastInput, Pointer, PointerId, Pointers, hover_moved};
 
 use bevy::prelude::*;
 use bevy::window::WindowResolution;

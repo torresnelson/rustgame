@@ -9,6 +9,10 @@ use crate::game::{
 use deep::{
     CROSSWIND_STEPS, FAR_KICK, FAR_SIGNAL_STEPS, ION_STORM_STEPS, crosswind, far_signal, ion_storm,
 };
+// The kit's measurements: energy under 120 Hz and over 300 Hz against
+// the whole (dB), the phone band in dBFS, the largest sample step.
+use sandbox_ui::music::kit::phone;
+use sfx::measure::{largest_step, phone_share, sub_share};
 use sfx::music::render_mixed;
 use sfx::{band_rms, db, loudness_range, peak, rms};
 
@@ -174,25 +178,6 @@ fn most_at_once(song: &Song) -> usize {
         .unwrap_or(0)
 }
 
-/// Energy below 120 Hz against the whole, in dB (0 is all of it).
-fn sub_share(samples: &[f32]) -> f32 {
-    let all = rms(samples);
-    let deep = (all * all - band_rms(samples, 120.0).powi(2))
-        .max(0.0)
-        .sqrt();
-    db(deep / all)
-}
-
-/// The phone band (`band_rms(x, 300)`, a phone speaker), in dBFS.
-fn phone(samples: &[f32]) -> f32 {
-    db(band_rms(samples, 300.0))
-}
-
-/// The phone band against the whole, in dB.
-fn phone_share(samples: &[f32]) -> f32 {
-    db(band_rms(samples, 300.0) / rms(samples))
-}
-
 /// The quietest 400 ms window's phone band (windows every 100 ms), in
 /// dBFS.
 fn quietest_phone(samples: &[f32]) -> f32 {
@@ -208,14 +193,6 @@ fn quietest_phone(samples: &[f32]) -> f32 {
 /// The RMS of bars `bars` (0-based) together.
 fn bars_rms(v: &Loop, bars: std::ops::Range<usize>) -> f32 {
     rms(&v.samples[bars.start * v.bar()..bars.end * v.bar()])
-}
-
-/// The largest step between neighbouring samples.
-fn largest_step(samples: &[f32]) -> f32 {
-    samples
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0, f32::max)
 }
 
 #[test]
@@ -1463,4 +1440,40 @@ fn late_music_probe() {
             );
         }
     }
+}
+
+/// FNV-1a over bytes, continuing from `hash` (start at
+/// `0xcbf2_9ce4_8422_2325`).
+fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Every track's every variant (rendered to the end), stem by stem and
+/// bit for bit, with its tempo label, bar and levels: the baseline the
+/// collection kit's phase 2 must keep (`plans/claude/collection-kit.md`,
+/// phase 0). A change to the music changes this number on purpose: pin
+/// the new one in the same commit.
+#[test]
+fn tracks_checksum() {
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    let mut variants = 0;
+    for track in the_tracks() {
+        hash = fnv(hash, track.name.as_bytes());
+        hash = fnv(hash, &[u8::from(track.looping)]);
+        hash = fnv(hash, &track.levels);
+        for variant in &track.variants {
+            variants += 1;
+            hash = fnv(hash, &[variant.tempo]);
+            hash = fnv(hash, &(variant.bar as u64).to_le_bytes());
+            for stem in &variant.stems {
+                hash = fnv(hash, &(stem.len() as u64).to_le_bytes());
+                for s in stem {
+                    hash = fnv(hash, &s.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    assert_eq!((variants, hash), (21, 4_860_285_411_184_396_386));
 }

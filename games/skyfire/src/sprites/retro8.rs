@@ -25,14 +25,6 @@
 
 use sandbox_ui::pixel::{Layers, SpriteLayer};
 
-/// Frames of one layer each: `.abc` rows in one palette, at the
-/// actor's top-left.
-macro_rules! plain {
-    ($palette:expr; $($rows:expr),+ $(,)?) => {
-        &[$(&[sandbox_ui::pixel::SpriteLayer::new(&$rows, $palette, (0, 0))]),+]
-    };
-}
-
 pub mod bosses;
 pub mod cast;
 pub mod field;
@@ -72,23 +64,19 @@ pub enum Class {
 }
 
 /// The most layers and distinct colours (BLACK not counted) an actor of
-/// a class may have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Budget {
-    pub layers: usize,
-    pub colors: usize,
-}
+/// a class may have: the collection kit's.
+pub use sandbox_ui::pixel::registry::Budget;
 
 impl Class {
+    /// Its budget: one layer of 3 colours, 2 of 5, or 2 of 6.
     pub const fn budget(self) -> Budget {
-        let (layers, colors) = match self {
-            Class::Bullet | Class::Shot | Class::Icon | Class::Tile => (1, 3),
-            Class::Pickup => (2, 5),
-            Class::Small => (2, 5),
-            Class::Ship | Class::Big | Class::Hull | Class::Part => (2, 6),
-            Class::Mark | Class::Effect => (2, 5),
-        };
-        Budget { layers, colors }
+        match self {
+            Class::Bullet | Class::Shot | Class::Icon | Class::Tile => Budget::FLAT,
+            Class::Pickup => Budget::SMALL,
+            Class::Small => Budget::SMALL,
+            Class::Ship | Class::Big | Class::Hull | Class::Part => Budget::LARGE,
+            Class::Mark | Class::Effect => Budget::SMALL,
+        }
     }
 }
 

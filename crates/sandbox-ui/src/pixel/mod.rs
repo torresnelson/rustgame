@@ -18,6 +18,17 @@
 //!   [`outlined`] text.
 //! - [`shots`]: headless screenshots of any screen to PPM files.
 //!
+//! The collection kit (`plans/claude/collection-kit.md`) adds what every
+//! game's checks and evidence share:
+//!
+//! - [`registry`]: a game's art as one list of [`registry::Art`] with
+//!   layer and colour [`registry::Budget`]s, and the checks over it.
+//! - [`measure`]: colours, flashes and contrast measured on a canvas.
+//! - [`cvd`]: colour-blind previews and pairs that must stay apart.
+//! - [`sheet`]: preview sheets of the art and frame strips.
+//! - [`evidence`]: a game's screenshots, sheets and measurements as one
+//!   report.
+//!
 //! The hi-bit look (Skyfire, on a canvas at render scale 2) adds:
 //!
 //! - [`ramp`]: named 15-bit palette ramps of eight steps.
@@ -33,11 +44,16 @@
 
 pub mod banner;
 pub mod blast;
+pub mod cvd;
+pub mod evidence;
 pub mod fine;
+pub mod measure;
 pub mod paint;
 pub mod palette;
 pub mod ramp;
+pub mod registry;
 pub mod rotate;
+pub mod sheet;
 pub mod shots;
 pub mod sprite;
 pub mod stars;
@@ -50,6 +66,6 @@ pub use paint::{Dither, add, dither, fill, gradient, hash, mix, ring, row_gradie
 pub use palette::Palette;
 pub use ramp::{Inks, Ramp};
 pub use rotate::Rotations;
-pub use sprite::{Layers, Look, Sprite, SpriteLayer, frame};
+pub use sprite::{Layers, Look, Sprite, SpriteLayer, beat, frame};
 pub use stars::{Drift, Layer, Starfield};
 pub use text::{Logo, logo, outlined};
