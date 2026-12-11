@@ -2141,36 +2141,6 @@ pub const HOLE: [[&str; 4]; 3] = [
     ],
 ];
 
-/// Smoke over a broken part (6 x 6): a puff swelling and thinning in
-/// three frames, its edge dithered by hand.
-#[rustfmt::skip]
-pub const PUFF: [[&str; 6]; 3] = [
-    [
-        "......",
-        "..bb..",
-        ".bccb.",
-        ".bcba.",
-        "..aa..",
-        "......",
-    ],
-    [
-        "..bb..",
-        ".bccb.",
-        "bccbba",
-        "bcbbaa",
-        ".baa..",
-        "......",
-    ],
-    [
-        ".a.ba.",
-        "a.bb.a",
-        ".bbbab",
-        "abbaa.",
-        ".a.a.a",
-        "......",
-    ],
-];
-
 /// One layer of rows in `palette`, at the actor's top-left.
 const fn layer(rows: &'static [&'static str], palette: Palette) -> SpriteLayer<'static> {
     SpriteLayer::new(rows, palette, (0, 0))
@@ -2420,16 +2390,6 @@ pub const ALL: &[Entry] = &[
             &[layer(&HOLE[0], pal::FIRE)],
             &[layer(&HOLE[1], pal::FIRE)],
             &[layer(&HOLE[2], pal::FIRE)],
-        ],
-        twin: &[],
-    },
-    Entry {
-        name: "PUFF",
-        class: Class::Effect,
-        frames: &[
-            &[layer(&PUFF[0], pal::SMOKE)],
-            &[layer(&PUFF[1], pal::SMOKE)],
-            &[layer(&PUFF[2], pal::SMOKE)],
         ],
         twin: &[],
     },

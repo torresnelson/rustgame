@@ -250,7 +250,6 @@ fn no_boss_wears_a_bullet_hue() {
     }
     all.extend(pal::BURNT_TRIM);
     all.extend(pal::ARMOUR_SPARK);
-    all.extend(pal::SOCKET_SPARK);
     all.extend(pal::STRUCK);
     for c in all {
         assert!(MASTER.contains(&c), "{c:?}");

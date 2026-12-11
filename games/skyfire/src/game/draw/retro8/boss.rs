@@ -19,6 +19,7 @@
 //! turret heats on its 20-step beat, ports and fire cycle slowly.
 
 use super::super::boss::{BossLook, HOT_EVERY, HOT_STEPS, Lit};
+use crate::sprites::retro8::fx::Size;
 use super::*;
 use crate::palette::retro8::bosses as pal;
 use crate::sprites::hibit_bosses::{Part, Socket};
@@ -41,11 +42,6 @@ pub const IRIS_OPEN_HOLD: u32 = 6;
 pub const BAY_OPEN_HOLD: u32 = 6;
 /// A vent's slats open this many steps before its ring fires.
 pub const VENT_LEAD: u32 = 24;
-/// A smoke puff's life, in steps, and puffs in the air at once.
-pub const PUFF_STEPS: u64 = 36;
-const PUFFS: u64 = 3;
-/// Sparks spit from a broken socket for 4 steps in every this many.
-const SPARK_EVERY: u64 = 30;
 /// A capped hit throws sparks for this many steps.
 const ARMOUR_STEPS: u32 = super::super::boss::ARMOUR_STEPS;
 
@@ -284,10 +280,8 @@ pub fn draw(
     for (i, socket) in hull.sockets.iter().enumerate() {
         if look.frame(socket, i) == BROKEN {
             let (x, y) = half(socket_centre(socket));
-            // F4 hook: `retro8::fx::smoke_plume(canvas, centre, steps,
-            // i as i64, area)` may replace this family's `smoke` at
-            // integration, after F4 merges.
-            smoke(canvas, (at.0 + x, at.1 + y), look.steps, i as i64, area);
+            let centre = (at.0 + x, at.1 + y);
+            super::fx::smoke_plume(canvas, centre, look.steps, i as i64, area);
         }
     }
     if wreck {
@@ -361,33 +355,6 @@ fn socket_centre(socket: &Socket) -> (i32, i32) {
     }
 }
 
-/// Smoke rising from a broken socket at `centre`: `PUFFS` hand-drawn
-/// puffs climbing and drifting right, each swelling then thinning
-/// through its three frames; and every `SPARK_EVERY` steps a spit of
-/// sparks. Opaque and steady: the same step draws the same.
-pub fn smoke(canvas: &mut Canvas, (cx, cy): (i32, i32), steps: u64, seed: i64, area: Rect) {
-    let puff = art::entry("PUFF");
-    let frames = puff.frames.len() as u64;
-    for i in 0..PUFFS {
-        let t = (steps + seed as u64 * 17 + i * PUFF_STEPS / PUFFS) % PUFF_STEPS;
-        let frame = (t * frames / PUFF_STEPS) as usize;
-        let sway = (hash(seed, i as i64, 61) * 3.0) as i32;
-        let at = (cx - 3 + t as i32 / 5 + sway - 1, cy - 5 - t as i32 * 2 / 5);
-        puff.layers(frame).draw(canvas, at, Look8::PLAIN, area);
-    }
-    let beat = (steps + seed as u64 * 11) % SPARK_EVERY;
-    if beat < 4 {
-        let color = pal::SOCKET_SPARK[usize::from(beat >= 2)];
-        for j in 0..3 {
-            let angle = TAU * hash(seed, j + 10 * (steps / SPARK_EVERY) as i64, 67);
-            let reach = 2.0 + beat as f32 * 1.5;
-            let x = cx + (angle.cos() * reach) as i32;
-            let y = cy + (angle.sin() * reach) as i32;
-            fill(canvas, Rect::new(x, y, 1, 1), area, color);
-        }
-    }
-}
-
 /// A capped hit's sparks at `hit`: five chips glancing back down off
 /// the plate, white to grey as they fly. Nothing flashes.
 fn armour_sparks(canvas: &mut Canvas, (cx, cy): (i32, i32), look: &BossLook, area: Rect) {
@@ -437,10 +404,15 @@ pub fn draw_wreck(game: &Game, canvas: &mut Canvas, layout: &Layout) {
     for (i, &(dx, dy, start, big)) in WRECK_BLASTS.iter().enumerate() {
         if age >= start {
             let at = (centre.0 + dx, centre.1 + dy);
-            // F4 hook: for `big == false`, draw
-            // `retro8::fx::burst(canvas, Size::Medium, at, (age - start, 2 * POP_STEPS), i as i64, area)`
-            // instead of `blast` (wired at integration, after F4 merges).
-            blast(canvas, at, (age - start) as u32, big, i as i64, area);
+            let age = (age - start) as u32;
+            if big {
+                blast(canvas, at, age, big, i as i64, area);
+            } else {
+                // The chain's small ones are medium: bigger than a
+                // dart's, smaller than the last two.
+                let life = (age, 2 * POP_STEPS);
+                super::fx::burst(canvas, Size::Medium, at, life, i as i64, area);
+            }
         }
     }
 }
@@ -471,9 +443,9 @@ pub fn draw_fallen(canvas: &mut Canvas, look: &BossLook, centre: (i32, i32), age
             ..*look
         };
         draw(canvas, at, &wreck, (pal::BURNT, Timing::default()), area);
-        // F4 hook: `retro8::fx::burn(canvas, hull_rect, age, seed, area)`
-        // over the sinking hull's rect (`at`, `look.size`), wired at
-        // integration after F4 merges.
+        // The sinking hull burns.
+        let hull = Rect::new(at.0, at.1, look.size.0, look.size.1);
+        super::fx::burn(canvas, hull, age, i64::from(centre.0), area);
     }
     let shards = ["SHARD_WIDE", "SHARD_TALL", "SHARD_STRIP"];
     for k in 0..10i64 {

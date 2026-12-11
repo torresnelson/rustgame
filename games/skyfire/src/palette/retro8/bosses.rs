@@ -41,12 +41,8 @@ pub const STRUCK: Palette = [SILVER, WHITE, WHITE];
 pub const PORT: Palette = [MAROON, SCARLET, CREAM];
 /// A burning hole.
 pub const FIRE: Palette = [BLACK, SCARLET, GOLD];
-/// Smoke over a broken part.
-pub const SMOKE: Palette = [NIGHT, DIM, GREY];
 /// A capped hit's sparks off the plate, bright to dim.
 pub const ARMOUR_SPARK: [sandbox_ui::Rgb; 3] = [WHITE, SILVER, GREY];
-/// Sparks spat from a broken socket.
-pub const SOCKET_SPARK: [sandbox_ui::Rgb; 2] = [GOLD, SCARLET];
 /// A hit's glint on the hull's rim near it.
 pub const RIM_LIT: sandbox_ui::Rgb = WHITE;
 /// A wreck's burnt armour, and its burnt fittings.

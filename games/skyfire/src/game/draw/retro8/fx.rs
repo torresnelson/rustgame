@@ -220,7 +220,6 @@ pub fn plated_sparks(canvas: &mut Canvas, (x, y): (i32, i32), age: u64, seed: i6
 /// away at the top; and every [`SPIT_EVERY`] steps a spit of hot
 /// sparks. Steady: the same step draws the same. For the boss family
 /// (F3), in place of the hi-bit `boss::smoke`.
-#[cfg_attr(not(test), allow(dead_code))] // until F3's broken parts call it
 pub fn smoke_plume(canvas: &mut Canvas, (cx, cy): (i32, i32), steps: u64, seed: i64, area: Rect) {
     let seed_u = seed.unsigned_abs();
     for i in 0..PUFFS {
@@ -248,7 +247,6 @@ pub fn smoke_plume(canvas: &mut Canvas, (cx, cy): (i32, i32), steps: u64, seed: 
 /// [`art::BURN`] standing along it, each a frame apart so they never
 /// lick in step, their light cycling (`pal::burn`). For the boss family
 /// (F3), drawn over the burnt hull while it sinks.
-#[cfg_attr(not(test), allow(dead_code))] // until F3's wreck calls it
 pub fn burn(canvas: &mut Canvas, hull: Rect, steps: u64, seed: i64, area: Rect) {
     let (bw, bh) = (art::BURN[0][0].len() as i32, art::BURN[0].len() as i32);
     let tongues = (hull.w / 14).max(2);
@@ -269,7 +267,6 @@ pub fn burn(canvas: &mut Canvas, hull: Rect, steps: u64, seed: i64, area: Rect) 
 /// One flash a bomb; drawn over the sky, under everything that flies.
 /// For the integrator: `Game::draw_field` fills the field with these
 /// colours flat today.
-#[cfg_attr(not(test), allow(dead_code))] // until `draw_field` calls it
 pub fn bomb_flash(canvas: &mut Canvas, area: Rect, age: u32) {
     let [white, sky, azure] = pal::BOMB_FLASH;
     match age {
