@@ -170,6 +170,21 @@ pub fn armour_span(steps: u32) -> (Rect, Rect, Rect) {
     (pip, word, time)
 }
 
+/// [`armour_span`] as drawn on `canvas`: in the retro 8-bit look the
+/// time is at its scale 2 stand-in (`retro8::screens::mid_scale`), its
+/// top on the clock's row and the word on the bar's name row, as the
+/// clock on the right and a name on the left stand.
+pub fn armour_span_on(canvas: &Canvas, steps: u32) -> (Rect, Rect, Rect) {
+    let (pip, word, time) = armour_span(steps);
+    if !retro8::on(canvas) {
+        return (pip, word, time);
+    }
+    let word = Rect::new(word.x, 4, word.w, word.h);
+    let (tw, th) = text15::size_on(canvas, &armour_time(steps));
+    let time = Rect::new(word.x + word.w + ARMOUR_GAP, CLOCK_Y, tw, th);
+    (pip, word, time)
+}
+
 /// A champion zone boss's name on its plate, in the zone boss's place.
 pub const CHAMPION_WORD: &str = "CHAMPION";
 
@@ -190,6 +205,15 @@ pub fn mark_inks(tint: Option<Tint>) -> (Rgb, Rgb) {
         (master::MAGENTA, master::ORCHID),
         crate::palette::mark_ramps::crown,
     )
+}
+
+/// [`mark_inks`] as drawn on `canvas`: master colours by tint in the
+/// retro 8-bit look (`palette::retro8::screens::tint_inks`).
+pub fn mark_inks_on(canvas: &Canvas, tint: Option<Tint>) -> (Rgb, Rgb) {
+    match tint {
+        Some(tint) if retro8::on(canvas) => crate::palette::retro8::screens::tint_inks(tint),
+        _ => mark_inks(tint),
+    }
 }
 
 /// The champion mark's footprint with its black plate (logical px): the
@@ -321,10 +345,28 @@ pub(crate) fn outlined_left(
 /// The health bar's left and right ends (field x from the field's
 /// left): after the name, to the clock (or the field's edge); a
 /// warden's [`WARDEN_BAR_W`] long.
+// (The hi-bit look's layout, checked by the tests; drawing goes
+// through `bar_span_on`.)
+#[cfg(test)]
 pub fn bar_span(plate: &Plate, width: i32) -> (i32, i32) {
+    bar_span_after(plate, width, armour_span)
+}
+
+/// `bar_span` as drawn on `canvas` (the armour's time is wider in the
+/// retro 8-bit look: [`armour_span_on`]).
+pub fn bar_span_on(canvas: &Canvas, plate: &Plate, width: i32) -> (i32, i32) {
+    bar_span_after(plate, width, |steps| armour_span_on(canvas, steps))
+}
+
+/// `bar_span` with row one's armour laid out by `armour`.
+fn bar_span_after(
+    plate: &Plate,
+    width: i32,
+    armour: impl Fn(u32) -> (Rect, Rect, Rect),
+) -> (i32, i32) {
     let name_right = match plate.armour {
         Some(steps) => {
-            let (_, _, time) = armour_span(steps);
+            let (_, _, time) = armour(steps);
             time.x + time.w
         }
         None => 6 + pixelfont::text_size(plate.name, 1).0,
@@ -344,7 +386,7 @@ pub fn bar_span(plate: &Plate, width: i32) -> (i32, i32) {
 
 /// Draw `plate` on the field `area` at `step`.
 pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
-    let span = bar_span(plate, area.w);
+    let span = bar_span_on(canvas, plate, area.w);
     // A zone boss's row one names its armour, not the boss.
     let name = if plate.armour.is_some() {
         ""
@@ -441,7 +483,7 @@ fn plated(canvas: &mut Canvas, area: Rect, art: &RampSprite<'_>, inks: &Inks, re
 
 /// Row one's armour: the pip and `ARMOUR 14S`.
 fn draw_armour(canvas: &mut Canvas, area: Rect, steps: u32) {
-    let (pip, word, time) = armour_span(steps);
+    let (pip, word, time) = armour_span_on(canvas, steps);
     let _drawn = plated(canvas, area, &armour_pips(), &mark_ramps::ARMOUR_PIP, pip);
     #[cfg(test)]
     log::with(|log| log.pips.push(_drawn));
@@ -486,7 +528,7 @@ fn draw_tint(canvas: &mut Canvas, area: Rect, tint: Tint) {
         (Some(tint), 1, false),
         area,
     );
-    let (_, light) = mark_inks(Some(tint));
+    let (_, light) = mark_inks_on(canvas, Some(tint));
     let at = (area.x + name.x, area.y + name.y);
     outlined_left(canvas, tint.name(), at, light, 2, area);
 }

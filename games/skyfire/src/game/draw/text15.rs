@@ -50,6 +50,17 @@ pub fn size(text: &str) -> (i32, i32) {
     ((w + k - 1) / k, (h + k - 1) / k)
 }
 
+/// The size of `text` as [`draw()`] draws it on `canvas`: [`size`] in
+/// the hi-bit look, its retro8 stand-in's at render scale 1 (scale 2
+/// where it fits, else scale 1: `retro8::screens::mid_scale`).
+pub fn size_on(canvas: &Canvas, text: &str) -> (i32, i32) {
+    if retro8::on(canvas) {
+        retro8::screens::mid_size(text)
+    } else {
+        size(text)
+    }
+}
+
 /// Draw `text` with its top left at fine `(x, y)`, each font pixel a
 /// `dot` block grown by `grow` fine px, clipped to `area`.
 fn blocks(
