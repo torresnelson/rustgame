@@ -18,6 +18,7 @@ use crate::sprites::retro8::field::{self as art, ALL, SHIP, SHIP_HULL, SHIP_TRIM
 use crate::sprites::retro8::{self as art8, Class};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Layers;
+use sandbox_ui::pixel::cvd::{DICHROMATS, ratio, seen_lum};
 use sandbox_ui::pixel::palette::{
     BLACK, INDIGO, LAVENDER, MAGENTA, MASTER, ORCHID, WHITE, contrast,
 };
@@ -100,55 +101,6 @@ fn bullets_stand_out_on_every_backdrop() {
         let body = contrast(pal::PELLET[1], tone).max(contrast(BLACK, tone));
         assert!(body >= 3.0, "{tone:?}: body {body:.2}");
     }
-}
-
-/// Machado, Oliveira and Fernandes (2009) dichromat matrices at full
-/// severity, on linear sRGB.
-const DICHROMATS: [(&str, [[f32; 3]; 3]); 3] = [
-    (
-        "deuteranopia",
-        [
-            [0.367_322, 0.860_646, -0.227_968],
-            [0.280_085, 0.672_501, 0.047_413],
-            [-0.011_820, 0.042_940, 0.968_881],
-        ],
-    ),
-    (
-        "protanopia",
-        [
-            [0.152_286, 1.052_583, -0.204_868],
-            [0.114_503, 0.786_281, 0.099_216],
-            [-0.003_882, -0.048_116, 1.051_998],
-        ],
-    ),
-    (
-        "tritanopia",
-        [
-            [1.255_528, -0.076_749, -0.178_779],
-            [-0.078_411, 0.930_809, 0.147_602],
-            [0.004_733, 0.691_367, 0.303_900],
-        ],
-    ),
-];
-
-/// The relative luminance of `color` as a dichromat (`matrix`) sees it.
-fn seen_lum((r, g, b): Rgb, matrix: &[[f32; 3]; 3]) -> f32 {
-    let linear = |c: u8| {
-        let c = f32::from(c) / 255.0;
-        if c <= 0.040_45 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let rgb = [linear(r), linear(g), linear(b)];
-    let [r, g, b] = matrix.map(|row| (0..3).map(|i| row[i] * rgb[i]).sum::<f32>().clamp(0.0, 1.0));
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-/// The contrast ratio of two luminances.
-fn ratio(a: f32, b: f32) -> f32 {
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// Every colour the player's side shows on the field: the ship, its

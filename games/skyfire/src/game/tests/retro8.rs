@@ -9,8 +9,10 @@ use crate::game::draw::retro8::{self as look8, Look};
 use crate::palette::retro8 as pal8;
 use crate::sprites::retro8::{self as art8, Class, Entry};
 use sandbox_ui::Rgb;
-use sandbox_ui::pixel::palette::{BLACK, MASTER};
+use sandbox_ui::pixel::cvd::{deutan, grey, mapped};
+use sandbox_ui::pixel::palette::MASTER;
 use sandbox_ui::pixel::registry::{self, Art};
+use sandbox_ui::pixel::sheet::{self, BACKING};
 use skyfire_core::{BossKind, Elite, Family, Item, Node, Pickup, Theme, Tint, Warden};
 
 /// Every registered entry with its family's name.
@@ -391,99 +393,27 @@ fn the_look_is_draw_only_and_retro_by_default() {
     assert_eq!(a.field.ship.pos(), b.field.ship.pos());
 }
 
-/// A sheet of one family (`retro8_sheets`): each entry on a row, every
-/// frame at 1x, then at 4x, then its first frame keyed on each sky band
-/// and deck tone.
-fn sheet(all: &[Entry]) -> Canvas {
-    let grounds: Vec<Rgb> = {
-        let mut g: Vec<Rgb> = pal8::scene::SKIES.iter().flat_map(|s| s.bands).collect();
-        for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
-            g.extend(pal8::scene::tiles(theme).hull);
-        }
-        g.dedup();
-        g
-    };
-    let row_h = |e: &Entry| e.size().1 * 4 + 6;
-    let width = all
-        .iter()
-        .map(|e| {
-            let (w, _) = e.size();
-            let n = e.frames.len() as i32;
-            n * (w + 2) + n * (4 * w + 4) + grounds.len() as i32 * (w + 4) + 8
-        })
-        .max()
-        .unwrap_or(16)
-        .max(16);
-    let height = all.iter().map(row_h).sum::<i32>().max(16) + 4;
-    let mut canvas = Canvas::new(width, height);
-    canvas.fill(master_dim());
-    let mut y = 2;
-    for e in all {
-        let (w, h) = e.size();
-        let area = Rect::new(0, 0, width, height);
-        let mut x = 2;
-        for f in 0..e.frames.len() {
-            e.layers(f)
-                .draw(&mut canvas, (x, y), look8::Look8::PLAIN, area);
-            x += w + 2;
-        }
-        for f in 0..e.frames.len() {
-            e.layers(f)
-                .draw(&mut canvas, (x, y), look8::Look8::scaled(4), area);
-            x += 4 * w + 4;
-        }
-        for &ground in &grounds {
-            canvas.fill_rect(Rect::new(x - 1, y - 1, w + 2, h + 2), ground);
-            e.layers(0)
-                .draw_keyed(&mut canvas, (x, y), look8::Look8::PLAIN, BLACK, area);
-            x += w + 4;
-        }
-        y += row_h(e);
-    }
-    canvas
-}
-
-/// The sheet's backing: a mid grey that is no sprite's colour.
-fn master_dim() -> Rgb {
-    sandbox_ui::pixel::palette::DIM
-}
-
-/// `canvas` with every pixel passed through `f`.
-fn mapped(canvas: &Canvas, f: impl Fn(Rgb) -> Rgb) -> Canvas {
-    let (w, h) = canvas.size();
-    let mut out = Canvas::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            if let Some(c) = canvas.get(x, y) {
-                out.fill_rect(Rect::new(x, y, 1, 1), f(c));
-            }
-        }
-    }
-    out
-}
-
-/// Greyscale by luminance.
-fn grey((r, g, b): Rgb) -> Rgb {
-    let l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).round() as u8;
-    (l, l, l)
-}
-
-/// Deuteranopia (Machado, Oliveira and Fernandes 2009, severity 1), on
-/// the stored values: a preview, not a measurement.
-fn deutan((r, g, b): Rgb) -> Rgb {
-    let (r, g, b) = (r as f32, g as f32, b as f32);
-    let c = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    (
-        c(0.367_322 * r + 0.860_646 * g - 0.227_968 * b),
-        c(0.280_085 * r + 0.672_501 * g + 0.047_413 * b),
-        c(-0.011_820 * r + 0.042_940 * g + 0.968_881 * b),
-    )
-}
-
 /// The preview sheets (phase 0 step 7), written only when
 /// `RUSTGAME_SHOTS` names a folder: per family, every sprite at 1x and
 /// 4x and on every sky band and deck tone, plus the sheet in greyscale
 /// and under deuteranopia (`skyfire-retro8-sheet-<family>[-grey|-deutan]`).
+/// The tones Skyfire's art stands on, for its sheets: every sky band
+/// and every station's deck tones.
+fn grounds() -> Vec<Rgb> {
+    let mut g: Vec<Rgb> = pal8::scene::SKIES.iter().flat_map(|s| s.bands).collect();
+    for theme in [Theme::Outpost, Theme::Refinery, Theme::Fortress] {
+        g.extend(pal8::scene::tiles(theme).hull);
+    }
+    g.dedup();
+    g
+}
+
+/// A sheet of one family (`retro8_sheets`): the kit's sheet of its
+/// entries on Skyfire's [`grounds`].
+fn family_sheet(all: &[Entry]) -> Canvas {
+    sheet::sheet(&arts(all), &grounds())
+}
+
 #[test]
 fn retro8_sheets() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
@@ -493,7 +423,7 @@ fn retro8_sheets() {
         if all.is_empty() {
             continue;
         }
-        let canvas = sheet(all);
+        let canvas = family_sheet(all);
         shots.save(&format!("retro8-sheet-{family}"), &canvas);
         shots.save(
             &format!("retro8-sheet-{family}-grey"),
@@ -512,11 +442,11 @@ fn the_sheets_draw_every_family() {
         if all.is_empty() {
             continue;
         }
-        let canvas = sheet(all);
+        let canvas = family_sheet(all);
         let (w, h) = canvas.size();
         let lit = (0..h)
             .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .filter(|&(x, y)| canvas.get(x, y) != Some(master_dim()))
+            .filter(|&(x, y)| canvas.get(x, y) != Some(BACKING))
             .count();
         assert!(lit > 0, "{family}");
         assert_eq!(grey((10, 200, 30)), grey(grey((10, 200, 30))));

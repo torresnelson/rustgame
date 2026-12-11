@@ -238,15 +238,10 @@ fn effects_keep_out_of_bullet_hues() {
     }
 }
 
-/// Deuteranopia (Machado, Oliveira and Fernandes 2009, severity 1).
-fn deutan((r, g, b): Rgb) -> (f32, f32, f32) {
-    let (r, g, b) = (r as f32, g as f32, b as f32);
-    let c = |v: f32| v.round().clamp(0.0, 255.0);
-    (
-        c(0.367_322 * r + 0.860_646 * g - 0.227_968 * b),
-        c(0.280_085 * r + 0.672_501 * g + 0.047_413 * b),
-        c(-0.011_820 * r + 0.042_940 * g + 0.968_881 * b),
-    )
+/// Deuteranopia (the kit's preview, `cvd::deutan`), as floats.
+fn deutan(c: Rgb) -> (f32, f32, f32) {
+    let (r, g, b) = sandbox_ui::pixel::cvd::deutan(c);
+    (r as f32, g as f32, b as f32)
 }
 
 fn distance(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {

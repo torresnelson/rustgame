@@ -13,6 +13,7 @@ use crate::game::draw::retro8::deck::{self as deck8, light_step};
 use crate::palette::retro8::scene::{self as pal, BAND_TOPS, LIGHT_HOLD, SKIES, Tiles, tiles_lit};
 use crate::sprites::retro8::scene::{self as art, Ink, planet_art, tile_art};
 use sandbox_ui::Rgb;
+use sandbox_ui::pixel::cvd;
 use sandbox_ui::pixel::palette::{self as master, MASTER, contrast, luminance};
 use sandbox_ui::pixel::ramp::DECK;
 use skyfire_core::{BOSS_Y, Tile as Cell};
@@ -582,36 +583,14 @@ fn retro8_backdrop_sheet() {
         return;
     };
     shots.save("retro8-sheet-backdrop", &canvas);
-    let map = |f: fn(Rgb) -> Rgb| {
-        let mut out = Canvas::new(w, h);
-        for y in 0..h {
-            for x in 0..w {
-                if let Some(c) = canvas.get(x, y) {
-                    out.fill_rect(Rect::new(x, y, 1, 1), f(c));
-                }
-            }
-        }
-        out
-    };
-    shots.save("retro8-sheet-backdrop-grey", &map(grey));
-    shots.save("retro8-sheet-backdrop-deutan", &map(deutan));
-}
-
-/// Greyscale by luminance (as the shared sheets).
-fn grey((r, g, b): Rgb) -> Rgb {
-    let l = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32).round() as u8;
-    (l, l, l)
-}
-
-/// Deuteranopia (Machado, Oliveira and Fernandes 2009), a preview.
-fn deutan((r, g, b): Rgb) -> Rgb {
-    let (r, g, b) = (r as f32, g as f32, b as f32);
-    let c = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    (
-        c(0.367_322 * r + 0.860_646 * g - 0.227_968 * b),
-        c(0.280_085 * r + 0.672_501 * g + 0.047_413 * b),
-        c(-0.011_820 * r + 0.042_940 * g + 0.968_881 * b),
-    )
+    shots.save(
+        "retro8-sheet-backdrop-grey",
+        &cvd::mapped(&canvas, cvd::grey),
+    );
+    shots.save(
+        "retro8-sheet-backdrop-deutan",
+        &cvd::mapped(&canvas, cvd::deutan),
+    );
 }
 
 /// A frame strip of the decks' lights and the lower deck: 8 frames
