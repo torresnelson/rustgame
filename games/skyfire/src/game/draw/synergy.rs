@@ -59,7 +59,12 @@ pub(crate) fn draw_sigil(
 ) -> Rect {
     let size = SYNERGY_MARK * scale;
     let rect = Rect::new(at.0, at.1, size, size);
-    crate::sprites::hibit_marks::synergy_sigil(synergy).draw(canvas, at, scale, area);
+    let sigil = crate::sprites::hibit_marks::synergy_sigil(synergy);
+    if retro8::on(canvas) {
+        retro8::screens::sigil(canvas, &sigil, at, scale, area);
+    } else {
+        sigil.draw(canvas, at, scale, area);
+    }
     #[cfg(test)]
     log::with(|log| log.synergies.push((synergy, rect)));
     rect

@@ -66,6 +66,7 @@ pub use hub::{CAPTION_STEPS, Focus, LIGHT_DELAY, LIGHT_MAX_STEPS, LIGHT_STEPS, L
 pub use hub::{HangarLayout, Hub, KEY_HELP};
 
 pub use draw::RENDER_SCALE;
+pub use draw::retro8::Look;
 #[cfg(test)]
 use draw::{KINDS, all_sprites, boss_art, item_icon, item_look, tile_art};
 
@@ -929,6 +930,9 @@ pub struct Game {
     /// Scanlines over the screen: a setting, off by default (the hi-bit
     /// look); `main` passes it to the display each frame.
     pub scanlines: bool,
+    /// The look the game draws in (`plans/claude/skyfire-retro8.md`):
+    /// draw-only, the hi-bit look until phase 2 flips the default.
+    pub look: Look,
     /// Calm motion (the player's "reduce motion"): no decorative motion
     /// such as the logo's sheen. Off by default; a shell may set it.
     pub reduced_motion: bool,
@@ -1130,6 +1134,7 @@ impl Game {
             sound_on: true,
             music_level: MUSIC_LEVELS - 1,
             scanlines: false,
+            look: Look::default(),
             reduced_motion: false,
             music_changed: None,
             seed,

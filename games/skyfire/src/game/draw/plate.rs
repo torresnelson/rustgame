@@ -213,6 +213,12 @@ pub(crate) fn draw_champion_mark(
     area: Rect,
 ) -> Rect {
     let rect = Rect::new(at.0, at.1, MARK_SIZE.0 * scale, MARK_SIZE.1 * scale);
+    if retro8::on(canvas) {
+        retro8::screens::champion_mark(canvas, rect, scale, dim, area);
+        #[cfg(test)]
+        log::with(|log| log.champions.push((rect, dim)));
+        return rect;
+    }
     fill(canvas, rect, area, master::BLACK);
     let k = canvas.scale();
     let art = champion_crown();
@@ -415,6 +421,9 @@ pub fn draw_plate(canvas: &mut Canvas, area: Rect, plate: &Plate, step: u64) {
 /// Art drawn with its top left at field px `rect`'s, on a black plate
 /// 1 px round (it sits on the starfield), with its keyline.
 fn plated(canvas: &mut Canvas, area: Rect, art: &RampSprite<'_>, inks: &Inks, rect: Rect) -> Rect {
+    if retro8::on(canvas) {
+        return retro8::screens::plated(canvas, area, art.rows, rect);
+    }
     let at = Rect::new(area.x + rect.x, area.y + rect.y, rect.w, rect.h);
     let back = Rect::new(at.x - 1, at.y - 1, at.w + 2, at.h + 2);
     fill(canvas, back, area, master::BLACK);

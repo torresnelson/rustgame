@@ -18,6 +18,15 @@ pub fn art_at(
     (inks, scale, keyed): (&Inks, i32, bool),
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        let paint = if keyed {
+            retro8::Paint::Keyed
+        } else {
+            retro8::Paint::Plain
+        };
+        retro8::twin_at(canvas, rows, (x, y), (scale, paint), area);
+        return;
+    }
     let k = canvas.scale();
     let art = RampSprite::new(rows);
     let look = Look::scaled(scale);
@@ -37,6 +46,10 @@ pub fn art_centred(
     scale: i32,
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        retro8::twin_centred(canvas, rows, (x, y), (scale, retro8::Paint::Keyed), area);
+        return;
+    }
     let k = canvas.scale();
     let art = RampSprite::new(rows);
     let look = Look::scaled(scale);
@@ -54,6 +67,11 @@ pub fn silhouette(
     (rim, scale): (Rgb, i32),
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        let paint = retro8::Paint::Silhouette(rim);
+        retro8::twin_at(canvas, rows, (x, y), (scale, paint), area);
+        return;
+    }
     let k = canvas.scale();
     let art = RampSprite::new(rows);
     let look = Look::scaled(scale);
@@ -66,6 +84,9 @@ pub fn silhouette(
 /// top and the mid line under it, a black foot two px tall (the shape
 /// of a banner's plate).
 pub fn sign_plate(canvas: &mut Canvas, rect: Rect, sign: &Sign, area: Rect) {
+    if retro8::on(canvas) {
+        return retro8::screens::sign_plate(canvas, rect, sign, area);
+    }
     backdrop::smooth_rows(canvas, rect, &sign.body, area);
     let row = |y: i32| Rect::new(rect.x, y, rect.w, 1);
     fill(canvas, row(rect.y), area, sign.rim);
@@ -84,6 +105,9 @@ pub fn fighter(
     (scale, shadow, flame): (i32, Option<(i32, i32)>, Option<usize>),
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        return retro8::field::fighter(canvas, (x, y), (scale, shadow, flame), area);
+    }
     let k = canvas.scale();
     let art = RampSprite::new(&hibit_field::SHIP[2]);
     let look = Look::scaled(scale);

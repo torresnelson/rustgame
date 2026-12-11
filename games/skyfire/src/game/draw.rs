@@ -42,6 +42,7 @@ pub(crate) mod deck;
 pub(crate) mod fx;
 pub(crate) mod map;
 pub(crate) mod plate;
+pub(crate) mod retro8;
 pub(crate) mod scene;
 pub(crate) mod surge;
 pub(crate) mod synergy;
@@ -186,6 +187,9 @@ fn draw_cell(canvas: &mut Canvas, cell: Rect, lit: Option<(Rgb, Rgb)>) {
 /// lit steel on top and left, shaded on bottom and right, a glass line
 /// two pixels in. The shape of `widgets::draw_box`'s frame.
 pub(crate) fn panel_frame(canvas: &mut Canvas, rect: Rect) {
+    if retro8::on(canvas) {
+        return retro8::screens::frame(canvas, rect);
+    }
     let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
     canvas.fill_rect(Rect::new(x, y, w, 1), cast_ramps::FRAME_LIT);
     canvas.fill_rect(Rect::new(x, y, 1, h), cast_ramps::FRAME_LIT);
@@ -205,8 +209,12 @@ pub(crate) fn panel_frame(canvas: &mut Canvas, rect: Rect) {
 /// fill (`scene_ramps::PANEL`, one line colour a fine row), the
 /// [`panel_frame`], the title cut into the top edge; noted.
 pub(crate) fn draw_box(canvas: &mut Canvas, rect: Rect, name: Option<&str>) {
-    backdrop::smooth_rows(canvas, rect, &scene_ramps::PANEL, rect);
-    panel_frame(canvas, rect);
+    if retro8::on(canvas) {
+        retro8::screens::panel(canvas, rect);
+    } else {
+        backdrop::smooth_rows(canvas, rect, &scene_ramps::PANEL, rect);
+        panel_frame(canvas, rect);
+    }
     if let Some(title) = name {
         let (width, height) = pixelfont::text_size(title, 1);
         let plate = Rect::new(rect.x + 5, rect.y - 3, width + 4, height);
@@ -439,6 +447,9 @@ pub(crate) fn draw_logo(
     calm: bool,
     area: Rect,
 ) -> Rect {
+    if retro8::on(canvas) {
+        return retro8::screens::draw_logo(canvas, (cx, top), scale, steps, calm, area);
+    }
     let text = "SKYFIRE";
     let rect = logo(canvas, text, (cx, top), scale, &palette::LOGO, area);
     let age = steps % SHEEN_EVERY;
@@ -581,6 +592,9 @@ pub(crate) fn framed_plate(
     offset: i32,
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        return retro8::screens::framed_plate(canvas, band, plate, offset, area);
+    }
     backdrop::smooth_rows(canvas, band, &plate.body, area);
     if let Some(color) = plate.stripes {
         banner::hazard(canvas, band, color, offset, area);
@@ -804,6 +818,9 @@ pub(crate) fn draw_pod_at(
     scale: i32,
     area: Rect,
 ) {
+    if retro8::on(canvas) {
+        return retro8::cast::draw_pod(canvas, item, pulse, (cx, cy), scale, area);
+    }
     let (frames, inks) = item_art(item);
     let look = Look::scaled(scale);
     let k = canvas.scale();
@@ -917,6 +934,10 @@ pub fn node_hint(node: Node) -> &'static str {
 /// Draw a HUD icon (hi-bit, 14 x 14 fine) with its top-left at `at`
 /// (logical pixels).
 fn draw_hud_icon(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    if retro8::on(canvas) {
+        retro8::twin_at(canvas, rows, (x, y), (1, retro8::Paint::Plain), area);
+        return;
+    }
     let k = canvas.scale();
     RampSprite::new(rows).draw(canvas, (x * k, y * k), inks, Look::PLAIN, area);
 }
@@ -924,6 +945,10 @@ fn draw_hud_icon(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &
 /// Draw an item's icon with its top-left at `at` (field pixels).
 fn draw_icon(canvas: &mut Canvas, item: Item, (x, y): (i32, i32), area: Rect) {
     let (rows, inks) = item_icon(item);
+    if retro8::on(canvas) {
+        retro8::twin_at(canvas, rows, (x, y), (1, retro8::Paint::Plain), area);
+        return;
+    }
     let k = canvas.scale();
     RampSprite::new(rows).draw(canvas, (x * k, y * k), &inks, Look::PLAIN, area);
 }
@@ -943,6 +968,10 @@ fn pulse_rim(canvas: &mut Canvas, (x, y): (i32, i32), area: Rect) {
 
 /// Draw hi-bit art centred on `at` (field pixels), keyed.
 fn centred_cast(canvas: &mut Canvas, rows: &[&str], (x, y): (i32, i32), inks: &Inks, area: Rect) {
+    if retro8::on(canvas) {
+        retro8::twin_centred(canvas, rows, (x, y), (1, retro8::Paint::Keyed), area);
+        return;
+    }
     let art = RampSprite::new(rows);
     let k = canvas.scale();
     let at = art.centred_at((x * k, y * k), Look::PLAIN);
@@ -1063,7 +1092,7 @@ impl Game {
         layout: &Layout,
         surge: Option<skyfire_core::Surge>,
     ) {
-        canvas.set_scale(RENDER_SCALE);
+        canvas.set_scale(self.look_now().render_scale());
         canvas.fill(master::BLACK);
         if self.phase == Phase::Ready {
             // The hangar owns the whole canvas.
@@ -1636,7 +1665,9 @@ impl Game {
             4..=5 => master::AZURE,
             _ => calm,
         };
-        if sky == master::SPACE {
+        if sky == master::SPACE && retro8::on(canvas) {
+            retro8::backdrop::draw_sky(self, canvas, area);
+        } else if sky == master::SPACE {
             // Flight: the era's line-colour sky, warmed by the danger.
             backdrop::draw_sky(canvas, area, self.skies());
         } else {
@@ -1658,8 +1689,13 @@ impl Game {
         let planet = palette::planet(field.theme());
         let flight = (self.travel, warp, self.steps);
         let title = self.phase == Phase::Ready;
-        backdrop::draw(canvas, area, flight, planet, self.skies(), title);
-        self.draw_station(canvas, layout);
+        if retro8::on(canvas) {
+            retro8::backdrop::draw(self, canvas, area);
+            retro8::deck::draw_station(self, canvas, layout);
+        } else {
+            backdrop::draw(canvas, area, flight, planet, self.skies(), title);
+            self.draw_station(canvas, layout);
+        }
         self.draw_launch_rail(canvas, layout);
         self.draw_quick_line(canvas, layout);
         self.draw_field_gauge(canvas, layout);
@@ -1789,6 +1825,9 @@ impl Game {
     /// Each plated hit's sparks: `SPARK_COUNT` 2 x 2 sparks flying out
     /// from the hit over `SPARK_STEPS`, white, then grey.
     fn draw_sparks(&self, canvas: &mut Canvas, layout: &Layout) {
+        if retro8::on(canvas) {
+            return retro8::fx::draw_sparks(self, canvas, layout);
+        }
         let area = layout.field_rect();
         for spark in &self.sparks {
             let age = self.steps.saturating_sub(spark.step);
@@ -1819,6 +1858,9 @@ impl Game {
     /// part open before its third attack; cracked plates, black sockets
     /// and smoke as it weakens.
     fn draw_boss(&self, canvas: &mut Canvas, layout: &Layout) {
+        if retro8::on(canvas) {
+            return retro8::boss::draw_boss(self, canvas, layout);
+        }
         let Some(boss) = &self.field.boss else {
             return;
         };
@@ -1837,6 +1879,9 @@ impl Game {
     /// (`boss::draw_fallen`): a warden in its own hull, a champion in
     /// its tint.
     fn draw_wreck(&self, canvas: &mut Canvas, layout: &Layout) {
+        if retro8::on(canvas) {
+            return retro8::boss::draw_wreck(self, canvas, layout);
+        }
         let Some(wreck) = self.wreck else {
             return;
         };
@@ -2118,6 +2163,9 @@ impl Game {
     /// leaving the ring's radius, `SHATTER_REACH` px out over
     /// `SHATTER_STEPS`, white, then sky, then blue as they fade.
     fn draw_shatter(&self, canvas: &mut Canvas, layout: &Layout) {
+        if retro8::on(canvas) {
+            return retro8::field::draw_shatter(self, canvas, layout);
+        }
         let Some(shatter) = self.shatter else {
             return;
         };
@@ -2234,13 +2282,17 @@ impl Game {
             let at = (area.x + 62 + shift, bottom);
             let k = canvas.scale();
             let scrap = RampSprite::new(&hibit_cast::SCRAP[0]);
-            scrap.draw(
-                canvas,
-                (at.0 * k, at.1 * k),
-                &cast_ramps::SCRAP,
-                Look::PLAIN,
-                area,
-            );
+            if retro8::on(canvas) {
+                retro8::twin_at(canvas, scrap.rows, at, (1, retro8::Paint::Plain), area);
+            } else {
+                scrap.draw(
+                    canvas,
+                    (at.0 * k, at.1 * k),
+                    &cast_ramps::SCRAP,
+                    Look::PLAIN,
+                    area,
+                );
+            }
             let scrap = self.field.scrap.to_string();
             label(
                 canvas,
@@ -2304,7 +2356,12 @@ impl Game {
             };
             let pip = Rect::new(area.x + RATION_X + i as i32 * RATION_PITCH, bottom, 3, 7);
             let art = RampSprite::new(&hibit_cast::SHIELD_PIP[frame]);
-            art.draw(canvas, (pip.x * k, pip.y * k), &inks, Look::PLAIN, area);
+            if retro8::on(canvas) {
+                let how = (1, retro8::Paint::Plain);
+                retro8::twin_at(canvas, art.rows, (pip.x, pip.y), how, area);
+            } else {
+                art.draw(canvas, (pip.x * k, pip.y * k), &inks, Look::PLAIN, area);
+            }
             #[cfg(test)]
             log::with(|log| log.cells.push((pip, lit)));
         }
@@ -3151,10 +3208,14 @@ impl Game {
         let (x, y) = layout.to_canvas(EXIT);
         let frame = ((self.steps / 10) % 2) as usize;
         let k = canvas.scale();
-        let art = RampSprite::new(&crate::sprites::hibit_scene::EXIT_BEACON[frame]);
-        let inks = scene_ramps::EXIT_BEACON;
-        let at = ((x - 8) * k, (y - 8) * k);
-        art.draw_keyed(canvas, at, &inks, Look::PLAIN, palette::KEYLINE, area);
+        if retro8::on(canvas) {
+            retro8::cast::draw_exit_beacon(canvas, (x - 8, y - 8), frame, area);
+        } else {
+            let art = RampSprite::new(&crate::sprites::hibit_scene::EXIT_BEACON[frame]);
+            let inks = scene_ramps::EXIT_BEACON;
+            let at = ((x - 8) * k, (y - 8) * k);
+            art.draw_keyed(canvas, at, &inks, Look::PLAIN, palette::KEYLINE, area);
+        }
         // Over the beacon while the ship is below it; under it would
         // sit on the foot's status line, so beside it then, on the side
         // away from the ship.
@@ -3174,7 +3235,12 @@ impl Game {
         let marked = cast_ramps::marked(cast_ramps::DART);
         let k = canvas.scale();
         let dart = RampSprite::new(&hibit_cast::DART[frame]);
-        dart.draw(canvas, ((x - 1) * k, y * k), &marked, Look::PLAIN, area);
+        if retro8::on(canvas) {
+            let how = (1, retro8::Paint::Plain);
+            retro8::twin_at(canvas, dart.rows, (x - 1, y), how, area);
+        } else {
+            dart.draw(canvas, ((x - 1) * k, y * k), &marked, Look::PLAIN, area);
+        }
         let half = ITEM_SIZE as i32 / 2;
         for (i, text) in drops_legend().iter().enumerate() {
             let mut indent = LEGEND_TEXT;
@@ -3368,7 +3434,11 @@ pub(crate) fn draw_fracture_sigil(
     scale: i32,
     area: Rect,
 ) {
-    crate::sprites::hibit_marks::fracture_sigil(fracture, rank).draw(canvas, at, scale, area)
+    let sigil = crate::sprites::hibit_marks::fracture_sigil(fracture, rank);
+    if retro8::on(canvas) {
+        return retro8::screens::sigil(canvas, &sigil, at, scale, area);
+    }
+    sigil.draw(canvas, at, scale, area)
 }
 
 /// The rows free inside a titled box `rect`: from under its title (cut
@@ -3446,6 +3516,9 @@ pub mod log {
         pub wall_marks: Vec<(Rect, Rgb)>,
         /// SURGE warning bands drawn (logical px).
         pub surge_bands: Vec<Rect>,
+        /// Hi-bit art the retro8 look found no twin for (its first
+        /// row): drawn as nothing (`retro8::twin_at`).
+        pub untwinned: Vec<String>,
     }
 
     thread_local! {

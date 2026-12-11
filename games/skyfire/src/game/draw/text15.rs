@@ -85,6 +85,9 @@ pub fn draw(
         sandbox_ui::pixel::text::drawable(text),
         "{text:?} has a character the font lacks"
     );
+    if retro8::on(canvas) {
+        return retro8::screens::text_mid(canvas, text, at, (color, outline), area);
+    }
     let k = canvas.scale();
     let dot = dot(canvas);
     let (w, h) = fine_size(text, dot);

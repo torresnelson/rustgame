@@ -133,6 +133,9 @@ impl Game {
     /// Mark each WALLER's coming gap (`Field::wall_marks`) with its two
     /// brackets near the field's top, brightening as the wall nears.
     pub(super) fn draw_wall_marks(&self, canvas: &mut Canvas, layout: &Layout) {
+        if retro8::on(canvas) {
+            return retro8::cast::draw_wall_marks(self, canvas, layout);
+        }
         let area = layout.field_rect();
         let origin = layout.to_canvas((0.0, 0.0));
         for (gap, left) in self.field.wall_marks() {
@@ -161,6 +164,9 @@ impl Game {
     /// Draw `enemy`: its frame on its own beat, flashed, marked or
     /// plated, an elite's rim, then its marks.
     pub(super) fn draw_enemy(&self, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {
+        if retro8::on(canvas) {
+            return retro8::cast::draw_enemy(self, canvas, layout, enemy);
+        }
         let area = layout.field_rect();
         let rect = enemy.rect();
         let at = layout.to_canvas((rect.x, rect.y));

@@ -277,6 +277,8 @@ fn main() {
     // DAILY's day, before its record is read.
     game.clock_ms = sandbox_ui::clock::unix_millis();
     game.load(sandbox_ui::storage::load_text);
+    // SKYFIRE_LOOK=retro8 previews the retro 8-bit look (draw-only).
+    game.look = game::Look::from_env();
     let skyfire = Skyfire {
         game,
         landscape: game::landscape(),
