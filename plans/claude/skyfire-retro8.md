@@ -485,6 +485,56 @@ the integration owner, never into the shared file directly.
 | F6 marks and icons | `sprites/retro8/marks.rs`, `palette/retro8/marks.rs`, `game/tests/retro8_marks.rs` | `ALL` (31 item icons, LIFE, BOMB, SHIELD_ICON lit and empty, SHIELD_PIP, 8 nodes, BEACON_ICON, hangar icons, WIN_MARK, GOAL_FLAG, MEDAL_DISC, 4 fracture and 6 synergy sigils, RANK_PIP, ASSIST_TAG, LAMP_LIT and LAMP_OUT, ARMOUR_PIP, SURGE_BAND x 4, CHAMPION_CROWN), `icon(item)`, `node(node)`; 19 drafts | All by twin. The stateful marks go through F7's `screens.rs` (`sigil`, `assist_tag`, `surge_band`, `plated`, `champion_mark`), which draw F6's entries | Icons with more frames than their hi-bit twin need a hook |
 | F7 screens (with `ui-expert`) | `sprites/retro8/screens.rs`, `palette/retro8/screens.rs`, `game/draw/retro8/screens.rs`, `game/tests/retro8_screens.rs`; also the retro branches (`if retro8::on(canvas)`) of `game/draw/{wall,map,plate,surge,synergy,assist,text15}.rs`, which no other family touches | `ALL` (empty), `LOGO`, plates and signs | `draw_logo`, `text_mid` (1.5x stand-in: scale 1 today; pick 1 or 2), `panel`, `frame`, `framed_plate`, `sign_plate`, `plated`, `champion_mark`, `sigil`, `assist_tag`, `surge_band`; `to_master` (nearest master colour) | Most: the hangar wall, door and bays (`wall.rs`), the map (`map.rs`), the boss plate (`plate.rs`) and parts of `draw.rs` still fill in hi-bit ramp colours at scale 1. Add retro branches in the screen files above, and ask the integrator for hooks in `draw.rs` (banners, HUD fills, title) |
 
+#### F7 note: text15, logo, plates (phase 1)
+
+**text15 at render scale 1.** Decision 2 left the 1.5x text as scale 1
+or scale 2. Measured as cap height in CSS px on a 390 x 844 phone (the
+canvas is 256 x 504 upright, 1.523 CSS px a px; 560 x 336 sideways,
+1.161):
+
+| Text | Upright | Sideways |
+| --- | --- | --- |
+| scale 1 | 10.7 | 8.1 |
+| hi-bit 1.5x (before) | 16.0 | 12.2 |
+| scale 2 | 21.3 | 16.3 |
+
+Scale 1 sideways sits on the 8 CSS px floor for text read in play, and
+these are the words a choice rests on (round 17 moved them up from
+scale 1 for that). So the stand-in is **scale 2 wherever it fits**
+(`retro8::screens::mid_scale`: at most 200 px wide), which is every use
+but one:
+- the boss plate's armour time (`14S`, `599S`): scale 2, on the
+  clock's row (y 1, as the clock on the right), the small ARMOUR word
+  on a name's row; the bar starts after it (`plate::bar_span_on`);
+- the map's CHAMPION tag: scale 2 (94 px);
+- the beacon's pay line (`+1 POD  X2 SCRAP/NO-HIT`, 274 px at scale 2
+  on a 240 px field): scale 1, 137 px, 10.7 and 8.1 CSS px. It is read
+  on the map, not mid-dodge.
+
+Callers lay the text out with `text15::size_on(canvas, text)`, which
+is `text15::size` in the hi-bit look. Test:
+`mid_text_reads_on_a_phone_in_both_layouts`,
+`the_armour_row_fits_the_plate_at_scale_2`.
+
+**Logo.** An art logo replaces the font logo at scale 3 (the door and
+the sideways corner): SKY in ice, sky and blue, FIRE in cream, gold and
+copper, each word a two-layer actor (`sprites::retro8::screens`):
+chunky letters (4 px stems, 3 px bars, chamfered corners, a lean of a
+pixel every four rows), three raster bands with dithered seams, one
+speed slit, a two-pixel extrusion (navy, rust) and the black keyline.
+109 x 17 art px, inside the font logo's 123 x 21 box. The additive
+sheen becomes a stepped white bar over the letters, once every 4 s,
+none when calm.
+
+**Plates and fills.** Banner plates map by role to three master plates
+(plain night steel, item umber, warning rust with black stripes), in
+two flat bands with a dithered seam; titles at least 4.5:1 on both
+bands. Bay signs map by role to `SIGN_LIT`, `SIGN_FOCUS`, `SIGN_SHUT`.
+Panels stay the 8-bit house box (black fill, white and blue frame): a
+dusk band would drop DIM help text under 4.5:1. Big white values keep
+their two-step grade, white over SILVER. Test:
+`every_retro8_screen_is_master` (every pixel of all 432 retro8 shots).
+
 ### Phase 2: integration (one agent)
 
 1. Merge F1 to F7 into `skyfire-retro8` one at a time, running the
