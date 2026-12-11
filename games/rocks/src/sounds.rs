@@ -71,15 +71,5 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (784.0, 784.0), 0.12, (0.3, 0.0)),
             ]),
         ),
-        // A slow walk down.
-        (
-            "over",
-            render(&[
-                note(Wave::Triangle, (392.0, 392.0), 0.15, (0.45, 0.4)),
-                note(Wave::Triangle, (330.0, 330.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (262.0, 262.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (196.0, 196.0), 0.35, (0.4, 0.0)),
-            ]),
-        ),
     ]
 }

@@ -1,24 +1,27 @@
-//! Rocks screens with no engine code: ready, playing, paused and over.
-//! Each 1/60 s [`Game::step`] takes the keys [`Held`]; presses, slides and
-//! releases of fingers act through [`Game::handle`]; frames come out on a
-//! [`Canvas`].
+//! Rocks screens with no engine code: ready (with its attract demo),
+//! playing, paused and over. Each 1/60 s [`Game::step`] takes the keys
+//! [`Held`]; presses, slides and releases of fingers act through
+//! [`Game::handle`]; frames come out on a [`Canvas`]. The juice (hit-stop,
+//! shake, the gated flash, pop-ups) is stepped here and drawn in `draw`;
+//! the rules never see it.
 
 mod draw;
 
 use pixelfont::Rect;
 use rocks_core::{
-    Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Rock, Ship, Size, Sound, Vec2,
-    WIDTH as FIELD_W,
+    Event as FieldEvent, Field, HEIGHT as FIELD_H, Held, Ship, Size, Sound, Vec2, WIDTH as FIELD_W,
+    autopilot,
 };
-use sandbox_ui::widgets::{
-    DIM, GOLD, GREEN, SOUND, WHITE, center, centered, draw_box, draw_button, draw_sound_button,
-    label, sound_button,
-};
-use sandbox_ui::{Canvas, PointerId, Rgb};
-use touch::{Button, button_at};
+use sandbox_ui::attract::{self, Attract};
+use sandbox_ui::juice::{FlashGate, HitStop, Motion, Popup, Popups, Shake};
+use sandbox_ui::music::cues::{Cue, CueNames, Jingle};
+use sandbox_ui::widgets::{SOUND, center, contains, sound_button};
+use sandbox_ui::{Canvas, InputKind, PointerId};
+use sfx::music::compose::CueSongs;
+use touch::{Button, TapGuard, button_at};
 
 #[cfg(test)]
-pub use draw::{BOOM_STEPS, CELL, all_sprites, copies};
+pub use draw::{BOOM_STEPS, copies};
 
 /// Where the best score is saved.
 pub const STORAGE_KEY: &str = "rocks.best";
@@ -26,6 +29,18 @@ pub const STORAGE_KEY: &str = "rocks.best";
 pub const BANNER_STEPS: u64 = 90;
 /// The game over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
+/// The field freezes this many steps when the ship is lost.
+pub const LOSS_STOP: u32 = 6;
+/// The field shakes this far (px) over this many steps when the ship is
+/// lost (never for a rock: breaks are routine).
+pub const LOSS_SHAKE: (i32, u32) = (3, 14);
+/// The music hurries while this few rocks are left in a wave.
+pub const HURRY_ROCKS: usize = 2;
+/// Pop-ups showing at once.
+pub const POPUPS: usize = 8;
+/// How far apart (px, centre to centre) two pop-ups keep: a scale 2
+/// "100" and a line of it.
+pub const POP_APART: (i32, i32) = (40, 16);
 
 /// An explosion on the field, only for show: where and when something
 /// broke up, and what (a rock of a size, or the ship for `None`).
@@ -46,6 +61,8 @@ pub enum Key {
     Pause,
     /// Sound on or off.
     Sound,
+    /// Reduced motion on or off (in the pause box).
+    Motion,
     Escape,
 }
 
@@ -61,6 +78,32 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::ExtraLife => "life",
         Sound::Wave => "wave",
     }
+}
+
+/// The cue names of a cue sheet: the kit's, with the new best's jingle
+/// when the sheet has one.
+pub fn cue_names(songs: &CueSongs) -> CueNames {
+    let best = songs.jingles.iter().any(|(name, _)| *name == "best");
+    CueNames {
+        best: best.then_some("best"),
+        ..CueNames::default()
+    }
+}
+
+/// The jingles to play of those a frame asked for: a new best's jingle
+/// stands in for the game over one when the cue sheet has it (`has_best`),
+/// and is dropped when it has not.
+pub fn jingles_to_play(jingles: &[Jingle], has_best: bool) -> Vec<Jingle> {
+    let best = has_best && jingles.contains(&Jingle::Best);
+    jingles
+        .iter()
+        .copied()
+        .filter(|&j| match j {
+            Jingle::Best => best,
+            Jingle::Over => !best,
+            _ => true,
+        })
+        .collect()
 }
 
 /// Input in canvas pixels.
@@ -88,6 +131,8 @@ pub enum Outcome {
     Quit,
     /// A new best score: save `Game::best`.
     Save,
+    /// The reduced-motion switch changed: save `Game::motion`.
+    SaveMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,14 +219,8 @@ pub fn landscape() -> Layout {
             Button::new("thrust", "THRUST", Rect::new(508, 128, 128, 80)),
             Button::new("fire", "FIRE", Rect::new(508, 216, 128, 96)),
         ],
-        help: &[
-            "ARROWS: TURN",
-            "UP: THRUST",
-            "SPACE: FIRE",
-            "P: PAUSE",
-            "M: SOUND",
-        ],
-        help_pos: (8, 128),
+        help: &["< > TURN", "UP THRUST", "SPACE FIRE", "P PAUSE"],
+        help_pos: (8, 126),
     }
 }
 
@@ -192,9 +231,9 @@ pub fn portrait() -> Layout {
         size: (376, 640),
         field: (8, 64),
         stat_boxes: vec![
-            ("SCORE", Rect::new(4, 8, 108, 44)),
-            ("WAVE", Rect::new(116, 8, 56, 44)),
-            ("LIVES", Rect::new(176, 8, 84, 44)),
+            ("SCORE", Rect::new(4, 12, 108, 42)),
+            ("WAVE", Rect::new(116, 12, 64, 42)),
+            ("LIVES", Rect::new(184, 12, 76, 42)),
         ],
         buttons: vec![
             sound_button(Rect::new(264, 8, 44, 44)),
@@ -229,10 +268,25 @@ pub struct Game {
     /// Blasts still showing, oldest first.
     pub booms: Vec<Boom>,
     pub sound_on: bool,
+    /// The input last used, for the words of prompts (set by `main`).
+    pub input: InputKind,
+    /// The reduced-motion switch (set by `main` from storage).
+    pub motion: Motion,
+    /// The idle timer and the demo on the ready screen.
+    pub attract: Attract,
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
+    /// Jingles to play, oldest first ([`Game::take_jingles`]).
+    jingles: Vec<Jingle>,
     over_step: u64,
     presses: Vec<Press>,
+    /// Drops the tap that changed the screen from acting on the next.
+    guard: TapGuard,
+    stop: HitStop,
+    shake: Shake,
+    flash: FlashGate,
+    /// Points where rocks broke, in field px.
+    popups: Popups<POPUPS>,
     /// Seeds each new field, so every game differs but tests repeat.
     seed: u64,
 }
@@ -249,11 +303,53 @@ impl Game {
             banner: None,
             booms: Vec::new(),
             sound_on: true,
+            input: InputKind::Keys,
+            motion: Motion::default(),
+            attract: Attract::new(),
             sounds: Vec::new(),
+            jingles: Vec::new(),
             over_step: 0,
             presses: Vec::new(),
+            guard: TapGuard::default(),
+            stop: HitStop::default(),
+            shake: Shake::default(),
+            flash: FlashGate::default(),
+            popups: Popups::new(),
             seed,
         }
+    }
+
+    /// The jingles to play since the last call.
+    pub fn take_jingles(&mut self) -> Vec<Jingle> {
+        std::mem::take(&mut self.jingles)
+    }
+
+    /// The music this screen wants: the title (also under the demo), the
+    /// stage rising a layer every two waves, the hurry while the last
+    /// few rocks of a wave are left, nothing once the game is over.
+    pub fn cue(&self) -> Cue {
+        match self.phase {
+            Phase::Ready => Cue::Title,
+            Phase::Over => Cue::Silent,
+            Phase::Playing | Phase::Paused => {
+                let left = self.field.rocks.len();
+                if (1..=HURRY_ROCKS).contains(&left) {
+                    Cue::Hurry
+                } else {
+                    Cue::Stage(1 + (self.field.wave.saturating_sub(1) / 2).min(3) as u8)
+                }
+            }
+        }
+    }
+
+    /// Game time in ms, for the tap guard.
+    fn now_ms(&self) -> u64 {
+        self.steps * 1000 / 60
+    }
+
+    /// Whether the attract demo is playing on the ready screen.
+    pub fn demo(&self) -> bool {
+        self.phase == Phase::Ready && self.attract.playing()
     }
 
     /// The sounds to play since the last call, by name.
@@ -275,9 +371,55 @@ impl Game {
     /// One 1/60 s step.
     pub fn step(&mut self, keys: Held) -> Outcome {
         self.steps += 1;
-        if self.phase != Phase::Playing {
+        self.shake.tick();
+        if self.phase == Phase::Ready {
+            self.step_attract();
             return Outcome::Continue;
         }
+        if self.phase != Phase::Playing || self.stop.tick() {
+            return Outcome::Continue;
+        }
+        match self.advance(self.held(keys)) {
+            FieldEvent::GameOver => self.finish(),
+            _ => Outcome::Continue,
+        }
+    }
+
+    /// The ready screen's step: count to a demo, play it with the
+    /// autopilot (silently, never touching the best), end it.
+    fn step_attract(&mut self) {
+        match self.attract.step(false) {
+            attract::Event::Start(seed) => self.fresh_field(seed),
+            attract::Event::End | attract::Event::Swallow => self.fresh_field(self.seed),
+            attract::Event::None if self.attract.playing() => {
+                if self.stop.tick() {
+                    return;
+                }
+                let held = autopilot(&self.field, self.steps);
+                let event = self.advance(held);
+                self.sounds.clear();
+                self.jingles.clear();
+                if event == FieldEvent::GameOver {
+                    self.attract.over();
+                    self.fresh_field(self.seed);
+                }
+            }
+            attract::Event::None => {}
+        }
+    }
+
+    /// A new field from `seed`, the screen's leftovers cleared.
+    fn fresh_field(&mut self, seed: u64) {
+        self.field = Field::new(seed);
+        self.banner = None;
+        self.booms.clear();
+        self.popups.clear();
+        self.stop = HitStop::default();
+        self.shake = Shake::default();
+    }
+
+    /// One step of the field under `held`, with what it shows and plays.
+    fn advance(&mut self, held: Held) -> FieldEvent {
         let until = self.steps + BANNER_STEPS;
         let rocks: Vec<(u32, Vec2, Size)> = self
             .field
@@ -286,23 +428,33 @@ impl Game {
             .map(|r| (r.seed, r.pos, r.size))
             .collect();
         let ship = self.field.ship.map(|s| s.pos);
-        let event = self.field.step(self.held(keys));
+        let had_rocks = !rocks.is_empty();
+        let event = self.field.step(held);
         self.note_booms(&rocks, ship);
         let sounds = self.field.take_sounds();
         self.sounds.extend(sounds.into_iter().map(sound_name));
+        if had_rocks && self.field.rocks.is_empty() {
+            self.jingles.push(Jingle::Clear);
+        }
         match event {
-            FieldEvent::Nothing => {}
+            FieldEvent::Nothing | FieldEvent::GameOver => {}
             FieldEvent::ExtraLife => self.banner = Some(("EXTRA SHIP".to_string(), until)),
             FieldEvent::Wave => {
                 let text = format!("WAVE {}", self.field.wave);
                 self.banner = Some((text, until));
             }
-            FieldEvent::GameOver => return self.finish(),
         }
-        Outcome::Continue
+        event
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        let input = matches!(event, Event::Key(_) | Event::Press { .. });
+        // A key or tap during the demo ends it and is swallowed.
+        if input && self.phase == Phase::Ready && self.attract.input() == attract::Event::Swallow {
+            self.fresh_field(self.seed);
+            self.guard.changed(self.now_ms());
+            return Outcome::Continue;
+        }
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => {
@@ -312,6 +464,7 @@ impl Game {
             }
             Event::Key(Key::Pause) => self.pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Motion) if self.phase == Phase::Paused => return self.toggle_motion(),
             Event::Key(Key::Start | Key::Fire) if self.phase != Phase::Playing => self.go(),
             Event::Key(_) => {}
             Event::Press { id, pos } => {
@@ -325,8 +478,13 @@ impl Game {
                     self.toggle_sound();
                     return Outcome::Continue;
                 }
+                if self.phase == Phase::Paused && contains(self.motion_button(layout), pos) {
+                    return self.toggle_motion();
+                }
                 if self.phase != Phase::Playing {
-                    self.go();
+                    if self.guard.allows(self.now_ms()) {
+                        self.go();
+                    }
                     return Outcome::Continue;
                 }
                 // A press on a control holds it; anywhere else it fires.
@@ -355,23 +513,42 @@ impl Game {
         }
     }
 
+    /// The reduced-motion switch in the pause box.
+    fn toggle_motion(&mut self) -> Outcome {
+        self.motion = self.motion.toggled();
+        Outcome::SaveMotion
+    }
+
+    /// The pause box's reduced-motion button, on the canvas.
+    pub fn motion_button(&self, layout: &Layout) -> Rect {
+        let area = layout.field_rect();
+        Rect::new(area.x + area.w / 2 - 88, area.y + area.h / 2 + 16, 176, 30)
+    }
+
+    /// A game begins: the start jingle and chime, the tap guarded.
+    fn begin(&mut self) {
+        self.phase = Phase::Playing;
+        self.jingles.push(Jingle::Start);
+        self.guard.changed(self.now_ms());
+    }
+
     /// Start, go on or play again, whichever fits the screen.
     fn go(&mut self) {
         match self.phase {
             Phase::Ready => {
-                self.phase = Phase::Playing;
-                self.sounds.push("start");
+                self.fresh_field(self.seed);
+                self.begin();
             }
-            Phase::Paused => self.phase = Phase::Playing,
+            Phase::Paused => {
+                self.phase = Phase::Playing;
+                self.guard.changed(self.now_ms());
+            }
             Phase::Playing => {}
             Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
                 self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                self.field = Field::new(self.seed);
-                self.phase = Phase::Playing;
+                self.fresh_field(self.seed);
                 self.new_best = false;
-                self.banner = None;
-                self.booms.clear();
-                self.sounds.push("start");
+                self.begin();
             }
             Phase::Over => {}
         }
@@ -380,9 +557,14 @@ impl Game {
     fn pause(&mut self) {
         match self.phase {
             Phase::Playing => self.phase = Phase::Paused,
-            Phase::Paused | Phase::Ready => self.phase = Phase::Playing,
+            Phase::Paused => self.phase = Phase::Playing,
+            Phase::Ready => {
+                self.fresh_field(self.seed);
+                self.begin();
+            }
             Phase::Over => {}
         }
+        self.guard.changed(self.now_ms());
         self.presses.clear();
     }
 
@@ -401,10 +583,12 @@ impl Game {
         self.over_step = self.steps;
         self.banner = None;
         self.presses.clear();
-        self.sounds.push("over");
+        self.guard.changed(self.now_ms());
+        self.jingles.push(Jingle::Over);
         if self.field.score > self.best {
             self.best = self.field.score;
             self.new_best = true;
+            self.jingles.push(Jingle::Best);
             return Outcome::Save;
         }
         Outcome::Continue
@@ -428,6 +612,20 @@ impl Game {
                 seed: i64::from(seed),
             })
             .collect();
+        for boom in &booms {
+            if let Some(size) = boom.kind {
+                let mut at = (boom.pos.x as i32, boom.pos.y as i32);
+                // Stacked above any points still close by, never on them.
+                while self.popups.live(step).any(|p| {
+                    (p.at.0 - at.0).abs() < POP_APART.0 && (p.at.1 - at.1).abs() < POP_APART.1
+                }) {
+                    at.1 -= POP_APART.1;
+                }
+                let text = size.points().to_string();
+                let color = crate::palette::pop(size);
+                self.popups.push(Popup::new(&text, at, color, step));
+            }
+        }
         if let (Some(pos), None) = (ship, self.field.ship) {
             let seed = step as i64;
             booms.push(Boom {
@@ -436,6 +634,9 @@ impl Game {
                 kind: None,
                 seed,
             });
+            self.stop.hit(LOSS_STOP);
+            self.shake.kick(LOSS_SHAKE);
+            self.flash.try_flash(step);
         }
         self.booms.extend(booms);
     }
