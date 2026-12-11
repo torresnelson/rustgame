@@ -1641,11 +1641,22 @@ fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("skyfire") else {
         return;
     };
+    screenshot_set(&|name, canvas| shots.save(name, canvas));
+    // Once per look (`plans/claude/skyfire-retro8.md`, phase 0 step 8):
+    // the retro 8-bit set, named `retro8-...`.
+    draw::retro8::forced(Look::Retro8, || {
+        screenshot_set(&|name, canvas| shots.save(&format!("retro8-{name}"), canvas));
+    });
+}
+
+/// Every screenshot of the set (both layouts), each handed to `save`
+/// with its name: the `screenshots` test's, and the retro8 tests'.
+pub(crate) fn screenshot_set(save: &dyn Fn(&str, &Canvas)) {
     for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
         let shot = |game: &Game, screen: &str| {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
             game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
+            save(&format!("{name}-{screen}"), &canvas);
         };
         let mut game = veteran(Game::new(false, 1, 12_345));
         shot(&game, "ready");
@@ -2188,7 +2199,7 @@ fn screenshots() {
         assert_eq!(game.phase, Phase::Over);
         shot(&game, "over");
         actives_shots(&shot);
-        let save = |screen: &str, canvas: &Canvas| shots.save(&format!("{name}-{screen}"), canvas);
+        let save = |screen: &str, canvas: &Canvas| save(&format!("{name}-{screen}"), canvas);
         screens::round_six_shots(&shot, &save, &layout);
         cadet::round_six_shots(&shot);
         hub::hangar_shots(&shot);
@@ -3193,6 +3204,14 @@ mod hibit_cast;
 mod hibit_field;
 mod hub;
 mod qa;
+mod retro8;
+mod retro8_backdrop;
+mod retro8_bosses;
+mod retro8_cast;
+mod retro8_field;
+mod retro8_fx;
+mod retro8_marks;
+mod retro8_screens;
 mod round11;
 mod round12;
 mod round13;
