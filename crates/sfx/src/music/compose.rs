@@ -572,5 +572,7 @@ pub fn cue_sheet(
     }
 }
 
+pub mod demo;
+
 #[cfg(test)]
 mod tests;

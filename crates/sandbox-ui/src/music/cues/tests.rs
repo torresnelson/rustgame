@@ -189,3 +189,26 @@ fn game_music_hands_its_tracks_over_once() {
     assert_eq!(taken.map(|t| t.len()), Some(5));
     assert!(plugin.tracks.lock().unwrap().is_none());
 }
+
+#[test]
+fn the_default_hurry_label_is_compose_s() {
+    assert_eq!(CueNames::default().hurry, sfx::music::compose::HURRY_TEMPO);
+}
+
+#[test]
+fn a_composed_sheet_passes_the_kit_s_checks() {
+    use crate::music::kit::{MUSIC_BUDGET, check_loops, check_memory, check_sheet};
+    let songs = sfx::music::compose::demo::sheet();
+    let tracks = tracks(&songs);
+    let names = CueNames::default();
+    // The title, the jingles in the sheet's order, then the stage.
+    let got: Vec<&str> = tracks.iter().map(|t| t.name).collect();
+    assert_eq!(got, ["title", "start", "clear", "over", "best", "stage"]);
+    for misses in [
+        check_sheet(&tracks, &names),
+        check_loops(&tracks),
+        check_memory(&tracks, MUSIC_BUDGET),
+    ] {
+        assert!(misses.is_empty(), "{misses:#?}");
+    }
+}

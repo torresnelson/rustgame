@@ -29,6 +29,7 @@
 use std::sync::Mutex;
 
 use bevy::prelude::*;
+use sfx::music::compose::CueSongs;
 use sfx::music::{Mix, Song};
 
 use super::{Music, Track, music_plugin};
@@ -280,6 +281,22 @@ pub fn sheet(
         true,
     ));
     tracks
+}
+
+/// The tracks of a cue sheet composed with `sfx::music::compose`
+/// ([`cue_sheet`](sfx::music::compose::cue_sheet)), under the kit's
+/// default names ([`CueNames::default`]): [`sheet`] of its title, stage,
+/// hurry (`hurry_tempo` is frames a beat, played at tempo label
+/// [`CueNames::hurry`], 1, which is `compose::HURRY_TEMPO`) and
+/// jingles.
+pub fn tracks(songs: &CueSongs) -> Vec<Track> {
+    sheet(
+        &songs.title,
+        &songs.stage,
+        songs.hurry_tempo,
+        &songs.jingles,
+        &CueNames::default(),
+    )
 }
 
 /// The bevy plugin for a game's music, in one line of `main.rs`:
