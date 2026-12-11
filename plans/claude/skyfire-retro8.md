@@ -420,6 +420,71 @@ One commit per asset family, with ramps renamed as sub-palettes in the
 family's palette module. Each family ends with a 1x, 4x, greyscale and
 deuteranopia sheet and a frame strip of anything that moves.
 
+### Phase 1 handover (written at the end of phase 0)
+
+Branch `skyfire-retro8-p0`. Phase 0 built steps 1 and 3 to 8; step 2
+is dropped (decision 6). With `Look::Retro8` the whole game plays and
+draws every screen at render scale 1, plain: the 15d6c57 art where it
+exists, script drafts elsewhere. Measured on the 432 retro8 shots: no
+screen is all master colours yet, but on every one at most 1.9 % of
+the pixels are not master (1 to 3 colours a screen). These are hi-bit
+fills left in the shared screen code (F7's list below).
+
+**How it fits together.**
+- `Game::look` (`game::Look`, default `HiBit`) is draw-only.
+  `Game::draw` sets the render scale from it (`Look::render_scale`), and
+  each hook reads the look back from the canvas (`retro8::on(canvas)`:
+  scale 1). So no helper takes a new argument, and the hooks keep the
+  inputs of the hi-bit functions they stand in for.
+- Run-time switching is safe on both displays. The desktop
+  (`display.rs`) makes new textures on a new fine size. The web
+  (`web_display.rs`) resizes its frame canvas and re-keys its image
+  view on size. Both already handle a turned phone this way. Preview
+  on the desktop with `SKYFIRE_LOOK=retro8`. The browser keeps the
+  default.
+- Registry: each family's sprite module exports `ALL: &[Entry]` and
+  `DRAFTS: &[&str]`. An `Entry` is `name`, `class` (`Class`: budget of
+  layers and colours), `frames` (each a stack of `SpriteLayer`s, drawn
+  as one `Layers` actor) and `twin` (the hi-bit frames it stands for).
+  `sprites::retro8::{families, drafts, twin, find}` read them.
+- Twins: any hi-bit ramp art drawn through the shared helpers finds its
+  retro8 entry by its rows (`retro8::twin_at`, `twin_centred`, with
+  `Paint::{Plain, Keyed, Silhouette(rim)}`). Examples: item icons, HUD
+  icons, nodes, medals, pips, the decoy and drones, the shield pip, the
+  title's legend dart, the sigils, lamp and crown. Register an entry
+  with the right `twin` and it draws, with no shared-file edit. Missing
+  twins draw nothing and fail `retro8_draws_every_screen`.
+- Tests every family gets for free (`game/tests/retro8.rs`):
+  - `every_layer_has_three_colours_and_clear`;
+  - `every_actor_keeps_its_layer_budget`;
+  - `every_palette_is_master` (strict);
+  - `bosses_are_tiles`;
+  - `sprites_match_their_hit_boxes`;
+  - `frames_are_one_size`;
+  - `every_twin_stands_for_its_own_art`;
+  - `retro8_draws_every_screen` (scale 1, no blends, no missing twin);
+  - `master_stays_small`.
+
+  `no_drafts_left` is `#[ignore]` until phase 2: the integrator removes
+  the ignore once every `DRAFTS` is empty. Sheets:
+  `RUSTGAME_SHOTS=dir cargo test -p skyfire retro8_sheets` writes
+  `skyfire-retro8-sheet-<family>[-grey|-deutan].ppm`. The screenshots
+  test writes the retro set as `skyfire-retro8-*`.
+
+**Per family.** Every family owns its sprite, palette, draw and test
+files below and nothing else. A hook it lacks in a shared file goes to
+the integration owner, never into the shared file directly.
+
+| Family | Files owned | Fill | Hooks it gets (signature = the hi-bit function's) | Shared-file needs known now |
+| --- | --- | --- | --- | --- |
+| F1 field | `sprites/retro8/field.rs`, `palette/retro8/field.rs`, `game/draw/retro8/field.rs`, `game/tests/retro8_field.rs` | `ALL` (SHIP 5 poses, FLAME, PELLET, MINE, HOUND_*, SHIELD_SHARD), `SHIP_POSES`; drafts SHIP (hard poses), SHIELD_SHARD | `draw_ship(canvas, centre, fx::ShipLook, area)` (lean -2..2, flame frame, quick, shield, guarded, steps); `draw_shot(canvas, &Shot, centre, area)`; `draw_bullet(canvas, &Bullet, centre, steps, area)`; `draw_shatter(&Game, canvas, &Layout)`; `fighter(canvas, top_left, (scale, shadow, flame), area)` (hangar, map) | None. The pellet keeps 15d6c57's RED and SALMON until F1 moves it to MAGENTA and ORCHID (B4) |
+| F2 cast | `sprites/retro8/cast.rs`, `palette/retro8/cast.rs`, `game/draw/retro8/cast.rs`, `game/tests/retro8_cast.rs` | `ALL` (9 kinds incl. STACKER_LEAD, DRONE, DECOY, GUN_POD, ITEM_POD, SCRAP, POD_LETTERS, CRADLE, PIP_*, EXIT_BEACON), `enemy(kind)`, `entry(name)`; drafts STACKER, STACKER_LEAD, WALLER | `draw_enemy(&Game, canvas, &Layout, &Enemy)` (beat, flash, mark, elite, ward, plate, hot core, barrel, stack lead via `enemy.stack_left()`); `draw_pod(canvas, Pickup, pulse, centre, scale, area)`; `draw_exit_beacon(canvas, top_left, frame, area)`; `draw_wall_marks(&Game, canvas, &Layout)`; decoy, drones, elite pips by twin | The pedestal's cradle (`Game::draw_pedestal`, `sprites::POD`) and the title legend's marked dart are drawn in `draw.rs`. Ask for a hook if the cradle or the legend changes. HUNTER still wears MAGENTA and ORCHID, now reserved for bullets |
+| F3 bosses | `sprites/retro8/bosses.rs`, `palette/retro8/bosses.rs`, `game/draw/retro8/boss.rs`, `game/tests/retro8_bosses.rs` | `ALL` (SLAB, BARGE, SPIRE, SKIFF, PICKET, PART_* x 3 states, VISOR, PORT, HOLE, the mk2 parts, cracks, shards, crests), `hull(kind)`, `warden`, `mk2`, `Spots`; 15 drafts | `draw_boss(&Game, canvas, &Layout)` and `draw_wreck(&Game, canvas, &Layout)`, with `boss::BossLook` for every state (socket and crack places are hi-bit fine px: halve them); `draw(canvas, at, &BossLook, armour, area)` for sheets | None. The darkened field under a boss can be read by F5 from `game.field.boss` |
+| F4 effects | `sprites/retro8/fx.rs`, `palette/retro8/fx.rs`, `game/draw/retro8/fx.rs`, `game/tests/retro8_fx.rs` | `ALL` (BLAST, 5 frames: the toolkit's, copied to grow to 6 to 8), `HOT_FRAMES` | `explode(canvas, fx::Explosion, area)` (every blast: kills, ship, boss chain, wreck); `draw_sparks(&Game, canvas, &Layout)` | The bomb's screen flash and ring are in `Game::draw_field` (master colours already). Boss smoke and armour sparks are drawn by F3's `boss.rs`; F3 may call F4's functions |
+| F5 backdrop and decks | `sprites/retro8/scene.rs`, `palette/retro8/scene.rs`, `game/draw/retro8/{backdrop,deck}.rs`, `game/tests/retro8_backdrop.rs` | `ALL` (24 tiles), `tile_art`, `tile_palette`, `Sky` with 4 `bands`, `SKIES`, `tiles`, `planet` | `draw_sky(&Game, canvas, area)`, `draw(&Game, canvas, area)` (nebula, haze, stars, planet), `draw_station(&Game, canvas, &Layout)` | The hangar door's starfield is in `wall.rs` (F7) |
+| F6 marks and icons | `sprites/retro8/marks.rs`, `palette/retro8/marks.rs`, `game/tests/retro8_marks.rs` | `ALL` (31 item icons, LIFE, BOMB, SHIELD_ICON lit and empty, SHIELD_PIP, 8 nodes, BEACON_ICON, hangar icons, WIN_MARK, GOAL_FLAG, MEDAL_DISC, 4 fracture and 6 synergy sigils, RANK_PIP, ASSIST_TAG, LAMP_LIT and LAMP_OUT, ARMOUR_PIP, SURGE_BAND x 4, CHAMPION_CROWN), `icon(item)`, `node(node)`; 19 drafts | All by twin. The stateful marks go through F7's `screens.rs` (`sigil`, `assist_tag`, `surge_band`, `plated`, `champion_mark`), which draw F6's entries | Icons with more frames than their hi-bit twin need a hook |
+| F7 screens (with `ui-expert`) | `sprites/retro8/screens.rs`, `palette/retro8/screens.rs`, `game/draw/retro8/screens.rs`, `game/tests/retro8_screens.rs`; also the retro branches (`if retro8::on(canvas)`) of `game/draw/{wall,map,plate,surge,synergy,assist,text15}.rs`, which no other family touches | `ALL` (empty), `LOGO`, plates and signs | `draw_logo`, `text_mid` (1.5x stand-in: scale 1 today; pick 1 or 2), `panel`, `frame`, `framed_plate`, `sign_plate`, `plated`, `champion_mark`, `sigil`, `assist_tag`, `surge_band`; `to_master` (nearest master colour) | Most: the hangar wall, door and bays (`wall.rs`), the map (`map.rs`), the boss plate (`plate.rs`) and parts of `draw.rs` still fill in hi-bit ramp colours at scale 1. Add retro branches in the screen files above, and ask the integrator for hooks in `draw.rs` (banners, HUD fills, title) |
+
 ### Phase 2: integration (one agent)
 
 1. Merge F1 to F7 into `skyfire-retro8` one at a time, running the

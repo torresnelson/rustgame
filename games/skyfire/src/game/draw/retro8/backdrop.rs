@@ -5,7 +5,7 @@
 //! Owner: F5 (backdrop and decks), `plans/claude/skyfire-retro8.md`
 //! phase 1. Palettes in `palette::retro8::scene`. Hooks (called from
 //! `Game::draw_field`, phase 0): [`draw_sky`] (the sky under
-//! everything), [`draw`] (nebula, haze, stars, planet). The star and
+//! everything), [`draw()`] (nebula, haze, stars, planet). The star and
 //! planet motion (`backdrop::STARS`, `backdrop::planet_at`, the warp)
 //! is shared with the hi-bit look.
 //!

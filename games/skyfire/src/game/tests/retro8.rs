@@ -342,9 +342,9 @@ fn no_drafts_left() {
 }
 
 /// Every screen of the screenshot set, drawn in the retro look: at
-/// render scale 1, with every hi-bit sprite it meets found as a retro8
-/// twin. (The plain base still blends in places; phase 2 adds
-/// `retro8_draws_opaque`.)
+/// render scale 1, opaque (no blends: decision 3, the plan's
+/// `retro8_draws_opaque`), with every hi-bit sprite it meets found as a
+/// retro8 twin.
 #[test]
 fn retro8_draws_every_screen() {
     let screens = std::cell::Cell::new(0);
@@ -353,6 +353,7 @@ fn retro8_draws_every_screen() {
             screenshot_set(&|name, canvas| {
                 assert_eq!(canvas.scale(), 1, "{name}");
                 assert_eq!(canvas.fine_size(), canvas.size(), "{name}");
+                assert_eq!(canvas.blended(), 0, "{name} blends");
                 screens.set(screens.get() + 1);
             });
         });
