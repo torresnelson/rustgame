@@ -450,6 +450,24 @@ impl Sparks {
         self.draw_seeded(canvas, at, age, Self::seed_of(at), area, motion);
     }
 
+    /// [`Sparks::draw`] for a hit at `at` on a field drawn at `offset`
+    /// (its origin, plus [`Shake::offset`] when shaken), as
+    /// [`Popups::draw_offset`]: drawn at `at + offset`, seeded from `at`
+    /// alone, so the pattern holds still while the field shakes.
+    /// `area` is in canvas px as always.
+    pub fn draw_offset(
+        &self,
+        canvas: &mut Canvas,
+        (dx, dy): (i32, i32),
+        at: (i32, i32),
+        age: u64,
+        area: Rect,
+        motion: Motion,
+    ) {
+        let moved = (at.0 + dx, at.1 + dy);
+        self.draw_seeded(canvas, moved, age, Self::seed_of(at), area, motion);
+    }
+
     /// Draw the sparks of a hit at `(x, y)`, `age` steps old, their
     /// headings from `seed`, clipped to `area` (Skyfire's
     /// `plated_sparks`): nothing once `age` reaches `steps`. Under

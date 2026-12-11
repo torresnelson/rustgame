@@ -193,6 +193,52 @@ pub fn draw_sized(
     canvas: &mut Canvas,
     size: BlastSize,
     tones: &BlastTones,
+    centre: (i32, i32),
+    life: (u32, u32),
+    seed: i64,
+    area: Rect,
+) {
+    let blast = SizedBlast {
+        size,
+        tones,
+        centre,
+        life,
+        seed,
+    };
+    blast.draw_offset(canvas, (0, 0), area);
+}
+
+/// One [`draw_sized`] blast as a value, for a field drawn at an offset
+/// (its origin, plus `juice::Shake::offset` when shaken), as
+/// `juice::Popups::draw_offset`: `centre` is where it went off on the
+/// field, so a shaken field passes its moved origin and keeps its
+/// blasts' positions as they are.
+#[derive(Clone, Copy, Debug)]
+pub struct SizedBlast<'a> {
+    pub size: BlastSize,
+    pub tones: &'a BlastTones,
+    /// Its centre in field px (before the offset).
+    pub centre: (i32, i32),
+    /// Its age and length in steps.
+    pub life: (u32, u32),
+    /// The debris's and sparks' headings.
+    pub seed: i64,
+}
+
+impl SizedBlast<'_> {
+    /// Draw it at `centre + offset`, clipped to `area` (canvas px).
+    pub fn draw_offset(&self, canvas: &mut Canvas, (dx, dy): (i32, i32), area: Rect) {
+        let (size, tones, seed) = (self.size, self.tones, self.seed);
+        let (cx, cy) = (self.centre.0 + dx, self.centre.1 + dy);
+        draw_at(canvas, size, tones, (cx, cy), self.life, seed, area);
+    }
+}
+
+/// [`draw_sized`]'s body, at a canvas position.
+fn draw_at(
+    canvas: &mut Canvas,
+    size: BlastSize,
+    tones: &BlastTones,
     (cx, cy): (i32, i32),
     (age, steps): (u32, u32),
     seed: i64,

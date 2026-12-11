@@ -355,6 +355,37 @@ fn sparks_draw_the_same_inside_the_area_and_end() {
 }
 
 #[test]
+fn sparks_move_with_a_shaken_field_and_keep_their_pattern() {
+    // Arena's gap: sparks seeded from a shaken canvas position changed
+    // pattern with every jolt. `draw_offset` draws where the field is
+    // and seeds from the hit's place on it.
+    let area = Rect::new(0, 0, 64, 64);
+    let at = (30, 28);
+    for age in 0..Sparks::PLATED.steps {
+        let mut plain = Canvas::new(64, 64);
+        Sparks::PLATED.draw(&mut plain, at, age, area, FULL);
+        let mut still = Canvas::new(64, 64);
+        Sparks::PLATED.draw_offset(&mut still, (0, 0), at, age, area, FULL);
+        assert_eq!(plain, still, "no offset draws as `draw` at {age}");
+        for (dx, dy) in [(2, -1), (-3, 3)] {
+            let mut moved = Canvas::new(64, 64);
+            Sparks::PLATED.draw_offset(&mut moved, (dx, dy), at, age, area, FULL);
+            let mut copied = Canvas::new(64, 64);
+            let shifted = (at.0 + dx, at.1 + dy);
+            let seed = Sparks::seed_of(at);
+            Sparks::PLATED.draw_seeded(&mut copied, shifted, age, seed, area, FULL);
+            assert_eq!(moved, copied, "({dx}, {dy}) at {age}");
+            // The same picture, moved: every lit pixel shifts by the offset.
+            for y in 4..60 {
+                for x in 4..60 {
+                    assert_eq!(plain.get(x, y), moved.get(x + dx, y + dy), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn reduced_motion_sparks_burn_out_where_struck() {
     let area = Rect::new(0, 0, 64, 64);
     let spread = |motion| {

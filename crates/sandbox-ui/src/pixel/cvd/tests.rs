@@ -1,5 +1,5 @@
 use super::*;
-use crate::pixel::palette::{BLACK, GREEN, MASTER, RED, WHITE};
+use crate::pixel::palette::{BLACK, BLUE, GOLD, GREEN, MASTER, RED, SILVER, SKY, WHITE};
 
 /// The previews Skyfire's sheets use, copied as they are in
 /// `games/skyfire/src/game/tests/retro8.rs`: the reference the kit's
@@ -139,4 +139,92 @@ fn check_pairs_names_the_pair_and_the_map() {
     // One miss per map for a colour against itself.
     let same = check_pairs(&[("a", RED, "b", RED)]);
     assert_eq!(same.len(), DICHROMATS.len());
+}
+
+/// The identity map: the colour as it is.
+const NORMAL: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+#[test]
+fn seen_lab_is_cielab() {
+    // Known sRGB values in CIE 1976 L*a*b* (D65), to a unit.
+    let known = [
+        (BLACK, [0.0, 0.0, 0.0]),
+        ((255, 255, 255), [100.0, 0.0, 0.0]),
+        ((255, 0, 0), [53.24, 80.09, 67.20]),
+        ((0, 255, 0), [87.73, -86.18, 83.18]),
+        ((0, 0, 255), [32.30, 79.19, -107.86]),
+    ];
+    for (c, want) in known {
+        let got = seen_lab(c, &NORMAL);
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1.0, "{c:?}: {got:?} want {want:?}");
+        }
+    }
+    // Lightness follows the luminance the ratio uses.
+    for c in samples() {
+        let [l, _, _] = seen_lab(c, &DEUTAN);
+        let y = seen_lum(c, &DEUTAN);
+        let from_y = if y > 0.008_856 {
+            116.0 * y.cbrt() - 16.0
+        } else {
+            903.3 * y
+        };
+        assert!((l - from_y).abs() < 0.5, "{c:?}: {l} and {from_y}");
+    }
+}
+
+#[test]
+fn hue_apart_ignores_lightness_and_is_symmetric() {
+    // Greys differ only in lightness.
+    assert!(hue_apart(BLACK, WHITE, &NORMAL) < 0.5);
+    assert!(hue_apart((60, 60, 60), (200, 200, 200), &PROTAN) < 0.5);
+    for (a, b) in [(RED, GREEN), (BLUE, GOLD), (SKY, SILVER)] {
+        for (_, m) in &DICHROMATS {
+            assert_eq!(hue_apart(a, b, m), hue_apart(b, a, m));
+        }
+    }
+}
+
+#[test]
+fn pairs_apart_in_hue_pass_and_the_red_green_confusion_still_misses() {
+    // Swarm's gap: blue against gold at like luminance is two hues for
+    // every dichromat but the tritan, and the luminance check missed it.
+    let (blue, gold) = ((40, 120, 248), (200, 140, 0));
+    let lum = ratio(seen_lum(blue, &PROTAN), seen_lum(gold, &PROTAN));
+    assert!(lum < CVD_APART, "close in luminance: {lum:.2}");
+    assert!(hue_apart(blue, gold, &PROTAN) > 2.0 * CVD_HUE_APART);
+    let pair = [("sprayer", blue, "wasp", gold)];
+    assert!(check_pairs(&pair).is_empty(), "{:#?}", check_pairs(&pair));
+    let old = check_pairs_luminance(&pair);
+    assert!(old.iter().any(|m| m.contains("protanopia")), "{old:#?}");
+    // Red and green under deuteranopia: close in luminance and in hue.
+    assert!(hue_apart(RED, GREEN, &DEUTAN) < CVD_HUE_APART);
+    let misses = check_pairs(&[("friend", RED, "foe", GREEN)]);
+    assert!(
+        misses
+            .iter()
+            .any(|m| m.contains("deuteranopia") && m.contains("hue")),
+        "{misses:#?}"
+    );
+    // The other calibration points in `CVD_HUE_APART`'s doc.
+    assert!(hue_apart(SKY, SILVER, &PROTAN) < CVD_HUE_APART);
+    assert!(hue_apart(BLUE, GOLD, &PROTAN) > CVD_HUE_APART);
+}
+
+#[test]
+fn the_hue_check_only_ever_forgives() {
+    // Every miss of `check_pairs` is a miss of the luminance check:
+    // hue tells more pairs apart, never fewer.
+    let mut pairs = Vec::new();
+    for &a in MASTER.iter() {
+        for &b in MASTER.iter() {
+            pairs.push(("a", a, "b", b));
+        }
+    }
+    let new = check_pairs(&pairs).len();
+    let old = check_pairs_luminance(&pairs).len();
+    assert!(new < old, "{new} of {old}");
+    for &c in MASTER.iter() {
+        assert_eq!(check_pairs(&[("a", c, "b", c)]).len(), DICHROMATS.len());
+    }
 }

@@ -25,7 +25,7 @@ phase 3). Every other game keeps the plain rules of this page.
 | Module | What it gives you |
 | --- | --- |
 | `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows, `contrast(a, b)` (WCAG ratio) |
-| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of`; `Layers` of `SpriteLayer`s (a stack of `.abc` sprites drawn as one actor: one keyline round the union, `.draw_keyed`, `.draw_flashed`, `.draw_swapped` per layer, `.colors`, `.check`) |
+| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of`; `Layers` of `SpriteLayer`s (a stack of `.abc` sprites drawn as one actor: one keyline round the union, `.draw_keyed`, `.draw_flashed`, `.draw_white` (a solid white silhouette: the strong hit flash, since `.draw_flashed` barely lifts a dark sprite), `.draw_swapped` per layer, `.colors`, `.check`) |
 | `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither`, `gradient`, `hash` (steady placement), `overlaps` |
 | `stars` | `Starfield { width, height, layers, drift }` with `Layer`s; `.draw`, `.draw_layer`, `.stars` |
 | `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
@@ -43,7 +43,7 @@ and evidence every game shares; see "Collection kit" below:
 | --- | --- |
 | `registry` | `Budget::{FLAT, SMALL, LARGE}`, `Art::new(name, budget, frames)` / `Art::plain(name, &[&ROWS], palette)` / `.with_budget`, the `sandbox_ui::layers!` macro, `ART_MARGIN` (4), `check_layers`, `check_budgets`, `check_frames`, `check_master`, `check_colors`, `check_sizes`, `check_draws_inside`, `check_reserved` |
 | `measure` | `colours`, `off_master`, `check_colour_budget` (`FIELD_COLOURS` 32 on `FIELD_SHARE` 0.9, `FIELD_MAX` 40), `check_hard` (scale 1, no blends), `mean_luminance`, `flashes`, `worst_second` (`FLASH_LIMIT` 3), `stands_out`, `check_stand_out` (`GRAPHICS` 3.0), `TEXT` 4.5 |
-| `cvd` | `grey`, `deutan`, `protan`, `tritan`, `preview`, `seen_lum`, `ratio`, `mapped`, `check_pairs` (`CVD_APART` 1.5) |
+| `cvd` | `grey`, `deutan`, `protan`, `tritan`, `preview`, `seen_lum`, `ratio`, `mapped`, `seen_lab`, `hue_apart`, `check_pairs` (apart by `CVD_APART` 1.5 in luminance or `CVD_HUE_APART` 40 in hue and chroma), `check_pairs_luminance` (the old luminance-only rule) |
 | `sheet` | `sheet(&[Art], grounds)` (1x, 4x, keyed on each ground), `strip(frames, rect, cols)`; `Shots::save_sheet` writes it with `-grey`, `-deutan`, `-protan`, `-tritan` copies |
 | `evidence` | `Evidence::{from_env, screen, sheet, strip, strip_canvases, effects, music, check, note, finish}` and `Frame { field, buttons }`: the per-game report `evidence.sh` runs |
 | `beat` | `frame` offset by the actor's x (formation idles out of step) |
@@ -135,6 +135,10 @@ Rules crates (`crates/*-core`) never draw.
   `check_decision_text` passes it at scale 1 even when its word
   (`SCORE`, `BEST`) is a decision word on the game over panel. A
   game drawing its own stat boxes names them with `hud_label` too.
+  Lives go in `widgets::life_box(canvas, rect, "LIVES", lives, icon)`:
+  the stat box with a row of `Layers` icons where the value goes
+  (`LIFE_GAP` 2 px apart), one icon and `X<n>` at scale 2 when they do
+  not fit.
   Keep the HUD outside the field where the
   layout allows; on the field use `outlined` text.
 - Title screens: a pixel logo (`logo` with `rows` graded light to dark
@@ -189,8 +193,14 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
   budget), and `check_stand_out(&threats, &palette::GROUNDS, BLACK)`
   for every threat on every ground tone.
 - **Colour blindness**: `cvd::check_pairs` on the pairs that must stay
-  apart (player and enemy, pickup and hazard); the sheets' `-deutan`,
-  `-protan` and `-tritan` copies are previews to look at, not proof.
+  apart (player and enemy, pickup and hazard). A pair passes a map when
+  the dichromat sees it 1.5:1 apart in luminance (`CVD_APART`) or 40
+  apart in CIELAB's a*b* plane (`CVD_HUE_APART`, hue and chroma after
+  Machado's simulation), so blue against gold passes under protanopia
+  and red against green still misses under deuteranopia.
+  `check_pairs_luminance` keeps the older luminance-only rule. The
+  sheets' `-deutan`, `-protan` and `-tritan` copies are previews to
+  look at, not proof.
 - **Flashes**: draw the biggest event's frames (`juice::FlashGate`
   gates screen flashes at `FLASH_GAP` 20 steps) and check
   `worst_second(&flashes(&lums)) <= FLASH_LIMIT` (3, WCAG 2.3.1).
@@ -216,8 +226,10 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
   crate): `HitStop` (the larger of two, at most 8 steps), `Shake`
   (field only, never the HUD, at most 3 px and 16 steps), `FlashGate`
   and `screen_flash`, `Popups` (`draw_offset` adds the shaken field's
-  origin, so pop-ups move with it), `Sparks`, and `pixel::blast::draw_sized`
-  (S 16, M 24, L 32 px). Every effect takes `juice::Motion`, the
+  origin, so pop-ups move with it), `Sparks` (`draw_offset` likewise,
+  seeded from the field position so a jolt keeps the pattern), and
+  `pixel::blast::draw_sized` (S 16, M 24, L 32 px; `SizedBlast {
+  .. }.draw_offset(canvas, origin, area)` for a shaken field). Every effect takes `juice::Motion`, the
   reduced-motion switch saved per player.
 - **Sheets and evidence**: an `evidence` test in `kit.rs` feeds the
   same screens, `sprites::art()`, a flash strip, `sounds()` and the

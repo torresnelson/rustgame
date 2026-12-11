@@ -68,6 +68,13 @@ fn label_inside(scale: i32) -> i32 {
 /// passes it at scale 1 even when `SCORE` or `BEST` is a decision word
 /// elsewhere (the game over panel). Returns the value's rect.
 pub fn stat_box(canvas: &mut Canvas, rect: Rect, label_text: &str, value: &str) -> Rect {
+    let at = stat_frame(canvas, rect, label_text);
+    centered(canvas, value, at, WHITE, CRITICAL_SCALE)
+}
+
+/// A [`stat_box`] without its value: the box and its label. Returns
+/// where the value's centre goes.
+fn stat_frame(canvas: &mut Canvas, rect: Rect, label_text: &str) -> (i32, i32) {
     let scale = floor_scale(canvas.size());
     draw_box(canvas, rect, None);
     let (width, height) = pixelfont::text_size(label_text, scale);
@@ -76,8 +83,51 @@ pub fn stat_box(canvas: &mut Canvas, rect: Rect, label_text: &str, value: &str) 
     hud_label(canvas, label_text, (rect.x + 7, top), WHITE, scale);
     let inside = rect.y + label_inside(scale) + 1;
     let bottom = rect.y + rect.h - 3;
-    let at = (rect.x + rect.w / 2, (inside + bottom) / 2);
-    centered(canvas, value, at, WHITE, CRITICAL_SCALE)
+    (rect.x + rect.w / 2, (inside + bottom) / 2)
+}
+
+/// The px between two icons of a [`life_box`].
+pub const LIFE_GAP: i32 = 2;
+
+/// A [`stat_box`] whose value is a row of lives: `lives` copies of
+/// `icon` centred where the value goes, [`LIFE_GAP`] px apart, or, when
+/// they do not fit inside the box, one icon and the count (`X5`) at
+/// [`CRITICAL_SCALE`]. Icons are clipped to `rect`. Returns the rect
+/// the row covers (empty for no lives).
+pub fn life_box(
+    canvas: &mut Canvas,
+    rect: Rect,
+    label_text: &str,
+    lives: u32,
+    icon: Layers,
+) -> Rect {
+    let (cx, cy) = stat_frame(canvas, rect, label_text);
+    let (w, h) = icon.size();
+    let top = cy - h / 2;
+    let lives = lives.min(i32::MAX as u32) as i32;
+    let fits = (rect.w - 8 + LIFE_GAP) / (w + LIFE_GAP);
+    if lives <= fits {
+        let width = (lives * (w + LIFE_GAP) - LIFE_GAP).max(0);
+        let left = cx - width / 2;
+        for i in 0..lives {
+            let at = (left + i * (w + LIFE_GAP), top);
+            icon.draw(canvas, at, Look::PLAIN, rect);
+        }
+        return Rect::new(left, top, width, if lives > 0 { h } else { 0 });
+    }
+    let count = format!("X{lives}");
+    let (tw, th) = pixelfont::text_size(&count, CRITICAL_SCALE);
+    let width = w + LIFE_GAP * 2 + tw;
+    let left = cx - width / 2;
+    icon.draw(canvas, (left, top), Look::PLAIN, rect);
+    let text = label(
+        canvas,
+        &count,
+        (left + w + LIFE_GAP * 2, cy - th / 2),
+        WHITE,
+        CRITICAL_SCALE,
+    );
+    Rect::new(left, top.min(text.y), width, h.max(text.h))
 }
 
 /// A retro panel: black with a [`frame`] (Skyfire's `panel`).
