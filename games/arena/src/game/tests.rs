@@ -1,12 +1,13 @@
-//! Screen and input tests for the arena.
+//! Screen and input tests for the arena; the collection kit's checks,
+//! the juice and the screenshot and evidence writers are in `kit`.
+
+mod kit;
 
 use super::*;
 use crate::palette;
 use arena_core::{Bullet, Spark, Warning};
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::SOUND_MIN;
+use sandbox_ui::widgets::{GOLD, RED, SOUND_MIN};
 
 const LEFT_THUMB: PointerId = PointerId::Touch(1);
 const RIGHT_THUMB: PointerId = PointerId::Touch(2);
@@ -82,18 +83,18 @@ fn lose_last_life(game: &mut Game, score: u32) -> Outcome {
 }
 
 #[test]
-fn enter_space_p_or_a_tap_starts_with_the_start_sound() {
+fn enter_space_p_or_a_tap_starts_with_the_start_jingle() {
     for start in [Key::Start, Key::Pause] {
         let mut game = game();
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing);
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
     }
     for layout in [landscape(), portrait()] {
         let mut game = Game::new(true, 1, 0);
         press(&mut game, &layout, LEFT_THUMB, pad(&layout, 0));
         assert_eq!(game.phase, Phase::Playing);
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
         // The tap that starts holds no stick.
         slide(&mut game, &layout, LEFT_THUMB, (0, 0));
         assert_eq!(game.input(NO_KEYS, &layout), Input::default());
@@ -231,6 +232,9 @@ fn a_tap_while_paused_goes_on() {
     let layout = portrait();
     let mut game = playing();
     key(&mut game, Key::Pause);
+    for _ in 0..20 {
+        game.step(NO_KEYS, &layout);
+    }
     press(&mut game, &layout, LEFT_THUMB, pad(&layout, 1));
     assert_eq!(game.phase, Phase::Playing);
 }
@@ -265,7 +269,11 @@ fn a_new_best_is_saved_and_a_low_score_keeps_the_old_one() {
     assert_eq!(lose_last_life(&mut game, 900), Outcome::Save);
     assert_eq!((game.best, game.new_best), (900, true));
     let sounds = game.take_sounds();
-    assert!(sounds.contains(&"over") && !sounds.contains(&"player_hit"));
+    assert!(
+        !sounds.contains(&"player_hit"),
+        "the game over jingle stands in"
+    );
+    assert!(game.take_jingles().contains(&Jingle::Over));
 
     let mut game = playing();
     assert_eq!(lose_last_life(&mut game, 100), Outcome::Continue);
@@ -284,10 +292,10 @@ fn the_game_over_screen_waits_before_a_new_game() {
     for _ in 0..RESTART_STEPS {
         game.step(NO_KEYS, &layout);
     }
-    game.take_sounds();
+    game.take_jingles();
     press(&mut game, &layout, LEFT_THUMB, pad(&layout, 0));
     assert_eq!(game.phase, Phase::Playing);
-    assert_eq!(game.take_sounds(), ["start"]);
+    assert_eq!(game.take_jingles(), [Jingle::Start]);
     assert_eq!(game.arena.score, 0);
     assert_eq!(game.arena.lives, arena_core::START_LIVES);
     assert_eq!(game.arena.wave, 0);
@@ -319,7 +327,11 @@ fn waves_and_pickups_show_banners_with_their_sounds() {
     game.arena.enemies.clear();
     game.step(NO_KEYS, &layout);
     assert_eq!(banner(&game).as_deref(), Some("WAVE CLEAR"));
-    assert!(game.take_sounds().contains(&"clear"));
+    assert!(
+        !game.take_sounds().contains(&"clear"),
+        "the jingle stands in"
+    );
+    assert_eq!(game.take_jingles(), [Jingle::Start, Jingle::Clear]);
 }
 
 #[test]
@@ -378,7 +390,7 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::Clear,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["start", "over", "pause", "resume"]) {
+    for name in played.iter().chain(&["start", "multi", "pause", "resume"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -408,23 +420,27 @@ fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
         let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
         rects.extend(layout.stat_boxes.iter().map(|&(_, r)| r));
-        rects.extend(layout.pads.iter().map(|&(_, r)| r));
         rects.push(layout.frame());
+        // The keys' help and the thumb pads take turns in one space.
+        let mut turns: Vec<Rect> = layout.pads.iter().map(|&(_, r)| r).collect();
         if !layout.help.is_empty() {
             let width = layout
                 .help
                 .iter()
-                .map(|line| pixelfont::text_size(line, 1).0)
+                .map(|line| pixelfont::text_size(line, 2).0)
                 .max()
                 .unwrap();
             let (x, y) = layout.help_pos;
-            rects.push(Rect::new(x, y, width, layout.help.len() as i32 * 12));
+            turns.push(Rect::new(x, y, width, layout.help.len() as i32 * 18));
         }
         for (i, a) in rects.iter().enumerate() {
             assert!(inside(*a, layout.size), "{a:?}");
-            for b in &rects[i + 1..] {
+            for b in rects[i + 1..].iter().chain(&turns) {
                 assert!(!overlaps(*a, *b), "{a:?} and {b:?}");
             }
+        }
+        for turn in &turns {
+            assert!(inside(*turn, layout.size), "{turn:?}");
         }
         let pause = layout.buttons.iter().find(|b| b.action == "pause");
         assert!(pause.unwrap().rect.h >= 44);
@@ -577,197 +593,11 @@ fn the_robot_blinks_while_it_cannot_be_hit() {
         .map(|steps| {
             game.arena.player.invulnerable = steps;
             game.draw(&mut canvas, &layout);
-            canvas.get(x, y + 1) == Some(palette::ROBOT[1])
+            canvas.get(x, y - 4) == Some(palette::ROBOT[2])
         })
         .collect();
     assert!(visible[0], "drawn when not blinking");
     assert!(visible.contains(&false));
-}
-
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
-/// `shots.sh`).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("arena") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 1_234);
-        shot(&game, "ready");
-        key(&mut game, Key::Start);
-        for _ in 0..20 {
-            game.step(NO_KEYS, &layout);
-        }
-        shot(&game, "banner");
-        // Walk and fire round the floor for a while.
-        for i in 0..400u32 {
-            let keys = Keys {
-                up: (i / 60) % 4 == 0,
-                down: (i / 60) % 4 == 2,
-                left: (i / 60) % 4 == 3,
-                right: (i / 60) % 4 == 1,
-                aim_up: (i / 25) % 4 == 0,
-                aim_right: (i / 25) % 4 == 1,
-                aim_down: (i / 25) % 4 == 2,
-                aim_left: (i / 25) % 4 == 3,
-            };
-            game.step(keys, &layout);
-            if game.phase != Phase::Playing {
-                break;
-            }
-        }
-        shot(&game, "playing");
-        let mut muted = playing();
-        key(&mut muted, Key::Sound);
-        shot(&muted, "muted");
-        // Every kind, warnings at the gates, pickups and shots.
-        let mut busy = playing();
-        busy.steps = 1_000;
-        let arena = &mut busy.arena;
-        let kinds = [
-            Kind::Chaser,
-            Kind::Wanderer,
-            Kind::Splitter,
-            Kind::Bit,
-            Kind::Shooter,
-            Kind::Brute,
-        ];
-        for (i, kind) in kinds.into_iter().enumerate() {
-            let mut enemy = enemy(kind, Vec2::new(40.0 + 50.0 * i as f32, 40.0));
-            enemy.age = i as u32 * 7;
-            enemy.flash = if i == 2 { 3 } else { 0 };
-            arena.enemies.push(enemy);
-        }
-        for (i, gate) in Gate::ALL.into_iter().enumerate() {
-            arena.warnings.push(Warning {
-                gate,
-                kind: kinds[i],
-                timer: 12 + i as u32 * 5,
-            });
-        }
-        for (i, power) in [Power::Rapid, Power::Triple, Power::Life]
-            .into_iter()
-            .enumerate()
-        {
-            arena.pickups.push(Pickup {
-                pos: Vec2::new(130.0 + 30.0 * i as f32, 200.0),
-                power,
-                life: 300,
-            });
-        }
-        for i in 0..4 {
-            arena.bullets.push(Bullet {
-                pos: Vec2::new(180.0 + 10.0 * i as f32, 128.0),
-                vel: Vec2::new(5.0, 0.0),
-            });
-        }
-        arena.shots.push(Bullet {
-            pos: Vec2::new(200.0, 100.0),
-            vel: Vec2::new(-1.0, 0.0),
-        });
-        for k in 0..8u32 {
-            let angle = k as f32 * 0.8;
-            arena.sparks.push(Spark {
-                pos: Vec2::new(120.0 + 6.0 * angle.cos(), 150.0 + 6.0 * angle.sin()),
-                vel: Vec2::ZERO,
-                life: 4 + k * 2,
-            });
-        }
-        arena.player.rapid = 300;
-        arena.player.facing = Vec2::new(1.0, 0.0);
-        shot(&busy, "busy");
-        key(&mut busy, Key::Pause);
-        shot(&busy, "paused");
-        key(&mut busy, Key::Pause);
-        lose_last_life(&mut busy, 4_321);
-        shot(&busy, "over");
-    }
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in draw::all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    let palettes = [
-        palette::FLOOR,
-        palette::BRICK,
-        palette::CAP,
-        palette::GATE,
-        palette::GLOW,
-        palette::ROBOT,
-        palette::VISOR,
-        palette::GUN,
-        palette::MUZZLE,
-        palette::BOLT,
-        palette::SLIME,
-        palette::DRONE,
-        palette::BLOB,
-        palette::TURRET,
-        palette::BRUTE,
-        palette::CORE,
-        palette::EYES,
-        palette::PELLET,
-        palette::RAPID,
-        palette::TRIPLE,
-        palette::LIFE,
-        palette::PLATE,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-        [
-            palette::LOGO.outline,
-            palette::LOGO.shadow,
-            palette::LOGO.rows[3],
-        ],
-    ];
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-}
-
-#[test]
-fn sprites_match_their_hit_circles() {
-    use crate::sprites::{ROBOT_BACK, ROBOT_FRONT, ROBOT_SIDE};
-    use arena_core::PICKUP_RADIUS;
-    let diameter = |radius: f32| (2.0 * radius) as i32;
-    // The circles, as in the rules.
-    let radii = [
-        (Kind::Chaser, 6.0),
-        (Kind::Wanderer, 5.0),
-        (Kind::Splitter, 8.0),
-        (Kind::Bit, 4.0),
-        (Kind::Shooter, 6.0),
-        (Kind::Brute, 11.0),
-    ];
-    for (kind, radius) in radii {
-        assert_eq!(kind.radius(), radius);
-        for frame in draw::enemy_art(kind).0 {
-            let size = Sprite::new(frame).size();
-            assert_eq!(size, (diameter(radius), diameter(radius)), "{kind:?}");
-        }
-    }
-    assert_eq!(PLAYER_RADIUS, 5.0);
-    for frame in ROBOT_FRONT.iter().chain(&ROBOT_BACK).chain(&ROBOT_SIDE) {
-        let size = Sprite::new(frame).size();
-        assert_eq!(size, (diameter(PLAYER_RADIUS), diameter(PLAYER_RADIUS)));
-    }
-    assert_eq!(PICKUP_RADIUS, 6.0);
-    for power in [Power::Rapid, Power::Triple, Power::Life] {
-        let size = Sprite::new(draw::pickup_art(power).0).size();
-        assert_eq!(size, (diameter(PICKUP_RADIUS), diameter(PICKUP_RADIUS)));
-    }
 }
 
 #[test]
@@ -834,21 +664,13 @@ fn nothing_on_the_floor_draws_over_the_walls() {
 #[test]
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
-        "MOVE ONE WAY, FIRE ANOTHER",
-        "TAP OR PRESS ENTER",
-        "SLIMES AND BLOBS CHASE",
-        "TURRETS SHOOT BACK",
-        "R: RAPID FIRE",
-        "3: TRIPLE SHOT",
-        "BEST 1234",
+        "MOVE AND FIRE APART",
+        "SLIMES CHASE",
+        "TURRETS SHOOT",
+        "RAPID FIRE",
+        "TRIPLE SHOT",
         "PAUSED",
-        "TAP TO GO ON",
-        "GAME OVER",
-        "SCORE 1234",
-        "NEW BEST!",
-        "TAP TO PLAY",
-        "RAPID",
-        "TRIPLE",
+        "R MOTION: FULL",
         "SOUND OFF",
         "MOVE",
         "AIM",
