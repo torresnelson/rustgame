@@ -115,6 +115,34 @@ table 3.3), and fix the audit's defects
 - `songs.rs` is a placeholder; take the music agent's file. Rocks plays
   `best` when the sheet has it (`game::cue_names`).
 
+## Wave A1 integration (after kit fix 1)
+
+Merged on `wave-a1` with the music agent's `songs.rs` (`songs-a1`)
+over the placeholder; its own tests (`check_sheet`, `check_loops`,
+`check_memory`, `check_repeat`, deep-bass share and `check_mix` of
+`explode` and `fire` against `sounds::sounds()`) pass. Kit fix 1
+follow-ups:
+
+- Pop-ups draw with `Popups::draw_offset` at the shaken origin; the
+  shifted copy (`draw_popups`) is gone.
+- The title is a `widgets::title_card` in the old card's room,
+  fitted round the words, instead of a hand-placed `panel`.
+- Control buttons draw with `widgets::draw_button` (labels at scale
+  2, the same pixels as the boxed labels they replace).
+- `SCORE` and `BEST` are decision words again (the HUD's stat box
+  labels pass as `hud_label`s).
+- `web/shots.sh` takes `touch-playing`, `touch-banner` and
+  `touch-ready`, and runs `game::tests::kit::screenshots` too.
+
+`evidence.sh rocks` after: 0 FAIL, nothing unmeasured; 28 screens,
+field colours 17 to 28 (budget 32), 0 off master, 0 blends; smallest
+capital 8.5 CSS px (landscape) and 14.5 (portrait); worst text
+contrast 4.93; smallest target 53.6 CSS px (landscape) and 45.6
+(portrait); art `cast` 7 entries, 73 frames, pass; loss strip 5
+flashes in 120 steps, worst second 3; 9 effects in range; music 6
+tracks (7 with the hurry), peaks 0.18 to 0.30, sheet, loops and
+memory pass; contact sheets `rocks-contact-<input>-<layout>.png`.
+
 ## Human checks
 
 1. On a phone at arm's length: do the three rock sizes and the ship's

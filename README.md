@@ -28,8 +28,11 @@ https://torresnelson.github.io/rustgame/
   at every edge and shoot the drifting rocks; large ones split into two
   faster medium ones, those into two small ones, and smaller rocks score
   more. Clear the field for a bigger wave; three ships, an extra one every
-  10 000 points, and 8-bit sound effects. Shaded, cratered rocks tumble
-  past a nebula and burst into dust.
+  10 000 points, and 8-bit sound effects. Rocks tumble through
+  hand-drawn frames and the ship has 32 drawn headings; pop-ups,
+  hit-stop, shake and a gated flash on a loss; music with a hurry for
+  the last rocks of a wave; an attract demo; reduced motion in the
+  pause box (R).
 - **Crates**: push every crate onto a goal, one push at a time and never
   pulling, through 15 original levels; unlimited undo, a level select,
   the fewest moves per level kept, and 8-bit sound effects. A brick
@@ -99,7 +102,8 @@ https://torresnelson.github.io/rustgame/
   press flaps it up; fly it through the gaps between stone columns without
   touching the stone, the roof or the ground. A point per column; the gaps
   narrow and the columns speed up a little with the score, and every gap
-  is reachable from the one before. With sound.
+  is reachable from the one before. With sound and music; left alone,
+  the ready screen plays a demo.
 - **Arena**: a twin-stick shooter. A small robot walks one way and fires
   another in a walled arena with four pillars, while waves of slimes,
   drones, splitting blobs, turrets and armoured brutes come in through
@@ -437,7 +441,9 @@ Dive also keep S as a second mute key.
   best) and pauses in the browser. On a phone hold the big buttons: `<`
   and `>` under the left thumb, THRUST and FIRE under the right, any of
   them at once; a thumb can slide from one button to the next, and a touch
-  on the field fires. Upright, the buttons sit under the field.
+  on the field fires. Upright, the buttons sit under the field. The
+  pause box turns reduced motion on or off (r, or a tap), saved for
+  every game; left alone, the title plays a demo until any input.
 - Crates: any key or tap closes the title card; then arrows or WASD
   move, u or backspace undoes (as far back as you like), r restarts the
   level, n or enter goes on once it is solved, l opens the level select
@@ -517,8 +523,10 @@ Dive also keep S as a second mute key.
 - Flap: space, up, W or a mouse click flaps; on a phone a tap anywhere
   flaps. The bat bobs until the first flap; enter, or p on the ready
   screen, starts without one. P or the pause button pauses and goes on,
-  m (or s) turns the sound off and on, esc quits on the desktop (keeping a new
+  r (or the pause box's button) turns reduced motion on or off, m (or s)
+  turns the sound off and on, esc quits on the desktop (keeping a new
   best) and pauses in the browser. Upright is the natural way to hold it.
+  Left alone, the ready screen plays a demo until any input.
 - Arena: WASD walk, the arrow keys aim and fire (8 directions, auto-fire
   while held), and the left mouse button held aims at the cursor and
   fires; enter or space starts, p pauses and goes on (and starts from the

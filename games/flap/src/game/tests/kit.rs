@@ -14,8 +14,10 @@ use sandbox_ui::widgets::{check_decision_text, check_game_over, check_mute, chec
 use sandbox_ui::{Canvas, InputKind};
 use touch::phone::{CAP_FLOOR_CSS, TARGET_CSS, TARGET_FLOOR_CSS, check_targets};
 
-/// The words of Flap's decision lines: start, restart, go on, flap.
-const DECISIONS: [&str; 4] = ["START", "AGAIN", "ON", "FLAP"];
+/// The words of Flap's decision lines: start, restart, go on, flap, and
+/// the game over panel's score and best (the HUD's `SCORE` and `BEST`
+/// are `hud_label`s, which the check passes at scale 1).
+const DECISIONS: [&str; 6] = ["START", "AGAIN", "ON", "FLAP", "SCORE", "BEST"];
 
 /// The core's hit boxes the art sits on: the bat's circle, a column's
 /// width (its tile is two courses tall).

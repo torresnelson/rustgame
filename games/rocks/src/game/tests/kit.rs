@@ -24,11 +24,10 @@ use sandbox_ui::widgets::{
 };
 use touch::phone::{CAP_FLOOR_CSS, TARGET_CSS, TARGET_FLOOR_CSS, check_targets};
 
-/// The words of decisions: start, restart and going on from a pause.
-/// (`SCORE` and `BEST` are also HUD labels, scale 1 where that reaches
-/// the phone floor; `check_game_over` holds the panel's lines, which
-/// `widgets::game_over` draws at scale 2.)
-const DECISIONS: [&str; 3] = ["START", "AGAIN", "GO ON"];
+/// The words of decisions: start, restart, going on from a pause, and
+/// the game over panel's score and best (the HUD's `SCORE` and `BEST`
+/// are `hud_label`s, which the check passes at scale 1).
+const DECISIONS: [&str; 5] = ["START", "AGAIN", "GO ON", "SCORE", "BEST"];
 
 /// One screen of the set: its name, canvas (text recorded), layout and
 /// the input whose words it shows.

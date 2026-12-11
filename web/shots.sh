@@ -21,7 +21,7 @@ packages=()
 for manifest in "$root"/games/*/Cargo.toml; do
     packages+=(-p "$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)")
 done
-test_cmd="cd $(printf '%q' "$root") && RUSTGAME_SHOTS=$(printf '%q' "$src") cargo test -q ${packages[*]} screenshots -- --exact game::tests::screenshots"
+test_cmd="cd $(printf '%q' "$root") && RUSTGAME_SHOTS=$(printf '%q' "$src") cargo test -q ${packages[*]} screenshots -- --exact game::tests::screenshots game::tests::kit::screenshots"
 if [ -n "${IN_NIX_SHELL:-}" ] || ! command -v nix-shell >/dev/null 2>&1; then
     bash -c "$test_cmd"
 else
@@ -37,7 +37,7 @@ burrow burrow playing busy ready
 crates crates level9 pushed levels
 defend defend playing tally ready
 dive dive playing bonus ready
-flap flap playing flap ready
+flap flap playing hit ready
 four-in-a-row fourinarow playing won-flash ready
 game-of-life gameoflife running gun picker-pulsar
 garden garden playing wave5 ready
@@ -52,7 +52,7 @@ pinball pinball playing launch ready
 pitch pitch batting fielding roster
 pong pong playing menu match-over
 rally rally country night desert
-rocks rocks playing banner ready
+rocks rocks touch-playing touch-banner touch-ready
 runner runner playing jump scene
 sand-simulator sandsimulator playing water-tool ready
 skyfire skyfire elites boss-carrier route

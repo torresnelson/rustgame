@@ -123,6 +123,32 @@ From `plans/claude/collection-audit.md` (Flap, 38/60) and
 - Take the music agent's `songs.rs` over the placeholder; its tests
   run `check_mix` against `sounds::sounds()` here.
 
+## Wave A1 integration (after kit fix 1)
+
+Merged on `wave-a1` with the music agent's `songs.rs` (`songs-a1`)
+over the placeholder; its own tests (`check_sheet`, `check_loops`,
+`check_memory`, `check_repeat`, deep-bass share and `check_mix` of
+`hit` and `flap` against `sounds::sounds()`) pass. Kit fix 1
+follow-ups:
+
+- The banner text is `widgets::title` again (GOLD over its UMBER
+  shadow, now master), not `outlined`.
+- The title is a `widgets::title_card` in the same room under the
+  bat; with the logo allowed down to scale 2 the second legend line,
+  "MISS THE STONE", is back in both layouts.
+- `SCORE` and `BEST` are decision words again (the HUD's stat box
+  labels pass as `hud_label`s).
+- No hand-made montages were in the tests; `evidence.sh` now writes
+  `flap-contact-<input>-<layout>.png` itself.
+
+`evidence.sh flap` after: 0 FAIL, nothing unmeasured; 44 screens,
+field colours 19 to 27 (budget 32), 0 off master, 0 blends; smallest
+capital 15.2 CSS px (landscape) and 10.7 (portrait); worst text
+contrast 4.57 (the banner, GOLD on the plate); smallest target 47.7
+CSS px; art `cast` 9 entries, 17 frames, pass; crash strip 4 flashes
+in 120 steps, worst second 3; 8 effects in range; music 6 tracks (7
+with the hurry), peaks 0.19 to 0.28, sheet, loops and memory pass.
+
 ## Human checks
 
 1. A phone in the hand: does the bat read at arm's length in the

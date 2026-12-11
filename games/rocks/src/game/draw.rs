@@ -12,6 +12,7 @@ use std::f32::consts::TAU;
 use super::*;
 use crate::palette;
 use crate::sprites::{self, FLAME, LIFE_ICON, SHOT};
+use sandbox_ui::Rgb;
 use sandbox_ui::attract;
 use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, draw_sized};
 use sandbox_ui::pixel::palette as master;
@@ -20,10 +21,9 @@ use sandbox_ui::pixel::{
     Dither, Drift, Layer, Sprite, Starfield, banner, dither, fill, outlined, ring, sphere,
 };
 use sandbox_ui::widgets::{
-    DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_sound_button, game_over,
-    label, stat_box, title_screen,
+    DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_button, draw_sound_button,
+    game_over, label, stat_box, title_card,
 };
-use sandbox_ui::{Rgb, juice::Popups, widgets};
 
 /// A banner's band grows to the field's width over this many steps.
 const BANNER_GROW: u64 = 8;
@@ -134,9 +134,8 @@ impl Game {
                 continue;
             }
             let lit = self.pressed(button.action);
-            draw_box(canvas, button.rect, None);
             let color = if lit { GOLD } else { master::WHITE };
-            centered(canvas, button.label, center(button.rect), color, 2);
+            draw_button(canvas, button, color);
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
@@ -211,25 +210,17 @@ impl Game {
             }
         }
         if self.phase == Phase::Playing || self.demo() {
-            self.draw_popups(canvas, view);
+            // The pop-ups are born in field px; the shaken origin moves
+            // them with the field.
+            let (area, step) = (view.area, self.steps);
+            self.popups
+                .draw_offset(canvas, view.origin, area, step, self.motion);
         }
         self.flash.draw(canvas, area, self.steps, self.motion);
         if !self.sound_on {
             let at = (area.x + 60, area.y + area.h - 12);
             outlined(canvas, "SOUND OFF", at, DIM, master::BLACK, 2, area);
         }
-    }
-
-    /// The points of broken rocks, rising where they broke (born in
-    /// field px, drawn in canvas px).
-    fn draw_popups(&self, canvas: &mut Canvas, view: View) {
-        let mut shown: Popups<POPUPS> = Popups::new();
-        for popup in self.popups.live(self.steps) {
-            let mut popup = *popup;
-            popup.at = (popup.at.0 + view.origin.0, popup.at.1 + view.origin.1);
-            shown.push(popup);
-        }
-        shown.draw(canvas, view.area, self.steps, self.motion);
     }
 
     /// The ship in its drawn heading nearest the rules' angle, keyed, its
@@ -360,9 +351,6 @@ impl Game {
                 text: "SHIP EVERY 10000",
             },
         ];
-        // A dark card under the words, so no star sits behind a letter.
-        let card = Rect::new(area.x + 16, area.y + 6, area.w - 32, area.h - 12);
-        widgets::panel(canvas, card);
         let title = Title {
             logo: "ROCKS",
             look: palette::LOGO,
@@ -372,8 +360,10 @@ impl Game {
             legend: &legend,
             step: self.steps,
         };
-        let inside = Rect::new(card.x + 4, card.y + 4, card.w - 8, card.h - 8);
-        title_screen(canvas, inside, &title);
+        // On a card fitted round the words, so no star sits behind a
+        // letter.
+        let room = Rect::new(area.x + 16, area.y + 6, area.w - 32, area.h - 12);
+        title_card(canvas, room, &title);
     }
 }
 

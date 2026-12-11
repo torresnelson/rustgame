@@ -20,7 +20,7 @@ use sandbox_ui::pixel::{
     frame, gradient, logo, outlined, sphere,
 };
 use sandbox_ui::widgets::{
-    Legend, Over, Prompt, Title, blink_on, fit_scale, game_over, panel, stat_box, title_screen,
+    Legend, Over, Prompt, Title, blink_on, fit_scale, game_over, stat_box, title, title_card,
 };
 
 /// The stars, in the upper sky, drifting slower than everything else.
@@ -282,8 +282,7 @@ impl Game {
                     let (band, open) = banner::opening(area, area.y + 38, 26, age, BANNER_GROW);
                     banner::plate(canvas, band, palette::PLATE, None, area);
                     if open {
-                        let at = (middle, band.y + 12);
-                        outlined(canvas, text, at, GOLD, BLACK, 2, area);
+                        title(canvas, text, (middle, band.y + 13), GOLD, 2);
                     }
                 } else if self.run.state == State::Ready && blink_on(self.steps) {
                     let prompt = flap_prompt(self.input);
@@ -318,10 +317,8 @@ impl Game {
             legend: &legend,
             step: self.steps,
         };
-        let card = Rect::new(area.x + 4, area.y + 4, area.w - 8, TITLE_H);
-        panel(canvas, card);
-        let inside = Rect::new(card.x + 3, card.y + 3, card.w - 6, card.h - 6);
-        title_screen(canvas, inside, &title);
+        let room = Rect::new(area.x + 4, area.y + 4, area.w - 8, TITLE_H);
+        title_card(canvas, room, &title);
     }
 
     /// The pause box: PAUSED, how to go on, and the reduced-motion
