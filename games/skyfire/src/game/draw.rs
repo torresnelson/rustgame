@@ -265,6 +265,11 @@ fn graded(canvas: &mut Canvas, rect: Rect, color: Rgb, scale: i32) {
         return;
     }
     let k = canvas.scale();
+    let foot = if retro8::on(canvas) {
+        crate::palette::retro8::screens::VALUE_FOOT
+    } else {
+        cast_ramps::VALUE_FOOT
+    };
     let top = (rect.y + VALUE_WHITE_ROWS * scale) * k;
     let bottom = (rect.y + rect.h) * k;
     for y in top..bottom {
@@ -276,7 +281,7 @@ fn graded(canvas: &mut Canvas, rect: Rect, color: Rgb, scale: i32) {
                 x += 1;
             }
             if x > start {
-                canvas.fill_fine(Rect::new(start, y, x - start, 1), cast_ramps::VALUE_FOOT);
+                canvas.fill_fine(Rect::new(start, y, x - start, 1), foot);
             } else {
                 x += 1;
             }
@@ -338,7 +343,11 @@ fn title(
     size: impl Into<Size>,
 ) -> Rect {
     let size = size.into();
-    let rect = widgets::title(canvas, text, at, color, size.scale());
+    let rect = if retro8::on(canvas) {
+        retro8::screens::title(canvas, text, at, color, size.scale())
+    } else {
+        widgets::title(canvas, text, at, color, size.scale())
+    };
     said(text, size, color, false, rect);
     rect
 }

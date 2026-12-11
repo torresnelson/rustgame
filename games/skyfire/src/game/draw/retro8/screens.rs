@@ -48,22 +48,91 @@ pub fn to_master(color: Rgb) -> Rgb {
         .unwrap_or(master::BLACK)
 }
 
-/// The SKYFIRE logo at `(cx, top)` and `scale`, graded cream to copper.
+/// The SKYFIRE logo centred on `cx` in the box the font logo of `scale`
+/// takes from `top` (7 x `scale` px tall): the art logo
+/// (`sprites::retro8::screens`), one art px `scale / 3` px, each word
+/// keyed in black; a white sheen sweeps its letters once every
+/// `SHEEN_EVERY` steps unless `calm`. At a scale that is no multiple of
+/// 3, the font logo in FIRE's grade. The rect it covers.
 pub fn draw_logo(
     canvas: &mut Canvas,
     (cx, top): (i32, i32),
     scale: i32,
-    _steps: u64,
-    _calm: bool,
+    steps: u64,
+    calm: bool,
     area: Rect,
 ) -> Rect {
-    logo(canvas, "SKYFIRE", (cx, top), scale, &pal::LOGO, area)
+    use crate::sprites::retro8::screens::{LOGO_FIRE, LOGO_FIRE_X, LOGO_SIZE, LOGO_SKY};
+    if scale < 3 || scale % 3 != 0 {
+        return logo(canvas, "SKYFIRE", (cx, top), scale, &pal::LOGO, area);
+    }
+    let k = scale / 3;
+    let (w, h) = LOGO_SIZE;
+    let (x, y) = (cx - w * k / 2, top + (7 * scale - h * k) / 2);
+    let look = Look8::scaled(k);
+    for (name, dx) in [("LOGO_SKY", 0), ("LOGO_FIRE", LOGO_FIRE_X)] {
+        if let Some(word) = crate::sprites::retro8::find(name) {
+            word.layers(0)
+                .draw_keyed(canvas, (x + dx * k, y), look, master::BLACK, area);
+        }
+    }
+    let age = steps % SHEEN_EVERY;
+    if !calm && age < SHEEN_STEPS {
+        // Stepped every 2 steps, as a hand-timed frame would be.
+        let span = w + h / 2 + 4;
+        let lead = -2 + span * (age - age % 2) as i32 / SHEEN_STEPS as i32;
+        for (rows, dx) in [(&LOGO_SKY, 0), (&LOGO_FIRE, LOGO_FIRE_X)] {
+            for (ry, row) in rows.iter().enumerate() {
+                for (rx, ch) in row.bytes().enumerate() {
+                    let (px, py) = (dx + rx as i32, ry as i32);
+                    if ch != b'.' && (0..2).contains(&(px + py / 2 - lead)) {
+                        let at = Rect::new(x + px * k, y + py * k, k, k);
+                        fill(canvas, at, area, pal::SHEEN);
+                    }
+                }
+            }
+        }
+    }
+    Rect::new(x - k, y - k, (w + 2) * k, (h + 2) * k)
 }
 
-/// The 1.5x text's stand-in at render scale 1: scale 1 text in the
-/// 1.5x layout's box (decision 2: 1.5x cannot exist at scale 1; F7
-/// picks scale 1 or 2 per use), outlined 1 px in `outline` if given;
-/// noted as `Size::Mid` like the text it stands for.
+/// A title with its drop shadow (`widgets::title`'s shape) centred on
+/// `at`: the shadow the master colour nearest the title's 70 % shade
+/// (umber under gold, slate grey under white, wine under orchid). The
+/// rect of its letters.
+pub fn title(canvas: &mut Canvas, text: &str, at: (i32, i32), color: Rgb, scale: i32) -> Rect {
+    let shadow = to_master(widgets::shade(color, -0.7));
+    canvas.text(text, at, color, scale, Some(shadow), true)
+}
+
+/// The widest a 1.5x word may grow at scale 2 (px): wider ones (the
+/// beacon's pay line, 274 px at scale 2 on a 240 px field) stay at
+/// scale 1.
+pub const MID_WIDE: i32 = 200;
+
+/// The scale the 1.5x text `text` takes at render scale 1 (decision 2:
+/// 1.5x cannot exist there). Scale 2 where it fits in [`MID_WIDE`]:
+/// its capitals 21.3 CSS px on a 390 x 844 phone upright, 16.3
+/// sideways, above the 1.5x text's 16.0 and 12.2; else scale 1 (10.7
+/// and 8.1). `plans/claude/skyfire-retro8.md`, the F7 note.
+pub fn mid_scale(text: &str) -> i32 {
+    if pixelfont::text_size(text, 2).0 <= MID_WIDE {
+        2
+    } else {
+        1
+    }
+}
+
+/// The size of the 1.5x text `text` at render scale 1, at its
+/// [`mid_scale`].
+pub fn mid_size(text: &str) -> (i32, i32) {
+    pixelfont::text_size(text, mid_scale(text))
+}
+
+/// The 1.5x text's stand-in at render scale 1: `text` at its
+/// [`mid_scale`] from its top-left `at` (callers lay it out with
+/// `text15::size_on`), outlined 1 px in `outline` if given; noted as
+/// `Size::Mid` like the text it stands for.
 pub fn text_mid(
     canvas: &mut Canvas,
     text: &str,
@@ -71,7 +140,7 @@ pub fn text_mid(
     (color, outline): (Rgb, Option<Rgb>),
     area: Rect,
 ) -> Rect {
-    let rects = pixelfont::pixel_rects(text, 1);
+    let rects = pixelfont::pixel_rects(text, mid_scale(text));
     if let Some(outline) = outline {
         for r in &rects {
             let grown = Rect::new(at.0 + r.x - 1, at.1 + r.y - 1, r.w + 2, r.h + 2);
@@ -86,7 +155,7 @@ pub fn text_mid(
             color,
         );
     }
-    let (w, h) = super::super::text15::size(text);
+    let (w, h) = mid_size(text);
     let rect = Rect::new(at.0, at.1, w, h);
     said(text, Size::Mid, color, outline.is_some(), rect);
     rect
@@ -110,14 +179,11 @@ pub fn frame(canvas: &mut Canvas, rect: Rect) {
 /// line, a flat body (hazard stripes crawling `offset` px for a
 /// warning), a rim line over a black foot.
 pub fn framed_plate(canvas: &mut Canvas, band: Rect, plate: &Plate, offset: i32, area: Rect) {
-    let (body, rim, mid) = (
-        to_master(plate.body[0]),
-        to_master(plate.rim),
-        to_master(plate.mid),
-    );
-    fill(canvas, band, area, body);
+    let plate = plate8(plate);
+    let (rim, mid) = (plate.rim, plate.mid);
+    two_bands(canvas, band, (plate.top, plate.bottom), area);
     if let Some(color) = plate.stripes {
-        banner::hazard(canvas, band, to_master(color), offset, area);
+        banner::hazard(canvas, band, color, offset, area);
     }
     let row = |y: i32| Rect::new(band.x, y, band.w, 1);
     fill(canvas, row(band.y - 1), area, master::BLACK);
@@ -138,22 +204,63 @@ pub fn framed_plate(canvas: &mut Canvas, band: Rect, plate: &Plate, offset: i32,
     );
 }
 
+/// The retro8 plate standing for the hi-bit banner plate `plate`, by
+/// role: a warning's, an item's, else the plain one.
+pub fn plate8(plate: &Plate) -> pal::Plate {
+    use crate::palette::cast_ramps::{PLATE_ITEM, PLATE_WARNING};
+    if plate.stripes.is_some() || *plate == PLATE_WARNING {
+        pal::PLATE_WARNING
+    } else if *plate == PLATE_ITEM {
+        pal::PLATE_ITEM
+    } else {
+        pal::PLATE_PLAIN
+    }
+}
+
+/// `rect` in two flat bands, `top` over `bottom`, the row between them
+/// a 2 x 2 dither of both anchored to the canvas (decision 4's raster
+/// bands).
+pub fn two_bands(canvas: &mut Canvas, rect: Rect, (top, bottom): (Rgb, Rgb), area: Rect) {
+    let seam = rect.y + rect.h / 2;
+    fill(
+        canvas,
+        Rect::new(rect.x, rect.y, rect.w, seam - rect.y),
+        area,
+        top,
+    );
+    fill(
+        canvas,
+        Rect::new(rect.x, seam, rect.w, rect.y + rect.h - seam),
+        area,
+        bottom,
+    );
+    let mut x = rect.x + (rect.x + seam).rem_euclid(2);
+    while x < rect.x + rect.w {
+        fill(canvas, Rect::new(x, seam, 1, 1), area, top);
+        x += 2;
+    }
+}
+
+/// The retro8 sign colours standing for the hi-bit `sign`, by role:
+/// `[body, mid line, rim]`.
+pub fn sign8(sign: &Sign) -> sandbox_ui::pixel::Palette {
+    use crate::palette::scene_ramps::{SIGN_FOCUS, SIGN_SHUT};
+    if *sign == SIGN_FOCUS {
+        pal::SIGN_FOCUS
+    } else if *sign == SIGN_SHUT {
+        pal::SIGN_SHUT
+    } else {
+        pal::SIGN_LIT
+    }
+}
+
 /// A bay's sign plate on `rect`: a flat body, a lit rim along the top,
 /// the mid line under it, a black foot.
 pub fn sign_plate(canvas: &mut Canvas, rect: Rect, sign: &Sign, area: Rect) {
-    fill(canvas, rect, area, to_master(sign.body[0]));
-    fill(
-        canvas,
-        Rect::new(rect.x, rect.y, rect.w, 1),
-        area,
-        to_master(sign.rim),
-    );
-    fill(
-        canvas,
-        Rect::new(rect.x, rect.y + 1, rect.w, 1),
-        area,
-        to_master(sign.mid),
-    );
+    let [body, mid, rim] = sign8(sign);
+    fill(canvas, rect, area, body);
+    fill(canvas, Rect::new(rect.x, rect.y, rect.w, 1), area, rim);
+    fill(canvas, Rect::new(rect.x, rect.y + 1, rect.w, 1), area, mid);
     let foot = Rect::new(rect.x, rect.y + rect.h - 2, rect.w, 2);
     fill(canvas, foot, area, master::BLACK);
 }
