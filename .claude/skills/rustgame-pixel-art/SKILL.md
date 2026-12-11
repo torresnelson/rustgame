@@ -22,7 +22,7 @@ keeps the 8-bit rules of this page and render scale 1.
 | Module | What it gives you |
 | --- | --- |
 | `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows, `contrast(a, b)` (WCAG ratio) |
-| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of` |
+| `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of`; `Layers` of `SpriteLayer`s (a stack of `.abc` sprites drawn as one actor: one keyline round the union, `.draw_keyed`, `.draw_flashed`, `.draw_swapped` per layer, `.colors`, `.check`) |
 | `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither`, `gradient`, `hash` (steady placement), `overlaps` |
 | `stars` | `Starfield { width, height, layers, drift }` with `Layer`s; `.draw`, `.draw_layer`, `.stars` |
 | `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
