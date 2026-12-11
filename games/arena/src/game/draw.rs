@@ -16,14 +16,14 @@ use crate::sprites::{
 };
 use arena_core::{BRUTE_HP, Block, FIRE_COOLDOWN, POWER_STEPS, RAPID_COOLDOWN};
 use sandbox_ui::juice::Sparks;
-use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, draw_sized};
+use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, SizedBlast};
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::{
     Dither, Layers, Look, Sprite, SpriteLayer, banner, beat, dither, fill, frame, hash, outlined,
 };
 use sandbox_ui::widgets::{
     DIM, GOLD, Legend, Over, Prompt, RED, Title, WHITE, centered, draw_box, draw_button,
-    draw_sound_button, fill_disc, game_over, label, shade, stat_box, title, title_card,
+    draw_sound_button, fill_disc, game_over, label, life_box, shade, stat_box, title, title_card,
 };
 
 /// A banner's band grows to the floor's width over this many steps.
@@ -58,11 +58,15 @@ struct View {
 
 impl View {
     fn at(&self, point: Vec2) -> (i32, i32) {
-        (
-            self.origin.0 + point.x.floor() as i32,
-            self.origin.1 + point.y.floor() as i32,
-        )
+        let (x, y) = floor_px(point);
+        (self.origin.0 + x, self.origin.1 + y)
     }
+}
+
+/// A floor position in whole floor px, before the view's origin: what
+/// the kit's offset drawings (sparks, blasts, pop-ups) take.
+fn floor_px(point: Vec2) -> (i32, i32) {
+    (point.x.floor() as i32, point.y.floor() as i32)
 }
 
 /// The eighth of a turn `dir` points to: 0 east, 2 south, 4 west, 6
@@ -146,8 +150,9 @@ impl Game {
                 "BEST" => self.best.to_string(),
                 "WAVE" => arena.wave.to_string(),
                 "LIVES" => {
-                    stat_box(canvas, rect, name, "");
-                    self.draw_lives(canvas, rect);
+                    // Lives as small robots.
+                    let icon = Layers::new(LIFE_ICON[0]);
+                    life_box(canvas, rect, name, arena.lives, icon);
                     continue;
                 }
                 _ => format!("X{}", arena.multiplier()),
@@ -184,24 +189,6 @@ impl Game {
             self.draw_sticks(canvas, layout);
         }
         self.draw_message(canvas, layout);
-    }
-
-    /// Lives as small robots (one and a count when they do not fit).
-    fn draw_lives(&self, canvas: &mut Canvas, rect: Rect) {
-        let lives = self.arena.lives as i32;
-        let (x, y) = center(rect);
-        let icon = Layers::new(LIFE_ICON[0]);
-        let y = y - 1;
-        let fit = (rect.w - 8) / 10;
-        if lives <= fit {
-            let width = lives * 10 - 2;
-            for i in 0..lives {
-                icon.draw(canvas, (x - width / 2 + i * 10, y), Look::PLAIN, rect);
-            }
-        } else {
-            icon.draw(canvas, (x - 20, y), Look::PLAIN, rect);
-            label(canvas, &format!("x{lives}"), (x - 8, y - 2), WHITE, 2);
-        }
     }
 
     fn draw_arena(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -241,20 +228,19 @@ impl Game {
         }
         for &(pos, step) in &self.dings {
             let age = self.steps.saturating_sub(step);
-            DING.draw(canvas, view.at(pos), age, area, self.motion);
+            DING.draw_offset(canvas, view.origin, floor_px(pos), age, area, self.motion);
         }
         for boom in &self.booms {
             let (size, tones, steps) = boom_look(boom.kind);
             let age = self.steps.saturating_sub(boom.step) as u32;
-            draw_sized(
-                canvas,
+            let blast = SizedBlast {
                 size,
                 tones,
-                view.at(boom.pos),
-                (age, steps),
-                boom.seed,
-                area,
-            );
+                centre: floor_px(boom.pos),
+                life: (age, steps),
+                seed: boom.seed,
+            };
+            blast.draw_offset(canvas, view.origin, area);
         }
         for spark in &arena.sparks {
             let (color, size) = match spark.life {

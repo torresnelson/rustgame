@@ -14,7 +14,7 @@ use crate::palette;
 use crate::sprites::{self, FLAME, LIFE_ICON, SHOT};
 use sandbox_ui::Rgb;
 use sandbox_ui::attract;
-use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, draw_sized};
+use sandbox_ui::pixel::blast::{BlastSize, BlastTones, RETRO_FIRE, SizedBlast};
 use sandbox_ui::pixel::palette as master;
 use sandbox_ui::pixel::sprite::{Layers, Look, SpriteLayer, frame};
 use sandbox_ui::pixel::{
@@ -22,7 +22,7 @@ use sandbox_ui::pixel::{
 };
 use sandbox_ui::widgets::{
     DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_button, draw_sound_button,
-    game_over, label, stat_box, title_card,
+    game_over, label, life_box, stat_box, title_card,
 };
 
 /// A banner's band grows to the field's width over this many steps.
@@ -94,11 +94,15 @@ struct View {
 
 impl View {
     fn at(&self, point: Vec2) -> (i32, i32) {
-        (
-            self.origin.0 + point.x.floor() as i32,
-            self.origin.1 + point.y.floor() as i32,
-        )
+        let (x, y) = field_px(point);
+        (self.origin.0 + x, self.origin.1 + y)
     }
+}
+
+/// A field position in whole field px, before the view's origin: what
+/// the kit's offset drawings (blasts, pop-ups) take.
+fn field_px(point: Vec2) -> (i32, i32) {
+    (point.x.floor() as i32, point.y.floor() as i32)
 }
 
 /// The frame of `count` that shows a turn of `angle` radians.
@@ -115,8 +119,9 @@ impl Game {
                 "BEST" => self.best,
                 "WAVE" => self.field.wave,
                 _ => {
-                    stat_box(canvas, rect, name, "");
-                    self.draw_lives(canvas, rect);
+                    // Ships left as small ships.
+                    let icon = [SpriteLayer::new(&LIFE_ICON, palette::SHIP, (0, 0))];
+                    life_box(canvas, rect, name, self.field.lives, Layers::new(&icon));
                     continue;
                 }
             };
@@ -141,29 +146,6 @@ impl Game {
         self.draw_message(canvas, layout);
     }
 
-    /// Ships left as small ships (one and a count when they do not fit).
-    fn draw_lives(&self, canvas: &mut Canvas, rect: Rect) {
-        let lives = self.field.lives as i32;
-        let (x, y) = center(rect);
-        let fit = (rect.w - 8) / 9;
-        let icon = Sprite::new(&LIFE_ICON);
-        if lives <= fit {
-            let width = lives * 9 - 2;
-            for i in 0..lives {
-                icon.draw(canvas, (x - width / 2 + i * 9, y), &palette::SHIP, rect);
-            }
-        } else {
-            icon.draw(canvas, (x - 20, y), &palette::SHIP, rect);
-            label(
-                canvas,
-                &format!("x{lives}"),
-                (x - 8, y - 2),
-                master::WHITE,
-                2,
-            );
-        }
-    }
-
     fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
         draw_box(canvas, layout.frame(), None);
         let area = layout.field_rect();
@@ -184,8 +166,14 @@ impl Game {
         for boom in &self.booms {
             let (size, tones, steps) = boom_look(boom.kind);
             let age = self.steps.saturating_sub(boom.step) as u32;
-            let at = view.at(boom.pos);
-            draw_sized(canvas, size, tones, at, (age, steps), boom.seed, area);
+            let blast = SizedBlast {
+                size,
+                tones,
+                centre: field_px(boom.pos),
+                life: (age, steps),
+                seed: boom.seed,
+            };
+            blast.draw_offset(canvas, view.origin, area);
         }
         for spark in &field.sparks {
             let (x, y) = view.at(spark.pos);

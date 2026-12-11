@@ -12,14 +12,14 @@ use crate::palette;
 use crate::sprites::{self, DROP, LEAVES, LIFE_ICON, QUEEN, SHOT, SPRAYER, TWIGS};
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::blast::{BlastSize, BlastTones, draw_sized};
-use sandbox_ui::pixel::palette::{self as master, BLACK, WHITE, solid};
-use sandbox_ui::pixel::sprite::{Layers, Look, beat, frame};
+use sandbox_ui::pixel::palette::{self as master, BLACK, WHITE};
+use sandbox_ui::pixel::sprite::{Layers, Look, SpriteLayer, beat, frame};
 use sandbox_ui::pixel::{
     Dither, Drift, Layer, Sprite, Starfield, banner, dither, fill, hash, logo, outlined, sphere,
 };
 use sandbox_ui::widgets::{
     DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_button, draw_sound_button,
-    game_over, label, stat_box, title_card,
+    game_over, label, life_box, stat_box, title_card,
 };
 use swarm_core::{
     BOMB_H, BOMB_W, CREATURE_H, CREATURE_W, GROUND_Y, HEDGE_COLUMNS, HEDGE_ROWS, Hedge, PX,
@@ -131,8 +131,9 @@ impl Game {
                 "BEST" => self.best,
                 "WAVE" => self.field.wave + 1,
                 _ => {
-                    stat_box(canvas, rect, name, "");
-                    self.draw_lives(canvas, rect);
+                    // Sprayers left as small sprayers.
+                    let icon = [SpriteLayer::new(&LIFE_ICON, palette::SPRAYER, (0, 0))];
+                    life_box(canvas, rect, name, self.field.lives, Layers::new(&icon));
                     continue;
                 }
             };
@@ -154,26 +155,6 @@ impl Game {
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
-    }
-
-    /// Sprayers left as small sprayers (one and a count when they do not
-    /// fit).
-    fn draw_lives(&self, canvas: &mut Canvas, rect: Rect) {
-        let lives = self.field.lives as i32;
-        let (x, y) = center(rect);
-        let icon = Sprite::new(&LIFE_ICON);
-        let (w, _) = icon.size();
-        let fit = (rect.w - 8) / (w + 2);
-        if lives <= fit {
-            let width = lives * (w + 2) - 2;
-            for i in 0..lives {
-                let at = (x - width / 2 + i * (w + 2), y);
-                icon.draw(canvas, at, &palette::SPRAYER, rect);
-            }
-        } else {
-            icon.draw(canvas, (x - 22, y), &palette::SPRAYER, rect);
-            label(canvas, &format!("X{lives}"), (x - 8, y - 1), WHITE, 2);
-        }
     }
 
     fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
@@ -257,8 +238,7 @@ impl Game {
             let actor = Layers::new(sprites::bug(kind)[0]);
             let (w, h) = actor.size();
             let at = (cx - w / 2, cy - h / 2);
-            let white = |_, _| solid(WHITE);
-            actor.draw_swapped(canvas, at, Look::PLAIN, Some(BLACK), white, view.area);
+            actor.draw_white(canvas, at, Look::PLAIN, Some(BLACK), view.area);
             return;
         }
         let late = if matches!(boom.what, What::Bug(_)) {
