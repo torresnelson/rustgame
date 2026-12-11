@@ -2,11 +2,12 @@
 
 use super::*;
 use crate::palette;
-use flap_core::{DOWN_STEPS, FLAP_SPEED, FLYER_RADIUS, START_GAP, START_Y};
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
+use flap_core::{COLUMN_WIDTH, DOWN_STEPS, FLAP_SPEED, FLYER_RADIUS, START_GAP, START_Y};
+use sandbox_ui::attract::{ATTRACT_IDLE, DEMO_SEEDS};
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::SOUND_MIN;
+use sandbox_ui::widgets::{self, SOUND_MIN, center};
+
+mod kit;
 
 fn game() -> Game {
     Game::new(false, 11, 5)
@@ -34,14 +35,14 @@ fn flying() -> Game {
     game
 }
 
-/// Fly into the ground, then wait out the rest on it: the outcome of the
-/// step that ends the run.
+/// Fly into the ground, then wait out the freeze and the rest on it: the
+/// outcome of the step that ends the run.
 fn crash(game: &mut Game) -> Outcome {
     game.run.flyer.y = GROUND - FLYER_RADIUS - 1.0;
     game.run.flyer.vy = 3.0;
     game.step();
     assert!(matches!(game.run.state, State::Down(_)));
-    for _ in 1..DOWN_STEPS {
+    for _ in 1..DOWN_STEPS + CRASH_STOP {
         assert_eq!(game.step(), Outcome::Continue);
     }
     game.step()
@@ -154,9 +155,11 @@ fn pause_and_resume_by_key_or_button_with_their_sounds() {
         assert_eq!(game.take_sounds(), ["resume"]);
         tap(&mut game, &layout, button(&layout, "pause"));
         assert_eq!(game.phase, Phase::Paused);
-        // A tap anywhere else, or a flap key, goes on without a flap.
+        // A tap anywhere else (but the motion switch), or a flap key,
+        // goes on without a flap.
         let vy = game.run.flyer.vy;
-        tap(&mut game, &layout, center(layout.field_rect()));
+        let field = layout.field_rect();
+        tap(&mut game, &layout, (field.x + 20, field.y + 20));
         assert_eq!(game.phase, Phase::Playing);
         assert_eq!(game.run.flyer.vy, vy);
         assert_eq!(game.take_sounds(), ["pause", "resume"]);
@@ -441,22 +444,38 @@ fn every_screen_draws_in_both_layouts() {
     }
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
-/// `shots.sh`).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("flap") else {
-        return;
-    };
+/// One screen of the screenshot set: its name (`<layout>-<screen>`),
+/// its layout and the canvas, drawn with its text recorded.
+pub(super) struct Shot {
+    pub name: String,
+    pub layout: Layout,
+    pub canvas: Canvas,
+}
+
+/// Every screen in both layouts for `input`: ready, a demo, start, a
+/// flap, play, muted, banner, paused, a hit, the knock on the ground and
+/// game over. The `screenshots` test saves them; the kit checks them.
+pub(super) fn screenshot_set(input: InputKind) -> Vec<Shot> {
+    let mut shots = Vec::new();
     for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
+        let mut shot = |game: &Game, screen: &str| {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            canvas.record_text(true);
             game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
+            shots.push(Shot {
+                name: format!("{name}-{screen}"),
+                layout: layout.clone(),
+                canvas,
+            });
         };
         let mut game = Game::new(false, 1, 1_234);
+        game.input = input;
         shot(&game, "ready");
+        let mut demo = game_in_demo(input);
+        for _ in 0..240 {
+            demo.step();
+        }
+        shot(&demo, "demo");
         key(&mut game, Key::Start);
         shot(&game, "start");
         key(&mut game, Key::Flap);
@@ -490,69 +509,113 @@ fn screenshots() {
             game.step();
         }
         shot(&game, "hit");
+        while !matches!(game.run.state, State::Down(_)) {
+            game.step();
+        }
+        for _ in 0..8 {
+            game.step();
+        }
+        shot(&game, "dazed");
         while game.phase == Phase::Playing {
             game.step();
         }
         shot(&game, "over");
     }
+    shots
 }
 
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in draw::all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
+/// A game on the ready screen left alone until its demo starts.
+fn game_in_demo(input: InputKind) -> Game {
+    let mut game = Game::new(false, 1, 1_234);
+    game.input = input;
+    for _ in 0..ATTRACT_IDLE {
+        game.step();
     }
-    let palettes = [
-        palette::MOON,
-        palette::FAR_HILLS,
-        palette::NEAR_HILLS,
-        palette::BAT,
-        palette::EYES,
-        palette::STONE,
-        palette::SLAB,
-        palette::ROCK,
-        palette::GRASS,
-        palette::SOIL,
-        palette::PUFF,
-        palette::PLATE,
-        palette::SKY_BANDS[..3].try_into().unwrap(),
-        palette::SKY_BANDS[2..].try_into().unwrap(),
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-        [
-            palette::LOGO.outline,
-            palette::LOGO.shadow,
-            palette::LOGO.rows[3],
-        ],
-    ];
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
+    assert!(game.attract.playing());
+    game
+}
+
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
+#[test]
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("flap") else {
+        return;
+    };
+    for shot in screenshot_set(InputKind::Keys) {
+        shots.save(&shot.name, &shot.canvas);
     }
 }
 
 #[test]
-fn the_bat_matches_its_hit_circle() {
-    use crate::sprites::{BAT, BAT_CENTER, BAT_HIT, SLAB};
-    assert_eq!(FLYER_RADIUS, 5.0);
-    for frame in BAT.iter().chain([&BAT_HIT]) {
-        let sprite = Sprite::new(frame);
-        assert_eq!(sprite.size(), (16, 10));
-        // The body (the middle columns) is the circle's width; only the
-        // wing tips reach past it.
-        let body: Vec<usize> = (0..16)
-            .filter(|&c| frame[5..].iter().any(|r| r.as_bytes()[c] != b'.'))
-            .collect();
-        assert!(body.len() >= 10, "{body:?}");
+fn left_alone_the_ready_screen_plays_a_silent_demo_that_any_input_ends() {
+    let layout = portrait();
+    let mut game = Game::new(false, 1, 7);
+    for _ in 0..ATTRACT_IDLE - 1 {
+        game.step();
     }
-    assert_eq!(BAT_CENTER, (8, 5));
-    // The slabs overhang the column by 3 px on each side.
-    assert_eq!(Sprite::new(&SLAB).size().0, COLUMN_WIDTH as i32 + 6);
+    assert!(!game.attract.playing());
+    game.take_sounds();
+    game.step();
+    assert!(game.attract.playing());
+    assert_eq!(game.run.seed, DEMO_SEEDS[0]);
+    assert_eq!(game.cue(), Cue::Title);
+    // The bat flies itself, silently, and keeps no best.
+    for _ in 0..600 {
+        game.step();
+    }
+    assert_eq!(game.run.state, State::Flying);
+    assert!(game.run.score > 0);
+    assert!(game.take_sounds().is_empty());
+    assert!(game.take_jingles().is_empty());
+    // A tap ends it and is swallowed: back on the ready screen.
+    tap(&mut game, &layout, center(layout.field_rect()));
+    assert!(!game.attract.playing());
+    assert_eq!((game.phase, game.run.state), (Phase::Ready, State::Ready));
+    assert_eq!(game.best, 7);
+    // The next tap, a moment later, is guarded; after that it starts.
+    tap(&mut game, &layout, center(layout.field_rect()));
+    assert_eq!(game.phase, Phase::Ready);
+    for _ in 0..20 {
+        game.step();
+    }
+    tap(&mut game, &layout, center(layout.field_rect()));
+    assert_eq!(game.phase, Phase::Playing);
+}
+
+#[test]
+fn a_crash_freezes_shakes_and_flashes_once() {
+    let mut game = flying();
+    game.run.flyer.y = CEILING + FLYER_RADIUS + 1.0;
+    key(&mut game, Key::Flap);
+    while game.hit_step.is_none() {
+        game.step();
+    }
+    assert_eq!(game.stop.left, CRASH_STOP);
+    assert!(game.shake.reach() > 0);
+    assert!(game.flash.age(game.steps).is_some());
+    let y = game.run.flyer.y;
+    for _ in 0..CRASH_STOP {
+        game.step();
+    }
+    assert_eq!(game.run.flyer.y, y, "frozen");
+    game.step();
+    assert!(game.run.flyer.y > y, "falls after the freeze");
+}
+
+#[test]
+fn the_pause_box_switches_reduced_motion() {
+    for layout in [landscape(), portrait()] {
+        let mut game = flying();
+        key(&mut game, Key::Pause);
+        let (_, button) = layout.pause_box();
+        assert_eq!(tap(&mut game, &layout, center(button)), Outcome::Motion);
+        assert!(game.motion.reduced);
+        assert_eq!(game.phase, Phase::Paused, "the tap does not go on");
+        assert_eq!(key(&mut game, Key::Motion), Outcome::Motion);
+        assert!(!game.motion.reduced);
+    }
 }
 
 #[test]
@@ -597,11 +660,19 @@ fn nothing_on_the_field_draws_outside_it() {
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
         "A BAT AT DUSK",
-        "TAP OR PRESS SPACE",
-        "TAP TO FLAP UP",
+        "FLAP UP",
         "MISS THE STONE",
-        "A POINT A COLUMN",
         "+1",
+        "SPACE TO FLAP",
+        "CLICK TO FLAP",
+        "SPACE: FLAP",
+        "TAP: FLAP",
+        "CLICK: FLAP",
+        "P: PAUSE",
+        "M: SOUND",
+        "R: MOTION",
+        "MOTION: FULL",
+        "MOTION: LESS",
         "BEST 1234",
         "PAUSED",
         "TAP TO GO ON",
@@ -613,11 +684,6 @@ fn every_text_on_screen_is_in_the_font() {
         "SOUND OFF",
         "GO ON",
     ];
-    for layout in [landscape(), portrait()] {
-        for line in layout.help {
-            assert!(drawable(line), "{line:?}");
-        }
-    }
     for text in texts {
         assert!(drawable(text), "{text:?}");
     }
