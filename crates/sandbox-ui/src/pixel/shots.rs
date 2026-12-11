@@ -80,8 +80,11 @@ impl Shots {
     }
 }
 
+/// A colour map applied to every pixel of a sheet copy.
+pub type ColourMap = fn(Rgb) -> Rgb;
+
 /// The colour-blind copies [`Shots::save_sheet`] writes, by file suffix.
-pub const SHEET_MAPS: [(&str, fn(Rgb) -> Rgb); 4] = [
+pub const SHEET_MAPS: [(&str, ColourMap); 4] = [
     ("grey", cvd::grey),
     ("deutan", cvd::deutan),
     ("protan", cvd::protan),
@@ -162,7 +165,10 @@ mod tests {
                 "demo-sheet-cast.ppm",
             ]
         );
-        assert_eq!(std::fs::read(shots.path("sheet-cast")).unwrap(), ppm(&canvas));
+        assert_eq!(
+            std::fs::read(shots.path("sheet-cast")).unwrap(),
+            ppm(&canvas)
+        );
         for (suffix, map) in SHEET_MAPS {
             let name = format!("sheet-cast-{suffix}");
             let want = ppm(&cvd::mapped(&canvas, map));

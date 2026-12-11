@@ -69,7 +69,10 @@ fn every_map_keeps_black_and_white() {
     }
     for (name, matrix) in &DICHROMATS {
         assert_eq!(seen_lum(BLACK, matrix), 0.0, "{name}");
-        assert!((seen_lum((255, 255, 255), matrix) - 1.0).abs() < 1e-4, "{name}");
+        assert!(
+            (seen_lum((255, 255, 255), matrix) - 1.0).abs() < 1e-4,
+            "{name}"
+        );
     }
 }
 
@@ -124,8 +127,15 @@ fn check_pairs_names_the_pair_and_the_map() {
     assert!(check_pairs(&[("ship", WHITE, "ground", BLACK)]).is_empty());
     let misses = check_pairs(&[("friend", RED, "foe", GREEN)]);
     assert!(!misses.is_empty());
-    assert!(misses.iter().all(|m| m.contains("friend") && m.contains("foe")));
-    assert!(misses.iter().any(|m| m.contains("deuteranopia")), "{misses:#?}");
+    assert!(
+        misses
+            .iter()
+            .all(|m| m.contains("friend") && m.contains("foe"))
+    );
+    assert!(
+        misses.iter().any(|m| m.contains("deuteranopia")),
+        "{misses:#?}"
+    );
     // One miss per map for a colour against itself.
     let same = check_pairs(&[("a", RED, "b", RED)]);
     assert_eq!(same.len(), DICHROMATS.len());

@@ -1,8 +1,8 @@
-//! Preview sheets of a game's [`Art`](super::registry::Art): each entry's
+//! Preview sheets of a game's [`Art`]: each entry's
 //! frames at 1x, at 4x and keyed on every ground tone the game names, and
 //! frame strips of one area over several steps
 //! (`plans/claude/collection-kit.md`, section 2.1). A sheet is a
-//! [`Canvas`](crate::Canvas), saved with its colour-blind copies through
+//! [`Canvas`], saved with its colour-blind copies through
 //! [`Shots::save_sheet`](super::shots::Shots::save_sheet).
 //!
 //! The layout is Skyfire's retro8 sheet, pixel for pixel, so its

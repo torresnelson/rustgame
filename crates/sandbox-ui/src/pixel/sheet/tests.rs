@@ -175,7 +175,10 @@ fn a_strip_is_skyfires_boss_strip() {
     let frames: Vec<Canvas> = (0..n)
         .map(|i| {
             let mut c = Canvas::new(40, 60);
-            c.fill_rect(Rect::new(area.x + i, area.y + i, 5, 3), LAMP[i as usize % 3]);
+            c.fill_rect(
+                Rect::new(area.x + i, area.y + i, 5, 3),
+                LAMP[i as usize % 3],
+            );
             c
         })
         .collect();
