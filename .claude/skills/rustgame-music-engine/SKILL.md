@@ -13,23 +13,30 @@ sources, alternatives and costs.
 
 ## Current state
 
-Check before building; this may have changed:
+The engine exists (built for Skyfire, shared by every game since the
+collection kit). Check the code before changing it:
 
-- `crates/sfx/src/lib.rs`: `render(&[Note]) -> Vec<f32>` plays notes
-  one after another (one voice), restarts phase on every note and fades
-  every note in and out over `FADE_SECONDS` (4 ms). Fine for effects;
-  for music it dips between joined notes.
-- `crates/sandbox-ui/src/audio.rs`: `Audio { sounds, queue, muted }`
-  plays one-shot buffers queued per frame; no loop, stop, volume or
-  song switching. Desktop spawns `AudioPlayer` with
-  `PlaybackSettings::DESPAWN`; the browser keeps one `AudioBuffer` per
-  sound in a thread-local and connects each source straight to the
-  output.
-- `web/game.html` unlocks `window.gameAudio` on the first tap or key;
-  nothing suspends it when the tab is hidden.
+- `crates/sfx/src/music.rs`: the sequencer and synth (`Song`, `Voice`,
+  `Row`, `Instrument` with vibrato, PWM, glide and filter, `Mix` with
+  `Echo`, `Pump` and sweeps, `render`, `render_stems`, `render_mix`,
+  `MixRender` sliced, `check`, `parse` of text rows, `at_tempo`,
+  `scaled`, `midi_hz`). `sfx::music::compose` writes a cue sheet in the
+  house style (see `rustgame-music-compose`); `compose::demo` is a full
+  example sheet.
+- `crates/sandbox-ui/src/music.rs` (with `music/desktop.rs` and
+  `music/web.rs`): `Music` (`want(song, level)`, `jingle`, `duck`,
+  `set_tempo` on bar lines, `set_paused`, `prepare` / `release`,
+  `held`, `render` a slice a frame) and `Track::{new, tempos, mixed,
+  later, deferred, render_now}`, played by `music_plugin` (a bevy loop
+  on the desktop, an `AudioBufferSourceNode` loop with a gain in the
+  browser).
+- `sandbox_ui::music::cues` and `sandbox_ui::music::kit`: the
+  collection kit's game wiring and checks (section 3 below).
+- `crates/sfx/src/lib.rs`: `render(&[Note])` for one-voice effects (a
+  4 ms fade on every note; not for music).
 
-If no music module exists yet, build it in the order below, in its own
-branch, with a plan in `plans/claude/music-engine.md`.
+The sections below say how the engine is built and what its tests
+pin; keep them true when you extend it.
 
 ## 1. Song data and renderer (bevy-free)
 
@@ -106,15 +113,60 @@ can drive: `songs: Vec<(&'static str, Vec<f32>)>`, `play(name)`,
 Test the pure state (`play`, `stop`, switching, mute, duck timers) like
 the existing `audio.rs` tests.
 
-## 3. Wiring a game
+## 3. Wiring a game (the collection kit)
 
-- Songs live in the game crate's `sounds.rs` (or `music.rs`), next to
-  its effects, as song data that renders at start-up.
-- The core crate reports state changes (title, playing, danger, wave
-  clear, game over) as it already reports sounds; the game crate maps
-  them to `music.play(...)`. Switch on bar lines where it matters.
-- Follow `rustgame-sound` for effect names and the browser audio
-  unlock.
+A game's music is three pieces (`plans/claude/collection-kit.md`,
+section 2.5; `sandbox_ui::music::cues`):
+
+- **Tracks**: `games/<name>/src/music.rs` writes the songs with
+  `sfx::music::compose` and returns
+  `pub fn tracks() -> Vec<Track> { cues::tracks(&cue_sheet(..)) }`:
+  the title and jingles render at start-up, the stage and its hurry a
+  slice a frame (`Track::later`), every loop in `cues::layers`. A game
+  with its own names uses `cues::sheet(title, stage, hurry_frames,
+  &jingles, &names)`.
+- **`main.rs`**: `.add_plugins(GameMusic::new(music::tracks()))`
+  (`GameMusic::new`, not a tuple struct). It inserts `Music`, adds
+  `music_plugin` and holds the music while `Focus::hidden` (a hidden
+  page or minimised window).
+- **Each frame**, after the steps: `cues::apply(&mut music, game.cue(),
+  &names, game.sound_on, paused)`. The fifth argument, `paused`, holds
+  the music while the game is paused; `sound_on` mutes music and effects
+  together (the game's one switch). Then `cues::jingle(&mut music,
+  Jingle::Over, &names)` once per event (each call restarts it; call
+  `apply` first, a muted jingle is dropped), and `cues::duck_for(&mut
+  music, &played, |name| DUCKS.contains(&name))` with the effects played
+  this frame (ducks for `DUCK_SECONDS` 0.4).
+- **The game's state as a cue**: one `fn cue(&self) -> Cue`
+  (`Title`, `Stage(level)`, `Hurry`, `Silent`); where danger moves the
+  level or tempo, a `cues::Follow` makes a rise land at once and a fall
+  only after `FOLLOW_HOLD_STEPS` (90). `CueNames::default()` is
+  `"title"`, `"stage"` with the hurry at tempo label 1, `"start"`,
+  `"clear"`, `"over"` and no `"best"`; `over_steps` (`OVER_STEPS` 180)
+  is the wait before the title returns.
+
+Checks, in the game's `game/tests/kit.rs` (`sandbox_ui::music::kit`,
+each a `Vec<String>` of misses):
+- `check_sheet(&tracks, &names)`: every cue exists, loops loop, jingles
+  do not, last at most 3 s, end in silence (last 50 ms under 1e-3), and
+  the over jingle fits its wait;
+- `check_loops(&tracks)`: finite, peak at most `MUSIC_PEAK` 0.35, seams
+  no bigger than the steps near them, no trailing silence;
+- `check_repeat(music::tracks)`: the same samples every time;
+- `check_mix(&tracks, &sounds(), &full, &phone_leads)`: each named
+  effect's RMS (`full`) and phone band (`phone_leads`) at least its
+  lead in dB over every loop, before ducking;
+- `check_memory(&tracks, MUSIC_BUDGET)`: the samples held at once
+  (`most_held`: start-up plus the largest render in flight) within 2 Mi
+  samples, 8 MiB (decision 3; Skyfire keeps its 25 MiB).
+
+Shares in the mix table and `sfx::measure` are in dB of the whole
+(0 dB all of it, -26 dB 5 %). For ears and evidence,
+`kit::write_wavs(&tracks, dir)` writes every variant and each loop
+twice (`-twice.wav`), and `kit::mix_table(&tracks)` a Markdown table;
+the game's `evidence` test passes the tracks to `Evidence::music`, and
+`.claude/skills/rustgame-critique-evidence/scripts/evidence.sh <name>`
+writes both (`evidence.sh kit` for the demo sheet).
 
 ## 4. Verify
 

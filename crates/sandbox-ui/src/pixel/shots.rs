@@ -32,6 +32,43 @@ pub fn write_ppm(canvas: &Canvas, path: &Path) -> io::Result<()> {
     std::fs::write(path, ppm(canvas))
 }
 
+/// A binary PPM image as [`ppm`] writes it, read back as a canvas at
+/// render scale 1 and the image's size (a render scale 2 screenshot
+/// comes back at its fine size). Comments and other formats are not
+/// read: an `InvalidData` error.
+pub fn read_ppm(bytes: &[u8]) -> io::Result<Canvas> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("PPM: {what}"));
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+            at += 1;
+        }
+        let start = at;
+        while bytes.get(at).is_some_and(|b| !b.is_ascii_whitespace()) {
+            at += 1;
+        }
+        if start == at {
+            return Err(bad("short header"));
+        }
+        fields.push(std::str::from_utf8(&bytes[start..at]).map_err(|_| bad("header"))?);
+    }
+    let number = |s: &str| s.parse::<i32>().map_err(|_| bad("header number"));
+    if fields[0] != "P6" || fields[3] != "255" {
+        return Err(bad("not a P6 image of 8-bit channels"));
+    }
+    let (w, h) = (number(fields[1])?, number(fields[2])?);
+    let body = bytes.get(at + 1..).ok_or_else(|| bad("no pixels"))?;
+    if w <= 0 || h <= 0 || body.len() != (w * h * 3) as usize {
+        return Err(bad("size and pixels disagree"));
+    }
+    let mut canvas = Canvas::new(w, h);
+    for (i, rgb) in (0..).zip(body.as_chunks::<3>().0) {
+        canvas.set(i % w, i / w, (rgb[0], rgb[1], rgb[2]));
+    }
+    Ok(canvas)
+}
+
 /// Where one game's screenshots go: `<dir>/<game>-<name>.ppm`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shots {
@@ -109,6 +146,17 @@ mod tests {
         assert_eq!(&body[3..6], [10, 20, 30]);
         assert_eq!(&body[15..18], [250, 251, 252]);
         assert!(body[..3].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn a_ppm_reads_back_as_the_canvas() {
+        let mut canvas = Canvas::new(5, 3);
+        canvas.fill_rect(Rect::new(1, 1, 3, 2), (10, 20, 30));
+        canvas.fill_rect(Rect::new(4, 0, 1, 1), (250, 251, 252));
+        assert_eq!(read_ppm(&ppm(&canvas)).unwrap(), canvas);
+        assert!(read_ppm(b"P6\n2 2\n255\n\0\0\0").is_err());
+        assert!(read_ppm(b"P3\n1 1\n255\n\0\0\0").is_err());
+        assert!(read_ppm(b"P6\n1").is_err());
     }
 
     #[test]
