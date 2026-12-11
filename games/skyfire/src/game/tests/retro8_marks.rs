@@ -235,7 +235,7 @@ fn sigils_are_a_plate_and_a_glyph() {
     // sigil's 12 x 12 box.
     let (pw, ph) = entry("RANK_PIP").size();
     let row = PIP_ROW / RENDER_SCALE;
-    assert!(row >= art::FRACTURE_PLATE.len() as i32 + 1);
+    assert!(row > art::FRACTURE_PLATE.len() as i32);
     assert!(row + ph <= SIGIL_FINE.1 / RENDER_SCALE);
     let slots: Vec<i32> = PIP_SLOTS.iter().map(|s| s / RENDER_SCALE).collect();
     for pair in slots.windows(2) {
