@@ -1253,3 +1253,51 @@ Measured by rendering every game's `screenshots` test before and after
   `BEST` to its decision words; its `<layout>-<input>-<screen>` names
   now get `rocks-contact-<input>-<layout>.png`.
 - Both: re-run `evidence.sh` and update the summaries in the plans.
+
+## Kit fix 2 (Arena's and Swarm's gaps)
+
+Branch `collection-kit-fix2`, from `collection-kit` (c3ef1ab): the four
+gaps Arena and Swarm found in their craft passes, fixed once in the kit.
+
+1. **Sparks and sized blasts with an origin.** `Sparks::draw_offset(
+   canvas, offset, at, age, area, motion)` draws a hit at `at + offset`
+   and seeds it from `at` alone, so a shaken field keeps each spark
+   pattern still (seeding from the shaken canvas position changed it
+   with every jolt). `pixel::blast::SizedBlast { size, tones, centre,
+   life, seed }.draw_offset(canvas, offset, area)` does the same for
+   `draw_sized`, which is now `draw_offset` at `(0, 0)` (same pixels).
+2. **Colour-blind pairs by hue too.** `cvd::check_pairs` judges a pair
+   apart under a dichromat when it is `CVD_APART` (1.5:1) apart in
+   seen luminance, as before, **or** `CVD_HUE_APART` (40) apart in
+   CIELAB's a*b* plane after the same Machado simulation (`seen_lab`,
+   `hue_apart`: hue and chroma, lightness left to the ratio). 40 Delta
+   E*ab is about 17 just noticeable differences, a clear difference
+   between small sprites. Calibration on the master palette: RED and
+   GREEN under deuteranopia are 31 apart and 1.37:1 (miss, the textbook
+   confusion); SKY and SILVER under protanopia 37 and 1.01:1 (miss);
+   BLUE and GOLD under protanopia 156 (pass); Swarm's case, a blue
+   `(40, 120, 248)` against a gold `(200, 140, 0)`, 1.09:1 but 131 apart
+   under protanopia (pass; the luminance rule missed it). The new rule
+   only ever forgives: every miss of it is a miss of the old one
+   (`the_hue_check_only_ever_forgives`). The old rule stays as
+   `check_pairs_luminance`. Skyfire does not call either (its rim tests
+   use `seen_lum` and `ratio` directly), so none of its assertions move.
+3. **A solid flash.** `Layers::draw_white(canvas, at, look, key, area)`
+   draws the actor as a white silhouette (keyline as given);
+   `draw_flashed` lifts each letter one step, so a dark sprite barely
+   whitens.
+4. **Lives in a stat box.** `widgets::life_box(canvas, rect, label,
+   lives, icon)`: `stat_box`'s box and label with a row of `Layers`
+   icons centred where the value goes, `LIFE_GAP` (2) px apart; when
+   they do not fit, one icon and `X<n>` at scale 2. `stat_box` itself
+   draws the same pixels as before (its frame is shared, `stat_frame`).
+
+Skyfire: `kit-baseline.sh --compare` before and after gives identical
+files; `sounds_checksum` and `tracks_checksum` pass.
+
+### Game follow-ups
+
+- Arena and Rocks: sparks and blasts through the offset APIs.
+- Swarm: its hit flash through `draw_white`.
+- Rocks, Swarm and Arena: their hand-made `draw_lives` through
+  `life_box`.

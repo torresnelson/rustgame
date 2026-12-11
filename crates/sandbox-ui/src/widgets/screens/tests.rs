@@ -71,6 +71,46 @@ fn stat_box_at_scale_one_is_draw_box_with_its_value() {
 }
 
 #[test]
+fn a_life_box_rows_its_icons_in_the_value_spot_and_counts_when_full() {
+    // Rocks, Swarm and Arena each drew their own icon row.
+    const ICON: [&str; 3] = [".b.", "bcb", "a.a"];
+    let layers = [SpriteLayer::new(&ICON, [NAVY, BLUE, SKY], (0, 0))];
+    let icon = Layers::new(&layers);
+    for size in SIZES {
+        let (w, h) = stat_box_size("LIVES", "3", size);
+        let rect = Rect::new(8, 8, w.max(60), h);
+        let inner = Rect::new(rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6);
+        let mut canvas = recording(size);
+        let value = stat_box(&mut canvas, rect, "LIVES", "3");
+        let mut row = recording(size);
+        let three = life_box(&mut row, rect, "LIVES", 3, icon);
+        assert!(inside(inner, three), "{size:?}: {three:?} in {inner:?}");
+        assert_eq!(three.w, 3 * 3 + 2 * LIFE_GAP);
+        assert_eq!(texts(row.said()), ["LIVES"]);
+        assert!(row.said()[0].label);
+        // Centred where the value goes, to a pixel.
+        let (vx, vy) = (value.x + value.w / 2, value.y + value.h / 2);
+        let (rx, ry) = (three.x + three.w / 2, three.y + three.h / 2);
+        assert!((vx - rx).abs() <= 1 && (vy - ry).abs() <= 1, "{size:?}");
+        // Too many to fit: one icon and the count at the critical scale.
+        let mut full = recording(size);
+        let many = life_box(&mut full, rect, "LIVES", 40, icon);
+        assert!(inside(inner, many), "{size:?}: {many:?}");
+        let said = full.said();
+        assert_eq!(texts(said), ["LIVES", "X40"]);
+        assert_eq!(said[1].scale, CRITICAL_SCALE);
+        let misses = check_text(said, &full, CAP_FLOOR_CSS);
+        assert!(misses.is_empty(), "{size:?}: {misses:#?}");
+        // None: the box and its label alone.
+        let mut none = recording(size);
+        assert_eq!(life_box(&mut none, rect, "LIVES", 0, icon).w, 0);
+        let mut empty = recording(size);
+        stat_box(&mut empty, rect, "LIVES", "");
+        assert_eq!(none.pixels(), empty.pixels());
+    }
+}
+
+#[test]
 fn stat_box_labels_are_labels_not_decision_text() {
     // Rocks's gap: SCORE and BEST are decision words on the game over
     // panel, and a landscape HUD draws them at scale 1 in stat boxes.

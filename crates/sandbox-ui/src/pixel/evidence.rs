@@ -52,7 +52,7 @@ use touch::phone::{
     CAP_FLOOR_CSS, TARGET_CSS, TARGET_FLOOR_CSS, cap_css, check_targets, target_css,
 };
 
-use super::cvd::CVD_APART;
+use super::cvd::{CVD_APART, CVD_HUE_APART};
 use super::measure::{
     FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, TEXT, check_colour_budget, check_hard,
     colours, flashes, mean_luminance, off_master, worst_second,
@@ -796,8 +796,8 @@ impl Evidence {
              - Art: layers of three letters, budgets, one frame size, master colours, \
              drawn inside its box (`registry::check_*`); art over a hit box by at most \
              {ART_MARGIN} px a side, even on each axis (`registry::check_sizes`, the \
-             game's call); colour-blind pairs apart by {CVD_APART}:1 (`cvd::check_pairs`, \
-             the game's call).\n\
+             game's call); colour-blind pairs apart by {CVD_APART}:1 in luminance or \
+             {CVD_HUE_APART} in hue and chroma (`cvd::check_pairs`, the game's call).\n\
              - Effects: peak {PEAK_MIN} to {PEAK_MAX}, no click at either end, under 1 s \
              unless named long (`sfx::measure::check_effects`).\n\
              - Music: cue sheet complete, jingles end in silence, seams continuous, \

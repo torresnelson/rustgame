@@ -23,9 +23,9 @@ pub use checks::{
     check_text, holds_word, text_contrast,
 };
 pub use screens::{
-    BLINK_ON, BLINK_STEPS, GAME_OVER, LEGEND_MAX, LOGO_MIN, Legend, NEW_BEST, Over, Prompt, Title,
-    blink_on, fit_scale, frame, game_over, panel, stat_box, stat_box_size, title_card,
-    title_screen, two_bands,
+    BLINK_ON, BLINK_STEPS, GAME_OVER, LEGEND_MAX, LIFE_GAP, LOGO_MIN, Legend, NEW_BEST, Over,
+    Prompt, Title, blink_on, fit_scale, frame, game_over, life_box, panel, stat_box, stat_box_size,
+    title_card, title_screen, two_bands,
 };
 
 use pixelfont::Rect;

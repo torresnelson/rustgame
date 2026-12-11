@@ -393,6 +393,22 @@ impl<'a> Layers<'a> {
         self.draw_swapped(canvas, at, look, key, flash, area);
     }
 
+    /// The whole actor as a solid white silhouette, keyed in `key` if
+    /// given: the strong hit flash. [`Layers::draw_flashed`] lifts each
+    /// letter one step, so a dark sprite barely whitens; this one reads
+    /// as a flash on any sprite.
+    pub fn draw_white(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        look: Look,
+        key: Option<Rgb>,
+        area: Rect,
+    ) {
+        let white = |_, _| super::palette::solid(super::palette::WHITE);
+        self.draw_swapped(canvas, at, look, key, white, area);
+    }
+
     /// Draw with each layer's palette swapped by `swap(index, palette)`
     /// (a tint, a flash, a damaged state), keyed in `key` if given:
     /// every layer's keyline first, then every body, so the keyline
@@ -696,6 +712,42 @@ mod tests {
         actor.draw_swapped(&mut swapped, (0, 0), Look::PLAIN, None, swap, ALL);
         assert_eq!(swapped.get(3, 0), Some(GOLD));
         assert_eq!(swapped.get(0, 0), Some(NAVY));
+    }
+
+    #[test]
+    fn layers_draw_white_as_a_solid_silhouette() {
+        // Swarm's gap: a flash lifts a dark sprite only one step.
+        let dark = [SpriteLayer::new(&["aab", "aaa"], COLORS, (0, 0))];
+        let actor = Layers::new(&dark);
+        let mut flashed = Canvas::new(20, 20);
+        actor.draw_flashed(&mut flashed, (2, 2), Look::PLAIN, None, ALL);
+        assert_eq!(flashed.get(2, 2), Some(BLUE), "a flash keeps it dark");
+        let mut white = Canvas::new(20, 20);
+        canvas_gold(&mut white);
+        actor.draw_white(&mut white, (2, 2), Look::FLIP_X, Some(BLACK), ALL);
+        let mut plain = Canvas::new(20, 20);
+        canvas_gold(&mut plain);
+        actor.draw_keyed(&mut plain, (2, 2), Look::FLIP_X, BLACK, ALL);
+        // Every pixel the actor covers is white, its keyline as before,
+        // and nothing else changes.
+        for y in 0..20 {
+            for x in 0..20 {
+                let (p, w) = (plain.get(x, y), white.get(x, y));
+                match p {
+                    Some(GOLD) | Some(BLACK) => assert_eq!(w, p, "({x}, {y})"),
+                    _ => assert_eq!(w, Some(WHITE), "({x}, {y})"),
+                }
+            }
+        }
+        assert_eq!(lit_white(&white), 6);
+    }
+
+    fn canvas_gold(canvas: &mut Canvas) {
+        canvas.fill_rect(ALL, GOLD);
+    }
+
+    fn lit_white(canvas: &Canvas) -> usize {
+        lit(canvas).iter().filter(|&&(_, _, c)| c == WHITE).count()
     }
 
     #[test]

@@ -103,6 +103,45 @@ fn sized_blasts_draw_inside_the_area_the_same_every_time_and_end() {
 }
 
 #[test]
+fn a_sized_blast_moves_with_a_shaken_field() {
+    // Arena's gap: a blast on a shaken field is drawn at the field's
+    // offset, the same picture moved, without the caller shifting it.
+    const SIDE: i32 = 200;
+    let area = Rect::new(0, 0, SIDE, SIDE);
+    for size in BlastSize::ALL {
+        for age in [0, 6, 14, 30] {
+            let blast = SizedBlast {
+                size,
+                tones: &RETRO_FIRE,
+                centre: (100, 100),
+                life: (age, 48),
+                seed: 7,
+            };
+            let mut still = Canvas::new(SIDE, SIDE);
+            draw_sized(
+                &mut still,
+                size,
+                &RETRO_FIRE,
+                (100, 100),
+                (age, 48),
+                7,
+                area,
+            );
+            for (dx, dy) in [(0, 0), (3, -2), (-1, 3)] {
+                let mut moved = Canvas::new(SIDE, SIDE);
+                blast.draw_offset(&mut moved, (dx, dy), area);
+                for y in 8..SIDE - 8 {
+                    for x in 8..SIDE - 8 {
+                        let (a, b) = (still.get(x, y), moved.get(x + dx, y + dy));
+                        assert_eq!(a, b, "{size:?} {age} ({dx}, {dy}) at ({x}, {y})");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_sized_blast_takes_the_callers_tones() {
     let area = Rect::new(0, 0, 64, 64);
     let ice = BlastTones {
