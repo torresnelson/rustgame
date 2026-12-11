@@ -36,7 +36,7 @@ pub use display::PixelCanvas;
 pub use focus::Focus;
 pub use orientation::Orientation;
 pub use pixelfont::Rect;
-pub use pointer::{Pointer, PointerId, Pointers, hover_moved};
+pub use pointer::{InputKind, LastInput, Pointer, PointerId, Pointers, hover_moved};
 
 use bevy::prelude::*;
 use bevy::window::WindowResolution;

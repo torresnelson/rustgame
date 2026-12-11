@@ -66,6 +66,6 @@ pub use paint::{Dither, add, dither, fill, gradient, hash, mix, ring, row_gradie
 pub use palette::Palette;
 pub use ramp::{Inks, Ramp};
 pub use rotate::Rotations;
-pub use sprite::{Layers, Look, Sprite, SpriteLayer, frame};
+pub use sprite::{Layers, Look, Sprite, SpriteLayer, beat, frame};
 pub use stars::{Drift, Layer, Starfield};
 pub use text::{Logo, logo, outlined};

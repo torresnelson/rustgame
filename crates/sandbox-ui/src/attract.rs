@@ -23,6 +23,7 @@ use crate::canvas::Canvas;
 use crate::pixel::banner::plate;
 use crate::pixel::palette::{BLACK, BLUE, GOLD, NAVY, SKY, WHITE};
 use crate::pixel::text::outlined;
+use crate::widgets::{blink_on, fit_scale};
 
 /// Steps of no input on the title screen before a demo starts (10 s).
 pub const ATTRACT_IDLE: u32 = 600;
@@ -33,12 +34,6 @@ pub const DEMO_STEPS: u32 = 1_800;
 /// The seeds demos play, in turn: a fixed rotation, so the attract loop
 /// shows varied runs and the same run every time it comes round.
 pub const DEMO_SEEDS: [u64; 4] = [0x5EED_0001, 0x5EED_0002, 0x5EED_0003, 0x5EED_0004];
-
-/// The overlay's prompt blinks with this period in steps (1 s).
-pub const BLINK_PERIOD: u64 = 60;
-
-/// Steps of each [`BLINK_PERIOD`] the prompt shows: two thirds.
-pub const BLINK_ON: u64 = 40;
 
 /// Height of the overlay's `DEMO` plate in px.
 pub const PLATE_H: i32 = 22;
@@ -150,15 +145,10 @@ impl Attract {
     }
 }
 
-/// Whether the overlay's prompt shows at `step` (two thirds of the time,
-/// once a second, under three blinks a second).
-pub fn prompt_on(step: u64) -> bool {
-    step % BLINK_PERIOD < BLINK_ON
-}
-
 /// The demo's overlay on the field `area`: a `DEMO` plate across its top
-/// and the blinking start `prompt` (the game's `Prompt::start` line) near
-/// its bottom, at scale 2 when it fits and scale 1 otherwise. Draws
+/// and the start `prompt` (the game's `Prompt::start` line) near its
+/// bottom, blinking as every kit prompt does ([`blink_on`]), at scale 2
+/// when it fits with 2 px to spare a side ([`fit_scale`]). Draws
 /// nothing outside `area`; the same `step` draws the same.
 pub fn overlay(canvas: &mut Canvas, area: Rect, step: u64, prompt: &str) {
     let plate_rect = Rect::new(area.x, area.y + 8, area.w, PLATE_H);
@@ -173,14 +163,10 @@ pub fn overlay(canvas: &mut Canvas, area: Rect, step: u64, prompt: &str) {
         2,
         area,
     );
-    if prompt.is_empty() || !prompt_on(step) {
+    if prompt.is_empty() || !blink_on(step) {
         return;
     }
-    let scale = if pixelfont::text_size(prompt, 2).0 + 4 <= area.w {
-        2
-    } else {
-        1
-    };
+    let scale = fit_scale(prompt, area.w - 4);
     let height = pixelfont::text_size(prompt, scale).1;
     let y = area.y + area.h - 12 - height / 2;
     outlined(canvas, prompt, (middle, y), WHITE, BLACK, scale, area);

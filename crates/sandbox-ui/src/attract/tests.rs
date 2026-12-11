@@ -1,6 +1,7 @@
 use super::*;
 use crate::pixel::measure::STEPS_PER_SECOND;
 use crate::pixel::palette::DUSK;
+use crate::widgets::{BLINK_ON, BLINK_STEPS};
 
 #[test]
 fn a_demo_waits_ten_seconds_and_lasts_thirty() {
@@ -313,10 +314,14 @@ fn the_overlay_says_demo_and_blinks_the_prompt() {
     assert_eq!(said(0), vec![demo.clone(), prompt.clone()]);
     assert_eq!(said(BLINK_ON - 1), vec![demo.clone(), prompt]);
     assert_eq!(said(BLINK_ON), vec![demo]);
-    // On two thirds of the time, one blink a second.
-    let on = (0..BLINK_PERIOD).filter(|&s| prompt_on(s)).count() as u64;
-    assert_eq!(3 * on, 2 * BLINK_PERIOD);
-    assert_eq!(BLINK_PERIOD as usize, STEPS_PER_SECOND);
+    // The kit's blink: on two thirds of the time, under three changes
+    // a second.
+    let on = (0..BLINK_STEPS).filter(|&s| blink_on(s)).count() as u64;
+    assert_eq!(3 * on, 2 * BLINK_STEPS);
+    let changes = (1..STEPS_PER_SECOND as u64)
+        .filter(|&s| blink_on(s) != blink_on(s - 1))
+        .count();
+    assert!(changes <= 3, "{changes} changes a second");
 }
 
 #[test]
