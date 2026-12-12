@@ -1244,3 +1244,114 @@ fn the_filter_stays_stable_at_its_limits() {
         }
     }
 }
+
+// ---------------------------------------------------------------------
+// The steam band's engine: the bend (a scoop) and swing.
+
+/// The old workaround for a scoop: an arpeggio long enough never to
+/// cycle within a note.
+static LONG_SCOOP: [i8; 240] = {
+    let mut out = [0; 240];
+    out[0] = -2;
+    out[1] = -1;
+    out
+};
+
+#[test]
+fn a_bend_scoops_up_and_holds_the_note() {
+    let scoop = Instrument {
+        bend: &[-2.0, -1.0, 0.0],
+        ..PULSE
+    };
+    assert_eq!(scoop.offset(0), -2.0);
+    assert_eq!(scoop.offset(1), -1.0);
+    // The last value holds for good: no note ever scoops again, however
+    // long (the arpeggio workaround wrapped round after 240 frames).
+    for age in [2, 239, 240, 241, 10_000] {
+        assert_eq!(scoop.offset(age), 0.0, "{age}");
+    }
+    let workaround = Instrument {
+        arpeggio: &LONG_SCOOP,
+        ..PULSE
+    };
+    assert_eq!(workaround.offset(240), -2.0);
+    // Under 240 frames the two render the same bits.
+    let text = "A4 . . . . . . . C5 . - E5 . . . . . . . . . . . . . . . . . . . . . -";
+    assert_eq!(solo(scoop, text), solo(workaround, text));
+    // A bend adds to an arpeggio and a slide: a struck chord.
+    let struck = Instrument {
+        bend: &[12.0, 0.0],
+        arpeggio: &[0, 4, 7],
+        ..PULSE
+    };
+    assert_eq!(struck.offset(0), 12.0);
+    assert_eq!(struck.offset(1), 4.0);
+    assert_eq!(struck.offset(5), 7.0);
+}
+
+#[test]
+fn a_swung_song_keeps_its_bars_and_its_hurry_keeps_the_swing() {
+    let s = song(6).at_tempo(30).swung(2.0 / 3.0);
+    assert_eq!(s.groove, [10, 10, 5, 5]);
+    assert_eq!(s.frames_per_beat(), 30);
+    assert_eq!(s.bar(), 1470 * 30);
+    assert_eq!(render(&s).len(), 2 * s.bar());
+    // The hurry is the same swing, faster: every row line in proportion.
+    assert_eq!(s.at_tempo(24).groove, [8, 8, 4, 4]);
+    assert_eq!(s.at_tempo(21).groove, [7, 7, 3, 4]);
+    for f in 16..=48 {
+        let fast = s.at_tempo(f);
+        assert_eq!(fast.frames_per_beat(), f);
+        assert_eq!(fast.bar(), 1470 * f as usize, "{f}");
+        // The long eighth stays long.
+        assert!(fast.groove[0] + fast.groove[1] > fast.groove[2] + fast.groove[3]);
+    }
+    // A light lilt, and straight (0.5) is the even spread.
+    assert_eq!(song(6).at_tempo(25).swung(0.6).groove, [7, 8, 5, 5]);
+    assert_eq!(song(6).at_tempo(24).swung(0.5).groove, [6, 6, 6, 6]);
+    // A straight song's tempo change is unchanged: still the even spread.
+    assert_eq!(song(6).at_tempo(30).at_tempo(22).groove, [5, 6, 5, 6]);
+    assert_eq!(song(6).at_tempo(22).at_tempo(20).groove, [5, 5, 5, 5]);
+}
+
+#[test]
+#[should_panic(expected = "too short")]
+fn a_swing_that_leaves_no_short_eighth_is_refused() {
+    let _ = song(6).at_tempo(8).swung(0.95);
+}
+
+#[test]
+fn a_centred_pulse_leaves_nothing_under_the_note() {
+    use crate::measure::sub_share;
+    static BELL: [f32; 6] = [500.0, 800.0, 1200.0, 1700.0, 2300.0, 2800.0];
+    static SWELL: [f32; 10] = [0.7, 0.88, 0.95, 0.9, 0.86, 0.83, 0.8, 0.78, 0.76, 0.75];
+    // A horn: a lopsided 25 % pulse through a resonant low-pass, whose
+    // soft clip squeezes one side and leaves an offset under each note.
+    let horn = Instrument {
+        envelope: &SWELL,
+        filter: Some(Filter {
+            pass: Pass::Low,
+            cutoff: &BELL,
+            track: 1.0,
+            resonance: 0.3,
+        }),
+        ..Instrument::new(Wave::Square { duty: 0.25 })
+    };
+    let centred = Instrument {
+        centred: true,
+        ..horn
+    };
+    let tune = "G4 . . - B4 . - D5 . . . - G4 . . - E4 . . . . . . - C5 . - - A4 . . -";
+    let (lopsided, even) = (solo(horn, tune), solo(centred, tune));
+    let (before, after) = (sub_share(&lopsided), sub_share(&even));
+    assert!(before > -24.0, "{before:.1} dB under 120 Hz");
+    assert!(after < before - 10.0, "{before:.1} -> {after:.1} dB");
+    // The note itself is barely touched: within 1.5 dB.
+    let lost = db(rms(&even) / rms(&lopsided));
+    assert!(lost.abs() < 1.5, "{lost:.2} dB");
+    // A plain pulse with no filter already has no offset: centring it
+    // changes little under 120 Hz.
+    let plain = Instrument::new(Wave::Square { duty: 0.125 });
+    let plain_sub = sub_share(&solo(plain, tune));
+    assert!(plain_sub < -30.0, "{plain_sub:.1}");
+}

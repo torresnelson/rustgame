@@ -10,7 +10,9 @@
 //! A bar is [`BAR`] rows of text (`parse`'s format: `E5`, `F#4:1` for
 //! instrument 1, `.` hold, `-` stop), at 4 rows a beat. In a drum voice
 //! the letters of [`Band::KIT`] stand for its hits: `k` kick, `s` snare,
-//! `h` hat, `o` open hat, `c` crash.
+//! `h` hat, `o` open hat, `c` crash, and the steam percussion of
+//! [`steam`]: `t` tick, `w` tock, `x` hiss, `p` a piston's chuff. The
+//! steam band ([`steam`]) is the house style: uplifting steampunk.
 //!
 //! ```
 //! use sfx::music::compose::{Band, bars, cue_sheet, jingle, line, loop_song, n, rows};
@@ -190,6 +192,13 @@ impl Part {
         }
     }
 
+    /// The part with `extra` instruments after its own: a game's own
+    /// sound on a kit voice, `:n` from the voice's count on.
+    pub fn with(mut self, extra: &[Instrument]) -> Self {
+        self.instruments.extend_from_slice(extra);
+        self
+    }
+
     /// The part on stem `stem` (a layer).
     pub fn on_stem(self, stem: usize) -> Self {
         Self { stem, ..self }
@@ -205,8 +214,10 @@ impl Part {
     }
 }
 
-/// `N` volumes moving evenly from `from` to `to`, one per frame.
-const fn fade<const N: usize>(from: f32, to: f32) -> [f32; N] {
+/// `N` volumes moving evenly from `from` to `to`, one per frame: an
+/// envelope that fades (`fade(0.85, 0.0)`) or swells
+/// (`static SWELL: [f32; 8] = fade(0.2, 0.8)`). `N` is at least 2.
+pub const fn fade<const N: usize>(from: f32, to: f32) -> [f32; N] {
     let mut out = [0.0; N];
     let mut i = 0;
     while i < N {
@@ -253,6 +264,10 @@ const SQ50: Wave = Wave::Square { duty: 0.5 };
 /// | echo | `ECHO` | `ECHO_PLUCK` | `ECHO_FADE` | `MINOR` | `MAJOR` |
 /// | bass | `BASS` | `BASS_FADE` | `BASS_PULSE` | | |
 /// | drums | `k` kick | `s` snare | `h` hat | `o` open hat | `c` crash |
+///
+/// The drums go on with the steam percussion ([`steam`]): `:5` `t`
+/// tick (C8), `:6` `w` tock (F7), `:7` `x` hiss (C9), `:8` `p` chuff
+/// (C9).
 ///
 /// The echo's first three match the lead's, so [`delayed`] lead rows
 /// play on it as they are.
@@ -337,8 +352,9 @@ impl Band {
     /// is a 50 % pulse struck at E4 and falling an octave onto E3 (the
     /// click a phone hears, then a thump a phone still plays: a floor
     /// under 120 Hz is lost on its speaker); the rest are noise clocked high
-    /// (hats) or lower (snare).
-    pub const KIT: [(&'static str, &'static str, Instrument); 5] = [
+    /// (hats) or lower (snare). After them come the steam percussion's
+    /// four: the clock's tick and tock, a hiss and a chuff.
+    pub const KIT: [(&'static str, &'static str, Instrument); 9] = [
         (
             "k",
             "E4",
@@ -354,6 +370,10 @@ impl Band {
         ("h", "C9", noise(&HAT_ENV)),
         ("o", "C9", noise(&OPEN_ENV)),
         ("c", "G8", noise(&CRASH_ENV)),
+        ("t", "C8", steam::TICK),
+        ("w", "F7", steam::TOCK),
+        ("x", "C9", steam::HISS),
+        ("p", "C9", steam::CHUFF),
     ];
 
     /// The lead's instruments, `:0` to `:2`.
@@ -573,6 +593,7 @@ pub fn cue_sheet(
 }
 
 pub mod demo;
+pub mod steam;
 
 #[cfg(test)]
 mod tests;

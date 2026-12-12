@@ -83,6 +83,11 @@ pub struct Instrument {
     /// Semitones added per frame, cycled (empty: none): `[0, 3, 7]` is a
     /// minor chord, `[0, 4, 7]` a major one.
     pub arpeggio: &'static [i8],
+    /// Semitones added per frame from the note on, the last value held
+    /// (empty: none), not cycled: a pitch envelope. `[-2.0, -1.0, 0.0]`
+    /// is a brass player's scoop up from a tone below, `[12.0, 0.0]` a
+    /// struck tine's first frame an octave up.
+    pub bend: &'static [f32],
     pub vibrato: Vibrato,
     /// Semitones per frame added from the note on (a falling kick drum
     /// is a fast negative slide).
@@ -109,6 +114,16 @@ pub struct Instrument {
     /// `glide` frames, and its envelope and filter carry on, as a TB-303
     /// slide ties two notes.
     pub glide: u32,
+    /// Takes out what sounds under the note: a one-pole high-pass at
+    /// half its pitch, after the filter. A narrow pulse has no DC, but
+    /// it is lopsided (a 25 % pulse peaks at 1 and dips to -1/3), so a
+    /// [`Filter`]'s soft clip squeezes one side only and leaves an
+    /// offset, -18 dB of the voice, that each note's envelope turns into
+    /// a thump under 120 Hz that a phone cannot play and
+    /// `measure::sub_share` counts. Centred, the offset is gone and the
+    /// note's own pitch loses about 1 dB. For lead and chord voices, not
+    /// a bass.
+    pub centred: bool,
 }
 
 /// What a [`Filter`] lets through.
@@ -218,6 +233,7 @@ impl Instrument {
             wave,
             envelope: &[],
             arpeggio: &[],
+            bend: &[],
             vibrato: Vibrato {
                 delay: 0,
                 depth: 0.0,
@@ -233,6 +249,7 @@ impl Instrument {
             },
             filter: None,
             glide: 0,
+            centred: false,
         }
     }
 
@@ -266,6 +283,9 @@ impl Instrument {
         }
         if !self.arpeggio.is_empty() {
             offset += f32::from(self.arpeggio[age % self.arpeggio.len()]);
+        }
+        if let Some(last) = self.bend.len().checked_sub(1) {
+            offset += self.bend[age.min(last)];
         }
         let vibrato = self.vibrato;
         if vibrato.depth != 0.0 && age as u32 >= vibrato.delay {
@@ -308,19 +328,83 @@ pub struct Song {
 
 impl Song {
     /// The same rows at `frames_per_beat` frames a beat (BPM is 3 600
-    /// over it), spread over the beat's rows: row `i` of a beat of `r`
-    /// rows lasts `floor((i + 1) f / r) - floor(i f / r)` frames, so 22
-    /// frames over 4 rows is `[5, 6, 5, 6]`. Held notes stretch with the
-    /// rows; envelopes and effects, counted in frames, do not.
+    /// over it). A straight song spreads the frames evenly over the
+    /// beat's rows: row `i` of a beat of `r` rows lasts
+    /// `floor((i + 1) f / r) - floor(i f / r)` frames, so 22 frames over 4
+    /// rows is `[5, 6, 5, 6]`. A swung song ([`Song::swung`], or any
+    /// groove whose beats are not spread evenly) keeps its feel: every
+    /// row boundary moves in proportion (rounded down), so the hurry of a
+    /// swung loop still swings. Held notes stretch with the rows;
+    /// envelopes and effects, counted in frames, do not.
+    ///
+    /// # Panics
+    ///
+    /// If the new tempo is too fast for the groove (a row of 0 frames).
     pub fn at_tempo(&self, frames_per_beat: u32) -> Song {
         let r = self.rows_per_beat;
-        let groove = (0..r)
-            .map(|i| (i + 1) * frames_per_beat / r - i * frames_per_beat / r)
+        let straight =
+            |f: u32| -> Vec<u32> { (0..r).map(|i| (i + 1) * f / r - i * f / r).collect() };
+        // The groove over a whole number of beats.
+        let rows = lcm(self.groove.len(), r as usize);
+        let cycle: Vec<u32> = (0..rows)
+            .map(|i| self.groove[i % self.groove.len()])
             .collect();
+        let even = cycle
+            .chunks(r as usize)
+            .all(|beat| beat == straight(beat.iter().sum()).as_slice());
+        let groove = if even {
+            straight(frames_per_beat)
+        } else {
+            let old: u64 = cycle.iter().map(|&f| u64::from(f)).sum();
+            let new = u64::from(frames_per_beat) * (rows as u64 / u64::from(r));
+            let mut at = 0u64;
+            let mut was = 0u64;
+            cycle
+                .iter()
+                .map(|&f| {
+                    at += u64::from(f);
+                    let end = at * new / old;
+                    let frames = (end - was) as u32;
+                    was = end;
+                    assert!(
+                        frames > 0,
+                        "{frames_per_beat} frames a beat is too fast for the groove {:?}",
+                        self.groove
+                    );
+                    frames
+                })
+                .collect()
+        };
         Song {
             groove,
             ..self.clone()
         }
+    }
+
+    /// The song swung at its tempo: each beat's first eighth (its first
+    /// half of rows) lasts `swing` of the beat, the second the rest, each
+    /// spread evenly over its rows. 0.5 is straight, 2/3 the triplet
+    /// shuffle (30 frames a beat at 4 rows: `[10, 10, 5, 5]`), 0.6 a
+    /// light lilt. [`Song::at_tempo`] keeps it, so a hurry still swings.
+    ///
+    /// # Panics
+    ///
+    /// If a beat has an odd number of rows, or `swing` leaves an eighth
+    /// shorter than a frame a row.
+    pub fn swung(self, swing: f32) -> Song {
+        let r = self.rows_per_beat;
+        assert!(r.is_multiple_of(2), "a beat of {r} rows has no eighths");
+        let f = self.frames_per_beat();
+        let half = r / 2;
+        let long = (f as f32 * swing).round() as u32;
+        assert!(
+            long >= half && f - long.min(f) >= half,
+            "a swing of {swing} at {f} frames a beat leaves an eighth too short"
+        );
+        let spread =
+            |frames: u32| (0..half).map(move |i| (i + 1) * frames / half - i * frames / half);
+        let groove = spread(long).chain(spread(f - long)).collect();
+        Song { groove, ..self }
     }
 
     /// The song with every voice's gain times `level`: the way to set a
@@ -384,6 +468,15 @@ impl Song {
     pub fn stems(&self) -> usize {
         self.voices.iter().map(|v| v.stem + 1).max().unwrap_or(0)
     }
+}
+
+/// The least common multiple of `a` and `b`.
+fn lcm(a: usize, b: usize) -> usize {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    a / x * b
 }
 
 /// The sample where frame `frame` starts.
@@ -539,6 +632,8 @@ struct VoiceRender {
     phase: f32,
     /// The `soft` low-pass's output, restarted with every note.
     low: f32,
+    /// The `centred` high-pass's memory, restarted with every note.
+    centre: f32,
     svf: Svf,
     sounding: Option<Sounding>,
 }
@@ -559,6 +654,7 @@ impl VoiceRender {
             noise: Lfsr((song.seed & 0x7FFF).max(1)),
             phase: 0.0,
             low: 0.0,
+            centre: 0.0,
             svf: Svf::default(),
             sounding: None,
         }
@@ -601,6 +697,7 @@ impl VoiceRender {
                     },
                     _ => {
                         self.low = 0.0;
+                        self.centre = 0.0;
                         self.svf = Svf::default();
                         Sounding {
                             note,
@@ -629,6 +726,7 @@ impl VoiceRender {
         // The state in locals for the loop (kept in registers), stored
         // back after the row.
         let (mut phase, mut low, mut svf, mut noise) = (self.phase, self.low, self.svf, self.noise);
+        let mut centre = self.centre;
         for frame in first..last {
             let age = frame - first_frame;
             let mut pitch = f32::from(note) + instrument.offset(age);
@@ -643,6 +741,13 @@ impl VoiceRender {
             // One-pole low-pass coefficient at `soft` times the pitch.
             let smooth = if instrument.soft > 0.0 {
                 1.0 - (-std::f32::consts::TAU * instrument.soft * step).exp()
+            } else {
+                0.0
+            };
+            // One-pole low-pass coefficient at half the pitch, whose
+            // output `centred` takes away.
+            let below = if instrument.centred {
+                1.0 - (-std::f32::consts::PI * step).exp()
             } else {
                 0.0
             };
@@ -683,6 +788,10 @@ impl VoiceRender {
                 if let Some(filter) = instrument.filter {
                     wave = svf.run(wave, filter.pass);
                 }
+                if instrument.centred {
+                    centre += below * (wave - centre);
+                    wave -= centre;
+                }
                 let volume = from + (to - from) * (i - s0) as f32 / span;
                 let edge = ((i - start) as f32).min((end - 1 - i) as f32);
                 let envelope = (edge / fade).min(1.0);
@@ -690,6 +799,7 @@ impl VoiceRender {
             }
         }
         (self.phase, self.low, self.svf, self.noise) = (phase, low, svf, noise);
+        self.centre = centre;
         covers
     }
 }

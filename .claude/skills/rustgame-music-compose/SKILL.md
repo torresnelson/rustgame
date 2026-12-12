@@ -11,6 +11,13 @@ data: notes on a grid for a few voices, rendered by the music engine
 best 1980s and 1990s composers did: short loops that match the rhythm of
 play, distinct cues for each state, and clear room for the effects.
 
+**House style: uplifting steampunk.** Every rustgame soundtrack is
+played by the steam band (`sfx::music::compose::steam`, section 9): a
+brass band in a clockwork workshop, major and mixolydian, bright and
+forward-moving, with steam whistles, ticking clocks and turning gears.
+Each game keeps its own key, tempo, motif and fiction inside that
+style, and every line is original (section 7).
+
 Sources and confidence for the facts below are in
 `plans/claude/research/chiptune-composition.md`; hardware details are in
 `references/chips.md`.
@@ -134,7 +141,8 @@ copy the shape of (`title`, `stage`, `jingles`, `sheet`).
   `delayed(&rows, 3)` the lead three rows late for the echo. A bar is
   `BAR` (16) rows, four a beat: `E5`, `F#4:1` (instrument 1), `.` hold,
   `-` stop. Drum letters: `k` kick, `s` snare, `h` hat, `o` open hat,
-  `c` crash.
+  `c` crash, and the steam percussion `t` tick, `w` tock, `x` hiss,
+  `p` a piston's chuff.
 - **The band**: `Band::lead(rows)` (25 % pulse with vibrato; `:1`
   pluck, `:2` fading), `Band::echo` (12.5 % pulse, quieter), `Band::bass`
   (triangle), `Band::drums` (noise kit), each a `Part` with the house
@@ -145,7 +153,9 @@ copy the shape of (`title`, `stage`, `jingles`, `sheet`).
   whole number of bars; BPM = 3600 / frames a beat: 24 is 150, 30 is
   120) and `jingle(frames_per_beat, parts)` (stops after its longest
   part and adds `JINGLE_TAIL_SECONDS` of silence; end the last note on
-  a fading instrument).
+  a fading instrument). `.swung(2.0 / 3.0)` on a song swings its
+  eighths (0.5 straight, 0.6 a lilt, 2/3 the triplet shuffle); the
+  hurry (`at_tempo`) keeps the swing.
 - **The sheet**: `cue_sheet(title, stage, hurry_tempo, jingles)` gives
   `CueSongs`; `hurry_tempo` is frames a beat, faster than the stage's,
   played at tempo label `HURRY_TEMPO` (1). `sheet.samples()` is the
@@ -171,3 +181,40 @@ Add a `## Music` section to the game's design doc with the cue sheet,
 tempo, key and mode, and the motif described in words. Listen to the
 WAVs on the desktop (a human check: you cannot hear them), adjust, and
 run `rustgame-checks`.
+
+## 9. The steam band
+
+`sfx::music::compose::steam` holds the house instruments; use them, do
+not copy them into a game. A game's own sound (Swarm's buzzing wings)
+goes after a kit voice's instruments with `Part::with(&[..])`.
+
+| Voice | Builder | `:0` | `:1` | `:2` | `:3` | `:4` | `:5` | `:6` | `:7` | `:8` | `:9` | `:10` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lead | `Steam::lead(steam::BRASSES, rows)` | horn | tongued | fading | slurred | whistle | | | | | | |
+| echo | `Steam::works(rows)` | (the band's echo five) | | | | | box | major stab | minor stab | seventh stab | whistle | gear |
+| bass | `Steam::tuba(rows)` | (the band's bass three) | | | tuba | | | | | | | |
+| drums | `Band::drums(rows)` | `k` | `s` | `h` | `o` | `c` | `t` | `w` | `x` | `p` | | |
+
+- **Horns**: `CORNETS` (a plain 25 % pulse, no bell: sits back),
+  `BRASSES` (the valve horn: a bell low-pass opening with the pitch,
+  rounder) and `TRUMPETS` (a brighter bell and a louder attack: a
+  herald). Every horn scoops up from a tone below (`SCOOP`, an
+  `Instrument::bend`, a pitch envelope whose last value holds). `:1`
+  tongued for repeated notes and runs, `:2` fading for phrase and
+  jingle ends, `:3` a valve slide from the note before (glide 4
+  frames). `steam::horns(horn, fading(horn))` makes a set for your own
+  horn (Rocks: the cornet on a 12.5 % pulse).
+- **Steam**: the `WHISTLE` slides up a fourth from the written note:
+  write it a fourth under where it lands, at the ends of phrases; `x`
+  a hiss at the end of a section, `p` chuffs on off-beats for an engine.
+- **Clockwork**: `t` and `w` tick-tock in eighths under a title or a
+  quiet section; `tines(low, mid, top)` a music-box bar; `gears(a, b,
+  c)` a three-row figure turning against the beat for a middle section.
+- **Oom-pah**: `oom(root, fifth)` and `walk(root, fifth, a, b)` on the
+  tuba, `pah("G4:6")` stabs on two and four.
+- **Swing**: a waltzing or strolling title can swing (`.swung(..)`);
+  keep stages straight unless the game's rhythm swings.
+- Keep the bass in octave 3 and the lead between about G4 and C6: the
+  loops must stay under -14 dB below 120 Hz (the songs test), and the
+  lead out of the range of the game's most frequent effect.
+
