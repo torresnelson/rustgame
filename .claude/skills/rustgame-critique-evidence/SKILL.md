@@ -159,6 +159,40 @@ Compare against these thresholds:
 - **Flashing:** count flashes per second in a frame sequence; the
   limit is 3 per second.
 
+## 4a. Pixel craft (the eight principles in `rustgame-pixel-art`)
+
+Three steps on the busiest screen of the set (the most actors, bullets
+and effects on the field), after `evidence.sh` has written its PNGs:
+
+1. **Greyscale player versus hazard.** Look at the screen in plain
+   greyscale (`magick <shot>.png -colorspace Gray $S/<shot>-grey.png`;
+   the art sheets' `-grey` copies show each sprite alone). Name the
+   player and every hazard, take each one's body colour (the mid step
+   of its sub-palette) and compute their luminance ratio from the
+   palette (`cvd::grey`, or the WCAG formula). Under 1.5:1 is a
+   finding, even when `cvd::check_pairs` passes it by hue: hue does not
+   survive greyscale, a dim phone or a glance.
+2. **1x and zoomed crops of the busiest area.** Crop a region about
+   96 x 96 canvas px round the densest action from the PPM (1 pixel a
+   canvas pixel) and save it at 1x and nearest-neighbour 4x:
+   `magick <shot>.ppm -crop 96x96+X+Y +repage $S/crop-1x.png` and
+   `magick $S/crop-1x.png -filter point -resize 400% $S/crop-4x.png`.
+   At 1x judge silhouettes and what reads first; at 4x count art-pixel
+   sizes (every sprite pixel must be 1 canvas px; a 2 x 2 block cluster
+   beside 1 px detail is a mixel), stray pixels, jaggies, banding and
+   dither that would crawl as the field moves. To see what a phone
+   shows, also scale the whole PPM by the real fractional factor
+   (`-filter point -resize 457%` for 256 px wide on a 390 CSS px, 3x
+   phone) and look for art pixels of two widths.
+3. **Fresh eyes.** Hand the PNGs (the contact sheets, the busiest
+   screen, the two crops) to an agent that has not seen the game, its
+   code, its plan or earlier critiques, with one prompt: "This is a
+   pixel-art game screen. List everything that looks wrong or hard to
+   read, worst first: mixed pixel sizes, muddy colours, what you cannot
+   tell apart, what draws the eye away from the action." Record its
+   list as its own observations; check each one yourself before using
+   it, and keep the ones you could not see as questions.
+
 ## 5. Sound
 
 - **Effects:** `.claude/skills/rustgame-critique-evidence/scripts/sound_probe.sh <game> $S/sound-<game>`

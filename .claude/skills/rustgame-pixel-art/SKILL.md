@@ -20,6 +20,78 @@ look ("Hi-bit" below) still draws with `SKYFIRE_LOOK=hibit` until the
 user signs the retro look off; then it goes (`plans/claude/skyfire-retro8.md`,
 phase 3). Every other game keeps the plain rules of this page.
 
+## Pixel craft principles
+
+The user's rules for every piece of work in this repo (2026-12-12).
+Each is checkable; "gap" marks a rule with no automatic check yet. The
+audit against them and the ranked gaps are in
+`plans/claude/pixel-principles.md`.
+
+1. **One grid.** One art-pixel size on a screen: the canvas pixel
+   (render scale 1). Sprites, tiles, blasts, sparks and shadows draw at
+   `Look::PLAIN` (scale 1); scale 2 and up is for text, logos and title
+   art only, in whole multiples, never 1.5x. Use `blast::draw_sized`
+   (S 16, M 24, L 32 px, drawn at scale 1), not `Burst { scale: 2 }`.
+   Hi-bit (render scale 2) is the one exception until it is removed.
+   Check: `check_hard`; gap: a record of each draw's scale.
+2. **Crisp scaling, fixed step.** The display enlarges nearest-neighbour
+   (`ImageSampler::nearest`, `image-rendering: pixelated`, smoothing
+   off) by the largest factor that fits (`touch::fit_box`), which is
+   usually fractional: an art pixel is 4 or 5 device px on a phone.
+   Until the display scales by whole numbers (gap, frontend), judge art
+   at 1x and whole zooms (the sheets' 4x), never at the shown size.
+   Simulation runs fixed steps: `clock::steps_due` (60 a second, the
+   same speed at 60, 120 and 144 Hz) or the millisecond clock for turn
+   games; never move anything by the frame's `delta`.
+3. **One palette, hue-shifted ramps, value first.** Master colours only
+   (`check_master`, `off_master`, `check_colour_budget`); a computed
+   colour snaps with `palette::nearest`. A sub-palette `[dark, mid,
+   light]` should shift hue (cooler and toward blue or purple in the
+   dark, warmer toward yellow in the light, about 15 to 30 degrees a
+   step), not only darken: FOREST GREEN LEAF, PURPLE MAGENTA ORCHID and
+   BROWN GOLD CREAM are flat ramps. The player and every hazard are at
+   least 1.5:1 apart in plain greyscale (`cvd::grey`, `-grey` sheets;
+   gap: a kit check on luminance alone, `cvd::check_pairs` also passes
+   by hue). Variants, flashes and moods are palette swaps (`flash`,
+   `Layers::draw_swapped`, `draw_white`) and 3-step palette cycles,
+   not new art.
+4. **One light, clean clusters, world-locked dither.** Light from the
+   top left, flat patches, clusters not lone pixels; no pillow
+   shading, banding, uneven jaggies or strays (look at the 4x sheet).
+   Keylines are selective: the blitter's BLACK keyline (`draw_keyed`,
+   `Layers`) where art meets a busy ground, a lighter rim on the lit
+   side in the art. Dither (`paint::Dither`, 2 x 2, two colours) is
+   anchored to what it belongs to, so it moves with a scrolling deck,
+   a shaken field or a moving shadow and never crawls (gap: `dither`
+   anchors to its clip area today). No translucent circle as light:
+   blends are off outside hi-bit (`check_hard`).
+5. **Depth by layers; UI holds still.** Backdrops darker, calmer and
+   lower in contrast than the play layer (`check_stand_out` 3:1 for
+   every threat on every ground; Skyfire's decks at or under WINE);
+   far layers slower (`Starfield` layers); nothing in front covers a
+   threat or the player; `juice::Shake` moves the field only, and HUD,
+   gauges, hints and banners draw from the still layout.
+6. **Motion in whole pixels, frame by frame.** Positions round to whole
+   canvas pixels; animation is held frames (`frame(steps, hold,
+   count)`, `beat`), key poses held, hand-drawn blast frames; particles
+   step down palette colours, never fade through alpha; no runtime
+   rotation or scaling of sprite bodies (flips and 90 degree turns are
+   fine; `Rotations` is hi-bit only). Check: `check_frames`,
+   `check_hard`, the frame strips from `evidence.sh`.
+7. **Drafted art on the grid.** A script may draft (mirror, block in,
+   reduce a reference), never finish: one colour per cell (the most
+   common, not the average), master colours, hard transparency, then
+   hand-correct every sprite on a `sheet` (1x, 4x, every ground).
+   Keep one style sentence and the first approved asset as the
+   reference for the rest of the set.
+8. **Numbers, then look.** Every brief states its rules as numbers
+   (sizes, budgets, ratios, steps). Prove each change with
+   `evidence.sh <game>` before and after, plus the pixel craft steps of
+   `rustgame-critique-evidence`: a greyscale player-versus-hazard check,
+   1x and zoomed crops of the busiest area, and a fresh-eyes review by
+   an agent that has not seen the game. The first working version is a
+   blockout; polish rounds follow.
+
 ## The toolkit: `sandbox_ui::pixel`
 
 | Module | What it gives you |
