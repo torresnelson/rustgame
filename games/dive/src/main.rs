@@ -20,10 +20,14 @@
 //! natural fit; `--portrait` opens one. The game runs at 60 steps per
 //! second whatever the screen's frame rate. The best score is kept in the
 //! browser's local storage, or in the user's data folder on desktop. Sound
-//! effects are made in code (`sounds`).
+//! effects are made in code (`sounds`), the music from a cue sheet
+//! (`songs`): a title loop, the stage loop (hurrying for the last few
+//! enemies of a stage) and jingles. R in the pause box turns reduced
+//! motion on or off. Left alone on the title, the game plays itself.
 
 mod game;
 mod palette;
+mod songs;
 mod sounds;
 mod sprites;
 
@@ -31,8 +35,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use dive_core::Held;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
-use sandbox_ui::audio::Audio;
-use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
+use sandbox_ui::audio::{Audio, Music};
+use sandbox_ui::juice::Motion;
+use sandbox_ui::music::cues::{self, CueNames, GameMusic};
+use sandbox_ui::{LastInput, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 
 /// The desktop window is this many times the canvas size (as a fraction).
 const SCALE: (i32, i32) = (3, 2);
@@ -48,6 +54,8 @@ struct Dive {
     portrait: Layout,
     /// Steps owed, as a fraction of a step.
     carry: f32,
+    /// The music's cue names (with the best jingle if the sheet has it).
+    names: CueNames,
 }
 
 /// This frame's input and clock.
@@ -57,6 +65,14 @@ struct Input<'w> {
     pointers: Res<'w, Pointers>,
     orientation: Res<'w, Orientation>,
     time: Res<'w, Time>,
+    last: Res<'w, LastInput>,
+}
+
+/// The sound side of a frame: effects and music.
+#[derive(SystemParam)]
+struct Speakers<'w> {
+    audio: ResMut<'w, Audio>,
+    music: ResMut<'w, Music>,
 }
 
 /// The game key a pressed key stands for, if any.
@@ -74,6 +90,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM | KeyCode::KeyS => Some(Key::Sound),
+        KeyCode::KeyR => Some(Key::Motion),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -83,11 +100,14 @@ fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
     let best = sandbox_ui::storage::load_best(STORAGE_KEY);
+    let mut game = Game::new(web, sandbox_ui::clock::seed(), best);
+    game.motion = Motion::load();
     let dive = Dive {
-        game: Game::new(web, sandbox_ui::clock::seed(), best),
+        game,
         landscape: game::landscape(),
         portrait: game::portrait(),
         carry: 0.0,
+        names: game::cue_names(&songs::songs()),
     };
     let (width, height) = if portrait {
         dive.portrait.size
@@ -102,6 +122,7 @@ fn main() {
         })
         .add_plugins(sandbox_ui::audio::plugin)
         .insert_resource(Audio::new(sounds::sounds()))
+        .add_plugins(GameMusic::new(cues::tracks(&songs::songs())))
         .insert_resource(dive)
         .add_systems(Update, play)
         .run();
@@ -109,7 +130,7 @@ fn main() {
 
 fn play(
     mut dive: ResMut<Dive>,
-    mut audio: ResMut<Audio>,
+    mut speakers: Speakers,
     mut pixel: ResMut<PixelCanvas>,
     mut exit: MessageWriter<AppExit>,
     input: Input,
@@ -119,6 +140,7 @@ fn play(
         landscape,
         portrait,
         carry,
+        names,
     } = &mut *dive;
     let layout = match *input.orientation {
         Orientation::Landscape => &*landscape,
@@ -152,6 +174,7 @@ fn play(
         fire: keys.any_pressed(FIRE_KEYS),
         target: None,
     };
+    game.input = input.last.kind();
 
     let mut outcomes: Vec<Outcome> = events
         .into_iter()
@@ -160,8 +183,16 @@ fn play(
     for _ in 0..sandbox_ui::clock::steps_due(carry, input.time.delta_secs()) {
         outcomes.push(game.step(held));
     }
+    let Speakers { audio, music } = &mut speakers;
     audio.muted = !game.sound_on;
-    for name in game.take_sounds() {
+    let paused = game.phase == game::Phase::Paused;
+    cues::apply(music, game.cue(), names, game.sound_on, paused);
+    for jingle in game::jingles_to_play(&game.take_jingles(), names.best.is_some()) {
+        cues::jingle(music, jingle, names);
+    }
+    let played = game.take_sounds();
+    cues::duck_for(music, &played, |name| matches!(name, "hit" | "boom"));
+    for name in played {
         audio.play(name);
     }
     for outcome in outcomes {
@@ -175,6 +206,11 @@ fn play(
                 exit.write(AppExit::Success);
             }
             Outcome::Save => save_best(game.best),
+            Outcome::SaveMotion => {
+                if let Err(error) = game.motion.save() {
+                    warn!("could not save the motion setting: {error}");
+                }
+            }
         }
     }
 
@@ -206,6 +242,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyS), Some(Key::Sound));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyR), Some(Key::Motion));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);
     }

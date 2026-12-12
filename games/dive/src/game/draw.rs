@@ -1,31 +1,65 @@
-//! Drawing Dive: a three-layer starfield falling past with now and then a
-//! shooting star, the enemies and the ship as sprites (wings beating, a
-//! flickering engine), round pulsing bullets, fire blasts, the HUD and the
-//! screens. Sprites come from `sprites`, colours from `palette`, the
-//! shared pieces (sprites, explosions, banners, the logo) from
-//! `sandbox_ui::pixel`; everything on the field is clipped to it.
+//! Drawing Dive: deep space falling past (banded sky, three star layers,
+//! drifting gas clouds, a planet a stage, now and then a shooting star),
+//! the swarm and the ship as layered sprites (wings beating, beetles
+//! walking and cracking, the ship banking over a flickering flame),
+//! needle shots, round pulsing bullets drawn over everything, white hit
+//! flashes, bursts and sparks, big kills' points, the shake and the gated
+//! flash, the HUD and the screens. Sprites come from `sprites`, colours
+//! from `palette`, the shared pieces (layers, sized blasts, banners, the
+//! title and game over screens, juice) from `sandbox_ui`; everything on
+//! the field is clipped to it.
 
 use super::*;
-use crate::palette::{self, Palette};
-use crate::sprites::{BEETLE, BULLET, FLAME, LIFE_ICON, MOTH, SHIP, WASP};
-use dive_core::{Enemy, POP_STEPS, SIZE};
-use sandbox_ui::pixel::blast::FIRE;
-use sandbox_ui::pixel::palette as master;
+use crate::palette;
+use crate::sprites::{self, BEETLE_CRACKED, BULLET, FLAME, LIFE_ICON, SHIP, SHOT};
+use dive_core::{BULLET_H, BULLET_W, Enemy, SHOT_H, SHOT_W, State};
+use sandbox_ui::Rgb;
+use sandbox_ui::juice::Sparks;
+use sandbox_ui::pixel::blast::{BlastSize, BlastTones, SizedBlast};
+use sandbox_ui::pixel::palette::{self as master, BLACK, WHITE};
+use sandbox_ui::pixel::sprite::{Layers, Look, SpriteLayer, frame};
 use sandbox_ui::pixel::{
-    Burst, Drift, Layer, Sprite, Starfield, banner, fill, hash, logo, outlined, sphere,
+    Dither, Drift, Layer, Sprite, Starfield, banner, dither, fill, hash, logo, outlined, sphere,
+};
+use sandbox_ui::widgets::{
+    DIM, GOLD, Legend, Over, Prompt, Title, centered, draw_box, draw_button, draw_sound_button,
+    game_over, label, life_box, stat_box, title_card,
 };
 
 /// A banner's band grows to the field's width over this many steps.
 const BANNER_GROW: u64 = 8;
+/// Steps an insect's burst lasts; a beetle's is longer, the ship's twice
+/// it.
+pub const BOOM_STEPS: u32 = 18;
+/// Sparks off a beetle's shell as it cracks.
+const CRACK_SPARKS: Sparks = Sparks {
+    count: 4,
+    steps: 8,
+    palette: palette::SHELL_SPARKS,
+};
 /// A shooting star crosses the sky once every this many steps, taking
 /// `METEOR_STEPS` of them.
 const METEOR_EVERY: u64 = 420;
 const METEOR_STEPS: u64 = 24;
-/// The gas giant drifts down this many px per step, slower than every
-/// star, and comes round every `PLANET_EVERY` px.
+/// The planet drifts down this many px per step, slower than every star,
+/// and comes round every `PLANET_EVERY` px.
 const PLANET_SPEED: f32 = 0.03;
 const PLANET_EVERY: f32 = 900.0;
 const PLANET_R: i32 = 30;
+/// Gas clouds drift down this fast (px per step), moved in whole 2 px
+/// steps so their dither stays fixed to them.
+const NEBULA_SPEED: f32 = 0.06;
+/// The clouds: middle x, middle y on their loop, half width, half
+/// height (field px). They come round every `NEBULA_LOOP` px.
+const CLOUDS: [(i32, i32, i32, i32); 4] = [
+    (70, 40, 54, 22),
+    (250, 210, 62, 26),
+    (130, 380, 44, 18),
+    (290, 520, 40, 16),
+];
+const NEBULA_LOOP: i32 = 640;
+/// Where each sky band starts (field px from the top), darkest first.
+const BANDS: [i32; 3] = [0, 150, 290];
 
 /// Far, mid and near stars falling past, dimmer and slower the farther:
 /// the ship is flying up through them.
@@ -54,39 +88,94 @@ const STARS: Starfield<'static> = Starfield {
     drift: Drift::Down,
 };
 
-/// An enemy's two frames and colours (before a hit shows).
-pub fn enemy_art(kind: Kind) -> (&'static [[&'static str; 16]; 2], Palette) {
-    match kind {
-        Kind::Moth => (&MOTH, palette::MOTH),
-        Kind::Wasp => (&WASP, palette::WASP),
-        Kind::Beetle => (&BEETLE, palette::BEETLE),
+/// Where the field's things land on the canvas: the field's top-left
+/// (moved by a shake) and the field itself, which clips them.
+#[derive(Clone, Copy)]
+struct View {
+    origin: (i32, i32),
+    area: Rect,
+}
+
+impl View {
+    fn at(&self, (x, y): (f32, f32)) -> (i32, i32) {
+        (
+            self.origin.0 + x.round() as i32,
+            self.origin.1 + y.round() as i32,
+        )
     }
+
+    /// Where a sprite of `size` goes to sit centred on `middle`.
+    fn centred(&self, middle: (f32, f32), (w, h): (i32, i32)) -> (i32, i32) {
+        let (x, y) = self.at(middle);
+        (x - w / 2, y - h / 2)
+    }
+}
+
+/// How long (steps) an insect holds each pose of its wingbeat or walk in
+/// the formation: a wasp buzzes, a moth beats slowly, a beetle plods.
+fn idle_hold(kind: Kind) -> u64 {
+    match kind {
+        Kind::Wasp => 3,
+        Kind::Moth => 7,
+        Kind::Beetle => 16,
+    }
+}
+
+/// The size, colours and length of a burst.
+fn boom_look(what: What) -> (BlastSize, &'static BlastTones, u32) {
+    match what {
+        What::Enemy(Kind::Beetle) => (BlastSize::Medium, &palette::SHELL_POP, BOOM_STEPS + 6),
+        What::Enemy(_) | What::Crack => (BlastSize::Small, &palette::POP, BOOM_STEPS),
+        What::Ship => (BlastSize::Large, &palette::ION, 2 * BOOM_STEPS),
+    }
+}
+
+/// An enemy's look this step: its frame (wings or legs on their own beat,
+/// faster in flight; a beetle's cases open in flight, cracked once hit).
+fn enemy_actor(enemy: &Enemy, steps: u64) -> Layers<'static> {
+    let flying = enemy.state != State::Formation;
+    let lag = enemy.column as u64 * 5 + enemy.row as u64 * 3;
+    let hold = idle_hold(enemy.kind);
+    let hold = if flying { hold.div_ceil(2) } else { hold };
+    let beat = frame(steps + lag, hold, 4);
+    if enemy.kind == Kind::Beetle {
+        if enemy.hits > 0 {
+            return Layers::new(BEETLE_CRACKED[usize::from(flying)]);
+        }
+        let open = if flying { 2 } else { 0 };
+        return Layers::new(sprites::BEETLE[open + beat % 2]);
+    }
+    Layers::new(sprites::enemy(enemy.kind)[beat])
 }
 
 impl Game {
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout) {
-        canvas.fill(master::BLACK);
+        canvas.fill(BLACK);
         let whole = Rect::new(0, 0, layout.size.0, layout.size.1);
-        if let Some((x, y)) = layout.title_pos {
-            logo(canvas, "DIVE", (x, y - 14), 4, &palette::LOGO, whole);
+        if let Some(at) = layout.title_pos {
+            logo(canvas, "DIVE", at, 4, &palette::LOGO, whole);
         }
         for &(name, rect) in &layout.stat_boxes {
-            draw_box(canvas, rect, Some(name));
-            let (x, y) = center(rect);
             let value = match name {
                 "SCORE" => self.field.score,
                 "BEST" => self.best,
                 "STAGE" => self.field.stage + 1,
                 _ => {
-                    self.draw_lives(canvas, rect);
+                    // Ships left as small ships.
+                    let icon = [SpriteLayer::new(&LIFE_ICON, palette::SHIP, (0, 0))];
+                    life_box(canvas, rect, name, self.field.lives, Layers::new(&icon));
                     continue;
                 }
             };
-            centered(canvas, &value.to_string(), (x, y + 2), WHITE, 2);
+            stat_box(canvas, rect, name, &value.to_string());
         }
-        for (i, line) in layout.help.iter().enumerate() {
+        let help = match self.input {
+            InputKind::Keys => layout.help,
+            _ => layout.touch_help,
+        };
+        for (i, line) in help.iter().enumerate() {
             let (x, y) = layout.help_pos;
-            label(canvas, line, (x, y + i as i32 * 14), DIM, 1);
+            label(canvas, line, (x, y + i as i32 * 20), DIM, 2);
         }
         for button in &layout.buttons {
             if button.action == SOUND {
@@ -100,130 +189,179 @@ impl Game {
             draw_box(canvas, pad, Some("STEER"));
             let color = if self.steering.is_empty() { DIM } else { GOLD };
             let (x, y) = center(pad);
-            centered(canvas, "DRAG HERE TO STEER", (x, y - 8), color, 1);
-            centered(canvas, "THE SHIP FIRES WHILE", (x, y + 8), color, 1);
-            centered(canvas, "YOU TOUCH", (x, y + 20), color, 1);
+            centered(canvas, "DRAG HERE", (x, y - 12), color, 2);
+            centered(canvas, "TO STEER AND FIRE", (x, y + 12), color, 2);
         }
         self.draw_field(canvas, layout);
         self.draw_message(canvas, layout);
     }
 
-    /// Ships left as small ships (one and a count when they do not fit).
-    fn draw_lives(&self, canvas: &mut Canvas, rect: Rect) {
-        let lives = self.field.lives as i32;
-        let (x, y) = center(rect);
-        let fit = (rect.w - 8) / 9;
-        let icon = Sprite::new(&LIFE_ICON);
-        if lives <= fit {
-            let width = lives * 9 - 2;
-            for i in 0..lives {
-                icon.draw(canvas, (x - width / 2 + i * 9, y - 2), &palette::SHIP, rect);
-            }
-        } else {
-            icon.draw(canvas, (x - 14, y - 2), &palette::SHIP, rect);
-            label(canvas, &format!("x{lives}"), (x - 4, y - 1), WHITE, 1);
-        }
-    }
-
     fn draw_field(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
         draw_box(canvas, layout.frame(), None);
-        fill(canvas, area, area, master::SPACE);
-        STARS.draw_layer(canvas, area, 0, self.steps as f32, 0.0, self.steps);
-        self.draw_planet(canvas, area);
-        for layer in 1..LAYERS.len() {
-            STARS.draw_layer(canvas, area, layer, self.steps as f32, 0.0, self.steps);
-        }
-        self.draw_meteor(canvas, area);
-        if self.phase == Phase::Ready {
+        self.draw_backdrop(canvas, area);
+        let (dx, dy) = self.shake.offset(self.steps, self.motion);
+        let view = View {
+            origin: (area.x + dx, area.y + dy),
+            area,
+        };
+        if self.phase == Phase::Ready && !self.demo() {
             return;
         }
         let field = &self.field;
         for enemy in field.enemies.iter().filter(|e| e.present()) {
-            self.draw_enemy(canvas, layout, enemy);
+            let actor = enemy_actor(enemy, self.steps);
+            let at = view.centred(enemy.pos, actor.size());
+            actor.draw_keyed(canvas, at, Look::PLAIN, BLACK, area);
         }
+        for boom in &self.booms {
+            self.draw_boom(canvas, view, boom);
+        }
+        let needle = Sprite::new(&SHOT[frame(self.steps, 3, 2)]);
         for shot in &field.shots {
-            // A bolt: white tip, sky body, darker tail.
-            let rect = layout.rect(shot.rect());
-            let [tail, body, tip] = palette::SHOT;
-            fill(canvas, rect, area, body);
-            fill(canvas, Rect::new(rect.x, rect.y, rect.w, 2), area, tip);
-            let end = Rect::new(rect.x, rect.y + rect.h - 2, rect.w, 2);
-            fill(canvas, end, area, tail);
-        }
-        let pulse = ((self.steps / 5) % 2) as usize;
-        for bullet in &field.bullets {
-            let rect = layout.rect(bullet.rect());
-            let at = (rect.x + rect.w / 2 - 2, rect.y);
-            Sprite::new(&BULLET[pulse]).draw(canvas, at, &palette::BULLET, area);
+            let middle = (shot.x + SHOT_W / 2.0, shot.y + SHOT_H / 2.0);
+            let at = view.centred(middle, needle.size());
+            needle.draw_keyed(canvas, at, &palette::SHOT, BLACK, area);
         }
         if self.phase != Phase::Over && field.respawn == 0 {
-            let at = layout.to_canvas((field.ship_x - HALF, SHIP_Y - HALF));
-            let flame = ((self.steps / 3) % 2) as usize;
-            let below = (at.0, at.1 + SIZE as i32);
-            Sprite::new(&FLAME[flame]).draw(canvas, below, &palette::FLAME, area);
-            Sprite::new(&SHIP).draw(canvas, at, &palette::SHIP, area);
+            let actor = Layers::new(SHIP[(self.bank() + 1) as usize]);
+            let (x, y) = view.centred((field.ship_x, SHIP_Y), actor.size());
+            let flame = Sprite::new(&FLAME[frame(self.steps, 2, 3)]);
+            flame.draw(canvas, (x + 8, y + 19), &palette::FLAME, area);
+            actor.draw_keyed(canvas, (x, y), Look::PLAIN, BLACK, area);
         }
-        for pop in &field.pops {
-            let (x, y) = layout.to_canvas((pop.x, pop.y));
-            if let Some(points) = pop.points {
-                let x = x.clamp(area.x + 12, area.x + area.w - 12);
-                let text = points.to_string();
-                outlined(canvas, &text, (x, y), master::GOLD, master::BLACK, 1, area);
-                continue;
-            }
-            // The ship's own blast is big and blue-white.
-            let ship = pop.y == SHIP_Y;
-            let burst = Burst {
-                center: (x, y),
-                age: POP_STEPS.saturating_sub(pop.steps),
-                steps: POP_STEPS,
-                scale: if ship { 2 } else { 1 },
-                speed: if ship { 1.4 } else { 1.1 },
-                seed: (pop.x * 7.0 + pop.y * 13.0) as i64,
-            };
-            let blast = if ship { palette::ION } else { FIRE };
-            blast.draw(canvas, burst, area);
+        // The bullets come last, over everything: they are the danger.
+        let bullet = Sprite::new(&BULLET[frame(self.steps, 5, 2)]);
+        for b in &field.bullets {
+            let middle = (b.x + BULLET_W / 2.0, b.y + BULLET_H / 2.0);
+            let at = view.centred(middle, bullet.size());
+            bullet.draw_keyed(canvas, at, &palette::BULLET, BLACK, area);
         }
+        if self.phase == Phase::Playing || self.demo() {
+            self.popups
+                .draw_offset(canvas, view.origin, area, self.steps, self.motion);
+        }
+        self.flash.draw(canvas, area, self.steps, self.motion);
         if !self.sound_on {
             // Under the ship, where nothing else is drawn.
-            let (x, y) = layout.to_canvas((32.0, FIELD_H - 8.0));
-            outlined(canvas, "SOUND OFF", (x, y), DIM, master::BLACK, 1, area);
+            let at = (area.x + area.w / 2, area.y + area.h - 10);
+            outlined(canvas, "SOUND OFF", at, DIM, BLACK, 2, area);
         }
     }
 
-    /// An enemy: wings beating slowly in the formation, fast in flight,
-    /// each on its own beat; a hit commander turns purple.
-    fn draw_enemy(&self, canvas: &mut Canvas, layout: &Layout, enemy: &Enemy) {
-        let area = layout.field_rect();
-        let beat = if enemy.state == State::Formation {
-            16
-        } else {
-            6
+    /// A kill (a white silhouette a moment, its hit flash, then a burst),
+    /// a crack's sparks, or the ship going up.
+    fn draw_boom(&self, canvas: &mut Canvas, view: View, boom: &Boom) {
+        let age = self.steps.saturating_sub(boom.step);
+        if boom.what == What::Crack {
+            let at = (boom.at.0 as i32, boom.at.1 as i32);
+            CRACK_SPARKS.draw_offset(canvas, view.origin, at, age, view.area, self.motion);
+            return;
+        }
+        let mut late = 0;
+        if let What::Enemy(kind) = boom.what {
+            if age < KILL_FLASH {
+                let actor = Layers::new(sprites::enemy(kind)[0]);
+                let at = view.centred(boom.at, actor.size());
+                actor.draw_white(canvas, at, Look::PLAIN, Some(BLACK), view.area);
+                return;
+            }
+            late = KILL_FLASH;
+        }
+        let (size, tones, steps) = boom_look(boom.what);
+        let blast = SizedBlast {
+            size,
+            tones,
+            centre: (boom.at.0.round() as i32, boom.at.1.round() as i32),
+            life: (age.saturating_sub(late) as u32, steps),
+            seed: (boom.at.0 * 7.0 + boom.at.1 * 13.0) as i64,
         };
-        let offset = enemy.column as u32 * 5 + enemy.row as u32 * 3;
-        let frame = (((self.field.clock + offset) / beat) % 2) as usize;
-        let (frames, mut colors) = enemy_art(enemy.kind);
-        if enemy.hits > 0 && enemy.kind == Kind::Beetle {
-            colors = palette::HURT;
-        }
-        let at = layout.to_canvas((enemy.pos.0 - HALF, enemy.pos.1 - HALF));
-        Sprite::new(&frames[frame]).draw(canvas, at, &colors, area);
+        blast.draw_offset(canvas, view.origin, view.area);
     }
 
-    /// A banded gas giant drifting down far behind, now on one side, now
-    /// on the other.
+    /// Deep space: the banded sky, the far stars, the gas clouds, the
+    /// stage's planet, then the nearer stars and a shooting star.
+    fn draw_backdrop(&self, canvas: &mut Canvas, area: Rect) {
+        for (i, &top) in BANDS.iter().enumerate() {
+            let bottom = BANDS.get(i + 1).copied().unwrap_or(area.h);
+            let band = Rect::new(area.x, area.y + top, area.w, bottom - top);
+            fill(canvas, band, area, palette::SKY_BANDS[i]);
+            if i > 0 {
+                let seam = Rect::new(area.x, area.y + top - 2, area.w, 2);
+                dither(canvas, seam, Dither::Half, palette::SKY_BANDS[i], area);
+            }
+        }
+        let travel = self.steps as f32;
+        STARS.draw_layer(canvas, area, 0, travel, 0.0, self.steps);
+        self.draw_nebula(canvas, area);
+        self.draw_planet(canvas, area);
+        for layer in 1..LAYERS.len() {
+            STARS.draw_layer(canvas, area, layer, travel, 0.0, self.steps);
+        }
+        self.draw_meteor(canvas, area);
+    }
+
+    /// Far gas clouds drifting down: a solid heart and a dithered fringe,
+    /// moved 2 px at a time so the checker stays fixed to each cloud.
+    /// Violet on the giant's stages, wine on the rust world's.
+    fn draw_nebula(&self, canvas: &mut Canvas, area: Rect) {
+        let color = palette::NEBULA[(self.field.stage % 2) as usize];
+        let drift = ((self.steps as f32 * NEBULA_SPEED) as i32 / 2) * 2;
+        for (k, &(cx, cy, rx, ry)) in CLOUDS.iter().enumerate() {
+            let middle = (cy + drift).rem_euclid(NEBULA_LOOP) - 2 * ry;
+            for row in (-ry..ry).step_by(2) {
+                let t = (row as f32 + 1.0) / ry as f32;
+                let wobble = 1.0 + 0.25 * (hash(k as i64, i64::from(row), 9) - 0.5);
+                let half = (rx as f32 * (1.0 - t * t).max(0.0).sqrt() * wobble) as i32;
+                if half < 4 {
+                    continue;
+                }
+                let half = half / 2 * 2;
+                let y = area.y + middle + row;
+                let left = area.x + cx - half;
+                let fringe = 6.min(half);
+                dither(
+                    canvas,
+                    Rect::new(left, y, fringe, 2),
+                    Dither::Half,
+                    color,
+                    area,
+                );
+                let heart = Rect::new(left + fringe, y, 2 * (half - fringe), 2);
+                if row.abs() < ry * 2 / 3 {
+                    fill(canvas, heart, area, color);
+                } else {
+                    dither(canvas, heart, Dither::Half, color, area);
+                }
+                let right = Rect::new(left + 2 * half - fringe, y, fringe, 2);
+                dither(canvas, right, Dither::Half, color, area);
+            }
+        }
+    }
+
+    /// The stage's planet drifting down far behind, now on one side, now
+    /// on the other: a violet giant in a ring, or a rust world with a
+    /// small moon.
     fn draw_planet(&self, canvas: &mut Canvas, area: Rect) {
         let along = self.steps as f32 * PLANET_SPEED + 260.0;
         let pass = (along / PLANET_EVERY).floor() as i64;
-        let y = along.rem_euclid(PLANET_EVERY) as i32 - PLANET_R;
+        // Whole 2 px steps, so the terminator's dither stays on the planet.
+        let y = (along.rem_euclid(PLANET_EVERY) as i32 / 2) * 2 - PLANET_R;
         let x = if pass % 2 == 0 {
             64
         } else {
             FIELD_W as i32 - 70
         };
         let at = (area.x + x, area.y + y);
-        sphere(canvas, at, PLANET_R, palette::PLANET, true, area);
+        if self.field.stage.is_multiple_of(2) {
+            ring(canvas, at, false, area);
+            sphere(canvas, at, PLANET_R, palette::GIANT, true, area);
+            ring(canvas, at, true, area);
+        } else {
+            sphere(canvas, at, PLANET_R - 4, palette::RUST_WORLD, false, area);
+            let moon = (at.0 + 40, at.1 - 26);
+            sphere(canvas, moon, 6, palette::MOON, false, area);
+        }
     }
 
     /// Now and then a shooting star streaks down across the sky, far
@@ -254,20 +392,28 @@ impl Game {
 
     fn draw_message(&self, canvas: &mut Canvas, layout: &Layout) {
         let area = layout.field_rect();
-        let middle = area.x + area.w / 2;
-        let score = format!("SCORE {}", self.field.score);
-        let lines: Vec<(&str, Rgb)> = match self.phase {
-            Phase::Ready => return self.draw_title(canvas, area),
-            Phase::Paused => vec![("PAUSED", GOLD), ("TAP TO GO ON", WHITE)],
+        match self.phase {
+            Phase::Ready if self.demo() => {
+                sandbox_ui::attract::overlay(canvas, area, self.steps, Prompt::start(self.input));
+            }
+            Phase::Ready => self.draw_title(canvas, area),
+            Phase::Paused => self.draw_pause(canvas, layout),
             Phase::Over => {
-                let mut lines = vec![("GAME OVER", GOLD), (score.as_str(), WHITE)];
-                if self.new_best {
-                    lines.push(("NEW BEST!", GREEN));
-                }
-                if self.steps >= self.over_step + RESTART_STEPS {
-                    lines.push(("TAP TO PLAY", DIM));
-                }
-                lines
+                let ready = self.steps >= self.over_step + RESTART_STEPS;
+                let over = Over {
+                    score: u64::from(self.field.score),
+                    best: u64::from(self.best),
+                    new_best: self.new_best,
+                    prompt: if ready {
+                        Prompt::restart(self.input)
+                    } else {
+                        ""
+                    },
+                    step: self.steps,
+                };
+                let (w, h) = over.size();
+                let rect = Rect::new(area.x + (area.w - w) / 2, area.y + 150 - h / 2, w, h);
+                game_over(canvas, rect, &over);
             }
             Phase::Playing => {
                 let banner = self
@@ -278,96 +424,134 @@ impl Game {
                     let age = self.steps + BANNER_STEPS - until;
                     self.draw_banner(canvas, area, text, age);
                 }
-                return;
             }
-        };
-        let height = 20 + lines.len() as i32 * 26;
-        let rect = Rect::new(area.x + 30, area.y + 150 - height / 2, area.w - 60, height);
-        draw_box(canvas, rect, None);
-        for (i, (text, color)) in lines.into_iter().enumerate() {
-            let y = rect.y + 23 + i as i32 * 26;
-            centered(canvas, text, (middle, y), color, 2);
         }
+    }
+
+    /// The pause box: PAUSED, how to go on, and the reduced-motion switch.
+    fn draw_pause(&self, canvas: &mut Canvas, layout: &Layout) {
+        let area = layout.field_rect();
+        let middle = area.x + area.w / 2;
+        let button = self.motion_button(layout);
+        let rect = Rect::new(middle - 116, button.y - 66, 232, 110);
+        draw_box(canvas, rect, None);
+        centered(canvas, "PAUSED", (middle, rect.y + 20), GOLD, 2);
+        let prompt = Prompt::pause(self.input);
+        centered(canvas, prompt, (middle, rect.y + 44), WHITE, 2);
+        draw_box(canvas, button, None);
+        let text = match self.input {
+            InputKind::Keys => format!("R {}", self.motion.label()),
+            _ => self.motion.label().to_string(),
+        };
+        centered(canvas, &text, center(button), WHITE, 2);
     }
 
     /// A banner on a band opening across the middle of the field, under
-    /// the formation: indigo for a stage, gold for the bonus stage, red
-    /// with stripes for a hit, green for an extra ship.
+    /// the formation: indigo for a stage with a beetle at each end,
+    /// gold for the bonus stage with moths, red with stripes for a hit,
+    /// green for an extra ship.
     fn draw_banner(&self, canvas: &mut Canvas, area: Rect, text: &str, age: u64) {
-        let (band, open) = banner::opening(area, area.y + 186, 26, age, BANNER_GROW);
+        let (band, open) = banner::opening(area, area.y + 186, 28, age, BANNER_GROW);
         let mut stripes = None;
+        let mut flank = None;
         let colors = match text {
             "SHIP HIT" => {
-                stripes = Some((master::BLACK, self.steps as i32 / 2));
+                stripes = Some((BLACK, self.steps as i32 / 2));
                 palette::PLATE_HIT
             }
             "EXTRA SHIP" => palette::PLATE_LIFE,
-            _ if text.starts_with("BONUS") || text.starts_with("PERFECT") => palette::PLATE_BONUS,
-            _ if text.starts_with("HITS") => palette::PLATE_BONUS,
+            _ if text.starts_with("BONUS") => {
+                flank = Some(Kind::Moth);
+                palette::PLATE_BONUS
+            }
+            _ if text.starts_with("PERFECT") || text.starts_with("HITS") => palette::PLATE_BONUS,
+            _ if text.starts_with("STAGE ") && !text.ends_with("CLEAR") => {
+                flank = Some(Kind::Beetle);
+                palette::PLATE_STAGE
+            }
             _ => palette::PLATE_STAGE,
         };
         banner::plate(canvas, band, colors, stripes, area);
-        if open {
-            let middle = area.x + area.w / 2;
-            outlined(
-                canvas,
-                text,
-                (middle, band.y + 12),
-                GOLD,
-                master::BLACK,
-                2,
-                area,
-            );
+        if !open {
+            return;
+        }
+        let middle = area.x + area.w / 2;
+        outlined(canvas, text, (middle, band.y + 13), GOLD, BLACK, 2, area);
+        if let Some(kind) = flank {
+            let actor = Layers::new(sprites::enemy(kind)[frame(self.steps, 8, 2)]);
+            let (w, h) = actor.size();
+            let half = pixelfont::text_size(text, 2).0 / 2;
+            let y = band.y + (band.h - h) / 2;
+            for x in [middle - half - 14 - w, middle + half + 14] {
+                actor.draw_keyed(canvas, (x, y), Look::PLAIN, BLACK, area);
+            }
         }
     }
 
-    /// The ready screen: the logo, a tagline, how to start, the best score
-    /// and what each enemy is worth in its slot and diving.
+    /// The ready screen on a card over deep space: the logo, a tagline,
+    /// how to start, the best, and the swarm itself (each in its idle)
+    /// with a bullet to dodge.
     fn draw_title(&self, canvas: &mut Canvas, area: Rect) {
-        let middle = area.x + area.w / 2;
-        logo(
-            canvas,
-            "DIVE",
-            (middle, area.y + 40),
-            6,
-            &palette::LOGO,
-            area,
-        );
-        let tagline = "THEY FORM UP. THEN THEY DIVE.";
-        centered(canvas, tagline, (middle, area.y + 100), master::SKY, 1);
-        if (self.steps / 30) % 3 != 2 {
-            let prompt = "TAP OR PRESS SPACE";
-            centered(canvas, prompt, (middle, area.y + 124), WHITE, 1);
-        }
-        let best = format!("BEST {}", self.best);
-        centered(canvas, &best, (middle, area.y + 142), DIM, 1);
-        let x = middle - 76;
-        let mut y = area.y + 172;
-        let beat = ((self.steps / 16) % 2) as usize;
-        for kind in [Kind::Beetle, Kind::Wasp, Kind::Moth] {
-            let (frames, colors) = enemy_art(kind);
-            Sprite::new(&frames[beat]).draw(canvas, (x, y), &colors, area);
-            let text = format!("{} - {} DIVING", kind.points(false), kind.points(true));
-            label(canvas, &text, (x + 26, y + 5), WHITE, 1);
-            y += 26;
-        }
-        let (frames, _) = enemy_art(Kind::Beetle);
-        Sprite::new(&frames[beat]).draw(canvas, (x, y), &palette::HURT, area);
-        label(canvas, "BEETLES TAKE TWO HITS", (x + 26, y + 5), DIM, 1);
+        let insect = |kind: Kind, lag: u64| {
+            let beat = frame(self.steps + lag, idle_hold(kind) + 2, 4);
+            let beat = if kind == Kind::Beetle { beat % 2 } else { beat };
+            Layers::new(sprites::enemy(kind)[beat])
+        };
+        let bullet = [SpriteLayer::new(
+            &BULLET[frame(self.steps, 5, 2)],
+            palette::BULLET,
+            (7, 5),
+        )];
+        let legend = [
+            Legend {
+                art: insect(Kind::Moth, 0),
+                text: "MOTH",
+            },
+            Legend {
+                art: insect(Kind::Wasp, 7),
+                text: "WASP",
+            },
+            Legend {
+                art: insect(Kind::Beetle, 13),
+                text: "BEETLE  2 HITS",
+            },
+            Legend {
+                art: Layers::new(&bullet),
+                text: "DODGE THEIR FIRE",
+            },
+        ];
+        let title = Title {
+            logo: "DIVE",
+            look: palette::LOGO,
+            tagline: "THEY FORM UP, THEN DIVE",
+            prompt: Prompt::start(self.input),
+            best: Some(u64::from(self.best)),
+            legend: &legend,
+            step: self.steps,
+        };
+        let inside = Rect::new(area.x + 12, area.y + 12, area.w - 24, area.h - 24);
+        title_card(canvas, inside, &title);
     }
 }
 
-/// Every sprite's frames by name, for tests.
-#[cfg(test)]
-pub fn all_sprites() -> Vec<(&'static str, Vec<&'static [&'static str]>)> {
-    let frames = |all: &'static [[&'static str; 16]; 2]| all.iter().map(|f| &f[..]).collect();
-    vec![
-        ("MOTH", frames(&MOTH)),
-        ("WASP", frames(&WASP)),
-        ("BEETLE", frames(&BEETLE)),
-        ("SHIP", vec![&SHIP[..]]),
-        ("FLAME", FLAME.iter().map(|f| &f[..]).collect()),
-        ("BULLET", BULLET.iter().map(|f| &f[..]).collect()),
-        ("LIFE_ICON", vec![&LIFE_ICON[..]]),
-    ]
+/// The giant's ring round `(cx, cy)`, tilted: its far half (`front`
+/// false, behind the planet) or its near half, lit on the left, two rows
+/// thick, drawn in runs.
+fn ring(canvas: &mut Canvas, (cx, cy): (i32, i32), front: bool, area: Rect) {
+    let [_, mid, light]: [Rgb; 3] = palette::RING;
+    let (rx, ry) = (PLANET_R * 7 / 4, PLANET_R / 3);
+    let rows = if front { 0..=ry } else { -ry..=-1 };
+    for dy in rows {
+        let t = dy as f32 / ry as f32;
+        let outer = (rx as f32 * (1.0 - t * t).max(0.0).sqrt()) as i32;
+        let inner = outer - 4;
+        let y = cy + dy;
+        for (x, w) in [(cx - outer, outer - inner), (cx + inner, outer - inner)] {
+            let color = if x < cx { light } else { mid };
+            fill(canvas, Rect::new(x, y, w.max(1), 1), area, color);
+        }
+        if dy.abs() == ry {
+            fill(canvas, Rect::new(cx - outer, y, 2 * outer, 1), area, mid);
+        }
+    }
 }
