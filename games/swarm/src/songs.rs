@@ -1,34 +1,41 @@
-//! Swarm's music ("Hive and hedges"): an insect swarm marching down on
-//! a garden, a cue sheet in E minor (the garden's title in its relative
-//! G major) written with the collection kit (`sfx::music::compose`) and
-//! played through `sandbox_ui::music::cues` under the kit's default
-//! names.
+//! Swarm's music ("Brass and gears"): a garden machine of brass pipes
+//! and clockwork marching out against mechanical bugs, a cue sheet in G
+//! major (with a mixolydian F natural in the middle section) written
+//! with the collection kit (`sfx::music::compose`) and played through
+//! `sandbox_ui::music::cues` under the kit's default names.
 //!
 //! | Cue | Kind | Tempo | Bars | Mood |
 //! | --- | --- | --- | --- | --- |
-//! | `title` | loop | 120 BPM (30 frames a beat) | 8 | a summer garden, bees humming past |
-//! | `stage` | loop | 133 BPM (27) | 16 | a small insect march, buzzing swarms |
-//! | `stage` hurry | loop | 171 BPM (21) | 16 | the stage, faster |
-//! | `start` | jingle | 150 BPM | 1.9 s | a tramp, tramp and a call up to E |
-//! | `clear` | jingle | 150 BPM | 2.7 s | three climbs in G, lands on G |
-//! | `over` | jingle | 129 BPM | 2.9 s | a slow walk onto E, fading |
-//! | `best` | jingle | 200 BPM | 1.1 s | a bright G major run |
+//! | `title` | loop | 120 BPM (30 frames a beat), swung | 8 | a workshop at dawn: a music box, a lilting horn |
+//! | `stage` | loop | 133 BPM (27) | 16 | a cheerful oompah march, clockwork ticking |
+//! | `stage` hurry | loop | 171 BPM (21) | 16 | the stage, faster: the machine at full steam |
+//! | `start` | jingle | 150 BPM | 2.3 s | a steam whistle and a horn call up to G |
+//! | `clear` | jingle | 171 BPM | 2.7 s | three brass climbs, a whistle, lands on G |
+//! | `over` | jingle | 138 BPM | 2.5 s | a gentle fall through C minor home to G, a sigh of steam |
+//! | `best` | jingle | 200 BPM | 1.4 s | a bright G major run and a whistle |
 //!
-//! The motif is a tramp: two plucked steps on one note, a hop up a
-//! third, a short pause and a hop up again, as small legs march. The
-//! bass marches root and fifth (never a falling four-note figure), the
-//! snare drags like a toy drum corps, and the echo voice has a sixth
-//! instrument, [`BUZZ`]: a thin pulse trilling a semitone every frame,
-//! the hum of wings. It hums past in the title and swarms in bursts in
-//! the stage's middle section. The lead keeps to E4 to E5 in play (330
-//! to 660 Hz), under most of the shot's falling zap (1400 to 500 Hz),
-//! and the bass to octave 3 (nothing under 130 Hz), so a phone speaker
-//! plays all of it. Every line is original.
+//! The motif is a horn call that climbs: a pickup up a fourth, a dotted
+//! step onto the third and a hop to the fifth, as a brass band strikes
+//! up. The lead is a valve horn ([`BRASS`]: a 25 % pulse that scoops up
+//! from a tone below, its low-pass opening like a bell, with a little
+//! vibrato, and [`SLUR`] for valve slides). The bass plays oom on beats
+//! one and three and the echo the pah, a major chord on two and four;
+//! the drums tick and tock like a clock ([`TICK`], [`TOCK`]) between kick
+//! and snare. In the middle section the echo turns into gears
+//! ([`GEAR`]: a three-row figure turning against the four-row beat) and
+//! the clock ticks every row; phrases end with a steam hiss ([`HISS`])
+//! and a pulse whistle sliding up a fourth ([`WHISTLE`]). The title
+//! swings, with a music box ([`BOX`]) turning over the horn. The bugs
+//! still buzz ([`BUZZ`]) as the swarm arrives. The lead keeps to D4 to
+//! E5 in play (290 to 660 Hz, an F5 once), under most of the shot's
+//! falling zap (1400 to 500 Hz), and the bass to octave 3 (nothing under
+//! 130 Hz), so a phone speaker plays all of it. Every line is original.
 
+use sfx::Wave;
 use sfx::music::compose::{
     Band, CueSongs, Part, bars, cat, cue_sheet, jingle, line, loop_song, n, rows,
 };
-use sfx::music::{Instrument, Song};
+use sfx::music::{Filter, Instrument, Pass, Row, Song, Vibrato};
 
 /// The stage's frames a beat: 133 BPM, a march.
 pub const STAGE_TEMPO: u32 = 27;
@@ -39,15 +46,155 @@ pub const HURRY_TEMPO: u32 = 21;
 /// The title's frames a beat: 120 BPM.
 pub const TITLE_TEMPO: u32 = 30;
 
-/// The buzz's swell: wings coming closer.
-static BUZZ_ENV: [f32; 10] = [0.3, 0.38, 0.46, 0.54, 0.6, 0.66, 0.7, 0.72, 0.72, 0.7];
+/// The title's swing: each pair of rows long then short (2 to 1), the
+/// beat still [`TITLE_TEMPO`] frames.
+const TITLE_SWING: [u32; 4] = [10, 10, 5, 5];
 
-/// Wings: the echo's thin pulse trilling a semitone up and back every
-/// frame (a 30 Hz flutter), swelling in. `:5` on the hive voice.
+/// `N` volumes moving evenly from `from` to `to`, one per frame.
+const fn fade<const N: usize>(from: f32, to: f32) -> [f32; N] {
+    let mut out = [0.0; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = from + (to - from) * i as f32 / (N - 1) as f32;
+        i += 1;
+    }
+    out
+}
+
+/// A brass player's scoop: two frames a whole tone and a semitone
+/// under the note, then on it (long enough that no note wraps round).
+const fn scoop<const N: usize>() -> [i8; N] {
+    let mut out = [0; N];
+    out[0] = -2;
+    out[1] = -1;
+    out
+}
+
+static SCOOP: [i8; 240] = scoop();
+static BRASS_ENV: [f32; 10] = [0.7, 0.88, 0.95, 0.9, 0.86, 0.83, 0.8, 0.78, 0.76, 0.75];
+static STAB_ENV: [f32; 12] = [
+    1.0, 0.85, 0.68, 0.52, 0.4, 0.3, 0.22, 0.15, 0.1, 0.06, 0.03, 0.0,
+];
+static BRASS_FADE_ENV: [f32; 40] = fade(0.85, 0.0);
+/// The bell opening: cutoffs from middle C, moving with the pitch.
+static BELL_CUTOFF: [f32; 6] = [500.0, 800.0, 1200.0, 1700.0, 2300.0, 2800.0];
+static BUZZ_ENV: [f32; 10] = [0.3, 0.38, 0.46, 0.54, 0.6, 0.66, 0.7, 0.72, 0.72, 0.7];
+static BOX_ENV: [f32; 24] = fade(1.0, 0.0);
+static WHISTLE_ENV: [f32; 8] = [0.3, 0.5, 0.65, 0.75, 0.8, 0.8, 0.78, 0.75];
+static GEAR_ENV: [f32; 6] = [0.9, 0.55, 0.3, 0.15, 0.05, 0.0];
+static CLICK_ENV: [f32; 3] = [0.6, 0.2, 0.0];
+static HISS_ENV: [f32; 18] = [
+    0.2, 0.45, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22, 0.18, 0.14, 0.1, 0.07, 0.04, 0.02,
+    0.0,
+];
+
+const SQ12: Wave = Wave::Square { duty: 0.125 };
+const SQ25: Wave = Wave::Square { duty: 0.25 };
+
+/// The horn's bell: a low-pass that opens over six frames, following
+/// the pitch, a little resonant.
+const BELL: Filter = Filter {
+    pass: Pass::Low,
+    cutoff: &BELL_CUTOFF,
+    track: 1.0,
+    resonance: 0.3,
+};
+
+/// The valve horn, the lead's `:0`: a 25 % pulse that scoops up from a
+/// tone below, swells as its bell opens and takes a light vibrato.
+pub const BRASS: Instrument = Instrument {
+    envelope: &BRASS_ENV,
+    arpeggio: &SCOOP,
+    vibrato: Vibrato {
+        delay: 14,
+        depth: 0.12,
+        period: 8,
+    },
+    filter: Some(BELL),
+    ..Instrument::new(SQ25)
+};
+
+/// A tongued horn note, short (`:1`).
+pub const STAB: Instrument = Instrument {
+    envelope: &STAB_ENV,
+    vibrato: Vibrato {
+        delay: 0,
+        depth: 0.0,
+        period: 1,
+    },
+    ..BRASS
+};
+
+/// A horn note dying away (`:2`), the end of a jingle.
+pub const BRASS_FADE: Instrument = Instrument {
+    envelope: &BRASS_FADE_ENV,
+    vibrato: Vibrato {
+        delay: 10,
+        depth: 0.18,
+        period: 9,
+    },
+    ..BRASS
+};
+
+/// A valve slide (`:3`): from a sounding note it glides over four frames
+/// instead of tonguing again.
+pub const SLUR: Instrument = Instrument {
+    arpeggio: &[],
+    glide: 4,
+    ..BRASS
+};
+
+/// Mechanical wings, the echo's `:5`: a thin pulse trilling a semitone
+/// every frame, swelling in.
 pub const BUZZ: Instrument = Instrument {
     envelope: &BUZZ_ENV,
     arpeggio: &[0, 1],
     ..Band::ECHO
+};
+
+/// A music box tine, the echo's `:6`: a triangle struck and fading.
+pub const BOX: Instrument = Instrument {
+    envelope: &BOX_ENV,
+    ..Instrument::new(Wave::Triangle)
+};
+
+/// A steam whistle, the echo's `:7`: a thin pulse sliding up a fourth,
+/// then warbling.
+pub const WHISTLE: Instrument = Instrument {
+    envelope: &WHISTLE_ENV,
+    slide: 0.6,
+    slide_floor: Some(5),
+    vibrato: Vibrato {
+        delay: 12,
+        depth: 0.15,
+        period: 5,
+    },
+    ..Instrument::new(SQ12)
+};
+
+/// A gear tooth, the echo's `:8`: a short thin pluck.
+pub const GEAR: Instrument = Instrument {
+    envelope: &GEAR_ENV,
+    ..Instrument::new(SQ12)
+};
+
+/// The clock's tick, the drums' `:5` (`t`): a two-frame click high up.
+pub const TICK: Instrument = Instrument {
+    envelope: &CLICK_ENV,
+    ..Instrument::new(SQ12)
+};
+
+/// The clock's tock, the drums' `:6` (`w`): a rounder click, lower.
+pub const TOCK: Instrument = Instrument {
+    envelope: &CLICK_ENV,
+    ..Instrument::new(SQ25)
+};
+
+/// A steam hiss, the drums' `:7` (`x`): noise swelling and dying over
+/// 18 frames.
+pub const HISS: Instrument = Instrument {
+    envelope: &HISS_ENV,
+    ..Instrument::new(Wave::Noise)
 };
 
 /// Swarm's whole cue sheet.
@@ -55,172 +202,206 @@ pub fn songs() -> CueSongs {
     cue_sheet(title(), stage(), HURRY_TEMPO, jingles())
 }
 
-/// The echo voice with [`BUZZ`] as its sixth instrument (`:5`), at the
-/// echo's gain, so the band still sums to the music's peak.
-fn hive(rows: Vec<sfx::music::Row>) -> Part {
+/// The lead voice as a valve horn: `:0` [`BRASS`], `:1` [`STAB`], `:2`
+/// [`BRASS_FADE`], `:3` [`SLUR`], at the lead's gain.
+fn horn(rows: Vec<Row>) -> Part {
+    Part::new(&[BRASS, STAB, BRASS_FADE, SLUR], rows, Band::LEAD_GAIN)
+}
+
+/// The echo voice with the machine's sounds after the band's five:
+/// `:5` [`BUZZ`], `:6` [`BOX`], `:7` [`WHISTLE`], `:8` [`GEAR`].
+fn works(rows: Vec<Row>) -> Part {
     let mut instruments = Band::ECHOS.to_vec();
-    instruments.push(BUZZ);
+    instruments.extend([BUZZ, BOX, WHISTLE, GEAR]);
     Part::new(&instruments, rows, Band::ECHO_GAIN)
 }
 
-/// A marching bar: root on beats one and three, fifth on two and four.
-fn march(root: &str, fifth: &str) -> String {
-    format!("{root}:2 . - - {fifth}:2 . - - {root}:2 . - - {fifth}:2 . - -")
+/// The drum voice with the clock and the steam after the kit's five.
+fn clock(rows: Vec<Row>) -> Part {
+    let mut instruments = Band::kit();
+    instruments.extend([TICK, TOCK, HISS]);
+    Part::new(&instruments, rows, Band::KIT_GAIN)
 }
 
-/// A marching bar that climbs into the next with two quick steps.
-fn march_up(root: &str, fifth: &str, a: &str, b: &str) -> String {
-    format!("{root}:2 . - - {fifth}:2 . - - {root}:2 . - - {a}:2 . {b}:2 .")
+/// Drum text with the clock's letters: `t` tick, `w` tock, `x` hiss.
+fn steam(text: &str) -> String {
+    text.split_whitespace()
+        .map(|token| match token {
+            "t" => "C8:5",
+            "w" => "F7:6",
+            "x" => "C9:7",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// Off-beat chord stabs on beats two and four, one row each.
-fn stabs(chord: &str) -> String {
-    format!("- - - - {chord} - - - - - - - {chord} - - -")
+/// Drum rows from bars written with [`steam`]'s letters.
+fn steam_rows(bars: &[String]) -> Vec<Row> {
+    let bars: Vec<String> = bars.iter().map(|b| steam(b)).collect();
+    rows(&bars)
 }
 
-/// A swarm going by: two buzzing bursts and a third, short one.
-fn swarm(a: &str, b: &str) -> String {
-    format!("{a}:5 . . - - - {b}:5 . . - - - {a}:5 . - -")
+/// The oom: the bass on beats one and three, root then fifth.
+fn oom(root: &str, fifth: &str) -> String {
+    format!("{root}:2 . . - - - - - {fifth}:2 . . - - - - -")
 }
 
-/// The title: eight bars of a garden in G major, a bee humming past
-/// every bar, long bass notes and a light tick.
+/// The oom walking into the next bar on its last beat.
+fn oom_walk(root: &str, fifth: &str, a: &str, b: &str) -> String {
+    format!("{root}:2 . . - - - - - {fifth}:2 . . - {a}:2 . {b}:2 .")
+}
+
+/// The pah: a chord on beats two and four.
+fn pah(chord: &str) -> String {
+    format!("- - - - {chord} . - - - - - - {chord} . - -")
+}
+
+/// A music box turning over a chord in eighths.
+fn music_box(a: &str, b: &str, c: &str, d: &str) -> String {
+    format!("{a}:6 - {b}:6 - {c}:6 - {b}:6 - {d}:6 - {c}:6 - {b}:6 - {c}:6 -")
+}
+
+/// Gears: a three-row figure (`a` or `b`, a gap, `c`) turning against
+/// the four-row beat, so the teeth meet the beat in a new place each
+/// time round the bar.
+fn gears(a: &str, b: &str, c: &str) -> String {
+    (0..16)
+        .map(|i| match i % 3 {
+            0 if (i / 3) % 2 == 0 => format!("{a}:8"),
+            0 => format!("{b}:8"),
+            1 => "-".to_owned(),
+            _ => format!("{c}:8"),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The title: eight swung bars of a workshop at dawn in G major, the
+/// horn's call answered by a music box, the oom alone in the bass and a
+/// clock ticking, a hiss of steam halfway and a whistle at the end.
 fn title() -> Song {
     let lead = rows(&bars(&[
-        "B4 . . . D5 . G5 . . . F#5 . E5 . D5 .",
-        "E5 . . . . . C5 . . . A4 . B4 . . .",
-        "A4 . . . C5 . E5 . . . D5 . C5 . A4 .",
-        "D5 . . . . . . . - - B4:1 - C5:1 - D5 .",
-        "G5 . . . E5 . . . D5 . B4 . C5 . D5 .",
-        "E5 . . . . . A4:1 - C5:1 - E5 . . . . .",
-        "D5 . . . C5 . B4 . A4 . . . F#4 . A4 .",
-        "G4:2 . . . . . . . . . . . - - - -",
+        "D4 . G4 . B4 . . . A4 . G4 . B4 . D5 .",
+        "E5 . . . . . D5 . C5 . . . - - - -",
+        "C5 . E5 . D5 . C5 . B4 . A4 . . . G4 .",
+        "A4 . . . . . . . - - - - - - - -",
+        "D4 . G4 . B4 . . . D5 . G5 . . . F#5 .",
+        "E5 . . . C5 . . . E5 . G5 . . . E5 .",
+        "A4 . . . B4 . C5 . D5 . . . E5 . F#5 .",
+        "G5:2 . . . . . . . - - - - - - - -",
     ]));
-    let early = |a: &str| format!("{a}:5 . . . . . . . - - - - - - - -");
-    let late = |b: &str| format!("- - - - - - - - {b}:5 . . . . . - -");
-    let hum = rows(&[
-        early("D4"),
-        late("E4"),
-        early("C4"),
-        late("F#4"),
-        early("B3"),
-        late("E4"),
-        early("A3"),
-        late("D4"),
+    let tines = rows(&[
+        music_box("D5", "G5", "B5", "D6"),
+        music_box("C5", "E5", "G5", "C6"),
+        music_box("C5", "E5", "A5", "C6"),
+        music_box("D5", "F#5", "A5", "D6"),
+        music_box("D5", "G5", "B5", "D6"),
+        music_box("C5", "E5", "G5", "C6"),
+        music_box("D5", "F#5", "A5", "D6"),
+        "G5:6 - B5:6 - D6:6 - G6:6 - - - D5:7 . . . - -".to_owned(),
     ]);
-    let held = |a: &str, b: &str| format!("{a}:2 . . . . . . . {b}:2 . . . . . . .");
     let bass = rows(&[
-        held("G3", "D3"),
-        held("C3", "G3"),
-        held("A3", "E3"),
-        held("D3", "A3"),
-        held("G3", "E3"),
-        held("A3", "C4"),
-        held("D3", "F#3"),
-        held("G3", "D3"),
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("A3", "E3"),
+        oom_walk("D3", "A3", "E3", "F#3"),
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("D3", "A3"),
+        oom_walk("G3", "D3", "E3", "F#3"),
     ]);
-    let tick = "k . h . . . h . k . h . . . h h";
-    let kit = rows(&cat(vec![
-        n(7, tick),
-        bars(&["k . h . . . h . s . s s s . . ."]),
+    let tick = "k . t . w . t . k . t . w . t .";
+    let kit = steam_rows(&cat(vec![
+        n(3, tick),
+        bars(&["k . t . w . t . k . . . x . . ."]),
+        n(3, tick),
+        bars(&["k . t . w . t . s . s s x . . ."]),
     ]));
-    loop_song(
+    let song = loop_song(
         TITLE_TEMPO,
-        vec![
-            Band::lead(lead),
-            hive(hum),
-            Band::bass(bass),
-            Band::drums(kit),
-        ],
-    )
+        vec![horn(lead), works(tines), Band::bass(bass), clock(kit)],
+    );
+    Song {
+        groove: TITLE_SWING.to_vec(),
+        ..song
+    }
 }
 
-/// The stage: A (E minor, C, D) A' (to B major) B (the swarm rises over
-/// C, G, A minor and B, the kick out, the wings in) and A'' back to E.
+/// The stage: A (G, C, D, G) A' (to D) B (the gears over C, G, F and D,
+/// the clock on every row, the horn sliding) and A'' back to G, each
+/// half ending in steam.
 fn stage() -> Song {
-    let a1 = "E4:1 - E4:1 - G4 . . B4:1 - - A4:1 - B4 . . .";
-    let a2 = "C5 . . . G4:1 - A4:1 - B4 . . . G4 . E4 .";
-    let a3 = "F#4:1 - F#4:1 - A4 . . D5:1 - - C5:1 - A4 . . .";
+    let a1 = "D4:1 - G4:1 - B4 . . A4 B4 . D5 . . . - -";
+    let a2 = "E5 . . D5 C5 . . . E4:1 - G4:1 - C5 . . .";
+    let a3 = "A4 . . B4 C5 . . A4 F#4 . . . D4:1 - F#4:1 -";
     let lead = rows(&bars(&[
         a1,
         a2,
         a3,
-        "B4 . . . G4:1 - F#4:1 - E4 . . . - - - -",
+        "F#4:1 - G4:1 - A4:1 - B4 . G4:2 . . . . . - -",
         a1,
-        a2,
-        "A4:1 - A4:1 - C5 . . D5:1 - - C5:1 - A4 . . .",
-        "B4 . . . . . D#4:1 - F#4:1 - B4 . . . . .",
-        "- - G4:1 - - - C5:1 - - - E5 . . . D5 .",
-        "D5 . . . . . B4:1 - - - G4:1 - B4 . . .",
-        "- - A4:1 - - - C5:1 - - - E5 . . . C5 .",
-        "D#5 . . . . . . . B4 . . . - - - -",
+        "E5 . . D5 C5 . . . G4:1 - C5:1 - E5 . . .",
+        "D5 . . C5 B4 . . . A4 . . G4 F#4 . A4 .",
+        "D5 . . . . . . . - - F#4:1 - A4:1 - B4:1 -",
+        "G4 . . . C5:3 . . . E5:3 . . . D5 . C5 .",
+        "B4 . . . . . G4:1 - B4:1 - D5 . . . . .",
+        "A4 . . . C5:3 . . . F5:3 . . . E5 . C5 .",
+        "D5 . . . . . . . A4:1 - B4:1 - C5:1 - A4:1 -",
         a1,
         a2,
         a3,
-        "B4 . . . A4:1 - F#4:1 - D#4 . . . - - - -",
+        "B4:1 - D5:1 - G5 . . . . . . . - - - -",
     ]));
-    let em = march("E3", "B3");
-    let c = march("C3", "G3");
-    let d = march("D3", "A3");
-    let b = march("B3", "F#3");
     let bass = rows(&[
-        em.clone(),
-        c.clone(),
-        d.clone(),
-        march_up("E3", "B3", "F#3", "G3"),
-        em.clone(),
-        c.clone(),
-        d.clone(),
-        b.clone(),
-        c.clone(),
-        march("G3", "D3"),
-        march("A3", "E3"),
-        b.clone(),
-        em,
-        c,
-        d,
-        b,
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("D3", "A3"),
+        oom_walk("G3", "D3", "E3", "F#3"),
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("A3", "E3"),
+        oom_walk("D3", "A3", "A3", "B3"),
+        oom("C4", "G3"),
+        oom("G3", "D3"),
+        oom("F3", "C4"),
+        oom_walk("D3", "A3", "E3", "F#3"),
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("D3", "A3"),
+        oom_walk("G3", "D3", "E3", "F#3"),
     ]);
-    let echo = rows(&cat(vec![
-        [
-            "E4:3", "C4:4", "D4:4", "E4:3", "E4:3", "C4:4", "D4:4", "B3:4",
-        ]
-        .iter()
-        .map(|c| stabs(c))
-        .collect(),
-        vec![
-            swarm("E4", "G4"),
-            swarm("D4", "B3"),
-            swarm("E4", "C4"),
-            swarm("D#4", "F#4"),
-        ],
-        ["E4:3", "C4:4", "D4:4", "B3:4"]
+    let works_rows = rows(&cat(vec![
+        ["G3:4", "C4:4", "D4:4", "G3:4", "G3:4", "C4:4", "A3:3"]
             .iter()
-            .map(|c| stabs(c))
+            .map(|c| pah(c))
             .collect(),
+        bars(&["- - - - D4:4 . - - A4:7 . . . . . - -"]),
+        vec![
+            gears("E5", "G5", "C6"),
+            gears("D5", "G5", "B5"),
+            gears("C5", "F5", "A5"),
+            "D5:5 . . - - - F#5:5 . . - - - A5:5 . - -".to_owned(),
+        ],
+        ["G3:4", "C4:4", "D4:4"].iter().map(|c| pah(c)).collect(),
+        bars(&["- - - - G3:4 . - - D5:7 . . . . . - -"]),
     ]));
-    let beat = "k . h . s . h . k . h . s s h .";
-    let drag = "k . h . s . h . k . h . s s s s";
-    let wings = "h . h h o . h . h . h h o . h .";
-    let kit = rows(&cat(vec![
-        n(3, beat),
-        bars(&[drag]),
-        n(3, beat),
-        bars(&["k . s . k . s . s s s s s . s s"]),
-        bars(&["c . h h o . h . h . h h o . h ."]),
-        n(2, wings),
-        bars(&["h . h h o . h . k . s s s s s s"]),
-        n(3, beat),
-        bars(&["k . s . k . s . s s s s s . s s"]),
+    let march = "k . t . s . w . k . t . s . w .";
+    let geared = "k t w t s t w t k t w t s t w t";
+    let kit = steam_rows(&cat(vec![
+        n(3, march),
+        bars(&["k . t . s . w . k . s s x . . ."]),
+        n(3, march),
+        bars(&["k . t . s . w . s . s s x . . ."]),
+        bars(&["c t w t s t w t k t w t s t w t"]),
+        n(2, geared),
+        bars(&["k t w t s t w t k . s s s s s s"]),
+        n(3, march),
+        bars(&["k . t . s . w . k . s s x . . ."]),
     ]));
     loop_song(
         STAGE_TEMPO,
-        vec![
-            Band::lead(lead),
-            hive(echo),
-            Band::bass(bass),
-            Band::drums(kit),
-        ],
+        vec![horn(lead), works(works_rows), Band::bass(bass), clock(kit)],
     )
 }
 
@@ -232,44 +413,48 @@ fn jingles() -> Vec<(&'static str, Song)> {
             jingle(
                 24,
                 vec![
-                    Band::lead(line(
-                        "E4:1 - E4:1 - G4:1 - B4:1 - E5 . . . B4:1 - E5:2 . . . . . .",
+                    horn(line(
+                        "D4:1 - G4:1 - B4:1 - D5 . . . B4:1 - D5 . G5:2 . . . . . .",
                     )),
-                    hive(line("- - - - - - - - E4:5 . . . - - - - - - - - - - -")),
-                    Band::bass(line("E3:2 . - - B3:2 . - - E3:1 . . . . . . . . . . . .")),
-                    Band::drums(line("k . s s k . s s c . . . . . . . . . . . . . .")),
+                    works(line("G4:7 . . . . . - - - - - - - - G4:4 . . . . . .")),
+                    Band::bass(line(
+                        "G3:2 . - - D3:2 . - - G3:2 . - - D3:2 . G3:1 . . . . . .",
+                    )),
+                    clock(line(&steam("x . . . k . s s k . s s k t c . . . . . ."))),
                 ],
             ),
         ),
         (
             "clear",
             jingle(
-                24,
+                21,
                 vec![
-                    Band::lead(line(
-                        "G4:1 B4:1 D5:1 - A4:1 C5:1 E5:1 - B4:1 D5:1 F#5:1 - G5 . . . D5:1 - G5:2 . . . . . . .",
+                    horn(line(
+                        "G4:1 B4:1 D5:1 - A4:1 C5:1 E5:1 - B4:1 D5:1 F#5:1 - G5 . . . . . E5:1 F#5:1 G5:2 . . . . . . .",
                     )),
-                    Band::echo(line(
-                        "- - - - - - - - - - - - - - - - - - G4:4 . . . . . . .",
+                    works(line(
+                        "- - - - - - - - - - - - D5:7 . . . . . - - G4:4 . . . . . . .",
                     )),
                     Band::bass(line(
-                        "G3:2 . . . A3:2 . . . B3:2 . . . C4:2 . D4:2 . G3:1 . . . . . . .",
+                        "G3:2 . . . C3:2 . . . D3:2 . . . G3:2 . . . . . D3:2 . G3:1 . . . . . . .",
                     )),
-                    Band::drums(line("k . h . k . h . k . h . s s s s c . . . . . . .")),
+                    clock(line(&steam(
+                        "k . t . k . t . k . t . c . . . x . s s c . . . . . . .",
+                    ))),
                 ],
             ),
         ),
         (
             "over",
             jingle(
-                28,
+                26,
                 vec![
-                    Band::lead(line(
-                        "G4 . . B4 . . A4 . . F#4 . . G4 . . D#4 . E4:2 . . . . .",
+                    horn(line("B4 . . A4 . . G4 . . . Eb4 . . D4 . G4:2 . . . . .")),
+                    works(line(
+                        "G3:4 . . . . . C4:4 . . . C4:3 . . . . B3:2 . . . . .",
                     )),
-                    Band::bass(line(
-                        "E3:2 . . . . . C3:2 . . . . . B3:2 . . . . E3:1 . . . . .",
-                    )),
+                    Band::bass(line("G3:2 . . . . . C3:2 . . . . . . . . G3:1 . . . . .")),
+                    clock(line(&steam("- - - - - - - - - - - - - - - x . . . . ."))),
                 ],
             ),
         ),
@@ -278,8 +463,9 @@ fn jingles() -> Vec<(&'static str, Song)> {
             jingle(
                 18,
                 vec![
-                    Band::lead(line("G4:1 B4:1 D5:1 G5:1 - D5:1 G5:1 B5:2 . . . . . . .")),
-                    Band::bass(line("G3:2 . . D4:2 . . G3:1 . . . . . . . .")),
+                    horn(line("G4:1 B4:1 D5:1 - B4:1 D5:1 G5:2 . . . . . . . .")),
+                    works(line("- - - - - - D5:7 . . . . . . - -")),
+                    Band::bass(line("G3:2 . . D3:2 . . G3:1 . . . . . . . .")),
                 ],
             ),
         ),
