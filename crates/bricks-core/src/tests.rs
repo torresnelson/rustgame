@@ -214,3 +214,69 @@ fn a_fast_ball_does_not_tunnel_through_a_brick() {
     assert_eq!(field.bricks[0].hits, 0);
     assert!(field.ball.vy > 0.0);
 }
+
+/// The demo's paddle: moved toward the autopilot's choice no faster
+/// than the keys move it, launching at once.
+fn demo_step(field: &mut Field) -> Event {
+    let want = autopilot(field);
+    let dx = (want - field.paddle_x).clamp(-PADDLE_SPEED, PADDLE_SPEED);
+    field.move_paddle(dx);
+    field.launch();
+    field.step()
+}
+
+#[test]
+fn the_landing_point_folds_at_the_walls() {
+    let ball = Ball {
+        x: 10.0,
+        y: PADDLE_Y - BALL - 100.0,
+        vx: -1.0,
+        vy: 1.0,
+    };
+    // 100 steps: 10 px to the wall, then 90 back out.
+    assert!(approx(landing_x(&ball).unwrap(), 90.0));
+    assert_eq!(landing_x(&Ball { vy: -1.0, ..ball }), None);
+}
+
+#[test]
+fn the_autopilot_keeps_the_ball_through_a_demo_and_breaks_bricks() {
+    let mut field = Field::new();
+    let mut lost = 0;
+    for _ in 0..1_800 {
+        match demo_step(&mut field) {
+            Event::LifeLost | Event::GameOver => lost += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(lost, 0, "the demo dropped the ball");
+    assert!(field.score >= 80, "the demo scored only {}", field.score);
+}
+
+#[test]
+fn the_autopilot_clears_the_first_levels() {
+    let mut field = Field::new();
+    for _ in 0..30_000 {
+        demo_step(&mut field);
+        if field.round == 2 || field.lives < START_LIVES {
+            break;
+        }
+    }
+    assert_eq!(field.lives, START_LIVES);
+    assert_eq!(field.round, 2, "{} bricks left", field.bricks_left());
+}
+
+#[test]
+fn the_autopilot_stays_on_the_field() {
+    let mut field = Field::new();
+    field.stuck = false;
+    for (x, vx) in [(0.0, -8.0), (WIDTH - BALL, 8.0), (180.0, 0.0)] {
+        field.ball = Ball {
+            x,
+            y: 200.0,
+            vx,
+            vy: 3.0,
+        };
+        let want = autopilot(&field);
+        assert!((0.0..=WIDTH - PADDLE_W).contains(&want), "{want}");
+    }
+}
