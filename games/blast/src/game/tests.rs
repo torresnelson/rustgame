@@ -1,14 +1,12 @@
 //! Screen, input and touch tests for Blast.
 
 use super::*;
-use crate::palette;
 use blast_core::{
     Bomb, CELL, Enemy, FUSE_STEPS, Flame, Hidden, Kind, Life, Part, Pickup, Power, SQUEEZE_STEPS,
     Stage, Tile, centre,
 };
 use sandbox_ui::Canvas;
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::music::cues::Jingle;
 use sandbox_ui::pixel::text::drawable;
 use sandbox_ui::widgets::{SOUND_MIN, center};
 
@@ -76,7 +74,11 @@ fn one_two_enter_p_or_a_tap_start_with_the_start_sound() {
         let mut game = game();
         down(&mut game, key);
         assert_eq!((game.phase, game.mode()), (Phase::Playing, mode));
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
+        assert!(
+            game.take_sounds().is_empty(),
+            "the jingle is the start sound"
+        );
     }
     // Pick with the keys, start with enter or p.
     for start in [Key::Enter, Key::P, Key::Space] {
@@ -85,7 +87,7 @@ fn one_two_enter_p_or_a_tap_start_with_the_start_sound() {
         assert_eq!(game.phase, Phase::Ready);
         down(&mut game, start);
         assert_eq!((game.phase, game.mode()), (Phase::Playing, Mode::Versus));
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
     }
     for layout in [landscape(), portrait()] {
         for (k, mode) in [Mode::Solo, Mode::Versus].into_iter().enumerate() {
@@ -94,7 +96,7 @@ fn one_two_enter_p_or_a_tap_start_with_the_start_sound() {
             assert_eq!(game.phase, Phase::Ready, "a tap off the buttons");
             press(&mut game, &layout, THUMB[0], center(layout.options()[k]));
             assert_eq!((game.phase, game.mode()), (Phase::Playing, mode));
-            assert_eq!(game.take_sounds(), ["start"]);
+            assert_eq!(game.take_jingles(), [Jingle::Start]);
             assert!(game.touches.is_empty(), "the tap that starts holds nothing");
         }
     }
@@ -341,7 +343,7 @@ fn pause_and_resume_by_key_or_button_with_their_sounds() {
             assert_eq!(game.take_sounds(), ["pause"]);
             assert!(game.touches.is_empty(), "pausing lets go of every thumb");
             let before = game.blast.players.clone();
-            run(&mut game, &layout, 10);
+            run(&mut game, &layout, 16);
             assert_eq!(game.blast.players, before, "frozen");
             press(&mut game, &layout, THUMB[0], pause);
             assert_eq!(game.phase, Phase::Playing);
@@ -360,6 +362,9 @@ fn the_menu_button_or_q_on_the_pause_screen_goes_back_to_ready() {
     let layout = portrait();
     let mut game = playing(Mode::Versus);
     down(&mut game, Key::P);
+    press(&mut game, &layout, THUMB[0], center(layout.menu_button()));
+    assert_eq!(game.phase, Phase::Paused, "the tap guard holds a moment");
+    run(&mut game, &layout, 16);
     press(&mut game, &layout, THUMB[0], center(layout.menu_button()));
     assert_eq!(game.phase, Phase::Ready);
     let mut game = playing(Mode::Solo);
@@ -404,7 +409,8 @@ fn lose_last_life(game: &mut Game, score: u32) -> Outcome {
     game.blast.score = score;
     game.blast.time_left = 1;
     let mut outcome = Outcome::Continue;
-    for _ in 0..blast_core::DYING_STEPS + 2 {
+    // The fall, and the hit-stop of the catch.
+    for _ in 0..blast_core::DYING_STEPS + 2 + CAUGHT_STOP {
         if game.step(&layout) == Outcome::Save {
             outcome = Outcome::Save;
         }
@@ -418,15 +424,18 @@ fn a_new_best_is_saved_at_game_over_and_a_low_score_keeps_the_old_one() {
     let mut game = playing(Mode::Solo);
     assert_eq!(lose_last_life(&mut game, 900), Outcome::Save);
     assert_eq!((game.best, game.new_best), (900, true));
-    let sounds = game.take_sounds();
-    assert!(sounds.contains(&"down") && sounds.contains(&"over"));
+    assert!(game.take_sounds().contains(&"down"));
+    assert_eq!(
+        game.take_jingles(),
+        [Jingle::Start, Jingle::Over, Jingle::Best]
+    );
     let mut game = playing(Mode::Solo);
     assert_eq!(lose_last_life(&mut game, 100), Outcome::Continue);
     assert_eq!((game.best, game.new_best), (500, false));
 }
 
 #[test]
-fn the_game_over_screen_waits_then_goes_back_to_ready() {
+fn the_game_over_screen_waits_then_plays_again() {
     let layout = landscape();
     let mut game = playing(Mode::Solo);
     lose_last_life(&mut game, 70);
@@ -434,10 +443,20 @@ fn the_game_over_screen_waits_then_goes_back_to_ready() {
     assert_eq!(game.phase, Phase::Over, "too soon");
     run(&mut game, &layout, RESTART_STEPS as u32);
     press(&mut game, &layout, THUMB[0], (100, 100));
-    assert_eq!(game.phase, Phase::Ready);
-    down(&mut game, Key::One);
+    assert_eq!((game.phase, game.mode()), (Phase::Playing, Mode::Solo));
     assert_eq!(game.blast.score, 0);
     assert_eq!(game.blast.lives, blast_core::START_LIVES);
+    // 2 plays again in versus; Q goes back to the menu.
+    let mut game = playing(Mode::Solo);
+    lose_last_life(&mut game, 70);
+    run(&mut game, &layout, RESTART_STEPS as u32);
+    down(&mut game, Key::Two);
+    assert_eq!((game.phase, game.mode()), (Phase::Playing, Mode::Versus));
+    let mut game = playing(Mode::Solo);
+    lose_last_life(&mut game, 70);
+    run(&mut game, &layout, RESTART_STEPS as u32);
+    down(&mut game, Key::Q);
+    assert_eq!(game.phase, Phase::Ready);
 }
 
 #[test]
@@ -545,16 +564,14 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::EnemyDown,
         Sound::PlayerDown,
         Sound::ExitOpen,
-        Sound::LevelClear,
         Sound::RoundWin,
         Sound::Draw,
         Sound::MatchWin,
         Sound::Hurry,
         Sound::Stone,
-        Sound::GameOver,
     ];
     let played = table.map(sound_name);
-    for name in played.iter().chain(&["start", "pause", "resume"]) {
+    for name in played.iter().chain(&["chain", "pause", "resume"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     assert_eq!(names.len(), played.len() + 3, "no sound unused");
@@ -825,155 +842,24 @@ fn the_title_and_the_over_screen_say_what_to_do() {
     assert!(row.contains(&sandbox_ui::widgets::GOLD));
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
-/// `shots.sh`).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("blast") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 1_234);
-        shot(&game, "ready");
-        down(&mut game, Key::One);
-        run(&mut game, &layout, 4);
-        shot(&game, "start");
-        // Walk out and drop a lantern, then hide round the corner.
-        let walk = |game: &mut Game, key: Key, steps: u32| {
-            down(game, key);
-            run(game, &layout, steps);
-            up(game, key);
-        };
-        walk(&mut game, Key::Right, 16);
-        down(&mut game, Key::Space);
-        walk(&mut game, Key::Left, 16);
-        walk(&mut game, Key::Down, 16);
-        run(&mut game, &layout, FUSE_STEPS - 60);
-        shot(&game, "playing");
-        while game.blast.flames.len() < 3 {
-            game.step(&layout);
-        }
-        run(&mut game, &layout, 4);
-        shot(&game, "burst");
-        let mut busy_game = playing(Mode::Solo);
-        busy_game.steps = 300;
-        busy(&mut busy_game);
-        busy_game.banner = None;
-        shot(&busy_game, "busy");
-        down(&mut busy_game, Key::P);
-        shot(&busy_game, "paused");
-        let mut muted = playing(Mode::Solo);
-        down(&mut muted, Key::M);
-        shot(&muted, "muted");
-        let mut over = playing(Mode::Solo);
-        lose_last_life(&mut over, 4_321);
-        run(&mut over, &layout, RESTART_STEPS as u32);
-        shot(&over, "over");
-        // Versus: both players, thumbs down, the squeeze under way.
-        let mut versus = Game::new(true, 5, 0);
-        down(&mut versus, Key::Two);
-        run(&mut versus, &layout, 130);
-        let hud = layout.versus.clone();
-        let s0 = (hud.bombs[0].x + hud.bombs[0].w / 2, hud.bombs[0].y - 60);
-        press(&mut versus, &layout, THUMB[1], s0);
-        slide(&mut versus, &layout, THUMB[1], (s0.0 + 18, s0.1 - 8));
-        versus.blast.wins = [1, 2];
-        versus.blast.players[0].pos = centre((5, 5));
-        versus.blast.time_left = SQUEEZE_STEPS + 1;
-        versus.blast.bombs.push(Bomb {
-            cell: (11, 11),
-            owner: 1,
-            fuse: 330,
-            range: 3,
-        });
-        run(&mut versus, &layout, 300);
-        assert_eq!(versus.phase, Phase::Playing);
-        shot(&versus, "versus");
-        down(&mut versus, Key::M);
-        shot(&versus, "versus-muted");
-        down(&mut versus, Key::M);
-        versus.blast.stage = Stage::MatchOver { winner: 1 };
-        versus.phase = Phase::Over;
-        versus.over_step = 0;
-        shot(&versus, "match");
-    }
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear_and_fits_a_cell() {
-    for (name, frames) in draw::all_sprites() {
-        for frame in frames {
-            let sprite = Sprite::new(frame);
-            assert_eq!(sprite.check(), Ok(()), "{name}");
-            let (w, h) = sprite.size();
-            assert!(w <= blast_core::TILE && h <= blast_core::TILE, "{name}");
-        }
-    }
-    for palette in palette::ALL {
-        for color in palette {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-}
-
-#[test]
-fn walkers_and_cell_pieces_are_a_cell_as_in_the_rules() {
-    use crate::sprites::{BLOCK, EXIT, FLOOR, PILLAR, STONE, WALL};
-    let cell = (blast_core::TILE, blast_core::TILE);
-    for kind in Kind::ALL {
-        for frame in draw::enemy_art(kind).0 {
-            assert_eq!(Sprite::new(frame).size(), cell, "{kind:?}");
-        }
-    }
-    for facing in Dir::ALL {
-        for step in 0..2 {
-            let (body, head, _) = draw::miner_art(facing, step);
-            assert_eq!(Sprite::new(body).size(), cell);
-            assert_eq!(Sprite::new(head).size(), cell);
-        }
-    }
-    for part in [
-        Part::Centre,
-        Part::Arm(true),
-        Part::Arm(false),
-        Part::End(Dir::Up),
-        Part::End(Dir::Left),
-    ] {
-        assert_eq!(Sprite::new(draw::flame_art(part).0).size(), cell);
-    }
-    for art in [&FLOOR[..], &WALL, &PILLAR, &BLOCK, &STONE, &EXIT] {
-        assert_eq!(Sprite::new(art).size(), cell);
-    }
-}
-
 #[test]
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
         "LANTERNS, FLAMES AND RUBBLE",
         "1 PLAYER",
         "2 PLAYERS",
-        "TAP A MODE TO START",
-        "PRESS 1 OR 2, OR ENTER",
+        "TAP A MODE",
+        "CLICK A MODE",
+        "PRESS 1 OR 2",
         "BEST 1234",
-        "BURN THE FOES",
-        "BOMBS, RANGE, SPEED",
-        "BOMB BUTTON: DROP",
-        "SPACE OR Z: DROP",
+        "BURN FOES",
+        "POWER UPS",
+        "SPACE DROPS",
+        "BOMB DROPS",
         "PAUSED",
-        "TAP TO GO ON",
-        "P: GO ON",
-        "MENU",
-        "GAME OVER",
-        "SCORE 1234",
-        "NEW BEST!",
-        "ENTER TO GO ON",
-        "PLAYER 2 WINS!",
+        "Q MENU",
+        "R MOTION: LESS",
+        "PLAYER 2 WINS",
         "3 - 1",
         "HURRY UP!",
         "SQUEEZE!",
@@ -987,10 +873,15 @@ fn every_text_on_screen_is_in_the_font() {
         "SOUND OFF",
         "MOVE",
         "BOMB",
-        "PAUSE",
         "1:59",
+        "CHAIN X3",
+        "+1 BOMB",
+        "FLAME UP",
+        "SPEED UP",
     ];
     for text in texts {
         assert!(drawable(text), "{text:?}");
     }
 }
+
+mod kit;

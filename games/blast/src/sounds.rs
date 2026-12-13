@@ -73,14 +73,13 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (880.0, 880.0), 0.2, (0.4, 0.0)),
             ]),
         ),
-        // A level cleared: a fanfare up to the octave.
+        // A chain of foes burning: a quick climb that rises on each link.
         (
-            "clear",
+            "chain",
             render(&[
-                note(PULSE, (523.0, 523.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (659.0, 659.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (784.0, 784.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (1047.0, 1047.0), 0.25, (0.3, 0.0)),
+                note(PULSE, (784.0, 784.0), 0.05, (0.3, 0.3)),
+                note(PULSE, (988.0, 988.0), 0.05, (0.3, 0.3)),
+                note(PULSE, (1319.0, 1319.0), 0.12, (0.3, 0.0)),
             ]),
         ),
         // A round won: a short bright three-note call.
@@ -128,24 +127,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
         (
             "stone",
             render(&[note(Wave::Noise, (400.0, 80.0), 0.08, (0.22, 0.0))]),
-        ),
-        // Game over: a slow walk down.
-        (
-            "over",
-            render(&[
-                note(Wave::Triangle, (392.0, 392.0), 0.15, (0.45, 0.4)),
-                note(Wave::Triangle, (330.0, 330.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (262.0, 262.0), 0.15, (0.4, 0.4)),
-                note(Wave::Triangle, (196.0, 196.0), 0.35, (0.4, 0.0)),
-            ]),
-        ),
-        // Two notes up: a game begins.
-        (
-            "start",
-            render(&[
-                note(PULSE, (523.0, 523.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (784.0, 784.0), 0.12, (0.3, 0.0)),
-            ]),
         ),
         // Two thin blips stepping down.
         (
