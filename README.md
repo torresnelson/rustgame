@@ -12,7 +12,12 @@ https://torresnelson.github.io/rustgame/
   paints on its own, so one can paint while another picks a tool.
 - **Pong**: against a computer that levels up as the game goes on, or
   two players on one keyboard; first to three matches of ten points.
-- **Snake**: eat, grow and speed up on a walled 20x20 grid.
+- **Snake**: eat, grow and speed up on a walled 20x20 grid. A
+  hand-drawn snake with bends, a tail and a face that opens for the
+  fruit, blinks and smiles after a meal; apple, pear and plum in turn;
+  juice, a gulp down the body, hit-stop, shake and a turn to stone on a
+  crash; sound effects and music; an attract demo; arrow pad in
+  portrait; reduced motion in the pause box (R).
 - **Minesweeper**: easy, medium and hard boards; the first opening is
   always safe, and the best time of each is kept.
 - **Merge**: slide number tiles on a 4x4 board; equal tiles merge, aim for
@@ -49,16 +54,13 @@ https://torresnelson.github.io/rustgame/
   bonus points. Each wave starts lower and faster; three sprayers and one
   more at 1500 points, with sound and music (a hurry for the last bugs);
   an attract demo; reduced motion in the pause box (R).
-- **Garden**: a fixed shooter in a night garden. A vine worm winds down
-  through the toadstools, sideways, a row lower and turning round at each
-  edge or toadstool; a small gnome-bot in the vegetable patch at the
-  bottom shoots it up with seeds. A hit segment becomes a toadstool and
-  cuts the worm in two, the rear part growing its own head; toadstools
-  take four hits. A cricket hops through the patch eating toadstools, a
-  seed beetle drops planting new ones, and a snail poisons the ones it
-  slides over, sending the worm diving straight down. Each wave is faster
-  with more heads and new toadstool colours; lost bots restore the
-  damaged toadstools for a bonus, with 8-bit sound.
+- **Garden**: a fixed shooter in a steam greenhouse at night. A
+  cogchain of brass links led by a copper head winds down through the
+  seedling pots; a hit link becomes a pot and splits the chain, the rear
+  part growing its own head; pots take four hits. A springer hops
+  through eating pots, a sower drops planting new ones, and a smogcrab
+  scuttles across blighting the pots it touches; a chain that meets a
+  blighted pot dives straight for the floor. Each wave is faster.
 - **Defend**: guard the six glowing domes of a moon colony from meteors
   falling on them. Pick a point in the sky and one of three launch towers
   fires an interceptor that bursts there; whatever the blast catches is
@@ -126,6 +128,12 @@ https://torresnelson.github.io/rustgame/
   With a friend on one screen, be the last miner standing (caught in the
   same flames is a draw), first to three rounds, while late in a round
   stones fall in a spiral and squeeze the quarry. With sound.
+  Hand-drawn miners (a lamp helmet and a bobble cap, so the two players
+  differ by shape), slimes, bats and wisps on four-beat idles, lanterns
+  that swell before they burst, flames that thin as they burn out;
+  points and chains rise where foes burn, with hit-stop and a little
+  shake; a demo plays itself on the title; music with a hurry for the
+  clock and the squeeze; reduced motion in the pause box (R).
 - **Tanks**: a top-down tank duel. Two small tracked tanks in a walled
   maze of sandstone brick and grass turn on the spot, drive forward and
   back, and fire shells that bounce off the walls; a shell hits any tank,
@@ -194,8 +202,9 @@ https://torresnelson.github.io/rustgame/
   firing, before looping back or coming round from the top. Divers are
   worth more; each stage brings more and faster divers, up to a cap, and
   every fourth is a bonus stage of enemies flying past. Three ships, more
-  at 10 000 and every 30 000 points, with 8-bit sound. Three-colour
-  sprites with beating wings over a falling starfield.
+  at 10 000 and every 30 000 points, with 8-bit sound and music.
+  Three-colour sprites with beating wings over a falling starfield; an
+  attract demo on the title; reduced motion in the pause box (R).
 - **Skyfire**: an endless vertical scrolling shooter in deep space. Fly
   a small fighter down into the deep sky, zone by zone, with no last
   zone, over a parallax starfield and the metal stations that scroll
@@ -475,15 +484,18 @@ Dive also keep S as a second mute key.
   left of the field and SPRAY right of it, held upright all three sit
   under the field. The pause box turns reduced motion on or off (r, or a
   tap); left alone, the title plays a demo until any input.
-- Garden: arrows or WASD move the bot inside the patch, space fires
-  (hold for auto-fire, one seed in the air at a time); the mouse moves
-  the bot towards the cursor within the patch and its left button fires.
+- Garden: arrows or WASD move the bot across the floor, space fires
+  (hold for auto-fire, one water jet in the air at a time); the mouse
+  moves the bot towards the cursor within the floor and its left button
+  fires.
   Enter or space starts, p pauses and goes on (and starts from the ready
   screen), m turns the sound off and on, esc quits on the desktop
   (keeping a new best) and pauses in the browser. On a phone drag
   anywhere: the bot moves by the finger's motion (it never jumps to the
   finger) and fires while a finger is down; a second finger does not
-  disturb the first. Upright is the natural way to hold it.
+  disturb the first. Upright is the natural way to hold it. Left alone,
+  the title plays a demo until any input; the pause box has a
+  reduced-motion switch (r, or a tap).
 - Defend: a tap or click fires at that point from the nearest tower with
   interceptors left. On the keyboard the arrows move the crosshair (so
   does the mouse), Q, W (or S) and E fire from the left, centre and right
@@ -551,14 +563,17 @@ Dive also keep S as a second mute key.
   down pick, enter, space or p start the one picked). Alone, arrows or
   WASD walk and space or Z drops a lantern; two players, player 1 WASD
   and space, player 2 the arrows and enter. P pauses and goes on, Q on
-  the pause screen goes back to the ready screen, m turns the sound off
+  the pause screen goes back to the ready screen, r in the pause box
+  switches reduced motion, m turns the sound off
   and on, esc quits on the desktop (keeping a new best) and pauses in
   the browser. On a phone a 4-way thumbstick appears where the thumb
   lands and a BOMB button drops: alone, the left half walks and the
   right half drops; with two players each owns a half (left and right
   held sideways; bottom and top held upright, player 2's controls turned
   to face them across the table) with their own stick and BOMB button,
-  and each finger keeps the control it landed on.
+  and each finger keeps the control it landed on. After a game over,
+  enter, space or a tap play the same mode again (1 or 2 pick a mode,
+  Q goes to the menu).
 - Tanks: on the ready screen 1 and 2 (or up/down) pick one player
   against the computer or two players, left/right the level, and enter,
   space or p start (or tap the buttons). Alone, the arrows or WASD turn
@@ -619,7 +634,9 @@ Dive also keep S as a second mute key.
   browser. On a phone press low on the field and drag: the ship flies to
   your finger's column and fires while you touch (a mouse does the same).
   Upright, the natural way to hold it, a steering pad under the field
-  keeps the finger off the ship.
+  keeps the finger off the ship. The pause box turns reduced motion on
+  or off (r, or a tap); left alone, the title plays a demo until any
+  input.
 - Skyfire: arrows or WASD move the fighter, space or J fires (hold for
   auto-fire), B or K drops a bomb, L or E fires the charged active; enter
   or space starts, p pauses and
@@ -708,7 +725,7 @@ crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, 
 crates/crates-core   crate pushing rules, undo, text levels, best moves
 crates/four-core     four in a row rules, computer opponent (alpha-beta), record
 crates/swarm-core    fixed shooter rules: swarm march, acid drops, hedges, queen moth
-crates/garden-core   garden shooter rules: crawler on a mushroom grid, splitting, creatures, restore
+crates/garden-core   garden shooter rules: cogchain on a pot grid, splitting, pests, restore, autopilot
 crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver

@@ -164,7 +164,7 @@ Compare against these thresholds:
 - **Effects:** `.claude/skills/rustgame-critique-evidence/scripts/sound_probe.sh <game> $S/sound-<game>`
   writes every effect to WAV and prints peak, RMS, phone band (above
   300 Hz) and deep share (below 120 Hz). Silent games: bricks,
-  game-of-life, merge, minesweeper, pong, sand-simulator, snake, tetris.
+  game-of-life, merge, minesweeper, pong, sand-simulator, tetris.
 - **Kit measures** (`evidence.sh`, or `sfx::measure` in a test):
   `check_effects` wants every effect's peak from 0.1 to 0.45, no click
   at either end, and under 1 s unless the game names it long; existing
