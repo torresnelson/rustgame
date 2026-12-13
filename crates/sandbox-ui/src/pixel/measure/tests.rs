@@ -224,3 +224,86 @@ fn check_stand_out_names_the_dead_band() {
     assert!(misses[0].starts_with(&format!("dart on {DUSK:?}")));
     assert!(misses[1].starts_with("dart inside its keyline"));
 }
+
+#[test]
+fn one_grid_fails_a_two_x_blast_beside_one_x_art() {
+    use crate::pixel::blast::{Burst, FIRE};
+    use crate::pixel::sprite::{Look, Sprite};
+    const ROWS: [&str; 2] = ["ab", "bc"];
+    let area = Rect::new(0, 0, 80, 80);
+    let sprite = |canvas: &mut Canvas| {
+        Sprite::new(&ROWS).draw_keyed(canvas, (4, 4), &[NAVY, BLUE, SKY], BLACK, area);
+    };
+    // Scale-1 art alone is one grid.
+    let mut canvas = Canvas::new(80, 80);
+    canvas.record_text(true);
+    sprite(&mut canvas);
+    assert_eq!(
+        canvas.drawn().len(),
+        1,
+        "the keyline is not a draw of its own"
+    );
+    assert!(check_one_grid(&canvas, 1).is_empty());
+    // A planted old blast at scale 2 next to it is not.
+    let burst = Burst {
+        center: (40, 40),
+        age: 2,
+        steps: 20,
+        scale: 2,
+        speed: 1.0,
+        seed: 3,
+    };
+    FIRE.draw(&mut canvas, burst, area);
+    let misses = check_one_grid(&canvas, 1);
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(misses[0].contains("4 fine px"), "{misses:?}");
+    // Text at any whole scale is not art.
+    canvas.text("HUD", (0, 60), WHITE, 2, None, false);
+    assert_eq!(check_one_grid(&canvas, 1).len(), 1);
+    // A game drawn at one art scale of 2 passes with grid 2, and the
+    // record is off unless asked for.
+    let mut chunky = Canvas::new(80, 80);
+    chunky.record_text(true);
+    let look = Look::scaled(2);
+    Sprite::new(&ROWS).draw_as(&mut chunky, (0, 0), &[NAVY, BLUE, SKY], look, area);
+    assert!(check_one_grid(&chunky, 2).is_empty());
+    assert_eq!(check_one_grid(&chunky, 1).len(), 1);
+    let mut silent = Canvas::new(80, 80);
+    FIRE.draw(&mut silent, burst, area);
+    assert!(silent.drawn().is_empty());
+    // At render scale 2 the sizes are fine px.
+    let mut fine = Canvas::with_scale(80, 80, 2);
+    fine.record_text(true);
+    FIRE.draw(&mut fine, burst, area);
+    let misses = check_one_grid(&fine, 1);
+    assert!(
+        misses[0].contains("8 fine px art pixels, the grid is 2"),
+        "{misses:?}"
+    );
+}
+
+#[test]
+fn hue_steps_find_ramps_that_only_darken() {
+    use crate::pixel::palette::{FOREST, GREEN, GREY, ICE, LEAF, SILVER};
+    assert_eq!(HUE_FLAT, 8.0);
+    assert_eq!(hue(NAVY), Some(240.0));
+    assert_eq!(hue((255, 0, 0)), Some(0.0));
+    assert_eq!(hue(GREY), None);
+    assert_eq!(hue(BLACK), None);
+    // Blues shift toward cyan as they light; greens barely move.
+    let blues = hue_steps([NAVY, BLUE, ICE]);
+    assert_eq!(blues.len(), 2);
+    assert!(blues.iter().all(|s| *s < -15.0), "{blues:?}");
+    let greens = hue_steps([FOREST, GREEN, LEAF]);
+    assert!(greens.iter().all(|s| s.abs() < HUE_FLAT), "{greens:?}");
+    // Steps wrap round red the short way.
+    let wrap = hue_steps([MAROON, RED, (255, 40, 0)]);
+    assert!(wrap.iter().all(|s| s.abs() < 40.0), "{wrap:?}");
+    let notes = flat_ramps(&[
+        ("leaf", [FOREST, GREEN, LEAF]),
+        ("ice", [NAVY, BLUE, ICE]),
+        ("steel", [BLACK, GREY, SILVER]),
+    ]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("leaf "), "{notes:?}");
+}

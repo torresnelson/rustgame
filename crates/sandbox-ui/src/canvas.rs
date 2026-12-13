@@ -15,6 +15,10 @@
 //! A canvas can also keep a list of the text drawn on it
 //! ([`Canvas::record_text`], [`Canvas::said`]): what a test checks for
 //! size, place and contrast. It is off by default and costs nothing then.
+//! The same switch keeps a list of the art drawn ([`Canvas::drawn`]):
+//! each sprite, layered actor and blast with the size of its art
+//! pixels, what `pixel::measure::check_one_grid` checks for mixed pixel
+//! sizes.
 
 use pixelfont::Rect;
 
@@ -101,6 +105,19 @@ pub struct Said {
     pub label: bool,
 }
 
+/// A piece of art as drawn, recorded while [`Canvas::record_text`] is
+/// on: a sprite (`pixel::Sprite`), a layered actor (`pixel::Layers`,
+/// one record for the actor) or a blast (`pixel::Blast`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drawn {
+    /// Logical px per art pixel: the draw's `Look::scale`, times 2 for
+    /// art whose rows are drawn in 2 x 2 blocks (the old `BLAST`). On
+    /// screen one art pixel is this times the render scale fine px.
+    pub scale: i32,
+    /// The drawn box (before clipping), logical px.
+    pub rect: Rect,
+}
+
 /// An opaque RGBA8 image, `width` x `height` logical pixels at render
 /// scale `scale`, origin at the top-left.
 #[derive(Clone, Debug)]
@@ -113,6 +130,8 @@ pub struct Canvas {
     blended: usize,
     /// The text drawn since recording was turned on, or `None` when off.
     said: Option<Vec<Said>>,
+    /// The art drawn since recording was turned on, or `None` when off.
+    drawn: Option<Vec<Drawn>>,
 }
 
 /// Canvases are equal when they show the same picture (the blend count
@@ -142,6 +161,7 @@ impl Canvas {
             pixels: Vec::new(),
             blended: 0,
             said: None,
+            drawn: None,
         };
         canvas.resize(width, height);
         canvas
@@ -304,11 +324,13 @@ impl Canvas {
         self.fill_rect(Rect::new(rect.x + rect.w - w, rect.y, w, rect.h), color);
     }
 
-    /// Turn the text record on (empty) or off. While on, every line drawn
+    /// Turn the draw record on (empty) or off. While on, every line drawn
     /// through [`Canvas::text`] (so every widget) or `pixel::outlined` is
-    /// kept, in drawing order.
+    /// kept, in drawing order ([`Canvas::said`]), and so is every piece
+    /// of art with its pixel size ([`Canvas::drawn`]).
     pub fn record_text(&mut self, on: bool) {
         self.said = on.then(Vec::new);
+        self.drawn = on.then(Vec::new);
     }
 
     /// Whether the text record is on.
@@ -326,6 +348,19 @@ impl Canvas {
     pub fn say(&mut self, said: Said) {
         if let Some(record) = &mut self.said {
             record.push(said);
+        }
+    }
+
+    /// The art drawn since [`Canvas::record_text`] turned the record on,
+    /// in drawing order (empty when it is off).
+    pub fn drawn(&self) -> &[Drawn] {
+        self.drawn.as_deref().unwrap_or_default()
+    }
+
+    /// Record a piece of art; nothing when the record is off.
+    pub fn draw_record(&mut self, drawn: Drawn) {
+        if let Some(record) = &mut self.drawn {
+            record.push(drawn);
         }
     }
 

@@ -35,9 +35,11 @@ It writes, into the folder (default `target/evidence/<game>`):
   in CSS px on a 390 x 844 phone, lines under the 8 px floor, worst
   text contrast, smallest touch target in CSS px, misses);
 - `<game>-evidence.md`: the summary, a `- FAIL` line for every value
-  past the collection kit's thresholds (`plans/claude/collection-kit.md`),
-  a "Not measured" list, and tables for the screens, art sheets, flash
-  strips, effects and music;
+  past the collection kit's thresholds (`plans/claude/collection-kit.md`;
+  art pixels of more than one size on a screen among them), a "Not
+  measured" list, tables for the screens, art sheets, flash strips,
+  effects and music, and a "Hue shift" report with a `- NOTE` line for
+  each sub-palette that only darkens (a note, not a FAIL);
 - art sheets with `-grey`, `-deutan`, `-protan` and `-tritan` copies,
   flash strips, `<game>-sounds/*.wav` and `<game>-music/*.wav` with the
   music's mix table in the summary.
@@ -169,9 +171,9 @@ and effects on the field), after `evidence.sh` has written its PNGs:
    the art sheets' `-grey` copies show each sprite alone). Name the
    player and every hazard, take each one's body colour (the mid step
    of its sub-palette) and compute their luminance ratio from the
-   palette (`cvd::grey`, or the WCAG formula). Under 1.5:1 is a
-   finding, even when `cvd::check_pairs` passes it by hue: hue does not
-   survive greyscale, a dim phone or a glance.
+   palette (`cvd::check_grey_pairs`, the WCAG formula). Under 1.5:1 is
+   a finding, even when `cvd::check_pairs` passes it by hue: hue does
+   not survive greyscale, a dim phone or a glance.
 2. **1x and zoomed crops of the busiest area.** Crop a region about
    96 x 96 canvas px round the densest action from the PPM (1 pixel a
    canvas pixel) and save it at 1x and nearest-neighbour 4x:
@@ -179,7 +181,8 @@ and effects on the field), after `evidence.sh` has written its PNGs:
    `magick $S/crop-1x.png -filter point -resize 400% $S/crop-4x.png`.
    At 1x judge silhouettes and what reads first; at 4x count art-pixel
    sizes (every sprite pixel must be 1 canvas px; a 2 x 2 block cluster
-   beside 1 px detail is a mixel), stray pixels, jaggies, banding and
+   beside 1 px detail is a mixel; `evidence.sh` already fails a screen
+   whose draw record mixes sizes, `measure::check_one_grid`), stray pixels, jaggies, banding and
    dither that would crawl as the field moves. To see what a phone
    shows, scale the whole PPM the way `display::shown` does: a whole
    factor with `-filter point` where the display is whole (256 px wide

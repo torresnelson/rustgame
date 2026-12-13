@@ -334,6 +334,7 @@ fn a_screen_gives_one_row_equal_to_the_checks() {
         .map(|&r| target_css(r, size))
         .fold(f32::INFINITY, f32::min);
     let misses = check_hard(&canvas).len()
+        + check_one_grid(&canvas, 1).len()
         + check_text(said, &canvas, CAP_FLOOR_CSS).len()
         + check_prompts(said, input).len()
         + check_decision_text(said, &["AGAIN"]).len()
@@ -493,5 +494,47 @@ fn bad_art_effects_and_music_fail_in_the_summary() {
     assert!(has("sizes: ship: 1 px off"), "{fails:#?}");
     let summary = evidence.summary();
     assert!(summary.contains("**0.900 FAIL**"), "{summary}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn mixed_pixel_sizes_fail_and_flat_ramps_are_noted() {
+    use crate::pixel::blast::{Burst, FIRE};
+    use crate::pixel::palette::{FOREST, GREEN, LEAF};
+    let layout = landscape();
+    let (mut canvas, buttons) = draw(&layout, "ready", InputKind::Keys, 0);
+    let burst = Burst {
+        center: (60, 60),
+        age: 1,
+        steps: 20,
+        scale: 2,
+        speed: 1.0,
+        seed: 1,
+    };
+    FIRE.draw(&mut canvas, burst, layout.field);
+    let dir = scratch("grid");
+    let mut evidence = Evidence::new(Shots::new(dir.clone(), "demo"));
+    let frame = Frame {
+        field: layout.field,
+        buttons: &buttons,
+    };
+    evidence.screen("landscape-ready", &canvas, &frame);
+    let fails = evidence.fails();
+    assert_eq!(fails.len(), 1, "{fails:#?}");
+    assert!(
+        fails[0].starts_with("screen landscape-ready: 1 art draws with 4 fine px"),
+        "{fails:#?}"
+    );
+    // The hue report: the fixture's ramps shift, a green one does not.
+    const LEAF_ROWS: [&str; 1] = ["abc"];
+    let mut cast = art();
+    cast.push(Art::plain("leaf", &[&LEAF_ROWS], [FOREST, GREEN, LEAF]));
+    evidence.sheet("cast", &cast, &GROUNDS);
+    let notes = evidence.hue_notes();
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+    let summary = evidence.summary();
+    assert!(summary.contains("1 of 3 sub-palettes"), "{summary}");
+    assert!(summary.contains("- NOTE flat ramp leaf "), "{summary}");
+    assert_eq!(evidence.fails().len(), 1, "a note is not a fail");
     let _ = std::fs::remove_dir_all(&dir);
 }
