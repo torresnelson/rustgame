@@ -128,7 +128,8 @@ Compare against these thresholds:
   - `qa_soak_hunt`, `qa_session_hunt`, `qa_music_hunt` and
     `qa_music_laps_realistic`, in `games/skyfire/src/game/tests/qa.rs`.
 - **Other games** have bots that only pass or fail:
-  - flap, runner, rally, lander and hopper have autopilots;
+  - flap, runner, rally, lander, hopper and bricks have autopilots, and
+    tanks plays its computer against itself on the title;
   - kick, hoops and pitch have computer-vs-computer matches;
   - pinball has drain tests;
   - bricks and crates have solvability tests.
@@ -207,7 +208,7 @@ and effects on the field), after `evidence.sh` has written its PNGs:
 
 - **Effects:** `.claude/skills/rustgame-critique-evidence/scripts/sound_probe.sh <game> $S/sound-<game>`
   writes every effect to WAV and prints peak, RMS, phone band (above
-  300 Hz) and deep share (below 120 Hz). Silent games: bricks,
+  300 Hz) and deep share (below 120 Hz). Silent games:
   game-of-life, merge, minesweeper, pong, sand-simulator, tetris.
 - **Kit measures** (`evidence.sh`, or `sfx::measure` in a test):
   `check_effects` wants every effect's peak from 0.1 to 0.45, no click

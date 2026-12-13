@@ -631,5 +631,54 @@ impl Run {
     }
 }
 
+/// What a player who only looks ahead does this step (the attract demo's
+/// pilot, and the tests' proof that every course can be cleared).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pilot {
+    /// What to hold.
+    pub controls: Controls,
+    /// Press jump now ([`Run::press_jump`]).
+    pub press: bool,
+}
+
+/// Steps from take-off to the highest point of a full jump.
+pub fn full_apex_steps() -> usize {
+    let path = jump_path(HOLD_STEPS);
+    let top = path.iter().copied().fold(0.0, f32::max);
+    path.iter().position(|&h| h == top).map_or(0, |i| i + 1)
+}
+
+/// The pilot for `run`, given [`full_apex_steps`]: duck when a flyer is
+/// near, and jump with a full hold when the next block or gap is half a
+/// jump away. Pure: the run is not changed.
+pub fn autopilot(run: &Run, apex_steps: f32) -> Pilot {
+    const HOLD: Controls = Controls {
+        jump: true,
+        duck: false,
+    };
+    let runner = run.runner;
+    let next = run.course.obstacles.iter().find(|o| o.end() > runner.x);
+    let Some(next) = next else {
+        return Pilot {
+            controls: HOLD,
+            press: false,
+        };
+    };
+    let ahead = next.x + next.w / 2.0 - (runner.x + RUNNER_W / 2.0);
+    match next.kind {
+        Kind::Flyer => Pilot {
+            controls: Controls {
+                jump: false,
+                duck: next.x - (runner.x + RUNNER_W) < run.speed() * 30.0,
+            },
+            press: false,
+        },
+        _ => Pilot {
+            controls: HOLD,
+            press: runner.on_ground && ahead <= run.speed() * apex_steps,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests;

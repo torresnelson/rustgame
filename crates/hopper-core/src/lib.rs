@@ -1,18 +1,28 @@
-//! Hopper rules with no engine code: a small hopper crosses a road of
-//! traffic and a river of floating logs and lily pads to reach the goal
-//! slots at the top, one hop at a time.
+//! Hopper rules with no engine code: a clockwork frog crosses a steam
+//! railway yard and a canal, one hop at a time, to the nests riding on
+//! cargo lifts that slide along the top.
 //!
 //! The field is a grid of [`ROWS`] rows of [`CELL`] px, row 0 at the top.
-//! Row 0 is the goal bank, rows 1 to 5 the river, row 6 a safe strip, rows
-//! 7 to 11 the road and row 12 the start strip. The hopper sits in a whole
-//! row at a fractional `x` (its centre, in px), because platforms carry
-//! it. All speeds are px per 1/60 s step.
+//! Rows interleave ([`GROUNDS`]): the lift rail at the top, two canal
+//! lanes, two rail tracks, two canal lanes, the signal platform (safe),
+//! two tracks, one canal lane between tracks, a last track and the start
+//! dock. Rail tracks carry carts and trains, which knock the frog over;
+//! the canal carries barges and crates, which the frog rides (the water
+//! sinks it). The frog sits in a whole row at a fractional `x` (its
+//! centre, in px), because what it rides carries it. All speeds are px
+//! per 1/60 s step.
 //!
 //! Each lane holds evenly spaced items of one length moving at one speed;
 //! an item's left edge is `(offset + shift) mod period - len` with a period
 //! of the field width plus the length plus a cell, so items leave the
-//! field whole before they wrap. Phases come from a seed, so a field is
-//! deterministic.
+//! field whole before they wrap. The lifts are such a lane too, [`NESTS`]
+//! of them a cell wide; each carries a nest, and a filled nest turns the
+//! lift chain round ([`Field::lifts`]). Phases come from a seed, so a
+//! field is deterministic.
+
+mod autopilot;
+
+pub use autopilot::{AUTOPILOT_WAIT, autopilot};
 
 /// Size of a grid cell, px.
 pub const CELL: f32 = 20.0;
@@ -21,40 +31,43 @@ pub const ROWS: i32 = 13;
 pub const WIDTH: f32 = CELL * COLUMNS as f32;
 pub const HEIGHT: f32 = CELL * ROWS as f32;
 
-/// The goal bank, the safe strip in the middle and the start strip.
-pub const GOAL_ROW: i32 = 0;
-pub const SAFE_ROW: i32 = 6;
+/// The lift rail along the top, the signal platform in the yard and the
+/// start dock.
+pub const LIFT_ROW: i32 = 0;
+pub const PLATFORM_ROW: i32 = 7;
 pub const START_ROW: i32 = 12;
-/// Where each hopper starts: the middle of the start strip.
+/// Where each frog starts: the middle of the start dock.
 pub const START_X: f32 = WIDTH / 2.0;
-/// Columns of the goal slots in the hedge.
-pub const GOAL_COLUMNS: [i32; 5] = [2, 4, 6, 8, 10];
-pub const GOALS: usize = GOAL_COLUMNS.len();
-/// A hop into the goal bank lands in a slot if the hopper's centre is
-/// this close to the slot's middle (the slot is one cell wide).
-pub const GOAL_REACH: f32 = 8.0;
+/// Nests riding the lifts, one a lift.
+pub const NESTS: usize = 4;
+/// A hop into the lift row lands in a nest if the frog's centre is this
+/// close to the nest's middle (the nest is one cell wide).
+pub const NEST_REACH: f32 = 8.0;
+/// The lifts slide this fast on level 1 (px per step), rightward at the
+/// start of each level; each filled nest turns them round.
+pub const LIFT_SPEED: f32 = 0.3;
 
-/// Steps the hopper rests after a hop before the next one: 7.5 hops a
+/// Steps the frog rests after a hop before the next one: 7.5 hops a
 /// second at most.
 pub const HOP_STEPS: u32 = 8;
-/// Half the hopper's hit box against cars (the sprite is 14 px wide).
+/// Half the frog's hit box against carts and trains (12 px wide).
 pub const HIT_HALF: f32 = 6.0;
-/// Steps a dead hopper shows before the next one (or the end).
+/// Steps a lost frog shows before the next one (or the end).
 pub const DEATH_STEPS: u32 = 60;
-/// Steps allowed for one crossing: 30 seconds.
+/// Steps the mainspring runs for one crossing: 30 seconds.
 pub const CROSSING_STEPS: u32 = 1800;
 pub const START_LIVES: u32 = 3;
 
-/// Points for each row nearer the goal than any reached in this crossing.
+/// Points for each row nearer the lifts than any reached in this crossing.
 pub const ROW_POINTS: u32 = 10;
-/// Points for filling a slot.
-pub const GOAL_POINTS: u32 = 50;
-/// Points per whole second left on the timer when a slot is filled.
+/// Points for filling a nest.
+pub const NEST_POINTS: u32 = 50;
+/// Points per whole second left on the mainspring when a nest is filled.
 pub const TIME_POINTS: u32 = 10;
-/// Points for filling every slot.
+/// Points for filling every nest.
 pub const LEVEL_POINTS: u32 = 1000;
 
-/// Lane speeds grow by this share of level 1's for each level...
+/// Lane and lift speeds grow by this share of level 1's for each level...
 pub const SPEEDUP: f32 = 0.2;
 /// ...up to this multiple of level 1's (level 6).
 pub const MAX_SPEED_FACTOR: f32 = 2.0;
@@ -62,17 +75,23 @@ pub const MAX_SPEED_FACTOR: f32 = 2.0;
 /// What a lane carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    Car,
-    Truck,
-    Log,
-    Pads,
+    /// A rail cart, one cell long.
+    Cart,
+    /// A little engine with its tender, two cells long.
+    Train,
+    /// A canal barge, three to five cells long.
+    Barge,
+    /// A raft of floating crates, two or three cells long.
+    Crates,
+    /// A cargo lift with a nest on it.
+    Lift,
 }
 
 impl Kind {
-    /// Logs and lily pads float on the river and carry the hopper; cars
-    /// and trucks drive on the road and squash it.
+    /// Barges and crates float on the canal and carry the frog; carts
+    /// and trains run on the rails and knock it over.
     pub fn floats(self) -> bool {
-        matches!(self, Kind::Log | Kind::Pads)
+        matches!(self, Kind::Barge | Kind::Crates)
     }
 }
 
@@ -97,49 +116,49 @@ const fn spec(row: i32, kind: Kind, len: f32, count: usize, speed: f32) -> LaneS
     }
 }
 
-/// Every lane, top to bottom: the river, then the road.
+/// Every lane, top to bottom.
 pub const LANES: [LaneSpec; 10] = [
-    spec(1, Kind::Log, 80.0, 3, 0.5),
-    spec(2, Kind::Pads, 40.0, 3, -0.6),
-    spec(3, Kind::Log, 100.0, 2, 0.7),
-    spec(4, Kind::Log, 60.0, 3, 0.4),
-    spec(5, Kind::Pads, 60.0, 3, -0.5),
-    spec(7, Kind::Car, 20.0, 2, -1.1),
-    spec(8, Kind::Truck, 40.0, 2, 0.4),
-    spec(9, Kind::Car, 20.0, 4, -0.8),
-    spec(10, Kind::Car, 20.0, 3, 0.6),
-    spec(11, Kind::Car, 20.0, 3, -0.5),
+    spec(1, Kind::Crates, 60.0, 3, -0.5),
+    spec(2, Kind::Barge, 100.0, 2, 0.6),
+    spec(3, Kind::Cart, 20.0, 3, -0.7),
+    spec(4, Kind::Train, 40.0, 2, 0.4),
+    spec(5, Kind::Barge, 80.0, 3, 0.5),
+    spec(6, Kind::Crates, 40.0, 3, -0.6),
+    spec(8, Kind::Cart, 20.0, 2, -1.1),
+    spec(9, Kind::Cart, 20.0, 4, 0.8),
+    spec(10, Kind::Barge, 60.0, 3, -0.4),
+    spec(11, Kind::Cart, 20.0, 3, 0.5),
 ];
 
-/// The fastest lane at the speed cap moves less in a step than a car
-/// needs to pass over the hopper's hit box, so no car skips it.
+/// The lifts on level 1: a cell wide each, sliding along the top row.
+pub const LIFTS: LaneSpec = spec(LIFT_ROW, Kind::Lift, CELL, NESTS, LIFT_SPEED);
+
+/// The fastest lane at the speed cap moves less in a step than a cart
+/// needs to pass over the frog's hit box, so no cart skips it.
 const _: () = assert!(1.1 * MAX_SPEED_FACTOR < 20.0 + 2.0 * HIT_HALF);
 
 /// What a row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ground {
-    Goal,
-    River,
-    /// The safe strip and the start strip.
-    Bank,
-    Road,
+    /// The lift rail at the top.
+    Lifts,
+    Canal,
+    /// The signal platform and the start dock.
+    Platform,
+    Rail,
 }
+
+/// Every row's ground, top to bottom.
+pub const GROUNDS: [Ground; ROWS as usize] = {
+    use Ground::{Canal as C, Lifts as L, Platform as P, Rail as R};
+    [L, C, C, R, R, C, C, P, R, R, C, R, P]
+};
 
 pub fn ground(row: i32) -> Ground {
-    match row {
-        GOAL_ROW => Ground::Goal,
-        SAFE_ROW | START_ROW => Ground::Bank,
-        row if row < SAFE_ROW => Ground::River,
-        _ => Ground::Road,
-    }
+    GROUNDS[row.clamp(0, ROWS - 1) as usize]
 }
 
-/// The middle of a goal slot, px.
-pub fn goal_x(slot: usize) -> f32 {
-    (GOAL_COLUMNS[slot] as f32 + 0.5) * CELL
-}
-
-/// How much faster than level 1 the lanes go on `level`.
+/// How much faster than level 1 the lanes and lifts go on `level`.
 pub fn speed_factor(level: u32) -> f32 {
     (1.0 + SPEEDUP * level.saturating_sub(1) as f32).min(MAX_SPEED_FACTOR)
 }
@@ -226,25 +245,25 @@ impl Hopper {
     }
 }
 
-/// How a hopper was lost.
+/// How a frog was lost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
-    /// Hit by a car or truck.
+    /// Hit by a cart or a train.
     Hit,
-    /// Hopped or fell into the water.
-    Drowned,
-    /// Carried off the field on a platform.
+    /// Hopped or fell into the canal.
+    Sank,
+    /// Carried off the field on a barge or crates.
     Swept,
-    /// Hopped into the hedge or a filled slot.
-    Blocked,
-    /// The crossing timer ran out.
-    TimeUp,
+    /// Hopped into the lift row away from an empty nest.
+    Missed,
+    /// The mainspring ran down.
+    WoundDown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Alive,
-    /// Lost, with steps left before the next hopper.
+    /// Lost, with steps left before the next frog.
     Dead {
         cause: Cause,
         left: u32,
@@ -256,14 +275,21 @@ pub enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Nothing,
-    /// A slot filled, for these points (goal and time).
-    Goal {
+    /// Nest `lift` filled at `x` (px, its middle), for these points (nest
+    /// and time).
+    Nested {
+        lift: usize,
+        x: i32,
         points: u32,
     },
-    /// Every slot filled; the field is now on the next level.
-    LevelClear,
+    /// The last nest filled (at `x`, for these points, the level bonus
+    /// in them); the field is now on the next level.
+    LevelClear {
+        x: i32,
+        points: u32,
+    },
     Died(Cause),
-    /// The next hopper starts at the bottom.
+    /// The next frog starts at the bottom.
     Respawn,
     GameOver,
 }
@@ -273,12 +299,12 @@ pub enum Event {
 pub enum Sound {
     Hop,
     Splash,
-    Squash,
-    Goal,
+    Clang,
+    Nest,
     LevelClear,
 }
 
-/// A whole game: lanes, hopper, slots, timer, score and lives.
+/// A whole game: lanes, lifts, frog, nests, mainspring, score and lives.
 #[derive(Clone, Debug)]
 pub struct Field {
     pub seed: u64,
@@ -286,15 +312,18 @@ pub struct Field {
     pub score: u32,
     pub lives: u32,
     pub lanes: Vec<Lane>,
+    /// The lifts along the top, one nest each; the lane turns round (its
+    /// speed changes sign) each time a nest is filled.
+    pub lifts: Lane,
     pub hopper: Hopper,
     pub state: State,
-    /// Which goal slots are filled.
-    pub slots: [bool; GOALS],
-    /// Steps left on the crossing timer.
+    /// Which lifts' nests are filled.
+    pub nests: [bool; NESTS],
+    /// Steps left on the crossing's mainspring.
     pub time_left: u32,
-    /// The nearest row to the goal reached in this crossing.
+    /// The nearest row to the lifts reached in this crossing.
     pub furthest: i32,
-    /// Steps before the hopper may hop again.
+    /// Steps before the frog may hop again.
     pub cooldown: u32,
     /// A hop asked for during the cooldown.
     pub queued: Option<Dir>,
@@ -304,20 +333,23 @@ pub struct Field {
 
 impl Field {
     pub fn new(seed: u64) -> Self {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let lifts = Lane::new(LIFTS, 1, rng.f32());
         let mut field = Self {
             seed,
             level: 1,
             score: 0,
             lives: START_LIVES,
             lanes: Vec::new(),
+            lifts,
             hopper: Hopper::start(),
             state: State::Alive,
-            slots: [false; GOALS],
+            nests: [false; NESTS],
             time_left: CROSSING_STEPS,
             furthest: START_ROW,
             cooldown: 0,
             queued: None,
-            rng: fastrand::Rng::with_seed(seed),
+            rng,
             sounds: Vec::new(),
         };
         field.lanes = field.new_lanes();
@@ -336,12 +368,18 @@ impl Field {
         self.lanes.iter().find(|lane| lane.row == row)
     }
 
+    /// The middle of lift `i` (px; off the field while it wraps round).
+    pub fn lift_x(&self, i: usize) -> f32 {
+        let (left, right) = self.lifts.spans().nth(i).unwrap_or_default();
+        (left + right) / 2.0
+    }
+
     /// The sounds since the last call, oldest first.
     pub fn take_sounds(&mut self) -> Vec<Sound> {
         std::mem::take(&mut self.sounds)
     }
 
-    /// Ask for a hop: now if the hopper is ready, otherwise at the end of
+    /// Ask for a hop: now if the frog is ready, otherwise at the end of
     /// its rest (only one waits; more are dropped).
     pub fn hop(&mut self, dir: Dir) {
         if self.state == State::Alive && self.queued.is_none() {
@@ -381,7 +419,7 @@ impl Field {
                 return event;
             }
         }
-        // A hopper on a platform rides along with it.
+        // A frog on a barge or crates rides along with it.
         if let Some(lane) = self.lane(self.hopper.row)
             && lane.kind.floats()
             && lane.under(self.hopper.x)
@@ -400,9 +438,10 @@ impl Field {
         for lane in &mut self.lanes {
             lane.step();
         }
+        self.lifts.step();
     }
 
-    /// What kills the hopper where it is now, if anything.
+    /// What loses the frog where it is now, if anything.
     pub fn danger(&self) -> Option<Cause> {
         let hopper = self.hopper;
         if !(0.0..=WIDTH).contains(&hopper.x) {
@@ -410,30 +449,30 @@ impl Field {
         }
         let lane = self.lane(hopper.row);
         match ground(hopper.row) {
-            Ground::Road => {
-                let lane = lane.expect("every road row has a lane");
+            Ground::Rail => {
+                let lane = lane.expect("every rail row has a lane");
                 if lane.overlaps(hopper.x - HIT_HALF, hopper.x + HIT_HALF) {
                     return Some(Cause::Hit);
                 }
             }
-            Ground::River => {
-                let lane = lane.expect("every river row has a lane");
+            Ground::Canal => {
+                let lane = lane.expect("every canal row has a lane");
                 if !lane.under(hopper.x) {
-                    return Some(Cause::Drowned);
+                    return Some(Cause::Sank);
                 }
             }
-            Ground::Bank | Ground::Goal => {}
+            Ground::Platform | Ground::Lifts => {}
         }
-        (self.time_left == 0).then_some(Cause::TimeUp)
+        (self.time_left == 0).then_some(Cause::WoundDown)
     }
 
-    /// Move the hopper one hop; a goal, a level or a death if it lands in
-    /// the goal bank.
+    /// Move the frog one hop; a nest, a level or a loss if it lands in
+    /// the lift row.
     fn apply_hop(&mut self, dir: Dir) -> Event {
         let hopper = &mut self.hopper;
-        // Sideways near an edge the hop is cut short to keep the hopper on
-        // the field; at the edge (or past it, on a platform) and down from
-        // the start strip there is no hop at all.
+        // Sideways near an edge the hop is cut short to keep the frog on
+        // the field; at the edge (or past it, carried) and down from the
+        // start dock there is no hop at all.
         let (x, row) = match dir {
             Dir::Up => (hopper.x, hopper.row - 1),
             Dir::Down if hopper.row == START_ROW => return Event::Nothing,
@@ -456,8 +495,8 @@ impl Field {
         hopper.facing = dir;
         (hopper.x, hopper.row) = (x, row);
         self.cooldown = HOP_STEPS;
-        if row == GOAL_ROW {
-            return self.reach_goal();
+        if row == LIFT_ROW {
+            return self.reach_nest();
         }
         self.sounds.push(Sound::Hop);
         if row < self.furthest {
@@ -467,29 +506,35 @@ impl Field {
         Event::Nothing
     }
 
-    /// The hopper hopped into the goal bank.
-    fn reach_goal(&mut self) -> Event {
+    /// The frog hopped into the lift row: into an empty nest it fills it
+    /// (and the lifts turn round); anywhere else it is lost.
+    fn reach_nest(&mut self) -> Event {
         let x = self.hopper.x;
-        let slot = (0..GOALS).find(|&i| (x - goal_x(i)).abs() <= GOAL_REACH);
-        let Some(slot) = slot.filter(|&i| !self.slots[i]) else {
-            return self.die(Cause::Blocked);
+        let lift = (0..NESTS).find(|&i| (x - self.lift_x(i)).abs() <= NEST_REACH);
+        let Some(lift) = lift.filter(|&i| !self.nests[i]) else {
+            return self.die(Cause::Missed);
         };
-        self.slots[slot] = true;
-        self.hopper.x = goal_x(slot);
-        let points = GOAL_POINTS + self.time_left / 60 * TIME_POINTS;
-        self.score += points;
-        if self.slots.iter().all(|&filled| filled) {
-            self.score += LEVEL_POINTS;
+        self.nests[lift] = true;
+        let x = self.lift_x(lift);
+        self.hopper.x = x;
+        self.lifts.speed = -self.lifts.speed;
+        let mut points = NEST_POINTS + self.time_left / 60 * TIME_POINTS;
+        let x = x.round() as i32;
+        if self.nests.iter().all(|&filled| filled) {
+            points += LEVEL_POINTS;
+            self.score += points;
             self.level += 1;
-            self.slots = [false; GOALS];
+            self.nests = [false; NESTS];
             self.lanes = self.new_lanes();
+            self.lifts = Lane::new(LIFTS, self.level, self.rng.f32());
             self.sounds.push(Sound::LevelClear);
             self.respawn();
-            return Event::LevelClear;
+            return Event::LevelClear { x, points };
         }
-        self.sounds.push(Sound::Goal);
+        self.score += points;
+        self.sounds.push(Sound::Nest);
         self.respawn();
-        Event::Goal { points }
+        Event::Nested { lift, x, points }
     }
 
     fn die(&mut self, cause: Cause) -> Event {
@@ -500,14 +545,14 @@ impl Field {
         };
         self.queued = None;
         let sound = match cause {
-            Cause::Drowned | Cause::Swept => Sound::Splash,
-            Cause::Hit | Cause::Blocked | Cause::TimeUp => Sound::Squash,
+            Cause::Sank | Cause::Swept => Sound::Splash,
+            Cause::Hit | Cause::Missed | Cause::WoundDown => Sound::Clang,
         };
         self.sounds.push(sound);
         Event::Died(cause)
     }
 
-    /// A new hopper at the bottom with a full timer.
+    /// A new frog at the bottom with a wound-up mainspring.
     fn respawn(&mut self) {
         self.hopper = Hopper::start();
         self.state = State::Alive;

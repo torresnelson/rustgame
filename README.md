@@ -22,8 +22,11 @@ https://torresnelson.github.io/rustgame/
   always safe, and the best time of each is kept.
 - **Merge**: slide number tiles on a 4x4 board; equal tiles merge, aim for
   2048.
-- **Bricks**: a paddle, a ball and four levels of bricks, faster every
-  round.
+- **Bricks**: a sled, a ball and four levels of tiles, faster every
+  round. Glazed tiles that crack as they wear down, iron straps that
+  count their hits, a brass sled and a white-hot ball; shards, points
+  and sparks; sound effects and music; an attract demo; mute and
+  reduced motion (pause box, R).
 - **Pinball**: a heavy ball, two flippers, a plunger, pop bumpers, a
   shuttling bumper, slingshots, a bank of drop targets and three rollover
   lanes that raise the bonus multiplier; three balls a game, each saved
@@ -83,7 +86,9 @@ https://torresnelson.github.io/rustgame/
   the further it gets: jump over blocks and across gaps (hold the jump to
   go higher), duck under low flyers, and grab gems. The course is made
   from a seed and always clearable; one touch or one fall ends the run.
-  Score is metres plus gems, with 8-bit sound.
+  Score is metres plus gems, with 8-bit sound. A wider landscape view
+  (512 x 288) over five layers of parallax; music with a hurry as the
+  run speeds up; an attract demo; reduced motion (R, or the pause box).
 - **Rally**: a top-down road racer. A little red rally car drives up a
   road that bends, narrows, widens, splits round islands and crosses
   bridges, through countryside, desert and night stages (at night only
@@ -94,12 +99,15 @@ https://torresnelson.github.io/rustgame/
   and speed, so grab the cans: an empty tank ends the run. Each stage
   ends at a checkpoint with a bonus (more for a clean stage), and
   traffic grows each stage up to a cap. With sound.
-- **Hopper**: hop a small creature across a busy road and a river of
-  drifting logs and lily pads into the five goal slots at the top, one
-  hop at a time. Cars squash it, the water drowns it, and a log carrying
-  it off the edge sweeps it away; each crossing has a timer. Filling every
-  slot clears the level and the next is faster. Three hoppers a game,
-  with sound.
+- **Hopper**: a clockwork frog hops across a steam railway yard at
+  night: ore carts and little engines on the tracks knock it flat,
+  barges and floating crates carry it over the canal lanes between
+  them, and the four nests ride cargo lifts that slide along the top
+  and turn round each time one is filled (a miss, or a nest already
+  filled, costs a frog). Its mainspring runs down on every crossing;
+  fill all four nests to clear a level, and the next is faster. Three
+  frogs a game, with sound effects and music; an attract demo; reduced
+  motion in the pause box (R).
 - **Flap**: a one-button game. Gravity pulls a small bat down and each
   press flaps it up; fly it through the gaps between stone columns without
   touching the stone, the roof or the ground. A point per column; the gaps
@@ -142,7 +150,12 @@ https://torresnelson.github.io/rustgame/
   takes the match. Against the computer (easy, normal or hard: it hunts
   you through the maze, banks shots off a wall and dodges shells it sees
   coming), keeping the longest run of rounds won at each level, or two
-  players on one device. With sound.
+  players on one device. With sound. Hand-drawn tanks in eight headings
+  (a round turret and one gun against a square turret and two), shells
+  with a white-hot core, a brick maze with real walls and shadows; a
+  hit blasts, stops and shakes the field; the computer plays a demo on
+  the title; music with a hurry at match point; reduced motion in the
+  pause box (R).
 - **Kick**: 5-a-side arcade soccer seen from above on an indoor pitch
   with boards round it, the view scrolling with the ball. You play the
   teammate nearest the ball (a marker shows who, switching by itself):
@@ -439,10 +452,13 @@ Dive also keep S as a second mute key.
   other neighbours. Keys: arrows move a cursor, enter or space dig, f, n,
   esc.
 - Merge: arrows or WASD slide, or swipe anywhere; NEW (or n) starts over.
-- Bricks: left/right, A/D or the mouse move the paddle; space, enter, up
-  or a click launch the ball, p pauses. On a phone drag anywhere to move
-  the paddle (upright, there is a strip under the field for it) and tap
-  to launch.
+- Bricks: left/right, A/D or the mouse move the sled; space, enter, up
+  or a click launch the ball, p pauses, m turns the sound off and on, r
+  (or the pause box's switch) turns reduced motion on or off, esc quits
+  on the desktop (keeping a new best). On a phone drag anywhere to move
+  the sled (upright, there is a strip under the field for it) and tap
+  to launch; the speaker button mutes. Left alone, the ready screen
+  plays a demo.
 - Pinball: left/A/Z and right/D/M (or /) work the flippers, as do the
   left and right mouse buttons; hold space or down to pull the plunger and
   let go to launch; enter starts a game, p pauses, esc quits on the
@@ -523,7 +539,8 @@ Dive also keep S as a second mute key.
   press anywhere jumps, higher the longer it is held, and DUCK ducks while
   held; swipe down to duck and up to jump. Held sideways DUCK is under
   the left thumb and JUMP under the right; held upright JUMP sits over
-  DUCK under the field.
+  DUCK under the field. R (or the pause box's switch) turns reduced
+  motion on or off; left alone, the ready screen runs a demo.
 - Rally: left/right or A/D steer, up, W or space accelerate, down or S
   brake; enter (or the gas) starts, p pauses, goes on and starts from the
   ready screen, m turns the sound off and on, esc quits on the desktop
@@ -538,9 +555,11 @@ Dive also keep S as a second mute key.
   pauses, goes on and starts from the ready screen, m turns the sound off
   and on, esc quits on the desktop (keeping a new best) and pauses in the
   browser. On a phone swipe to hop that way, or tap above, below, left or
-  right of the hopper to hop towards the tap (a mouse click does the
+  right of the frog to hop towards the tap (a mouse click does the
   same). Held sideways, `<` and `>` sit left of the field and UP and DOWN
   right of it; held upright, the four sit in a cross under the field.
+  The pause box has END GAME, and r in it turns reduced motion on or
+  off; left alone, the title plays a demo.
 - Flap: space, up, W or a mouse click flaps; on a phone a tap anywhere
   flaps. The bat bobs until the first flap; enter, or p on the ready
   screen, starts without one. P or the pause button pauses and goes on,
@@ -588,6 +607,8 @@ Dive also keep S as a second mute key.
   with two, each player owns half the screen (left and right held
   sideways, bottom and top held upright, the top player's side turned to
   face them), several fingers at once, each keeping the job it landed on.
+  After a match enter, space or a tap play it again, q goes to the
+  menu; r in the pause box switches reduced motion.
 - Kick: arrows or WASD run, Z or J (and enter) pass with the ball or
   slide tackle without it, X or K (and space) shoot: hold to charge,
   release to shoot, then steer to curl it (pull back to lift it). Enter
@@ -719,7 +740,7 @@ crates/pong-core     pong rules and computer opponent
 crates/snake-core    snake rules
 crates/mines-core    minesweeper rules: safe first opening, flood, chords
 crates/merge-core    sliding and merging tiles
-crates/bricks-core   paddle, ball and brick physics, levels
+crates/bricks-core   paddle, ball and brick physics, levels, autopilot
 crates/pinball-core  pinball physics: flippers, plunger, bumpers, targets, lanes
 crates/rocks-core    rocks rules: wrapping field, ship, shots, splitting rocks, waves
 crates/crates-core   crate pushing rules, undo, text levels, best moves
@@ -729,9 +750,9 @@ crates/garden-core   garden shooter rules: cogchain on a pot grid, splitting, pe
 crates/defend-core   missile-defence rules: threats, interceptors, chain blasts, waves
 crates/lander-core   lander physics, fuel, seeded terrain with pads, landing rules
 crates/lights-core   lights rules: toggling crosses, deals, a fewest-presses solver
-crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course
+crates/runner-core   runner rules: variable jumps, ducking, speed ramp, seeded clearable course, autopilot
 crates/rally-core    road racer rules: seeded bending road, islands, bridges, traffic, fuel, stages
-crates/hopper-core   hopper rules: hops, traffic, riding platforms, goal slots, timer
+crates/hopper-core   steam yard rules: rails, canal, sliding nests, mainspring, autopilot
 crates/flap-core     flap rules: bat physics, seeded columns with reachable gaps, ramp
 crates/arena-core    arena rules: move and aim apart, swept bullets, gated waves, multiplier, two-stick touch
 crates/blast-core    grid bomb rules: corner-assisted walking, chain blasts, pickups, enemy levels, versus squeeze

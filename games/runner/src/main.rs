@@ -6,7 +6,8 @@
 //! Space, up or W jump (hold for a higher jump, up to a cap), down or S
 //! duck (in the air, a dive); enter starts, p pauses (and starts from the
 //! ready screen), m turns the sound on or off, esc quits on the desktop
-//! (keeping a new best) and pauses in the browser. On a touch screen the
+//! (keeping a new best) and pauses in the browser, r (or the pause
+//! box's switch) turns reduced motion on or off. On a touch screen the
 //! speaker button beside pause turns the sound off and on, and a press
 //! anywhere but DUCK, pause and the speaker jumps, higher the longer it
 //! is held; DUCK ducks while held; a swipe down turns a press into a duck and a
@@ -15,10 +16,13 @@
 //! DUCK under the field; `--portrait` opens one. The game runs at 60
 //! steps per second whatever the screen's frame rate. The best score is
 //! kept in the browser's local storage, or in the user's data folder on
-//! desktop. Sound effects are made in code (`sounds`).
+//! desktop. Sound effects and music are made in code (`sounds`,
+//! `songs`); left alone on the ready screen, the robot runs a demo by
+//! itself.
 
 mod game;
 mod palette;
+mod songs;
 mod sounds;
 mod sprites;
 
@@ -27,7 +31,10 @@ use bevy::prelude::*;
 use game::{Event, Game, Key, Layout, Outcome, STORAGE_KEY};
 use runner_core::Controls;
 use sandbox_ui::audio::Audio;
-use sandbox_ui::{Orientation, PixelCanvas, Pointers, SandboxPlugin};
+use sandbox_ui::juice::Motion;
+use sandbox_ui::music::Music;
+use sandbox_ui::music::cues::{self, GameMusic};
+use sandbox_ui::{LastInput, Orientation, PixelCanvas, Pointers, SandboxPlugin};
 
 /// The desktop window is this many times the canvas size (as a fraction).
 const SCALE: (i32, i32) = (3, 2);
@@ -56,6 +63,7 @@ fn key_for(code: KeyCode) -> Option<Key> {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Key::Start),
         KeyCode::KeyP => Some(Key::Pause),
         KeyCode::KeyM => Some(Key::Sound),
+        KeyCode::KeyR => Some(Key::Motion),
         KeyCode::Escape => Some(Key::Escape),
         _ => None,
     }
@@ -64,12 +72,14 @@ fn key_for(code: KeyCode) -> Option<Key> {
 fn main() {
     let web = cfg!(target_arch = "wasm32");
     let portrait = !web && std::env::args().any(|arg| arg == "--portrait");
+    let mut game = Game::new(
+        web,
+        sandbox_ui::clock::seed(),
+        sandbox_ui::storage::load_best(STORAGE_KEY),
+    );
+    game.motion = Motion::load();
     let runner = Runner {
-        game: Game::new(
-            web,
-            sandbox_ui::clock::seed(),
-            sandbox_ui::storage::load_best(STORAGE_KEY),
-        ),
+        game,
         landscape: game::landscape(),
         portrait: game::portrait(),
         carry: 0.0,
@@ -87,6 +97,7 @@ fn main() {
         })
         .add_plugins(sandbox_ui::audio::plugin)
         .insert_resource(Audio::new(sounds::sounds()))
+        .add_plugins(GameMusic::new(cues::tracks(&songs::songs())))
         .insert_resource(runner)
         .add_systems(Update, play)
         .run();
@@ -99,11 +110,13 @@ struct Input<'w> {
     pointers: Res<'w, Pointers>,
     orientation: Res<'w, Orientation>,
     time: Res<'w, Time>,
+    last: Res<'w, LastInput>,
 }
 
 fn play(
     mut runner: ResMut<Runner>,
     mut audio: ResMut<Audio>,
+    mut music: ResMut<Music>,
     mut pixel: ResMut<PixelCanvas>,
     mut exit: MessageWriter<AppExit>,
     input: Input,
@@ -113,6 +126,7 @@ fn play(
         pointers,
         orientation,
         time,
+        last,
     } = input;
     let Runner {
         game,
@@ -125,6 +139,7 @@ fn play(
         Orientation::Portrait => &*portrait,
     };
 
+    game.input = last.kind();
     let mut events: Vec<Event> = keys
         .get_just_pressed()
         .filter_map(|&code| key_for(code))
@@ -157,9 +172,22 @@ fn play(
         outcomes.push(game.step(held));
     }
     audio.muted = !game.sound_on;
-    for name in game.take_sounds() {
-        audio.play(name);
+    let played = game.take_sounds();
+    let names = Game::cue_names();
+    let paused = game.phase == game::Phase::Paused;
+    cues::apply(&mut music, game.cue(), &names, game.sound_on, paused);
+    // A jingle replaces the effect of the same name (start, over, best).
+    let jingles = game.take_jingles();
+    let sung: Vec<&str> = jingles.iter().filter_map(|&j| names.jingle(j)).collect();
+    for &name in &played {
+        if !sung.contains(&name) {
+            audio.play(name);
+        }
     }
+    for jingle in jingles {
+        cues::jingle(&mut music, jingle, &names);
+    }
+    cues::duck_for(&mut music, &played, |name| name == "hit" || name == "fall");
     for outcome in outcomes {
         match outcome {
             Outcome::Continue => {}
@@ -171,6 +199,11 @@ fn play(
                 exit.write(AppExit::Success);
             }
             Outcome::Save => save_best(game.best),
+            Outcome::Motion => {
+                if let Err(error) = game.motion.save() {
+                    warn!("could not save the motion setting: {error}");
+                }
+            }
         }
     }
 
@@ -200,6 +233,7 @@ mod tests {
         assert_eq!(key_for(KeyCode::Enter), Some(Key::Start));
         assert_eq!(key_for(KeyCode::KeyP), Some(Key::Pause));
         assert_eq!(key_for(KeyCode::KeyM), Some(Key::Sound));
+        assert_eq!(key_for(KeyCode::KeyR), Some(Key::Motion));
         assert_eq!(key_for(KeyCode::Escape), Some(Key::Escape));
         assert_eq!(key_for(KeyCode::KeyQ), None);
     }

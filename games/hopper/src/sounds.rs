@@ -10,12 +10,16 @@ const SQUARE: Wave = Wave::Square { duty: 0.5 };
 pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
     let note = Note::new;
     vec![
-        // A hop: a tiny upward chirp, short because it is the most frequent.
+        // A hop: a tiny upward chirp with a tin tick, short because it is
+        // the most frequent.
         (
             "hop",
-            render(&[note(PULSE, (440.0, 880.0), 0.05, (0.25, 0.0))]),
+            render(&[
+                note(Wave::Noise, (6000.0, 6000.0), 0.01, (0.12, 0.0)),
+                note(PULSE, (440.0, 880.0), 0.05, (0.25, 0.0)),
+            ]),
         ),
-        // Into the water: a hiss of noise falling away.
+        // Into the canal: a hiss of noise falling away.
         (
             "splash",
             render(&[
@@ -23,40 +27,49 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Noise, (1500.0, 300.0), 0.25, (0.25, 0.0)),
             ]),
         ),
-        // Under a wheel: a hard thump and a falling buzz.
+        // Knocked flat (or fallen, or run down): a metal clang and a
+        // spring twanging down.
         (
-            "squash",
+            "clang",
             render(&[
-                note(Wave::Noise, (800.0, 200.0), 0.06, (0.45, 0.2)),
-                note(SQUARE, (220.0, 55.0), 0.22, (0.3, 0.0)),
+                note(Wave::Noise, (3000.0, 900.0), 0.04, (0.4, 0.2)),
+                note(SQUARE, (660.0, 640.0), 0.06, (0.3, 0.2)),
+                note(PULSE, (330.0, 110.0), 0.22, (0.3, 0.0)),
             ]),
         ),
-        // A slot filled: a bright triangle chime going up.
+        // A nest filled: a bright triangle chime going up.
         (
-            "goal",
+            "nest",
             render(&[
                 note(Wave::Triangle, (659.0, 659.0), 0.07, (0.45, 0.4)),
                 note(Wave::Triangle, (880.0, 880.0), 0.07, (0.4, 0.4)),
                 note(Wave::Triangle, (1319.0, 1319.0), 0.16, (0.4, 0.0)),
             ]),
         ),
-        // Every slot filled: a longer fanfare climbing an octave and more.
+        // The mainspring low: a steam whistle sliding up, twice.
         (
-            "level",
+            "hurry",
             render(&[
-                note(PULSE, (523.0, 523.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (659.0, 659.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (784.0, 784.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (1047.0, 1047.0), 0.08, (0.3, 0.3)),
-                note(Wave::Triangle, (1319.0, 1319.0), 0.25, (0.45, 0.0)),
+                note(Wave::Triangle, (880.0, 1175.0), 0.12, (0.0, 0.35)),
+                note(Wave::Triangle, (1175.0, 1175.0), 0.1, (0.35, 0.0)),
+                note(Wave::Triangle, (880.0, 1175.0), 0.12, (0.0, 0.35)),
+                note(Wave::Triangle, (1175.0, 1175.0), 0.16, (0.35, 0.0)),
             ]),
         ),
-        // A new game, or the sound back on.
+        // A new game.
         (
             "start",
             render(&[
                 note(PULSE, (523.0, 523.0), 0.08, (0.3, 0.3)),
                 note(PULSE, (784.0, 784.0), 0.12, (0.3, 0.0)),
+            ]),
+        ),
+        // The sound back on.
+        (
+            "chime",
+            render(&[
+                note(Wave::Triangle, (784.0, 784.0), 0.06, (0.35, 0.3)),
+                note(Wave::Triangle, (1047.0, 1047.0), 0.1, (0.3, 0.0)),
             ]),
         ),
         // Two quick thin blips stepping down.

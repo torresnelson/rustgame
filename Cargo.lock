@@ -1571,6 +1571,7 @@ dependencies = [
  "bricks-core",
  "pixelfont",
  "sandbox-ui",
+ "sfx",
  "touch",
 ]
 

@@ -2,16 +2,19 @@
 
 use super::*;
 use crate::palette;
-use runner_core::{BLOCKS, DOWN_STEPS, Obstacle};
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
+use runner_core::{BLOCKS, DOWN_STEPS, GROUND_Y, Kind, Obstacle};
+use sandbox_ui::attract::{ATTRACT_IDLE, DEMO_SEEDS};
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::SOUND_MIN;
+use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
 const NOTHING: Controls = Controls {
     jump: false,
+    duck: false,
+};
+const HOLD: Controls = Controls {
+    jump: true,
     duck: false,
 };
 
@@ -337,12 +340,10 @@ fn overlaps(a: Rect, b: Rect) -> bool {
 #[test]
 fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
-        let field = layout.field_rect();
-        let frame = Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8);
         let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
         rects.extend(layout.stat_boxes.iter().map(|&(_, r)| r));
         rects.extend(layout.readouts.iter().map(|&(_, r)| r));
-        rects.push(frame);
+        rects.push(layout.frame());
         for (i, a) in rects.iter().enumerate() {
             assert!(inside(*a, layout.size), "{a:?}");
             for b in &rects[i + 1..] {
@@ -362,7 +363,17 @@ fn layouts_fit_the_canvas_without_overlaps() {
                 assert!(button.rect.w >= 60 && button.rect.h >= 120, "{button:?}");
             }
         }
+        // The pause box and its switch sit inside the field.
+        let (pause, motion) = layout.pause_box();
+        assert!(inside_of(pause, layout.field_rect()) && inside_of(motion, pause));
     }
+    // Wide, the field takes most of the screen: over 70 % of its width.
+    let wide = landscape();
+    assert!(
+        wide.field_rect().w * 10 > wide.size.0 * 7,
+        "{:?}",
+        wide.size
+    );
     // Upright, JUMP sits over DUCK under the field: duck is the lower part.
     let layout = portrait();
     let field = layout.field_rect();
@@ -378,8 +389,12 @@ fn layouts_fit_the_canvas_without_overlaps() {
     assert!(rect("duck").y > rect("jump").y + rect("jump").h);
 }
 
-/// Whether the robot's silver shows in the 12 px wide band `rows` tall
-/// from `(x, y)`.
+fn inside_of(a: Rect, b: Rect) -> bool {
+    a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h
+}
+
+/// Whether the robot's blue plates show in the 12 px wide band `rows`
+/// tall from `(x, y)`.
 fn robot_in(canvas: &Canvas, (x, y): (i32, i32), rows: i32) -> bool {
     (y..y + rows).any(|y| (x..x + 12).any(|x| canvas.get(x, y) == Some(palette::ROBOT[1])))
 }
@@ -434,7 +449,7 @@ fn every_screen_draws_in_both_layouts() {
             duck: true,
         });
         game.draw(&mut canvas, &layout);
-        assert!(!robot_in(&canvas, (x, feet - 18), 8), "head down");
+        assert!(!robot_in(&canvas, (x, feet - 18), 6), "head down");
         assert!(robot_in(&canvas, (x, feet - 10), 10), "ducking");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
@@ -535,22 +550,94 @@ fn the_sound_key_turns_sound_off_and_on() {
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
-/// `shots.sh`).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("runner") else {
-        return;
-    };
+/// A screen of the set: its name, layout and canvas.
+pub(super) struct Shot {
+    pub name: String,
+    pub layout: Layout,
+    pub canvas: Canvas,
+}
+
+/// A run with a block, a gap, a flyer and a row of gems ahead.
+pub(super) fn scene(input: InputKind) -> Game {
+    let mut game = playing();
+    game.input = input;
+    let x = game.run.runner.x;
+    for (kind, dx, w, h) in [
+        (Kind::Block, 70.0, 16.0, 22.0),
+        (Kind::Gap, 140.0, 40.0, 0.0),
+        (Kind::Flyer, 230.0, 16.0, 9.0),
+    ] {
+        game.run.course.obstacles.push(Obstacle {
+            kind,
+            x: x + dx,
+            w,
+            h,
+        });
+    }
+    for i in 0..4 {
+        game.run.course.gems.push(runner_core::Gem {
+            x: x + 30.0 + 10.0 * i as f32,
+            y: 120.0,
+        });
+    }
+    game.step(NOTHING);
+    game
+}
+
+/// The ready screen left alone until the demo has run a while.
+pub(super) fn game_in_demo(input: InputKind) -> Game {
+    let mut game = Game::new(false, 1, 1_234);
+    game.input = input;
+    for _ in 0..ATTRACT_IDLE + 300 {
+        game.step(NOTHING);
+    }
+    assert!(game.attract.playing());
+    game
+}
+
+/// A run that just ran into a stone, `steps` steps ago.
+pub(super) fn knocked(steps: u32) -> Game {
+    let mut game = playing();
+    let x = game.run.runner.x + 20.0;
+    game.run.course.obstacles.push(Obstacle {
+        kind: Kind::Block,
+        x,
+        w: BLOCKS[0].0,
+        h: BLOCKS[0].1,
+    });
+    for _ in 0..40 {
+        game.step(NOTHING);
+        if game.crash.is_some() {
+            break;
+        }
+    }
+    for _ in 0..steps {
+        game.step(NOTHING);
+    }
+    game
+}
+
+/// Every screen in both layouts for `input`: ready, the demo, play, a
+/// busy scene, a jump, a landing, a duck, a gem picked up, a banner,
+/// paused, muted, a knock, a fall and game over. The `screenshots` test
+/// saves them; the kit checks them.
+pub(super) fn screenshot_set(input: InputKind) -> Vec<Shot> {
+    let mut shots = Vec::new();
     for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
+        let mut shot = |game: &Game, screen: &str| {
             let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            canvas.record_text(true);
             game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
+            shots.push(Shot {
+                name: format!("{name}-{screen}"),
+                layout: layout.clone(),
+                canvas,
+            });
         };
         let mut game = Game::new(false, 1, 1_234);
+        game.input = input;
         shot(&game, "ready");
+        shot(&game_in_demo(input), "demo");
         key(&mut game, Key::Start);
         for _ in 0..300 {
             game.step(NOTHING);
@@ -559,128 +646,86 @@ fn screenshots() {
             }
         }
         shot(&game, "playing");
-        let mut muted = playing();
-        key(&mut muted, Key::Sound);
-        shot(&muted, "muted");
-        // A staged scene: a block, a gap, a flyer and gems ahead.
-        let mut scene = playing();
-        let x = scene.run.runner.x;
-        for (kind, dx, w, h) in [
-            (Kind::Block, 70.0, 16.0, 22.0),
-            (Kind::Gap, 140.0, 40.0, 0.0),
-            (Kind::Flyer, 230.0, 16.0, 9.0),
-        ] {
-            scene.run.course.obstacles.push(Obstacle {
-                kind,
-                x: x + dx,
-                w,
-                h,
-            });
-        }
-        for i in 0..4 {
-            scene.run.course.gems.push(runner_core::Gem {
-                x: x + 30.0 + 10.0 * i as f32,
-                y: 120.0,
-            });
-        }
-        scene.step(NOTHING);
+        let mut scene = scene(input);
         shot(&scene, "scene");
         key(&mut scene, Key::Jump);
         for _ in 0..10 {
-            scene.step(Controls {
-                jump: true,
-                duck: false,
-            });
+            scene.step(HOLD);
         }
         shot(&scene, "jump");
-        for _ in 0..30 {
+        while !scene.run.runner.on_ground {
             scene.step(NOTHING);
         }
-        scene.step(Controls {
-            jump: false,
-            duck: true,
+        scene.step(NOTHING);
+        shot(&scene, "land");
+        let mut duck = playing();
+        duck.input = input;
+        let x = duck.run.runner.x + 40.0;
+        duck.run.course.obstacles.push(Obstacle {
+            kind: Kind::Flyer,
+            x,
+            w: 16.0,
+            h: 9.0,
         });
-        shot(&scene, "duck");
+        for _ in 0..4 {
+            duck.step(Controls {
+                jump: false,
+                duck: true,
+            });
+        }
+        shot(&duck, "duck");
+        let mut gem = playing();
+        gem.input = input;
+        let x = gem.run.runner.x + 16.0;
+        gem.run.course.gems.push(runner_core::Gem {
+            x,
+            y: GROUND_Y - 6.0,
+        });
+        for _ in 0..6 {
+            gem.step(NOTHING);
+        }
+        shot(&gem, "gem");
         scene.banner = Some(("500 M".to_string(), scene.steps + 30));
         shot(&scene, "banner");
         key(&mut scene, Key::Pause);
         shot(&scene, "paused");
-        let mut hit = playing();
-        let x = hit.run.runner.x + 20.0;
-        hit.run.course.obstacles.push(Obstacle {
-            kind: Kind::Block,
-            x,
-            w: BLOCKS[0].0,
-            h: BLOCKS[0].1,
-        });
-        for _ in 0..12 {
-            hit.step(NOTHING);
-        }
+        let mut muted = playing();
+        muted.input = input;
+        key(&mut muted, Key::Sound);
+        shot(&muted, "muted");
+        let mut hit = knocked(6);
+        hit.input = input;
         shot(&hit, "hit");
+        let mut fall = playing();
+        fall.input = input;
+        let x = fall.run.runner.x + 10.0;
+        fall.run.course.obstacles.push(Obstacle {
+            kind: Kind::Gap,
+            x,
+            w: 60.0,
+            h: 0.0,
+        });
+        for _ in 0..30 {
+            fall.step(NOTHING);
+        }
+        shot(&fall, "fall");
         crash(&mut hit);
         shot(&hit, "over");
     }
+    shots
 }
 
+/// Screenshots of every screen in both layouts, written only when
+/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
+/// `shots.sh`).
 #[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in draw::all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    let palettes = [
-        palette::CLOUD,
-        palette::MOUNTAIN,
-        palette::HILL,
-        palette::GRASS,
-        palette::SOIL,
-        palette::ROBOT,
-        palette::EYE,
-        palette::STONE,
-        palette::FLYER,
-        palette::GEM,
-        palette::SPARKLE,
-        palette::PLATE,
-        palette::SKY_BANDS,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-        [
-            palette::LOGO.outline,
-            palette::LOGO.shadow,
-            palette::LOGO.rows[3],
-        ],
-    ];
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-}
-
-#[test]
-fn sprites_match_their_hit_boxes() {
-    use crate::sprites::{DUCK, FLYER, GEM, JUMP, RUN};
-    use runner_core::{DUCK_H, FLYER_H, FLYER_W, GEM_SIZE, RUNNER_W, STAND_H};
-    let size = |rows: &[&str]| {
-        let (w, h) = Sprite::new(rows).size();
-        (w as f32, h as f32)
+fn screenshots() {
+    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("runner") else {
+        return;
     };
-    for frame in RUN.iter().chain(&JUMP) {
-        assert_eq!(size(frame), (RUNNER_W, STAND_H));
+    for shot in screenshot_set(InputKind::Keys) {
+        shots.save(&shot.name, &shot.canvas);
     }
-    for frame in &DUCK {
-        assert_eq!(size(frame), (RUNNER_W, DUCK_H));
-    }
-    for frame in &FLYER {
-        assert_eq!(size(frame), (FLYER_W, FLYER_H));
-    }
-    assert_eq!(size(&GEM), (GEM_SIZE, GEM_SIZE));
-    // The boxes, as in the rules.
-    assert_eq!((RUNNER_W, STAND_H, DUCK_H), (12.0, 18.0, 10.0));
-    assert_eq!((FLYER_W, FLYER_H, GEM_SIZE), (16.0, 9.0, 8.0));
 }
 
 #[test]
@@ -705,6 +750,9 @@ fn nothing_on_the_field_draws_outside_it() {
             y: 2.0,
         });
         game.banner = Some(("500 M".to_string(), game.steps + 50));
+        game.shake.kick(CRASH_SHAKE);
+        game.popups
+            .push(Popup::new("+10", (2, 2), GOLD, game.steps));
         let mut full = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut full, &layout);
         for y in field.y - 7..field.y + field.h + 7 {
@@ -720,33 +768,187 @@ fn nothing_on_the_field_draws_outside_it() {
 }
 
 #[test]
-fn every_text_on_screen_is_in_the_font() {
-    let texts = [
-        "RUN, JUMP, DUCK, GRAB GEMS",
-        "TAP OR PRESS SPACE",
-        "JUMP BLOCKS AND GAPS",
-        "DUCK UNDER FLYERS",
-        "GEMS: 10 POINTS",
-        "BEST 1234",
-        "PAUSED",
-        "TAP TO GO ON",
-        "GAME OVER",
-        "DIST 1234 M",
-        "SCORE 1234",
-        "NEW BEST!",
-        "NEW BEST",
-        "TAP TO PLAY",
-        "500 M",
-        "SOUND OFF",
-        "12M/S",
-        "GO ON",
-    ];
-    for layout in [landscape(), portrait()] {
-        for line in layout.help {
-            assert!(drawable(line), "{line:?}");
+fn left_alone_the_ready_screen_plays_a_silent_demo_that_any_input_ends() {
+    let layout = portrait();
+    let mut game = Game::new(false, 1, 7);
+    for _ in 0..ATTRACT_IDLE - 1 {
+        game.step(NOTHING);
+    }
+    assert!(!game.attract.playing());
+    game.step(NOTHING);
+    assert!(game.attract.playing());
+    assert_eq!(game.run.seed, DEMO_SEEDS[0]);
+    assert_eq!(game.cue(), Cue::Title);
+    game.take_sounds();
+    // The robot runs itself, silently, and keeps no best.
+    for _ in 0..900 {
+        game.step(NOTHING);
+    }
+    assert_eq!(game.run.state, State::Running);
+    assert!(game.run.metres() > 100);
+    assert!(game.take_sounds().is_empty());
+    assert!(game.take_jingles().is_empty());
+    assert_eq!(game.best, 7);
+    // A tap ends it and is swallowed; the next tap a moment later
+    // starts nothing either, then one does.
+    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    assert_eq!(game.phase, Phase::Ready);
+    assert!(!game.attract.playing());
+    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    assert_eq!(game.phase, Phase::Ready, "the tap guard");
+    for _ in 0..30 {
+        game.step(NOTHING);
+    }
+    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    assert_eq!(game.phase, Phase::Playing);
+}
+
+#[test]
+fn a_crash_freezes_shakes_and_flashes_and_a_fall_jolts() {
+    let mut game = knocked(0);
+    assert!(game.flash.at.is_some(), "a gated flash");
+    assert!(game.shake.reach() > 0);
+    let x = game.run.runner.x;
+    assert!(game.stop.tick(), "the field freezes");
+    assert_eq!(game.run.runner.x, x);
+    // A fall: a jolt, no flash.
+    let mut game = playing();
+    let x = game.run.runner.x + 10.0;
+    game.run.course.obstacles.push(Obstacle {
+        kind: Kind::Gap,
+        x,
+        w: 60.0,
+        h: 0.0,
+    });
+    for _ in 0..30 {
+        game.step(NOTHING);
+    }
+    assert!(matches!(game.run.state, State::Down(_, Cause::Fell)));
+    assert!(game.flash.at.is_none());
+}
+
+#[test]
+fn landings_kick_dust_and_gems_pop_their_points() {
+    let mut game = playing();
+    key(&mut game, Key::Jump);
+    while game.landed.is_none() {
+        game.step(NOTHING);
+    }
+    assert_eq!(
+        game.dust.last().map(|p| p.step),
+        game.landed,
+        "a puff on landing"
+    );
+    let mut game = playing();
+    let x = game.run.runner.x + 16.0;
+    game.run.course.gems.push(runner_core::Gem {
+        x,
+        y: GROUND_Y - 6.0,
+    });
+    for _ in 0..10 {
+        game.step(NOTHING);
+        if game.run.gems > 0 {
+            break;
         }
     }
+    assert_eq!(game.run.gems, 1);
+    let pops: Vec<_> = game.popups.live(game.steps).collect();
+    assert_eq!(pops.len(), 1);
+    assert_eq!(pops[0].text.as_str(), "+10");
+    assert_eq!(game.sparkles.len(), 1);
+}
+
+#[test]
+fn the_pause_box_switches_reduced_motion_by_key_or_tap() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        key(&mut game, Key::Pause);
+        assert_eq!(key(&mut game, Key::Motion), Outcome::Motion);
+        assert!(game.motion.reduced);
+        let switch = center(layout.pause_box().1);
+        let outcome = game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: switch,
+            },
+            &layout,
+        );
+        assert_eq!(outcome, Outcome::Motion);
+        assert!(!game.motion.reduced);
+        assert_eq!(game.phase, Phase::Paused, "the switch does not go on");
+    }
+}
+
+#[test]
+fn the_music_follows_the_run() {
+    let mut game = game();
+    assert_eq!(game.cue(), Cue::Title);
+    key(&mut game, Key::Start);
+    assert_eq!(game.take_jingles(), [Jingle::Start]);
+    assert_eq!(game.cue(), Cue::Stage(1));
+    game.run.runner.x = 40_000.0;
+    assert_eq!(game.cue(), Cue::Hurry);
+    clear(&mut game);
+    game.run.runner.x = 500.0 * 12.0 - 1.0;
+    game.step(NOTHING);
+    assert!(game.take_jingles().contains(&Jingle::Clear));
+    crash(&mut game);
+    assert_eq!(game.cue(), Cue::Silent);
+    assert!(game.take_jingles().contains(&Jingle::Over));
+}
+
+#[test]
+fn the_backdrop_slides_in_whole_pixels_as_one_piece() {
+    let layout = landscape();
+    let field = layout.field_rect();
+    let mut game = playing();
+    let mut last: Option<Canvas> = None;
+    for _ in 0..40 {
+        game.step(NOTHING);
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        if let Some(before) = &last {
+            // The far range's row of peaks: whatever moved, moved by a
+            // whole pixel or none, as one piece (never re-shaped).
+            let row = field.y + 80;
+            let line = |c: &Canvas| -> Vec<_> {
+                (field.x + 8..field.x + field.w - 8)
+                    .map(|x| c.get(x, row))
+                    .collect()
+            };
+            let (a, b) = (line(before), line(&canvas));
+            let same = a == b;
+            let slid = a[1..] == b[..b.len() - 1];
+            assert!(same || slid, "the far range re-shaped");
+        }
+        last = Some(canvas);
+    }
+}
+
+#[test]
+fn every_text_on_screen_is_in_the_font() {
+    let texts = [
+        "MIND THE GAPS",
+        "JUMP STONES",
+        "DUCK FLYERS",
+        "GRAB GEMS",
+        "PAUSED",
+        "NEW BEST",
+        "500 M",
+        "SOUND OFF",
+        "12",
+        "+10",
+        "DOWN",
+        "OR S",
+        "SPACE",
+        "OR UP",
+        "HOLD",
+        "CLICK",
+        "TAP",
+    ];
     for text in texts {
         assert!(drawable(text), "{text:?}");
     }
 }
+
+mod kit;

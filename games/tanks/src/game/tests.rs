@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::palette;
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
+use sandbox_ui::music::cues::Jingle;
 use sandbox_ui::pixel::text::drawable;
 use sandbox_ui::widgets::{SOUND, SOUND_MIN, center};
 use tanks_core::{
@@ -57,6 +56,19 @@ fn playing(duo: bool) -> Game {
     game
 }
 
+/// A point on the field clear of the pause box's buttons.
+fn beside_the_box(layout: &Layout) -> (i32, i32) {
+    let f = layout.field_rect();
+    (f.x + 6, f.y + 6)
+}
+
+/// Step past the tap guard after a screen change.
+fn settle(game: &mut Game) {
+    for _ in 0..30 {
+        game.step(NO_KEYS);
+    }
+}
+
 fn menu_button(layout: &Layout, action: &str) -> (i32, i32) {
     let button = layout
         .menu()
@@ -77,7 +89,7 @@ fn win_round(game: &mut Game, winner: usize) -> Outcome {
         bounces: 0,
     });
     let mut outcome = game.step(NO_KEYS);
-    for _ in 0..END_STEPS + READY_STEPS {
+    for _ in 0..END_STEPS + READY_STEPS + HIT_STOP {
         if game.phase != Phase::Playing {
             break;
         }
@@ -98,13 +110,13 @@ fn enter_space_p_or_start_begin_with_the_start_sound() {
         let mut game = game();
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing);
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
     }
     for layout in [landscape(), portrait()] {
         let mut game = Game::new(true, 1, [0; 3]);
         press(&mut game, &layout, ONE, menu_button(&layout, "start"));
         assert_eq!(game.phase, Phase::Playing);
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
         assert!(game.touches.is_empty(), "the tap that starts holds nothing");
     }
 }
@@ -348,7 +360,10 @@ fn pause_and_resume_by_key_or_button_with_their_sounds() {
         assert_eq!(game.phase, Phase::Playing);
         assert_eq!(game.take_sounds(), ["pause", "resume"]);
         key(&mut game, Key::Pause);
-        press(&mut game, &layout, ONE, center(layout.field_rect()));
+        press(&mut game, &layout, ONE, beside_the_box(&layout));
+        assert_eq!(game.phase, Phase::Paused, "too soon after the pause");
+        settle(&mut game);
+        press(&mut game, &layout, ONE, beside_the_box(&layout));
         assert_eq!(game.phase, Phase::Playing, "a tap goes on");
     }
 }
@@ -358,6 +373,7 @@ fn menu_from_a_pause_goes_back_to_the_ready_screen() {
     let layout = portrait();
     let mut game = playing(false);
     key(&mut game, Key::Pause);
+    settle(&mut game);
     press(&mut game, &layout, ONE, center(layout.menu_button().rect));
     assert_eq!(game.phase, Phase::Ready);
     let mut game = playing(false);
@@ -401,7 +417,7 @@ fn rounds_won_in_a_row_make_a_best_streak_kept_on_quitting() {
 }
 
 #[test]
-fn a_match_ends_after_five_rounds_saves_a_new_best_and_goes_back_to_the_menu() {
+fn a_match_ends_after_five_rounds_saves_a_new_best_and_plays_again() {
     let layout = landscape();
     let mut game = playing(false);
     game.best = [0, 3, 0];
@@ -419,6 +435,17 @@ fn a_match_ends_after_five_rounds_saves_a_new_best_and_goes_back_to_the_menu() {
         game.step(NO_KEYS);
     }
     press(&mut game, &layout, ONE, (300, 100));
+    assert_eq!(game.phase, Phase::Playing, "the same match again");
+    assert_eq!(game.battle.wins, [0, 0]);
+    // Q goes back to the ready screen instead.
+    let mut game = playing(false);
+    for _ in 0..WINS_TO_MATCH {
+        win_round(&mut game, 1);
+    }
+    for _ in 0..RESTART_STEPS {
+        game.step(NO_KEYS);
+    }
+    key(&mut game, Key::Menu);
     assert_eq!(game.phase, Phase::Ready);
     // A low run saves nothing.
     let mut game = playing(true);
@@ -445,7 +472,7 @@ fn rounds_show_banners_and_play_their_sounds() {
     game.step(NO_KEYS);
     assert_eq!(banner(&game).as_deref(), Some("P1 SCORES"));
     let mut sounds = game.take_sounds();
-    for _ in 0..END_STEPS {
+    for _ in 0..END_STEPS + HIT_STOP {
         game.step(NO_KEYS);
         sounds.extend(game.take_sounds());
     }
@@ -688,6 +715,7 @@ fn player_two_faces_their_end_of_an_upright_phone() {
     let mut solo = game();
     let mut duo = game();
     duo.duo = true;
+    duo.phase = Phase::Playing;
     solo.duo = true;
     let draw = |game: &Game| {
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
@@ -700,108 +728,13 @@ fn player_two_faces_their_end_of_an_upright_phone() {
     let rect = layout.boxes[1];
     let room = draw::TITLE_ROOM;
     let mut flat = Canvas::new(rect.w, rect.h + room);
-    solo.draw_player_box(&mut flat, Rect::new(0, room, rect.w, rect.h), 1);
+    solo.draw_player_box(&mut flat, Rect::new(0, room, rect.w, rect.h), 1, 2);
     for y in 0..rect.h + room {
         for x in 0..rect.w {
             assert_eq!(
                 upright.get(rect.x + rect.w - 1 - x, rect.y + rect.h - 1 - (y - room)),
                 flat.get(x, y)
             );
-        }
-    }
-}
-
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill's
-/// `shots.sh`).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("tanks") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, [2, 4, 1]);
-        game.steps = 10;
-        shot(&game, "ready");
-        key(&mut game, Key::Enter);
-        game.step(NO_KEYS);
-        shot(&game, "banner-opening");
-        for _ in 0..10 {
-            game.step(NO_KEYS);
-        }
-        shot(&game, "round");
-        // The player drives and fires round the maze against the computer.
-        for i in 0..900u32 {
-            if i % 40 == 0 {
-                key(&mut game, Key::Space);
-            }
-            let keys = Keys {
-                w: (i / 50) % 3 != 2,
-                a: (i / 50) % 6 == 2,
-                d: (i / 50) % 6 == 5,
-                ..NO_KEYS
-            };
-            game.step(keys);
-            if !game.battle.fighting() && i > 100 {
-                break;
-            }
-        }
-        shot(&game, "playing");
-        let mut muted = playing(false);
-        key(&mut muted, Key::Sound);
-        shot(&muted, "muted");
-        for _ in 0..12 {
-            game.step(NO_KEYS);
-        }
-        shot(&game, "blast");
-        // Two players, thumbs down, shells in the air.
-        let mut duo = playing(true);
-        duo.steps = 1_000;
-        for i in 0..4 {
-            duo.battle.shells.push(Shell {
-                pos: tanks_core::Vec2::new(60.0 + 60.0 * i as f32, 50.0 + 30.0 * i as f32),
-                vel: tanks_core::Vec2::new(3.0, 0.0),
-                owner: i % 2,
-                age: 0,
-                bounces: 0,
-            });
-        }
-        duo.battle.wins = [2, 3];
-        duo.battle.tanks[0].angle = 0.6;
-        duo.battle.tanks[1].reload = RELOAD;
-        let s = center(layout.sticks[0]);
-        press(&mut duo, &layout, ONE, s);
-        slide(&mut duo, &layout, ONE, (s.0 + 20, s.1 - 14));
-        press(&mut duo, &layout, TWO, center(layout.fires[1]));
-        shot(&duo, "duo");
-        key(&mut duo, Key::Pause);
-        shot(&duo, "paused");
-        key(&mut duo, Key::Pause);
-        let mut over = playing(false);
-        for _ in 0..WINS_TO_MATCH {
-            win_round(&mut over, 0);
-        }
-        shot(&over, "over");
-    }
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in draw::all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    for colors in palette::all() {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
         }
     }
 }
@@ -826,36 +759,30 @@ fn a_banner_never_looks_like_a_wall() {
 }
 
 #[test]
-fn sprites_match_their_hit_circles() {
-    use crate::sprites::{HULLS, SHELL};
-    let diameter = |radius: f32| (2.0 * radius).round() as i32;
-    for frames in HULLS {
-        for frame in frames {
-            let size = Sprite::new(&frame).size();
-            assert_eq!(size, (diameter(TANK_RADIUS), diameter(TANK_RADIUS)));
-        }
-    }
-    for frame in SHELL {
-        let size = Sprite::new(&frame).size().0;
-        assert_eq!(size, (2.0 * tanks_core::SHELL_RADIUS) as i32);
-    }
-    // Hulls for opposite headings are shared, eight headings in all.
-    assert_eq!(draw::hull_for(0.0), 0);
-    assert_eq!(draw::hull_for(std::f32::consts::PI), 0);
-    assert_eq!(draw::hull_for(std::f32::consts::FRAC_PI_2), 2);
-    assert_eq!(draw::hull_for(-std::f32::consts::FRAC_PI_2), 2);
-    assert_eq!(draw::hull_for(std::f32::consts::FRAC_PI_4), 1);
-    assert_eq!(draw::hull_for(-3.0 * std::f32::consts::FRAC_PI_4), 1);
-    assert_eq!(draw::hull_for(3.0 * std::f32::consts::FRAC_PI_4), 3);
+fn eight_headings_each_drawn_for_its_own_eighth_of_a_turn() {
+    use crate::sprites::heading_for;
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    assert_eq!(heading_for(0.0), 0);
+    assert_eq!(heading_for(FRAC_PI_4), 1);
+    assert_eq!(heading_for(FRAC_PI_2), 2);
+    assert_eq!(heading_for(PI), 4);
+    assert_eq!(heading_for(-PI), 4);
+    assert_eq!(heading_for(-FRAC_PI_2), 6);
+    assert_eq!(heading_for(-FRAC_PI_4), 7);
+    assert_eq!(heading_for(0.3), 0);
+    assert_eq!(heading_for(0.5), 1);
 }
 
 #[test]
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
         "BANK YOUR SHELLS OFF THE WALLS",
-        "1/2: PLAYERS  </>: LEVEL  ENTER: GO",
-        "STICK TURNS AND DRIVES, PAD FIRES",
-        "FIRST TO 5 ROUNDS WINS",
+        "BANK YOUR SHOTS",
+        "ARROWS PICK  SPACE GOES",
+        "FIRST TO 5 WINS",
+        "SCORE 5 - 3",
+        "R MOTION: FULL",
+        "Q MENU",
         "BEST STREAK 12",
         "1P VS CPU",
         "2 PLAYERS",
@@ -881,3 +808,5 @@ fn every_text_on_screen_is_in_the_font() {
         assert!(drawable(text), "{text:?}");
     }
 }
+
+mod kit;
