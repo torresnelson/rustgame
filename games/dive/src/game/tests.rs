@@ -2,13 +2,16 @@
 
 use super::*;
 use crate::palette;
-use crate::sprites::{BULLET, SHIP};
-use dive_core::{BULLET_H, BULLET_W, Bullet, Pop, SIZE, START_LIVES, Shot};
-use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::pixel::sprite::Sprite;
+use dive_core::{Bullet, Pop, START_LIVES, Shot};
+use sandbox_ui::attract::ATTRACT_IDLE;
+use sandbox_ui::juice::Motion;
+use sandbox_ui::pixel::palette::WHITE;
 use sandbox_ui::widgets::SOUND_MIN;
 
+mod kit;
+
 const FINGER: PointerId = PointerId::Touch(1);
+const THUMB: PointerId = PointerId::Touch(2);
 const NOTHING: Held = Held {
     left: false,
     right: false,
@@ -64,7 +67,7 @@ fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
         let mut game = game();
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
-        assert_eq!(game.take_sounds(), ["start"], "{start:?}");
+        assert_eq!(game.take_jingles(), [Jingle::Start], "{start:?}");
         assert_eq!(game.banner.as_ref().unwrap().0, "STAGE 1");
     }
     let mut game = Game::new(true, 1, 0);
@@ -242,11 +245,8 @@ fn a_hit_shows_a_banner_and_the_last_one_ends_the_game() {
     assert_eq!(hit_ship(&mut game), Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
     assert_eq!((game.best, game.new_best), (900, true));
-    let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"over") && !sounds.contains(&"boom"),
-        "{sounds:?}"
-    );
+    assert!(!game.take_sounds().contains(&"boom"));
+    assert!(game.take_jingles().contains(&Jingle::Over));
 }
 
 #[test]
@@ -264,11 +264,11 @@ fn stages_and_bonus_stages_are_announced() {
     game.field.enemies.clear();
     game.step(NOTHING);
     assert_eq!(game.banner.as_ref().unwrap().0, "STAGE CLEAR");
+    assert_eq!(game.take_jingles(), [Jingle::Start, Jingle::Clear]);
     for _ in 0..200 {
         game.step(NOTHING);
     }
     assert_eq!(game.banner.as_ref().unwrap().0, "STAGE 2");
-    assert!(game.take_sounds().contains(&"stage"));
     game.field.stage = 2;
     game.field.enemies.clear();
     for _ in 0..200 {
@@ -340,29 +340,6 @@ fn layouts_fit_the_canvas_without_overlaps() {
     assert!(
         contains(layout.steer, (x, y)) && contains(layout.steer, (x + pad.w - 1, y + pad.h - 1))
     );
-}
-
-#[test]
-fn sprites_match_their_hit_boxes_and_beat_their_wings() {
-    // One field pixel per letter.
-    let size = |rows: &[&str]| {
-        let (w, h) = Sprite::new(rows).size();
-        (w as f32, h as f32)
-    };
-    for kind in [Kind::Moth, Kind::Wasp, Kind::Beetle] {
-        let (frames, _) = enemy_art(kind);
-        for rows in frames {
-            assert_eq!(size(rows), (SIZE, SIZE));
-        }
-        assert_ne!(frames[0], frames[1], "two frames");
-    }
-    assert_eq!(size(&SHIP), (SIZE, SIZE));
-    // A bullet is as tall as its hit box and drawn a little wider, round.
-    for rows in &BULLET {
-        let (w, h) = size(rows);
-        assert_eq!(h, BULLET_H);
-        assert!(w >= BULLET_W);
-    }
 }
 
 #[test]
@@ -446,12 +423,12 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
         Sound::CommanderHit,
         Sound::ShipHit,
         Sound::Dive,
-        Sound::Stage,
         Sound::Bonus,
         Sound::ExtraLife,
     ];
-    let played = table.map(sound_name);
-    let ui = ["start", "over", "pause", "resume", "chime"];
+    assert_eq!(sound_name(Sound::Stage), None, "the clear jingle says it");
+    let played = table.map(|s| sound_name(s).unwrap());
+    let ui = ["pause", "resume", "chime"];
     for name in played.iter().chain(&ui) {
         assert!(names.contains(name), "no sound called {name}");
     }
@@ -508,196 +485,6 @@ fn the_sound_key_turns_sound_off_and_on() {
     assert_ne!(quiet, loud, "SOUND OFF is shown while off");
 }
 
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("dive") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 12_345);
-        for _ in 0..30 {
-            game.step(NOTHING);
-        }
-        shot(&game, "ready");
-        key(&mut game, Key::Start);
-        for _ in 0..20 {
-            game.step(NOTHING);
-        }
-        shot(&game, "banner");
-        // The stage comes in; then fire and weave under it.
-        for i in 0..700 {
-            let held = Held {
-                left: i % 160 < 60,
-                right: i % 160 >= 90,
-                fire: i > 380,
-                target: None,
-            };
-            game.step(held);
-            if game.field.respawn > 0 || game.phase != Phase::Playing {
-                break;
-            }
-        }
-        game.field.bullets.push(Bullet {
-            x: game.field.ship_x + 30.0,
-            y: 300.0,
-            dx: 0.5,
-            dy: 3.0,
-        });
-        game.field.pops.push(Pop {
-            x: 150.0,
-            y: 160.0,
-            steps: 10,
-            points: None,
-        });
-        shot(&game, "playing");
-        key(&mut game, Key::Sound);
-        shot(&game, "muted");
-        key(&mut game, Key::Sound);
-        key(&mut game, Key::Pause);
-        shot(&game, "paused");
-        key(&mut game, Key::Pause);
-        game.field.respawn = 0;
-        hit_ship(&mut game);
-        for _ in 0..4 {
-            game.step(NOTHING);
-        }
-        shot(&game, "hit");
-        game.field.respawn = 0;
-        game.field.lives = 1;
-        game.field.next_extra = u32::MAX;
-        hit_ship(&mut game);
-        shot(&game, "over");
-        // A bonus stage in flight.
-        let mut game = playing();
-        game.field.stage = 2;
-        game.field.enemies.clear();
-        for _ in 0..400 {
-            game.step(NOTHING);
-        }
-        shot(&game, "bonus");
-    }
-}
-
-/// Every screen the screenshots show, for the colour checks.
-fn every_screen(layout: &Layout) -> Vec<Canvas> {
-    let mut canvases = Vec::new();
-    let mut shoot = |game: &Game| {
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        game.draw(&mut canvas, layout);
-        canvases.push(canvas);
-    };
-    let mut game = Game::new(false, 1, 12_345);
-    shoot(&game);
-    key(&mut game, Key::Start);
-    for i in 0..500 {
-        let held = Held {
-            left: i % 160 < 60,
-            fire: i > 300,
-            ..NOTHING
-        };
-        game.step(held);
-        if i == 20 {
-            shoot(&game);
-        }
-    }
-    game.field.respawn = 0;
-    game.field.enemies[0].hits = 1;
-    game.field.bullets.push(Bullet {
-        x: 100.0,
-        y: 300.0,
-        dx: 0.5,
-        dy: 3.0,
-    });
-    for points in [None, Some(400)] {
-        game.field.pops.push(Pop {
-            x: 150.0,
-            y: 160.0,
-            steps: 10,
-            points,
-        });
-    }
-    game.sound_on = false;
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    shoot(&game);
-    key(&mut game, Key::Pause);
-    hit_ship(&mut game);
-    game.step(NOTHING);
-    shoot(&game);
-    game.field.respawn = 0;
-    game.field.lives = 1;
-    game.field.next_extra = u32::MAX;
-    hit_ship(&mut game);
-    for _ in 0..RESTART_STEPS {
-        game.step(NOTHING);
-    }
-    shoot(&game);
-    canvases
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    let palettes = [
-        palette::SHIP,
-        palette::FLAME,
-        palette::MOTH,
-        palette::WASP,
-        palette::BEETLE,
-        palette::HURT,
-        palette::BULLET,
-        palette::SHOT,
-        palette::ION.hot,
-        palette::ION.cool,
-        palette::PLATE_STAGE,
-        palette::PLATE_BONUS,
-        palette::PLATE_HIT,
-        palette::PLATE_LIFE,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-    ];
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-    // Each kind of enemy has its own colours, and a hit commander too.
-    let kinds = [Kind::Moth, Kind::Wasp, Kind::Beetle];
-    for (i, a) in kinds.iter().enumerate() {
-        for b in &kinds[i + 1..] {
-            assert_ne!(enemy_art(*a).1, enemy_art(*b).1);
-        }
-        assert_ne!(enemy_art(*a).1, palette::HURT);
-    }
-}
-
-#[test]
-fn every_screen_uses_only_master_colours() {
-    for layout in [landscape(), portrait()] {
-        for canvas in every_screen(&layout) {
-            for y in 0..layout.size.1 {
-                for x in 0..layout.size.0 {
-                    let color = canvas.get(x, y).unwrap();
-                    assert!(is_master(color), "{color:?} at ({x}, {y})");
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn nothing_on_the_field_draws_outside_it() {
     for layout in [landscape(), portrait()] {
@@ -720,14 +507,22 @@ fn nothing_on_the_field_draws_outside_it() {
             dx: 0.0,
             dy: 3.0,
         });
-        for (x, y) in [(1.0, 1.0), (FIELD_W - 1.0, SHIP_Y)] {
-            game.field.pops.push(Pop {
-                x,
-                y,
-                steps: 9,
-                points: None,
+        game.field.shots.push(Shot { x: 0.0, y: 0.0 });
+        let corners = [(1.0, 1.0), (FIELD_W - 1.0, SHIP_Y), (FIELD_W - 1.0, 1.0)];
+        for (what, at, age) in [
+            (What::Enemy(Kind::Beetle), corners[0], 6),
+            (What::Ship, corners[1], 8),
+            (What::Crack, corners[2], 2),
+            (What::Enemy(Kind::Moth), (1.0, FIELD_H - 1.0), 1),
+        ] {
+            game.booms.push(Boom {
+                what,
+                at,
+                step: game.steps.saturating_sub(age),
             });
         }
+        let popup = Popup::new("400", (2, 2), palette::POINTS, game.steps);
+        game.popups.push(popup.scaled(2));
         let mut full = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut full, &layout);
         let area = layout.field_rect();
@@ -744,26 +539,24 @@ fn nothing_on_the_field_draws_outside_it() {
 #[test]
 fn every_text_has_its_letters_in_the_font() {
     let mut texts = vec![
-        "THEY FORM UP. THEN THEY DIVE.",
-        "TAP OR PRESS SPACE",
-        "150 - 400 DIVING",
-        "BEETLES TAKE TWO HITS",
+        "THEY FORM UP, THEN DIVE",
+        "MOTH",
+        "WASP",
+        "BEETLE  2 HITS",
+        "DODGE THEIR FIRE",
         "SOUND OFF",
         "SHIP HIT",
         "STAGE CLEAR",
         "PERFECT! +5000",
         "BONUS STAGE",
         "EXTRA SHIP",
-        "GAME OVER",
-        "NEW BEST!",
-        "TAP TO PLAY",
-        "TAP TO GO ON",
         "PAUSED",
-        "DRAG HERE TO STEER",
-        "THE SHIP FIRES WHILE",
+        "DRAG HERE",
+        "TO STEER AND FIRE",
     ];
     for layout in [landscape(), portrait()] {
         texts.extend(layout.help);
+        texts.extend(layout.touch_help);
         texts.extend(layout.stat_boxes.iter().map(|(name, _)| *name));
         texts.extend(layout.buttons.iter().map(|b| b.label));
     }
