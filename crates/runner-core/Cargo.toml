@@ -1,6 +1,6 @@
 [package]
 name = "runner-core"
-description = "Runner rules: a runner with variable jumps and ducking, a speed that ramps with distance, seeded clearable blocks, gaps and flyers, gems and scoring."
+description = "Runner rules: a runner with variable jumps and ducking, a speed that ramps with distance, seeded clearable blocks, gaps and flyers, gems, scoring and an autopilot."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

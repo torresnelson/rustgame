@@ -34,7 +34,7 @@ fi
 list=$(cat <<'EOF'
 arena arena landscape-touch-playing portrait-touch-playing
 blast blast landscape-touch-busy portrait-touch-versus
-bricks bricks playing serve ready
+bricks bricks landscape-busy portrait-cracked landscape-ready
 burrow burrow playing busy ready
 crates crates level9 pushed levels
 defend defend playing tally ready
@@ -44,7 +44,7 @@ four-in-a-row fourinarow playing won-flash ready
 game-of-life gameoflife running gun picker-pulsar
 garden garden portrait-touch-playing landscape-touch-banner portrait-touch-ready
 hoops hoops playing dunk-up hot-three
-hopper hopper playing hop ready
+hopper hopper landscape-busy portrait-playing landscape-ready
 kick kick playing charging goal-banner
 lander lander playing over-pad ready
 lights lights playing solved ready
@@ -55,12 +55,12 @@ pitch pitch batting fielding roster
 pong pong playing menu match-over
 rally rally country night desert
 rocks rocks touch-playing touch-banner touch-ready
-runner runner playing jump scene
+runner runner landscape-scene portrait-ready landscape-hit
 sand-simulator sandsimulator playing water-tool ready
 skyfire skyfire elites boss-carrier route
 snake snake long playing ready
 swarm swarm portrait-touch-playing landscape-touch-ready
-tanks tanks playing blast ready
+tanks tanks landscape-touch-busy portrait-touch-duo portrait-touch-ready
 tetris tetris playing clear scores
 trails trails 2p-long 1p-playing 1p-ready
 EOF

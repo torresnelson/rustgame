@@ -1,6 +1,6 @@
 [package]
 name = "bricks-core"
-description = "Brick breaker rules: paddle, ball, bricks and levels."
+description = "Brick breaker rules: paddle, ball, bricks, levels and an autopilot."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

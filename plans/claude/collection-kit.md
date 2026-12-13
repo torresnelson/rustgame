@@ -1301,3 +1301,37 @@ files; `sounds_checksum` and `tracks_checksum` pass.
 - Swarm: its hit flash through `draw_white`.
 - Rocks, Swarm and Arena: their hand-made `draw_lives` through
   `life_box`.
+
+## Wave A3 kit gaps
+
+Found by Tanks, Hopper, Runner and Bricks (`plans/claude/craft-*.md`,
+`plans/claude/wave-a3.summary.md`). Recorded only; none is fixed yet.
+
+- `juice::check_still` has no helper that draws one game state with
+  and without a shake (at a step whose offset is not zero): each game
+  writes the same ten lines (Bricks). It passes only if every animated
+  thing keys off the step, so a test has to draw the still screen at
+  the shaken step itself (Hopper). It also wants every pixel of a
+  named HUD rect still, so text over the field (SOUND OFF) needs its
+  own plate; a check by glyph pixels would let outlined text pass
+  (Runner).
+- `measure::check_stand_out` is for threats only: a brick-breaker's
+  tiles (targets, no keyline) are not checked against the wall, and
+  the grey pairs cover the ball against them instead (Bricks). It
+  takes one ground list for every threat; Hopper's hazards meet only
+  the rail bed, so it calls it twice.
+- `evidence.sh` finds the repo root with `git rev-parse`, so it cannot
+  run on a `git archive` copy of an old commit (Bricks' before run
+  needed a patched copy of the script).
+- `widgets::title_card` drops the last legend line when cramped
+  without saying so; a game cannot ask it to shrink the tagline first
+  (Runner).
+- `attract::overlay`'s DEMO plate is a saturated blue that a muted
+  palette does not share; a palette argument would help (Hopper).
+- The pause button's `>` glyph is much lighter than its `II` (Hopper).
+- `widgets::draw_box` titles are text at scale 1 not marked as labels,
+  so a box title fails the phone floor upright; Tanks draws its own
+  stat boxes with `hud_label`.
+- `cvd::check_pairs` has no way to name a known, accepted near miss;
+  Tanks asserts its one tritan miss (player two's salmon against the
+  shell's magenta rim, 1.43:1) explicitly.
