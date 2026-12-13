@@ -27,10 +27,8 @@ pub const STOPPED_TRIM: Palette = [BLACK, BROWN, GREY];
 pub const CART: Palette = [MAROON, RED, SALMON];
 /// Iron on every vehicle and lift: wheels, bands, rims, cables.
 pub const IRON: Palette = [BLACK, GUNMETAL, SILVER];
-/// The little engines: a red boiler and cab ...
+/// The little engines: a red boiler and cab.
 pub const ENGINE: Palette = [MAROON, RED, SALMON];
-/// ... with brass dome, bands and lamp.
-pub const BRASS: Palette = [BROWN, GOLD, CREAM];
 
 /// Barges: a bronze hull and deck boards ...
 pub const HULL: Palette = [UMBER, BRONZE, SAND];
@@ -45,7 +43,7 @@ pub const LAMP_ON: Palette = [BLACK, LIME, WHITE];
 pub const LAMP_OFF: Palette = [BLACK, STAR_FAR, GUNMETAL];
 
 /// A splash in the canal: deep, spray, foam.
-pub const SPLASH: Palette = [SKY, ICE, WHITE];
+pub const SPLASH: Palette = [AZURE, ICE, WHITE];
 /// Steam from the engines and the whistle.
 pub const STEAM: Palette = [GREY, SILVER, WHITE];
 /// Sparks: a hit's clang, gold where a nest fills.
@@ -94,7 +92,7 @@ pub const RAIL_GROUNDS: [Rgb; 5] = [SPACE, DUSK, WINE, GUNMETAL, BLACK];
 
 /// Every sub-palette, for tests.
 #[cfg(test)]
-pub const ALL: [Palette; 25] = [
+pub const ALL: [Palette; 24] = [
     SHELL,
     TRIM,
     STOPPED,
@@ -102,7 +100,6 @@ pub const ALL: [Palette; 25] = [
     CART,
     IRON,
     ENGINE,
-    BRASS,
     HULL,
     CRATE,
     NEST,

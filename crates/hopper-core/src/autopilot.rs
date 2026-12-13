@@ -45,10 +45,9 @@ fn act(field: &mut Field, dir: Option<Dir>) -> bool {
 /// and within [`PATIENCE`].
 fn wait_for_nest(field: &Field) -> Option<f32> {
     let x = field.hopper.x;
-    let ride =
-        field
-            .lane(LIFT_ROW + 1)
-            .map_or(0.0, |lane| if lane.under(x) { lane.speed } else { 0.0 });
+    let ride = field
+        .lane(LIFT_ROW + 1)
+        .map_or(0.0, |lane| if lane.under(x) { lane.speed } else { 0.0 });
     let gain = field.lifts.speed - ride;
     let period = field.lifts.period;
     (0..NESTS)
