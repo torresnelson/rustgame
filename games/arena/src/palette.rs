@@ -3,8 +3,8 @@
 //! ([`Palette`]: dark, mid, light, plus clear), lit from the top left.
 //! A dark slab floor in a ring of warm brick walls; the robot in cool
 //! steel and blue; each enemy kind in its own warm or toxic ramp;
-//! pickups in a gold frame; the turrets' shots alone in magenta and
-//! orchid (`DANGER`).
+//! pickups in a gold frame; the turrets' shots alone in purple and
+//! magenta (`DANGER`).
 
 use sandbox_ui::Rgb;
 use sandbox_ui::pixel::Logo;
@@ -15,15 +15,19 @@ pub use sandbox_ui::pixel::Palette;
 
 /// The floor slabs: cracks, slab, worn highlights.
 pub const FLOOR: Palette = [BLACK, SPACE, DUSK];
-/// Brick faces of the walls and pillars: mortar, brick, lit edges.
-pub const BRICK: Palette = [UMBER, RUST, COPPER];
+/// Brick faces of the walls and pillars: black mortar, bronze brick,
+/// lit edges. No brick tone sits in the dead band where neither a
+/// pellet's magenta nor its black keyline reaches 3:1.
+pub const BRICK: Palette = [BLACK, BRONZE, COPPER];
 /// The tops of walls and pillars, seen from above.
-pub const CAP: Palette = [RUST, COPPER, SAND];
+pub const CAP: Palette = [BRONZE, COPPER, SAND];
 /// A gate's frame, and its glow while something is coming through.
 pub const GATE: Palette = [BLACK, GREY, SILVER];
 pub const GLOW: Palette = [MAROON, RED, GOLD];
-/// The robot: navy shade, grey plates, silver lit plates.
-pub const ROBOT: Palette = [NAVY, GREY, SILVER];
+/// The robot: gunmetal shade, silver plates, white lit plates: the
+/// lightest body on the floor, 1.5:1 or more off every enemy and off a
+/// pellet's rim and core in plain grey (`grey_pairs`).
+pub const ROBOT: Palette = [GUNMETAL, SILVER, WHITE];
 /// Its trim: visor, chest lamp, antenna and glints.
 pub const TRIM: Palette = [BLUE, SKY, WHITE];
 /// Its gun, and the turrets' barrels.
@@ -51,13 +55,15 @@ pub const BRUTE: Palette = [SLATE, TEAL, MINT];
 pub const STEEL: Palette = [BLACK, SILVER, WHITE];
 /// The brute's glowing core.
 pub const CORE: Palette = [MAROON, RED, SALMON];
-/// Turret shots: round, pulsing, white hot in the middle.
-pub const PELLET: Palette = [MAGENTA, ORCHID, WHITE];
+/// Turret shots: round, pulsing, white hot in the middle of a magenta
+/// rim with a purple edge (darker than the robot's silver, so a pellet
+/// over the robot still reads in grey).
+pub const PELLET: Palette = [PURPLE, MAGENTA, WHITE];
 /// Pickups: a gold frame round an inset of the power's colour with a
 /// white sign (a bolt, three shots, a heart).
 pub const PICKUP: Palette = [UMBER, GOLD, CREAM];
 pub const RAPID: Palette = [BLUE, SKY, WHITE];
-pub const TRIPLE: Palette = [FOREST, GREEN, WHITE];
+pub const TRIPLE: Palette = [SLATE, GREEN, WHITE];
 pub const LIFE: Palette = [MAROON, RED, WHITE];
 /// Banner plates.
 pub const PLATE: Palette = [SLATE, TEAL, MINT];
@@ -66,7 +72,7 @@ pub const DECK: Palette = [BLACK, SPACE, NIGHT];
 
 /// The danger hues: only turret shots wear them (`check_reserved`).
 #[cfg(test)]
-pub const DANGER: [Rgb; 2] = [MAGENTA, ORCHID];
+pub const DANGER: [Rgb; 2] = [PURPLE, MAGENTA];
 
 /// What things on the floor stand on: the slab tones. (The rules keep
 /// enemies off the pillars; only shots fly over their brick, and
@@ -75,7 +81,35 @@ pub const DANGER: [Rgb; 2] = [MAGENTA, ORCHID];
 pub const GROUNDS: [Rgb; 3] = [BLACK, SPACE, DUSK];
 /// Everything a turret's shot may fly over: the floor and the pillars.
 #[cfg(test)]
-pub const SHOT_GROUNDS: [Rgb; 7] = [BLACK, SPACE, DUSK, UMBER, RUST, COPPER, SAND];
+pub const SHOT_GROUNDS: [Rgb; 6] = [BLACK, SPACE, DUSK, BRONZE, COPPER, SAND];
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The robot's plates against everything that kills it, for
+/// `cvd::check_grey_pairs` (1.5:1 in plain grey). What the player has
+/// to tell apart is "which one is me" in a crowd at the gates (the
+/// robot's body against each enemy's body) and "is that shot on me"
+/// (the body against a pellet's rim and its white core, since a pellet
+/// is drawn over the robot). Rotors, bolts and lamps are a few pixels
+/// of trim and do not count; the floor slabs are the grounds.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let robot = ROBOT[1];
+    let mut pairs = vec![
+        ("robot", robot, "slime", SLIME[1]),
+        ("robot", robot, "drone", DRONE[1]),
+        ("robot", robot, "blob", BLOB[1]),
+        ("robot", robot, "turret", TURRET[1]),
+        ("robot", robot, "brute", BRUTE[1]),
+        ("robot", robot, "pellet edge", PELLET[0]),
+        ("robot", robot, "pellet rim", PELLET[1]),
+        ("robot", robot, "pellet core", PELLET[2]),
+    ];
+    pairs.extend(GROUNDS.iter().map(|&g| ("robot", robot, "floor", g)));
+    pairs
+}
 
 /// The colour of points popping up at a multiplier: white, gold from x2,
 /// lime from x4 (the hurry).
