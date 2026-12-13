@@ -181,9 +181,13 @@ and effects on the field), after `evidence.sh` has written its PNGs:
    sizes (every sprite pixel must be 1 canvas px; a 2 x 2 block cluster
    beside 1 px detail is a mixel), stray pixels, jaggies, banding and
    dither that would crawl as the field moves. To see what a phone
-   shows, also scale the whole PPM by the real fractional factor
-   (`-filter point -resize 457%` for 256 px wide on a 390 CSS px, 3x
-   phone) and look for art pixels of two widths.
+   shows, scale the whole PPM the way `display::shown` does: a whole
+   factor with `-filter point` where the display is whole (256 px wide
+   on a 390 CSS px, 2x phone: `-resize 300%`), and for the sharp path
+   point up to the next whole factor and then `-filter triangle` down
+   to the fitted width (256 px on a 3x phone: `-resize 500%`, then
+   `-resize 1170x`). Every art pixel must be one width, plus at most a
+   1 px blended seam on the sharp path.
 3. **Fresh eyes.** Hand the PNGs (the contact sheets, the busiest
    screen, the two crops) to an agent that has not seen the game, its
    code, its plan or earlier critiques, with one prompt: "This is a

@@ -1,11 +1,16 @@
 //! The browser display: draws the `PixelCanvas` into the page's `<canvas>`
-//! with its 2D context, scaled with hard pixel edges, letterboxed, and
-//! optionally overlaid with scanlines.
+//! with its 2D context, scaled by a whole number of device pixels with
+//! hard edges (or, where that would leave too much of the screen empty,
+//! sharp bilinear; see [`display::shown`](crate::display::shown)),
+//! letterboxed, and optionally overlaid with scanlines.
 //!
 //! bevy's renderer is not built for the browser (see `sandbox-ui`'s
 //! `Cargo.toml`), so the page canvas has no WebGL context and its 2D context
 //! is free to use. The frame goes through an off-page canvas at the
-//! game's fine size, which the browser then scales to the page canvas.
+//! game's fine size, which the browser then scales to the page canvas:
+//! in one nearest-neighbour draw for a whole factor, or for the sharp
+//! path in two, nearest up to the next whole factor on a second off-page
+//! canvas, then smoothed down to the box (only the seams blend).
 //!
 //! Nothing is allocated per frame: the frame's `ImageData` is a view on
 //! the game's pixels in wasm memory, made once and made again only when
@@ -20,7 +25,7 @@ use js_sys::{Object, Uint8ClampedArray, WebAssembly};
 use wasm_bindgen::{Clamped, JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d, Document, HtmlCanvasElement, ImageData};
 
-use crate::display::{PixelCanvas, scanline_pixels, shown_box};
+use crate::display::{PixelCanvas, Scaling, Shown, scanline_pixels, shown};
 
 /// A view on pixels in wasm memory as an `ImageData`, kept while the
 /// pixels stay where they are.
@@ -72,13 +77,16 @@ struct Surfaces {
     frame_context: CanvasRenderingContext2d,
     scanlines: HtmlCanvasElement,
     scanlines_context: CanvasRenderingContext2d,
+    /// The frame enlarged by the sharp factor (the sharp path only).
+    sharp: HtmlCanvasElement,
+    sharp_context: CanvasRenderingContext2d,
     /// Canvas height the scanline image was made for (0: none yet).
     scanlines_for: i32,
     /// The frame's pixels as an `ImageData` on wasm memory.
     view: Option<View>,
-    /// Where the frame was last drawn on the page (device pixels): the
-    /// page is cleared again only when this changes.
-    shown: Option<(f32, f32, f32, f32)>,
+    /// Where and how the frame was last drawn on the page (device
+    /// pixels): the page is cleared again only when this changes.
+    shown: Option<Shown>,
 }
 
 thread_local! {
@@ -120,6 +128,7 @@ impl Surfaces {
         let page_context = context(&page)?;
         let (frame, frame_context) = off_page_canvas(&document)?;
         let (scanlines, scanlines_context) = off_page_canvas(&document)?;
+        let (sharp, sharp_context) = off_page_canvas(&document)?;
         info!("display: 2D canvas");
         Some(Self {
             page,
@@ -128,6 +137,8 @@ impl Surfaces {
             frame_context,
             scanlines,
             scanlines_context,
+            sharp,
+            sharp_context,
             scanlines_for: 0,
             view: None,
             shown: None,
@@ -164,23 +175,51 @@ impl Surfaces {
             }
         }
         let (page_w, page_h) = (self.page.width() as f32, self.page.height() as f32);
-        let shown = shown_box(page_w, page_h, width as f32, height as f32);
+        let shown = shown(page_w, page_h, width as f32, height as f32);
         let (x, y, w, h) = (
-            shown.0 as f64,
-            shown.1 as f64,
-            shown.2 as f64,
-            shown.3 as f64,
+            shown.x as f64,
+            shown.y as f64,
+            shown.w as f64,
+            shown.h as f64,
         );
         let page = &self.page_context;
         if resized || self.shown != Some(shown) {
             // Resizing the page canvas resets its state; a new box leaves
             // old pixels in the bars. Each frame after this covers the box.
-            page.set_image_smoothing_enabled(false);
             page.set_fill_style_str("#000");
             page.fill_rect(0.0, 0.0, page_w as f64, page_h as f64);
             self.shown = Some(shown);
         }
-        let _ = page.draw_image_with_html_canvas_element_and_dw_and_dh(&self.frame, x, y, w, h);
+        match shown.scaling {
+            Scaling::Whole(_) => {
+                // The sharp path's big canvas is not needed: free it.
+                size_to(&self.sharp, 0, 0);
+                page.set_image_smoothing_enabled(false);
+                let _ =
+                    page.draw_image_with_html_canvas_element_and_dw_and_dh(&self.frame, x, y, w, h);
+            }
+            Scaling::Sharp(k) => {
+                // Nearest up to k (whole blocks), then smoothed down to the
+                // box: the default "low" quality is bilinear, which reads
+                // only the 2 x 2 texels round each pixel, so only the 1 px
+                // seams between blocks blend.
+                let (big_w, big_h) = (width as u32 * k, height as u32 * k);
+                size_to(&self.sharp, big_w, big_h);
+                let sharp = &self.sharp_context;
+                sharp.set_image_smoothing_enabled(false);
+                let _ = sharp.draw_image_with_html_canvas_element_and_dw_and_dh(
+                    &self.frame,
+                    0.0,
+                    0.0,
+                    big_w as f64,
+                    big_h as f64,
+                );
+                page.set_image_smoothing_enabled(true);
+                let _ =
+                    page.draw_image_with_html_canvas_element_and_dw_and_dh(&self.sharp, x, y, w, h);
+                page.set_image_smoothing_enabled(false);
+            }
+        }
 
         if pixel.scanlines {
             let rows = pixel.canvas.height();

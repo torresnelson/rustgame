@@ -5,6 +5,7 @@
 //! [`phone`] says how big they come out on a phone.
 
 pub mod phone;
+pub mod shown;
 
 pub use pixelfont::Rect;
 

@@ -34,15 +34,21 @@ audit against them and the ranked gaps are in
    (S 16, M 24, L 32 px, drawn at scale 1), not `Burst { scale: 2 }`.
    Hi-bit (render scale 2) is the one exception until it is removed.
    Check: `check_hard`; gap: a record of each draw's scale.
-2. **Crisp scaling, fixed step.** The display enlarges nearest-neighbour
-   (`ImageSampler::nearest`, `image-rendering: pixelated`, smoothing
-   off) by the largest factor that fits (`touch::fit_box`), which is
-   usually fractional: an art pixel is 4 or 5 device px on a phone.
-   Until the display scales by whole numbers (gap, frontend), judge art
-   at 1x and whole zooms (the sheets' 4x), never at the shown size.
-   Simulation runs fixed steps: `clock::steps_due` (60 a second, the
-   same speed at 60, 120 and 144 Hz) or the millisecond clock for turn
-   games; never move anything by the frame's `delta`.
+2. **Crisp scaling, fixed step.** The display (`display::shown`, both
+   desktop and browser) enlarges by the largest whole factor k of
+   **device** pixels that fits, nearest-neighbour, centred with bars,
+   so every art pixel is k device px. When that box would keep less
+   than `display::WHOLE_SHARE` (0.83) of the fitted area, it fills the
+   fitted box by sharp bilinear instead: nearest up to k + 1, then
+   smoothed down, so only a 1 px seam per art pixel blends (Skyfire and
+   Flap upright on a DPR 3 phone; most 640 x 360 and 560 x 336 canvases
+   on desktops are whole). Pointers map through the same box. Check:
+   `display` tests on a table of real phones and desktops
+   (`real_screens_get_their_scaling_on_whole_device_pixels`). Judge art
+   at 1x and whole zooms (the sheets' 4x). Simulation runs fixed
+   steps: `clock::steps_due` (60 a second, the same speed at 60, 120
+   and 144 Hz) or the millisecond clock for turn games; never move
+   anything by the frame's `delta`.
 3. **One palette, hue-shifted ramps, value first.** Master colours only
    (`check_master`, `off_master`, `check_colour_budget`); a computed
    colour snaps with `palette::nearest`. A sub-palette `[dark, mid,

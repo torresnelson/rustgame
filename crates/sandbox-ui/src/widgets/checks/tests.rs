@@ -117,13 +117,14 @@ fn check_text_measures_the_worst_pixel_behind_a_line() {
 
 #[test]
 fn check_text_holds_the_phone_floor_and_the_font() {
-    // Scale 1 on a 376 px wide portrait canvas: 7.3 CSS px capitals.
+    // Scale 1 on a 376 px wide portrait canvas: shown at a whole 3
+    // device px on the 3x phone, so 7.0 CSS px capitals.
     let mut canvas = screen((376, 640));
     label(&mut canvas, "LIVES 3", (8, 8), WHITE, 1);
     label(&mut canvas, "SCORE 10", (8, 30), WHITE, 2);
     let misses = check_text(canvas.said(), &canvas, CAP_FLOOR_CSS);
     assert!(
-        misses.len() == 1 && misses[0].contains("capitals 7.3 CSS px"),
+        misses.len() == 1 && misses[0].contains("capitals 7.0 CSS px"),
         "{misses:#?}"
     );
     let mut canvas = screen((256, 504));

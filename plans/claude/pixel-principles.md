@@ -100,6 +100,11 @@ is simply fractional, with black bars only on the long side.
 - **Owner:** frontend (`display.rs`, `web_display.rs`; the
   `the_shown_box_is_on_whole_pixels_inside_the_page` test grows a
   whole-factor case).
+- **Status:** done (`plans/claude/display-whole-scale.md`). A
+  threshold picks the mode: whole k x with bars when that keeps at
+  least `WHOLE_SHARE` 0.83 of the fitted area, sharp bilinear at
+  k + 1 otherwise, on both displays and in the pointer mapping;
+  `touch::phone::css_per_px` measures the same shown scale.
 
 ### 2. Player and hazard collide in greyscale in Flap and Arena (principle 3)
 
@@ -335,7 +340,7 @@ their jaggies are uneven and they shimmer while swinging.
 ## Order
 
 1. Frontend: whole-number display scale (finding 1), with the display
-   test (check 4).
+   test (check 4). Done (`plans/claude/display-whole-scale.md`).
 2. Kit: `dither_at`, `check_grey_pairs`, the draw-scale record (checks
    1 to 3, 6) and the hue report.
 3. Craft passes, game by game: grey pairs (Flap, Arena first), world
