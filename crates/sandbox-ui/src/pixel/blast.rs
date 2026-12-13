@@ -25,6 +25,8 @@ pub use sized::*;
 
 /// Frames in [`BLAST`].
 pub const FRAMES: u32 = 5;
+/// [`BLAST`]'s art pixel in letters: its rows are drawn in 2 x 2 blocks.
+pub const BLAST_BLOCK: i32 = 2;
 /// Frames drawn in the hot palette; the rest are cooling.
 pub const HOT_FRAMES: usize = 3;
 
@@ -153,7 +155,16 @@ pub struct Burst {
     pub age: u32,
     /// Steps it lasts.
     pub steps: u32,
-    /// Pixels per art pixel: 1 for 16 x 16, 2 for a big 32 x 32 one.
+    /// Pixels per letter of [`BLAST`]: 1 for 16 x 16, 2 for a big 32 x 32
+    /// one. [`BLAST`]'s rows are drawn in 2 x 2 blocks, so one of its
+    /// art pixels is `2 * scale` px, and the draw record
+    /// ([`Canvas::drawn`]) keeps it so: next to 1 px sprites even scale
+    /// 1 mixes pixel sizes, and scale 2 (4 px blocks) more so, which
+    /// `measure::check_one_grid` reports. Title art alone on its screen
+    /// may use it; new field effects use [`draw_sized`] (scale-1,
+    /// hand-drawn frames of 16, 24 or 32 px) instead. Existing callers
+    /// move to [`draw_sized`] in their craft passes
+    /// (`plans/claude/pixel-principles.md`, finding 4).
     pub scale: i32,
     /// How fast the debris flies, px per step.
     pub speed: f32,
@@ -197,13 +208,10 @@ impl Blast {
         };
         let half = 8 * burst.scale;
         let (cx, cy) = burst.center;
-        Sprite::new(&BLAST[frame]).draw_as(
-            canvas,
-            (cx - half, cy - half),
-            &self.palette(frame),
-            Look::scaled(burst.scale),
-            area,
-        );
+        let sprite = Sprite::new(&BLAST[frame]);
+        let (at, look) = ((cx - half, cy - half), Look::scaled(burst.scale));
+        sprite.record(canvas, at, BLAST_BLOCK * look.scale.max(1), look, area);
+        sprite.paint(canvas, at, &self.palette(frame), look, area);
         let color = if burst.age < burst.steps / 2 {
             self.sparks[0]
         } else {
@@ -246,6 +254,36 @@ mod tests {
         assert_eq!(FIRE.palette(4), FIRE.cool);
         // The last frame is only smoke.
         assert!(BLAST[4].iter().all(|r| !r.contains(['b', 'c'])));
+    }
+
+    #[test]
+    fn blast_art_is_drawn_in_two_by_two_blocks() {
+        let b = BLAST_BLOCK as usize;
+        for frame in &BLAST {
+            for (y, row) in frame.iter().enumerate() {
+                let row = row.as_bytes();
+                let top = frame[y - y % b].as_bytes();
+                for (x, &letter) in row.iter().enumerate() {
+                    assert_eq!(letter, top[x - x % b], "({x}, {y})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_blast_records_its_block_size() {
+        let mut canvas = Canvas::new(80, 80);
+        canvas.record_text(true);
+        let area = Rect::new(0, 0, 80, 80);
+        FIRE.draw(&mut canvas, burst(1), area);
+        let big = Burst {
+            scale: 2,
+            ..burst(1)
+        };
+        FIRE.draw(&mut canvas, big, area);
+        let scales: Vec<i32> = canvas.drawn().iter().map(|d| d.scale).collect();
+        assert_eq!(scales, [2, 4]);
+        assert_eq!(canvas.drawn()[1].rect, Rect::new(24, 24, 32, 32));
     }
 
     #[test]

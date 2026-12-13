@@ -14,9 +14,10 @@ use sandbox_ui::pixel::palette::*;
 
 pub use sandbox_ui::pixel::Palette;
 
-/// The sprayer's tank: ice blue, the brightest cool thing on the field
-/// and lighter than any bug even to colour-blind eyes.
-pub const SPRAYER: Palette = [SKY, ICE, WHITE];
+/// The sprayer's tank: sky blue in blue shade with an ice light, the
+/// brightest cool thing on the field, lighter than any bug and darker
+/// than a drop's white core, even in plain grey (`grey_pairs`).
+pub const SPRAYER: Palette = [BLUE, SKY, ICE];
 /// The sprayer's nozzle, band, gauge and wheels.
 pub const SPRAYER_TRIM: Palette = [GUNMETAL, SILVER, WHITE];
 /// The sprayer's jets: a white head on a sky stream.
@@ -34,7 +35,7 @@ pub const MITE: Palette = [MAROON, RED, SALMON];
 pub const MITE_EYES: Palette = [BLACK, MAROON, WHITE];
 /// The queen moth's wings, and her furry body, feelers and eyespots.
 pub const QUEEN_WINGS: Palette = [INDIGO, LAVENDER, ICE];
-pub const QUEEN: Palette = [BROWN, GOLD, CREAM];
+pub const QUEEN: Palette = [BROWN, CREAM, WHITE];
 
 /// The bugs' acid drops: a white-hot core in a magenta drop with a
 /// purple rim. Round, small and the only things in these hues.
@@ -43,12 +44,14 @@ pub const DROP: Palette = [PURPLE, MAGENTA, WHITE];
 #[cfg(test)]
 pub const DANGER: [Rgb; 2] = [PURPLE, MAGENTA];
 
-/// Hedge leaves: deep shade, leaf, sunlit edges.
-pub const LEAVES: Palette = [FOREST, LEAF, LIME];
+/// Hedge leaves at night: cool slate shade, forest leaf, lit edges,
+/// dark enough that the sprayer reads off a hedge in plain grey.
+pub const LEAVES: Palette = [SLATE, FOREST, LEAF];
 /// Where a hedge was chewed: bare twigs.
 pub const TWIGS: Palette = [UMBER, BROWN, SAND];
-/// The lawn on top of the ground, then the soil and its pebbles.
-pub const GRASS: Palette = [FOREST, GREEN, LEAF];
+/// The lawn on top of the ground (a night lawn, under the sprayer's
+/// tank in grey), then the soil and its pebbles.
+pub const GRASS: Palette = [SLATE, FOREST, GREEN];
 pub const SOIL: Palette = [BLACK, UMBER, BROWN];
 
 /// The night sky from the top down, darkest first. Every tone behind
@@ -85,7 +88,7 @@ pub const SPLASH: BlastTones = BlastTones {
 /// The tones the bugs and drops fly over: the sky's bands, the moon and
 /// the hedge leaves.
 #[cfg(test)]
-pub const GROUNDS: [Rgb; 7] = [SPACE, DUSK, MIDNIGHT, GUNMETAL, DIM, GREY, LEAF];
+pub const GROUNDS: [Rgb; 8] = [SPACE, DUSK, MIDNIGHT, GUNMETAL, DIM, GREY, FOREST, LEAF];
 
 /// The SWARM logo: cream to copper from the top like a wasp's stripes,
 /// an umber outline and a black drop shadow.
@@ -103,6 +106,36 @@ pub const QUEEN_POINTS: Rgb = GOLD;
 pub const PLATE_WAVE: Palette = [FOREST, GREEN, LEAF];
 pub const PLATE_LIFE: Palette = [NAVY, AZURE, SKY];
 pub const PLATE_HIT: Palette = [MAROON, RED, SALMON];
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The sprayer's tank against every bug and drop and everything behind
+/// it, for `cvd::check_grey_pairs` (1.5:1 in plain grey). A bug counts
+/// by its body (bugs are small: the body is what a glance takes in),
+/// the queen by her body and her wide wings, a drop by its body and its
+/// white core (the part that says "bullet"). The grounds are the sky
+/// bands, the moon, the hedge leaves the drops fall through and the
+/// lawn the sprayer rolls on.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let tank = SPRAYER[1];
+    let mut pairs = vec![
+        ("sprayer", tank, "wasp", WASP[1]),
+        ("sprayer", tank, "beetle", BEETLE[1]),
+        ("sprayer", tank, "mite", MITE[1]),
+        ("sprayer", tank, "queen", QUEEN[1]),
+        ("sprayer", tank, "queen wings", QUEEN_WINGS[1]),
+        ("sprayer", tank, "drop", DROP[1]),
+        ("sprayer", tank, "drop core", DROP[2]),
+        ("sprayer", tank, "leaves", LEAVES[1]),
+        ("sprayer", tank, "lawn", GRASS[1]),
+    ];
+    pairs.extend(SKY_BANDS.iter().map(|&g| ("sprayer", tank, "sky", g)));
+    pairs.extend(MOON.iter().map(|&g| ("sprayer", tank, "moon", g)));
+    pairs
+}
 
 /// Every colour the game draws with outside its registered art, by name
 /// (for the master-colour check).

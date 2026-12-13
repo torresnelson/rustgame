@@ -14,6 +14,13 @@
 //! - the measurements ([`seen_lum`], [`seen_lab`], [`check_pairs`])
 //!   apply the matrix to linear sRGB and take the relative luminance,
 //!   as Skyfire's rim-versus-ground tests do, or the CIELAB colour.
+//!
+//! [`check_pairs`] passes a pair that differs in hue alone, so it cannot
+//! tell whether a greyscale screenshot, a dim phone or a player who
+//! reads by value keeps the player off what kills it (principle 3 of
+//! `plans/claude/pixel-principles.md`: Flap's bat and columns pass it,
+//! 1.13:1 apart in grey). [`check_grey_pairs`] is that check, required
+//! next to it for the player against every hazard and background.
 
 use pixelfont::Rect;
 
@@ -23,6 +30,11 @@ use crate::canvas::{Canvas, Rgb};
 /// foe, pickup and hazard) keep under every colour-blind map: Skyfire's
 /// rim-versus-ground rule.
 pub const CVD_APART: f32 = 1.5;
+
+/// The plain greyscale luminance ratio the player keeps against every
+/// hazard and against the backgrounds it crosses ([`check_grey_pairs`]):
+/// the same 1.5:1 as [`CVD_APART`], with no hue to fall back on.
+pub const GREY_APART: f32 = 1.5;
 
 /// The distance in CIELAB's a*b* plane (hue and chroma together, in
 /// Delta E*ab units; lightness is [`CVD_APART`]'s part) at which two
@@ -169,6 +181,26 @@ pub fn mapped(canvas: &Canvas, f: impl Fn(Rgb) -> Rgb) -> Canvas {
     out
 }
 
+/// Named pairs that must read apart in plain greyscale (`(name, colour,
+/// name, colour)`: the player's body against each hazard's body and
+/// core, and against each background tone it crosses): one miss for
+/// each pair whose WCAG relative luminance ratio
+/// ([`palette::contrast`](super::palette::contrast)) is under
+/// [`GREY_APART`]. Hue does not count: this is the value check
+/// [`check_pairs`] cannot make, so a kit test calls both.
+pub fn check_grey_pairs(pairs: &[(&str, Rgb, &str, Rgb)]) -> Vec<String> {
+    let mut misses = Vec::new();
+    for &(a_name, a, b_name, b) in pairs {
+        let apart = super::palette::contrast(a, b);
+        if apart < GREY_APART {
+            misses.push(format!(
+                "{a_name} {a:?} and {b_name} {b:?} in grey: {apart:.2}:1, under {GREY_APART}:1"
+            ));
+        }
+    }
+    misses
+}
+
 /// Named pairs that must stay apart (`(name, colour, name, colour)`:
 /// friend and foe, pickup and hazard, rim and ground): one miss for each
 /// pair and map under which they are close both in luminance (a
@@ -176,6 +208,9 @@ pub fn mapped(canvas: &Canvas, f: impl Fn(Rgb) -> Rgb) -> Canvas {
 /// [`hue_apart`] distance under [`CVD_HUE_APART`]). Either difference
 /// tells them apart: a blue friend and a gold foe pass under protanopia
 /// at like luminance, red and green still miss under deuteranopia.
+///
+/// Passing on hue alone, a pair can still be one grey: pair it with
+/// [`check_grey_pairs`] for the player against each hazard.
 pub fn check_pairs(pairs: &[(&str, Rgb, &str, Rgb)]) -> Vec<String> {
     pairs_missing(pairs, true)
 }

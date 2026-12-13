@@ -28,7 +28,7 @@ use pixelfont::Rect;
 
 use super::paint::{fill, overlaps};
 use super::palette::Palette;
-use crate::canvas::{Canvas, Rgb};
+use crate::canvas::{Canvas, Drawn, Rgb};
 
 /// The letters a sprite may use.
 pub const LETTERS: &[u8] = b".abc";
@@ -135,8 +135,45 @@ impl<'a> Sprite<'a> {
     }
 
     /// Draw with the top-left of the drawn (flipped, scaled) box at `at`,
-    /// clipped to `area`, in horizontal runs of one colour.
+    /// clipped to `area`, in horizontal runs of one colour. Kept in the
+    /// canvas's draw record ([`Canvas::drawn`]) at `look.scale`.
     pub fn draw_as(
+        &self,
+        canvas: &mut Canvas,
+        at: (i32, i32),
+        palette: &Palette,
+        look: Look,
+        area: Rect,
+    ) {
+        self.record(canvas, at, look.scale, look, area);
+        self.paint(canvas, at, palette, look, area);
+    }
+
+    /// Note a draw at `at` in the canvas's draw record, its art pixels
+    /// `pixel` logical px (`look.scale`, or more for art drawn in
+    /// blocks), when it reaches `area`.
+    pub(crate) fn record(
+        &self,
+        canvas: &mut Canvas,
+        (x, y): (i32, i32),
+        pixel: i32,
+        look: Look,
+        area: Rect,
+    ) {
+        let (width, height) = self.size();
+        let s = look.scale.max(1);
+        let rect = Rect::new(x, y, width * s, height * s);
+        if overlaps(rect, area) {
+            canvas.draw_record(Drawn {
+                scale: pixel.max(1),
+                rect,
+            });
+        }
+    }
+
+    /// [`Sprite::draw_as`] without the record: for keylines, layers and
+    /// blasts, which record the whole actor once.
+    pub(crate) fn paint(
         &self,
         canvas: &mut Canvas,
         (x, y): (i32, i32),
@@ -228,7 +265,7 @@ impl<'a> Sprite<'a> {
             let left = reach - dy.abs();
             for dx in -left..=left {
                 if (dx, dy) != (0, 0) {
-                    self.draw_as(canvas, (x + dx, y + dy), &silhouette, look, area);
+                    self.paint(canvas, (x + dx, y + dy), &silhouette, look, area);
                 }
             }
         }
@@ -428,6 +465,10 @@ impl<'a> Layers<'a> {
         if !overlaps(reach, area) {
             return;
         }
+        canvas.draw_record(Drawn {
+            scale: s,
+            rect: Rect::new(at.0, at.1, w * s, h * s),
+        });
         if let Some(key) = key {
             for layer in self.layers {
                 let p = self.placed(layer, at, look);
@@ -437,7 +478,7 @@ impl<'a> Layers<'a> {
         for (i, layer) in self.layers.iter().enumerate() {
             let p = self.placed(layer, at, look);
             let palette = swap(i, layer.palette);
-            layer.sprite.draw_as(canvas, p, &palette, look, area);
+            layer.sprite.paint(canvas, p, &palette, look, area);
         }
     }
 }

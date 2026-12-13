@@ -3,16 +3,22 @@
 //! collection holds them to (`plans/claude/collection-kit.md`, section
 //! 2.2; decisions 5 (a) and 6 (a)).
 //!
-//! A canvas is shown letterboxed at the largest size that fits the
-//! phone held the layout's way (portrait canvases upright, landscape
-//! ones sideways), so one canvas px is [`css_per_px`] CSS px. Checks
-//! return the misses as a `Vec<String>`, empty when all is well.
+//! A canvas is shown on the phone held the layout's way (portrait
+//! canvases upright, landscape ones sideways) as the display shows it
+//! ([`crate::shown`]: a whole factor of device pixels where that keeps
+//! most of the screen, the full fit otherwise), so one canvas px is
+//! [`css_per_px`] CSS px. Checks return the misses as a `Vec<String>`,
+//! empty when all is well.
 
 use pixelfont::Rect;
 
 /// The phone the sizes are measured on, in CSS px (width, height): a
 /// common 6.1 inch phone held upright.
 pub const PHONE: (f32, f32) = (390.0, 844.0);
+
+/// Device pixels per CSS px on the [`PHONE`] (the 6.1 inch phones of
+/// that size are 3x screens).
+pub const PHONE_RATIO: f32 = 3.0;
 
 /// The smallest capital letter any line may show, in CSS px (decision
 /// 5 (a)).
@@ -38,13 +44,21 @@ pub const TARGET_CSS: f32 = 44.0;
 /// The font's capital height in font px (the 5 x 7 font).
 const CAP_ROWS: f32 = pixelfont::GLYPH_HEIGHT as f32;
 
-/// CSS px per canvas px on the [`PHONE`] held the layout's way: the
-/// canvas's short side on the phone's short side, its long side on the
-/// long one, the smaller fit (Skyfire's `css`). A 256 x 504 canvas
-/// gives 390 / 256 = 1.52.
+/// CSS px per canvas px on the [`PHONE`] held the layout's way, as the
+/// display shows the canvas ([`crate::shown::shown_logical`] at
+/// [`PHONE_RATIO`]): the smaller of the box's width and height over
+/// the canvas's. A 256 x 504 canvas fills the fit (sharp), 390 / 256 =
+/// 1.52; a 360 x 640 one shows at a whole 3 device px, 1.0, not the
+/// fit's 1.08.
 pub fn css_per_px((width, height): (i32, i32)) -> f32 {
-    let (short, long) = (width.min(height).max(1), width.max(height).max(1));
-    (PHONE.0 / short as f32).min(PHONE.1 / long as f32)
+    let (width, height) = (width.max(1) as f32, height.max(1) as f32);
+    let screen = if width > height {
+        (PHONE.1, PHONE.0)
+    } else {
+        PHONE
+    };
+    let shown = crate::shown::shown_logical(screen, PHONE_RATIO, (width, height));
+    (shown.w / width).min(shown.h / height)
 }
 
 /// The height of a capital at font `scale` on the phone, in CSS px.

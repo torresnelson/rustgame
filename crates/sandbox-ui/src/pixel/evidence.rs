@@ -7,7 +7,10 @@
 //!
 //! Every measurement is the kit's own check, run as a game's
 //! `game/tests/kit.rs` runs it: the art checks of
-//! [`registry`](super::registry) and [`measure`](super::measure) (K1), the sheets and colour-blind copies of [`sheet`] and
+//! [`registry`](super::registry) and [`measure`](super::measure) (K1),
+//! one art pixel size on each screen ([`check_one_grid`]), the hue shift
+//! of every sub-palette in the art (a note, not a FAIL: [`flat_ramps`]),
+//! the sheets and colour-blind copies of [`sheet`] and
 //! [`cvd`](super::cvd) (K2), the text, prompt and touch checks of
 //! [`widgets`](crate::widgets) and `touch::phone` (K4), `sfx`'s
 //! [`check_effects`] and the music [`kit`]. [`Evidence::finish`] writes
@@ -52,11 +55,13 @@ use touch::phone::{
     CAP_FLOOR_CSS, TARGET_CSS, TARGET_FLOOR_CSS, cap_css, check_targets, target_css,
 };
 
-use super::cvd::{CVD_APART, CVD_HUE_APART};
+use super::cvd::{CVD_APART, CVD_HUE_APART, GREY_APART, check_grey_pairs};
 use super::measure::{
-    FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, TEXT, check_colour_budget, check_hard,
-    colours, flashes, mean_luminance, off_master, worst_second,
+    FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, HUE_FLAT, TEXT, check_colour_budget,
+    check_hard, check_one_grid, colours, flashes, flat_ramps, mean_luminance, off_master,
+    worst_second,
 };
+use super::palette::{Palette, contrast};
 use super::registry::{
     ART_MARGIN, Art, check_budgets, check_draws_inside, check_frames, check_layers, check_master,
 };
@@ -177,13 +182,25 @@ pub struct Evidence {
     input: InputKind,
     words: Vec<String>,
     budget: (usize, f32, usize),
+    grid: i32,
     screens: Vec<Screen>,
+    ramps: Vec<(String, Palette)>,
     families: Vec<Family>,
     strips: Vec<Strip>,
     effects: Option<Effects>,
     music: Option<Music>,
     checks: Vec<(String, Vec<String>)>,
+    grey: Option<Vec<GreyPair>>,
     notes: Vec<String>,
+}
+
+/// One pair the player must tell apart in plain grey, measured
+/// ([`Evidence::grey_pairs`]).
+#[derive(Clone, Debug, PartialEq)]
+struct GreyPair {
+    a: String,
+    b: String,
+    ratio: f32,
 }
 
 impl Evidence {
@@ -202,12 +219,15 @@ impl Evidence {
             input: InputKind::Keys,
             words: Vec::new(),
             budget: (FIELD_COLOURS, FIELD_SHARE, FIELD_MAX),
+            grid: 1,
             screens: Vec::new(),
+            ramps: Vec::new(),
             families: Vec::new(),
             strips: Vec::new(),
             effects: None,
             music: None,
             checks: Vec::new(),
+            grey: None,
             notes: Vec::new(),
         }
     }
@@ -240,9 +260,17 @@ impl Evidence {
         self.budget = (budget, share, max);
     }
 
+    /// The game's art pixel in logical px (1 until set; 2 for a game
+    /// drawn at one art scale of 2): what [`check_one_grid`] holds every
+    /// screen's art to.
+    pub fn grid(&mut self, grid: i32) {
+        self.grid = grid;
+    }
+
     /// Save screen `name` (for example `"portrait-playing"`) and measure
     /// it: colours on the canvas and on the field, off-master colours,
-    /// blends and render scale ([`check_hard`]); with a text record
+    /// blends and render scale ([`check_hard`]); with a draw record, one
+    /// art pixel size ([`check_one_grid`] at [`Evidence::grid`]); with a text record
     /// (`canvas.record_text(true)` before drawing), every line's
     /// capitals on the phone and contrast ([`check_text`]), its prompts
     /// for the input in use, the decision words, and, on a screen whose
@@ -254,6 +282,7 @@ impl Evidence {
         let size = canvas.size();
         let whole = Rect::new(0, 0, size.0, size.1);
         let mut misses = check_hard(canvas);
+        misses.extend(check_one_grid(canvas, self.grid));
         let off = off_master(canvas, whole);
         if let Some(&(c, at)) = off.first() {
             misses.push(format!(
@@ -305,8 +334,28 @@ impl Evidence {
     /// boxes and reserved hues need the game's rules: pass
     /// [`check_sizes`](super::registry::check_sizes) and
     /// [`check_reserved`](super::registry::check_reserved) to
-    /// [`Evidence::check`].
+    /// [`Evidence::check`]. Every sub-palette the art uses joins the hue
+    /// shift report ([`Evidence::hue_notes`]).
     pub fn sheet(&mut self, family: &str, art: &[Art], grounds: &[Rgb]) {
+        for a in art {
+            let layers = a.frames.iter().flatten();
+            let mut own: Vec<Palette> = Vec::new();
+            for layer in layers {
+                if !own.contains(&layer.palette) {
+                    own.push(layer.palette);
+                }
+            }
+            for (i, &palette) in own.iter().enumerate() {
+                if self.ramps.iter().any(|(_, p)| *p == palette) {
+                    continue;
+                }
+                let name = match i {
+                    0 => a.name.to_owned(),
+                    _ => format!("{}/{i}", a.name),
+                };
+                self.ramps.push((name, palette));
+            }
+        }
         if !art.is_empty() {
             let name = format!("sheet-{family}");
             self.shots.save_sheet(&name, &sheet::sheet(art, grounds));
@@ -404,10 +453,41 @@ impl Evidence {
         self.checks.push((name.to_owned(), misses));
     }
 
+    /// The game's grey pairs: the player's body against each hazard's
+    /// body and core and each ground it crosses, as the game's own kit
+    /// test passes them to [`check_grey_pairs`]. Each pair under
+    /// [`GREY_APART`] is a FAIL. A game that never calls this is listed
+    /// under "Not measured", so 0 FAIL never stands for a grey check
+    /// that did not run. Calls add up.
+    pub fn grey_pairs(&mut self, pairs: &[(&str, Rgb, &str, Rgb)]) {
+        let measured = self.grey.get_or_insert_with(Vec::new);
+        for &(a_name, a, b_name, b) in pairs {
+            measured.push(GreyPair {
+                a: a_name.to_owned(),
+                b: b_name.to_owned(),
+                ratio: contrast(a, b),
+            });
+        }
+        let misses = check_grey_pairs(pairs);
+        if !misses.is_empty() {
+            self.checks.push(("grey pairs".to_owned(), misses));
+        }
+    }
+
     /// A line for the summary's notes (how the screens were made, what
     /// a reader should know).
     pub fn note(&mut self, text: &str) {
         self.notes.push(text.to_owned());
+    }
+
+    /// The hue shift report over the sub-palettes of every sheet so far
+    /// ([`flat_ramps`]): one note for each ramp whose coloured steps all
+    /// move less than [`HUE_FLAT`] degrees. Notes, not fails: the
+    /// summary lists them as `- NOTE` lines.
+    pub fn hue_notes(&self) -> Vec<String> {
+        let named: Vec<(&str, Palette)> =
+            self.ramps.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+        flat_ramps(&named)
     }
 
     /// The measurement table, [`CSV_HEADER`] then one row a screen.
@@ -541,6 +621,13 @@ impl Evidence {
         if self.music.is_none() {
             missing.push("no music (`Evidence::music`)".to_owned());
         }
+        if self.grey.is_none() {
+            missing.push(
+                "grey pairs: the game declares no player against hazard and ground pairs \
+                 (`Evidence::grey_pairs`)"
+                    .to_owned(),
+            );
+        }
         missing
     }
 
@@ -581,6 +668,8 @@ impl Evidence {
                 let _ = writeln!(md, "- {name}: {}", passed(misses));
             }
         }
+        self.grey_md(&mut md);
+        self.hue_md(&mut md);
         self.thresholds_md(&mut md);
         if !self.notes.is_empty() {
             md.push_str("\n## Notes\n\n");
@@ -777,6 +866,46 @@ impl Evidence {
         );
     }
 
+    fn grey_md(&self, md: &mut String) {
+        let _ = write!(
+            md,
+            "\n## Grey pairs\n\nThe player against each hazard and ground in plain \
+             grey (WCAG luminance), at least {GREY_APART}:1 (`cvd::check_grey_pairs`).\n\n"
+        );
+        let Some(pairs) = &self.grey else {
+            md.push_str("Not measured: the game declares no pairs.\n");
+            return;
+        };
+        md.push_str("| Player | Against | Grey ratio |\n|---|---|---|\n");
+        for p in pairs {
+            let ratio = if p.ratio < GREY_APART {
+                format!("**{:.2} FAIL**", p.ratio)
+            } else {
+                format!("{:.2}", p.ratio)
+            };
+            let _ = writeln!(md, "| {} | {} | {ratio} |", p.a, p.b);
+        }
+    }
+
+    fn hue_md(&self, md: &mut String) {
+        if self.ramps.is_empty() {
+            return;
+        }
+        let notes = self.hue_notes();
+        let _ = write!(
+            md,
+            "\n## Hue shift\n\nA report, not a FAIL: {} of {} sub-palettes in the art \
+             only darken (every hue step under {HUE_FLAT} degrees; greys left out). \
+             Lit ramps shift hue, shadows cool and lights warm \
+             (`plans/claude/pixel-principles.md`, finding 5).\n\n",
+            notes.len(),
+            self.ramps.len()
+        );
+        for note in &notes {
+            let _ = writeln!(md, "- NOTE flat ramp {note}");
+        }
+    }
+
     fn thresholds_md(&self, md: &mut String) {
         let (budget, share, max) = self.budget;
         let _ = write!(
@@ -784,7 +913,9 @@ impl Evidence {
             "\n## Thresholds\n\n\
              - Field colours: at most {budget} on {:.0} % of screens, none over {max} \
              (`measure::FIELD_*`, or the game's own).\n\
-             - Off master and blended: 0; render scale 1 (`measure::check_hard`).\n\
+             - Off master and blended: 0; render scale 1 (`measure::check_hard`); \
+             every art pixel {} logical px (`measure::check_one_grid`; text at any \
+             whole scale).\n\
              - Capitals at least {CAP_FLOOR_CSS} CSS px on a 390 x 844 phone \
              (`touch::phone::CAP_FLOOR_CSS`, decision 5); text contrast at least {TEXT} \
              (`measure::TEXT`, WCAG 1.4.3).\n\
@@ -797,13 +928,16 @@ impl Evidence {
              drawn inside its box (`registry::check_*`); art over a hit box by at most \
              {ART_MARGIN} px a side, even on each axis (`registry::check_sizes`, the \
              game's call); colour-blind pairs apart by {CVD_APART}:1 in luminance or \
-             {CVD_HUE_APART} in hue and chroma (`cvd::check_pairs`, the game's call).\n\
+             {CVD_HUE_APART} in hue and chroma (`cvd::check_pairs`, the game's call); \
+             the player against each hazard and ground {GREY_APART}:1 in plain grey \
+             (`cvd::check_grey_pairs`, the game's call).\n\
              - Effects: peak {PEAK_MIN} to {PEAK_MAX}, no click at either end, under 1 s \
              unless named long (`sfx::measure::check_effects`).\n\
              - Music: cue sheet complete, jingles end in silence, seams continuous, \
              peak at most {MUSIC_PEAK}, memory within the game's budget \
              (`music::kit::check_*`).\n",
             share * 100.0,
+            self.grid,
         );
     }
 }

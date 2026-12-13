@@ -9,7 +9,7 @@ use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::display::PixelCanvas;
+use crate::display::{PixelCanvas, shown_logical};
 
 /// The kind of input the player used last, so a screen can say "TAP"
 /// to a thumb and "PRESS SPACE" to a keyboard
@@ -194,10 +194,19 @@ impl Pointers {
 }
 
 /// Map a window position (logical pixels, top-left origin) to canvas pixels,
-/// through the same letterboxed fit the display uses.
-pub fn window_to_canvas(pos: Vec2, window: Vec2, canvas: (i32, i32)) -> (i32, i32) {
+/// through the box the display shows the frame in ([`shown_logical`]):
+/// `ratio` device pixels per logical one, `fine` the frame's size in fine
+/// pixels (what the display scales), `canvas` its logical size.
+pub fn window_to_canvas(
+    pos: Vec2,
+    window: Vec2,
+    ratio: f32,
+    fine: (i32, i32),
+    canvas: (i32, i32),
+) -> (i32, i32) {
+    let frame = (fine.0 as f32, fine.1 as f32);
+    let (bx, by, bw, bh) = shown_logical((window.x, window.y), ratio, frame).rect();
     let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
-    let (bx, by, bw, bh) = touch::fit_box(window.x, window.y, cw, ch);
     (
         ((pos.x - bx) * cw / bw).floor() as i32,
         ((pos.y - by) * ch / bh).floor() as i32,
@@ -257,7 +266,9 @@ fn update_pointers(
     // Pointer positions are in the page's CSS pixels in the browser (see
     // `web::canvas_css_size`) and in logical window pixels on desktop.
     let size = crate::web::canvas_css_size().map_or(window.size(), |(w, h)| Vec2::new(w, h));
-    let to_canvas = |pos: Vec2| window_to_canvas(pos, size, canvas.canvas.size());
+    let ratio = crate::web::pixel_ratio().unwrap_or(window.scale_factor());
+    let (fine, logical) = (canvas.canvas.fine_size(), canvas.canvas.size());
+    let to_canvas = |pos: Vec2| window_to_canvas(pos, size, ratio, fine, logical);
 
     // The raw cursor position: `Window::cursor_position` drops positions it
     // thinks are outside the window, which on some browsers (pixel ratio
@@ -356,12 +367,9 @@ mod tests {
     /// `at` in the canvas pixels of the test window.
     fn canvas(app: &mut App, at: Vec2) -> (i32, i32) {
         let world = app.world_mut();
-        let size = world
-            .query::<&Window>()
-            .single(world)
-            .expect("a window")
-            .size();
-        window_to_canvas(at, size, (400, 350))
+        let window = world.query::<&Window>().single(world).expect("a window");
+        let (size, ratio) = (window.size(), window.scale_factor());
+        window_to_canvas(at, size, ratio, (400, 350), (400, 350))
     }
 
     #[test]
@@ -429,23 +437,66 @@ mod tests {
 
     #[test]
     fn window_to_canvas_undoes_the_letterbox() {
-        // A 400x350 canvas in an 844x390 window: 1.114x, bars on the sides.
+        // A 400x350 canvas in an 844x390 window: sharp at 1.114x (a whole
+        // 1x would keep 81 % of the fit), bars on the sides.
         let window = Vec2::new(844.0, 390.0);
-        let (bx, _, bw, bh) = touch::fit_box(844.0, 390.0, 400.0, 350.0);
-        assert_eq!(
-            window_to_canvas(Vec2::new(bx, 0.0), window, (400, 350)),
-            (0, 0)
-        );
-        assert_eq!(
-            window_to_canvas(Vec2::new(bx + bw - 0.1, bh - 0.1), window, (400, 350)),
-            (399, 349)
-        );
-        assert_eq!(
-            window_to_canvas(Vec2::new(422.0, 195.0), window, (400, 350)),
-            (200, 175)
-        );
+        let map = |at: Vec2| window_to_canvas(at, window, 1.0, (400, 350), (400, 350));
+        let (bx, _, bw, bh) = shown_logical((844.0, 390.0), 1.0, (400.0, 350.0)).rect();
+        assert_eq!(map(Vec2::new(bx, 0.0)), (0, 0));
+        assert_eq!(map(Vec2::new(bx + bw - 0.1, bh - 0.1)), (399, 349));
+        assert_eq!(map(Vec2::new(422.0, 195.0)), (200, 175));
         // Left of the canvas (in the bar) maps to a negative x.
-        assert!(window_to_canvas(Vec2::new(1.0, 100.0), window, (400, 350)).0 < 0);
+        assert!(map(Vec2::new(1.0, 100.0)).0 < 0);
+    }
+
+    #[test]
+    fn every_canvas_pixel_round_trips_through_the_shown_box() {
+        // Phones (CSS px and pixel ratio, upright and sideways) and
+        // desktops, with whole and sharp boxes: the middle of each canvas
+        // pixel as shown maps back to that pixel, and the box's corners
+        // to the canvas's corners.
+        let screens = [
+            ((390.0, 844.0), 3.0, (256, 504)),
+            ((390.0, 844.0), 2.0, (256, 504)),
+            ((844.0, 390.0), 3.0, (560, 336)),
+            ((390.0, 844.0), 3.0, (360, 640)),
+            ((412.0, 915.0), 2.625, (376, 640)),
+            ((1280.0, 720.0), 1.0, (720, 430)),
+            ((1366.0, 768.0), 1.0, (560, 336)),
+            ((1920.0, 1080.0), 1.0, (640, 360)),
+            ((2560.0, 1440.0), 1.0, (720, 430)),
+            ((1440.0, 900.0), 2.0, (640, 360)),
+        ];
+        for (screen, ratio, canvas) in screens {
+            let window = Vec2::new(screen.0, screen.1);
+            let frame = (canvas.0 as f32, canvas.1 as f32);
+            let shown = shown_logical(screen, ratio, frame);
+            let (bx, by, bw, bh) = shown.rect();
+            let (px, py) = (bw / frame.0, bh / frame.1);
+            for cx in 0..canvas.0 {
+                for cy in [0, canvas.1 / 2, canvas.1 - 1] {
+                    let at = Vec2::new(bx + (cx as f32 + 0.5) * px, by + (cy as f32 + 0.5) * py);
+                    let got = window_to_canvas(at, window, ratio, canvas, canvas);
+                    assert_eq!(got, (cx, cy), "{screen:?} @{ratio} {canvas:?}");
+                }
+            }
+            let corner = |at: Vec2| window_to_canvas(at, window, ratio, canvas, canvas);
+            assert_eq!(corner(Vec2::new(bx, by)), (0, 0));
+            let far = Vec2::new(bx + bw - 0.01, by + bh - 0.01);
+            assert_eq!(corner(far), (canvas.0 - 1, canvas.1 - 1));
+        }
+    }
+
+    #[test]
+    fn a_fine_canvas_maps_to_logical_pixels() {
+        // Render scale 2: the display shows the 1120 x 672 fine frame,
+        // pointers still land in the 560 x 336 logical canvas.
+        let window = Vec2::new(1920.0, 1080.0);
+        let shown = shown_logical((1920.0, 1080.0), 1.0, (1120.0, 672.0));
+        let (bx, by, bw, bh) = shown.rect();
+        let map = |at: Vec2| window_to_canvas(at, window, 1.0, (1120, 672), (560, 336));
+        assert_eq!(map(Vec2::new(bx, by)), (0, 0));
+        assert_eq!(map(Vec2::new(bx + bw - 0.01, by + bh - 0.01)), (559, 335));
     }
 
     #[test]

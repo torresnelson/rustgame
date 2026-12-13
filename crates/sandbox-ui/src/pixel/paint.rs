@@ -158,18 +158,39 @@ impl Dither {
 }
 
 /// Dither `color` over the part of `rect` inside `area`; the pattern is
-/// anchored at the area's top-left, so neighbouring fills line up and it
-/// does not crawl when a rect moves inside a still area.
+/// anchored at the area's top-left: fixed to the screen, so neighbouring
+/// fills line up. Right for things that hold still on screen (a sky
+/// band, a screen flash); a dithered thing that moves (a scrolling
+/// deck, a shadow under an actor, anything drawn at a shaken origin)
+/// takes [`dither_at`] with its own anchor, or its checker crawls over
+/// it a pixel at a time.
 pub fn dither(canvas: &mut Canvas, rect: Rect, level: Dither, color: Rgb, area: Rect) {
+    dither_at(canvas, rect, level, color, (area.x, area.y), area);
+}
+
+/// [`dither`] with the pattern counted from `anchor` (canvas px)
+/// instead of the area's corner: world-locked dither (principle 3 of
+/// `plans/claude/pixel-principles.md`). Pass a point that moves with the
+/// thing: an actor's top-left, a deck row's world position on screen,
+/// the shaken field's origin. Moving `rect` and `anchor` together by a
+/// pixel moves the pattern with them, never over them.
+pub fn dither_at(
+    canvas: &mut Canvas,
+    rect: Rect,
+    level: Dither,
+    color: Rgb,
+    (ax, ay): (i32, i32),
+    area: Rect,
+) {
     let Some(rect) = clip(rect, area) else {
         return;
     };
     for y in rect.y..rect.y + rect.h {
         let mut x = rect.x;
         while x < rect.x + rect.w {
-            if level.covers(x - area.x, y - area.y) {
+            if level.covers(x - ax, y - ay) {
                 let start = x;
-                while x < rect.x + rect.w && level.covers(x - area.x, y - area.y) {
+                while x < rect.x + rect.w && level.covers(x - ax, y - ay) {
                     x += 1;
                 }
                 canvas.fill_rect(Rect::new(start, y, x - start, 1), color);
@@ -319,6 +340,48 @@ mod tests {
         assert_eq!(count(&canvas, GOLD), 8);
         assert_eq!(canvas.get(3, 3), Some(GOLD));
         assert_eq!(canvas.get(4, 3), Some((0, 0, 0)));
+    }
+
+    /// The lit pixels of `canvas` inside `rect`, relative to `rect`'s
+    /// top-left.
+    fn pattern(canvas: &Canvas, rect: Rect) -> Vec<(i32, i32)> {
+        (0..rect.h)
+            .flat_map(|y| (0..rect.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| canvas.get(rect.x + x, rect.y + y) != Some((0, 0, 0)))
+            .collect()
+    }
+
+    #[test]
+    fn world_locked_dither_moves_with_its_thing() {
+        let area = Rect::new(0, 0, 20, 20);
+        let draw = |(dx, dy): (i32, i32), level| {
+            let mut canvas = Canvas::new(20, 20);
+            let rect = Rect::new(5 + dx, 6 + dy, 6, 5);
+            dither_at(&mut canvas, rect, level, GOLD, (rect.x, rect.y), area);
+            (pattern(&canvas, rect), canvas)
+        };
+        for level in [Dither::Quarter, Dither::Half, Dither::ThreeQuarters] {
+            let (still, _) = draw((0, 0), level);
+            assert!(!still.is_empty());
+            for step in [(1, 0), (0, 1), (1, 1), (-3, 2)] {
+                assert_eq!(draw(step, level).0, still, "{level:?} {step:?}");
+            }
+        }
+        // Screen-fixed dither crawls: one px over, the checker flips.
+        let screen = |dx: i32| {
+            let mut canvas = Canvas::new(20, 20);
+            let rect = Rect::new(5 + dx, 6, 6, 5);
+            dither(&mut canvas, rect, Dither::Half, GOLD, area);
+            pattern(&canvas, rect)
+        };
+        assert_ne!(screen(1), screen(0));
+        // Anchored at the area's corner it is the old dither, byte for byte.
+        let mut old = Canvas::new(20, 20);
+        let mut new = Canvas::new(20, 20);
+        let inner = Rect::new(3, 1, 15, 17);
+        dither(&mut old, area, Dither::Quarter, GOLD, inner);
+        dither_at(&mut new, area, Dither::Quarter, GOLD, (3, 1), inner);
+        assert_eq!(old, new);
     }
 
     #[test]

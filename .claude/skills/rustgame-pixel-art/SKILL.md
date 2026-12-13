@@ -20,15 +20,107 @@ look ("Hi-bit" below) still draws with `SKYFIRE_LOOK=hibit` until the
 user signs the retro look off; then it goes (`plans/claude/skyfire-retro8.md`,
 phase 3). Every other game keeps the plain rules of this page.
 
+## Pixel craft principles
+
+The user's rules for every piece of work in this repo (2026-12-12).
+Each is checkable; "gap" marks a rule with no automatic check yet. The
+audit against them and the ranked gaps are in
+`plans/claude/pixel-principles.md`.
+
+1. **One grid.** One art-pixel size on a screen: the canvas pixel
+   (render scale 1). Sprites, tiles, blasts, sparks and shadows draw at
+   `Look::PLAIN` (scale 1); scale 2 and up is for text, logos and title
+   art only, in whole multiples, never 1.5x. Use `blast::draw_sized`
+   (S 16, M 24, L 32 px, drawn at scale 1), not `Burst { scale: 2 }`.
+   Hi-bit (render scale 2) is the one exception until it is removed.
+   Check: `check_hard`, and `measure::check_one_grid(&canvas, 1)` on
+   every screen drawn with `canvas.record_text(true)` (the draw record
+   keeps each sprite, actor and blast with its art pixel size,
+   `Canvas::drawn`; text is exempt at any whole scale; a game drawn at
+   one art scale of 2 passes `2`). The old `BLAST` is drawn in 2 x 2
+   blocks, so any `Burst` beside scale-1 art fails it.
+2. **Crisp scaling, fixed step.** The display (`display::shown`, both
+   desktop and browser) enlarges by the largest whole factor k of
+   **device** pixels that fits, nearest-neighbour, centred with bars,
+   so every art pixel is k device px. When that box would keep less
+   than `display::WHOLE_SHARE` (0.83) of the fitted area, it fills the
+   fitted box by sharp bilinear instead: nearest up to k + 1, then
+   smoothed down, so only a 1 px seam per art pixel blends (Skyfire and
+   Flap upright on a DPR 3 phone; most 640 x 360 and 560 x 336 canvases
+   on desktops are whole). Pointers map through the same box. Check:
+   `display` tests on a table of real phones and desktops
+   (`real_screens_get_their_scaling_on_whole_device_pixels`). Judge art
+   at 1x and whole zooms (the sheets' 4x). Simulation runs fixed
+   steps: `clock::steps_due` (60 a second, the same speed at 60, 120
+   and 144 Hz) or the millisecond clock for turn games; never move
+   anything by the frame's `delta`.
+3. **One palette, hue-shifted ramps, value first.** Master colours only
+   (`check_master`, `off_master`, `check_colour_budget`); a computed
+   colour snaps with `palette::nearest`. A sub-palette `[dark, mid,
+   light]` should shift hue (cooler and toward blue or purple in the
+   dark, warmer toward yellow in the light, about 15 to 30 degrees a
+   step), not only darken: FOREST GREEN LEAF, PURPLE MAGENTA ORCHID and
+   BROWN GOLD CREAM are flat ramps. The player and every hazard are at
+   least 1.5:1 apart in plain greyscale: `cvd::check_grey_pairs`
+   (`GREY_APART` 1.5, WCAG luminance) on the player against each
+   hazard's body and core and each ground, next to `cvd::check_pairs`,
+   which alone passes pairs on hue. `evidence.sh` notes each flat ramp
+   (`measure::flat_ramps`, every hue step under `HUE_FLAT` 8 degrees)
+   as a `- NOTE`, not a FAIL. Variants, flashes and moods are palette swaps (`flash`,
+   `Layers::draw_swapped`, `draw_white`) and 3-step palette cycles,
+   not new art.
+4. **One light, clean clusters, world-locked dither.** Light from the
+   top left, flat patches, clusters not lone pixels; no pillow
+   shading, banding, uneven jaggies or strays (look at the 4x sheet).
+   Keylines are selective: the blitter's BLACK keyline (`draw_keyed`,
+   `Layers`) where art meets a busy ground, a lighter rim on the lit
+   side in the art. Dither (`paint::Dither`, 2 x 2, two colours) is
+   anchored to what it belongs to, so it moves with a scrolling deck,
+   a shaken field or a moving shadow and never crawls:
+   `paint::dither_at(.., anchor, area)` counts the pattern from an
+   anchor that moves with the thing (an actor's top-left, a deck row's
+   screen position, the shaken origin); `dither` stays screen-fixed
+   (the clip area's corner) for skies and screen flashes. No translucent circle as light:
+   blends are off outside hi-bit (`check_hard`).
+5. **Depth by layers; UI holds still.** Backdrops darker, calmer and
+   lower in contrast than the play layer (`check_stand_out` 3:1 for
+   every threat on every ground; Skyfire's decks at or under WINE);
+   far layers slower (`Starfield` layers); nothing in front covers a
+   threat or the player; `juice::Shake` moves the field only, and HUD,
+   gauges, hints and banners draw from the still layout. Check:
+   `juice::check_still(&still, &shaken, field, &hud)` on one screen drawn
+   without and with a shake (outside the field and every named HUD rect
+   on it the same).
+6. **Motion in whole pixels, frame by frame.** Positions round to whole
+   canvas pixels; animation is held frames (`frame(steps, hold,
+   count)`, `beat`), key poses held, hand-drawn blast frames; particles
+   step down palette colours, never fade through alpha; no runtime
+   rotation or scaling of sprite bodies (flips and 90 degree turns are
+   fine; `Rotations` is hi-bit only). Check: `check_frames`,
+   `check_hard`, the frame strips from `evidence.sh`.
+7. **Drafted art on the grid.** A script may draft (mirror, block in,
+   reduce a reference), never finish: one colour per cell (the most
+   common, not the average), master colours, hard transparency, then
+   hand-correct every sprite on a `sheet` (1x, 4x, every ground).
+   Keep one style sentence and the first approved asset as the
+   reference for the rest of the set.
+8. **Numbers, then look.** Every brief states its rules as numbers
+   (sizes, budgets, ratios, steps). Prove each change with
+   `evidence.sh <game>` before and after, plus the pixel craft steps of
+   `rustgame-critique-evidence`: a greyscale player-versus-hazard check,
+   1x and zoomed crops of the busiest area, and a fresh-eyes review by
+   an agent that has not seen the game. The first working version is a
+   blockout; polish rounds follow.
+
 ## The toolkit: `sandbox_ui::pixel`
 
 | Module | What it gives you |
 | --- | --- |
 | `palette` | the master palette (named `Rgb` constants, `MASTER`, `is_master`), `Palette = [Rgb; 3]`, `flash(p)` for hits, `solid(c)` for shadows, `contrast(a, b)` (WCAG ratio) |
 | `sprite` | `Sprite::new(&ROWS)`, `.draw`, `.draw_as(.., Look { flip_x, flip_y, scale }, ..)`, `.draw_centered`, `.draw_keyed` (1 px keyline), `.outline` (a rim of any reach), `.size`, `.check`, `.letters`; `frame(steps, hold, count)`; `color_of`; `Layers` of `SpriteLayer`s (a stack of `.abc` sprites drawn as one actor: one keyline round the union, `.draw_keyed`, `.draw_flashed`, `.draw_white` (a solid white silhouette: the strong hit flash, since `.draw_flashed` barely lifts a dark sprite), `.draw_swapped` per layer, `.colors`, `.check`) |
-| `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither`, `gradient`, `hash` (steady placement), `overlaps` |
+| `paint` | `fill` and `clip` (always to an area), `ring`, `sphere` (lit ball or planet), `Dither` + `dither` (screen-fixed) and `dither_at` (anchored to the thing, world-locked), `gradient`, `hash` (steady placement), `overlaps` |
 | `stars` | `Starfield { width, height, layers, drift }` with `Layer`s; `.draw`, `.draw_layer`, `.stars` |
-| `blast` | `BLAST` (5 frames, 16 x 16), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }`, `.draw`, `.debris` |
+| `blast` | `BLAST` (5 frames, 16 x 16, drawn in 2 x 2 blocks: `BLAST_BLOCK`), `Blast` colours (`FIRE`), `Burst { center, age, steps, scale, speed, seed }` (title art only; field effects use `draw_sized`), `.draw`, `.debris` |
 | `banner` | `opening` (band opening from the middle), `plate` (lit band with shadow, optional hazard stripes), `hazard` |
 | `text` | `Logo { rows, outline, shadow }` + `logo`, `outlined`, `drawable` |
 | `shots` | `Shots::from_env(game)`, `.save(name, &canvas)`, `ppm`, `write_ppm` (PPMs at the canvas's fine size) |
@@ -42,10 +134,10 @@ and evidence every game shares; see "Collection kit" below:
 | Module | What it gives you |
 | --- | --- |
 | `registry` | `Budget::{FLAT, SMALL, LARGE}`, `Art::new(name, budget, frames)` / `Art::plain(name, &[&ROWS], palette)` / `.with_budget`, the `sandbox_ui::layers!` macro, `ART_MARGIN` (4), `check_layers`, `check_budgets`, `check_frames`, `check_master`, `check_colors`, `check_sizes`, `check_draws_inside`, `check_reserved` |
-| `measure` | `colours`, `off_master`, `check_colour_budget` (`FIELD_COLOURS` 32 on `FIELD_SHARE` 0.9, `FIELD_MAX` 40), `check_hard` (scale 1, no blends), `mean_luminance`, `flashes`, `worst_second` (`FLASH_LIMIT` 3), `stands_out`, `check_stand_out` (`GRAPHICS` 3.0), `TEXT` 4.5 |
-| `cvd` | `grey`, `deutan`, `protan`, `tritan`, `preview`, `seen_lum`, `ratio`, `mapped`, `seen_lab`, `hue_apart`, `check_pairs` (apart by `CVD_APART` 1.5 in luminance or `CVD_HUE_APART` 40 in hue and chroma), `check_pairs_luminance` (the old luminance-only rule) |
+| `measure` | `colours`, `off_master`, `check_colour_budget` (`FIELD_COLOURS` 32 on `FIELD_SHARE` 0.9, `FIELD_MAX` 40), `check_hard` (scale 1, no blends), `check_one_grid(&canvas, grid)` (one art pixel size, from the draw record), `mean_luminance`, `flashes`, `worst_second` (`FLASH_LIMIT` 3), `stands_out`, `check_stand_out` (`GRAPHICS` 3.0), `TEXT` 4.5, `hue`, `hue_steps`, `flat_ramps` (`HUE_FLAT` 8 degrees: a report) |
+| `cvd` | `grey`, `deutan`, `protan`, `tritan`, `preview`, `seen_lum`, `ratio`, `mapped`, `seen_lab`, `hue_apart`, `check_pairs` (apart by `CVD_APART` 1.5 in luminance or `CVD_HUE_APART` 40 in hue and chroma), `check_grey_pairs` (`GREY_APART` 1.5 in plain greyscale, hue not counted), `check_pairs_luminance` (the old luminance-only rule) |
 | `sheet` | `sheet(&[Art], grounds)` (1x, 4x, keyed on each ground), `strip(frames, rect, cols)`; `Shots::save_sheet` writes it with `-grey`, `-deutan`, `-protan`, `-tritan` copies |
-| `evidence` | `Evidence::{from_env, screen, sheet, strip, strip_canvases, effects, music, check, note, finish}` and `Frame { field, buttons }`: the per-game report `evidence.sh` runs |
+| `evidence` | `Evidence::{from_env, grid, screen, sheet, strip, strip_canvases, effects, music, check, note, hue_notes, finish}` and `Frame { field, buttons }`: the per-game report `evidence.sh` runs (`screen` adds `check_one_grid`; `sheet` feeds the hue shift notes) |
 | `beat` | `frame` offset by the actor's x (formation idles out of step) |
 
 `sandbox_ui::widgets` stays the place for boxes, buttons and plain text
@@ -201,6 +293,20 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
   `check_pairs_luminance` keeps the older luminance-only rule. The
   sheets' `-deutan`, `-protan` and `-tritan` copies are previews to
   look at, not proof.
+- **Greyscale value** (required): `cvd::check_grey_pairs` on the
+  player's body against each hazard's body and core and each ground it
+  crosses, at least `GREY_APART` 1.5:1 in plain WCAG luminance.
+  `check_pairs` passes a pair on hue alone; this one does not. Declare
+  the set once as `palette::grey_pairs()` (with a doc saying why each
+  pair is one the player must tell apart), check it in `kit.rs` and
+  pass it to `Evidence::grey_pairs`, which prints each ratio and a
+  `- FAIL` line under 1.5; a game that never calls it is listed under
+  "Not measured" (Flap, Rocks, Swarm and Arena declare theirs).
+- **One grid, world dither, still HUD**: `measure::check_one_grid(&canvas,
+  1)` on every screen of the set (drawn with `record_text(true)`, which
+  also records art); `paint::dither_at` for dither on anything that
+  moves; `juice::check_still(&still, &shaken, field, &hud)` for a screen
+  drawn without and with a shake, naming any HUD drawn on the field.
 - **Flashes**: draw the biggest event's frames (`juice::FlashGate`
   gates screen flashes at `FLASH_GAP` 20 steps) and check
   `worst_second(&flashes(&lums)) <= FLASH_LIMIT` (3, WCAG 2.3.1).
@@ -476,8 +582,10 @@ Before you call a restyle done:
       punctuation; `text::drawable`).
 - [ ] Collection kit: `game/tests/kit.rs` runs the art checks over
       `sprites::art()` (`check_sizes` with `ART_MARGIN` and even
-      margins), `check_hard` and master colours over the screenshot
-      set, the colour budget, `check_stand_out`, `check_text`,
+      margins), `check_hard`, `check_one_grid` and master colours over
+      the screenshot set, `cvd::check_grey_pairs` for the player
+      against each hazard, `juice::check_still` under a shake, the
+      colour budget, `check_stand_out`, `check_text`,
       `check_decision_text`, `check_prompts` for touch and keys,
       `check_game_over`, `check_targets`, and a flash strip.
 - [ ] Blinking text uses `widgets::blink_on`, prompts come from

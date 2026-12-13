@@ -1,8 +1,10 @@
 //! Measurements on a drawn [`Canvas`], shared by a
 //! game's tests and its evidence report (`plans/claude/collection-kit.md`,
 //! section 2.1): colours on screen and off the master palette, the hard
-//! retro look (render scale 1, no blends), mean luminance and flash
-//! counts, and contrast of threats on the ground they cross.
+//! retro look (render scale 1, no blends), one size of art pixel
+//! ([`check_one_grid`]), mean luminance and flash counts, contrast of
+//! threats on the ground they cross, and a report of how far each
+//! sub-palette shifts hue from dark to light ([`flat_ramps`]).
 //!
 //! Checks return the misses as a `Vec<String>` (empty when all is well),
 //! so a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
@@ -49,6 +51,15 @@ pub const FLASH_DARK: f32 = 0.8;
 
 /// How many off-master colours [`off_master`] reports at most.
 pub const OFF_MASTER_SHOWN: usize = 8;
+
+/// A ramp whose coloured steps all move less than this many degrees of
+/// hue reads as one colour darkened, not lit ([`flat_ramps`]; principle
+/// 3 of `plans/claude/pixel-principles.md` asks for about 20 a step).
+pub const HUE_FLAT: f32 = 8.0;
+
+/// HSV saturation at or under which a colour has no hue worth counting
+/// (the greys, BLACK, near-white): [`hue`] gives `None`.
+pub const HUE_GREY: f32 = 0.15;
 
 /// The distinct colours of the logical pixels inside `rect` on `canvas`
 /// (each pixel's top-left fine pixel; Skyfire's `colours`).
@@ -140,6 +151,88 @@ pub fn check_hard(canvas: &Canvas) -> Vec<String> {
         misses.push(format!("{} blended pixels", canvas.blended()));
     }
     misses
+}
+
+/// One grid (principle 1): every piece of art in the canvas's draw
+/// record ([`Canvas::drawn`]) has art pixels of `grid` logical px, so on
+/// screen every art pixel is `grid` x the render scale fine px. `grid`
+/// is 1 for most games, 2 for one drawn at a single art scale of 2 (the
+/// grid games). Text is drawn by the font at whole scales and is not in
+/// the art record: a line finer or coarser than the art reads as text.
+/// One miss for each art pixel size off the grid, with how many draws
+/// and the first one's box. A canvas drawn with the record off passes:
+/// turn it on with `canvas.record_text(true)` before drawing.
+pub fn check_one_grid(canvas: &Canvas, grid: i32) -> Vec<String> {
+    let k = canvas.scale();
+    let mut sizes: Vec<(i32, usize, Rect)> = Vec::new();
+    for drawn in canvas.drawn().iter().filter(|d| d.scale != grid) {
+        match sizes.iter_mut().find(|(s, _, _)| *s == drawn.scale) {
+            Some((_, count, _)) => *count += 1,
+            None => sizes.push((drawn.scale, 1, drawn.rect)),
+        }
+    }
+    sizes
+        .into_iter()
+        .map(|(scale, count, rect)| {
+            format!(
+                "{count} art draws with {} fine px art pixels, the grid is {} \
+                 (first at {:?})",
+                scale * k,
+                grid * k,
+                (rect.x, rect.y, rect.w, rect.h)
+            )
+        })
+        .collect()
+}
+
+/// The HSV hue of `c` in degrees (0 to 360), or `None` when its
+/// saturation is at most [`HUE_GREY`].
+pub fn hue((r, g, b): Rgb) -> Option<f32> {
+    let (r, g, b) = (f32::from(r), f32::from(g), f32::from(b));
+    let max = r.max(g).max(b);
+    let range = max - r.min(g).min(b);
+    if max == 0.0 || range / max <= HUE_GREY {
+        return None;
+    }
+    let sector = if max == r {
+        ((g - b) / range).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    };
+    Some(sector * 60.0)
+}
+
+/// How far the hue moves between a `[dark, mid, light]` sub-palette's
+/// coloured steps (greys skipped, [`hue`]), signed degrees from -180 to
+/// 180 in order; empty when fewer than two steps have a hue.
+pub fn hue_steps(palette: Palette) -> Vec<f32> {
+    let hues: Vec<f32> = palette.iter().filter_map(|&c| hue(c)).collect();
+    hues.windows(2)
+        .map(|w| (w[1] - w[0] + 180.0).rem_euclid(360.0) - 180.0)
+        .collect()
+}
+
+/// A report, not a check: one line for each named sub-palette whose
+/// coloured steps all move less than [`HUE_FLAT`] degrees of hue (a ramp
+/// that only darkens), with its steps. Grey ramps (fewer than two
+/// coloured steps) are left out. `evidence.sh` lists these as notes until
+/// the user decides the master palette (`plans/claude/pixel-principles.md`,
+/// finding 5).
+pub fn flat_ramps(palettes: &[(&str, Palette)]) -> Vec<String> {
+    let mut notes = Vec::new();
+    for &(name, palette) in palettes {
+        let steps = hue_steps(palette);
+        if !steps.is_empty() && steps.iter().all(|s| s.abs() < HUE_FLAT) {
+            let shown: Vec<String> = steps.iter().map(|s| format!("{s:+.0}")).collect();
+            notes.push(format!(
+                "{name} {palette:?}: hue steps {} degrees, all under {HUE_FLAT}",
+                shown.join(", ")
+            ));
+        }
+    }
+    notes
 }
 
 /// The mean WCAG relative luminance (0.0 to 1.0) of the logical pixels

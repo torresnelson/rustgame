@@ -209,6 +209,16 @@ fn every_effect_is_played_and_in_range_and_the_music_holds() {
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1): `check_pairs` can pass a pair on
+/// hue alone, which a greyscale screen, a dim phone or a player who
+/// reads by value does not see.
+#[test]
+fn the_bat_reads_apart_from_every_hazard_in_grey() {
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
 /// Flap's evidence: every screen in both layouts for keys and touch,
 /// the art sheet, the crash's flash strip, the effects and the music.
 /// Writes only when `RUSTGAME_SHOTS` names a folder (`evidence.sh flap`).
@@ -238,5 +248,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let tracks = cues::tracks(&songs::songs());
     evidence.music(&tracks, &Game::cue_names(), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }
