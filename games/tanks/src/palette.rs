@@ -6,7 +6,7 @@
 //! Value first: the tanks' bodies (sky and salmon) are the light middle
 //! of the field, the grass a step darker, the shells a dark magenta rim
 //! round a white core inside a black keyline, so each reads apart in
-//! plain grey ([`grey_pairs`]). Magenta and purple are the shells'
+//! plain grey (`grey_pairs`, in tests). Magenta and purple are the shells'
 //! alone ([`DANGER`]). Player one's tank is blue, player two's (or the
 //! computer's) salmon, and the two differ by shape as well.
 
