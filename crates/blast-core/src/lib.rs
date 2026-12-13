@@ -1396,5 +1396,8 @@ pub fn walk(pos: &mut Pos, dir: Dir, speed: i32, open: impl Fn(Cell) -> bool) ->
     moved + step
 }
 
+mod bot;
+pub use bot::autopilot;
+
 #[cfg(test)]
 mod tests;

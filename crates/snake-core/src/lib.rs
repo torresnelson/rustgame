@@ -173,5 +173,82 @@ impl Snake {
     }
 }
 
+/// The way a computer player would go next, for the attract demo: of the
+/// ways that do not hit a wall or the body at once, those leaving the
+/// snake at least as much room as its length, nearest the food first
+/// (by a path round the body), else the roomiest way. `None` when every
+/// way is blocked. Pure: the same snake always gets the same answer.
+pub fn autopilot(snake: &Snake) -> Option<Direction> {
+    let heading = snake.next_heading();
+    let (x, y) = snake.head();
+    // The tail leaves its cell next step unless the snake is growing.
+    let solid = snake.body.len() - usize::from(snake.grow == 0);
+    let blocked: Vec<Cell> = snake.body.iter().take(solid).copied().collect();
+    let ways = [heading, turned(heading, true), turned(heading, false)];
+    let mut best: Option<(bool, i32, usize, Direction)> = None;
+    for way in ways {
+        let (dx, dy) = way.delta();
+        let next = (x + dx, y + dy);
+        if !in_bounds(next) || blocked.contains(&next) {
+            continue;
+        }
+        let (room, food) = flood(next, &blocked, snake.food);
+        let roomy = room >= snake.body.len();
+        let distance = food.map_or(i32::MAX, |d| d as i32);
+        // Roomy first, then nearest the food, then the most room.
+        let better = match best {
+            None => true,
+            Some((r, d, n, _)) => (roomy, -distance, room) > (r, -d, n),
+        };
+        if better {
+            best = Some((roomy, distance, room, way));
+        }
+    }
+    best.map(|(.., way)| way)
+}
+
+/// The way a quarter turn left (or right) of `way`.
+fn turned(way: Direction, left: bool) -> Direction {
+    match (way, left) {
+        (Direction::Up, true) | (Direction::Down, false) => Direction::Left,
+        (Direction::Up, false) | (Direction::Down, true) => Direction::Right,
+        (Direction::Left, true) | (Direction::Right, false) => Direction::Down,
+        (Direction::Left, false) | (Direction::Right, true) => Direction::Up,
+    }
+}
+
+/// The free cells reachable from `from` (itself included) and the steps
+/// to `food` among them, if it is reachable.
+fn flood(from: Cell, blocked: &[Cell], food: Option<Cell>) -> (usize, Option<usize>) {
+    let index = |(x, y): Cell| (y * COLUMNS + x) as usize;
+    let mut seen = vec![false; (COLUMNS * ROWS) as usize];
+    for &cell in blocked {
+        seen[index(cell)] = true;
+    }
+    seen[index(from)] = true;
+    let mut queue = VecDeque::from([(from, 0)]);
+    let (mut room, mut found) = (0, None);
+    while let Some((cell, depth)) = queue.pop_front() {
+        room += 1;
+        if Some(cell) == food && found.is_none() {
+            found = Some(depth);
+        }
+        for way in [
+            Direction::Up,
+            Direction::Down,
+            Direction::Left,
+            Direction::Right,
+        ] {
+            let (dx, dy) = way.delta();
+            let next = (cell.0 + dx, cell.1 + dy);
+            if in_bounds(next) && !seen[index(next)] {
+                seen[index(next)] = true;
+                queue.push_back((next, depth + 1));
+            }
+        }
+    }
+    (room, found)
+}
+
 #[cfg(test)]
 mod tests;

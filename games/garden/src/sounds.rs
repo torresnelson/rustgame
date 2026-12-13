@@ -19,12 +19,12 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "shot",
             render(&[note(THIN, (900.0, 1500.0), 0.04, (0.18, 0.0))]),
         ),
-        // A soft thud: a seed into a toadstool.
+        // A soft clunk: water on a pot.
         (
-            "mushroom",
+            "pot",
             render(&[note(Wave::Triangle, (330.0, 220.0), 0.04, (0.35, 0.0))]),
         ),
-        // A puff: the last hit breaks a toadstool up.
+        // A crack and puff: the last hit breaks a pot up.
         (
             "cleared",
             render(&[
@@ -32,7 +32,7 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (440.0, 660.0), 0.05, (0.3, 0.0)),
             ]),
         ),
-        // A wet pop: a worm segment hit.
+        // A clank: a cogchain link knocked off.
         (
             "segment",
             render(&[
@@ -40,7 +40,7 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (520.0, 260.0), 0.06, (0.28, 0.0)),
             ]),
         ),
-        // Two notes stepping apart: the worm cut in two.
+        // Two notes stepping apart: the cogchain cut in two.
         (
             "split",
             render(&[
@@ -48,17 +48,17 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(PULSE, (440.0, 440.0), 0.06, (0.22, 0.0)),
             ]),
         ),
-        // A springy boing as the cricket hops.
+        // A springy boing as the springer hops.
         (
             "jumper",
             render(&[note(SQUARE, (220.0, 520.0), 0.07, (0.18, 0.0))]),
         ),
-        // A whistle falling: the beetle diving in.
+        // A whistle falling: the sower dropping in.
         (
             "dropper",
             render(&[note(Wave::Triangle, (1400.0, 500.0), 0.22, (0.3, 0.0))]),
         ),
-        // A slow wobble: the snail sliding across (repeats while it does).
+        // A slow wobble: the smogcrab scuttling across (repeats while it does).
         (
             "crosser",
             render(&[
@@ -66,12 +66,12 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (240.0, 180.0), 0.1, (0.3, 0.0)),
             ]),
         ),
-        // A sour bend down: a toadstool turned poison.
+        // A sour bend down: a pot blighted.
         (
-            "poison",
+            "blight",
             render(&[note(SQUARE, (700.0, 420.0), 0.09, (0.16, 0.0))]),
         ),
-        // A quick run up for a creature's points.
+        // A quick run up for a pest's points.
         (
             "bonus",
             render(&[
@@ -88,21 +88,10 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(SQUARE, (300.0, 60.0), 0.35, (0.25, 0.0)),
             ]),
         ),
-        // A bright tick for each toadstool put right.
+        // A bright tick for each pot put right.
         (
             "restore",
             render(&[note(Wave::Triangle, (1568.0, 1568.0), 0.04, (0.35, 0.0))]),
-        ),
-        // A little fanfare: the worm is gone, another comes.
-        (
-            "wave",
-            render(&[
-                tone(PULSE, 523.0, 0.07, 0.3),
-                tone(PULSE, 659.0, 0.07, 0.3),
-                tone(PULSE, 784.0, 0.07, 0.3),
-                Note::rest(0.03),
-                note(PULSE, (1047.0, 1047.0), 0.2, (0.3, 0.0)),
-            ]),
         ),
         // Bright chimes climbing to the octave.
         (
@@ -112,25 +101,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 tone(Wave::Triangle, 988.0, 0.07, 0.42),
                 tone(Wave::Triangle, 1175.0, 0.07, 0.42),
                 note(Wave::Triangle, (1568.0, 1568.0), 0.2, (0.4, 0.0)),
-            ]),
-        ),
-        // Off we go: three notes up.
-        (
-            "start",
-            render(&[
-                tone(SQUARE, 392.0, 0.06, 0.25),
-                tone(SQUARE, 523.0, 0.06, 0.25),
-                note(SQUARE, (784.0, 784.0), 0.14, (0.25, 0.0)),
-            ]),
-        ),
-        // A slow walk down.
-        (
-            "over",
-            render(&[
-                tone(SQUARE, 392.0, 0.15, 0.28),
-                tone(SQUARE, 330.0, 0.15, 0.28),
-                tone(SQUARE, 262.0, 0.15, 0.28),
-                note(SQUARE, (196.0, 131.0), 0.4, (0.28, 0.0)),
             ]),
         ),
         // A blip down for a pause, a blip up to go on.

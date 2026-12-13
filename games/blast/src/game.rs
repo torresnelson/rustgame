@@ -1,13 +1,24 @@
 //! Blast screens with no engine code: ready (with the 1P or 2P choice),
 //! playing, paused and over. Each 1/60 s [`Game::step`] feeds the keys
 //! and thumbs held to the rules; presses, slides and releases act through
-//! [`Game::handle`]; frames come out on a `Canvas` (in `draw`).
+//! [`Game::handle`]; frames come out on a `Canvas` (in `draw`). The juice
+//! (points and chains rising where foes burn, hit-stop, shake, the gated
+//! flash) is worked out here from what each step changed; the rules never
+//! see it. Idle on the ready screen, the game plays itself
+//! ([`blast_core::autopilot`]) until any key or tap.
 
-use blast_core::{Blast, Cell, Dir, Event as BlastEvent, Input, Mode, Sound, TILE, stick};
+use blast_core::{
+    Blast, Cell, Dir, Event as BlastEvent, HURRY_STEPS, Input, Life, Mode, Power, SQUEEZE_STEPS,
+    SUB, Sound, TILE, autopilot, stick,
+};
 use pixelfont::Rect;
-use sandbox_ui::PointerId;
+use sandbox_ui::attract::{Attract, Event as Demo};
+use sandbox_ui::juice::{FlashGate, HitStop, Motion, Popup, Popups, Shake};
+use sandbox_ui::music::cues::{Cue, CueNames, Jingle};
 use sandbox_ui::widgets::{contains, sound_button};
-use touch::Button;
+use sandbox_ui::{InputKind, PointerId};
+use sfx::music::compose::CueSongs;
+use touch::{Button, TapGuard};
 
 /// Where the best score (alone) is saved.
 pub const STORAGE_KEY: &str = "blast.best";
@@ -15,6 +26,21 @@ pub const STORAGE_KEY: &str = "blast.best";
 pub const BANNER_STEPS: u64 = 120;
 /// The game over screen ignores taps and keys this many steps.
 pub const RESTART_STEPS: u64 = 45;
+/// Foes burning within this many steps of each other make a chain (a
+/// lantern's flames last [`blast_core::FLAME_STEPS`] and set off others).
+pub const CHAIN_STEPS: u64 = 40;
+/// The field freezes this many steps when a miner is caught, and on each
+/// link of a chain of foes.
+pub const CAUGHT_STOP: u32 = 6;
+pub const CHAIN_STOP: u32 = 3;
+/// The field shakes this far (px) over this many steps when a miner is
+/// caught, and less on a chain (never for one foe or a block).
+pub const CAUGHT_SHAKE: (i32, u32) = (3, 14);
+pub const CHAIN_SHAKE: (i32, u32) = (2, 8);
+/// Pop-ups showing at once.
+pub const POPUPS: usize = 8;
+/// How far apart (px, centre to centre) two pop-ups keep.
+pub const POP_APART: (i32, i32) = (40, 12);
 
 /// A key, as pressed or let go. The game decides what it does by mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +59,8 @@ pub enum Key {
     P,
     M,
     Q,
+    /// Reduced motion on or off (in the pause box).
+    R,
     One,
     Two,
     Escape,
@@ -93,6 +121,8 @@ pub enum Outcome {
     Quit,
     /// A new best score: save `Game::best`.
     Save,
+    /// The reduced-motion switch changed: save `Game::motion`.
+    SaveMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,8 +143,8 @@ pub enum Control {
 /// The stats, buttons and thumb areas of one mode in one orientation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hud {
-    /// Named stat boxes: SCORE, BEST, LEVEL, MINER, FOES alone; P1, P2 and
-    /// ROUND in versus.
+    /// Named stat boxes: SCORE, LIVES, POWER, LEVEL and FOES alone; P1,
+    /// P2 and ROUND in versus.
     pub boxes: Vec<(&'static str, Rect)>,
     pub pause: Button,
     /// The speaker: sound off and on, as M does.
@@ -160,24 +190,31 @@ impl Layout {
         }
     }
 
-    /// A cell's square in canvas pixels.
-    pub fn cell_rect(&self, (x, y): Cell) -> Rect {
-        Rect::new(self.field.0 + x * TILE, self.field.1 + y * TILE, TILE, TILE)
-    }
-
     /// The 1 PLAYER and 2 PLAYERS buttons on the ready screen.
     pub fn options(&self) -> [Rect; 2] {
         let (x, y) = self.field;
         [
-            Rect::new(x + 30, y + 64, 180, 22),
-            Rect::new(x + 30, y + 90, 180, 22),
+            Rect::new(x + 24, y + 47, 192, 30),
+            Rect::new(x + 24, y + 81, 192, 30),
         ]
+    }
+
+    /// The pause box over the grid.
+    pub fn pause_box(&self) -> Rect {
+        let (x, y) = self.field;
+        Rect::new(x + 8, y + 36, 224, 144)
+    }
+
+    /// The reduced-motion switch on the pause screen.
+    pub fn motion_button(&self) -> Rect {
+        let (x, y) = self.field;
+        Rect::new(x + 20, y + 98, 200, 30)
     }
 
     /// The MENU button on the pause screen.
     pub fn menu_button(&self) -> Rect {
         let (x, y) = self.field;
-        Rect::new(x + 70, y + 124, 100, 26)
+        Rect::new(x + 70, y + 138, 100, 30)
     }
 
     /// The player whose half `pos` is in (versus): left and right side
@@ -202,8 +239,8 @@ pub fn landscape() -> Layout {
         solo: Hud {
             boxes: vec![
                 ("SCORE", Rect::new(4, 24, 88, 34)),
-                ("BEST", Rect::new(4, 64, 88, 34)),
-                ("MINER", Rect::new(4, 104, 88, 40)),
+                ("LIVES", Rect::new(4, 64, 88, 34)),
+                ("POWER", Rect::new(4, 104, 88, 40)),
                 ("LEVEL", Rect::new(340, 24, 88, 34)),
                 ("FOES", Rect::new(340, 108, 88, 36)),
             ],
@@ -241,9 +278,9 @@ pub fn portrait() -> Layout {
         solo: Hud {
             boxes: vec![
                 ("SCORE", Rect::new(4, 8, 80, 34)),
-                ("BEST", Rect::new(88, 8, 80, 34)),
+                ("LIVES", Rect::new(88, 8, 80, 34)),
                 ("LEVEL", Rect::new(172, 8, 80, 34)),
-                ("MINER", Rect::new(4, 52, 100, 40)),
+                ("POWER", Rect::new(4, 52, 100, 40)),
                 ("FOES", Rect::new(108, 52, 52, 40)),
             ],
             sound: sound_button(Rect::new(164, 52, 42, 40)),
@@ -322,6 +359,40 @@ pub fn sound_name(sound: Sound) -> &'static str {
     }
 }
 
+/// The cue names of a cue sheet: the kit's, with the new best's jingle
+/// when the sheet has one.
+pub fn cue_names(songs: &CueSongs) -> CueNames {
+    let best = songs.jingles.iter().any(|(name, _)| *name == "best");
+    CueNames {
+        best: best.then_some("best"),
+        ..CueNames::default()
+    }
+}
+
+/// The jingles to play of those a frame asked for: a new best's jingle
+/// stands in for the game over one when the cue sheet has it.
+pub fn jingles_to_play(jingles: &[Jingle], has_best: bool) -> Vec<Jingle> {
+    let best = has_best && jingles.contains(&Jingle::Best);
+    jingles
+        .iter()
+        .copied()
+        .filter(|&j| match j {
+            Jingle::Best => best,
+            Jingle::Over => !best,
+            _ => true,
+        })
+        .collect()
+}
+
+/// What a power-up's pop-up says.
+pub fn power_words(power: Power) -> &'static str {
+    match power {
+        Power::Bomb => "+1 BOMB",
+        Power::Range => "FLAME UP",
+        Power::Speed => "SPEED UP",
+    }
+}
+
 /// A finger on the screen, in canvas pixels, and what it works.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Touch {
@@ -340,6 +411,9 @@ pub struct Banner {
     pub warning: bool,
 }
 
+/// A miner's powers: lanterns, flame reach and speed-ups.
+type Powers = (u32, i32, u32);
+
 pub struct Game {
     pub web: bool,
     pub phase: Phase,
@@ -352,9 +426,26 @@ pub struct Game {
     pub steps: u64,
     pub banner: Option<Banner>,
     pub sound_on: bool,
+    /// The input last used, for the words of prompts (set by `main`).
+    pub input: InputKind,
+    /// The reduced-motion switch (set by `main` from storage).
+    pub motion: Motion,
+    /// The idle timer and the demo on the ready screen.
+    pub attract: Attract,
+    /// Foes burnt in the chain going on, and the step of the last one.
+    pub chain: (usize, u64),
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
+    /// Jingles to play, oldest first ([`Game::take_jingles`]).
+    jingles: Vec<Jingle>,
     over_step: u64,
+    /// Drops the tap that changed the screen from acting on the next.
+    guard: TapGuard,
+    stop: HitStop,
+    shake: Shake,
+    flash: FlashGate,
+    /// Points, chains and power-ups, rising where they happened (grid px).
+    popups: Popups<POPUPS>,
     /// Keys held, oldest first (the newest walking key wins).
     held: Vec<Key>,
     /// Bomb presses since the last step, per player.
@@ -377,8 +468,18 @@ impl Game {
             steps: 0,
             banner: None,
             sound_on: true,
+            input: InputKind::Keys,
+            motion: Motion::default(),
+            attract: Attract::new(),
+            chain: (0, 0),
             sounds: Vec::new(),
+            jingles: Vec::new(),
             over_step: 0,
+            guard: TapGuard::default(),
+            stop: HitStop::default(),
+            shake: Shake::default(),
+            flash: FlashGate::default(),
+            popups: Popups::new(),
             held: Vec::new(),
             bomb_pressed: [false; 2],
             touches: Vec::new(),
@@ -391,14 +492,61 @@ impl Game {
         std::mem::take(&mut self.sounds)
     }
 
+    /// The jingles to play since the last call.
+    pub fn take_jingles(&mut self) -> Vec<Jingle> {
+        std::mem::take(&mut self.jingles)
+    }
+
     pub fn mode(&self) -> Mode {
         self.blast.mode
     }
 
+    /// Whether the game is playing itself on the ready screen.
+    pub fn demo(&self) -> bool {
+        self.attract.playing()
+    }
+
+    /// The music this screen wants: the title (and under the demo), the
+    /// stage a layer higher every two levels or rounds, the hurry once
+    /// the clock is short alone or the squeeze is on in versus, nothing
+    /// once over.
+    pub fn cue(&self) -> Cue {
+        match self.phase {
+            Phase::Ready => Cue::Title,
+            _ if self.demo() => Cue::Title,
+            Phase::Over => Cue::Silent,
+            Phase::Playing | Phase::Paused => {
+                let short = match self.mode() {
+                    Mode::Solo => HURRY_STEPS,
+                    Mode::Versus => SQUEEZE_STEPS,
+                };
+                if self.blast.time_left <= short {
+                    Cue::Hurry
+                } else {
+                    Cue::Stage(1 + (self.blast.level.saturating_sub(1) / 2).min(3) as u8)
+                }
+            }
+        }
+    }
+
+    /// Game time in ms, for the tap guard.
+    fn now_ms(&self) -> u64 {
+        self.steps * 1000 / 60
+    }
+
+    /// The pop-ups showing now.
+    #[cfg(test)]
+    pub fn popups(&self) -> impl Iterator<Item = &Popup> {
+        self.popups.live(self.steps)
+    }
+
     /// What player `p` asks for: the newest walking key held (and the one
     /// before it), else their newest thumbstick; a bomb press since the
-    /// last step.
+    /// last step. The demo's miner asks the autopilot.
     pub fn input(&self, p: usize, layout: &Layout) -> Input {
+        if self.demo() {
+            return autopilot(&self.blast, p);
+        }
         let walk: &[(Key, Dir)] = match self.mode() {
             Mode::Solo => &SOLO_WALK,
             Mode::Versus => &VERSUS_WALK[p],
@@ -431,23 +579,54 @@ impl Game {
     /// One 1/60 s step.
     pub fn step(&mut self, layout: &Layout) -> Outcome {
         self.steps += 1;
-        if self.phase != Phase::Playing {
-            return Outcome::Continue;
+        self.shake.tick();
+        match self.phase {
+            Phase::Ready => {
+                if let Demo::Start(seed) = self.attract.step(false) {
+                    self.start_demo(seed);
+                }
+                return Outcome::Continue;
+            }
+            Phase::Playing => {
+                if self.demo() && self.attract.step(false) == Demo::End {
+                    self.leave_demo();
+                    return Outcome::Continue;
+                }
+                if self.stop.tick() {
+                    return Outcome::Continue;
+                }
+            }
+            Phase::Paused | Phase::Over => return Outcome::Continue,
         }
         let inputs: Vec<Input> = (0..self.blast.players.len())
             .map(|p| self.input(p, layout))
             .collect();
         self.bomb_pressed = [false; 2];
+        let before: Vec<(Life, Powers)> = self
+            .blast
+            .players
+            .iter()
+            .map(|m| (m.life, (m.capacity, m.range, m.speed_ups)))
+            .collect();
         let event = self.blast.step(&inputs);
-        let names = self.blast.take_sounds().into_iter().map(sound_name);
-        self.sounds.extend(names);
+        for sound in self.blast.take_sounds() {
+            // The clear and game over jingles stand in for their effects;
+            // the demo is silent.
+            if !self.demo() && !matches!(sound, Sound::LevelClear | Sound::GameOver) {
+                self.sounds.push(sound_name(sound));
+            }
+        }
+        self.note_juice(&before);
         let level = self.blast.level;
         let text = match event {
             BlastEvent::Nothing | BlastEvent::LifeLost => None,
             BlastEvent::Hurry => Some(("HURRY UP!".to_string(), true)),
             BlastEvent::Squeeze => Some(("SQUEEZE!".to_string(), true)),
             BlastEvent::ExitOpen => Some(("EXIT OPEN".to_string(), false)),
-            BlastEvent::LevelClear => Some(("LEVEL CLEAR".to_string(), false)),
+            BlastEvent::LevelClear => {
+                self.jingles.push(Jingle::Clear);
+                Some(("LEVEL CLEAR".to_string(), false))
+            }
             BlastEvent::NextLevel => Some((format!("LEVEL {level}"), false)),
             BlastEvent::NextRound => Some((format!("ROUND {level}"), false)),
             BlastEvent::RoundOver(Some(w)) => Some((format!("P{} WINS ROUND", w + 1), false)),
@@ -460,6 +639,91 @@ impl Game {
         Outcome::Continue
     }
 
+    /// What a step showed: points rising where each foe burnt, a chain's
+    /// count, stop and shake when foes burn in a chain, a power-up's
+    /// name over the miner who took it, and the stop, shake and gated
+    /// flash when a miner is caught. `before`: each miner's life and
+    /// powers before the step.
+    fn note_juice(&mut self, before: &[(Life, Powers)]) {
+        let step = self.steps;
+        let burnt: Vec<(i32, i32, u32)> = self
+            .blast
+            .enemies
+            .iter()
+            .filter(|e| e.dying == Some(0))
+            .map(|e| (e.pos.0 / SUB, e.pos.1 / SUB, e.kind.points()))
+            .collect();
+        for (x, y, points) in burnt {
+            let (count, last) = self.chain;
+            let count = if count > 0 && step <= last + CHAIN_STEPS {
+                count + 1
+            } else {
+                1
+            };
+            self.chain = (count, step);
+            if self.mode() == Mode::Solo {
+                self.pop(
+                    &points.to_string(),
+                    (x, y - 6),
+                    crate::palette::pop(count),
+                    1,
+                );
+            }
+            if count >= 2 {
+                let text = format!("CHAIN X{count}");
+                self.pop(&text, (x, y - 6), crate::palette::pop(count), 2);
+                self.stop.hit(CHAIN_STOP);
+                self.shake.kick(CHAIN_SHAKE);
+                if !self.demo() {
+                    self.sounds.push("chain");
+                }
+            }
+        }
+        for (p, &(life, powers)) in before.iter().enumerate() {
+            let Some(miner) = self.blast.players.get(p) else {
+                continue;
+            };
+            let (x, y) = (miner.pos.0 / SUB, miner.pos.1 / SUB);
+            if life == Life::Alive && miner.life == Life::Dying(0) {
+                self.stop.hit(CAUGHT_STOP);
+                self.shake.kick(CAUGHT_SHAKE);
+                self.flash.try_flash(step);
+            }
+            let now = (miner.capacity, miner.range, miner.speed_ups);
+            let took = [
+                (now.0 > powers.0, Power::Bomb),
+                (now.1 > powers.1, Power::Range),
+                (now.2 > powers.2, Power::Speed),
+            ];
+            if let Some(&(_, power)) = took.iter().find(|(up, _)| *up)
+                && miner.life == Life::Alive
+            {
+                self.pop(
+                    power_words(power),
+                    (x, y - 12),
+                    crate::palette::POWER_POP,
+                    1,
+                );
+            }
+        }
+    }
+
+    /// A pop-up at `at` (grid px) at font `scale`, lifted above any
+    /// still close by.
+    fn pop(&mut self, text: &str, at: (i32, i32), color: sandbox_ui::Rgb, scale: i32) {
+        let step = self.steps;
+        let mut spot = at;
+        while self
+            .popups
+            .live(step)
+            .any(|p| (p.at.0 - spot.0).abs() < POP_APART.0 && (p.at.1 - spot.1).abs() < POP_APART.1)
+        {
+            spot.1 -= POP_APART.1;
+        }
+        self.popups
+            .push(Popup::new(text, spot, color, step).scaled(scale));
+    }
+
     fn show(&mut self, text: String, warning: bool) {
         self.banner = Some(Banner {
             text,
@@ -469,12 +733,20 @@ impl Game {
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        // Any key or tap ends a demo, and is swallowed.
+        if matches!(event, Event::KeyDown(_) | Event::Press { .. })
+            && self.attract.input() == Demo::Swallow
+        {
+            self.leave_demo();
+            return Outcome::Continue;
+        }
         match event {
             Event::KeyUp(key) => self.held.retain(|&k| k != key),
             Event::KeyDown(Key::Escape) if !self.web => return self.quit(),
             Event::KeyDown(Key::Escape) => self.pause(),
             Event::KeyDown(Key::M) => self.toggle_sound(),
             Event::KeyDown(Key::P) => self.toggle_pause(),
+            Event::KeyDown(Key::R) if self.phase == Phase::Paused => return self.toggle_motion(),
             Event::KeyDown(key) => return self.key(key),
             Event::Press { id, pos } => return self.press(id, pos, layout),
             Event::Move { id, pos } => {
@@ -512,11 +784,15 @@ impl Game {
                 Key::Q => return self.back_to_ready(),
                 _ => {}
             },
-            Phase::Over => {
-                if matches!(key, Key::Enter | Key::Space) {
-                    self.after_over();
+            Phase::Over => match key {
+                Key::Enter | Key::Space => self.after_over(self.choice),
+                Key::One => self.after_over(Mode::Solo),
+                Key::Two => self.after_over(Mode::Versus),
+                Key::Q if self.steps >= self.over_step + RESTART_STEPS => {
+                    return self.back_to_ready();
                 }
-            }
+                _ => {}
+            },
         }
         Outcome::Continue
     }
@@ -527,6 +803,11 @@ impl Game {
         }
         if layout.hud(self.mode()).sound.contains(pos) {
             self.toggle_sound();
+            return Outcome::Continue;
+        }
+        // A tap just after the screen changed does nothing (play is never
+        // guarded: a quick bomb tap must drop).
+        if self.phase != Phase::Playing && !self.guard.allows(self.now_ms()) {
             return Outcome::Continue;
         }
         match self.phase {
@@ -561,9 +842,12 @@ impl Game {
                 if contains(layout.menu_button(), pos) {
                     return self.back_to_ready();
                 }
+                if contains(layout.motion_button(), pos) {
+                    return self.toggle_motion();
+                }
                 self.resume();
             }
-            Phase::Over => self.after_over(),
+            Phase::Over => self.after_over(self.choice),
         }
         Outcome::Continue
     }
@@ -576,22 +860,47 @@ impl Game {
         }
     }
 
-    /// Start a new game in `mode`, with the start sound.
+    /// The reduced-motion switch in the pause box.
+    fn toggle_motion(&mut self) -> Outcome {
+        self.motion = self.motion.toggled();
+        Outcome::SaveMotion
+    }
+
+    /// Clear what the last game left showing and guard the next tap.
+    fn fresh_screen(&mut self) {
+        self.banner = None;
+        self.popups.clear();
+        self.chain = (0, 0);
+        self.stop = HitStop::default();
+        self.shake = Shake::default();
+        self.held.clear();
+        self.touches.clear();
+        self.bomb_pressed = [false; 2];
+        self.guard.changed(self.now_ms());
+    }
+
+    /// Start a new game in `mode`, with the start jingle.
     fn begin(&mut self, mode: Mode) {
         self.choice = mode;
         self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         self.blast = Blast::new(mode, self.seed);
         self.phase = Phase::Playing;
         self.new_best = false;
-        self.held.clear();
-        self.touches.clear();
-        self.bomb_pressed = [false; 2];
+        self.fresh_screen();
         let text = match mode {
             Mode::Solo => "LEVEL 1",
             Mode::Versus => "ROUND 1",
         };
         self.show(text.to_string(), false);
-        self.sounds.push("start");
+        self.jingles.push(Jingle::Start);
+    }
+
+    /// The demo: a level alone from `seed`, played by the autopilot.
+    fn start_demo(&mut self, seed: u64) {
+        self.blast = Blast::new(Mode::Solo, seed);
+        self.phase = Phase::Playing;
+        self.fresh_screen();
+        self.show("LEVEL 1".to_string(), false);
     }
 
     /// P or the PAUSE button: pause, go on, or start from the ready screen.
@@ -609,6 +918,7 @@ impl Game {
         if self.phase == Phase::Playing {
             self.phase = Phase::Paused;
             self.sounds.push("pause");
+            self.guard.changed(self.now_ms());
         }
         self.touches.clear();
         self.held.clear();
@@ -619,13 +929,24 @@ impl Game {
         if self.phase == Phase::Paused {
             self.phase = Phase::Playing;
             self.sounds.push("resume");
+            self.guard.changed(self.now_ms());
         }
     }
 
-    /// Back to the ready screen from a pause, keeping a new best.
+    /// Back to the ready screen from a demo, with an empty quarry: the
+    /// demo's score is never a best.
+    fn leave_demo(&mut self) {
+        self.attract.over();
+        self.phase = Phase::Ready;
+        self.fresh_screen();
+        self.blast = Blast::new(self.choice, self.seed);
+    }
+
+    /// Back to the ready screen from a pause or a game over, keeping a
+    /// new best.
     fn back_to_ready(&mut self) -> Outcome {
         self.phase = Phase::Ready;
-        self.banner = None;
+        self.fresh_screen();
         if self.keep_best() {
             Outcome::Save
         } else {
@@ -633,18 +954,18 @@ impl Game {
         }
     }
 
-    /// A tap or Enter on the game over screen, once it has shown a moment:
-    /// back to the ready screen.
-    fn after_over(&mut self) {
+    /// A tap, Enter or space on the game over screen, once it has shown a
+    /// moment: play again (1 or 2 pick the mode).
+    fn after_over(&mut self, mode: Mode) {
         if self.steps >= self.over_step + RESTART_STEPS {
-            self.phase = Phase::Ready;
-            self.banner = None;
+            self.begin(mode);
         }
     }
 
-    /// Keep a new best from the game in progress (alone); true if it is.
+    /// Keep a new best from the game in progress (alone, never from the
+    /// demo); true if it is.
     fn keep_best(&mut self) -> bool {
-        if self.mode() == Mode::Solo && self.blast.score > self.best {
+        if self.mode() == Mode::Solo && !self.demo() && self.blast.score > self.best {
             self.best = self.blast.score;
             self.new_best = true;
             return true;
@@ -660,12 +981,23 @@ impl Game {
     }
 
     fn finish(&mut self) -> Outcome {
+        if self.demo() {
+            self.leave_demo();
+            return Outcome::Continue;
+        }
         self.phase = Phase::Over;
         self.over_step = self.steps;
         self.banner = None;
         self.touches.clear();
         self.held.clear();
+        self.guard.changed(self.now_ms());
+        if self.mode() == Mode::Versus {
+            self.jingles.push(Jingle::Clear);
+            return Outcome::Continue;
+        }
+        self.jingles.push(Jingle::Over);
         if self.keep_best() {
+            self.jingles.push(Jingle::Best);
             Outcome::Save
         } else {
             Outcome::Continue

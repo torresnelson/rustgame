@@ -33,16 +33,16 @@ fi
 # crate, site path, then the screens in page order.
 list=$(cat <<'EOF'
 arena arena landscape-touch-playing portrait-touch-playing
-blast blast playing burst versus
+blast blast landscape-touch-busy portrait-touch-versus
 bricks bricks playing serve ready
 burrow burrow playing busy ready
 crates crates level9 pushed levels
 defend defend playing tally ready
-dive dive playing bonus ready
+dive dive landscape-touch-playing landscape-touch-banner landscape-touch-ready
 flap flap playing hit ready
 four-in-a-row fourinarow playing won-flash ready
 game-of-life gameoflife running gun picker-pulsar
-garden garden playing wave5 ready
+garden garden portrait-touch-playing landscape-touch-banner portrait-touch-ready
 hoops hoops playing dunk-up hot-three
 hopper hopper playing hop ready
 kick kick playing charging goal-banner

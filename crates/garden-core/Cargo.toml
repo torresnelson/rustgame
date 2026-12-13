@@ -1,6 +1,6 @@
 [package]
 name = "garden-core"
-description = "Garden rules: a crawler winding down through mushrooms, a shooter in the patch, and creatures that eat, plant and poison."
+description = "Garden rules: a crawler winding down through pots, a shooter in the patch, and creatures that eat, plant and blight."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

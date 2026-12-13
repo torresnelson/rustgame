@@ -9,6 +9,11 @@
 //! All speeds are per 1/60 s step; positions are field pixels, origin
 //! top-left, and enemies and the ship are placed by their centre.
 
+mod autopilot;
+pub use autopilot::{
+    AIM_TOLERANCE, BULLET_CLEAR, BULLET_LOOKAHEAD, DIVER_ABOVE, DIVER_CLEAR, autopilot,
+};
+
 use fastrand::Rng;
 use std::f32::consts::TAU;
 

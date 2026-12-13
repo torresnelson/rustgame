@@ -1,4 +1,6 @@
 //! The Dive sound effects, synthesised at start-up (see the `sfx` crate).
+//! A game's start, a cleared stage and the game over are the music's
+//! jingles (`songs`), not effects.
 
 use sfx::{Note, Wave, render};
 
@@ -45,17 +47,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
             "dive",
             render(&[note(Wave::Triangle, (1500.0, 420.0), 0.32, (0.3, 0.0))]),
         ),
-        // A fanfare as a stage comes in.
-        (
-            "stage",
-            render(&[
-                note(PULSE, (440.0, 440.0), 0.07, (0.28, 0.28)),
-                note(PULSE, (554.0, 554.0), 0.07, (0.28, 0.28)),
-                note(PULSE, (659.0, 659.0), 0.07, (0.28, 0.28)),
-                Note::rest(0.03),
-                note(PULSE, (880.0, 880.0), 0.2, (0.28, 0.0)),
-            ]),
-        ),
         // A bright run up and a held chime for the bonus stage result.
         (
             "bonus",
@@ -75,25 +66,6 @@ pub fn sounds() -> Vec<(&'static str, Vec<f32>)> {
                 note(Wave::Triangle, (831.0, 831.0), 0.08, (0.45, 0.4)),
                 note(Wave::Triangle, (988.0, 988.0), 0.08, (0.45, 0.4)),
                 note(Wave::Triangle, (1319.0, 1319.0), 0.2, (0.4, 0.0)),
-            ]),
-        ),
-        // Two notes up: a game begins.
-        (
-            "start",
-            render(&[
-                note(PULSE, (392.0, 392.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (523.0, 523.0), 0.08, (0.3, 0.3)),
-                note(PULSE, (784.0, 784.0), 0.16, (0.3, 0.0)),
-            ]),
-        ),
-        // A slow walk down.
-        (
-            "over",
-            render(&[
-                note(SQUARE, (392.0, 392.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (330.0, 330.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (262.0, 262.0), 0.15, (0.3, 0.3)),
-                note(SQUARE, (196.0, 98.0), 0.45, (0.3, 0.0)),
             ]),
         ),
         // Two thin blips stepping down.
