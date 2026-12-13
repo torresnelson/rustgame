@@ -1,6 +1,6 @@
 [package]
 name = "garden"
-description = "Garden: guard the vegetable patch from a vine worm winding down through the toadstools."
+description = "Garden: a sprinkler bot guards the seedling pots of a steam greenhouse from clockwork pests."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
