@@ -504,14 +504,14 @@ fn the_gauge_runs_down_and_turns_red() {
                 .filter(|&(x, y)| canvas.get(x, y) == Some(color))
                 .count()
         };
-        use sandbox_ui::pixel::palette::{LEAF, RED};
+        use sandbox_ui::pixel::palette::{RED, TEAL};
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
-        let full = count(&canvas, LEAF);
+        let full = count(&canvas, TEAL);
         assert!(full > 0);
         game.field.time_left = CROSSING_STEPS / 5;
         game.draw(&mut canvas, &layout);
-        assert_eq!(count(&canvas, LEAF), 0);
+        assert_eq!(count(&canvas, TEAL), 0);
         let red = count(&canvas, RED);
         assert!(red > 0 && red < full / 4, "{red} of {full}");
     }
@@ -746,7 +746,7 @@ fn the_frog_turns_to_face_its_hops() {
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
         "HOP TO THE NESTS",
-        "A FILL TURNS LIFTS",
+        "LIFTS TURN BACK",
         "CARTS KNOCK YOU",
         "RIDE THE CRATES",
         "CROSS THE STEAM YARD",

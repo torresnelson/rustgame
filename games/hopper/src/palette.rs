@@ -2,7 +2,7 @@
 //! (`sandbox_ui::pixel::palette`), each sprite layer's three as `[dark,
 //! mid, light]` ([`Palette`]), lit from the top left. Ramps lean cool in
 //! their shadows and warm in their lights where the master allows (the
-//! frog runs TEAL to LIME, the carts RUST to SAND). The value order is
+//! frog runs TEAL to LIME, the carts MAROON to SALMON). The value order is
 //! the reading order: the frog brightest, the carts and trains next and
 //! warm, barges and crates mid and wooden, the yard (water, ballast,
 //! paving, the warehouse wall) dark and calm under it all, so the frog
@@ -18,12 +18,13 @@ pub use sandbox_ui::pixel::Palette;
 pub const SHELL: Palette = [TEAL, LEAF, LIME];
 /// Its trim: black pupils, the brass winding key, white eyes.
 pub const TRIM: Palette = [BLACK, GOLD, WHITE];
-/// A frog whose mainspring ran down: grey tin, the key dulled.
-pub const STOPPED: Palette = [SLATE, GUNMETAL, SILVER];
-pub const STOPPED_TRIM: Palette = [BLACK, BROWN, SILVER];
+/// A frog whose mainspring ran down: bare silver tin, the key dulled.
+pub const STOPPED: Palette = [GUNMETAL, SILVER, WHITE];
+pub const STOPPED_TRIM: Palette = [BLACK, BROWN, GREY];
 
-/// Rail carts: rusted ore tubs, rust to sand.
-pub const CART: Palette = [RUST, COPPER, SAND];
+/// Rail carts: red ore tubs, the danger red the engines share, apart
+/// from the wood and gold of what the frog rides.
+pub const CART: Palette = [MAROON, RED, SALMON];
 /// Iron on every vehicle and lift: wheels, bands, rims, cables.
 pub const IRON: Palette = [BLACK, GUNMETAL, SILVER];
 /// The little engines: a red boiler and cab ...
@@ -36,20 +37,21 @@ pub const HULL: Palette = [UMBER, BRONZE, SAND];
 /// ... and floating crates in plain boards.
 pub const CRATE: Palette = [UMBER, BROWN, SAND];
 
-/// The nests on the lifts: woven straw, gold where the light catches.
-pub const NEST: Palette = [UMBER, BROWN, GOLD];
+/// The nests on the lifts: woven twigs, umber in the shade, bronze, and
+/// gold where the light catches.
+pub const NEST: Palette = [UMBER, BRONZE, GOLD];
 /// A lift's lamp: lit over an empty nest, dark over a filled one.
 pub const LAMP_ON: Palette = [BLACK, LIME, WHITE];
 pub const LAMP_OFF: Palette = [BLACK, STAR_FAR, GUNMETAL];
 
 /// A splash in the canal: deep, spray, foam.
-pub const SPLASH: Palette = [BLUE, SKY, WHITE];
+pub const SPLASH: Palette = [SKY, ICE, WHITE];
 /// Steam from the engines and the whistle.
 pub const STEAM: Palette = [GREY, SILVER, WHITE];
 /// Sparks: a hit's clang, gold where a nest fills.
 pub const SPARK: Palette = [BROWN, GOLD, WHITE];
 /// The points that rise from a filled nest.
-pub const POINTS: Rgb = GOLD;
+pub const POINTS: Rgb = WHITE;
 
 /// The canal: deep troughs, the water, the glints on it.
 pub const WATER: Palette = [SPACE, SLATE, TEAL];
@@ -58,7 +60,7 @@ pub const BALLAST: Palette = [SPACE, DUSK, WINE];
 /// The rails: shade under, the iron, the worn top.
 pub const RAIL: Palette = [SPACE, STAR_FAR, GUNMETAL];
 /// Platforms: joints, slabs, the edge stones.
-pub const PAVING: Palette = [SPACE, MIDNIGHT, NIGHT];
+pub const PAVING: Palette = [MIDNIGHT, NIGHT, STAR_FAR];
 /// The warehouse wall behind the lifts: mortar, brick, the girder.
 pub const WALL: Palette = [EMBER, WINE, STAR_FAR];
 
@@ -138,7 +140,7 @@ pub fn grey_pairs() -> Vec<GreyPair> {
     let frog = SHELL[1];
     let mut pairs = vec![
         ("frog", frog, "cart", CART[1]),
-        ("frog", frog, "cart rust", CART[0]),
+        ("frog", frog, "cart shade", CART[0]),
         ("frog", frog, "engine", ENGINE[1]),
         ("frog", frog, "engine shade", ENGINE[0]),
         ("frog", frog, "engine iron", IRON[1]),

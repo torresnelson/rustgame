@@ -138,10 +138,10 @@ fn draw_hud_button(game: &Game, canvas: &mut Canvas, button: &Button) {
 }
 
 /// The mainspring gauge: a bar that runs down (upright in landscape,
-/// from the top; across in portrait, from the right), leaf while well
+/// from the top; across in portrait, from the right), teal while well
 /// wound, gold under half, red under a quarter, blinking in the hurry.
 fn draw_gauge(game: &Game, canvas: &mut Canvas, rect: Rect) {
-    use sandbox_ui::pixel::palette::{CREAM, GOLD as BRASS, LEAF, LIME, RED, SALMON, SILVER};
+    use sandbox_ui::pixel::palette::{CREAM, GOLD as BRASS, LEAF, RED, SALMON, SILVER, TEAL};
     canvas.fill_rect(rect, BLACK);
     canvas.outline(rect, SILVER, 1);
     let left = wound(&game.field);
@@ -149,7 +149,7 @@ fn draw_gauge(game: &Game, canvas: &mut Canvas, rect: Rect) {
         _ if game.hurry() && !blink_on(game.steps) => (SALMON, CREAM),
         l if l < 0.25 => (RED, SALMON),
         l if l < 0.5 => (BRASS, CREAM),
-        _ => (LEAF, LIME),
+        _ => (TEAL, LEAF),
     };
     let inner = Rect::new(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
     if inner.h > inner.w {
@@ -305,14 +305,13 @@ fn draw_canal(game: &Game, canvas: &mut Canvas, view: View, strip: Rect, row: i3
     }
 }
 
-/// A rail bed: ballast stones (dithered, fixed to the field so they
-/// shake with it), sleepers, and two rails, the near one lit.
+/// A rail bed: flat ballast shaded at its top edge, sleepers, and two
+/// rails, the near one lit; kept calm under the carts.
 fn draw_rails(canvas: &mut Canvas, view: View, strip: Rect) {
     let area = view.area;
     let [shade, ballast, sleeper] = palette::BALLAST;
     fill(canvas, strip, area, ballast);
-    let stones = Rect::new(strip.x, strip.y + 2, strip.w, strip.h - 3);
-    dither_at(canvas, stones, Dither::Quarter, shade, view.origin, area);
+    fill(canvas, Rect::new(strip.x, strip.y, strip.w, 1), area, shade);
     let mut x = view.origin.0 + 2;
     while x < strip.x + strip.w {
         fill(canvas, Rect::new(x, strip.y + 10, 3, 9), area, sleeper);
@@ -331,7 +330,7 @@ fn draw_rails(canvas: &mut Canvas, view: View, strip: Rect) {
 }
 
 /// A paved platform: slabs with offset joints, lit along the top edge,
-/// shaded along the bottom; bollards on the start dock.
+/// shaded along the bottom: a resting place, lighter than the rails.
 fn draw_paving(canvas: &mut Canvas, view: View, strip: Rect, row: i32) {
     let area = view.area;
     let [joint, slab, edge] = palette::PAVING;
@@ -357,23 +356,8 @@ fn draw_paving(canvas: &mut Canvas, view: View, strip: Rect, row: i32) {
             x += 20;
         }
     }
-    if row == PLATFORM_ROW_DRAWN {
-        // The signal platform's lamp posts at either end.
-        for x in [view.origin.0 + 4, view.origin.0 + FIELD_W as i32 - 7] {
-            fill(canvas, Rect::new(x, strip.y + 4, 3, 13), area, joint);
-            fill(canvas, Rect::new(x + 1, strip.y + 5, 1, 11), area, edge);
-            fill(
-                canvas,
-                Rect::new(x, strip.y + 3, 3, 2),
-                area,
-                palette::BRASS[1],
-            );
-        }
-    }
+    let _ = row;
 }
-
-/// The signal platform's row, for its lamp posts.
-const PLATFORM_ROW_DRAWN: i32 = hopper_core::PLATFORM_ROW;
 
 /// Steam over each engine's chimney: a puff every [`PUFF_EVERY`] steps
 /// rising and drifting back, drawn under every vehicle.
@@ -590,7 +574,7 @@ fn draw_message(game: &Game, canvas: &mut Canvas, layout: &Layout) {
 
 /// A banner on a band opening across the half of the yard away from the
 /// frog (never over it, or over how it was lost): bronze for a level,
-/// red with stripes for a lost frog.
+/// red for a lost frog.
 fn draw_banner(game: &Game, canvas: &mut Canvas, layout: &Layout, text: &str, age: u64) {
     let area = layout.field_rect();
     let row = if game.field.hopper.row <= hopper_core::PLATFORM_ROW {
@@ -601,12 +585,12 @@ fn draw_banner(game: &Game, canvas: &mut Canvas, layout: &Layout, text: &str, ag
     let y = layout.row_y(row) + 7;
     let (band, open) = banner::opening(area, y, 26, age, BANNER_GROW);
     let lost = !text.starts_with("LEVEL");
-    let (colors, stripes) = if lost {
-        (palette::PLATE_LOST, Some((BLACK, game.steps as i32 / 2)))
+    let colors = if lost {
+        palette::PLATE_LOST
     } else {
-        (palette::PLATE, None)
+        palette::PLATE
     };
-    banner::plate(canvas, band, colors, stripes, area);
+    banner::plate(canvas, band, colors, None, area);
     if open {
         let middle = area.x + area.w / 2;
         outlined(canvas, text, (middle, band.y + 13), GOLD, BLACK, 2, area);
@@ -625,7 +609,7 @@ fn draw_title(game: &Game, canvas: &mut Canvas, area: Rect) {
         },
         Legend {
             art: Layers::new(&LIFT),
-            text: "A FILL TURNS LIFTS",
+            text: "LIFTS TURN BACK",
         },
         Legend {
             art: Layers::new(CART[wheels]),
