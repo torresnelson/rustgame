@@ -421,8 +421,9 @@ Dive also keep S as a second mute key.
   tap continues and MENU goes back to the menu.
 
 - Snake: arrows or WASD turn, enter starts, space or p pauses, esc ends
-  the game. Swipe anywhere to turn and tap to start or go on; held
-  upright, thumb buttons sit under the board.
+  the game, m mutes and r switches reduced motion. Swipe anywhere to
+  turn and tap to start or go on; held upright, four arrow buttons sit
+  under the board, and END GAME and MOTION are in the pause box.
 - Minesweeper: pick a board with up/down + enter, 1 2 3, or a tap. Click
   or tap digs, right click or a held finger flags; DIG/FLAG swaps the two
   for taps. Digging an open number whose flags are all placed opens its

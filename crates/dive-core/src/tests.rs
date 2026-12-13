@@ -886,3 +886,43 @@ fn the_same_seed_plays_the_same_game() {
     assert_eq!(run(11), run(11));
     assert_ne!(run(11), run(12));
 }
+
+#[test]
+fn the_autopilot_scores_and_lasts_on_fixed_seeds() {
+    for seed in [1_u64, 2, 3, 4] {
+        let mut field = Field::new(seed);
+        let mut steps = 0;
+        while steps < 1_800 {
+            let held = autopilot(&field, steps);
+            if field.step(held) == Event::GameOver {
+                break;
+            }
+            steps += 1;
+        }
+        assert!(field.score >= 1_000, "seed {seed}: scored {}", field.score);
+        assert!(steps >= 1_200, "seed {seed}: over after {steps} steps");
+    }
+}
+
+#[test]
+fn the_autopilot_is_pure_and_rests_while_the_ship_is_out() {
+    let field = formed(9);
+    assert_eq!(autopilot(&field, 5), autopilot(&field, 5));
+    let mut out = formed(9);
+    out.respawn = 10;
+    assert_eq!(autopilot(&out, 5), Held::default());
+}
+
+#[test]
+fn the_autopilot_flies_out_from_under_a_bullet() {
+    let mut field = formed(3);
+    field.ship_x = 160.0;
+    field.bullets.push(Bullet {
+        x: 159.0,
+        y: SHIP_Y - 40.0,
+        dx: 0.0,
+        dy: 3.0,
+    });
+    let target = autopilot(&field, 1).target.expect("a column");
+    assert!((target - 160.0).abs() >= BULLET_CLEAR, "{target}");
+}

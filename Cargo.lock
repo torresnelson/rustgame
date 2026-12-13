@@ -4392,6 +4392,7 @@ dependencies = [
  "fastrand",
  "pixelfont",
  "sandbox-ui",
+ "sfx",
  "snake-core",
  "touch",
 ]

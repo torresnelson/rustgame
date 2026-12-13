@@ -1,104 +1,21 @@
 //! The Snake art, drawn for this game. Sprites are rows of palette
-//! letters: `.` clear, `a` `b` `c` the sprite's three colours (dark, mid,
+//! letters: `.` clear, `a` `b` `c` the layer's three colours (dark, mid,
 //! light; see `palette`), one board pixel each, lit from the top left.
-//! The head comes facing right and facing up (flips give left and down),
-//! with its eyes as a second sprite on top. Kept one row per line (no
-//! rustfmt) so they read as pictures.
+//! The snake itself is in [`snake`]; here are the fruits, the bump of a
+//! crash, the garden floor, the tongue and the thumb pad's arrows, and
+//! `art` (in tests), every actor for the collection kit's checks. Kept one row
+//! per line (no rustfmt) so they read as pictures.
 
-/// The head facing right (the snout on the right).
-#[rustfmt::skip]
-pub const HEAD_RIGHT: [&str; 16] = [
-    "................",
-    "...aaaaaaa......",
-    "..acccccccaaa...",
-    ".acccbbbbbbbbaa.",
-    ".accbbbbbbbbbbba",
-    "acbbbbbbbbbbbbba",
-    "acbbbabbbbbbbbca",
-    "abbbaabbbbbbbbca",
-    "abbbaabbbbbbbbba",
-    "abbbbabbbbbbbbba",
-    "abbbbbbbbbbbbbba",
-    ".abbbbbbbbbbbbba",
-    ".aabbbbbbbbbbaa.",
-    "..aabbbbbbbaaa..",
-    "...aaaaaaaaa....",
-    "................",
-];
+pub mod snake;
 
-/// The head facing up (the snout on top).
-#[rustfmt::skip]
-pub const HEAD_UP: [&str; 16] = [
-    "....aaaaaaaa....",
-    "...accccccbba...",
-    "...acbbbbbbbaa..",
-    "..acbbbbbbbbba..",
-    "..acbbbbbbbbbaa.",
-    "..acbbbbbbbbbba.",
-    ".acbbbbbbbbbbba.",
-    ".acbbbbbbbbbbba.",
-    ".acbbbbbbbbbbba.",
-    ".abbbbbbbbbbbba.",
-    ".abbbbaaaabbbba.",
-    ".abbbbbaabbbbba.",
-    ".abbbbbbbbbbbaa.",
-    "..abbbbbbbbbaa..",
-    "...aabbbbbbaa...",
-    ".....aaaaaa.....",
-];
+use crate::palette;
+use sandbox_ui::pixel::SpriteLayer;
+#[cfg(test)]
+use sandbox_ui::pixel::registry::{Art, Budget};
+use snake::*;
 
-/// Where the two eyes go on `HEAD_RIGHT` and on `HEAD_UP` (top-left of
-/// each 4 x 4 eye).
-pub const EYES_RIGHT: [(i32, i32); 2] = [(9, 3), (9, 10)];
-pub const EYES_UP: [(i32, i32); 2] = [(3, 3), (10, 3)];
-
-/// An eye looking right: open, shut (a blink) and crossed out (dead).
-#[rustfmt::skip]
-pub const EYE_RIGHT: [[&str; 4]; 3] = [
-    [
-        ".cc.",
-        "ccca",
-        "ccaa",
-        ".ca.",
-    ],
-    [
-        "....",
-        "....",
-        "aaaa",
-        "....",
-    ],
-    [
-        "a..a",
-        ".aa.",
-        ".aa.",
-        "a..a",
-    ],
-];
-
-/// An eye looking up: open, shut and crossed out.
-#[rustfmt::skip]
-pub const EYE_UP: [[&str; 4]; 3] = [
-    [
-        ".aa.",
-        "caac",
-        "cccc",
-        ".cc.",
-    ],
-    [
-        "..a.",
-        "..a.",
-        "..a.",
-        "..a.",
-    ],
-    [
-        "a..a",
-        ".aa.",
-        ".aa.",
-        "a..a",
-    ],
-];
-
-/// The forked tongue, flicking out in front of a head facing right or up.
+/// The forked tongue, flicking out in front of a head facing right or up
+/// (flipped for left and down: it is one colour, so the light holds).
 #[rustfmt::skip]
 pub const TONGUE_RIGHT: [&str; 3] = [
     "....b",
@@ -114,121 +31,224 @@ pub const TONGUE_UP: [&str; 5] = [
     ".b.",
 ];
 
-/// One scaly body segment, centred on its cell.
+/// An apple: round, a dimple for its stalk, a glint top left.
 #[rustfmt::skip]
-pub const BODY: [&str; 14] = [
-    "....aaaaaa....",
-    "..aacccccbaa..",
-    ".acccbbbbbbba.",
-    ".accbbbbbbbba.",
-    "acbbbbbabbbbba",
-    "acbbbbacabbbba",
-    "acbbbacccabbba",
-    "abbbbbacabbbba",
-    "abbbbbbabbbbba",
-    "abbbbbbbbbbbba",
-    ".abbbbbbbbbbaa",
-    ".aabbbbbbbbaa.",
-    "..aaabbbbaaa..",
-    "....aaaaaa....",
-];
-
-/// The tip of the tail, smaller than a segment.
-#[rustfmt::skip]
-pub const TAIL: [&str; 10] = [
-    "...aaaa...",
-    ".aaccbbaa.",
-    ".acbbbbba.",
-    "acbbbbbbba",
-    "acbbbbbbba",
-    "abbbbbbbba",
-    "abbbbbbbba",
-    ".abbbbbba.",
-    ".aabbbbaa.",
-    "...aaaa...",
-];
-
-/// The neck between two segments side by side, and one above the other.
-#[rustfmt::skip]
-pub const JOINT_H: [&str; 12] = [
-    "aaaaaa",
-    "cccccc",
-    "bbbbbb",
-    "bbabbb",
-    "babbab",
-    "bbbabb",
-    "bbbbbb",
-    "babbbb",
-    "bbbabb",
-    "bbbbbb",
-    "abbbba",
-    "aaaaaa",
-];
-#[rustfmt::skip]
-pub const JOINT_V: [&str; 6] = [
-    "acbbbbbbbbba",
-    "acbabbbabbba",
-    "acbbbabbbbaa",
-    "acbbbbbbabba",
-    "acbabbbbbbba",
-    "acbbbbabbbba",
-];
-
-/// The fruit (centre pixel `b`, the fruit's own red).
-#[rustfmt::skip]
-pub const FRUIT: [&str; 12] = [
+const APPLE_BODY: [&str; 12] = [
     "............",
+    "............",
+    "..ccbb.bbba.",
+    ".cccbbbbbbba",
+    "cccbbbbbbbba",
+    "cccbbbbbbbba",
+    "cbbbbbbbbbba",
+    "bbbbbbbbbbaa",
+    "bbbbbbbbbbaa",
+    ".bbbbbbbbaa.",
     "..aaaa.aaa..",
-    ".accbbabbbba",
-    "accbbbbbbbba",
-    "acbbbbbbbbba",
-    "acbbbbbbbbba",
-    "abbbbbbbbbba",
-    "abbbbbbbbbaa",
-    "abbbbbbbbbaa",
-    ".abbbbbbbaa.",
+    "............",
+];
+#[rustfmt::skip]
+const APPLE_STALK: [&str; 12] = [
+    "......a..bb.",
+    "......abbb..",
+    "......a.....",
+    "..c.........",
+    ".cc.........",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+];
+
+/// A pear: a narrow neck, a round bottom.
+#[rustfmt::skip]
+const PEAR_BODY: [&str; 12] = [
+    "............",
+    "............",
+    "....cb.ba...",
+    "...ccbbba...",
+    "...ccbbba...",
+    "..ccbbbbba..",
+    ".ccbbbbbbba.",
+    ".cbbbbbbbba.",
+    ".bbbbbbbbaa.",
+    ".bbbbbbbaaa.",
     "..aabbbaaa..",
-    "...aa.aa....",
+    "....aaaa....",
+];
+#[rustfmt::skip]
+const PEAR_STALK: [&str; 12] = [
+    ".....a.bb...",
+    ".....abb....",
+    "......a.....",
+    "....c.......",
+    "....c.......",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
 ];
 
-/// The fruit's stalk and leaf, swaying between two frames.
+/// A plum: an oval with a bloom on its lit side.
 #[rustfmt::skip]
-pub const LEAF: [[&str; 4]; 2] = [
+const PLUM_BODY: [&str; 12] = [
+    "............",
+    "............",
+    "...ccb.bba..",
+    "..ccbbbbbba.",
+    ".ccbbbbbbbba",
+    ".ccbbbbbbbba",
+    ".cbbbbbbbbba",
+    ".bbbbbbbbbaa",
+    ".bbbbbbbbbaa",
+    "..bbbbbbbaa.",
+    "...aabbaaa..",
+    ".....aaa....",
+];
+#[rustfmt::skip]
+const PLUM_STALK: [&str; 12] = [
+    ".....a.bb...",
+    ".....abbb...",
+    "......a.....",
+    "............",
+    "..c.........",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+    "............",
+];
+
+/// The three fruits, eaten in turn: apple, pear, plum.
+pub const FRUITS: [[SpriteLayer<'static>; 2]; 3] = [
     [
-        "...cbb",
-        "..cba.",
-        "..a...",
-        "..a...",
+        SpriteLayer::new(&APPLE_BODY, palette::APPLE, (0, 0)),
+        SpriteLayer::new(&APPLE_STALK, palette::APPLE_TOP, (0, 0)),
     ],
     [
-        "bbc...",
-        ".abc..",
-        "...a..",
-        "...a..",
+        SpriteLayer::new(&PEAR_BODY, palette::PEAR, (0, 0)),
+        SpriteLayer::new(&PEAR_STALK, palette::PEAR_TOP, (0, 0)),
+    ],
+    [
+        SpriteLayer::new(&PLUM_BODY, palette::PLUM, (0, 0)),
+        SpriteLayer::new(&PLUM_STALK, palette::PLUM_TOP, (0, 0)),
     ],
 ];
 
-/// A sparkle where a fruit was eaten: small, then big.
+/// The bump where the head hits: a burst, its rays flying apart, the
+/// last points.
 #[rustfmt::skip]
-pub const SPARKLE: [[&str; 7]; 2] = [
+pub const BUMP: [[&str; 13]; 3] = [
     [
-        ".......",
-        "...b...",
-        "..bcb..",
-        ".bcccb.",
-        "..bcb..",
-        "...b...",
-        ".......",
+        "......c......",
+        "......c......",
+        "..c...b...c..",
+        "...c..b..c...",
+        "....b.b.b....",
+        ".....bcb.....",
+        "ccbbbcccbbbcc",
+        ".....bcb.....",
+        "....b.b.b....",
+        "...c..b..c...",
+        "..c...b...c..",
+        "......c......",
+        "......c......",
     ],
     [
-        "...c...",
-        "...b...",
-        "...a...",
-        "cba.abc",
-        "...a...",
-        "...b...",
-        "...c...",
+        "......b......",
+        "......a......",
+        "..b.......b..",
+        "...a.....a...",
+        ".............",
+        ".............",
+        "ba.........ab",
+        ".............",
+        ".............",
+        "...a.....a...",
+        "..b.......b..",
+        "......a......",
+        "......b......",
     ],
+    [
+        "......a......",
+        ".............",
+        ".a.........a.",
+        ".............",
+        ".............",
+        ".............",
+        "a...........a",
+        ".............",
+        ".............",
+        ".............",
+        ".a.........a.",
+        ".............",
+        "......a......",
+    ],
+];
+
+/// The thumb pad's arrows: up and down; left and right are their
+/// transposes (the light from the top left holds across that diagonal).
+#[rustfmt::skip]
+pub const ARROW_UP: [&str; 10] = [
+    ".....c.....",
+    "....ccb....",
+    "...cccbb...",
+    "..ccccbbb..",
+    ".cccccbbbb.",
+    "cccccbbbbba",
+    "aaaccbbaaaa",
+    "...ccbba...",
+    "...ccbba...",
+    "...aaaaa...",
+];
+#[rustfmt::skip]
+pub const ARROW_DOWN: [&str; 10] = [
+    "...ccccc...",
+    "...ccbba...",
+    "...ccbba...",
+    "...ccbba...",
+    "cccccbbbbba",
+    ".ccccbbbba.",
+    "..cccbbba..",
+    "...ccbba...",
+    "....cba....",
+    ".....a.....",
+];
+#[rustfmt::skip]
+pub const ARROW_LEFT: [&str; 11] = [
+    ".....ca...",
+    "....cca...",
+    "...ccca...",
+    "..ccccccca",
+    ".cccccccca",
+    "cccccbbbba",
+    ".bbbbbbbba",
+    "..bbbbaaaa",
+    "...bbba...",
+    "....bba...",
+    ".....aa...",
+];
+#[rustfmt::skip]
+pub const ARROW_RIGHT: [&str; 11] = [
+    "....c.....",
+    "....cc....",
+    "....ccc...",
+    "cccccccc..",
+    "ccccccccc.",
+    "cbbbbbbbba",
+    "cbbbbbbba.",
+    "caaabbba..",
+    "....bba...",
+    "....ba....",
+    "....a.....",
 ];
 
 /// The garden floor: a flagstone, the same one cracked, and one with
@@ -299,3 +319,130 @@ pub const MOSS: [&str; 4] = [
     "bbabbc",
     "aaaaab",
 ];
+
+/// A body piece as its two layers in `scales` and `light`.
+pub const fn piece<'a>(
+    rows: (&'a [&'a str], &'a [&'a str]),
+    scales: palette::Palette,
+    light: palette::Palette,
+) -> [SpriteLayer<'a>; 2] {
+    [
+        SpriteLayer::new(rows.0, scales, (0, 0)),
+        SpriteLayer::new(rows.1, light, (0, 0)),
+    ]
+}
+
+/// The body pieces by name, scales and lit band: straight, swollen,
+/// bent and tail pieces (14 x 14).
+#[cfg(test)]
+pub const PIECES: [(&str, &[&str], &[&str]); 14] = [
+    ("straight-h", &STRAIGHT_H_SCALES, &STRAIGHT_H_LIGHT),
+    ("straight-v", &STRAIGHT_V_SCALES, &STRAIGHT_V_LIGHT),
+    ("full-h", &FULL_H_SCALES, &FULL_H_LIGHT),
+    ("full-v", &FULL_V_SCALES, &FULL_V_LIGHT),
+    ("bend-rd", &BEND_RD_SCALES, &BEND_RD_LIGHT),
+    ("bend-lu", &BEND_LU_SCALES, &BEND_LU_LIGHT),
+    ("bend-dl", &BEND_DL_SCALES, &BEND_DL_LIGHT),
+    ("bend-ur", &BEND_UR_SCALES, &BEND_UR_LIGHT),
+    ("tail-l", &TAIL_L_SCALES, &TAIL_L_LIGHT),
+    ("tail-r", &TAIL_R_SCALES, &TAIL_R_LIGHT),
+    ("tail-u", &TAIL_U_SCALES, &TAIL_U_LIGHT),
+    ("tail-d", &TAIL_D_SCALES, &TAIL_D_LIGHT),
+    ("neck-h", &NECK_H_SCALES, &NECK_H_LIGHT),
+    ("neck-v", &NECK_V_SCALES, &NECK_V_LIGHT),
+];
+
+/// The head facing `way` (0 right, 1 left, 2 up, 3 down), its mouth
+/// open or shut, with face `face` (0 open, 1 blink, 2 pleased, 3 dead),
+/// in `scales` with its face in `face_colors`.
+pub fn head(
+    way: usize,
+    open: bool,
+    face: usize,
+    scales: palette::Palette,
+    face_colors: palette::Palette,
+) -> [SpriteLayer<'static>; 2] {
+    [
+        SpriteLayer::new(&HEAD[way][usize::from(open)], scales, (0, 0)),
+        SpriteLayer::new(&FACE[way][face], face_colors, (0, 0)),
+    ]
+}
+
+/// The head facing right, as the title legend shows it.
+pub const HEAD_ICON: [SpriteLayer<'static>; 2] = [
+    SpriteLayer::new(&HEAD[0][0], palette::SCALES, (0, 0)),
+    SpriteLayer::new(&FACE[0][0], palette::FACE, (0, 0)),
+];
+/// A tail, as the title legend shows it.
+pub const TAIL_ICON: [SpriteLayer<'static>; 2] = piece(
+    (&TAIL_R_SCALES, &TAIL_R_LIGHT),
+    palette::SCALES,
+    palette::LIGHT,
+);
+
+/// Every actor for the collection kit's checks: the head in each way
+/// (both mouths, every face), each body piece, the fruits, the bump,
+/// the tongue, the arrows and the garden.
+#[cfg(test)]
+pub fn art() -> Vec<Art<'static>> {
+    let mut art = Vec::new();
+    for (way, name) in ["head-right", "head-left", "head-up", "head-down"]
+        .into_iter()
+        .enumerate()
+    {
+        let frames: Vec<Vec<SpriteLayer>> = (0..2)
+            .flat_map(|mouth| {
+                (0..4).map(move |face| {
+                    let (scales, colors) = if face == 3 {
+                        (palette::HURT, palette::HURT_FACE)
+                    } else {
+                        (palette::SCALES, palette::FACE)
+                    };
+                    head(way, mouth == 1, face, scales, colors).to_vec()
+                })
+            })
+            .collect();
+        let frames: Vec<&[SpriteLayer]> = frames.iter().map(|f| &f[..]).collect();
+        art.push(Art::new(name, Budget::LARGE, &frames));
+    }
+    for (name, scales, light) in PIECES {
+        let live = piece((scales, light), palette::SCALES, palette::LIGHT);
+        let band = piece((scales, light), palette::BAND_SCALES, palette::BAND_LIGHT);
+        let stone = piece((scales, light), palette::STONE_SCALES, palette::STONE_LIGHT);
+        art.push(Art::new(
+            name,
+            Budget::SMALL,
+            &[&live[..], &band[..], &stone[..]],
+        ));
+    }
+    let fruits: Vec<&[SpriteLayer]> = FRUITS.iter().map(|f| &f[..]).collect();
+    art.push(Art::new("fruit", Budget::SMALL, &fruits));
+    art.push(Art::plain(
+        "bump",
+        &[&BUMP[0], &BUMP[1], &BUMP[2]],
+        palette::BUMP,
+    ));
+    art.push(Art::plain(
+        "tongue-right",
+        &[&TONGUE_RIGHT],
+        palette::TONGUE,
+    ));
+    art.push(Art::plain("tongue-up", &[&TONGUE_UP], palette::TONGUE));
+    art.push(Art::plain(
+        "arrow-up",
+        &[&ARROW_UP, &ARROW_DOWN],
+        palette::ARROW,
+    ));
+    art.push(Art::plain(
+        "arrow-left",
+        &[&ARROW_LEFT, &ARROW_RIGHT],
+        palette::ARROW,
+    ));
+    art.push(Art::plain(
+        "stone",
+        &[&STONE, &STONE_CRACKED, &STONE_PEBBLES],
+        palette::STONE,
+    ));
+    art.push(Art::plain("moss", &[&MOSS], palette::MOSS));
+    art
+}

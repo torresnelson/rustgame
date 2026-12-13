@@ -11,6 +11,7 @@ bevy.workspace = true
 fastrand.workspace = true
 pixelfont.workspace = true
 sandbox-ui.workspace = true
+sfx.workspace = true
 snake-core.workspace = true
 touch.workspace = true
 

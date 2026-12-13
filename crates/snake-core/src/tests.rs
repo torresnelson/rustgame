@@ -155,3 +155,50 @@ fn steps_speed_up_with_meals_down_to_a_floor() {
     assert_eq!(step_ms(5), START_STEP_MS - 5 * SPEEDUP_MS);
     assert_eq!(step_ms(1000), FASTEST_STEP_MS);
 }
+
+/// Play a whole game with the autopilot from `seed`: its score and the
+/// moves it made.
+fn autoplay(seed: u64) -> (u32, u32) {
+    let mut rng = fastrand::Rng::with_seed(seed);
+    let mut snake = Snake::new(&mut rng);
+    let mut moves = 0;
+    while snake.status == Status::Running && moves < 5_000 {
+        if let Some(way) = autopilot(&snake) {
+            snake.turn(way);
+        }
+        snake.step(&mut rng);
+        moves += 1;
+    }
+    (snake.score, moves)
+}
+
+#[test]
+fn the_autopilot_eats_well_for_a_demo() {
+    // A demo lasts 30 s, about 300 moves: the bot must not die early.
+    for seed in 0..12 {
+        let (score, moves) = autoplay(seed);
+        assert!(score >= 25, "seed {seed}: {score} meals in {moves} moves");
+        assert!(moves >= 300, "seed {seed}: dead after {moves} moves");
+    }
+}
+
+#[test]
+fn the_autopilot_never_turns_into_a_wall_or_back() {
+    // Heading right along the top-right corner: up and right are walls.
+    let corner = snake(&[(COLUMNS - 1, 0), (COLUMNS - 2, 0), (COLUMNS - 3, 0)]);
+    assert_eq!(autopilot(&corner), Some(Direction::Down));
+    // Boxed in on every side (and growing, so the tail stays): no way.
+    let mut boxed = snake(&[(1, 0), (0, 0), (0, 1), (1, 1), (2, 1), (2, 0), (3, 0)]);
+    boxed.heading = Direction::Up;
+    boxed.grow = 1;
+    assert_eq!(autopilot(&boxed), None);
+}
+
+#[test]
+fn the_autopilot_heads_for_the_food() {
+    let mut snake = snake(&[(5, 5), (4, 5), (3, 5)]);
+    snake.food = Some((5, 2));
+    assert_eq!(autopilot(&snake), Some(Direction::Up));
+    snake.food = Some((9, 5));
+    assert_eq!(autopilot(&snake), Some(Direction::Right));
+}
