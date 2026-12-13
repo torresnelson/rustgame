@@ -1,6 +1,8 @@
 //! Screen and input tests for Garden; the collection kit's checks are
 //! in `kit`.
 
+mod kit;
+
 use super::*;
 use crate::palette;
 use garden_core::{
