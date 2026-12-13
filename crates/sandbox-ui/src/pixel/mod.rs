@@ -62,7 +62,9 @@ pub mod text;
 pub use crate::canvas::{Blend, Level};
 pub use blast::{Blast, Burst};
 pub use fine::{Art, Frame, RampSprite};
-pub use paint::{Dither, add, dither, fill, gradient, hash, mix, ring, row_gradient, sphere};
+pub use paint::{
+    Dither, add, dither, dither_at, fill, gradient, hash, mix, ring, row_gradient, sphere,
+};
 pub use palette::Palette;
 pub use ramp::{Inks, Ramp};
 pub use rotate::Rotations;

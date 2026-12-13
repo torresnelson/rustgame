@@ -22,8 +22,10 @@
 # Then PPMs become PNGs (and @3x PNGs), each layout gets a contact sheet
 # (<game>-contact-<layout>.png, or <game>-contact-<input>-<layout>.png for
 # screens named after their input: keys, touch or mouse, anywhere in the
-# name), and the summary's path and FAIL lines are printed. Exit status 0 even with FAIL lines (they are evidence, not
-# errors); non-zero only when a step cannot run.
+# name), and the summary's path, FAIL lines and NOTE lines (reports such as
+# the hue shift of each sub-palette) are printed. Exit status 0 even with
+# FAIL lines (they are evidence, not errors); non-zero only when a step
+# cannot run.
 #
 # This script takes no lock. Wrap it in the shared build lock yourself:
 #   flock <main checkout>/target/.round4-build.lock evidence.sh flap
@@ -165,4 +167,10 @@ fails=$(grep -c '^- FAIL ' "$summary" || true)
 echo "  $fails FAIL lines"
 grep '^- FAIL ' "$summary" | head -40 || true
 [ "$fails" -gt 40 ] && echo "  ... and $((fails - 40)) more in the summary"
+# Notes are reports, not fails: today the hue shift of each sub-palette
+# (ramps that only darken, `measure::flat_ramps`).
+notes=$(grep -c '^- NOTE ' "$summary" || true)
+echo "  $notes NOTE lines (reports, not fails)"
+grep '^- NOTE ' "$summary" | head -20 || true
+[ "$notes" -gt 20 ] && echo "  ... and $((notes - 20)) more in the summary"
 exit 0

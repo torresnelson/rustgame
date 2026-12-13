@@ -228,3 +228,24 @@ fn the_hue_check_only_ever_forgives() {
         assert_eq!(check_pairs(&[("a", c, "b", c)]).len(), DICHROMATS.len());
     }
 }
+
+#[test]
+fn grey_pairs_need_value_not_hue() {
+    use crate::pixel::palette::{BROWN, LAVENDER, ORCHID};
+    assert_eq!(GREY_APART, 1.5);
+    // Flap's bat against its columns: apart in hue, one grey.
+    let flap = [("bat", LAVENDER, "stone", BROWN)];
+    assert!(check_pairs(&flap).is_empty());
+    let misses = check_grey_pairs(&flap);
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(misses[0].contains("1.13:1"), "{misses:?}");
+    // Arena's robot against the turret pellet's rim.
+    let misses = check_grey_pairs(&[("robot", SILVER, "pellet", ORCHID)]);
+    assert!(misses[0].contains("1.22:1"), "{misses:?}");
+    // Value apart passes, in either order.
+    assert!(
+        check_grey_pairs(&[("ship", WHITE, "rock", BLUE), ("rock", BLUE, "ship", WHITE)])
+            .is_empty()
+    );
+    assert!(check_grey_pairs(&[]).is_empty());
+}
