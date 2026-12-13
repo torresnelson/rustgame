@@ -1,13 +1,16 @@
 //! Garden rules with no engine code: a crawler of segments winds down a
-//! grid field scattered with mushrooms, sideways, a row lower and turning
-//! round at each edge or mushroom, while a shooter in the patch at the
+//! grid field scattered with pots, sideways, a row lower and turning
+//! round at each edge or pot, while a shooter in the patch at the
 //! bottom shoots it up one segment at a time. A hit segment becomes a
-//! mushroom and splits the crawler in two. A jumper bounces through the
-//! patch eating mushrooms, a dropper falls planting them, and a crosser
-//! poisons the ones it passes, which send a crawler diving straight down.
+//! pot and splits the crawler in two. A jumper bounces through the
+//! patch eating pots, a dropper falls planting them, and a crosser
+//! blights the ones it passes, which send a crawler diving straight down.
 //! All speeds are per 1/60 s step; positions are field pixels, origin
-//! top-left; mushrooms and segments sit on cells of `CELL` pixels.
+//! top-left; pots and segments sit on cells of `CELL` pixels.
 
+mod autopilot;
+
+pub use autopilot::autopilot;
 use fastrand::Rng;
 
 /// A grid cell's side in field pixels.
@@ -23,15 +26,15 @@ pub const ZONE_ROWS: i32 = 6;
 pub const ZONE_TOP_ROW: i32 = ROWS - ZONE_ROWS;
 pub const ZONE_TOP: f32 = ZONE_TOP_ROW as f32 * CELL;
 
-/// Mushrooms seeded at the start of a game.
-pub const START_MUSHROOMS: usize = 40;
-/// Hits a mushroom takes; it shows one damage stage per hit.
-pub const MUSHROOM_HP: u8 = 4;
-/// Clearing a mushroom.
-pub const MUSHROOM_POINTS: u32 = 1;
-/// Each damaged or poisoned mushroom restored after a life lost.
+/// Pots seeded at the start of a game.
+pub const START_POTS: usize = 40;
+/// Hits a pot takes; it shows one damage stage per hit.
+pub const POT_HP: u8 = 4;
+/// Clearing a pot.
+pub const POT_POINTS: u32 = 1;
+/// Each damaged or blighted pot restored after a life lost.
 pub const RESTORE_POINTS: u32 = 5;
-/// One mushroom is restored every this many steps.
+/// One pot is restored every this many steps.
 pub const RESTORE_EVERY: u32 = 5;
 
 /// Segments in every wave, shared between the long crawler and the
@@ -55,7 +58,7 @@ pub const TRICKLE_PER_WAVE: u32 = 30;
 pub const TRICKLE_FLOOR: u32 = 150;
 
 /// The shooter's hit box, a little narrower than a cell so it fits a
-/// one-cell gap between mushrooms with room to spare.
+/// one-cell gap between pots with room to spare.
 pub const SHOOTER_W: f32 = 10.0;
 pub const SHOOTER_H: f32 = 12.0;
 /// Where a new shooter comes in: the middle of the bottom row.
@@ -69,7 +72,7 @@ pub const SHOT_H: f32 = 8.0;
 /// From the patch to the top in about 30 steps.
 pub const SHOT_SPEED: f32 = 10.0;
 /// Shots and the shooter move at most this far between collision checks,
-/// well under the 12 px of a mushroom or segment, so nothing is skipped.
+/// well under the 12 px of a pot or segment, so nothing is skipped.
 pub const MAX_SUBSTEP: f32 = 2.0;
 /// Steps between a shot ending and the next one.
 pub const FIRE_COOLDOWN: u32 = 3;
@@ -88,7 +91,7 @@ pub const JUMPER_VY_MAX: f32 = 2.6;
 /// centre) of the shooter, and farther.
 pub const JUMPER_NEAR: [f32; 2] = [24.0, 48.0];
 pub const JUMPER_POINTS: [u32; 3] = [1000, 500, 250];
-/// A jumper eats one in this many mushrooms it crosses.
+/// A jumper eats one in this many pots it crosses.
 pub const EAT_ONE_IN: u32 = 2;
 /// Steps between jumpers: this many in the first wave (plus up to half
 /// again at random), fewer each wave, down to the floor.
@@ -96,23 +99,23 @@ pub const JUMPER_GAP_START: u32 = 420;
 pub const JUMPER_GAP_PER_WAVE: u32 = 30;
 pub const JUMPER_GAP_FLOOR: u32 = 180;
 
-/// The dropper: falls straight down, planting mushrooms.
+/// The dropper: falls straight down, planting pots.
 pub const DROPPER_W: f32 = 10.0;
 pub const DROPPER_H: f32 = 12.0;
 pub const DROPPER_SPEED: f32 = 3.0;
 pub const DROPPER_POINTS: u32 = 200;
-/// It plants a mushroom in one in this many rows it enters.
+/// It plants a pot in one in this many rows it enters.
 pub const PLANT_ONE_IN: u32 = 3;
 /// It comes from this wave on (0 is the first) ...
 pub const DROPPER_FROM_WAVE: u32 = 1;
-/// ... only while the patch holds fewer mushrooms than this.
+/// ... only while the patch holds fewer pots than this.
 pub const DROPPER_ZONE_MIN: usize = 5;
 pub const DROPPER_GAP_START: u32 = 300;
 pub const DROPPER_GAP_PER_WAVE: u32 = 20;
 pub const DROPPER_GAP_FLOOR: u32 = 120;
 
-/// The crosser: slides across the middle of the field, poisoning the
-/// mushrooms it passes over.
+/// The crosser: slides across the middle of the field, blighting the
+/// pots it passes over.
 pub const CROSSER_W: f32 = 16.0;
 pub const CROSSER_H: f32 = 10.0;
 pub const CROSSER_SPEED: f32 = 1.0;
@@ -131,7 +134,7 @@ pub const LIVES_MAX: u32 = 6;
 /// A life for every this many points.
 pub const EXTRA_LIFE_EVERY: u32 = 5000;
 /// After a life lost everything holds still at least this many steps
-/// (longer while mushrooms are still being restored).
+/// (longer while pots are still being restored).
 pub const RESPAWN_STEPS: u32 = 90;
 /// A burst shows this many steps.
 pub const POP_STEPS: u32 = 16;
@@ -202,33 +205,33 @@ impl FRect {
     }
 }
 
-/// A mushroom on a cell.
+/// A pot on a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mushroom {
-    /// Hits left, `MUSHROOM_HP` when whole.
+pub struct Pot {
+    /// Hits left, `POT_HP` when whole.
     pub hp: u8,
-    pub poisoned: bool,
+    pub blighted: bool,
 }
 
-impl Mushroom {
-    pub const WHOLE: Mushroom = Mushroom {
-        hp: MUSHROOM_HP,
-        poisoned: false,
+impl Pot {
+    pub const WHOLE: Pot = Pot {
+        hp: POT_HP,
+        blighted: false,
     };
 
-    /// Damaged or poisoned: restored after a life lost.
+    /// Damaged or blighted: restored after a life lost.
     pub fn spoiled(&self) -> bool {
-        self.hp < MUSHROOM_HP || self.poisoned
+        self.hp < POT_HP || self.blighted
     }
 }
 
-/// Every cell's mushroom, if any.
+/// Every cell's pot, if any.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mushrooms {
-    cells: Vec<Option<Mushroom>>,
+pub struct Pots {
+    cells: Vec<Option<Pot>>,
 }
 
-impl Default for Mushrooms {
+impl Default for Pots {
     fn default() -> Self {
         Self {
             cells: vec![None; (COLUMNS * ROWS) as usize],
@@ -236,29 +239,29 @@ impl Default for Mushrooms {
     }
 }
 
-impl Mushrooms {
+impl Pots {
     fn index((x, y): Cell) -> Option<usize> {
         in_field((x, y)).then_some((y * COLUMNS + x) as usize)
     }
 
-    pub fn get(&self, cell: Cell) -> Option<Mushroom> {
+    pub fn get(&self, cell: Cell) -> Option<Pot> {
         Self::index(cell).and_then(|i| self.cells[i])
     }
 
-    pub fn get_mut(&mut self, cell: Cell) -> Option<&mut Mushroom> {
+    pub fn get_mut(&mut self, cell: Cell) -> Option<&mut Pot> {
         Self::index(cell).and_then(|i| self.cells[i].as_mut())
     }
 
-    /// Put a mushroom on a cell (or clear it with `None`); off the field
+    /// Put a pot on a cell (or clear it with `None`); off the field
     /// nothing happens.
-    pub fn set(&mut self, cell: Cell, mushroom: Option<Mushroom>) {
+    pub fn set(&mut self, cell: Cell, pot: Option<Pot>) {
         if let Some(i) = Self::index(cell) {
-            self.cells[i] = mushroom;
+            self.cells[i] = pot;
         }
     }
 
-    /// Every mushroom with its cell, row by row from the top.
-    pub fn iter(&self) -> impl Iterator<Item = (Cell, Mushroom)> + '_ {
+    /// Every pot with its cell, row by row from the top.
+    pub fn iter(&self) -> impl Iterator<Item = (Cell, Pot)> + '_ {
         self.cells.iter().enumerate().filter_map(|(i, m)| {
             let i = i as i32;
             m.map(|m| ((i % COLUMNS, i / COLUMNS), m))
@@ -269,12 +272,12 @@ impl Mushrooms {
         self.iter().count()
     }
 
-    /// Mushrooms in the patch at the bottom.
+    /// Pots in the patch at the bottom.
     pub fn in_zone(&self) -> usize {
         self.iter().filter(|((_, y), _)| *y >= ZONE_TOP_ROW).count()
     }
 
-    /// The cells of the mushrooms `rect` overlaps, row by row from the top.
+    /// The cells of the pots `rect` overlaps, row by row from the top.
     pub fn under(&self, rect: FRect) -> impl Iterator<Item = Cell> + '_ {
         let cells: Vec<Cell> = rect.cells().collect();
         cells.into_iter().filter(|&c| self.get(c).is_some())
@@ -299,7 +302,7 @@ pub struct Crawler {
     pub dir: i32,
     /// Rows: +1 going down, -1 coming back up in the patch.
     pub vy: i32,
-    /// Poisoned: going straight down to the bottom row.
+    /// Blighted: going straight down to the bottom row.
     pub diving: bool,
     /// How far into its next move, 0 to 1.
     pub progress: f32,
@@ -351,7 +354,7 @@ impl Crawler {
 
     /// The cell the head moves into next, turning, bouncing or diving as
     /// the rules say (and updating its headings).
-    pub fn next_cell(&mut self, mushrooms: &Mushrooms) -> Cell {
+    pub fn next_cell(&mut self, pots: &Pots) -> Cell {
         let (x, y) = self.head();
         // Coming in from a side: straight onto the field.
         if x < 0 {
@@ -377,9 +380,9 @@ impl Crawler {
         }
         let ahead = (x + self.dir, y);
         if in_field(ahead) {
-            match mushrooms.get(ahead) {
+            match pots.get(ahead) {
                 None => return ahead,
-                Some(m) if m.poisoned && y < ROWS - 1 => {
+                Some(m) if m.blighted && y < ROWS - 1 => {
                     self.diving = true;
                     self.dir = -self.dir;
                     return (x, y + 1);
@@ -409,8 +412,8 @@ impl Crawler {
     }
 
     /// One move: the head picks its next cell and the body follows.
-    pub fn advance(&mut self, mushrooms: &Mushrooms) {
-        let cell = self.next_cell(mushrooms);
+    pub fn advance(&mut self, pots: &Pots) {
+        let cell = self.next_cell(pots);
         self.shift(cell);
     }
 }
@@ -546,7 +549,7 @@ pub struct Crosser {
     pub row: i32,
     /// +1 going right, -1 left.
     pub dir: f32,
-    /// The last column its middle was over (it poisons on entering one).
+    /// The last column its middle was over (it blights on entering one).
     pub column: i32,
     /// Steps since it came.
     pub age: u32,
@@ -582,9 +585,9 @@ pub struct Pop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
     Shot,
-    /// A mushroom took a hit and stands.
-    MushroomHit,
-    MushroomCleared,
+    /// A pot took a hit and stands.
+    PotHit,
+    PotCleared,
     SegmentHit,
     /// A hit cut a crawler in two.
     Split,
@@ -594,12 +597,12 @@ pub enum Sound {
     /// A crosser came, and every `CROSSER_SOUND_EVERY` steps while it
     /// crosses.
     Crosser,
-    /// A crosser poisoned a mushroom.
-    Poison,
+    /// A crosser blighted a pot.
+    Blight,
     /// A creature was shot.
     CreatureHit,
     PlayerHit,
-    /// One mushroom restored after a life lost.
+    /// One pot restored after a life lost.
     Restore,
     WaveClear,
     ExtraLife,
@@ -639,7 +642,7 @@ pub struct Field {
     pub lives: u32,
     /// The score that brings the next life.
     pub next_extra: u32,
-    pub mushrooms: Mushrooms,
+    pub pots: Pots,
     pub crawlers: Vec<Crawler>,
     /// A head has reached the bottom row this wave: heads trickle in.
     pub bottom_reached: bool,
@@ -670,7 +673,7 @@ impl Field {
             score: 0,
             lives: START_LIVES,
             next_extra: EXTRA_LIFE_EVERY,
-            mushrooms: Mushrooms::default(),
+            pots: Pots::default(),
             crawlers: Vec::new(),
             bottom_reached: false,
             trickle_timer: 0,
@@ -688,7 +691,7 @@ impl Field {
             pops: Vec::new(),
             sounds: Vec::new(),
         };
-        field.seed_mushrooms();
+        field.seed_pots();
         field.start_wave();
         field
     }
@@ -711,9 +714,9 @@ impl Field {
         self.crawlers.iter().map(|c| c.segments.len()).sum()
     }
 
-    /// Scatter the first mushrooms, none in the top row or round the
+    /// Scatter the first pots, none in the top row or round the
     /// shooter's start.
-    fn seed_mushrooms(&mut self) {
+    fn seed_pots(&mut self) {
         let start = FRect::new(
             SHOOTER_START.0 - CELL,
             SHOOTER_START.1 - CELL,
@@ -721,10 +724,10 @@ impl Field {
             SHOOTER_H + 2.0 * CELL,
         );
         let mut placed = 0;
-        while placed < START_MUSHROOMS {
+        while placed < START_POTS {
             let cell = (self.rng.i32(0..COLUMNS), self.rng.i32(1..ROWS - 1));
-            if self.mushrooms.get(cell).is_none() && !FRect::cell(cell).overlaps(&start) {
-                self.mushrooms.set(cell, Some(Mushroom::WHOLE));
+            if self.pots.get(cell).is_none() && !FRect::cell(cell).overlaps(&start) {
+                self.pots.set(cell, Some(Pot::WHOLE));
                 placed += 1;
             }
         }
@@ -807,7 +810,7 @@ impl Field {
     }
 
     /// Move the shooter along one axis in small parts, stopping flush
-    /// against a mushroom it is not already on.
+    /// against a pot it is not already on.
     fn slide(&mut self, dx: f32, dy: f32) {
         let parts = (dx.abs().max(dy.abs()) / (MAX_SUBSTEP / 2.0)).ceil();
         for _ in 0..parts as u32 {
@@ -815,7 +818,7 @@ impl Field {
             let now = self.shooter_rect();
             let then = FRect::new(next.0, next.1, SHOOTER_W, SHOOTER_H);
             let blocking: Vec<FRect> = self
-                .mushrooms
+                .pots
                 .under(then)
                 .map(FRect::cell)
                 .filter(|cell| !cell.overlaps(&now))
@@ -911,9 +914,9 @@ impl Field {
             self.hit_segment(c, s);
             return true;
         }
-        // The lowest mushroom it touches is the first it met.
-        if let Some(cell) = self.mushrooms.under(rect).last() {
-            self.hit_mushroom(cell);
+        // The lowest pot it touches is the first it met.
+        if let Some(cell) = self.pots.under(rect).last() {
+            self.hit_pot(cell);
             return true;
         }
         false
@@ -925,22 +928,22 @@ impl Field {
         self.sounds.push(Sound::CreatureHit);
     }
 
-    /// A mushroom takes a hit: one stage of damage, or gone after the last.
-    pub fn hit_mushroom(&mut self, cell: Cell) {
-        let Some(mushroom) = self.mushrooms.get_mut(cell) else {
+    /// A pot takes a hit: one stage of damage, or gone after the last.
+    pub fn hit_pot(&mut self, cell: Cell) {
+        let Some(pot) = self.pots.get_mut(cell) else {
             return;
         };
-        mushroom.hp -= 1;
-        if mushroom.hp == 0 {
-            self.mushrooms.set(cell, None);
-            self.score += MUSHROOM_POINTS;
-            self.sounds.push(Sound::MushroomCleared);
+        pot.hp -= 1;
+        if pot.hp == 0 {
+            self.pots.set(cell, None);
+            self.score += POT_POINTS;
+            self.sounds.push(Sound::PotCleared);
         } else {
-            self.sounds.push(Sound::MushroomHit);
+            self.sounds.push(Sound::PotHit);
         }
     }
 
-    /// Segment `s` of crawler `c` is shot: it becomes a mushroom on its
+    /// Segment `s` of crawler `c` is shot: it becomes a pot on its
     /// cell, the part in front goes on, and the part behind becomes a
     /// crawler of its own, led by its first segment.
     pub fn hit_segment(&mut self, c: usize, s: usize) {
@@ -949,8 +952,8 @@ impl Field {
         self.score += if s == 0 { HEAD_POINTS } else { BODY_POINTS };
         self.pop(crawler.segment_rect(s), PopKind::Segment);
         self.sounds.push(Sound::SegmentHit);
-        if self.mushrooms.get(hit.cell).is_none() {
-            self.mushrooms.set(hit.cell, Some(Mushroom::WHOLE));
+        if self.pots.get(hit.cell).is_none() {
+            self.pots.set(hit.cell, Some(Pot::WHOLE));
         }
         let front = &crawler.segments[..s];
         let rear = &crawler.segments[s + 1..];
@@ -989,7 +992,7 @@ impl Field {
             crawler.progress += speed;
             while crawler.progress >= 1.0 {
                 crawler.progress -= 1.0;
-                crawler.advance(&self.mushrooms);
+                crawler.advance(&self.pots);
                 if crawler.head().1 >= ROWS - 1 {
                     self.bottom_reached = true;
                 }
@@ -1024,7 +1027,7 @@ impl Field {
         }
         if self.dropper.is_none() && countdown(&mut self.dropper_timer) {
             self.dropper_timer = jitter(&mut self.rng, dropper_gap(wave));
-            if wave >= DROPPER_FROM_WAVE && self.mushrooms.in_zone() < DROPPER_ZONE_MIN {
+            if wave >= DROPPER_FROM_WAVE && self.pots.in_zone() < DROPPER_ZONE_MIN {
                 self.spawn_dropper();
             }
         }
@@ -1081,7 +1084,7 @@ impl Field {
     }
 
     /// The jumper crosses, bouncing between the top and bottom of the
-    /// patch, eating some of the mushrooms it passes.
+    /// patch, eating some of the pots it passes.
     fn move_jumper(&mut self) {
         let Some(mut jumper) = self.jumper else {
             return;
@@ -1100,8 +1103,8 @@ impl Field {
         let cell = ((x / CELL).floor() as i32, (y / CELL).floor() as i32);
         if cell != jumper.cell {
             jumper.cell = cell;
-            if self.mushrooms.get(cell).is_some() && self.rng.u32(0..EAT_ONE_IN) == 0 {
-                self.mushrooms.set(cell, None);
+            if self.pots.get(cell).is_some() && self.rng.u32(0..EAT_ONE_IN) == 0 {
+                self.pots.set(cell, None);
             }
         }
         let gone =
@@ -1109,7 +1112,7 @@ impl Field {
         self.jumper = (!gone).then_some(jumper);
     }
 
-    /// The dropper falls, planting a mushroom in some of the rows it
+    /// The dropper falls, planting a pot in some of the rows it
     /// enters (never on the shooter or the bottom row).
     fn move_dropper(&mut self) {
         let Some(mut dropper) = self.dropper else {
@@ -1122,16 +1125,16 @@ impl Field {
             let cell = (dropper.column(), row);
             let free = in_field(cell)
                 && row < ROWS - 1
-                && self.mushrooms.get(cell).is_none()
+                && self.pots.get(cell).is_none()
                 && !FRect::cell(cell).overlaps(&self.shooter_rect());
             if free && self.rng.u32(0..PLANT_ONE_IN) == 0 {
-                self.mushrooms.set(cell, Some(Mushroom::WHOLE));
+                self.pots.set(cell, Some(Pot::WHOLE));
             }
         }
         self.dropper = (dropper.y < HEIGHT).then_some(dropper);
     }
 
-    /// The crosser slides across, poisoning every mushroom it passes.
+    /// The crosser slides across, blighting every pot it passes.
     fn move_crosser(&mut self) {
         let Some(mut crosser) = self.crosser else {
             return;
@@ -1144,11 +1147,11 @@ impl Field {
         let column = ((crosser.x + CROSSER_W / 2.0) / CELL).floor() as i32;
         if column != crosser.column {
             crosser.column = column;
-            if let Some(mushroom) = self.mushrooms.get_mut((column, crosser.row))
-                && !mushroom.poisoned
+            if let Some(pot) = self.pots.get_mut((column, crosser.row))
+                && !pot.blighted
             {
-                mushroom.poisoned = true;
-                self.sounds.push(Sound::Poison);
+                pot.blighted = true;
+                self.sounds.push(Sound::Blight);
             }
         }
         let gone = (crosser.dir > 0.0 && crosser.x > WIDTH)
@@ -1183,22 +1186,22 @@ impl Field {
         Event::LifeLost
     }
 
-    /// While the shooter is away: restore one spoiled mushroom every
+    /// While the shooter is away: restore one spoiled pot every
     /// `RESTORE_EVERY` steps for a bonus, then bring the shooter back and
     /// the crawlers in again from the top at the lengths they had.
     fn restore(&mut self) {
         self.restore_timer += 1;
         if self.restore_timer >= RESTORE_EVERY {
             self.restore_timer = 0;
-            let spoiled = self.mushrooms.iter().find(|(_, m)| m.spoiled());
+            let spoiled = self.pots.iter().find(|(_, m)| m.spoiled());
             if let Some((cell, _)) = spoiled {
-                self.mushrooms.set(cell, Some(Mushroom::WHOLE));
+                self.pots.set(cell, Some(Pot::WHOLE));
                 self.score += RESTORE_POINTS;
                 self.sounds.push(Sound::Restore);
             }
         }
         self.respawn -= 1;
-        if self.respawn == 0 && self.mushrooms.iter().any(|(_, m)| m.spoiled()) {
+        if self.respawn == 0 && self.pots.iter().any(|(_, m)| m.spoiled()) {
             self.respawn = 1;
         }
         if self.respawn == 0 {
