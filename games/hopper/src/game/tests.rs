@@ -2,11 +2,15 @@
 
 use super::*;
 use crate::palette;
-use hopper_core::{GOAL_ROW, Hopper, START_LIVES, START_ROW, START_X};
-use sandbox_ui::pixel::Sprite;
-use sandbox_ui::pixel::palette::is_master;
+use hopper_core::{
+    Ground, HOP_STEPS, Hopper, LIFT_ROW, NESTS, PLATFORM_ROW, ROW_POINTS, START_LIVES, START_ROW,
+    START_X, ground,
+};
+use sandbox_ui::attract::ATTRACT_IDLE;
 use sandbox_ui::pixel::text::drawable;
-use sandbox_ui::widgets::{RED, SOUND_MIN};
+use sandbox_ui::widgets;
+
+mod kit;
 
 const FINGER: PointerId = PointerId::Touch(1);
 const THUMB: PointerId = PointerId::Touch(2);
@@ -19,18 +23,29 @@ fn key(game: &mut Game, key: Key) -> Outcome {
     game.handle(Event::Key(key), &landscape())
 }
 
-/// A game in play on level 1, with nothing on the road and its start
-/// sound taken.
+/// Quiet the yard: no carts or engines, and every canal lane one still
+/// barge or raft across the start column, so hops straight up are safe.
+fn calm(field: &mut Field) {
+    for lane in &mut field.lanes {
+        match ground(lane.row) {
+            Ground::Canal => {
+                lane.speed = 0.0;
+                lane.offsets = vec![0.0];
+                lane.shift = START_X - lane.len / 2.0 + lane.len;
+            }
+            _ => lane.offsets.clear(),
+        }
+    }
+}
+
+/// A game in play on level 1 in a calm yard, its start sounds taken.
 fn playing() -> Game {
     let mut game = game();
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Playing);
-    for lane in &mut game.field.lanes {
-        if !lane.kind.floats() {
-            lane.offsets.clear();
-        }
-    }
+    calm(&mut game.field);
     game.take_sounds();
+    game.take_jingles();
     game
 }
 
@@ -45,17 +60,26 @@ fn tap(game: &mut Game, layout: &Layout, pos: (i32, i32)) {
 
 fn button(layout: &Layout, action: &str) -> (i32, i32) {
     let button = layout.buttons.iter().find(|b| b.action == action).unwrap();
-    center(button.rect)
+    widgets::center(button.rect)
 }
 
-/// Step until the hopper may hop again (and the hop asked for is done).
-fn rest(game: &mut Game) {
-    for _ in 0..=HOP_STEPS {
-        game.step();
+fn run(game: &mut Game, steps: u64) -> Outcome {
+    let mut outcome = Outcome::Continue;
+    for _ in 0..steps {
+        let out = game.step();
+        if out != Outcome::Continue {
+            outcome = out;
+        }
     }
+    outcome
 }
 
-/// Where the hopper is, in cells from the start.
+/// Step until the frog may hop again (and the hop asked for is done).
+fn rest(game: &mut Game) {
+    run(game, u64::from(HOP_STEPS) + 1);
+}
+
+/// Where the frog is, in cells from the start.
 fn moved(game: &Game) -> (i32, i32) {
     let hopper = game.field.hopper;
     let dx = ((hopper.x - START_X) / CELL).round() as i32;
@@ -69,17 +93,24 @@ fn enter_p_a_hop_or_a_tap_starts_with_the_start_sound() {
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
         assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
         game.step();
         assert_eq!(game.field.hopper, Hopper::start(), "starting is not a hop");
     }
     for layout in [landscape(), portrait()] {
         let mut game = Game::new(true, 1, 0);
-        tap(&mut game, &layout, center(layout.field_rect()));
+        run(&mut game, 20);
+        let field = layout.field_rect();
+        tap(&mut game, &layout, (field.x + 20, field.y + 20));
         assert_eq!(game.phase, Phase::Playing);
         assert_eq!(game.take_sounds(), ["start"]);
         game.step();
         assert_eq!(game.field.hopper, Hopper::start());
     }
+}
+
+fn center(rect: Rect) -> (i32, i32) {
+    widgets::center(rect)
 }
 
 #[test]
@@ -131,7 +162,7 @@ fn swipes_hop_once_each_whichever_way_they_go() {
             rest(&mut game);
             assert_eq!(moved(&game), cells, "swipe ({dx}, {dy})");
         }
-        // A short drag is a tap at its start, which is above the hopper.
+        // A short drag is a tap at its start, which is above the frog.
         press(&mut game, &layout, THUMB, start);
         let pos = (start.0 + 5, start.1);
         game.handle(Event::Move { id: THUMB, pos }, &layout);
@@ -142,7 +173,7 @@ fn swipes_hop_once_each_whichever_way_they_go() {
 }
 
 #[test]
-fn a_tap_hops_towards_the_side_of_the_hopper_it_lands_on() {
+fn a_tap_hops_towards_the_side_of_the_frog_it_lands_on() {
     for layout in [landscape(), portrait()] {
         let mut game = playing();
         let at = |game: &Game, dx: i32, dy: i32| {
@@ -173,29 +204,19 @@ fn the_hop_buttons_hop_on_press_and_the_mouse_works_them_too() {
             ("right", (0, -1)),
             ("down", (0, 0)),
         ] {
-            press(
-                &mut game,
-                &layout,
-                PointerId::MouseLeft,
-                button(&layout, action),
-            );
+            let pos = button(&layout, action);
+            press(&mut game, &layout, PointerId::MouseLeft, pos);
             rest(&mut game);
-            game.handle(
-                Event::Release {
-                    id: PointerId::MouseLeft,
-                },
-                &layout,
-            );
+            let release = Event::Release {
+                id: PointerId::MouseLeft,
+            };
+            game.handle(release, &layout);
             rest(&mut game);
             assert_eq!(moved(&game), cells, "{action}: one hop, none on release");
         }
         // The right mouse button does nothing.
-        press(
-            &mut game,
-            &layout,
-            PointerId::MouseRight,
-            button(&layout, "up"),
-        );
+        let pos = button(&layout, "up");
+        press(&mut game, &layout, PointerId::MouseRight, pos);
         rest(&mut game);
         assert_eq!(moved(&game), (0, 0));
     }
@@ -213,6 +234,7 @@ fn pause_and_resume_by_key_or_button_with_their_sounds() {
         assert_eq!(game.field.lanes, lanes, "frozen");
         // Hops wait for the game to go on.
         key(&mut game, Key::Up);
+        run(&mut game, 20);
         press(&mut game, &layout, FINGER, button(&layout, "pause"));
         assert_eq!(game.phase, Phase::Playing);
         assert_eq!(game.take_sounds(), ["resume"]);
@@ -220,10 +242,36 @@ fn pause_and_resume_by_key_or_button_with_their_sounds() {
         assert_eq!(moved(&game), (0, 0));
         press(&mut game, &layout, FINGER, button(&layout, "pause"));
         assert_eq!(game.phase, Phase::Paused);
-        // A tap on the field goes on too.
-        tap(&mut game, &layout, center(layout.field_rect()));
+        // A tap on the field goes on too, once the guard has passed.
+        run(&mut game, 20);
+        let field = layout.field_rect();
+        tap(&mut game, &layout, (field.x + 20, field.y + 20));
         assert_eq!(game.phase, Phase::Playing);
         assert_eq!(game.take_sounds(), ["pause", "resume"]);
+    }
+}
+
+#[test]
+fn the_pause_box_switches_motion_and_ends_the_game() {
+    for layout in [landscape(), portrait()] {
+        let mut game = playing();
+        key(&mut game, Key::Pause);
+        let (_, motion, end) = layout.pause_box();
+        run(&mut game, 20);
+        press(&mut game, &layout, FINGER, center(motion));
+        assert!(game.motion.reduced);
+        assert_eq!(key(&mut game, Key::Motion), Outcome::SaveMotion);
+        assert!(!game.motion.reduced);
+        game.field.score = 900;
+        game.handle(
+            Event::Press {
+                id: FINGER,
+                pos: center(end),
+            },
+            &layout,
+        );
+        assert_eq!(game.phase, Phase::Over);
+        assert_eq!(game.best, 900);
     }
 }
 
@@ -252,70 +300,132 @@ fn escape_on_the_desktop_keeps_a_new_best() {
     assert_eq!((game.best, game.new_best), (500, false));
 }
 
-/// Put the hopper on the last river row under slot `slot`, a still log
-/// under it.
-fn under_slot(game: &mut Game, slot: usize) {
-    let lane = game.field.lanes.iter_mut().find(|l| l.row == 1).unwrap();
+/// Put the frog on still crates in the top canal row under lift `lift`,
+/// the lifts parked.
+fn under_lift(game: &mut Game, lift: usize) {
+    let field = &mut game.field;
+    field.lifts.speed = 0.0;
+    let x = field.lift_x(lift);
+    let lane = field.lanes.iter_mut().find(|l| l.row == 1).unwrap();
     lane.speed = 0.0;
     lane.offsets = vec![0.0];
-    lane.shift = goal_x(slot) - 30.0 + lane.len;
-    game.field.hopper.row = 1;
-    game.field.hopper.x = goal_x(slot);
-    game.field.cooldown = 0;
+    lane.shift = x - 30.0 + lane.len;
+    field.hopper.row = 1;
+    field.hopper.x = x.clamp(10.0, FIELD_W - 10.0);
+    field.cooldown = 0;
+}
+
+/// The middle lift, whole on the field.
+fn lift_on_field(game: &Game) -> usize {
+    (0..NESTS)
+        .find(|&i| (20.0..FIELD_W - 20.0).contains(&game.field.lift_x(i)))
+        .unwrap()
 }
 
 #[test]
-fn a_goal_and_a_full_bank_show_banners_and_sounds() {
+fn a_nest_pops_its_points_and_a_full_set_shows_the_level() {
     let mut game = playing();
-    under_slot(&mut game, 0);
+    let lift = lift_on_field(&game);
+    under_lift(&mut game, lift);
     key(&mut game, Key::Up);
     game.step();
-    let text = game.banner.as_ref().unwrap().0.clone();
-    assert!(text.starts_with("HOME +"), "{text}");
-    assert_eq!(game.take_sounds(), ["goal"]);
-    game.field.slots = [true, true, true, true, false];
-    under_slot(&mut game, 4);
+    assert!(game.field.nests[lift]);
+    assert_eq!(game.take_sounds(), ["nest"]);
+    let popup = game.popups.live(game.steps).next().expect("a pop-up");
+    assert!(popup.text.as_str().starts_with('+'), "{popup:?}");
+    assert!(game.nested.is_some());
+    // The last nest: the level's banner and the clear jingle.
+    game.field.nests = [true; NESTS];
+    let lift = lift_on_field(&game);
+    game.field.nests[lift] = false;
+    calm(&mut game.field);
+    under_lift(&mut game, lift);
+    run(&mut game, 10);
     key(&mut game, Key::Up);
     game.step();
     assert_eq!(game.field.level, 2);
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("LEVEL 2"));
-    assert_eq!(game.take_sounds(), ["level"]);
+    assert!(game.take_jingles().contains(&Jingle::Clear));
 }
 
 #[test]
-fn deaths_splash_or_squash_and_the_last_ends_the_game() {
+fn losses_splash_or_clang_and_the_last_ends_the_game() {
     let mut game = playing();
-    // Hop into the hedge.
-    under_slot(&mut game, 0);
+    // Hop into the lift row away from a nest.
+    let lift = lift_on_field(&game);
+    under_lift(&mut game, lift);
     game.field.hopper.x += 15.0;
     key(&mut game, Key::Up);
     game.step();
-    assert_eq!(game.field.hopper.row, GOAL_ROW);
-    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("BONK!"));
-    assert_eq!(game.take_sounds(), ["squash"]);
-    for _ in 0..DEATH_STEPS {
-        game.step();
-    }
+    assert_eq!(game.field.hopper.row, LIFT_ROW);
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("MISSED!"));
+    assert_eq!(game.take_sounds(), ["clang"]);
+    run(&mut game, u64::from(DEATH_STEPS));
     assert_eq!(game.field.lives, START_LIVES - 1);
-    // Into the water from the safe strip, with the river emptied.
+    // Into the canal from the signal platform, with the canal emptied.
     for lane in &mut game.field.lanes {
         lane.offsets.clear();
     }
-    game.field.hopper.row = hopper_core::SAFE_ROW;
+    game.field.hopper.row = PLATFORM_ROW;
     game.field.lives = 1;
     game.field.score = 900;
     key(&mut game, Key::Up);
     game.step();
     assert_eq!(game.take_sounds(), ["hop", "splash"]);
-    let mut outcome = Outcome::Continue;
-    for _ in 0..DEATH_STEPS {
-        outcome = game.step();
-    }
+    let outcome = run(&mut game, u64::from(DEATH_STEPS));
     assert_eq!(outcome, Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
-    let score = 900 + hopper_core::ROW_POINTS; // the hop into the river was a new row
+    let score = 900 + ROW_POINTS; // the hop into the canal was a new row
     assert_eq!((game.best, game.new_best), (score, true));
     assert_eq!(game.take_sounds(), ["over"]);
+    assert_eq!(game.take_jingles(), [Jingle::Over, Jingle::Best]);
+}
+
+#[test]
+fn a_cart_hit_stops_shakes_and_flashes_the_yard() {
+    let mut game = playing();
+    let lane = game.field.lanes.iter_mut().find(|l| l.row == 11).unwrap();
+    lane.speed = 0.0;
+    lane.offsets = vec![0.0];
+    lane.shift = START_X - 10.0 + lane.len;
+    key(&mut game, Key::Up);
+    game.step();
+    assert_eq!(game.take_sounds(), ["hop", "clang"]);
+    assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("CLANG!"));
+    assert!(game.shake.reach() > 0);
+    assert!(game.flash.age(game.steps).is_some());
+    // The hit-stop holds the yard.
+    let lanes = game.field.lifts.clone();
+    game.step();
+    assert_eq!(game.field.lifts, lanes);
+}
+
+#[test]
+fn the_hurry_whistles_once_and_the_music_follows_the_screens() {
+    let mut game = game();
+    assert_eq!(game.cue(), Cue::Title);
+    key(&mut game, Key::Start);
+    calm(&mut game.field);
+    assert_eq!(game.cue(), Cue::Stage(1));
+    game.field.time_left = HURRY_STEPS + 1;
+    run(&mut game, 1);
+    assert!(!game.take_sounds().contains(&"hurry"));
+    run(&mut game, 2);
+    assert_eq!(game.take_sounds(), ["hurry"]);
+    assert_eq!(game.cue(), Cue::Hurry);
+    run(&mut game, 30);
+    assert!(game.take_sounds().is_empty(), "once a crossing");
+    key(&mut game, Key::Pause);
+    assert_eq!(game.cue(), Cue::Hurry, "paused, the cue holds");
+    key(&mut game, Key::Pause);
+    game.field.level = 3;
+    game.field.time_left = CROSSING_STEPS;
+    assert_eq!(game.cue(), Cue::Stage(2));
+    game.field.lives = 1;
+    game.field.time_left = 1;
+    run(&mut game, u64::from(DEATH_STEPS) + 2);
+    assert_eq!(game.phase, Phase::Over);
+    assert_eq!(game.cue(), Cue::Silent);
 }
 
 #[test]
@@ -324,61 +434,54 @@ fn the_game_over_screen_waits_before_a_new_game() {
     game.field.lives = 1;
     game.field.time_left = 1;
     let seed = game.field.seed;
-    for _ in 0..=DEATH_STEPS {
-        game.step();
-    }
+    run(&mut game, u64::from(DEATH_STEPS) + 1);
     assert_eq!(game.phase, Phase::Over);
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Over, "too soon");
-    for _ in 0..RESTART_STEPS {
-        game.step();
-    }
+    run(&mut game, RESTART_STEPS);
     key(&mut game, Key::Up);
     assert_eq!(game.phase, Phase::Playing);
     let field = &game.field;
     assert_eq!((field.score, field.lives, field.level), (0, START_LIVES, 1));
-    assert_ne!(field.seed, seed, "new lanes");
+    assert_ne!(field.seed, seed, "a new yard");
 }
 
-fn inside(rect: Rect, size: (i32, i32)) -> bool {
-    rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= size.0 && rect.y + rect.h <= size.1
-}
-
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-}
-
-fn contains(rect: Rect, (x, y): (i32, i32)) -> bool {
-    sandbox_ui::widgets::contains(rect, (x, y))
+#[test]
+fn a_demo_starts_when_idle_plays_silently_and_any_key_ends_it() {
+    let mut game = game();
+    run(&mut game, u64::from(ATTRACT_IDLE) + 1);
+    assert!(game.demo());
+    let start = game.field.hopper;
+    run(&mut game, 400);
+    assert!(game.take_sounds().is_empty(), "the demo is silent");
+    assert_ne!(game.field.hopper, start, "the frog plays");
+    assert_eq!(game.best, 500, "never touches the best");
+    key(&mut game, Key::Up);
+    assert!(!game.demo());
+    assert_eq!(game.phase, Phase::Ready, "the key is swallowed");
 }
 
 #[test]
 fn layouts_fit_the_canvas_without_overlaps() {
     for layout in [landscape(), portrait()] {
-        let field = layout.field_rect();
-        let frame = Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8);
         let mut rects: Vec<Rect> = layout.buttons.iter().map(|b| b.rect).collect();
         rects.extend(layout.stat_boxes.iter().map(|&(_, r)| r));
-        rects.push(frame);
+        rects.push(layout.frame());
         rects.push(layout.timer);
         for (i, a) in rects.iter().enumerate() {
-            assert!(inside(*a, layout.size), "{a:?}");
+            assert!(touch::phone::on_canvas(*a, layout.size), "{a:?}");
             for b in &rects[i + 1..] {
-                assert!(!overlaps(*a, *b), "{a:?} and {b:?}");
+                assert!(!touch::phone::overlap(*a, *b), "{a:?} and {b:?}");
             }
         }
         let actions: Vec<&str> = layout.buttons.iter().map(|b| b.action).collect();
-        for action in ["up", "down", "left", "right", "pause"] {
+        for action in ["up", "down", "left", "right", "pause", SOUND] {
             assert!(actions.contains(&action), "no {action} button");
         }
-        let sound = layout.buttons.iter().find(|b| b.action == SOUND).unwrap();
-        assert!(sound.rect.w >= SOUND_MIN && sound.rect.h >= SOUND_MIN);
-        // Thumb-sized hop buttons.
-        for button in &layout.buttons {
-            if button.action != "pause" && button.action != SOUND {
-                assert!(button.rect.w >= 80 && button.rect.h >= 68, "{button:?}");
-            }
-        }
+        // The field fills most of the canvas's height or width.
+        let field = layout.frame();
+        let share = (field.w * field.h) as f32 / (layout.size.0 * layout.size.1) as f32;
+        assert!(share > 0.45, "{share}");
     }
     // Upright, the hop buttons sit under the field, up above down.
     let layout = portrait();
@@ -391,128 +494,26 @@ fn layouts_fit_the_canvas_without_overlaps() {
 }
 
 #[test]
-fn every_screen_draws_in_both_layouts() {
+fn the_gauge_runs_down_and_turns_red() {
     for layout in [landscape(), portrait()] {
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        let mut game = Game::new(false, 3, 99_999);
-        game.draw(&mut canvas, &layout);
-        key(&mut game, Key::Start);
-        for _ in 0..200 {
-            game.step();
-        }
-        game.draw(&mut canvas, &layout);
-        let (x, y) = game.hopper_pos(&layout);
-        assert_eq!(canvas.get(x, y), Some(palette::HOPPER[1]), "the hopper");
-        // Mid-hop, a goal filled, low on time, the sound off.
-        game.field.slots[2] = true;
-        game.field.time_left = 100;
-        key(&mut game, Key::Up);
-        game.step();
-        key(&mut game, Key::Sound);
-        game.draw(&mut canvas, &layout);
-        // Every frame of a splash and of a splat, then the end.
-        for (cause, row) in [(Cause::Drowned, 3), (Cause::Hit, 9)] {
-            game.field.hopper.row = row;
-            game.field.state = State::Dead {
-                cause,
-                left: DEATH_STEPS,
-            };
-            game.field.lives = 2;
-            for _ in 0..DEATH_STEPS {
-                game.draw(&mut canvas, &layout);
-                game.step();
-            }
-        }
-        key(&mut game, Key::Pause);
-        game.draw(&mut canvas, &layout);
-        key(&mut game, Key::Pause);
-        game.field.score = 123_456;
-        game.field.lives = 1;
-        game.field.time_left = 1;
-        for _ in 0..=DEATH_STEPS {
-            game.step();
-        }
-        assert_eq!(game.phase, Phase::Over);
-        game.draw(&mut canvas, &layout);
-        assert!(game.new_best);
-    }
-}
-
-#[test]
-fn lanes_draw_only_inside_the_field_frame() {
-    let layout = landscape();
-    let field = layout.field_rect();
-    let frame = Rect::new(field.x - 4, field.y - 4, field.w + 8, field.h + 8);
-    let mut game = playing();
-    game.field.lanes.clear();
-    let mut blank = Canvas::new(layout.size.0, layout.size.1);
-    game.draw(&mut blank, &layout);
-    let mut game = playing();
-    for step in 0..240 {
-        game.step();
-        if step % 10 != 0 {
-            continue;
-        }
+        let mut game = playing();
+        let bar = layout.timer;
+        let count = |canvas: &Canvas, color: sandbox_ui::Rgb| {
+            (bar.x..bar.x + bar.w)
+                .flat_map(|x| (bar.y..bar.y + bar.h).map(move |y| (x, y)))
+                .filter(|&(x, y)| canvas.get(x, y) == Some(color))
+                .count()
+        };
+        use sandbox_ui::pixel::palette::{LEAF, RED};
         let mut canvas = Canvas::new(layout.size.0, layout.size.1);
         game.draw(&mut canvas, &layout);
-        for y in 0..layout.size.1 {
-            for x in 0..layout.size.0 {
-                let mut boxes = layout.stat_boxes.iter().map(|&(_, r)| r);
-                let changing = contains(frame, (x, y))
-                    || contains(layout.timer, (x, y))
-                    || boxes.any(|r| contains(r, (x, y)));
-                if !changing {
-                    assert_eq!(canvas.get(x, y), blank.get(x, y), "({x}, {y})");
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn the_timer_bar_shrinks_and_turns_red() {
-    let layout = landscape();
-    let mut game = playing();
-    let bar = layout.timer;
-    let count = |canvas: &Canvas, color: Rgb| {
-        (bar.x..bar.x + bar.w)
-            .filter(|&x| canvas.get(x, bar.y + bar.h / 2) == Some(color))
-            .count()
-    };
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-    game.draw(&mut canvas, &layout);
-    let full = count(&canvas, GREEN);
-    assert_eq!(full as i32, bar.w - 4);
-    game.field.time_left = CROSSING_STEPS / 5;
-    game.draw(&mut canvas, &layout);
-    assert_eq!(count(&canvas, GREEN), 0);
-    let red = count(&canvas, RED);
-    assert!(red > 0 && red < full / 4, "{red}");
-}
-
-#[test]
-fn every_sound_the_game_plays_exists_and_is_audible() {
-    let sounds = crate::sounds::sounds();
-    let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
-    let table = [
-        Sound::Hop,
-        Sound::Splash,
-        Sound::Squash,
-        Sound::Goal,
-        Sound::LevelClear,
-    ];
-    let played = table.map(sound_name);
-    for name in played.iter().chain(&["start", "pause", "resume", "over"]) {
-        assert!(names.contains(name), "no sound called {name}");
-    }
-    for (i, (name, samples)) in sounds.iter().enumerate() {
-        assert!(!names[i + 1..].contains(name), "{name} twice");
-        assert!(samples.iter().all(|s| s.abs() <= 1.0), "{name} clips");
-        assert!(samples.iter().any(|s| s.abs() > 0.1), "{name} is silent");
-        assert!(
-            samples.len() < sfx::SAMPLE_RATE as usize,
-            "{name} is too long"
-        );
+        let full = count(&canvas, LEAF);
+        assert!(full > 0);
+        game.field.time_left = CROSSING_STEPS / 5;
+        game.draw(&mut canvas, &layout);
+        assert_eq!(count(&canvas, LEAF), 0);
+        let red = count(&canvas, RED);
+        assert!(red > 0 && red < full / 4, "{red} of {full}");
     }
 }
 
@@ -532,27 +533,99 @@ fn the_sound_button_toggles_sound_like_the_key_in_both_layouts() {
         assert!(game.take_sounds().is_empty(), "no hop sound");
         tap(&mut game, &layout, button(&layout, SOUND));
         assert!(game.sound_on);
-        assert_eq!(game.take_sounds(), ["start"], "the same chime as the key");
+        assert_eq!(game.take_sounds(), ["chime"]);
         game.step();
         assert_eq!(game.field.hopper, hopper, "no hop");
         assert_eq!(game.phase, Phase::Playing);
     }
 }
 
-#[test]
-fn the_sound_key_turns_sound_off_and_on() {
-    let layout = landscape();
-    let mut game = playing();
-    key(&mut game, Key::Sound);
-    assert!(!game.sound_on);
-    let mut quiet = Canvas::new(layout.size.0, layout.size.1);
-    game.draw(&mut quiet, &layout);
-    key(&mut game, Key::Sound);
-    assert!(game.sound_on);
-    assert_eq!(game.take_sounds(), ["start"], "a chime says it is back");
-    let mut loud = Canvas::new(layout.size.0, layout.size.1);
-    game.draw(&mut loud, &layout);
-    assert_ne!(quiet, loud, "SOUND OFF is shown while off");
+/// One screen of the set the kit's checks and the evidence walk.
+pub struct Shot {
+    pub name: String,
+    pub layout: Layout,
+    pub canvas: Canvas,
+}
+
+/// Every screen in both layouts, drawn for `input` with the text
+/// recorded: the title, play, a busy yard, a hop, each loss, a nest
+/// filled with its pop-up, a level banner, the hurry, pause, game over
+/// and the demo.
+pub fn screenshot_set(input: InputKind) -> Vec<Shot> {
+    let mut shots = Vec::new();
+    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
+        let mut shot = |game: &mut Game, screen: &str| {
+            game.input = input;
+            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+            canvas.record_text(true);
+            game.draw(&mut canvas, &layout);
+            shots.push(Shot {
+                name: format!("{name}-{screen}"),
+                layout: layout.clone(),
+                canvas,
+            });
+        };
+        let mut game = Game::new(false, 1, 1_234);
+        shot(&mut game, "ready");
+        key(&mut game, Key::Start);
+        run(&mut game, 150);
+        game.field.nests[1] = true;
+        shot(&mut game, "playing");
+        // Mid-hop on a barge, a nest just filled with its points rising.
+        game.field.hopper = Hopper {
+            x: game.field.lift_x(1),
+            row: 5,
+            facing: Dir::Left,
+        };
+        let lane = game.field.lanes.iter_mut().find(|l| l.row == 5).unwrap();
+        lane.shift = game.field.hopper.x - 30.0 + lane.len;
+        let x = game.field.lift_x(2).round() as i32;
+        game.nest(x, 340, None);
+        game.field.cooldown = HOP_STEPS;
+        run(&mut game, 4);
+        shot(&mut game, "busy");
+        game.field.time_left = HURRY_STEPS - 60;
+        game.field.cooldown = 0;
+        shot(&mut game, "hurry");
+        for (cause, row, age) in [
+            (Cause::Hit, 9, 8),
+            (Cause::Sank, 3, 12),
+            (Cause::Missed, LIFT_ROW, 6),
+            (Cause::WoundDown, PLATFORM_ROW, 20),
+        ] {
+            let mut lost = Game::new(false, 1, 1_234);
+            key(&mut lost, Key::Start);
+            run(&mut lost, 90);
+            lost.field.hopper.row = row;
+            lost.field.state = State::Dead {
+                cause,
+                left: DEATH_STEPS - age,
+            };
+            lost.banner = Some((death_text(cause).to_string(), lost.steps + 40));
+            if cause == Cause::Hit {
+                lost.shake.kick(HIT_SHAKE);
+            }
+            shot(&mut lost, &format!("lost-{cause:?}").to_lowercase());
+        }
+        let mut level = Game::new(false, 2, 1_234);
+        key(&mut level, Key::Start);
+        run(&mut level, 60);
+        level.field.level = 2;
+        level.banner = Some(("LEVEL 2".to_string(), level.steps + 60));
+        shot(&mut level, "level");
+        key(&mut game, Key::Pause);
+        shot(&mut game, "paused");
+        key(&mut game, Key::Pause);
+        game.field.score = 4_321;
+        game.field.lives = 1;
+        game.field.time_left = 1;
+        run(&mut game, u64::from(DEATH_STEPS) + RESTART_STEPS + 2);
+        shot(&mut game, "over");
+        let mut demo = Game::new(false, 4, 3);
+        run(&mut demo, u64::from(ATTRACT_IDLE) + 300);
+        shot(&mut demo, "demo");
+    }
+    shots
 }
 
 /// Screenshots of every screen in both layouts, written only when
@@ -563,167 +636,131 @@ fn screenshots() {
     let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("hopper") else {
         return;
     };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 1_234);
-        shot(&game, "ready");
+    for shot in screenshot_set(InputKind::Touch) {
+        shots.save(&shot.name, &shot.canvas);
+    }
+}
+
+#[test]
+fn every_screen_draws_in_both_layouts() {
+    for layout in [landscape(), portrait()] {
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        let mut game = Game::new(false, 3, 99_999);
+        game.draw(&mut canvas, &layout);
         key(&mut game, Key::Start);
-        for _ in 0..150 {
-            game.step();
+        run(&mut game, 200);
+        game.draw(&mut canvas, &layout);
+        if game.field.state == State::Alive {
+            let (x, y) = game.hopper_pos(&layout);
+            let frog = (y - 8..y + 8)
+                .flat_map(|y| (x - 8..x + 8).map(move |x| (x, y)))
+                .any(|(x, y)| canvas.get(x, y) == Some(palette::SHELL[1]));
+            assert!(frog, "the frog");
         }
-        game.field.slots[1] = true;
-        game.field.slots[3] = true;
-        shot(&game, "playing");
-        key(&mut game, Key::Sound);
-        shot(&game, "muted");
-        key(&mut game, Key::Sound);
-        key(&mut game, Key::Up);
-        game.step();
-        shot(&game, "hop");
-        // On the middle bank, between road and river.
-        game.field.hopper.row = hopper_core::SAFE_ROW;
-        game.field.time_left = 300;
-        rest(&mut game);
-        shot(&game, "bank");
-        for (cause, row) in [(Cause::Drowned, 3), (Cause::Hit, 9)] {
+        // Every frame of each loss, then the end.
+        for (cause, row) in [
+            (Cause::Sank, 3),
+            (Cause::Hit, 9),
+            (Cause::Missed, 0),
+            (Cause::WoundDown, 7),
+            (Cause::Swept, 2),
+        ] {
             game.field.hopper.row = row;
             game.field.state = State::Dead {
                 cause,
-                left: DEATH_STEPS - 12,
+                left: DEATH_STEPS,
             };
-            game.banner = Some((death_text(cause).to_string(), game.steps + 30));
-            shot(&game, &format!("death-{cause:?}").to_lowercase());
+            game.field.lives = 2;
+            for _ in 0..DEATH_STEPS {
+                game.draw(&mut canvas, &layout);
+                game.step();
+            }
         }
-        game.field.state = State::Alive;
-        game.field.hopper.row = hopper_core::SAFE_ROW;
-        game.banner = None;
-        key(&mut game, Key::Pause);
-        shot(&game, "paused");
-        key(&mut game, Key::Pause);
-        game.field.score = 4_321;
+        game.field.score = 123_456;
         game.field.lives = 1;
         game.field.time_left = 1;
-        for _ in 0..=DEATH_STEPS + 1 {
-            game.step();
-        }
-        shot(&game, "over");
+        run(&mut game, u64::from(DEATH_STEPS) + 1);
+        assert_eq!(game.phase, Phase::Over);
+        game.draw(&mut canvas, &layout);
+        assert!(game.new_best);
     }
 }
 
 #[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in draw::all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    let mut palettes = vec![
-        palette::HOPPER,
-        palette::EYES,
-        palette::HEDGE,
-        palette::SLOT,
-        palette::WATER,
-        palette::LOG,
-        palette::LILY,
-        palette::FLOWER,
-        palette::BANK,
-        palette::ROAD,
-        palette::MARKING,
-        palette::GLASS,
-        palette::SPLASH,
-        palette::SPLAT,
-        palette::PLATE,
-        palette::PLATE_LOST,
-        palette::LOGO.rows[..3].try_into().unwrap(),
-        palette::LOGO.rows[4..].try_into().unwrap(),
-        [
-            palette::LOGO.outline,
-            palette::LOGO.shadow,
-            palette::LOGO.rows[3],
-        ],
-    ];
-    palettes.extend(palette::CARS);
-    for colors in palettes {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-}
-
-#[test]
-fn sprites_match_their_hit_boxes_and_cells() {
-    use crate::sprites::{CAR, HOP_SIDE, HOP_UP, LILY, LOG_BARK, TRUCK};
-    use hopper_core::{HIT_HALF, LANES};
-    // The hit box and cell, as in the rules.
-    assert_eq!((HIT_HALF, CELL), (6.0, 20.0));
-    for frame in HOP_UP.iter().chain(&HOP_SIDE) {
-        assert_eq!(Sprite::new(frame).size(), (12, 12));
-    }
-    // Vehicles as long as their lane says, logs as tall as each other.
-    let length = |kind: Kind| LANES.iter().find(|l| l.kind == kind).unwrap().len as i32;
-    assert_eq!(Sprite::new(&CAR).size().0, length(Kind::Car));
-    assert_eq!(Sprite::new(&TRUCK).size().0, length(Kind::Truck));
-    assert!(Sprite::new(&CAR).size().1 <= CELL as i32);
-    assert_eq!(Sprite::new(&LOG_BARK).size().1, 14);
-    assert!(Sprite::new(&LILY[0]).size().0 < CELL as i32);
-}
-
-#[test]
-fn the_hopper_turns_to_face_its_hops() {
+fn nothing_on_the_field_draws_outside_it() {
     let layout = landscape();
+    let frame = layout.frame();
     let mut game = playing();
-    let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-    let (x, y) = game.hopper_pos(&layout);
-    // Its eyes sit at the front: the top facing up, the bottom facing down.
-    let white = palette::EYES[1];
-    let eyes = |canvas: &Canvas, top: bool| {
-        let row = if top { y - 6 } else { y + 5 };
-        (x - 6..x + 6).any(|x| canvas.get(x, row) == Some(white))
+    game.field.lanes.clear();
+    let mut blank = Canvas::new(layout.size.0, layout.size.1);
+    game.draw(&mut blank, &layout);
+    let mut game = Game::new(false, 5, 0);
+    key(&mut game, Key::Start);
+    for step in 0..240 {
+        game.step();
+        game.shake.kick(HIT_SHAKE);
+        if step % 10 != 0 {
+            continue;
+        }
+        game.field.hopper.x = if step % 20 == 0 { 2.0 } else { FIELD_W - 2.0 };
+        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
+        game.draw(&mut canvas, &layout);
+        for y in 0..layout.size.1 {
+            for x in 0..layout.size.0 {
+                let mut boxes = layout.stat_boxes.iter().map(|&(_, r)| r);
+                let changing = contains(frame, (x, y))
+                    || contains(layout.timer, (x, y))
+                    || boxes.any(|r| contains(r, (x, y)));
+                if !changing {
+                    assert_eq!(canvas.get(x, y), blank.get(x, y), "({x}, {y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_frog_turns_to_face_its_hops() {
+    use crate::sprites::FROG_TRIM;
+    // The eyes sit at the front: the top rows facing up, the bottom
+    // facing down, the left facing left.
+    let white_rows = |pose: usize| -> Vec<usize> {
+        (FROG_TRIM[pose].iter().enumerate())
+            .filter(|(_, row)| row.contains('c'))
+            .map(|(y, _)| y)
+            .collect()
     };
-    game.draw(&mut canvas, &layout);
-    assert!(eyes(&canvas, true) && !eyes(&canvas, false));
-    game.field.hopper.facing = Dir::Down;
-    game.draw(&mut canvas, &layout);
-    assert!(eyes(&canvas, false) && !eyes(&canvas, true));
+    assert!(white_rows(0).iter().all(|&y| y < 5));
+    assert!(white_rows(2).iter().all(|&y| y > 10));
+    let left_cols: Vec<usize> = (FROG_TRIM[4].iter())
+        .filter_map(|row| row.find('c'))
+        .collect();
+    assert!(left_cols.iter().all(|&x| x < 5), "{left_cols:?}");
+    assert_eq!(
+        draw::pose(Dir::Right, false).1,
+        sandbox_ui::pixel::Look::FLIP_X
+    );
 }
 
 #[test]
 fn every_text_on_screen_is_in_the_font() {
     let texts = [
-        "CROSS THE ROAD AND RIVER",
-        "TAP OR PRESS ENTER",
-        "FILL ALL FIVE HOMES",
-        "MIND THE TRAFFIC",
-        "RIDE LOGS AND PADS",
-        "BEST 1234",
-        "PAUSED",
-        "TAP TO GO ON",
-        "GAME OVER",
-        "SCORE 1234",
-        "NEW BEST!",
-        "TAP TO PLAY",
+        "HOP TO THE NESTS",
+        "A FILL TURNS LIFTS",
+        "CARTS KNOCK YOU",
+        "RIDE THE CRATES",
+        "CROSS THE STEAM YARD",
         "SOUND OFF",
-        "GO ON",
-        "HOME +340",
         "LEVEL 12",
+        "END GAME",
+        "PAUSED",
     ];
-    for layout in [landscape(), portrait()] {
-        for line in layout.help {
-            assert!(drawable(line), "{line:?}");
-        }
-    }
     let causes = [
         Cause::Hit,
-        Cause::Drowned,
+        Cause::Sank,
         Cause::Swept,
-        Cause::Blocked,
-        Cause::TimeUp,
+        Cause::Missed,
+        Cause::WoundDown,
     ];
     for text in texts.into_iter().chain(causes.map(death_text)) {
         assert!(drawable(text), "{text:?}");
