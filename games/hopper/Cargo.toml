@@ -1,6 +1,6 @@
 [package]
 name = "hopper"
-description = "Hopper: hop across a busy road and a river of drifting logs and lily pads to fill the goal slots at the top."
+description = "Hopper: a clockwork frog hops across a steam railway yard and a canal of barges and crates to the nests on sliding cargo lifts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

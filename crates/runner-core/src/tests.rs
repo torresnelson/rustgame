@@ -426,13 +426,6 @@ fn obstacles_keep_their_spacing_and_gems_stay_clear_of_them() {
     }
 }
 
-/// Steps from take-off to the highest point of a full jump.
-fn full_apex_steps() -> usize {
-    let path = jump_path(HOLD_STEPS);
-    let top = path.iter().copied().fold(0.0, f32::max);
-    path.iter().position(|&h| h == top).unwrap() + 1
-}
-
 #[test]
 fn a_full_jump_clears_every_block_at_every_speed() {
     let path = jump_path(HOLD_STEPS);
@@ -472,31 +465,29 @@ fn the_spacing_fits_a_full_jump_and_a_landing() {
     const { assert!(MAX_SPACING_END > MIN_SPACING_STEPS) };
 }
 
-/// What a player who only looks ahead does: duck when a flyer is near,
-/// jump with a full hold when the next block or gap is half a jump away.
+/// The core's pilot, its press applied.
 fn autopilot(run: &mut Run, apex_steps: f32) -> Controls {
-    let runner = run.runner;
-    let next = run
-        .course
-        .obstacles
-        .iter()
-        .find(|o| o.end() > runner.x)
-        .copied();
-    let Some(next) = next else {
-        return HOLD;
-    };
-    let ahead = next.x + next.w / 2.0 - (runner.x + RUNNER_W / 2.0);
-    match next.kind {
-        Kind::Flyer => Controls {
-            jump: false,
-            duck: next.x - (runner.x + RUNNER_W) < run.speed() * 30.0,
-        },
-        _ => {
-            if runner.on_ground && ahead <= run.speed() * apex_steps {
-                run.press_jump();
-            }
-            HOLD
+    let pilot = super::autopilot(run, apex_steps);
+    if pilot.press {
+        run.press_jump();
+    }
+    pilot.controls
+}
+
+#[test]
+fn the_pilot_is_pure_and_clears_the_demo_courses() {
+    let apex = full_apex_steps() as f32;
+    for seed in [1, 2, 3, 4] {
+        let mut run = Run::new(seed);
+        for _ in 0..1800 {
+            let before = run.clone();
+            let pilot = super::autopilot(&run, apex);
+            assert_eq!(run.runner, before.runner);
+            let controls = autopilot(&mut run, apex);
+            assert!(pilot.press || controls == pilot.controls);
+            assert_eq!(run.step(controls), Event::Nothing, "seed {seed}");
         }
+        assert!(run.metres() > 400, "seed {seed}: {}", run.metres());
     }
 }
 
