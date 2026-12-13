@@ -25,6 +25,20 @@ pub fn canvas_css_size() -> Option<(f32, f32)> {
     None
 }
 
+/// Device pixels per CSS pixel on the page (`devicePixelRatio`), the
+/// ratio the display scales by whole device pixels with. `None` on
+/// desktop.
+pub fn pixel_ratio() -> Option<f32> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ratio = web_sys::window()?.device_pixel_ratio() as f32;
+        if ratio > 0.0 {
+            return Some(ratio);
+        }
+    }
+    None
+}
+
 /// Remove the page's loading screen (`window.hide_loading()`, defined by the
 /// web template) once the game draws its first frame.
 pub fn hide_loading() {
@@ -103,6 +117,7 @@ mod tests {
         toggle_fullscreen();
         assert!(!is_fullscreen());
         assert_eq!(canvas_css_size(), None);
+        assert_eq!(pixel_ratio(), None);
         hide_loading();
     }
 }
