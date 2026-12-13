@@ -351,5 +351,53 @@ impl Field {
     }
 }
 
+/// Where the ball will cross the paddle's line, as its left edge, if it
+/// is falling: its path folded at the side walls (bricks left out).
+pub fn landing_x(ball: &Ball) -> Option<f32> {
+    if ball.vy <= 0.0 {
+        return None;
+    }
+    let steps = (PADDLE_Y - BALL - ball.y) / ball.vy;
+    let span = WIDTH - BALL;
+    let x = (ball.x + ball.vx * steps.max(0.0)).rem_euclid(2.0 * span);
+    Some(if x > span { 2.0 * span - x } else { x })
+}
+
+/// The demo's player: the paddle's left edge it heads for this step.
+/// A falling ball is met where it lands, off centre so it flies on
+/// toward the lowest brick still standing (a different one as the
+/// score grows); a rising ball is followed loosely. The game moves the
+/// paddle there no faster than [`PADDLE_SPEED`], as a player's keys
+/// would, and launches when it likes.
+pub fn autopilot(field: &Field) -> f32 {
+    let ball = &field.ball;
+    let ball_mid = |x: f32| x + BALL / 2.0;
+    let Some(land) = landing_x(ball).filter(|_| !field.stuck) else {
+        return (ball_mid(ball.x) - PADDLE_W / 2.0).clamp(0.0, WIDTH - PADDLE_W);
+    };
+    let standing: Vec<&Brick> = field
+        .bricks
+        .iter()
+        .filter(|b| !b.solid && b.hits > 0)
+        .collect();
+    let offset = standing
+        .iter()
+        .map(|b| b.row)
+        .max()
+        .and_then(|low| {
+            let row: Vec<&&Brick> = standing.iter().filter(|b| b.row == low).collect();
+            row.get(field.score as usize / POINTS_PER_HIT as usize % row.len())
+                .copied()
+        })
+        .map_or(0.0, |target| {
+            let r = target.rect();
+            let rise = PADDLE_Y - (r.y + r.h);
+            let angle = ((r.x + r.w / 2.0 - ball_mid(land)) / rise).atan();
+            (angle / MAX_BOUNCE).clamp(-0.8, 0.8)
+        });
+    let paddle_mid = ball_mid(land) - offset * (PADDLE_W + BALL) / 2.0;
+    (paddle_mid - PADDLE_W / 2.0).clamp(0.0, WIDTH - PADDLE_W)
+}
+
 #[cfg(test)]
 mod tests;

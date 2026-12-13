@@ -6,16 +6,26 @@
 //! On a touch screen each player owns half of it ([`zone_at`]): a finger
 //! that lands there works that player's virtual thumbstick, or fires if
 //! it lands on their FIRE pad, and keeps that job wherever it slides.
+//!
+//! The juice (a blast, hit-stop, shake and a gated flash when a tank is
+//! hit, brick chips where a shell turns) is worked out here from what
+//! each step changed; the rules never see it. Idle on the ready screen,
+//! the game plays itself, the computer driving both tanks, until any key
+//! or tap.
 
 use pixelfont::Rect;
+use sandbox_ui::attract::{Attract, Event as Demo};
+use sandbox_ui::juice::{FlashGate, HitStop, Motion, Shake};
+use sandbox_ui::music::cues::{Cue, CueNames, Jingle};
 use sandbox_ui::widgets::{contains, sound_button};
-use sandbox_ui::{Canvas, PointerId};
+use sandbox_ui::{Canvas, InputKind, PointerId};
+use sfx::music::compose::CueSongs;
 use tanks_core::cpu::{Cpu, Level};
 use tanks_core::{
     Battle, Controls, Event as BattleEvent, HEIGHT as FIELD_H, Outcome as RoundOutcome, Sound,
-    Vec2, WIDTH as FIELD_W, steer, stick_tilt,
+    Vec2, WIDTH as FIELD_W, WINS_TO_MATCH, steer, stick_tilt,
 };
-use touch::{Button, button_at};
+use touch::{Button, TapGuard, button_at};
 
 /// Where the best streak against the computer is saved, per level.
 pub const STORAGE_KEYS: [&str; 3] = ["tanks.easy", "tanks.normal", "tanks.hard"];
@@ -23,6 +33,17 @@ pub const STORAGE_KEYS: [&str; 3] = ["tanks.easy", "tanks.normal", "tanks.hard"]
 pub const BANNER_STEPS: u64 = 90;
 /// The match over screen ignores taps this many steps.
 pub const RESTART_STEPS: u64 = 45;
+/// The field freezes this many steps when a tank is hit.
+pub const HIT_STOP: u32 = 6;
+/// The field shakes this far (px) over this many steps when a tank is
+/// hit (never for a shot or a bounce).
+pub const HIT_SHAKE: (i32, u32) = (3, 14);
+/// A tank's blast lasts this many steps.
+pub const BLAST_STEPS: u32 = 48;
+/// Brick chips fly this many steps where a shell turns.
+pub const CHIP_STEPS: u64 = 6;
+/// The demo's computer drivers play at this level.
+pub const DEMO_LEVEL: Level = Level::Normal;
 
 /// A key press, as the game sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,8 +59,10 @@ pub enum Key {
     Pause,
     /// Sound on or off.
     Sound,
-    /// Back to the ready screen from a pause.
+    /// Back to the ready screen from a pause or a match's end.
     Menu,
+    /// Reduced motion on or off (in the pause box).
+    Motion,
     Escape,
     /// 1 or 2: one player against the computer, or two players.
     One,
@@ -104,6 +127,8 @@ pub enum Outcome {
     Quit,
     /// A new best streak: save `Game::best` for `Game::level`.
     Save,
+    /// The reduced-motion switch changed: save `Game::motion`.
+    SaveMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +150,48 @@ pub fn sound_name(sound: Sound) -> &'static str {
         Sound::Draw => "draw",
         Sound::MatchWin => "match",
     }
+}
+
+/// The cue names for the songs (with the best jingle if the sheet has
+/// one).
+pub fn cue_names(songs: &CueSongs) -> CueNames {
+    let best = songs.jingles.iter().any(|(name, _)| *name == "best");
+    CueNames {
+        best: best.then_some("best"),
+        ..CueNames::default()
+    }
+}
+
+/// The jingles to play of those asked: a new best's in place of the
+/// match's end when the sheet has one.
+pub fn jingles_to_play(jingles: &[Jingle], has_best: bool) -> Vec<Jingle> {
+    let best = has_best && jingles.contains(&Jingle::Best);
+    jingles
+        .iter()
+        .copied()
+        .filter(|&j| match j {
+            Jingle::Best => best,
+            Jingle::Over | Jingle::Clear => !best,
+            Jingle::Start => true,
+        })
+        .collect()
+}
+
+/// A drawn effect on the field, from a step's events.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fx {
+    /// A tank going up.
+    Blast,
+    /// Brick chips off a wall where a shell turned.
+    Chips,
+}
+
+/// An effect at a field point (px), begun at a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effect {
+    pub fx: Fx,
+    pub at: (i32, i32),
+    pub step: u64,
 }
 
 /// Where things go on screen, for one orientation.
@@ -157,14 +224,6 @@ impl Layout {
         Rect::new(self.field.0, self.field.1, FIELD_W as i32, FIELD_H as i32)
     }
 
-    /// A field point in whole canvas pixels.
-    pub fn to_canvas(&self, point: Vec2) -> (i32, i32) {
-        (
-            self.field.0 + point.x.floor() as i32,
-            self.field.1 + point.y.floor() as i32,
-        )
-    }
-
     /// The player whose part of the screen `pos` is in: the left half
     /// (landscape) or bottom half (portrait) is player one's.
     pub fn owner(&self, (x, y): (i32, i32)) -> usize {
@@ -176,47 +235,59 @@ impl Layout {
         usize::from(theirs)
     }
 
-    /// The menu buttons on the ready screen.
+    /// The top of the ready screen's buttons: under the logo on a wide
+    /// screen, near the top upright (the logo is over the field there).
+    fn menu_top(&self) -> i32 {
+        self.field.1 + if self.portrait { 36 } else { 52 }
+    }
+
+    /// The menu buttons on the ready screen: the players, the level,
+    /// START.
     pub fn menu(&self) -> Vec<Button> {
         let f = self.field_rect();
         let x = f.x + 14;
         let w = f.w - 28;
         let half = (w - 8) / 2;
         let third = (w - 16) / 3;
+        let top = self.menu_top();
         vec![
-            Button::new("solo", "1P VS CPU", Rect::new(x, f.y + 70, half, 28)),
-            Button::new(
-                "duo",
-                "2 PLAYERS",
-                Rect::new(x + half + 8, f.y + 70, half, 28),
-            ),
-            Button::new("easy", "EASY", Rect::new(x, f.y + 104, third, 28)),
+            Button::new("solo", "1P VS CPU", Rect::new(x, top, half, 44)),
+            Button::new("duo", "2 PLAYERS", Rect::new(x + half + 8, top, half, 44)),
+            Button::new("easy", "EASY", Rect::new(x, top + 52, third, 32)),
             Button::new(
                 "normal",
                 "NORMAL",
-                Rect::new(x + third + 8, f.y + 104, third, 28),
+                Rect::new(x + third + 8, top + 52, third, 32),
             ),
             Button::new(
                 "hard",
                 "HARD",
-                Rect::new(x + 2 * (third + 8), f.y + 104, third, 28),
+                Rect::new(x + 2 * (third + 8), top + 52, third, 32),
             ),
             Button::new(
                 "start",
                 "START",
-                Rect::new(f.x + f.w / 2 - 60, f.y + 140, 120, 30),
+                Rect::new(f.x + f.w / 2 - 70, top + 92, 140, 44),
             ),
         ]
     }
 
-    /// The MENU button on the pause screen.
-    pub fn menu_button(&self) -> Button {
+    /// The pause box in the middle of the field.
+    pub fn pause_box(&self) -> Rect {
         let f = self.field_rect();
-        Button::new(
-            "menu",
-            "MENU",
-            Rect::new(f.x + f.w / 2 - 50, f.y + f.h / 2 + 30, 100, 28),
-        )
+        Rect::new(f.x + f.w / 2 - 120, f.y + 22, 240, 186)
+    }
+
+    /// The reduced-motion switch in the pause box.
+    pub fn motion_button(&self) -> Button {
+        let b = self.pause_box();
+        Button::new("motion", "MOTION", Rect::new(b.x + 20, b.y + 74, 200, 44))
+    }
+
+    /// The MENU button in the pause box.
+    pub fn menu_button(&self) -> Button {
+        let b = self.pause_box();
+        Button::new("menu", "MENU", Rect::new(b.x + 50, b.y + 128, 140, 44))
     }
 }
 
@@ -326,9 +397,25 @@ pub struct Game {
     /// A message over the field until the given step.
     pub banner: Option<(String, u64)>,
     pub sound_on: bool,
+    /// The input in use, for the words of prompts.
+    pub input: InputKind,
+    /// Reduced motion (saved per player).
+    pub motion: Motion,
+    /// The idle timer and the demo on the ready screen.
+    pub attract: Attract,
+    /// The demo's driver for tank one (the computer drives tank two).
+    demo_cpu: Cpu,
+    /// Effects on the field, oldest first.
+    pub effects: Vec<Effect>,
     /// Sounds to play, oldest first ([`Game::take_sounds`]).
     sounds: Vec<&'static str>,
-    over_step: u64,
+    /// Jingles to play, oldest first ([`Game::take_jingles`]).
+    jingles: Vec<Jingle>,
+    pub over_step: u64,
+    guard: TapGuard,
+    pub stop: HitStop,
+    pub shake: Shake,
+    pub flash: FlashGate,
     /// Fingers down, oldest first.
     pub touches: Vec<Touch>,
     /// Fire presses waiting for the next step, per player.
@@ -357,8 +444,18 @@ impl Game {
             steps: 0,
             banner: None,
             sound_on: true,
+            input: InputKind::Keys,
+            motion: Motion::default(),
+            attract: Attract::new(),
+            demo_cpu: Cpu::new(DEMO_LEVEL, seed),
+            effects: Vec::new(),
             sounds: Vec::new(),
+            jingles: Vec::new(),
             over_step: 0,
+            guard: TapGuard::default(),
+            stop: HitStop::default(),
+            shake: Shake::default(),
+            flash: FlashGate::default(),
             touches: Vec::new(),
             fire: [false; 2],
             seed,
@@ -375,9 +472,48 @@ impl Game {
         std::mem::take(&mut self.sounds)
     }
 
+    /// The jingles to play since the last call.
+    pub fn take_jingles(&mut self) -> Vec<Jingle> {
+        std::mem::take(&mut self.jingles)
+    }
+
+    /// Whether the game is playing itself on the ready screen.
+    pub fn demo(&self) -> bool {
+        self.attract.playing()
+    }
+
+    /// The music for the screen: the title's under the ready screen and
+    /// the demo, the stage in play (a layer up from round 3, hurrying at
+    /// match point), silence once the match is won.
+    pub fn cue(&self) -> Cue {
+        match self.phase {
+            Phase::Ready => Cue::Title,
+            _ if self.demo() => Cue::Title,
+            Phase::Over => Cue::Silent,
+            Phase::Playing | Phase::Paused => {
+                if self.battle.wins.iter().any(|&w| w + 1 >= WINS_TO_MATCH) {
+                    Cue::Hurry
+                } else {
+                    Cue::Stage(1 + (self.battle.round.saturating_sub(1) / 2).min(2) as u8)
+                }
+            }
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.steps * 1000 / 60
+    }
+
     /// Each tank's controls this step: the keys where held, else the
-    /// player's thumbstick; the computer drives tank two alone.
+    /// player's thumbstick; the computer drives tank two alone, and both
+    /// in the demo.
     pub fn controls(&mut self, keys: Keys) -> [Controls; 2] {
+        if self.demo() {
+            return [
+                self.demo_cpu.controls(&self.battle, 0),
+                self.cpu.controls(&self.battle, 1),
+            ];
+        }
         let by_keys = keys.controls(self.duo);
         let sticks = sticks(&self.touches);
         let mut controls = [0, 1].map(|i| {
@@ -401,19 +537,58 @@ impl Game {
     /// One 1/60 s step.
     pub fn step(&mut self, keys: Keys) -> Outcome {
         self.steps += 1;
-        if self.phase != Phase::Playing {
-            return Outcome::Continue;
+        self.shake.tick();
+        let now = self.steps;
+        self.effects.retain(|e| {
+            let life = match e.fx {
+                Fx::Blast => u64::from(BLAST_STEPS),
+                Fx::Chips => CHIP_STEPS,
+            };
+            now < e.step + life
+        });
+        match self.phase {
+            Phase::Ready => {
+                if let Demo::Start(seed) = self.attract.step(false) {
+                    self.start_demo(seed);
+                }
+                return Outcome::Continue;
+            }
+            Phase::Playing => {
+                if self.demo() && self.attract.step(false) == Demo::End {
+                    self.leave_demo();
+                    return Outcome::Continue;
+                }
+                if self.stop.tick() {
+                    return Outcome::Continue;
+                }
+            }
+            Phase::Paused | Phase::Over => return Outcome::Continue,
         }
         let controls = self.controls(keys);
         self.fire = [false; 2];
+        let alive = self.battle.tanks.map(|t| t.alive);
+        let flying: Vec<(usize, u32, u32)> = self
+            .battle
+            .shells
+            .iter()
+            .map(|s| (s.owner, s.age, s.bounces))
+            .collect();
         let event = self.battle.step(controls);
         for sound in self.battle.take_sounds() {
-            self.sounds.push(sound_name(sound));
+            // The match's end plays a jingle in place of its fanfare; the
+            // demo is silent.
+            if !self.demo() && sound != Sound::MatchWin {
+                self.sounds.push(sound_name(sound));
+            }
         }
+        self.note_juice(alive, &flying);
         let text = match event {
             BattleEvent::Nothing => None,
             BattleEvent::Fight => Some("GO!".to_string()),
-            BattleEvent::NewRound => Some(format!("ROUND {}", self.battle.round)),
+            BattleEvent::NewRound => {
+                self.effects.clear();
+                Some(format!("ROUND {}", self.battle.round))
+            }
             BattleEvent::Round(outcome) => Some(self.round_over(outcome)),
             BattleEvent::Match(_) => return self.finish(),
         };
@@ -421,6 +596,37 @@ impl Game {
             self.banner = Some((text, self.steps + BANNER_STEPS));
         }
         Outcome::Continue
+    }
+
+    /// The effects of a step: a blast, a stop, a shake and a gated flash
+    /// for each tank hit; brick chips where a shell turned.
+    fn note_juice(&mut self, alive: [bool; 2], flying: &[(usize, u32, u32)]) {
+        let step = self.steps;
+        let at = |p: Vec2| (p.x.floor() as i32, p.y.floor() as i32);
+        for (tank, was) in self.battle.tanks.iter().zip(alive) {
+            if was && !tank.alive {
+                self.effects.push(Effect {
+                    fx: Fx::Blast,
+                    at: at(tank.pos),
+                    step,
+                });
+                self.stop.hit(HIT_STOP);
+                self.shake.kick(HIT_SHAKE);
+                self.flash.try_flash(step);
+            }
+        }
+        for shell in &self.battle.shells {
+            let turned = flying.iter().any(|&(owner, age, bounces)| {
+                owner == shell.owner && age + 1 == shell.age && bounces < shell.bounces
+            });
+            if turned {
+                self.effects.push(Effect {
+                    fx: Fx::Chips,
+                    at: at(shell.pos),
+                    step,
+                });
+            }
+        }
     }
 
     /// A player's name: P1, and P2 or CPU.
@@ -437,7 +643,7 @@ impl Game {
         match outcome {
             RoundOutcome::Draw => "DRAW".to_string(),
             RoundOutcome::Win(winner) => {
-                if !self.duo {
+                if !self.duo && !self.demo() {
                     if winner == 0 {
                         self.streak += 1;
                         let best = &mut self.best[level_index(self.level)];
@@ -455,10 +661,20 @@ impl Game {
     }
 
     pub fn handle(&mut self, event: Event, layout: &Layout) -> Outcome {
+        // Any key or tap ends a demo, and is swallowed.
+        if matches!(event, Event::Key(_) | Event::Press { .. })
+            && self.attract.input() == Demo::Swallow
+        {
+            self.leave_demo();
+            return Outcome::Continue;
+        }
         match event {
             Event::Key(Key::Escape) if !self.web => return self.quit(),
             Event::Key(Key::Escape) => self.pause(),
             Event::Key(Key::Sound) => self.toggle_sound(),
+            Event::Key(Key::Motion) if self.phase == Phase::Paused => {
+                return self.toggle_motion();
+            }
             Event::Key(key) => return self.key(key),
             Event::Press { id, pos } => return self.press(id, pos, layout),
             Event::Move { id, pos } => {
@@ -479,6 +695,12 @@ impl Game {
         }
     }
 
+    /// R or the switch in the pause box: reduced motion on or off.
+    fn toggle_motion(&mut self) -> Outcome {
+        self.motion = self.motion.toggled();
+        Outcome::SaveMotion
+    }
+
     fn key(&mut self, key: Key) -> Outcome {
         match (self.phase, key) {
             (_, Key::Pause) => self.toggle_pause(),
@@ -491,7 +713,7 @@ impl Game {
             (Phase::Playing, Key::Enter | Key::FireTwo) => {
                 self.fire[usize::from(self.duo)] = true;
             }
-            (Phase::Paused, Key::Menu) => return self.back_to_menu(),
+            (Phase::Paused | Phase::Over, Key::Menu) => return self.back_to_menu(),
             (_, Key::Space | Key::Enter) => self.go(),
             _ => {}
         }
@@ -507,6 +729,11 @@ impl Game {
             self.toggle_sound();
             return Outcome::Continue;
         }
+        // A tap just after the screen changed does nothing (play is never
+        // guarded: a quick fire tap must fire).
+        if self.phase != Phase::Playing && !self.guard.allows(self.now_ms()) {
+            return Outcome::Continue;
+        }
         match self.phase {
             Phase::Ready => match button_at(&layout.menu(), pos) {
                 Some("solo") => self.duo = false,
@@ -518,6 +745,9 @@ impl Game {
                 None => {}
             },
             Phase::Paused if layout.menu_button().contains(pos) => return self.back_to_menu(),
+            Phase::Paused if layout.motion_button().contains(pos) => {
+                return self.toggle_motion();
+            }
             Phase::Paused | Phase::Over => self.go(),
             Phase::Playing if id.is_touch() => {
                 let zone = zone_at(layout, self.duo, pos);
@@ -549,19 +779,27 @@ impl Game {
         self.set_level(Level::ALL[i]);
     }
 
-    /// Enter, space or a tap: start, go on from a pause, or back to the
-    /// ready screen after a match.
+    /// Enter, space or a tap: start, go on from a pause, or play the same
+    /// match again after one ends.
     fn go(&mut self) {
         match self.phase {
             Phase::Ready => self.begin(),
             Phase::Paused => self.resume(),
             Phase::Playing => {}
-            Phase::Over if self.steps >= self.over_step + RESTART_STEPS => {
-                self.phase = Phase::Ready;
-                self.banner = None;
-            }
+            Phase::Over if self.steps >= self.over_step + RESTART_STEPS => self.begin(),
             Phase::Over => {}
         }
+    }
+
+    /// Clear what belongs to the last screen, and guard the next tap.
+    fn fresh_screen(&mut self) {
+        self.banner = None;
+        self.effects.clear();
+        self.stop = HitStop::default();
+        self.shake = Shake::default();
+        self.touches.clear();
+        self.fire = [false; 2];
+        self.guard.changed(self.now_ms());
     }
 
     /// A new match in a new maze.
@@ -571,10 +809,28 @@ impl Game {
         self.cpu = Cpu::new(self.level, self.seed ^ 0x5DEE_CE66);
         self.phase = Phase::Playing;
         self.new_best = false;
-        self.fire = [false; 2];
-        self.touches.clear();
+        self.fresh_screen();
         self.banner = Some(("ROUND 1".to_string(), self.steps + BANNER_STEPS));
-        self.sounds.push("start");
+        self.jingles.push(Jingle::Start);
+    }
+
+    /// A demo match from `seed`, the computer at the wheel of both tanks.
+    fn start_demo(&mut self, seed: u64) {
+        self.battle = Battle::new(seed);
+        self.cpu = Cpu::new(DEMO_LEVEL, seed ^ 0x5DEE_CE66);
+        self.demo_cpu = Cpu::new(DEMO_LEVEL, seed ^ 0xA11C_E5ED);
+        self.phase = Phase::Playing;
+        self.fresh_screen();
+        self.banner = Some(("ROUND 1".to_string(), self.steps + BANNER_STEPS));
+    }
+
+    /// Back to the ready screen from a demo, as it was.
+    fn leave_demo(&mut self) {
+        self.attract.over();
+        self.phase = Phase::Ready;
+        self.fresh_screen();
+        self.battle = Battle::new(self.seed);
+        self.cpu = Cpu::new(self.level, self.seed);
     }
 
     /// P or the pause button: pause, go on, or start from the ready screen.
@@ -591,6 +847,7 @@ impl Game {
         if self.phase == Phase::Playing {
             self.phase = Phase::Paused;
             self.sounds.push("pause");
+            self.guard.changed(self.now_ms());
         }
         self.touches.clear();
         self.fire = [false; 2];
@@ -601,14 +858,18 @@ impl Game {
         if self.phase == Phase::Paused {
             self.phase = Phase::Playing;
             self.sounds.push("resume");
+            self.guard.changed(self.now_ms());
         }
     }
 
-    /// From a pause back to the ready screen, keeping a new best.
+    /// From a pause or a match's end back to the ready screen, keeping a
+    /// new best.
     fn back_to_menu(&mut self) -> Outcome {
+        if self.phase == Phase::Over && self.steps < self.over_step + RESTART_STEPS {
+            return Outcome::Continue;
+        }
         self.phase = Phase::Ready;
-        self.banner = None;
-        self.touches.clear();
+        self.fresh_screen();
         if std::mem::take(&mut self.new_best) {
             return Outcome::Save;
         }
@@ -622,13 +883,25 @@ impl Game {
     }
 
     fn finish(&mut self) -> Outcome {
+        if self.demo() {
+            self.leave_demo();
+            return Outcome::Continue;
+        }
         self.phase = Phase::Over;
         self.over_step = self.steps;
         self.banner = None;
         self.touches.clear();
+        self.guard.changed(self.now_ms());
+        let won = self.battle.wins[0] >= WINS_TO_MATCH;
+        self.jingles.push(if won || self.duo {
+            Jingle::Clear
+        } else {
+            Jingle::Over
+        });
         if std::mem::take(&mut self.new_best) {
             // Shown on the match over screen; saved now.
             self.new_best = true;
+            self.jingles.push(Jingle::Best);
             return Outcome::Save;
         }
         Outcome::Continue
