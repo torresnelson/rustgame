@@ -25,15 +25,29 @@ fn skyfire_upright_is_one_and_a_half_css_px_a_pixel() {
 
 #[test]
 fn a_wide_portrait_canvas_needs_scale_two() {
-    // The audit's gap 2: a 376 px wide portrait canvas.
+    // The audit's gap 2: a 376 px wide portrait canvas. The fit (1.037)
+    // keeps 0.93 of its area at a whole 3 device px, so it shows at
+    // exactly one CSS px a canvas px.
     let size = (376, 640);
-    assert!(near(css_per_px(size), 390.0 / 376.0));
-    assert!(near(css_per_px(size), 1.037));
+    assert!(near(css_per_px(size), 1.0));
     let (one, two) = (cap_css(1, size), cap_css(2, size));
-    assert!(one < CAP_FLOOR_CSS && (one - 7.26).abs() < 0.05, "{one}");
-    assert!(two >= CAP_FLOOR_CSS && (two - 14.52).abs() < 0.05, "{two}");
+    assert!(one < CAP_FLOOR_CSS && (one - 7.0).abs() < 0.05, "{one}");
+    assert!(two >= CAP_FLOOR_CSS && (two - 14.0).abs() < 0.05, "{two}");
     assert_eq!(floor_scale(size), 2);
     assert_eq!(floor_scale((256, 504)), 1);
+}
+
+#[test]
+fn sizes_follow_the_shown_scale_not_the_fit() {
+    // 360 x 640 upright: the fit is 390 / 360 = 1.083, but the display
+    // shows it at a whole 3 device px (1.0 CSS px); held sideways, the
+    // same. A 44 px button is 44 CSS px, not 47.7.
+    for size in [(360, 640), (640, 360)] {
+        assert_eq!(css_per_px(size), 1.0, "{size:?}");
+        assert_eq!(target_css(Rect::new(0, 0, 44, 60), size), 44.0);
+    }
+    // Skyfire sideways fills its fit (sharp): 390 / 336.
+    assert!(near(css_per_px((560, 336)), 390.0 / 336.0));
 }
 
 #[test]

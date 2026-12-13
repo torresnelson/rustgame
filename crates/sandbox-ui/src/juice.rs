@@ -159,6 +159,66 @@ impl Shake {
     }
 }
 
+/// The UI holds still under a shake (principle 5 of
+/// `plans/claude/pixel-principles.md`): `still` and `shaken` are one
+/// screen drawn without and with a shake. Every pixel outside `field`
+/// and every pixel inside each named `hud` rect (a gauge, a hint, a
+/// stat box drawn over the field) must be the same in both. One miss
+/// for each region that moved, with how many pixels and the first; one
+/// miss too when the two screens are the same everywhere, since then no
+/// shake was drawn and the check proves nothing.
+///
+/// A game's kit test draws the screen twice: once with `Shake::default()`,
+/// once after `shake.kick(..)` at a step whose [`Shake::offset`] is not
+/// `(0, 0)` (and `Motion::default()`, not reduced).
+pub fn check_still(
+    still: &Canvas,
+    shaken: &Canvas,
+    field: Rect,
+    hud: &[(&str, Rect)],
+) -> Vec<String> {
+    if still.fine_size() != shaken.fine_size() {
+        return vec![format!(
+            "the screens differ in size: {:?} and {:?}",
+            still.fine_size(),
+            shaken.fine_size()
+        )];
+    }
+    let (w, h) = still.size();
+    let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+    if all
+        .clone()
+        .all(|(x, y)| still.get(x, y) == shaken.get(x, y))
+    {
+        return vec!["the shaken screen is the still one: no shake was drawn".to_owned()];
+    }
+    let inside = |r: Rect, (x, y): (i32, i32)| {
+        (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y)
+    };
+    let mut regions = vec![("outside the field".to_owned(), None)];
+    regions.extend(
+        hud.iter()
+            .map(|&(name, rect)| (format!("HUD {name}"), Some(rect))),
+    );
+    let mut misses = Vec::new();
+    for (name, rect) in regions {
+        let moved: Vec<(i32, i32)> = (all.clone())
+            .filter(|&p| match rect {
+                None => !inside(field, p),
+                Some(r) => inside(r, p),
+            })
+            .filter(|&(x, y)| still.get(x, y) != shaken.get(x, y))
+            .collect();
+        if let Some(first) = moved.first() {
+            misses.push(format!(
+                "{name}: {} pixels moved under the shake, first at {first:?}",
+                moved.len()
+            ));
+        }
+    }
+    misses
+}
+
 /// Keeps screen flashes apart: a flash asked for within `gap` steps of
 /// the last one that went off is refused, so flashes never come more
 /// than three a second whatever the player mashes (WCAG 2.3.1). The

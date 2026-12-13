@@ -598,6 +598,16 @@ fn a_thumb_slides_from_one_arrow_to_the_other() {
     assert!(held.right && !held.left);
 }
 
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1): `check_pairs` can pass a pair on
+/// hue alone, which a greyscale screen, a dim phone or a player who
+/// reads by value does not see.
+#[test]
+fn the_sprayer_reads_apart_from_every_hazard_in_grey() {
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
+    assert!(misses.is_empty(), "{misses:#?}");
+}
+
 #[test]
 fn a_tap_ending_the_game_does_not_restart_it() {
     let layout = portrait();
@@ -635,5 +645,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let tracks = cues::tracks(&crate::songs::songs());
     evidence.music(&tracks, &cue_names(&crate::songs::songs()), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }

@@ -401,3 +401,38 @@ fn reduced_motion_sparks_burn_out_where_struck() {
     assert!(spread(REDUCED) <= 4, "{}", spread(REDUCED));
     assert!(spread(FULL) > spread(REDUCED));
 }
+
+#[test]
+fn the_hud_holds_still_under_a_shake() {
+    let field = Rect::new(0, 10, 40, 30);
+    let gauge = Rect::new(2, 36, 20, 2);
+    // A screen: a HUD strip above the field, a body on the field and a
+    // gauge along its bottom, the field (and maybe the gauge) shaken.
+    let screen = |(dx, dy): (i32, i32), gauge_shakes: bool| {
+        let mut canvas = Canvas::new(40, 40);
+        canvas.fill_rect(Rect::new(0, 0, 40, 10), SPACE);
+        canvas.fill_rect(Rect::new(4, 2, 8, 4), GOLD);
+        canvas.fill_rect(Rect::new(18 + dx, 20 + dy, 4, 4), GOLD);
+        let (gx, gy) = if gauge_shakes { (dx, dy) } else { (0, 0) };
+        canvas.fill_rect(Rect::new(gauge.x + gx, gauge.y + gy, 12, 2), WHITE);
+        canvas
+    };
+    let still = screen((0, 0), false);
+    let hud = [("gauge", gauge)];
+    assert!(check_still(&still, &screen((2, -1), false), field, &hud).is_empty());
+    // The gauge drawn from the shaken layout moves: named.
+    let misses = check_still(&still, &screen((2, -1), true), field, &hud);
+    assert_eq!(misses.len(), 1, "{misses:?}");
+    assert!(misses[0].starts_with("HUD gauge: "), "{misses:?}");
+    // A HUD outside the field that moves is caught without a name.
+    let mut moved = screen((2, 0), false);
+    moved.fill_rect(Rect::new(4, 2, 8, 4), SPACE);
+    moved.fill_rect(Rect::new(5, 2, 8, 4), GOLD);
+    let misses = check_still(&still, &moved, field, &[]);
+    assert!(
+        misses[0].starts_with("outside the field: 8 pixels"),
+        "{misses:?}"
+    );
+    // No shake drawn proves nothing.
+    assert_eq!(check_still(&still, &still, field, &hud).len(), 1);
+}

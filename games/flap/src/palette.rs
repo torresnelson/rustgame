@@ -14,8 +14,9 @@ pub use sandbox_ui::pixel::Palette;
 /// The sky, top to horizon: night above, the last light low down (dark
 /// enough that the bat and the stone keep 3:1 on every band).
 pub const SKY_BANDS: [Rgb; 5] = [SPACE, DUSK, MIDNIGHT, DEEP_VIOLET, WINE];
-/// The moon: its dark side, face and lit edge.
-pub const MOON: Palette = [GREY, CREAM, WHITE];
+/// The moon: its dark side (cool gunmetal, so the bat's fur keeps
+/// 1.5:1 off it in grey), face and lit edge.
+pub const MOON: Palette = [GUNMETAL, CREAM, WHITE];
 /// Far hills, then near hills: body, rim (the darker, the nearer).
 pub const FAR_HILLS: Palette = [SPACE, MIDNIGHT, NIGHT];
 pub const NEAR_HILLS: Palette = [SPACE, DUSK, DEEP_VIOLET];
@@ -23,17 +24,20 @@ pub const NEAR_HILLS: Palette = [SPACE, DUSK, DEEP_VIOLET];
 pub const BAT: Palette = [PURPLE, LAVENDER, WHITE];
 /// Its face: inner ears, eyes, a fang.
 pub const FACE: Palette = [MAROON, RED, CREAM];
-/// Sandstone columns: mortar and shade, stone, lit faces.
-pub const STONE: Palette = [UMBER, BROWN, SAND];
-/// The capitals at each side of a gap.
-pub const SLAB: Palette = [UMBER, SAND, CREAM];
+/// Sandstone columns: mortar and shade, stone, lit faces. The stone
+/// is pale sand, so the lavender bat reads apart from every face of a
+/// column in plain grey (1.61:1 on the stone, 3.62:1 on the shade).
+pub const STONE: Palette = [UMBER, SAND, CREAM];
+/// The capitals at each side of a gap: a lighter cap stone in the
+/// low sun.
+pub const SLAB: Palette = [UMBER, CREAM, WHITE];
 /// The rock roof.
 pub const ROCK: Palette = [BLACK, UMBER, RUST];
 /// The ground: grass and soil.
-pub const GRASS: Palette = [BLACK, FOREST, GREEN];
+pub const GRASS: Palette = [BLACK, FOREST, LIME];
 pub const SOIL: Palette = [BLACK, UMBER, BROWN];
 /// The stars a dazed bat sees.
-pub const DAZE: Palette = [BROWN, GOLD, CREAM];
+pub const DAZE: Palette = [UMBER, GOLD, CREAM];
 /// Banner plates.
 pub const PLATE: Palette = [PURPLE, MAGENTA, ORCHID];
 
@@ -73,3 +77,33 @@ pub const LOGO: Logo = Logo {
     outline: DEEP_VIOLET,
     shadow: BLACK,
 };
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The bat's fur against everything that can knock it out of the air
+/// and everything it flies across, for `cvd::check_grey_pairs` (1.5:1
+/// in plain grey). The stone counts with all three faces, since a
+/// column shows its shade side as widely as its lit one; the capitals
+/// with their body and lit top; the roof, grass and soil by their body;
+/// the sky bands, the hills and the moon's face and dark side as
+/// grounds.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let bat = BAT[1];
+    let mut pairs = vec![
+        ("bat", bat, "stone shade", STONE[0]),
+        ("bat", bat, "stone", STONE[1]),
+        ("bat", bat, "stone lit", STONE[2]),
+        ("bat", bat, "capital", SLAB[1]),
+        ("bat", bat, "capital lit", SLAB[2]),
+        ("bat", bat, "roof", ROCK[1]),
+        ("bat", bat, "grass", GRASS[1]),
+        ("bat", bat, "soil", SOIL[1]),
+        ("bat", bat, "moon dark side", MOON[0]),
+        ("bat", bat, "moon", MOON[1]),
+    ];
+    pairs.extend(GROUNDS.iter().map(|&g| ("bat", bat, "sky", g)));
+    pairs
+}

@@ -67,12 +67,21 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
     `check_sizes(&art, hit_box, ART_MARGIN)` (art up to 4 px over the
     core's hit box a side, the difference even on each axis);
   - screens: a `screenshot_set()` shared with the `screenshots` test,
-    drawn with `canvas.record_text(true)`, through
-    `measure::check_hard`, `off_master`, `check_colour_budget`,
+    drawn with `canvas.record_text(true)` (it records the art too),
+    through `measure::check_hard`, `check_one_grid(&canvas, 1)` (one
+    art pixel size), `off_master`, `check_colour_budget`,
     `check_stand_out`, `widgets::check_text` (floor
     `touch::phone::CAP_FLOOR_CSS`), `check_decision_text`,
     `check_prompts` (touch and keys), `check_game_over`, and
     `touch::phone::check_targets` / `widgets::check_mute`;
+  - colour: `cvd::check_pairs` on friend and foe, and
+    `cvd::check_grey_pairs` (required) on the player's body against
+    each hazard's body and core and each ground, 1.5:1 in plain grey;
+  - a still HUD, if the game shakes: one screen drawn with
+    `Shake::default()` and again after a `kick`, through
+    `juice::check_still(&still, &shaken, field, &hud)` (HUD rects drawn
+    on the field named in `hud`); dither on anything that moves uses
+    `paint::dither_at` with the thing's anchor;
   - a flash strip of the biggest event: `worst_second(&flashes(..))`
     at most `FLASH_LIMIT`;
   - sound: `sfx::measure::check_played` and `check_effects` (peaks 0.1
@@ -81,7 +90,10 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
     `check_repeat`, `check_mix`, `check_memory(.., MUSIC_BUDGET)`;
   - an `evidence` test feeding the same screens, art, strip, sounds and
     tracks to `pixel::evidence::Evidence::from_env("<name>")` (writes
-    only with `RUSTGAME_SHOTS` set).
+    only with `RUSTGAME_SHOTS` set), with the grey pairs passed as
+    `evidence.grey_pairs(&palette::grey_pairs())` (the same set the kit
+    test checks; without the call the summary says "Not measured"); its
+    summary notes flat ramps (`- NOTE`) from the art's sub-palettes.
   Draw prompts with `widgets::Prompt::{start, restart, pause}(input)`
   (the `InputKind` from `Res<LastInput>`), blink with
   `widgets::blink_on`, the game over with `widgets::game_over`, and hold

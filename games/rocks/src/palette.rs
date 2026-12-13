@@ -29,16 +29,18 @@ pub const PLANET: Palette = [DUSK, MIDNIGHT, INDIGO];
 /// A rock's body: big ones dusty brown, medium ones cold grey stone,
 /// small ones hot red, so each size reads at a glance (and by value,
 /// not hue alone: the medium ones are the coolest, the small the
-/// warmest).
-pub const ROCK_LARGE: Palette = [UMBER, BROWN, SAND];
-pub const ROCK_MEDIUM: Palette = [SLATE, GUNMETAL, SILVER];
-pub const ROCK_SMALL: Palette = [MAROON, RED, SALMON];
+/// warmest). The lit faces are pale (cream on the warm rocks, ice on
+/// the cold one), well above the ship's sky hull in grey, so the ship
+/// never melts into a rock's light (1.5:1 or more, `grey_pairs`).
+pub const ROCK_LARGE: Palette = [RUST, BROWN, CREAM];
+pub const ROCK_MEDIUM: Palette = [SLATE, GUNMETAL, ICE];
+pub const ROCK_SMALL: Palette = [MAROON, RED, CREAM];
 
 /// A rock's second layer: the deep floor of its craters (`a`) and its
 /// glint (`c`); `b` repeats the body's mid.
-pub const ROCK_LARGE_DETAIL: Palette = [RUST, BROWN, CREAM];
+pub const ROCK_LARGE_DETAIL: Palette = [RUST, BROWN, WHITE];
 pub const ROCK_MEDIUM_DETAIL: Palette = [NIGHT, GUNMETAL, WHITE];
-pub const ROCK_SMALL_DETAIL: Palette = [RUST, RED, CREAM];
+pub const ROCK_SMALL_DETAIL: Palette = [RUST, RED, WHITE];
 
 /// A rock's body colours by size.
 #[cfg(test)]
@@ -86,6 +88,33 @@ pub const LOGO: Logo = Logo {
 /// Banner plates: a wave in deep blue, an extra ship in green.
 pub const PLATE_WAVE: Palette = [MIDNIGHT, INDIGO, LAVENDER];
 pub const PLATE_LIFE: Palette = [FOREST, GREEN, LEAF];
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The ship's hull against every rock and everything it flies across,
+/// for `cvd::check_grey_pairs` (1.5:1 in plain grey). A rock counts
+/// with its body and its lit face: lit from the top left, the lit face
+/// is a wide crescent, as wide as the ship, so a ship over a rock's
+/// light must not melt into it. Space, the nebula and the planet are
+/// the grounds.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let ship = SHIP[1];
+    let mut pairs = vec![
+        ("ship", ship, "large rock", ROCK_LARGE[1]),
+        ("ship", ship, "large rock lit", ROCK_LARGE[2]),
+        ("ship", ship, "medium rock", ROCK_MEDIUM[1]),
+        ("ship", ship, "medium rock lit", ROCK_MEDIUM[2]),
+        ("ship", ship, "small rock", ROCK_SMALL[1]),
+        ("ship", ship, "small rock lit", ROCK_SMALL[2]),
+        ("ship", ship, "planet", PLANET[1]),
+        ("ship", ship, "planet lit", PLANET[2]),
+    ];
+    pairs.extend(GROUNDS.iter().map(|&g| ("ship", ship, "space", g)));
+    pairs
+}
 
 /// Every colour the game draws with outside its registered art, by name
 /// (for the master-colour check).
