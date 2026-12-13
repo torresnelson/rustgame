@@ -146,18 +146,14 @@ pub fn autopilot(blast: &Blast, p: usize) -> Input {
     let pickup = |c: Cell| blast.pickups.iter().any(|k| k.cell == c);
     let exit = |c: Cell| blast.exit_open && blast.exit == Some(c);
     let safe = |c: Cell| !hot.contains(&c);
-    let goals: [&dyn Fn(Cell) -> bool; 4] = [
-        &exit,
-        &pickup,
-        &near_block,
-        &|c: Cell| {
-            blast
-                .enemies
-                .iter()
-                .filter(|e| e.alive())
-                .any(|e| crate::cell_of(e.pos).0 == c.0 || crate::cell_of(e.pos).1 == c.1)
-        },
-    ];
+    let in_line = |c: Cell| {
+        blast
+            .enemies
+            .iter()
+            .filter(|e| e.alive())
+            .any(|e| crate::cell_of(e.pos).0 == c.0 || crate::cell_of(e.pos).1 == c.1)
+    };
+    let goals: [&dyn Fn(Cell) -> bool; 4] = [&exit, &pickup, &near_block, &in_line];
     for goal in goals {
         if let Some(way) = route(blast, here, safe, goal) {
             // Here already: settle on the cell's middle to drop next step.
