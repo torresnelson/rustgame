@@ -16,7 +16,7 @@ use sandbox_ui::pixel::measure::{
     FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, check_colour_budget, check_hard,
     check_stand_out, colours, flashes, mean_luminance, off_master, worst_second,
 };
-use sandbox_ui::pixel::palette::{BLACK as KEY, DUSK, SPACE, contrast};
+use sandbox_ui::pixel::palette::{BLACK as KEY, DUSK, SPACE};
 use sandbox_ui::pixel::registry::{
     ART_MARGIN, check_budgets, check_colors, check_draws_inside, check_frames, check_layers,
     check_master, check_sizes,
@@ -244,22 +244,13 @@ fn the_two_miners_differ_by_shape_as_well_as_colour() {
     assert!(cvd::check_pairs(&pairs).is_empty());
 }
 
-/// Value over hue: in a greyscale picture each miner's overalls part
-/// from every hazard and from the ground by 1.5:1 at least (the
-/// coordinator's rule until the kit has a check; `cvd::check_pairs`
-/// would also pass a pair on hue alone).
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1, over `palette::grey_pairs`):
+/// `check_pairs` can pass a pair on hue alone, which a greyscale screen,
+/// a dim phone or a player who reads by value does not see.
 #[test]
 fn miners_part_from_hazards_in_grey() {
-    let grounds = [("seam", KEY), ("gravel", SPACE), ("pebble", DUSK)];
-    let mut misses = Vec::new();
-    for (miner, colour) in [("p1", palette::P1[1]), ("p2", palette::P2[1])] {
-        for (name, other) in palette::HAZARDS.into_iter().chain(grounds) {
-            let ratio = contrast(cvd::grey(colour), cvd::grey(other));
-            if ratio < 1.5 {
-                misses.push(format!("{miner} on {name}: {ratio:.2}"));
-            }
-        }
-    }
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
@@ -628,5 +619,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let songs = crate::songs::songs();
     evidence.music(&cues::tracks(&songs), &cue_names(&songs), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }

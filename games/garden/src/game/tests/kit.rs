@@ -15,7 +15,7 @@ use sandbox_ui::pixel::measure::{
     FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, check_colour_budget, check_hard,
     check_stand_out, colours, flashes, mean_luminance, off_master, worst_second,
 };
-use sandbox_ui::pixel::palette::{BLACK, WHITE, contrast};
+use sandbox_ui::pixel::palette::{BLACK, WHITE};
 use sandbox_ui::pixel::registry::{
     ART_MARGIN, check_budgets, check_colors, check_draws_inside, check_frames, check_layers,
     check_master, check_sizes,
@@ -232,29 +232,13 @@ fn friend_foe_and_blight_stay_apart_for_colour_blind_players() {
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
-/// The pixel principles' value rule (until the kit checks it): the bot's
-/// body stands 1.5:1 off every pest's body and every ground tone in a
-/// greyscale picture, so value, not hue, tells friend from foe.
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1, over `palette::grey_pairs`):
+/// `check_pairs` can pass a pair on hue alone, which a greyscale screen,
+/// a dim phone or a player who reads by value does not see.
 #[test]
 fn the_bot_and_the_pests_part_in_greyscale() {
-    let grey_contrast = |a, b| contrast(cvd::grey(a), cvd::grey(b));
-    let mut misses = Vec::new();
-    for body in [palette::TANK[1], palette::CHASSIS[1]] {
-        let pests = [
-            palette::COG,
-            palette::HEAD,
-            palette::SPRINGER,
-            palette::SOWER,
-            palette::CRAB,
-        ]
-        .map(|p| p[1]);
-        for other in pests.into_iter().chain(palette::GROUNDS) {
-            let ratio = grey_contrast(body, other);
-            if ratio < 1.5 {
-                misses.push(format!("{body:?} on {other:?}: {ratio:.2}"));
-            }
-        }
-    }
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
@@ -594,5 +578,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let tracks = cues::tracks(&crate::songs::songs());
     evidence.music(&tracks, &cue_names(&crate::songs::songs()), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }

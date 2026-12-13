@@ -107,6 +107,23 @@ tritanopia copies are in the session scratchpad
 Under deuteranopia the bat's magenta turns the blue of player 1's
 overalls; they stay apart by value (2.0:1 in grey) and by shape.
 
+
+### Final, wave A2
+
+`evidence.sh blast` on `wave-a2` (this game with the other three of
+wave A2, their songs, and master at 5c17e16 with the pixel-craft
+kit checks: one grid, grey pairs, hue report; CSS sizes now from
+the whole-number display scale):
+
+- 0 FAIL, nothing unmeasured; 44 screens, field colours 18 to 32,
+  0 off master, 0 blends, one grid on every screen.
+- Smallest capital 11.38 CSS px landscape, 10.66 portrait; worst
+  text contrast 4.65; smallest target 65.00 CSS px landscape,
+  60.94 portrait.
+- Catches strip worst second 3 (limit 3); 16 effects, peaks 0.12 to
+  0.45; 6 tracks, sheet, loops, mix and memory pass.
+- Grey pairs (`palette::grey_pairs`): 18 measured, lowest 1.76:1.
+
 ## Pixel principles checked
 
 - One grid, no mixels: every sprite at scale 1; the old 2x lantern on

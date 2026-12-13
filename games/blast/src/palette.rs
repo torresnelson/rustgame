@@ -192,3 +192,25 @@ pub fn named() -> Vec<(&'static str, Rgb)> {
     named.push(("LOGO", LOGO.shadow));
     named
 }
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// Each miner's overalls against every hazard and the gravel, for
+/// `cvd::check_grey_pairs` (1.5:1 in plain grey): hue alone does not
+/// part a miner from a foe or a flame on a greyscale screen, a dim
+/// phone or to a player who reads by value. The hazards are
+/// [`HAZARDS`] (the three foes, a lantern's flame, a burning and a
+/// dying flame); the grounds the gravel's seams, stones and pebbles.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let grounds = [("seam", BLACK), ("gravel", SPACE), ("pebble", DUSK)];
+    let mut pairs = Vec::new();
+    for (miner, colour) in [("p1", P1[1]), ("p2", P2[1])] {
+        for (name, other) in HAZARDS.into_iter().chain(grounds) {
+            pairs.push((miner, colour, name, other));
+        }
+    }
+    pairs
+}

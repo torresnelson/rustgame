@@ -4,7 +4,6 @@
 use super::*;
 use crate::{palette, songs, sounds, sprites};
 use sandbox_ui::Canvas;
-use sandbox_ui::Rgb;
 use sandbox_ui::juice::Motion;
 use sandbox_ui::music::cues;
 use sandbox_ui::music::kit::{self as music_kit, MUSIC_BUDGET};
@@ -88,46 +87,13 @@ fn the_snake_and_the_fruits_stand_out_on_the_garden() {
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
-/// Value over hue: in greyscale the snake's body and its markings stay
-/// 1.5:1 off every garden tone and off the walls that kill it (the board
-/// frame's white and blue), its lit band off the garden, and the fruits
-/// off the garden. `cvd::check_pairs` would let a pair pass on hue
-/// alone. (The lit band is a 2 px stripe along the body's top, never
-/// the shape that meets a wall.)
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1, over `palette::grey_pairs`):
+/// `check_pairs` can pass a pair on hue alone, which a greyscale screen,
+/// a dim phone or a player who reads by value does not see.
 #[test]
 fn the_snake_reads_in_greyscale() {
-    use sandbox_ui::pixel::palette::{BLUE, WHITE, contrast};
-    let snake = [
-        ("snake", palette::SCALES[2]),
-        ("band", palette::BAND_SCALES[2]),
-    ];
-    let walls = [("wall", WHITE), ("wall lining", BLUE)];
-    let grounds = palette::GROUNDS.map(|g| ("garden", g));
-    let fruits = [
-        ("apple", palette::APPLE[1]),
-        ("pear", palette::PEAR[1]),
-        ("plum", palette::PLUM[1]),
-    ];
-    let mut misses = Vec::new();
-    let mut apart = |(a, x): (&str, Rgb), (b, y): (&str, Rgb)| {
-        let ratio = contrast(cvd::grey(x), cvd::grey(y));
-        if ratio < 1.5 {
-            misses.push(format!("{a} {x:?} on {b} {y:?}: {ratio:.2}:1 in grey"));
-        }
-    };
-    for &s in &snake {
-        for &other in grounds.iter().chain(&walls) {
-            apart(s, other);
-        }
-    }
-    for &g in &grounds {
-        apart(("lit band", palette::LIGHT[1]), g);
-    }
-    for &f in &fruits {
-        for &g in &grounds {
-            apart(f, g);
-        }
-    }
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
@@ -289,5 +255,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let tracks = cues::tracks(&songs::songs());
     evidence.music(&tracks, &Game::cue_names(), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }

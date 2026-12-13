@@ -292,28 +292,13 @@ fn friend_and_foe_stay_apart_for_colour_blind_players() {
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
-/// Value over hue: in a greyscale screenshot the ship's steel stays at
-/// least this far (contrast ratio) from every hazard's body and from
-/// every backdrop tone, whatever their hues.
-const GREY_APART: f32 = 1.5;
-
+/// The player reads apart from every hazard and ground in plain grey
+/// (`cvd::check_grey_pairs`, 1.5:1, over `palette::grey_pairs`):
+/// `check_pairs` can pass a pair on hue alone, which a greyscale screen,
+/// a dim phone or a player who reads by value does not see.
 #[test]
 fn the_ship_separates_from_hazards_and_sky_in_grey() {
-    use sandbox_ui::pixel::palette::contrast;
-    let ship = cvd::grey(palette::SHIP[1]);
-    let mut others = vec![
-        ("moth", palette::MOTH_WINGS[1]),
-        ("wasp", palette::WASP[1]),
-        ("beetle", palette::BEETLE[1]),
-        ("bullet", palette::BULLET[1]),
-    ];
-    others.extend(palette::GROUNDS.iter().map(|&c| ("ground", c)));
-    let misses: Vec<String> = others
-        .iter()
-        .map(|&(name, c)| (name, contrast(ship, cvd::grey(c))))
-        .filter(|&(_, apart)| apart < GREY_APART)
-        .map(|(name, apart)| format!("ship and {name}: {apart:.2}"))
-        .collect();
+    let misses = cvd::check_grey_pairs(&palette::grey_pairs());
     assert!(misses.is_empty(), "{misses:#?}");
 }
 
@@ -675,5 +660,6 @@ fn evidence() {
     evidence.effects(&sounds::sounds(), &[]);
     let tracks = cues::tracks(&crate::songs::songs());
     evidence.music(&tracks, &cue_names(&crate::songs::songs()), MUSIC_BUDGET);
+    evidence.grey_pairs(&palette::grey_pairs());
     evidence.finish();
 }

@@ -161,3 +161,31 @@ pub fn named() -> Vec<(&'static str, Rgb)> {
     }
     colors
 }
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The bot against every pest and every tone of the greenhouse, for
+/// `cvd::check_grey_pairs` (1.5:1 in plain grey): hue alone does not
+/// part friend from foe on a greyscale screen, a dim phone or to a
+/// player who reads by value. Both of the bot's wide tones count (the
+/// tank's sky and the chassis's silver), against each pest's body (the
+/// cogchain's links and head, the springer, the sower, the smogcrab)
+/// and every ground tone a pest crosses.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let pests = [
+        ("cog", COG[1]),
+        ("head", HEAD[1]),
+        ("springer", SPRINGER[1]),
+        ("sower", SOWER[1]),
+        ("smogcrab", CRAB[1]),
+    ];
+    let mut pairs = Vec::new();
+    for (name, colour) in [("tank", TANK[1]), ("chassis", CHASSIS[1])] {
+        pairs.extend(pests.iter().map(|&(p, c)| (name, colour, p, c)));
+        pairs.extend(GROUNDS.iter().map(|&g| (name, colour, "ground", g)));
+    }
+    pairs
+}

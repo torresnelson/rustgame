@@ -75,7 +75,7 @@ attract demo.
   of the pad); `Prompt` words per input; `TapGuard` on screen changes;
   the attract demo after `ATTRACT_IDLE` through `snake_core::autopilot`.
   Portrait: score, best, sound and pause on top, four large arrow
-  buttons (glyphs at scale 3) under the board. Landscape: help at
+  buttons (27 x 24 px arrows on the one grid) under the board. Landscape: help at
   scale 2.
 - Core (`crates/snake-core`): `autopilot(&Snake) -> Option<Direction>`,
   the shortest path to the food, avoiding moves that leave it less room
@@ -117,6 +117,27 @@ attract demo.
 - Colour-blind sheets: under deuteranopia the snake turns bright
   yellow and the apple and pear a darker olive; they stay apart by
   luminance (`cvd::check_pairs`) and by shape.
+
+
+### Final, wave A2
+
+`evidence.sh snake` on `wave-a2` (this game with the other three of
+wave A2, their songs, and master at 5c17e16 with the pixel-craft
+kit checks: one grid, grey pairs, hue report; CSS sizes now from
+the whole-number display scale):
+
+- 0 FAIL, nothing unmeasured; 44 screens, field colours 11 to 18,
+  0 off master, 0 blends, one grid on every screen.
+- Smallest capital 14.00 CSS px in both layouts; worst text
+  contrast 4.93; smallest target 44.00 CSS px.
+- Crash strip worst second 3 (limit 3); 8 effects, peaks 0.34 to
+  0.42; 6 tracks, sheet, loops, mix and memory pass.
+- Grey pairs (`palette::grey_pairs`, `cvd::check_grey_pairs`): 28
+  measured, lowest 1.80:1 (snake on the wall's white).
+- `check_one_grid` first failed in portrait: the thumb pad's
+  arrows were 11 x 10 art drawn at 3x. They are redrawn on the one
+  grid as 27 x 24 px art at scale 1 (generated from the same
+  shape, lit top left).
 
 ## Kit gaps and ideas
 

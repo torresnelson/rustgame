@@ -36,9 +36,6 @@ const BLINK: (u64, u64) = (150, 6);
 const TONGUE: (u64, u64) = (90, 10);
 /// The fruit bobs a pixel every this many steps.
 const BOB_HOLD: u64 = 24;
-/// The thumb pad's arrows are drawn three times their art size.
-const ARROW_SCALE: i32 = 3;
-
 /// Where the board's contents go: the board (the clip) and the shake.
 #[derive(Clone, Copy)]
 struct View {
@@ -154,10 +151,8 @@ impl Game {
         let sprite = Sprite::new(arrow);
         let (w, h) = sprite.size();
         let (cx, cy) = center(button.rect);
-        // Scale 3: a 33 x 30 px arrow, read at a glance in a thumb-sized pad.
-        let at = (cx - w * ARROW_SCALE / 2, cy - h * ARROW_SCALE / 2);
-        let look = Look::scaled(ARROW_SCALE);
-        sprite.draw_keyed_as(canvas, at, &palette::ARROW, look, BLACK, button.rect);
+        let at = (cx - w / 2, cy - h / 2);
+        sprite.draw_keyed_as(canvas, at, &palette::ARROW, Look::PLAIN, BLACK, button.rect);
     }
 
     fn draw_board(&self, canvas: &mut Canvas, layout: &Layout) {

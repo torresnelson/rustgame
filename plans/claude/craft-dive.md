@@ -125,6 +125,25 @@ in one collection may be worth a decision.
   middle matched the sky band behind it); its middle is now
   DEEP_VIOLET.
 
+
+### Final, wave A2
+
+`evidence.sh dive` on `wave-a2` (this game with the other three of
+wave A2, their songs, and master at 5c17e16 with the pixel-craft
+kit checks: one grid, grey pairs, hue report; CSS sizes now from
+the whole-number display scale):
+
+- 0 FAIL, nothing unmeasured; 28 screens, field colours 21 to 30,
+  0 off master, 0 blends, one grid on every screen.
+- Smallest capital 12.70 CSS px landscape, 8.12 portrait; worst
+  text contrast 4.93; smallest target 39.91 CSS px (pause and mute,
+  secondary; the portrait pad 51.06).
+- Loss strip worst second 3 (limit 3, no headroom); 10 effects,
+  peaks 0.15 to 0.45; 6 tracks, sheet, loops, mix and memory pass.
+- Grey pairs (`palette::grey_pairs`): 11 measured (ship against the
+  moth's wings and body, wasp, beetle, bullet, six sky tones),
+  lowest 1.96:1.
+
 ## Kit gaps
 
 - `Popups` rise in field px, but a game that clips them to the field

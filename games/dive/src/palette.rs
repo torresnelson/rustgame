@@ -154,3 +154,27 @@ pub fn named() -> Vec<(&'static str, Rgb)> {
     }
     colors
 }
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The ship's steel against every hazard and every sky tone, for
+/// `cvd::check_grey_pairs` (1.5:1 in plain grey): hue alone does not
+/// part ship from swarm on a greyscale screen, a dim phone or to a
+/// player who reads by value. Each insect counts by its widest tones
+/// (the moth's wings and body, the wasp's and the beetle's bodies), the
+/// bullets by their rim, and every backdrop tone as a ground.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let ship = SHIP[1];
+    let mut pairs = vec![
+        ("ship", ship, "moth", MOTH_WINGS[1]),
+        ("ship", ship, "moth body", MOTH[1]),
+        ("ship", ship, "wasp", WASP[1]),
+        ("ship", ship, "beetle", BEETLE[1]),
+        ("ship", ship, "bullet", BULLET[1]),
+    ];
+    pairs.extend(GROUNDS.iter().map(|&g| ("ship", ship, "sky", g)));
+    pairs
+}

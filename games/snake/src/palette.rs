@@ -102,3 +102,31 @@ pub const ALL: [Palette; 24] = [
     STONE_DARK,
     MOSS,
 ];
+
+/// A pair the player must tell apart in plain grey: names and colours.
+#[cfg(test)]
+pub type GreyPair = (&'static str, Rgb, &'static str, Rgb);
+
+/// The snake against what kills it and what it crosses, for
+/// `cvd::check_grey_pairs` (1.5:1 in plain grey), since hue alone does
+/// not part them on a greyscale screen, a dim phone or to a player who
+/// reads by value: its body and its band (the scales' light step, the
+/// widest tone) against every garden tone and the walls that end the
+/// game (the frame's white and blue lining); the lit band, a 2 px
+/// stripe along its top, against the garden only (it never meets a
+/// wall); and the fruits against the garden, so a meal is found by
+/// value.
+#[cfg(test)]
+pub fn grey_pairs() -> Vec<GreyPair> {
+    let mut pairs = Vec::new();
+    for (name, colour) in [("snake", SCALES[2]), ("band", BAND_SCALES[2])] {
+        pairs.extend(GROUNDS.iter().map(|&g| (name, colour, "garden", g)));
+        pairs.push((name, colour, "wall", WHITE));
+        pairs.push((name, colour, "wall lining", BLUE));
+    }
+    pairs.extend(GROUNDS.iter().map(|&g| ("lit band", LIGHT[1], "garden", g)));
+    for (name, colour) in [("apple", APPLE[1]), ("pear", PEAR[1]), ("plum", PLUM[1])] {
+        pairs.extend(GROUNDS.iter().map(|&g| (name, colour, "garden", g)));
+    }
+    pairs
+}

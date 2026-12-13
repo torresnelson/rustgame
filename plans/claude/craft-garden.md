@@ -120,6 +120,24 @@ touching), so it names no reserved set and makes no `check_reserved`
 call; no colour, MAGENTA and ORCHID included, is reserved here
 (decision 2: no collection-wide set).
 
+
+### Final, wave A2
+
+`evidence.sh garden` on `wave-a2` (this game with the other three of
+wave A2, their songs, and master at 5c17e16 with the pixel-craft
+kit checks: one grid, grey pairs, hue report; CSS sizes now from
+the whole-number display scale):
+
+- 0 FAIL, nothing unmeasured; 28 screens, field colours 22 to 32
+  (budget 32), 0 off master, 0 blends, one grid on every screen.
+- Smallest capital 14.00 CSS px landscape, 8.98 portrait; worst
+  text contrast 4.93; smallest target 44.00 CSS px landscape,
+  56.45 portrait.
+- Loss strip worst second 3 (limit 3); 16 effects, peaks 0.15 to
+  0.45; 6 tracks, sheet, loops, mix and memory pass.
+- Grey pairs (`palette::grey_pairs`, the old greyscale test moved
+  onto `cvd::check_grey_pairs`): 24 measured, lowest 1.68:1.
+
 ## Kit gaps
 
 - `cvd::check_pairs` takes one colour a side; a sprite is a cluster of
