@@ -91,7 +91,8 @@ Dependencies: `bevy`, `sandbox-ui`, `pixelfont`, `touch`, the core crate,
   - an `evidence` test feeding the same screens, art, strip, sounds and
     tracks to `pixel::evidence::Evidence::from_env("<name>")` (writes
     only with `RUSTGAME_SHOTS` set), with the grey pairs passed as
-    `evidence.check("grey pairs", cvd::check_grey_pairs(&pairs))`; its
+    `evidence.grey_pairs(&palette::grey_pairs())` (the same set the kit
+    test checks; without the call the summary says "Not measured"); its
     summary notes flat ramps (`- NOTE`) from the art's sub-palettes.
   Draw prompts with `widgets::Prompt::{start, restart, pause}(input)`
   (the `InputKind` from `Res<LastInput>`), blink with

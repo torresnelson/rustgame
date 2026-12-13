@@ -38,7 +38,10 @@ It writes, into the folder (default `target/evidence/<game>`):
   past the collection kit's thresholds (`plans/claude/collection-kit.md`;
   art pixels of more than one size on a screen among them), a "Not
   measured" list, tables for the screens, art sheets, flash strips,
-  effects and music, and a "Hue shift" report with a `- NOTE` line for
+  effects and music, a "Grey pairs" table (the player against each
+  hazard and ground the game declares, `- FAIL` under 1.5:1; "Not
+  measured" when it declares none, so 0 FAIL never covers a grey check
+  that did not run; the script prints which), and a "Hue shift" report with a `- NOTE` line for
   each sub-palette that only darkens (a note, not a FAIL);
 - art sheets with `-grey`, `-deutan`, `-protan` and `-tritan` copies,
   flash strips, `<game>-sounds/*.wav` and `<game>-music/*.wav` with the

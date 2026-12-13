@@ -55,13 +55,13 @@ use touch::phone::{
     CAP_FLOOR_CSS, TARGET_CSS, TARGET_FLOOR_CSS, cap_css, check_targets, target_css,
 };
 
-use super::cvd::{CVD_APART, CVD_HUE_APART, GREY_APART};
+use super::cvd::{CVD_APART, CVD_HUE_APART, GREY_APART, check_grey_pairs};
 use super::measure::{
     FIELD_COLOURS, FIELD_MAX, FIELD_SHARE, FLASH_LIMIT, HUE_FLAT, TEXT, check_colour_budget,
     check_hard, check_one_grid, colours, flashes, flat_ramps, mean_luminance, off_master,
     worst_second,
 };
-use super::palette::Palette;
+use super::palette::{Palette, contrast};
 use super::registry::{
     ART_MARGIN, Art, check_budgets, check_draws_inside, check_frames, check_layers, check_master,
 };
@@ -190,7 +190,17 @@ pub struct Evidence {
     effects: Option<Effects>,
     music: Option<Music>,
     checks: Vec<(String, Vec<String>)>,
+    grey: Option<Vec<GreyPair>>,
     notes: Vec<String>,
+}
+
+/// One pair the player must tell apart in plain grey, measured
+/// ([`Evidence::grey_pairs`]).
+#[derive(Clone, Debug, PartialEq)]
+struct GreyPair {
+    a: String,
+    b: String,
+    ratio: f32,
 }
 
 impl Evidence {
@@ -217,6 +227,7 @@ impl Evidence {
             effects: None,
             music: None,
             checks: Vec::new(),
+            grey: None,
             notes: Vec::new(),
         }
     }
@@ -442,6 +453,27 @@ impl Evidence {
         self.checks.push((name.to_owned(), misses));
     }
 
+    /// The game's grey pairs: the player's body against each hazard's
+    /// body and core and each ground it crosses, as the game's own kit
+    /// test passes them to [`check_grey_pairs`]. Each pair under
+    /// [`GREY_APART`] is a FAIL. A game that never calls this is listed
+    /// under "Not measured", so 0 FAIL never stands for a grey check
+    /// that did not run. Calls add up.
+    pub fn grey_pairs(&mut self, pairs: &[(&str, Rgb, &str, Rgb)]) {
+        let measured = self.grey.get_or_insert_with(Vec::new);
+        for &(a_name, a, b_name, b) in pairs {
+            measured.push(GreyPair {
+                a: a_name.to_owned(),
+                b: b_name.to_owned(),
+                ratio: contrast(a, b),
+            });
+        }
+        let misses = check_grey_pairs(pairs);
+        if !misses.is_empty() {
+            self.checks.push(("grey pairs".to_owned(), misses));
+        }
+    }
+
     /// A line for the summary's notes (how the screens were made, what
     /// a reader should know).
     pub fn note(&mut self, text: &str) {
@@ -589,6 +621,13 @@ impl Evidence {
         if self.music.is_none() {
             missing.push("no music (`Evidence::music`)".to_owned());
         }
+        if self.grey.is_none() {
+            missing.push(
+                "grey pairs: the game declares no player against hazard and ground pairs \
+                 (`Evidence::grey_pairs`)"
+                    .to_owned(),
+            );
+        }
         missing
     }
 
@@ -629,6 +668,7 @@ impl Evidence {
                 let _ = writeln!(md, "- {name}: {}", passed(misses));
             }
         }
+        self.grey_md(&mut md);
         self.hue_md(&mut md);
         self.thresholds_md(&mut md);
         if !self.notes.is_empty() {
@@ -824,6 +864,27 @@ impl Evidence {
             passed(&music.misses),
             music.table
         );
+    }
+
+    fn grey_md(&self, md: &mut String) {
+        let _ = write!(
+            md,
+            "\n## Grey pairs\n\nThe player against each hazard and ground in plain \
+             grey (WCAG luminance), at least {GREY_APART}:1 (`cvd::check_grey_pairs`).\n\n"
+        );
+        let Some(pairs) = &self.grey else {
+            md.push_str("Not measured: the game declares no pairs.\n");
+            return;
+        };
+        md.push_str("| Player | Against | Grey ratio |\n|---|---|---|\n");
+        for p in pairs {
+            let ratio = if p.ratio < GREY_APART {
+                format!("**{:.2} FAIL**", p.ratio)
+            } else {
+                format!("{:.2}", p.ratio)
+            };
+            let _ = writeln!(md, "| {} | {} | {ratio} |", p.a, p.b);
+        }
     }
 
     fn hue_md(&self, md: &mut String) {

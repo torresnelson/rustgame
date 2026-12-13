@@ -22,8 +22,10 @@
 # Then PPMs become PNGs (and @3x PNGs), each layout gets a contact sheet
 # (<game>-contact-<layout>.png, or <game>-contact-<input>-<layout>.png for
 # screens named after their input: keys, touch or mouse, anywhere in the
-# name), and the summary's path, FAIL lines and NOTE lines (reports such as
-# the hue shift of each sub-palette) are printed. Exit status 0 even with
+# name), and the summary's path, FAIL lines, whether grey pairs were
+# measured (a game declares them with `Evidence::grey_pairs`; until then
+# 0 FAIL does not cover them) and NOTE lines (reports such as the hue
+# shift of each sub-palette) are printed. Exit status 0 even with
 # FAIL lines (they are evidence, not errors); non-zero only when a step
 # cannot run.
 #
@@ -167,6 +169,16 @@ fails=$(grep -c '^- FAIL ' "$summary" || true)
 echo "  $fails FAIL lines"
 grep '^- FAIL ' "$summary" | head -40 || true
 [ "$fails" -gt 40 ] && echo "  ... and $((fails - 40)) more in the summary"
+# 0 FAIL says nothing about grey pairs a game never declared
+# (`Evidence::grey_pairs`): say whether they were measured.
+if grep -q '^| Player | Against | Grey ratio |' "$summary"; then
+    rows=$(sed -n '/^## Grey pairs/,/^## [^G]/p' "$summary" | grep -c '^| ' || true)
+    pairs=$((rows - 1))
+    grey_fails=$(grep -c '^- FAIL grey pairs: ' "$summary" || true)
+    echo "  grey pairs: $pairs measured, $grey_fails FAIL"
+else
+    echo "  grey pairs: Not measured (the game declares no pairs)"
+fi
 # Notes are reports, not fails: today the hue shift of each sub-palette
 # (ramps that only darken, `measure::flat_ramps`).
 notes=$(grep -c '^- NOTE ' "$summary" || true)

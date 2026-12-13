@@ -538,3 +538,34 @@ fn mixed_pixel_sizes_fail_and_flat_ramps_are_noted() {
     assert_eq!(evidence.fails().len(), 1, "a note is not a fail");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn grey_pairs_fail_under_the_ratio_and_say_when_unmeasured() {
+    use crate::pixel::palette::{BROWN, LAVENDER};
+    let dir = scratch("grey");
+    let mut evidence = Evidence::new(Shots::new(dir.clone(), "demo"));
+    let summary = evidence.summary();
+    assert!(
+        summary.contains("- grey pairs: the game declares no"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("Not measured: the game declares no pairs."),
+        "{summary}"
+    );
+    evidence.grey_pairs(&[
+        ("bat", LAVENDER, "stone", BROWN),
+        ("bat", LAVENDER, "sky", SPACE),
+    ]);
+    let fails = evidence.fails();
+    assert_eq!(fails.len(), 1, "{fails:#?}");
+    assert!(fails[0].starts_with("grey pairs: bat "), "{fails:#?}");
+    let summary = evidence.summary();
+    assert!(!summary.contains("- grey pairs: the game"), "{summary}");
+    assert!(
+        summary.contains("| bat | stone | **1.13 FAIL** |"),
+        "{summary}"
+    );
+    assert!(summary.contains("| bat | sky |"), "{summary}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

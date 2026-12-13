@@ -296,7 +296,12 @@ a test is one `assert!(misses.is_empty(), "{misses:#?}")`.
 - **Greyscale value** (required): `cvd::check_grey_pairs` on the
   player's body against each hazard's body and core and each ground it
   crosses, at least `GREY_APART` 1.5:1 in plain WCAG luminance.
-  `check_pairs` passes a pair on hue alone; this one does not.
+  `check_pairs` passes a pair on hue alone; this one does not. Declare
+  the set once as `palette::grey_pairs()` (with a doc saying why each
+  pair is one the player must tell apart), check it in `kit.rs` and
+  pass it to `Evidence::grey_pairs`, which prints each ratio and a
+  `- FAIL` line under 1.5; a game that never calls it is listed under
+  "Not measured" (Flap, Rocks, Swarm and Arena declare theirs).
 - **One grid, world dither, still HUD**: `measure::check_one_grid(&canvas,
   1)` on every screen of the set (drawn with `record_text(true)`, which
   also records art); `paint::dither_at` for dither on anything that
