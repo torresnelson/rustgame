@@ -5,9 +5,8 @@
 
 use pixelfont::Rect;
 use runner_core::{
-    Cause, Controls, Event as RunEvent, GROUND_Y, Gem, HEIGHT as FIELD_H, Kind, MAX_SPEED,
-    PX_PER_METRE, RUNNER_W, Run, STAND_H, START_SPEED, Sound, State, WIDTH as FIELD_W, autopilot,
-    full_apex_steps,
+    Cause, Controls, Event as RunEvent, Gem, HEIGHT as FIELD_H, MAX_SPEED, PX_PER_METRE, RUNNER_W,
+    Run, STAND_H, START_SPEED, Sound, State, WIDTH as FIELD_W, autopilot, full_apex_steps,
 };
 use sandbox_ui::attract::{Attract, Event as Demo};
 use sandbox_ui::juice::{FlashGate, HitStop, Motion, POP_STEPS, Popup, Popups, Shake};

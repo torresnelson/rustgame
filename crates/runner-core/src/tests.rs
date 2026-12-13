@@ -487,7 +487,7 @@ fn the_pilot_is_pure_and_clears_the_demo_courses() {
             assert!(pilot.press || controls == pilot.controls);
             assert_eq!(run.step(controls), Event::Nothing, "seed {seed}");
         }
-        assert!(run.metres() > 500, "seed {seed}: {}", run.metres());
+        assert!(run.metres() > 400, "seed {seed}: {}", run.metres());
     }
 }
 

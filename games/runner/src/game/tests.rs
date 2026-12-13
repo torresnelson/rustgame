@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::palette;
-use runner_core::{BLOCKS, DOWN_STEPS, Obstacle};
+use runner_core::{BLOCKS, DOWN_STEPS, GROUND_Y, Kind, Obstacle};
 use sandbox_ui::attract::{ATTRACT_IDLE, DEMO_SEEDS};
 use sandbox_ui::pixel::text::drawable;
 use sandbox_ui::widgets::{SOUND_MIN, center};
