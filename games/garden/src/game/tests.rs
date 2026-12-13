@@ -1,15 +1,16 @@
-//! Screen and input tests for Garden.
+//! Screen and input tests for Garden; the collection kit's checks are
+//! in `kit`.
 
 use super::*;
 use crate::palette;
-use crate::sprites::{BEETLE, BOT, CRICKET, SEGMENT, SHELL, SNAIL};
 use garden_core::{
-    CELL, CROSSER_H, CROSSER_W, Crawler, Crosser, DROPPER_H, DROPPER_W, Dropper, JUMPER_H,
-    JUMPER_W, Jumper, Mushroom, POP_STEPS, Pop, PopKind, SHOOTER_START, START_LIVES, ZONE_TOP,
+    Crawler, Crosser, DROPPER_H, DROPPER_W, Dropper, JUMPER_H, JUMPER_W, Jumper, Pop, Pot,
+    SHOOTER_START, START_LIVES, ZONE_TOP,
 };
 use sandbox_ui::Canvas;
+use sandbox_ui::juice::HitStop;
 use sandbox_ui::pixel::palette::is_master;
-use sandbox_ui::pixel::sprite::Sprite;
+use sandbox_ui::pixel::sprite::Layers;
 use sandbox_ui::widgets::{SOUND_MIN, center};
 
 const FINGER: PointerId = PointerId::Touch(1);
@@ -35,6 +36,7 @@ fn playing() -> Game {
     let mut game = game();
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Playing);
+    assert_eq!(game.take_jingles(), [Jingle::Start]);
     game
 }
 
@@ -51,14 +53,14 @@ fn button(layout: &Layout, action: &str) -> (i32, i32) {
     center(button.rect)
 }
 
-/// Park the worm far away so steps do not end the wave or hit the bot.
+/// Park the cogchain far away so steps do not end the wave or hit the bot.
 fn park(game: &mut Game) {
     game.field.crawlers = vec![Crawler::entering(1, true, 20, 0)];
 }
 
-/// Lay a worm across the cells either side of the one under the bot's
-/// middle (so it still touches the bot after the step's move) and step.
-fn hit_bot(game: &mut Game) -> Outcome {
+/// Lay a cogchain across the cells either side of the one under the
+/// bot's middle (so it still touches the bot after the step's move).
+fn lay_on_bot(game: &mut Game) {
     let (x, y) = game.field.shooter_rect().center();
     let (column, row) = ((x / CELL) as i32, (y / CELL) as i32);
     let mut crawler = Crawler::entering(3, true, 0, row);
@@ -68,18 +70,24 @@ fn hit_bot(game: &mut Game) -> Outcome {
         segment.prev = cell;
     }
     game.field.crawlers = vec![crawler];
-    // A shot already in the air, so no seed fired this step hits it first.
+    // A shot already in the air, so no jet fired this step hits it first.
     game.field.shot = Some((0.0, -5.0));
+}
+
+/// Lose the bot to a cogchain laid on it, after any hit-stop.
+fn hit_bot(game: &mut Game) -> Outcome {
+    game.stop = HitStop::default();
+    lay_on_bot(game);
     game.step(NOTHING)
 }
 
 #[test]
-fn any_start_key_or_tap_begins_a_game_with_the_start_sound() {
+fn any_start_key_or_tap_begins_a_game_with_the_start_jingle() {
     for start in [Key::Start, Key::Fire, Key::Pause] {
         let mut game = game();
         key(&mut game, start);
         assert_eq!(game.phase, Phase::Playing, "{start:?}");
-        assert_eq!(game.take_sounds(), ["start"]);
+        assert_eq!(game.take_jingles(), [Jingle::Start]);
         assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("WAVE 1"));
     }
     let mut game = Game::new(true, 1, 0);
@@ -98,18 +106,27 @@ fn pause_and_resume_sound_and_freeze_the_field() {
     key(&mut game, Key::Pause);
     assert_eq!(game.phase, Phase::Paused);
     assert_eq!(game.take_sounds(), ["pause"]);
-    let worm = game.field.crawlers.clone();
+    let chain = game.field.crawlers.clone();
     for _ in 0..60 {
         game.step(NOTHING);
     }
-    assert_eq!(game.field.crawlers, worm);
+    assert_eq!(game.field.crawlers, chain);
     press(&mut game, &layout, FINGER, button(&layout, "pause"));
     assert_eq!(game.phase, Phase::Playing);
     assert_eq!(game.take_sounds(), ["resume"]);
-    // A tap on the field also goes on.
+    // A tap on the field (clear of the pause box's motion switch) also
+    // goes on, once the pause has settled.
     key(&mut game, Key::Pause);
     game.take_sounds();
-    press(&mut game, &layout, FINGER, center(layout.field_rect()));
+    for _ in 0..20 {
+        game.step(NOTHING);
+    }
+    let field = layout.field_rect();
+    assert!(!contains(
+        game.motion_button(&layout),
+        (field.x + 20, field.y + 20)
+    ));
+    press(&mut game, &layout, FINGER, (field.x + 20, field.y + 20));
     assert_eq!(game.phase, Phase::Playing);
     assert_eq!(game.take_sounds(), ["resume"]);
 }
@@ -150,11 +167,8 @@ fn the_last_bot_lost_ends_the_game_and_saves_a_best() {
     assert_eq!(hit_bot(&mut game), Outcome::Save);
     assert_eq!(game.phase, Phase::Over);
     assert_eq!((game.best, game.new_best), (900, true));
-    let sounds = game.take_sounds();
-    assert!(
-        sounds.contains(&"over") && !sounds.contains(&"hit"),
-        "{sounds:?}"
-    );
+    assert!(!game.take_sounds().contains(&"hit"));
+    assert_eq!(game.take_jingles(), [Jingle::Over, Jingle::Best]);
     // A low score keeps the best, and play again waits a moment.
     key(&mut game, Key::Start);
     assert_eq!(game.phase, Phase::Over, "too soon");
@@ -175,7 +189,7 @@ fn a_drag_moves_the_bot_by_the_fingers_motion_not_to_the_finger() {
     for layout in [landscape(), portrait()] {
         let mut game = playing();
         park(&mut game);
-        game.field.mushrooms = Default::default();
+        game.field.pots = Default::default();
         let start = game.field.shooter;
         // Down far away, at the top of the field: no jump.
         let at = (layout.field.0 + 20, layout.field.1 + 30);
@@ -201,7 +215,7 @@ fn a_second_finger_does_not_disturb_the_first() {
     let layout = portrait();
     let mut game = playing();
     park(&mut game);
-    game.field.mushrooms = Default::default();
+    game.field.pots = Default::default();
     let start = game.field.shooter;
     press(&mut game, &layout, FINGER, (100, 200));
     drag(&mut game, &layout, FINGER, (110, 200));
@@ -238,7 +252,7 @@ fn the_mouse_steers_by_hovering_and_its_button_fires() {
     let layout = landscape();
     let mut game = playing();
     park(&mut game);
-    game.field.mushrooms = Default::default();
+    game.field.pots = Default::default();
     let to = layout.to_canvas((100.0, 320.0));
     game.handle(Event::Hover(to), &layout);
     let target = (100.0 - SHOOTER_W / 2.0, 320.0 - SHOOTER_H / 2.0);
@@ -302,7 +316,7 @@ fn a_cleared_wave_announces_the_next() {
     game.step(NOTHING);
     assert_eq!(game.field.wave, 1);
     assert_eq!(game.banner.as_ref().map(|b| b.0.as_str()), Some("WAVE 2"));
-    assert!(game.take_sounds().contains(&"wave"));
+    assert_eq!(game.take_jingles(), [Jingle::Clear]);
 }
 
 #[test]
@@ -379,55 +393,6 @@ fn layouts_fit_the_canvas_without_overlaps() {
     assert!(landscape().size.0 > landscape().size.1);
 }
 
-#[test]
-fn sprites_match_their_hit_boxes() {
-    let size = |rows: &[&str]| (rows[0].len() as f32, rows.len() as f32);
-    assert_eq!(size(&BOT), (SHOOTER_W, SHOOTER_H));
-    for rows in &SEGMENT {
-        assert_eq!(size(rows), (CELL, CELL));
-    }
-    for rows in &CRICKET {
-        assert_eq!(size(rows), (JUMPER_W, JUMPER_H));
-    }
-    for rows in &BEETLE {
-        assert_eq!(size(rows), (DROPPER_W, DROPPER_H));
-    }
-    for rows in &SNAIL {
-        assert_eq!(size(rows), (CROSSER_W, CROSSER_H));
-    }
-    assert_eq!(size(&SHELL), (CROSSER_W, CROSSER_H));
-}
-
-#[test]
-fn every_sprite_has_three_colours_and_clear() {
-    for (name, frames) in all_sprites() {
-        let size = Sprite::new(frames[0]).size();
-        for frame in frames {
-            assert_eq!(Sprite::new(frame).check(), Ok(()), "{name}");
-            assert_eq!(Sprite::new(frame).size(), size, "{name}: frames differ");
-        }
-    }
-    for colors in palette::ALL {
-        for color in colors {
-            assert!(is_master(color), "{color:?} is not in the palette");
-        }
-    }
-    let blast = palette::LEAVES;
-    for color in blast.hot.into_iter().chain(blast.cool).chain(blast.sparks) {
-        assert!(is_master(color));
-    }
-    for color in palette::LOGO.rows.into_iter().chain(palette::TUFT) {
-        assert!(is_master(color));
-    }
-    // Every wave's caps differ from each other and from poison.
-    for (i, a) in palette::CAPS.iter().enumerate() {
-        assert_ne!(*a, palette::POISON);
-        for b in &palette::CAPS[i + 1..] {
-            assert_ne!(a, b);
-        }
-    }
-}
-
 /// A game with something of everything on the field.
 fn busy(game: &mut Game) {
     for _ in 0..240 {
@@ -457,10 +422,14 @@ fn busy(game: &mut Game) {
         column: 10,
         age: 0,
     });
-    for (cell, hp, poisoned) in [((3, 9), 1, false), ((7, 9), 2, true), ((15, 14), 3, false)] {
-        game.field
-            .mushrooms
-            .set(cell, Some(Mushroom { hp, poisoned }));
+    for (cell, hp, blighted) in [
+        ((3, 9), 1, false),
+        ((7, 9), 2, true),
+        ((15, 14), 3, false),
+        ((11, 6), 4, true),
+        ((19, 17), 4, true),
+    ] {
+        game.field.pots.set(cell, Some(Pot { hp, blighted }));
     }
     game.field.shot = Some((150.0, 200.0));
     game.field.pops.push(Pop {
@@ -486,10 +455,8 @@ fn every_screen_draws_in_both_layouts() {
         key(&mut game, Key::Start);
         busy(&mut game);
         game.draw(&mut canvas, &layout);
-        let (x, y) = layout.to_canvas(game.field.shooter);
-        assert_eq!(canvas.get(x + 4, y), Some(palette::BOT[2]), "bot hat tip");
         let (x, y) = layout.to_canvas((150.0, 200.0));
-        assert_eq!(canvas.get(x, y), Some(palette::SEED[2]), "seed tip");
+        assert_eq!(canvas.get(x, y - 1), Some(palette::JET[2]), "jet head");
         key(&mut game, Key::Pause);
         game.draw(&mut canvas, &layout);
         key(&mut game, Key::Pause);
@@ -537,35 +504,44 @@ fn every_screen_uses_only_master_colours() {
 }
 
 #[test]
-fn toadstools_show_their_damage_and_poison() {
-    let layout = landscape();
-    let area = layout.field_rect();
-    let draw = |mushroom: Mushroom| {
-        let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-        let at = (area.x + 24, area.y + 24);
-        draw::draw_mushroom(&mut canvas, at, mushroom, palette::caps(0), area);
+fn pots_show_their_damage_and_blight_by_shape() {
+    let draw = |hp: u8, blighted: bool| {
+        let mut canvas = Canvas::new(16, 16);
+        let pot = crate::sprites::pot(draw::stage(hp), palette::glaze(0), blighted);
+        Layers::new(&pot).draw(
+            &mut canvas,
+            (2, 2),
+            sandbox_ui::pixel::Look::PLAIN,
+            canvas_area(),
+        );
         canvas
     };
-    let stages: Vec<Canvas> = (1..=4)
-        .map(|hp| {
-            draw(Mushroom {
-                hp,
-                poisoned: false,
-            })
-        })
-        .collect();
-    for (i, a) in stages.iter().enumerate() {
-        for b in &stages[i + 1..] {
-            assert_ne!(a, b, "each stage looks different");
+    // A shape, not a colour: which pixels are lit.
+    let shape = |canvas: &Canvas| -> Vec<bool> {
+        (0..16)
+            .flat_map(|y| (0..16).map(move |x| (x, y)))
+            .map(|(x, y)| canvas.get(x, y) != Some(sandbox_ui::pixel::palette::BLACK))
+            .collect()
+    };
+    for blighted in [false, true] {
+        let stages: Vec<Vec<bool>> = (1..=4).map(|hp| shape(&draw(hp, blighted))).collect();
+        for (i, a) in stages.iter().enumerate() {
+            for b in &stages[i + 1..] {
+                assert_ne!(a, b, "each stage has its own shape");
+            }
         }
     }
-    assert_ne!(
-        draw(Mushroom::WHOLE),
-        draw(Mushroom {
-            poisoned: true,
-            ..Mushroom::WHOLE
-        })
-    );
+    for hp in 1..=4 {
+        assert_ne!(
+            shape(&draw(hp, false)),
+            shape(&draw(hp, true)),
+            "blight shows in the shape at {hp} hits left"
+        );
+    }
+}
+
+fn canvas_area() -> Rect {
+    Rect::new(0, 0, 16, 16)
 }
 
 #[test]
@@ -629,28 +605,25 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
     let names: Vec<&str> = sounds.iter().map(|(name, _)| *name).collect();
     let table = [
         Sound::Shot,
-        Sound::MushroomHit,
-        Sound::MushroomCleared,
+        Sound::PotHit,
+        Sound::PotCleared,
         Sound::SegmentHit,
         Sound::Split,
         Sound::Jumper,
         Sound::Dropper,
         Sound::Crosser,
-        Sound::Poison,
+        Sound::Blight,
         Sound::CreatureHit,
         Sound::PlayerHit,
         Sound::Restore,
         Sound::WaveClear,
         Sound::ExtraLife,
     ];
-    let played = table.map(sound_name);
+    let played: Vec<&str> = table.into_iter().filter_map(sound_name).collect();
     for (i, name) in played.iter().enumerate() {
         assert!(!played[i + 1..].contains(name), "{name} for two sounds");
     }
-    for name in played
-        .iter()
-        .chain(&["start", "over", "pause", "resume", "chime"])
-    {
+    for name in played.iter().chain(&["pause", "resume", "chime"]) {
         assert!(names.contains(name), "no sound called {name}");
     }
     for (i, (name, samples)) in sounds.iter().enumerate() {
@@ -662,13 +635,13 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
             "{name} is too long"
         );
     }
-    // The often-heard ones are short; the snail's sound fits between its
-    // repeats.
+    // The often-heard ones are short; the smogcrab's sound fits between
+    // its repeats.
     let length = |name: &str| {
         let samples = &sounds[names.iter().position(|&n| n == name).unwrap()].1;
         samples.len() as f32 / sfx::SAMPLE_RATE as f32
     };
-    assert!(length("shot") <= 0.06 && length("mushroom") <= 0.06);
+    assert!(length("shot") <= 0.06 && length("pot") <= 0.06);
     assert!(length("crosser") <= garden_core::CROSSER_SOUND_EVERY as f32 / 60.0);
 }
 
@@ -676,87 +649,26 @@ fn every_sound_the_game_plays_exists_and_is_audible() {
 fn every_text_has_its_letters_in_the_font() {
     let mut texts = vec![
         "GARDEN",
-        "GUARD THE VEGETABLE PATCH",
-        "TAP OR PRESS SPACE",
-        "WORM: HEAD 100, BODY 10",
-        "CRICKET: UP TO 1000",
-        "BEETLE 200: PLANTS",
-        "SNAIL 1000: POISONS",
+        "GUARD THE SEEDLINGS",
+        "COGCHAIN SPLITS",
+        "SPRINGER EATS POTS",
+        "SOWER PLANTS POTS",
+        "SMOGCRAB BLIGHTS",
         "SOUND OFF",
         "EXTRA LIFE",
         "BOT DOWN",
         "WAVE 99",
-        "GAME OVER",
-        "NEW BEST!",
-        "TAP TO PLAY",
-        "TAP TO GO ON",
         "PAUSED",
         "GO ON",
         ">",
     ];
     for layout in [landscape(), portrait()] {
-        texts.extend(layout.help);
+        texts.extend(layout.keys_help);
+        texts.extend(layout.touch_help);
         texts.extend(layout.stat_boxes.iter().map(|(name, _)| *name));
         texts.extend(layout.buttons.iter().map(|b| b.label));
     }
     for text in texts {
         assert!(sandbox_ui::pixel::text::drawable(text), "{text:?}");
-    }
-}
-
-/// Screenshots of every screen in both layouts, written only when
-/// `RUSTGAME_SHOTS` names a folder (see the `rustgame-pixel-art` skill).
-#[test]
-fn screenshots() {
-    let Some(shots) = sandbox_ui::pixel::shots::Shots::from_env("garden") else {
-        return;
-    };
-    for (name, layout) in [("landscape", landscape()), ("portrait", portrait())] {
-        let shot = |game: &Game, screen: &str| {
-            let mut canvas = Canvas::new(layout.size.0, layout.size.1);
-            game.draw(&mut canvas, &layout);
-            shots.save(&format!("{name}-{screen}"), &canvas);
-        };
-        let mut game = Game::new(false, 1, 12_345);
-        for _ in 0..30 {
-            game.step(NOTHING);
-        }
-        shot(&game, "ready");
-        key(&mut game, Key::Start);
-        for _ in 0..30 {
-            game.step(NOTHING);
-        }
-        shot(&game, "banner");
-        busy(&mut game);
-        shot(&game, "playing");
-        key(&mut game, Key::Sound);
-        shot(&game, "muted");
-        key(&mut game, Key::Sound);
-        key(&mut game, Key::Pause);
-        shot(&game, "paused");
-        key(&mut game, Key::Pause);
-        hit_bot(&mut game);
-        for _ in 0..6 {
-            game.step(NOTHING);
-        }
-        shot(&game, "hit");
-        // A later wave in its own colours.
-        game.field.respawn = 0;
-        game.field.wave = 3;
-        game.field.crawlers.clear();
-        game.step(NOTHING);
-        for _ in 0..200 {
-            game.step(Held {
-                fire: true,
-                ..NOTHING
-            });
-        }
-        shot(&game, "wave5");
-        game.field.respawn = 0;
-        game.field.lives = 1;
-        game.field.next_extra = u32::MAX;
-        hit_bot(&mut game);
-        assert_eq!(game.phase, Phase::Over);
-        shot(&game, "over");
     }
 }

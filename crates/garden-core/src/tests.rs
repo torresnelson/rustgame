@@ -14,10 +14,10 @@ const FIRE: Held = Held {
     ..NOTHING
 };
 
-/// A field with no mushrooms, no crawlers and no creatures due.
+/// A field with no pots, no crawlers and no creatures due.
 fn bare() -> Field {
     let mut field = Field::new(7);
-    field.mushrooms = Mushrooms::default();
+    field.pots = Pots::default();
     field.crawlers.clear();
     field.jumper_timer = u32::MAX;
     field.dropper_timer = u32::MAX;
@@ -49,7 +49,7 @@ fn cells(crawler: &Crawler) -> Vec<Cell> {
 
 #[test]
 fn a_crawler_steps_sideways_and_turns_down_at_an_edge() {
-    let empty = Mushrooms::default();
+    let empty = Pots::default();
     let mut c = crawler(3, (COLUMNS - 2, 3), 1);
     c.advance(&empty);
     assert_eq!(c.head(), (COLUMNS - 1, 3));
@@ -65,25 +65,25 @@ fn a_crawler_steps_sideways_and_turns_down_at_an_edge() {
 }
 
 #[test]
-fn a_mushroom_in_the_way_turns_it_down_and_round() {
-    let mut mushrooms = Mushrooms::default();
-    mushrooms.set((10, 5), Some(Mushroom::WHOLE));
+fn a_pot_in_the_way_turns_it_down_and_round() {
+    let mut pots = Pots::default();
+    pots.set((10, 5), Some(Pot::WHOLE));
     let mut c = crawler(2, (9, 5), 1);
-    c.advance(&mushrooms);
+    c.advance(&pots);
     assert_eq!(cells(&c), [(9, 6), (9, 5)]);
     assert_eq!(c.dir, -1);
-    c.advance(&mushrooms);
+    c.advance(&pots);
     assert_eq!(cells(&c), [(8, 6), (9, 6)], "the body follows the head");
 }
 
 #[test]
 fn the_body_follows_the_heads_path_exactly() {
     let mut field = bare();
-    field.mushrooms.set((12, 2), Some(Mushroom::WHOLE));
+    field.pots.set((12, 2), Some(Pot::WHOLE));
     let mut c = crawler(6, (8, 2), 1);
     let mut path = vec![c.head()];
     for _ in 0..30 {
-        c.advance(&field.mushrooms);
+        c.advance(&field.pots);
         path.push(c.head());
         for (i, segment) in c.segments.iter().enumerate() {
             if path.len() > i {
@@ -94,31 +94,31 @@ fn the_body_follows_the_heads_path_exactly() {
 }
 
 #[test]
-fn a_poisoned_mushroom_sends_it_diving_to_the_bottom() {
-    let mut mushrooms = Mushrooms::default();
-    mushrooms.set(
+fn a_blighted_pot_sends_it_diving_to_the_bottom() {
+    let mut pots = Pots::default();
+    pots.set(
         (6, 4),
-        Some(Mushroom {
-            hp: MUSHROOM_HP,
-            poisoned: true,
+        Some(Pot {
+            hp: POT_HP,
+            blighted: true,
         }),
     );
-    // Mushrooms below do not stop a dive.
-    mushrooms.set((5, 9), Some(Mushroom::WHOLE));
+    // Pots below do not stop a dive.
+    pots.set((5, 9), Some(Pot::WHOLE));
     let mut c = crawler(3, (5, 4), 1);
-    c.advance(&mushrooms);
+    c.advance(&pots);
     assert!(c.diving);
     assert_eq!(c.head(), (5, 5));
     let mut rows = vec![];
     while c.diving {
-        c.advance(&mushrooms);
+        c.advance(&pots);
         rows.push(c.head());
     }
     assert!(rows.iter().all(|&(x, _)| x == 5), "straight down: {rows:?}");
     assert_eq!(c.head().1, ROWS - 1);
     // At the bottom it goes on sideways, ready to bounce back up.
     let (x, y) = c.head();
-    c.advance(&mushrooms);
+    c.advance(&pots);
     assert_eq!(c.head().1, y);
     assert_ne!(c.head().0, x);
     assert_eq!(c.vy, -1);
@@ -127,15 +127,15 @@ fn a_poisoned_mushroom_sends_it_diving_to_the_bottom() {
 #[test]
 fn in_the_patch_it_bounces_between_the_bottom_and_the_zone_top() {
     let mut field = bare();
-    // A few mushrooms in the patch to turn on too.
+    // A few pots in the patch to turn on too.
     for cell in [(4, 26), (15, 28), (20, 25)] {
-        field.mushrooms.set(cell, Some(Mushroom::WHOLE));
+        field.pots.set(cell, Some(Pot::WHOLE));
     }
     let mut c = crawler(4, (3, ZONE_TOP_ROW - 3), 1);
     let mut reached = false;
     let mut rows = std::collections::BTreeSet::new();
     for _ in 0..2000 {
-        c.advance(&field.mushrooms);
+        c.advance(&field.pots);
         let (_, y) = c.head();
         reached |= y == ROWS - 1;
         if reached {
@@ -149,7 +149,7 @@ fn in_the_patch_it_bounces_between_the_bottom_and_the_zone_top() {
 
 #[test]
 fn a_crawler_comes_in_from_the_side() {
-    let empty = Mushrooms::default();
+    let empty = Pots::default();
     let mut c = Crawler::entering(5, true, 0, 0);
     assert_eq!(c.head(), (0, 0));
     assert_eq!(c.segments[4].cell, (-4, 0), "the body trails off the field");
@@ -169,7 +169,7 @@ fn a_crawler_comes_in_from_the_side() {
 #[test]
 fn the_segment_glides_between_cells() {
     let mut c = crawler(1, (4, 4), 1);
-    c.advance(&Mushrooms::default());
+    c.advance(&Pots::default());
     c.progress = 0.5;
     assert_eq!(c.segment_pos(0), (4.5 * CELL, 4.0 * CELL));
 }
@@ -179,7 +179,7 @@ fn shooting_a_middle_segment_splits_the_crawler_in_two() {
     let mut field = bare();
     field.crawlers.push(crawler(5, (10, 5), 1));
     field.hit_segment(0, 2);
-    assert_eq!(field.mushrooms.get((8, 5)), Some(Mushroom::WHOLE));
+    assert_eq!(field.pots.get((8, 5)), Some(Pot::WHOLE));
     assert_eq!(field.score, BODY_POINTS);
     assert_eq!(field.crawlers.len(), 2);
     let (front, rear) = (&field.crawlers[0], &field.crawlers[1]);
@@ -189,9 +189,9 @@ fn shooting_a_middle_segment_splits_the_crawler_in_two() {
     assert_eq!(rear.dir, 1, "the new head goes on the same way");
     let sounds = field.take_sounds();
     assert!(sounds.contains(&Sound::SegmentHit) && sounds.contains(&Sound::Split));
-    // The new head meets the new mushroom, so it drops and turns.
+    // The new head meets the new pot, so it drops and turns.
     let mut rear = field.crawlers[1].clone();
-    rear.advance(&field.mushrooms);
+    rear.advance(&field.pots);
     assert_eq!((rear.head(), rear.dir), ((7, 6), -1));
 }
 
@@ -218,7 +218,7 @@ fn a_split_just_after_a_turn_keeps_the_rear_heading_the_way_it_came() {
     let mut field = bare();
     // Head turned down at the right edge: (23, 6) <- (23, 5) <- (22, 5).
     let mut c = crawler(3, (COLUMNS - 1, 5), 1);
-    c.advance(&field.mushrooms);
+    c.advance(&field.pots);
     assert_eq!(cells(&c), [(23, 6), (23, 5), (22, 5)]);
     field.crawlers.push(c);
     field.hit_segment(0, 0);
@@ -228,16 +228,16 @@ fn a_split_just_after_a_turn_keeps_the_rear_heading_the_way_it_came() {
 }
 
 #[test]
-fn a_hit_on_a_segment_already_on_a_mushroom_leaves_that_mushroom() {
+fn a_hit_on_a_segment_already_on_a_pot_leaves_that_pot() {
     let mut field = bare();
-    let worn = Mushroom {
+    let worn = Pot {
         hp: 2,
-        poisoned: false,
+        blighted: false,
     };
-    field.mushrooms.set((10, 5), Some(worn));
+    field.pots.set((10, 5), Some(worn));
     field.crawlers.push(crawler(1, (10, 5), 1));
     field.hit_segment(0, 0);
-    assert_eq!(field.mushrooms.get((10, 5)), Some(worn));
+    assert_eq!(field.pots.get((10, 5)), Some(worn));
 }
 
 /// A shot fired at `rect`'s middle from `gap` px below it.
@@ -246,17 +246,17 @@ fn shot_under(field: &mut Field, rect: FRect, gap: f32) {
 }
 
 #[test]
-fn a_shot_cannot_pass_through_a_mushroom_at_full_speed() {
+fn a_shot_cannot_pass_through_a_pot_at_full_speed() {
     let cell = (12, 10);
     for tenth in 0..(SHOT_SPEED * 10.0) as i32 * 3 {
         let mut field = bare();
-        field.mushrooms.set(cell, Some(Mushroom::WHOLE));
+        field.pots.set(cell, Some(Pot::WHOLE));
         shot_under(&mut field, FRect::cell(cell), tenth as f32 / 10.0);
         for _ in 0..10 {
             field.move_shot();
         }
         assert_eq!(field.shot, None);
-        assert_eq!(field.mushrooms.get(cell).unwrap().hp, MUSHROOM_HP - 1);
+        assert_eq!(field.pots.get(cell).unwrap().hp, POT_HP - 1);
     }
 }
 
@@ -284,29 +284,29 @@ fn a_shot_cannot_pass_through_a_moving_segment_at_full_speed() {
 }
 
 #[test]
-fn mushrooms_take_four_hits_showing_each_stage() {
+fn pots_take_four_hits_showing_each_stage() {
     let mut field = bare();
     let cell = (3, 3);
-    field.mushrooms.set(cell, Some(Mushroom::WHOLE));
-    for hp in (1..MUSHROOM_HP).rev() {
-        field.hit_mushroom(cell);
-        assert_eq!(field.mushrooms.get(cell).unwrap().hp, hp);
-        assert_eq!(field.take_sounds(), [Sound::MushroomHit]);
+    field.pots.set(cell, Some(Pot::WHOLE));
+    for hp in (1..POT_HP).rev() {
+        field.hit_pot(cell);
+        assert_eq!(field.pots.get(cell).unwrap().hp, hp);
+        assert_eq!(field.take_sounds(), [Sound::PotHit]);
     }
     assert_eq!(field.score, 0);
-    field.hit_mushroom(cell);
-    assert_eq!(field.mushrooms.get(cell), None);
-    assert_eq!(field.take_sounds(), [Sound::MushroomCleared]);
-    assert_eq!(field.score, MUSHROOM_POINTS);
+    field.hit_pot(cell);
+    assert_eq!(field.pots.get(cell), None);
+    assert_eq!(field.take_sounds(), [Sound::PotCleared]);
+    assert_eq!(field.score, POT_POINTS);
 }
 
 #[test]
-fn shots_from_the_shooter_wear_a_mushroom_down() {
+fn shots_from_the_shooter_wear_a_pot_down() {
     let mut field = bare();
     field.crawlers.push(crawler(1, (0, 0), -1));
     let column = (field.shooter_rect().center().0 / CELL) as i32;
     let cell = (column, 15);
-    field.mushrooms.set(cell, Some(Mushroom::WHOLE));
+    field.pots.set(cell, Some(Pot::WHOLE));
     let mut shots = 0;
     for _ in 0..400 {
         field.crawlers[0] = crawler(1, (0, 0), -1); // parked out of the way
@@ -316,12 +316,12 @@ fn shots_from_the_shooter_wear_a_mushroom_down() {
             .iter()
             .filter(|&&s| s == Sound::Shot)
             .count();
-        if field.mushrooms.get(cell).is_none() {
+        if field.pots.get(cell).is_none() {
             break;
         }
     }
-    assert_eq!(field.mushrooms.get(cell), None);
-    assert_eq!(shots, MUSHROOM_HP as usize, "one shot a hit");
+    assert_eq!(field.pots.get(cell), None);
+    assert_eq!(shots, POT_HP as usize, "one shot a hit");
 }
 
 #[test]
@@ -350,23 +350,21 @@ fn only_one_shot_flies_at_a_time() {
 }
 
 #[test]
-fn a_lost_life_restores_spoiled_mushrooms_for_a_bonus() {
+fn a_lost_life_restores_spoiled_pots_for_a_bonus() {
     let mut field = bare();
     field.crawlers.push(crawler(5, (4, 2), 1));
-    let damaged = Mushroom {
+    let damaged = Pot {
         hp: 1,
-        poisoned: false,
+        blighted: false,
     };
-    let poisoned = Mushroom {
-        hp: MUSHROOM_HP,
-        poisoned: true,
+    let blighted = Pot {
+        hp: POT_HP,
+        blighted: true,
     };
-    field.mushrooms.set((1, 1), Some(damaged));
-    field.mushrooms.set((2, 2), Some(poisoned));
-    field
-        .mushrooms
-        .set((3, 3), Some(Mushroom { hp: 2, ..poisoned }));
-    field.mushrooms.set((4, 4), Some(Mushroom::WHOLE));
+    field.pots.set((1, 1), Some(damaged));
+    field.pots.set((2, 2), Some(blighted));
+    field.pots.set((3, 3), Some(Pot { hp: 2, ..blighted }));
+    field.pots.set((4, 4), Some(Pot::WHOLE));
     assert_eq!(field.lose_life(), Event::LifeLost);
     let mut steps = 0;
     let mut restores = 0;
@@ -382,8 +380,8 @@ fn a_lost_life_restores_spoiled_mushrooms_for_a_bonus() {
     assert_eq!(steps, RESPAWN_STEPS);
     assert_eq!(restores, 3);
     assert_eq!(field.score, 3 * RESTORE_POINTS);
-    assert!(field.mushrooms.iter().all(|(_, m)| m == Mushroom::WHOLE));
-    assert_eq!(field.mushrooms.count(), 4);
+    assert!(field.pots.iter().all(|(_, m)| m == Pot::WHOLE));
+    assert_eq!(field.pots.count(), 4);
     // The crawler comes in again from the top at its length; the shooter
     // is back at the start.
     assert_eq!(field.crawlers.len(), 1);
@@ -393,17 +391,17 @@ fn a_lost_life_restores_spoiled_mushrooms_for_a_bonus() {
 }
 
 #[test]
-fn many_spoiled_mushrooms_hold_the_shooter_back_until_restored() {
+fn many_spoiled_pots_hold_the_shooter_back_until_restored() {
     let mut field = bare();
     field.crawlers.push(crawler(1, (4, 2), 1));
     let spoiled = 40;
     for i in 0..spoiled {
         let cell = (i % COLUMNS, 2 + i / COLUMNS);
-        field.mushrooms.set(
+        field.pots.set(
             cell,
-            Some(Mushroom {
+            Some(Pot {
                 hp: 1,
-                poisoned: true,
+                blighted: true,
             }),
         );
     }
@@ -462,8 +460,8 @@ fn clearing_every_crawler_starts_a_faster_wave() {
     assert_eq!(field.segments(), SEGMENTS);
     assert_eq!(field.crawlers.len(), 2);
     assert!(field.take_sounds().contains(&Sound::WaveClear));
-    // The mushrooms stay, including the one the segment left.
-    assert!(field.mushrooms.get((5, 5)).is_some());
+    // The pots stay, including the one the segment left.
+    assert!(field.pots.get((5, 5)).is_some());
 }
 
 #[test]
@@ -527,20 +525,15 @@ fn the_same_seed_plays_the_same_game() {
 }
 
 #[test]
-fn the_first_mushrooms_leave_the_top_row_and_the_shooter_clear() {
+fn the_first_pots_leave_the_top_row_and_the_shooter_clear() {
     for seed in 0..20 {
         let field = Field::new(seed);
-        assert_eq!(field.mushrooms.count(), START_MUSHROOMS);
-        assert!(
-            field
-                .mushrooms
-                .iter()
-                .all(|((_, y), _)| y > 0 && y < ROWS - 1)
-        );
-        assert_eq!(field.mushrooms.under(field.shooter_rect()).count(), 0);
+        assert_eq!(field.pots.count(), START_POTS);
+        assert!(field.pots.iter().all(|((_, y), _)| y > 0 && y < ROWS - 1));
+        assert_eq!(field.pots.under(field.shooter_rect()).count(), 0);
     }
-    let a: Vec<Cell> = Field::new(1).mushrooms.iter().map(|(c, _)| c).collect();
-    let b: Vec<Cell> = Field::new(2).mushrooms.iter().map(|(c, _)| c).collect();
+    let a: Vec<Cell> = Field::new(1).pots.iter().map(|(c, _)| c).collect();
+    let b: Vec<Cell> = Field::new(2).pots.iter().map(|(c, _)| c).collect();
     assert_ne!(a, b);
 }
 
@@ -586,10 +579,10 @@ fn the_shooter_moves_in_the_patch_only() {
 }
 
 #[test]
-fn mushrooms_block_the_shooter_but_never_trap_it() {
+fn pots_block_the_shooter_but_never_trap_it() {
     let mut field = bare();
     field.shooter = (5.0 * CELL, 27.0 * CELL);
-    field.mushrooms.set((7, 27), Some(Mushroom::WHOLE));
+    field.pots.set((7, 27), Some(Pot::WHOLE));
     let right = Held {
         right: true,
         ..NOTHING
@@ -598,9 +591,9 @@ fn mushrooms_block_the_shooter_but_never_trap_it() {
         field.move_shooter(right);
     }
     assert_eq!(field.shooter.0, 7.0 * CELL - SHOOTER_W, "stopped flush");
-    // A mushroom planted on it does not hold it.
-    field.mushrooms.set((5, 27), Some(Mushroom::WHOLE));
-    field.mushrooms.set((6, 27), Some(Mushroom::WHOLE));
+    // A pot planted on it does not hold it.
+    field.pots.set((5, 27), Some(Pot::WHOLE));
+    field.pots.set((6, 27), Some(Pot::WHOLE));
     let left = Held {
         left: true,
         ..NOTHING
@@ -610,8 +603,8 @@ fn mushrooms_block_the_shooter_but_never_trap_it() {
     assert!(field.shooter.0 < x);
     // It fits a one-cell gap.
     let mut field = bare();
-    field.mushrooms.set((9, 26), Some(Mushroom::WHOLE));
-    field.mushrooms.set((11, 26), Some(Mushroom::WHOLE));
+    field.pots.set((9, 26), Some(Pot::WHOLE));
+    field.pots.set((11, 26), Some(Pot::WHOLE));
     field.shooter = (10.0 * CELL + 1.0, 28.0 * CELL);
     let up = Held {
         up: true,
@@ -657,15 +650,15 @@ fn a_graze_is_forgiven() {
 }
 
 #[test]
-fn the_jumper_bounces_in_the_patch_and_eats_mushrooms() {
+fn the_jumper_bounces_in_the_patch_and_eats_pots() {
     let mut field = bare();
     field.crawlers.push(crawler(1, (0, 0), -1));
     for x in 0..COLUMNS {
         for y in ZONE_TOP_ROW..ROWS {
-            field.mushrooms.set((x, y), Some(Mushroom::WHOLE));
+            field.pots.set((x, y), Some(Pot::WHOLE));
         }
     }
-    let full = field.mushrooms.count();
+    let full = field.pots.count();
     field.shooter = (0.0, HEIGHT - SHOOTER_H);
     field.spawn_jumper();
     let mut bounces = 0;
@@ -679,7 +672,7 @@ fn the_jumper_bounces_in_the_patch_and_eats_mushrooms() {
             .count();
     }
     assert!(bounces >= 2, "it hops");
-    let eaten = full - field.mushrooms.count();
+    let eaten = full - field.pots.count();
     assert!(eaten >= 5, "ate {eaten}");
 }
 
@@ -706,7 +699,7 @@ fn a_jumper_is_worth_more_the_closer_it_is_shot() {
 }
 
 #[test]
-fn the_dropper_comes_when_the_patch_is_bare_and_plants_mushrooms() {
+fn the_dropper_comes_when_the_patch_is_bare_and_plants_pots() {
     let mut field = bare();
     field.crawlers.push(crawler(1, (0, 0), -1));
     field.dropper_timer = 1;
@@ -714,15 +707,13 @@ fn the_dropper_comes_when_the_patch_is_bare_and_plants_mushrooms() {
     assert_eq!(field.dropper, None, "not in the first wave");
     field.wave = DROPPER_FROM_WAVE;
     for x in 0..DROPPER_ZONE_MIN as i32 {
-        field
-            .mushrooms
-            .set((x * 2, ZONE_TOP_ROW), Some(Mushroom::WHOLE));
+        field.pots.set((x * 2, ZONE_TOP_ROW), Some(Pot::WHOLE));
     }
     field.dropper_timer = 1;
     field.crawlers[0] = crawler(1, (0, 0), -1);
     field.step(NOTHING);
     assert_eq!(field.dropper, None, "the patch has enough");
-    field.mushrooms = Mushrooms::default();
+    field.pots = Pots::default();
     field.dropper_timer = 1;
     field.crawlers[0] = crawler(1, (0, 0), -1);
     field.step(NOTHING);
@@ -732,35 +723,35 @@ fn the_dropper_comes_when_the_patch_is_bare_and_plants_mushrooms() {
     while field.dropper.is_some() {
         field.move_dropper();
     }
-    let planted: Vec<Cell> = field.mushrooms.iter().map(|(c, _)| c).collect();
+    let planted: Vec<Cell> = field.pots.iter().map(|(c, _)| c).collect();
     assert!(!planted.is_empty());
     assert!(planted.iter().all(|&(x, y)| x == column && y < ROWS - 1));
 }
 
 #[test]
-fn the_crosser_poisons_the_mushrooms_on_its_row() {
+fn the_crosser_blights_the_pots_on_its_row() {
     let mut field = bare();
     field.wave = CROSSER_FROM_WAVE;
     field.spawn_crosser();
     let row = field.crosser.unwrap().row;
     assert!(CROSS_ROWS.contains(&row));
     for x in (0..COLUMNS).step_by(3) {
-        field.mushrooms.set((x, row), Some(Mushroom::WHOLE));
+        field.pots.set((x, row), Some(Pot::WHOLE));
     }
-    field.mushrooms.set((1, row + 1), Some(Mushroom::WHOLE));
+    field.pots.set((1, row + 1), Some(Pot::WHOLE));
     field.take_sounds();
     while field.crosser.is_some() {
         field.move_crosser();
     }
-    for (cell, mushroom) in field.mushrooms.iter() {
-        assert_eq!(mushroom.poisoned, cell.1 == row, "{cell:?}");
+    for (cell, pot) in field.pots.iter() {
+        assert_eq!(pot.blighted, cell.1 == row, "{cell:?}");
     }
-    let poisons = field
+    let blights = field
         .take_sounds()
         .iter()
-        .filter(|&&s| s == Sound::Poison)
+        .filter(|&&s| s == Sound::Blight)
         .count();
-    assert_eq!(poisons, COLUMNS as usize / 3);
+    assert_eq!(blights, COLUMNS as usize / 3);
 }
 
 #[test]
@@ -776,7 +767,7 @@ fn creatures_come_by_the_wave() {
             field.crawlers = vec![crawler(1, (0, 0), -1)];
             field.shooter = (WIDTH - SHOOTER_W, ZONE_TOP);
             field.lives = 9;
-            field.mushrooms = Mushrooms::default();
+            field.pots = Pots::default();
             if field.step(NOTHING) == Event::LifeLost {
                 field.respawn = 0;
             }
@@ -835,4 +826,43 @@ fn a_drag_moves_the_shooter_by_the_fingers_motion() {
     assert_eq!(rebased, (150.0, 300.0));
     assert_eq!(drag_target(rebased, (0, 0), (-149, 0)), (1.0, 300.0));
     assert_eq!(drag_rebase(anchor, (0, 0), (10, 5)), anchor, "inside: kept");
+}
+
+#[test]
+fn the_autopilot_scores_and_lasts_on_fixed_seeds() {
+    for seed in [1_u64, 2, 3, 4] {
+        let mut field = Field::new(seed);
+        let mut steps = 0;
+        while steps < 1_800 {
+            let held = autopilot(&field, steps);
+            if field.step(held) == Event::GameOver {
+                break;
+            }
+            steps += 1;
+        }
+        assert!(field.score >= 300, "seed {seed}: scored {}", field.score);
+        assert!(steps >= 900, "seed {seed}: over after {steps} steps");
+    }
+}
+
+#[test]
+fn the_autopilot_is_pure_and_rests_while_the_shooter_is_out() {
+    let field = Field::new(9);
+    assert_eq!(autopilot(&field, 5), autopilot(&field, 5));
+    let mut out = Field::new(9);
+    out.respawn = 10;
+    assert_eq!(autopilot(&out, 5), Held::default());
+}
+
+#[test]
+fn the_autopilot_steps_aside_from_a_dropper_above() {
+    let mut field = Field::new(3);
+    let me = field.shooter_rect();
+    field.dropper = Some(Dropper {
+        x: me.x - 4.0,
+        y: me.y - 24.0,
+        row: 0,
+    });
+    let target = autopilot(&field, 1).target.expect("a target");
+    assert!(target.0 > me.x, "away to the right: {target:?}");
 }
