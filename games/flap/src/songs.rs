@@ -1,158 +1,185 @@
-//! Flap's music: a light, bouncy cue sheet in F major written with the
-//! collection kit (`sfx::music::compose`), played through
-//! `sandbox_ui::music::cues` under the kit's default names.
+//! Flap's music: a jaunty clockwork-bird cue sheet in G major, in a
+//! steampunk brass-band style, written with the collection kit
+//! (`sfx::music::compose`) and played through `sandbox_ui::music::cues`
+//! under the kit's default names.
 //!
 //! | Cue | Kind | Tempo | Bars | Mood |
 //! | --- | --- | --- | --- | --- |
-//! | `title` | loop | 120 BPM (30 frames a beat) | 8 | dusk, gentle, echoed |
-//! | `stage` | loop | 138 BPM (26) | 16 | hopping plucks, oom-pah bass |
-//! | `stage` hurry | loop | 171 BPM (21) | 16 | the stage, faster |
-//! | `start` | jingle | 150 BPM | 1.8 s | a hop up to the tonic |
-//! | `clear` | jingle | 150 BPM | 2.6 s | three hops up, lands on F |
-//! | `over` | jingle | 138 BPM | 2.8 s | a slow tumble down |
-//! | `best` | jingle | 200 BPM | 1.0 s | a bright arpeggio up |
+//! | `title` | loop | 129 BPM (28 frames a beat) | 8 | a music box and a brass tune over tick-tock |
+//! | `stage` | loop | 144 BPM (25) | 16 | an oom-pah march, the B section on the music box |
+//! | `stage` hurry | loop | 180 BPM (20) | 16 | the stage, faster |
+//! | `start` | jingle | 150 BPM | 2.4 s | a bugle hop up to G and a steam whistle |
+//! | `clear` | jingle | 150 BPM | 2.7 s | three rising steps, E F# G up to the tonic |
+//! | `over` | jingle | 150 BPM | 2.5 s | a walk down through C minor, home to G major |
+//! | `best` | jingle | 200 BPM | 1.2 s | a bird's trill up to a high G |
 //!
-//! The motif is a wing beat: a plucked note, a gap, a short held note,
-//! like a flap and a glide. The lead stays between F4 and G5, mostly
-//! plucked, so the wing-beat chirp (520 to 880 Hz, 70 ms) cuts through
-//! short notes; the bass keeps to octave 3 (nothing under 130 Hz), so a
-//! phone speaker plays all of it. Every line is original.
+//! The steampunk is in the band: a brass lead (a 25 % pulse that scoops
+//! up two semitones into each note, with a little vibrato), an oom-pah
+//! tuba (a rounded pulse on beats one and three) under chord stabs on
+//! two and four, a clockwork tick-tock of square clicks on every other
+//! row, a music box (a triangle that strikes an octave up) for the
+//! title and the stage's B section, and steam: a noise hiss and a pulse
+//! whistle that slides up a fourth at the ends of phrases. The B section
+//! borrows F major from G mixolydian for a brass-band lift.
+//!
+//! The motif is a clockwork wing beat: two plucked hops up the chord,
+//! a held note and a bounce back, in dotted rhythms. The lead stays
+//! between G4 and C6 and the bass in octave 3 (nothing under 130 Hz),
+//! so a phone speaker plays all of it. Every line is original.
 
 use sfx::music::Song;
-use sfx::music::compose::{
-    Band, CueSongs, bars, cat, cue_sheet, delayed, jingle, line, loop_song, n, rows,
-};
+use sfx::music::compose::steam::{self, Steam, oom, pah, tines, walk};
+use sfx::music::compose::{Band, CueSongs, bars, cat, cue_sheet, jingle, line, loop_song, n, rows};
 
-/// The stage's frames a beat: 138 BPM, about a column every two beats
-/// at the starting speed.
-pub const STAGE_TEMPO: u32 = 26;
+/// The stage's frames a beat: 144 BPM, a jaunty march.
+pub const STAGE_TEMPO: u32 = 25;
 
-/// The hurry's frames a beat: 171 BPM.
-pub const HURRY_TEMPO: u32 = 21;
+/// The hurry's frames a beat: 180 BPM.
+pub const HURRY_TEMPO: u32 = 20;
 
-/// The title's frames a beat: 120 BPM.
-pub const TITLE_TEMPO: u32 = 30;
+/// The title's frames a beat: 129 BPM.
+pub const TITLE_TEMPO: u32 = 28;
 
 /// Flap's whole cue sheet.
 pub fn songs() -> CueSongs {
     cue_sheet(title(), stage(), HURRY_TEMPO, jingles())
 }
 
-/// An oom-pah bar: root on the beat, fifth on the third, a skip back to
-/// the root and a pickup.
-fn bounce(root: &str, fifth: &str) -> String {
-    format!("{root}:2 . - - {fifth}:2 . - - {root}:2 . - {root}:2 {fifth}:2 . - -")
-}
+// ---------------------------------------------------------------------
+// The cues.
 
-/// Off-beat chord stabs, one row each: the "pah" of the oom-pah.
-fn stabs(chord: &str) -> String {
-    format!("- - {chord} - - - {chord} - - - {chord} - - - {chord} -")
-}
-
-/// The title: eight bars at dusk, the lead echoed three rows late,
-/// long bass notes and a soft tick.
+/// The title: eight bars of a music box and a brass tune over a slow
+/// oom and a tick-tock, ending on a steam whistle up to G.
 fn title() -> Song {
-    let lead = rows(&bars(&[
-        "C5 . . . F5 . . . E5 . C5 . A4 . . .",
-        "C5 . . . . . A4:1 - E4:1 - A4:1 - C5 . . .",
-        "D5 . . . F5 . . . D5 . Bb4 . F4 . . .",
-        "G4 . . . . . . . C5:1 - E5:1 - G5 . . .",
-        "A5 . . . G5 . F5 . C5 . . . A4 . C5 .",
-        "E5 . . . . . . . C5:1 - A4:1 - E4 . . .",
-        "F4 . G4 . Bb4 . D5 . E5 . . . G5 . . .",
-        "F5:2 . . . . . . . . . . . - - - -",
+    let tune = rows(&bars(&[
+        "G4 . . B4 D5 . . . G5 . . . F#5 . E5 .",
+        "E5 . . . C5 . . . G4 . A4 . C5 . . .",
+        "D5 . . F#5 A5 . . . F#5 . D5 . E5 . F#5 .",
+        "G5 . . . D5 . . . B4 . . . - - - -",
+        "B4 . . E5 G5 . . . F#5 . E5 . D5 . . .",
+        "C5 . . E5 G5 . . . A5 . G5 . E5 . . .",
+        "F#5 . . . A5 . . . C6 . B5 . A5 . F#5 .",
+        "G5:2 . . . . . . . . . . . - - - -",
     ]));
-    let held = |a: &str, b: &str| format!("{a}:2 . . . . . . . {b}:2 . . . . . . .");
-    let bass = rows(&[
-        held("F3", "C3"),
-        held("A3", "E3"),
-        held("Bb3", "F3"),
-        held("C3", "G3"),
-        held("F3", "C4"),
-        held("A3", "E3"),
-        held("Bb3", "C3"),
-        held("F3", "C3"),
+    let music_box = rows(&[
+        tines("G5", "B5", "D6"),
+        tines("G5", "C6", "E6"),
+        tines("F#5", "A5", "D6"),
+        tines("G5", "B5", "D6"),
+        tines("G5", "B5", "E6"),
+        tines("G5", "C6", "E6"),
+        tines("F#5", "A5", "C6"),
+        "G5:5 . D6:5 . B5:5 . D6:5 . - - - - D5:9 . . -".to_owned(),
+    ]);
+    let tuba = rows(&[
+        oom("G3", "D3"),
+        oom("C3", "G3"),
+        oom("D3", "A3"),
+        oom("G3", "D3"),
+        oom("E3", "B3"),
+        oom("C3", "G3"),
+        oom("D3", "A3"),
+        oom("G3", "D3"),
     ]);
     let kit = rows(&cat(vec![
-        n(7, "k . . . h . h . k . . . h . . ."),
-        bars(&["k . . . h . h . s . . s . s s ."]),
+        n(7, "k . t . w . t . k . t . w . t ."),
+        bars(&["k . t . w . t . k . t . x . . ."]),
     ]));
     loop_song(
         TITLE_TEMPO,
         vec![
-            Band::echo(delayed(&lead, 3)),
-            Band::lead(lead),
-            Band::bass(bass),
+            Steam::lead(steam::CORNETS, tune),
+            Steam::works(music_box),
+            Steam::tuba(tuba),
             Band::drums(kit),
         ],
     )
 }
 
-/// The stage: A A' B A'' over F Bb C F, the B section on D minor with
-/// the kick and snare out (hats only) for a lift.
+/// The stage: A (G C D G), A' (to D7 and up to a high G), B (C G F D7,
+/// the music box and the clockwork ticks with the snare out, a whistle
+/// home) and A'' back to G, all over the oom-pah.
 fn stage() -> Song {
-    let a1 = "F4:1 - A4:1 - C5 . . A4:1 Bb4:1 - A4:1 - G4 . F4 .";
-    let a2 = "D5 . . Bb4:1 - - Bb4:1 - C5:1 - D5:1 - F5 . . .";
-    let a3 = "E5 . . C5:1 - - G4:1 - C5:1 - Bb4:1 - A4 . G4 .";
-    let lead = rows(&bars(&[
+    let a1 = "G4:1 - B4:1 - D5 . . B4 G5 . . . D5 . . .";
+    let a2 = "E5 . . C5 E5 . G5 . . . E5 . C5 . . .";
+    let a3 = "F#5 . . D5 A5 . . . F#5 . E5 . D5 . E5 .";
+    let a7 = "A5 . . F#5 C6 . . . A5 . F#5 . D5 . E5 .";
+    let tune = rows(&bars(&[
         a1,
         a2,
         a3,
-        "A4 . . . F4:1 - - - - - - - - - - -",
+        "B4 . . G4 A4 . B4 . D5 . . . - - - -",
         a1,
         a2,
-        "G5 . . E5:1 - - C5:1 - D5:1 - E5:1 - G5 . E5 .",
-        "F5 . . . C5:1 - A4:1 - F4:1 - - - - - - -",
-        "- - D5:1 - - - A4:1 - - - D5:1 - E5 . F5 .",
-        "D5 . . . . . Bb4:1 - - - F4:1 - Bb4 . C5 .",
-        "D5:1 - - Bb4:1 - - G4:1 - - - D5:1 - C5 . Bb4 .",
-        "C5 . . . . . . . E4:1 - G4:1 - Bb4:1 - C5:1 -",
+        a7,
+        "G5:2 . . . . . . . - - - - - - - -",
+        "E5 . . . . . G5 . C6 . . . . . . .",
+        "B5 . . . . . A5 . G5 . . . D5 . . .",
+        "C5 . . . . . F5 . A5 . . . C6 . . .",
+        "A5 . . F#5 D5 . E5 . F#5 . . . D5:4 . . .",
         a1,
         a2,
-        a3,
-        "F4 . . . A4:1 - C5:1 - - - - - - - - -",
+        a7,
+        "G5 . . D5 B4 . D5 . G5 . . . - - - -",
     ]));
-    let f = || [bounce("F3", "C3"), bounce("Bb3", "F3"), bounce("C3", "G3")];
-    let a_bass = |last: &str| {
-        let mut v = f().to_vec();
-        v.push(last.to_owned());
-        v
-    };
-    let bass = rows(&cat(vec![
-        a_bass(&bounce("F3", "C3")),
-        a_bass(&bounce("F3", "C4")),
-        vec![
-            bounce("D3", "A3"),
-            bounce("Bb3", "F3"),
-            bounce("G3", "D3"),
-            bounce("C3", "G3"),
-        ],
-        a_bass(&bounce("F3", "C3")),
-    ]));
-    let chords = |list: &[&str]| list.iter().map(|c| stabs(c)).collect::<Vec<_>>();
-    let echo = rows(&cat(vec![
-        chords(&["F4:4", "Bb4:4", "C5:4", "F4:4"]),
-        chords(&["F4:4", "Bb4:4", "C5:4", "F4:4"]),
-        chords(&["D4:3", "Bb4:4", "G4:3", "C5:4"]),
-        chords(&["F4:4", "Bb4:4", "C5:4", "F4:4"]),
-    ]));
-    let beat = "k . h . s . h h k . h . s . h .";
-    let lift = "h . h . o . h . h . h . o . h .";
-    let fill = "k . s . k . s . k k s . s . s s";
+    let g = || oom("G3", "D3");
+    let c = || oom("C3", "G3");
+    let d = || oom("D3", "A3");
+    let tuba = rows(&[
+        g(),
+        c(),
+        d(),
+        walk("G3", "D3", "E3", "F#3"),
+        g(),
+        c(),
+        d(),
+        walk("G3", "D3", "A3", "B3"),
+        c(),
+        g(),
+        oom("F3", "C3"),
+        walk("D3", "A3", "E3", "F#3"),
+        g(),
+        c(),
+        d(),
+        walk("G3", "D3", "E3", "F#3"),
+    ]);
+    let (gs, cs, d7) = (pah("G4:6"), pah("C5:6"), pah("D4:8"));
+    let chords = rows(&[
+        gs.clone(),
+        cs.clone(),
+        pah("D4:6"),
+        gs.clone(),
+        gs.clone(),
+        cs.clone(),
+        d7.clone(),
+        gs.clone(),
+        tines("G5", "C6", "E6"),
+        tines("G5", "B5", "D6"),
+        tines("F5", "A5", "C6"),
+        tines("F#5", "A5", "C6"),
+        gs.clone(),
+        cs,
+        d7,
+        gs,
+    ]);
+    let march = "k . w . s . t . k . w . s . t .";
+    let gears = "k . t w t . t w k . t w t . t w";
     let kit = rows(&cat(vec![
-        n(7, beat),
-        bars(&["k . h . s . h h k . h . s s s ."]),
-        n(3, lift),
-        bars(&["h . h . o . h . k . s . s s s s"]),
-        n(3, beat),
-        bars(&[fill]),
+        n(3, march),
+        bars(&["k . w . s . t . k . w . x . . ."]),
+        n(3, march),
+        bars(&["k . w . s . t . k . s . x . . ."]),
+        n(3, gears),
+        bars(&["k . t w t . t w s . s . x . . ."]),
+        n(3, march),
+        bars(&["k . w . s . t . k k s . s s s s"]),
     ]));
     loop_song(
         STAGE_TEMPO,
         vec![
-            Band::lead(lead),
-            Band::echo(echo),
-            Band::bass(bass),
+            Steam::lead(steam::CORNETS, tune),
+            Steam::works(chords),
+            Steam::tuba(tuba),
             Band::drums(kit),
         ],
     )
@@ -166,10 +193,15 @@ fn jingles() -> Vec<(&'static str, Song)> {
             jingle(
                 24,
                 vec![
-                    Band::lead(line("F4:1 - A4:1 - C5:1 - F5 . . . A5:2 . . . . . .")),
-                    Band::echo(line("- - - - - - - - - - F4:4 . . . . .")),
-                    Band::bass(line("F3:2 . - - C3:2 . - - F3:1 . . . . . . .")),
-                    Band::drums(line("k . h . k . h . c . . . . . . .")),
+                    Steam::lead(
+                        steam::CORNETS,
+                        line("G4:1 - B4:1 - D5:1 - G5 . . . D5:1 - G5:2 . . . . . ."),
+                    ),
+                    Steam::works(line("- - - - - - - - G4:6 . - - D5:9 . . . -")),
+                    Steam::tuba(line(
+                        "G3:3 . - - D3:3 . - - G3:3 . - - D3:3 . G3:1 . . . . . .",
+                    )),
+                    Band::drums(line("k . t . k . t . s . t . s s c . . . . . . .")),
                 ],
             ),
         ),
@@ -178,28 +210,33 @@ fn jingles() -> Vec<(&'static str, Song)> {
             jingle(
                 24,
                 vec![
-                    Band::lead(line(
-                        "A4:1 C5:1 F5 . Bb4:1 D5:1 G5 . C5:1 E5:1 A5 . G5:1 - F5:2 . . . . . . . . .",
+                    Steam::lead(
+                        steam::CORNETS,
+                        line(
+                            "G4:1 B4:1 D5 . . . A4:1 C5:1 E5 . . . B4:1 D5:1 E5 . F#5 . G5:2 . . . . . .",
+                        ),
+                    ),
+                    Steam::works(line(
+                        "- - G4:6 . - - - - A4:7 . - - - B4:7 . - D4:8 . G4:6 . . . . . .",
                     )),
-                    Band::echo(line("- - - - - - - - - - - - - - F4:4 . . . . . . . . .")),
-                    Band::bass(line(
-                        "F3:2 . - - Bb3:2 . - - C4:2 . - - C3:2 . F3:1 . . . . . . . . .",
+                    Steam::tuba(line(
+                        "G3:3 . . - - - A3:3 . . - - - B3:3 . . - D3:3 . G3:1 . . . . . .",
                     )),
-                    Band::drums(line("k . h . k . h . k . s . s s c . . . . . . . . .")),
+                    Band::drums(line("k . t . s . k . t . s . k . t . k k c . . . . . .")),
                 ],
             ),
         ),
         (
             "over",
             jingle(
-                26,
+                24,
                 vec![
-                    Band::lead(line(
-                        "C5 . . Bb4 . . A4 . . F4 . . G4 . . . E4 . F4:2 . . . . .",
-                    )),
-                    Band::bass(line(
-                        "F3:2 . . . . . D3:2 . . . . . C3:2 . . . . . F3:1 . . . . .",
-                    )),
+                    Steam::lead(
+                        steam::CORNETS,
+                        line("B4 . . A4 . . G4 . . E4 . . Eb4 . . . G4:2 . . . . . ."),
+                    ),
+                    Steam::tuba(line("G3 . . . . . C3 . . . . . C3 . . . G3:1 . . . . . .")),
+                    Band::drums(line("- - - - - - - - - - - - - - - - x . . . . . .")),
                 ],
             ),
         ),
@@ -208,8 +245,12 @@ fn jingles() -> Vec<(&'static str, Song)> {
             jingle(
                 18,
                 vec![
-                    Band::lead(line("C5:1 F5:1 A5:1 C6:1 A5:1 C6:1 F6:2 . . . . .")),
-                    Band::bass(line("F3:2 . . C4:2 . . F3:1 . . . . .")),
+                    Steam::lead(
+                        steam::CORNETS,
+                        line("G5:1 A5:1 G5:1 B5:1 A5:1 D6:1 B5:1 G6:2 . . . . ."),
+                    ),
+                    Steam::tuba(line("G3:3 . . . D3:3 . . . G3:1 . . . .")),
+                    Band::drums(line("k . . . k . . . c . . . .")),
                 ],
             ),
         ),
